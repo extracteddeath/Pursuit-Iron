@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { staticModuleGraph, withPreloads, PRELOAD_START } from '../scripts/module-graph.mjs';
+import { staticModuleGraph, startupModuleGraph, withPreloads, PRELOAD_START } from '../scripts/module-graph.mjs';
 // B1035: startup and consistency.
 const index = fs.readFileSync('index.html', 'utf8');
 const app = fs.readFileSync('modules/App.js', 'utf8');
@@ -8,7 +8,12 @@ const css = fs.readFileSync('app.css', 'utf8');
 
 // 1. Every statically imported module is preloaded, so the 14-level import chain is fetched in
 //    parallel rather than one level per round trip. The list is generated, never hand-edited.
-const graph = staticModuleGraph(index);
+const bootGraph = staticModuleGraph(index);
+assert.ok(!bootGraph.includes('modules/App.js'), 'Incumbent evaluation stays behind the authority gate');
+const graph = startupModuleGraph(index);
+assert.ok(graph.includes('modules/App.js'), 'Guarded application is fetched in parallel');
+for (const file of staticModuleGraph(index, 'modules/App.js'))
+    assert.ok(graph.includes(file), 'Guarded application dependency preloaded: ' + file);
 assert.ok(graph.length > 100 && graph[0] === 'modules/main.js', 'graph starts at main.js and covers the app');
 assert.equal(withPreloads(index), index, 'modulepreload list matches the current import graph');
 for (const file of graph) assert.ok(index.includes(`<link rel="modulepreload" href="./${file}">`), 'preloaded: ' + file);

@@ -1,4 +1,6 @@
 import {reviewLegacyPrescriptions} from './legacy-prescription-review.mjs';
+import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
+import {initializeCalendar,validateCalendar,calendarToday} from './training-calendar.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {constructWeek} from './construct-week.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
@@ -122,7 +124,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',
                         ...(manualRange?{manualRirRange:[lo,hi]}:{}),
                         ...(effort.profile?{legacyEffortProfile:effort.profile}: {}),
-                        ...(technique.protocol?{advancedTechnique:technique.protocol}: {}),
+                        ...(technique.protocol?{advancedTechnique:technique.protocol,techniqueContext:{source:'authored',phase:w.phase,
+                            experience:program.nextEngine.request.athlete.experience}}: {}),
                         ...(pct?{legacyPercentageReference:structuredClone(pct)}:{})};
                     if(row.protected||effort.profile||technique.protocol||pct)protectedSlotIds.push(row.slotId);
                     if(pct)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'percentageReference',
@@ -132,7 +135,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         if(loadingMode!=='external_load')return fail('LEGACY_TECHNIQUE_LOADING_UNSUPPORTED',row.slotId);
                         changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'advancedTechnique',
                             before:technique.original,originalCue:technique.originalCue,after:technique.protocol,
-                            legacySeconds:technique.legacySeconds,rewriteSeconds:technique.rewriteSeconds});
+                            legacySeconds:technique.legacySeconds,rewriteSeconds:technique.rewriteSeconds,
+                            conditionalOnActualRir:technique.conditionalOnActualRir});
                     }
                     const e={slotId:row.slotId,exerciseId:row.exerciseId,sets:row.sets,prescription,
                         activeSeconds:t.activeSeconds,setupSeconds:t.setupSeconds};
@@ -141,7 +145,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         role:row.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
                         activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:prescription.restSeconds,
                         ...(technique.protocol?{techniqueType:technique.protocol.type,techniquePhase:w.phase,
-                            techniqueExperience:program.nextEngine.request.athlete.experience}:{})});
+                            techniqueExperience:program.nextEngine.request.athlete.experience,
+                            ...(e.sets===1?{archivedSingleTechnique:true}:{})}:{})});
                 }
                 sessions.push({dayId:s.dayId,intent:s.intent,exercises,...(paired.pairs.length?{executionGroups:paired.executionGroups}:{})});
             }
@@ -171,6 +176,22 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             if(blockKey!==previousBlock){previousBlock=blockKey;weekInBlock=0;blockOrdinal++;}
             const week={id:request.newPlanId+':week:'+(i+1),absoluteWeek:i+1,weekInBlock:++weekInBlock,
                 blockId:request.newPlanId+':block:'+blockOrdinal,phase:w.phase,status:'planned',
+                // Preserve the exact reviewed construction limits, not a
+                // fresh generator's defaults. Future swaps must use the
+                // same saved day/equipment restrictions and pairing policy.
+                constructionLimits:{schemaVersion:1,days:contract.days.map(d=>({
+                    dayId:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
+                    maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits
+                })),swapPolicy:{equipment:[...new Set(request.equipment)].sort(),
+                    excludedExerciseIds:[...new Set(request.excludedExerciseIds)].sort(),
+                    allowBodyweight:request.allowBodyweight,
+                    dayEquipment:contract.days.map(d=>({dayId:d.id,
+                        equipment:[...new Set(d.equipmentOverride??request.equipment)].sort()})),
+                    recoveryBudgets:structuredClone(contract.recoveryBudgets??[]),
+                    muscleWindowBudgets:structuredClone(contract.muscleWindowBudgets??[]),
+                    pairs:structuredClone(pairs),
+                    allowSupersets:request.preferences.allowSupersets===true&&
+                        program.nextEngine.request.restrictions.allowSupersets===true&&!program.config.noSupersets}},
                 protectedSlotIds,sessions,audit:built.proposal.audit};
             weeks.push(week);mapping.push({weekId:week.id,legacyProgramId:w.programId,
                 legacyWeekIndex:w.weekIndex,legacyAbsoluteWeek:w.absoluteWeek});
@@ -183,6 +204,31 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             legacyWeekIndex:m.legacyWeekIndex,legacyAbsoluteWeek:m.legacyAbsoluteWeek})))||
             weeks.reduce((n,w)=>n+w.audit.workingSets,0)!==percentage.proposal.totalWorkingSets))
             return fail('LEGACY_PERCENTAGE_CANDIDATE_MAPPING_MISMATCH');
+        if(request.currentWeekMode==='include_remaining'){
+            const scope=await reviewLegacyMigrationScope(capture,current,request),boundary=scope.proposal?.currentWeekBoundary;
+            const first=plan.weeks[0];
+            if(!boundary||mapping[0].legacyAbsoluteWeek!==boundary.absoluteWeek||percentage)
+                return fail('PARTIAL_WEEK_BOUNDARY_UNRESOLVED');
+            const initial=initializeCalendar(plan);
+            if(initial.status!=='calendar_ready')return fail('PARTIAL_WEEK_CALENDAR_UNRESOLVED',initial);
+            plan.calendar=initial.calendar;
+            for(const r of boundary.resolutions){
+                const entry=plan.calendar.entries.find(e=>e.weekId===first.id&&e.dayId===r.dayId);
+                if(!entry)return fail('PARTIAL_WEEK_CALENDAR_UNRESOLVED',r.dayId);
+                if(r.kind==='recorded_skip')Object.assign(entry,{status:'skipped',resolvedOn:r.date,
+                    skipReason:'legacy_recorded_skip'});
+                else Object.assign(entry,{status:'completed',date:r.date,completedOn:r.date,
+                    workoutId:'legacy-log:'+r.legacyRecordId,legacyRecordId:r.legacyRecordId,legacyReplayVerified:false});
+            }
+            // The whole existing current week remains immutable; only the
+            // unperformed sessions are eligible for new issuance.
+            first.status=boundary.resolutions.some(r=>r.kind==='legacy_logged')?'issued':'planned';
+            first.protectedSlotIds=[...new Set(first.sessions.flatMap(s=>s.exercises.map(e=>e.slotId)))];
+            plan.legacyCurrentWeekBoundary=structuredClone(boundary);
+            const today=boundary.resolutions.at(-1).date;
+            if(!validateCalendar(plan)||calendarToday(plan,today).next?.dayId!==boundary.nextDayId)
+                return fail('PARTIAL_WEEK_CALENDAR_CURSOR_MISMATCH');
+        }
         if(!validatePlanHistory(plan))return fail('LEGACY_CANDIDATE_HISTORY_INVALID');
         const proposal={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,
             normalizationFingerprint:normalized.reviewFingerprint,protectedThrough:normalized.proposal.protectedThrough,

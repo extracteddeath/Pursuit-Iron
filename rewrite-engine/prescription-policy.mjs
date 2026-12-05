@@ -117,6 +117,16 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
     for(const {row,visit} of selected){
         if(!visit||!byDay.has(visit.dayId)||!roles.has(visit.role))
             return {status:'unresolved',reason:'MISSING_ROLE_OR_ID'};
+        const seed=policy.seedRetainedRoster===true?policy.retainedRows?.find(r=>r.seeded===true&&r.exercise.slotId===row.optionId):null;
+        if(seed){
+            const e=seed.exercise;
+            if(seed.dayId!==visit.dayId||e.exerciseId!==visit.exerciseId||e.prescription.role!==visit.role||
+                e.activeSeconds!==visit.activeSeconds||e.setupSeconds!==visit.setupSeconds||
+                e.prescription.restSeconds!==visit.restSeconds||row.sets<e.sets||row.sets>seed.maximumSets)
+                return {status:'unresolved',reason:'SEEDED_PRESCRIPTION_MISMATCH',optionId:row.optionId};
+            byDay.get(visit.dayId).exercises.push({...structuredClone(e),sets:row.sets});
+            continue;
+        }
         let prescription=visitPrescription(definitions.get(visit.exerciseId),visit.role,phase,week,weeks,visit.effortContext);
         if(visit.reviewedRestSeconds!==undefined){
             if(visit.techniqueType!==undefined||visit.strengthStyle!==undefined||visit.percentage!==undefined||
@@ -199,7 +209,9 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             sets:row.sets,prescription,activeSeconds:visit.activeSeconds,setupSeconds:visit.setupSeconds});
     }
     const rank={primary_strength:0,secondary_strength:1,hypertrophy_compound:2,hypertrophy_isolation:3};
-    for(const s of sessions)s.exercises.sort((a,b)=>
+    const seedOrder=new Map((policy.retainedRows??[]).filter(r=>r.seeded).map((r,i)=>[r.exercise.slotId,i]));
+    for(const s of sessions)s.exercises.sort((a,b)=>policy.seedRetainedRoster===true?
+        (seedOrder.get(a.slotId)??Infinity)-(seedOrder.get(b.slotId)??Infinity):
         rank[a.prescription.role]-rank[b.prescription.role]||order(a.slotId,b.slotId));
     const checked=validateCatalogPairs(policy,policy.visits,definitions);
     if(checked.status!=='pairs_ready')return {status:'unresolved',reason:checked.reason};

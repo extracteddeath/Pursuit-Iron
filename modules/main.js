@@ -5,9 +5,10 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "./wizard-stability.js";
-import RootApp from "./App.js";
+import { appStorageOwnership, reviewIncumbentStartup } from "./app-storage-ownership.js";
 import { installAppMotion } from "./ui-motion.js";
 import { installNoticeLayout } from "./ui-layout.js";
+import { UiAction } from "./ui-primitives.js";
 /* Startup is not complete when createRoot().render() RETURNS — React/Preact may commit later.
    M44 marked __pursuitMounted too early, which could suppress the pre-mount fallback while the
    first render was still capable of failing. This sentinel runs only after a real commit. */
@@ -24,10 +25,46 @@ function BootCommit() {
     return null;
 }
 const rootEl = document.getElementById("root");
-try {
-    createRoot(rootEl).render(_jsxs(React.StrictMode, { children: [_jsx(RootApp, {}), _jsx(BootCommit, {})] }));
+// Do not evaluate the incumbent application until it has the origin
+// lease and has checked for a durable replacement-engine receipt.
+// This candidate still has no production replacement UI; show a safe
+// recovery surface rather than mounting either calculation owner.
+function AuthorityRecovery({reason,onRetry}) {
+    const busy=reason==="APP_STORAGE_BUSY";
+    return _jsxs("section", { className: "wpb-storage-gate",
+        "data-storage-busy": busy, "aria-labelledby":"storage-gate-title",
+        children: [_jsx("h1", { id:"storage-gate-title", children: busy?"Already open elsewhere":"Training workspace unavailable" }),
+            _jsx("p", { role: "status", children: busy?"Pursuit Iron is already open in another tab or app window. Use that window, or close it and try again here.":"The app could not establish exclusive access to your training data." }),
+            _jsx("p", { children: "This window has not changed your saved training or unfinished workout." }),
+            !busy&&_jsx("p", { children: "If an engine transfer was interrupted, use a compatible recovery build. Do not clear site data." }),
+            !busy&&_jsx("p", { children: reason }),
+            _jsx(UiAction, { variant: "primary", className:"wpb-primary-action", onClick:onRetry, children: "Try again" })] });
 }
-catch (err) {
-    window.__pursuitBootError = err instanceof Error ? err.message : String(err);
+const root=createRoot(rootEl);
+let bootPending=false;
+async function boot(){
+    if(bootPending)return;
+    bootPending=true;
+    let RootApp,reason;
+    try{
+        await appStorageOwnership.acquire();
+        const decision=await reviewIncumbentStartup({storage:globalThis.localStorage,
+            indexedDB:globalThis.indexedDB,ownership:appStorageOwnership});
+        if(decision.status==="incumbent_startup_ready"){
+            RootApp=(await import("./App.js")).default;
+            if(!appStorageOwnership.writable())RootApp=undefined;
+            if(!RootApp)reason="ENGINE_AUTHORITY_CHANGED_DURING_STARTUP";
+        }else reason=decision.reason;
+    }catch(error){reason=error?.code??error?.message??"ENGINE_STARTUP_UNRESOLVED";}
+    if(!RootApp)appStorageOwnership.release();
+    bootPending=false;
+    root.render(_jsxs(React.StrictMode,{children:[
+        RootApp?_jsx(RootApp,{}):_jsx(AuthorityRecovery,{reason,onRetry:retryBoot}),
+        _jsx(BootCommit,{})]}));
+}
+function retryBoot(){boot().catch(err=>{
+    bootPending=false;
+    window.__pursuitBootError=err instanceof Error?err.message:String(err);
     throw err;
-}
+});}
+retryBoot();

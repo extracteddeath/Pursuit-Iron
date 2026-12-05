@@ -1,3 +1,4 @@
+import {validEquipmentReceiptPartition,outsideEquipmentPosition} from './mixed-equipment-receipts.mjs';
 import {acceptedBelowRange} from './rep-flex.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {loadHundredths} from './load-inventory.mjs';
@@ -25,8 +26,18 @@ function inspectWeek(plan,week,receipts){
         expected.set(id,e);
     }
     if(!expected.size)return null;
-    let performed=0,planned=0,comparable=0,hardMisses=0,pain=0,interrupted=0,timeLimited=false,temporarySession=false;
-    for(const r of receipts){
+    let performed=0,planned=0,comparable=0,hardMisses=0,pain=0,interrupted=0,timeLimited=false,temporarySession=false,mixedEquipment=false;
+    const groups=new Map();
+    for(const r of receipts){const id=identity(r.weekId,r.dayId,r.identity?.slotId),g=groups.get(id)??[];g.push(r);groups.set(id,g);}
+    for(const group of groups.values()){
+        let r=group[0];
+        if(group.length>1){
+            if(!validEquipmentReceiptPartition(group)||group.some(x=>x.verified!==true||x.completed!==true))return null;
+            mixedEquipment=true;
+            // Aggregate positions for weekly performed-dose and discomfort
+            // observations only. Never treat this as a progression receipt.
+            r={...r,sets:group.flatMap(x=>x.sets.filter(s=>!outsideEquipmentPosition(s))).sort((a,b)=>a.position-b.position)};
+        }else if(r.mixedEquipment)return null;
         const id=identity(r.weekId,r.dayId,r.identity?.slotId),ex=expected.get(id);
         if(!ex||seen.has(id)||r.planId!==plan.id||r.identity.exerciseId!==ex.exerciseId||
             !key(r.receiptId)||r.verified!==true||r.completed!==true||
@@ -47,7 +58,7 @@ function inspectWeek(plan,week,receipts){
             if(s.interrupted===true||s.nonComparable===true||s.techniqueBreakdown===true){
                 interrupted++;continue;
             }
-            if(s.pain===true||s.rir===null||ex.prescription.owner==='manual'||
+            if(r.mixedEquipment||s.pain===true||s.rir===null||ex.prescription.owner==='manual'||
                 ex.prescription.percentageProtocol||ex.prescription.progressionMethod==='wave')continue;
             const scheme=ex.prescription.strengthScheme;
             if(scheme&&JSON.stringify(scheme)!==JSON.stringify(r.strengthScheme))continue;
@@ -63,7 +74,7 @@ function inspectWeek(plan,week,receipts){
             hardMisses:slotMisses,receiptId:r.receiptId});
     }
     if(seen.size!==expected.size)return null;
-    return {weekId:week.id,planned,performed,comparable,hardMisses,pain,interrupted,timeLimited,temporarySession,signals};
+    return {weekId:week.id,planned,performed,comparable,hardMisses,pain,interrupted,timeLimited,temporarySession,...(mixedEquipment?{mixedEquipment:true}:{}),signals};
 }
 // Validate known event-stream sources in the exact evidence window. Legacy
 // receipt-only histories retain their existing structural review path;
@@ -127,6 +138,7 @@ export function assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts}={
     }
     if(evidence.some(e=>e.pain>0))return result(plan,'athlete_review','PAIN_REPORTED',evidence,
         [{kind:'review_discomfort',authority:'athlete',reason:'PAIN_REPORTED'}]);
+    if(evidence.some(e=>e.mixedEquipment))return result(plan,'collecting_evidence','MIXED_EQUIPMENT_NOT_COMPARABLE_PHASE_EVIDENCE',evidence);
     if(evidence.some(e=>e.temporarySession))return result(plan,'collecting_evidence','TEMPORARY_TRAINING_NOT_PHASE_EVIDENCE',evidence);
     if(evidence.some(e=>e.timeLimited))return result(plan,'collecting_evidence','TIME_LIMITED_TRAINING_NOT_RECOVERY_EVIDENCE',evidence);
     if(evidence.some(e=>e.interrupted>0||e.performed*100<e.planned*80||
@@ -173,7 +185,7 @@ export function reviewRecoveryExit({plan,receipts,asOf,finishedWorkouts}={}){
         return fail('RECOVERY_RECEIPT_CHRONOLOGY_CONFLICT');
     if(after.pain>0)return result(plan,'athlete_review','PAIN_REPORTED',[after],
         [{kind:'review_discomfort',authority:'athlete',reason:'PAIN_REPORTED'}]);
-    if(after.temporarySession||after.timeLimited||after.interrupted>0||after.performed*100<after.planned*80||
+    if(before.mixedEquipment||after.mixedEquipment||after.temporarySession||after.timeLimited||after.interrupted>0||after.performed*100<after.planned*80||
         after.comparable*100<after.performed*80||after.hardMisses>0)
         return result(plan,'athlete_review','RECOVERY_EXIT_EVIDENCE_INSUFFICIENT',[after],
             [{kind:'review_training',authority:'athlete',reason:'RECOVERY_EXIT_EVIDENCE_INSUFFICIENT'}]);

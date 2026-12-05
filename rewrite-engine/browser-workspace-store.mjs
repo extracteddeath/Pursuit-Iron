@@ -1,7 +1,10 @@
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
+import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
+import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
 
-export const REWRITE_WORKSPACE_DB='pursuit-iron-rewrite-workspace-v1';
+import {ENGINE_WORKSPACE_DB} from '../modules/app-storage-ownership.js';
+export const REWRITE_WORKSPACE_DB=ENGINE_WORKSPACE_DB;
 const STORE='workspace',KEY='current';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const valid=w=>w&&Number.isSafeInteger(w.revision)&&w.revision>=0&&
@@ -12,11 +15,14 @@ const hash=async w=>fingerprint(w);
 // Single authoritative snapshot, not a second calculation path. Explicit
 // initialization only. The app's origin ownership lock must already be held.
 // Migration/activation and backup import are separate reviewed operations.
-export async function openBrowserWorkspaceStore({indexedDB,ownership}={}){
+export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGuard}={}){
     if(typeof indexedDB?.open!=='function'||typeof ownership?.require!=='function'||
         typeof ownership?.writable!=='function')fail('WORKSPACE_STORAGE_CONTRACT_REQUIRED');
     ownership.require();
-    const owned=()=>{if(!ownership.writable())fail('WORKSPACE_OWNERSHIP_REQUIRED');};
+    const owned=()=>{
+        if(!ownership.writable())fail('WORKSPACE_OWNERSHIP_REQUIRED');
+        if(authorityGuard!==undefined&&authorityGuard()!==true)fail('WORKSPACE_ENGINE_AUTHORITY_CHANGED');
+    };
     owned();
     const db=await new Promise((resolve,reject)=>{
         const request=indexedDB.open(REWRITE_WORKSPACE_DB,1);
@@ -88,6 +94,29 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership}={}){
         if(!prior||prior.workspace.revision!==expected.revision||prior.fingerprint!==expected.fingerprint)
             return false;
         if(restoring&&(prior.workspace.activeWorkout||next.activeWorkout))fail('ACTIVE_WORKOUT_RESTORE_LOCK');
+        // Once a library is materialized, normal training and plan writes
+        // must carry the exact original archive and migration receipt.
+        // Only the separately reviewed restore operation may replace a
+        // complete workspace. No per-set re-generation of archived plans.
+        const oldMigration=prior.workspace.legacyLibraryMaterialization;
+        const newMigration=next.legacyLibraryMaterialization;
+        if(!restoring&&oldMigration!==undefined){
+            if(JSON.stringify(oldMigration)!==JSON.stringify(newMigration)||
+                JSON.stringify(prior.workspace.legacyLibraryStage)!==JSON.stringify(next.legacyLibraryStage))
+                fail('MATERIALIZED_LIBRARY_ARCHIVE_IMMUTABLE');
+        }else if(newMigration!==undefined&&!await verifyLibraryMaterialization(next))
+            fail('INVALID_LIBRARY_MATERIALIZATION_RECEIPT');
+        const oldAuthority=prior.workspace.engineAuthority,newAuthority=next.engineAuthority;
+        // Once assigned, even a restore cannot silently erase or replace
+        // this device's owner. Cross-device adoption is a separate review.
+        if(oldAuthority!==undefined){
+            if(JSON.stringify(oldAuthority)!==JSON.stringify(newAuthority)||
+                JSON.stringify(oldMigration)!==JSON.stringify(newMigration)||
+                JSON.stringify(prior.workspace.legacyLibraryStage)!==JSON.stringify(next.legacyLibraryStage))
+                fail('ENGINE_AUTHORITY_RECEIPT_IMMUTABLE');
+        }else if(newAuthority!==undefined){
+            if(restoring||!await verifyBrowserEngineAuthority(next))fail('INVALID_ENGINE_AUTHORITY_ASSIGNMENT');
+        }
         const replacement=await encode(next);
         return transaction('readwrite',(actual,store,finish)=>{
             if(actual!==prior.raw){finish(false);return;}
@@ -96,6 +125,9 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership}={}){
     }
     return {
         close,
+        // Presentation-only projections may verify the live origin lease
+        // without cloning or replaying the entire saved library each tick.
+        assertCurrent:current,
         async initializeEmpty({accepted}={}){
             if(accepted!==true)fail('EXPLICIT_WORKSPACE_INITIALIZATION_REQUIRED');
             const raw=await encode({revision:0,plans:[],history:[],activeWorkout:null});

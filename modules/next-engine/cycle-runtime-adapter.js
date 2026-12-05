@@ -1913,7 +1913,7 @@ function generateRetargetedForecast(context) {
 // rounded back above a useful taper envelope. Reduce only surplus, engine-
 // owned accessory work, with the same executable audit as forecast staging.
 // This is an upper preference, never a reason to force an unsafe cut.
-function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap){
+function trimForecastPeakWeekOverhang(candidate,source,predecessor,legacyExercises,entryCap){
     const request=normalizeRequest(candidate.nextEngine.request),weeks=Number(candidate.config.weeks??candidate.weeks);
     if(weeks<2||source.nextEngine?.cycleTemplate?.preview!==true||source.config?.deload||
         source.config?.percentScheme||source.config?.progression==='manual'||hasExplicitWeekRoster(source)||
@@ -1929,10 +1929,16 @@ function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap)
     const count=v=>totalSets(v),snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises,null,projectionContext);
     let current=candidate;
     const changes=[];
+    const opening=snapshot(current,1);
+    if(!opening||opening.missing)return candidate;
+    // The entry cap is a limit, not an issued prescription. A candidate
+    // starting below it must taper relative to its own executable opening.
+    const realizedEntry=Math.min(entryCap,count(opening));
     for(let week=2;week<=weeks;week++){
         let before=snapshot(current,week);
-        if(!before||before.missing)continue;
-        const ceiling=Math.floor(entryCap*(1-.18*(week-1)/(weeks-1))+.0001);
+        const priorWeek=snapshot(current,week-1);
+        if(!before||before.missing||!priorWeek||priorWeek.missing)continue;
+        const ceiling=Math.min(count(priorWeek),Math.floor(realizedEntry*(1-.18*(week-1)/(weeks-1))+.0001));
         const limit=Math.max(0,count(before)-ceiling);
         for(let step=0;step<limit;step++){
             const recovery=assessWeeklyRecovery(before.sessions,request);
@@ -1969,6 +1975,7 @@ function trimForecastPeakWeekOverhang(candidate,source,legacyExercises,entryCap)
                 if(!proposal)continue;
                 const {candidate:proposed,after}=proposal;
                 if(!after||after.missing||count(after)!==count(before)-1||after.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
+                    forecastPeakCoverageDeficit(predecessor,after.sessions,request)>0||
                     targets.some(t=>after.regions[t.region]+.001<Math.min(before.regions[t.region],t.mev)))continue;
                 if(prescriptions.some(p=>{
                     const x=before.muscleLedger[p.muscle],y=after.muscleLedger[p.muscle],focused=['primary','specialization','high'].includes(p.priority);
@@ -2019,7 +2026,7 @@ function realizeLatePhaseForecast(context,transition,allocateId) {
             program=trimmed;candidate=buildCandidate(program);
         }
         ({program,candidate}=consolidateForecastPeakPairs(program,candidate,source,snapshot,effectiveRequest,spec.weeks,cap,legacyExercises,buildCandidate));
-        candidate=trimForecastPeakWeekOverhang(candidate,source,legacyExercises,cap);
+        candidate=trimForecastPeakWeekOverhang(candidate,source,snapshot,legacyExercises,cap);
         candidate=consolidateExecutablePeakAccessories(candidate,source,snapshot,legacyExercises,retainedExerciseKeys);
     }
     const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);

@@ -1,17 +1,34 @@
+import {readTrainingProfile,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
+import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
+import {readInjuryJournal,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
+import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCatalogInjuryAdjustment} from './injury-catalog.mjs';
+import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
+import {reviewStrengthClub} from './strength-club.mjs';
+import {reviewAchievements} from './achievements.mjs';
+import {referenceOnlyHistoryCoverage} from './performance-records.mjs';
+import {decodeLegacySharedWeek} from './legacy-program-share.mjs';
+import {exportSharedWeek,decodeSharedWeek,exportSharedCycle,decodeSharedCycle} from './program-sharing.mjs';
 import {projectStrengthProfile} from './strength-profile.mjs';
+import {projectStrengthStandards,projectStrengthStandardsTrend,projectStrengthScoreAttribution} from './strength-standards.mjs';
 import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewPlateLoading} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,commitTrainingNote} from './training-notes.mjs';
+import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
+import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
+import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
-import {startScheduledWorkout,commitScheduledTraining,reviewScheduledPerformance,
+import {projectWorkoutClock} from './workout-clock.mjs';
+import {startScheduledWorkout,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
-    reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
+    reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo} from './scheduled-workout.mjs';
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
@@ -20,12 +37,24 @@ const clone=v=>structuredClone(v);
 // synthesized here. All review and mutation commands delegate to the
 // existing owners; no incumbent fallback, automatic approval or rebase.
 // Durable snapshots, not React state, own the current revisions.
-export function createBrowserTrainingController(store){
+export function createBrowserTrainingController(store,{legacyMigration=null}={}){
     if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function')
         throw new Error('REWRITE_WORKSPACE_STORE_REQUIRED');
-    async function readView(request){
-        const {planId,today}=clone(request??{});
-        const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
+    // Bind the source and origin owner at construction; a screen command
+    // cannot substitute a different store, catalog or ownership object.
+    const migration=legacyMigration===null?null:{
+        storage:legacyMigration.storage,ownership:legacyMigration.ownership,
+        baseCatalog:clone(legacyMigration.baseCatalog)
+    };
+    function migrationReady(){
+        if(typeof migration?.storage?.getItem!=='function'||typeof migration?.ownership?.require!=='function'||
+            typeof migration?.ownership?.writable!=='function'||!Array.isArray(migration?.baseCatalog))return false;
+        migration.ownership.require();
+        return migration.ownership.writable();
+    }
+    function projectView(w,request){
+        const {planId,today}=request??{};
+        const plan=w.plans.find(p=>p.id===planId);
         if(!plan)return refused('SELECTED_PLAN_REQUIRED');
         const calendar=calendarToday(plan,today);
         if(calendar.status!=='calendar_ready')return refused(calendar.reason,calendar);
@@ -47,17 +76,126 @@ export function createBrowserTrainingController(store){
             canStart:!active&&calendar.issueEligible,
             canResume:!!active};
     }
+    async function readView(request){return projectView(await store.read(),clone(request));}
+    let clockView=null;
+    // Home, Plan and Workout derive from one durable snapshot. A running
+    // workout owns selection even if the screen requested a different plan.
+    async function readTrainingScreen({planId,today}={}){
+        clockView=null;
+        const w=await store.read();
+        const activeId=w.activeWorkout?.issuance?.planId;
+        const requested=activeId??planId??w.legacyLibraryMaterialization?.selectedPlanId??null;
+        const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
+            name:p.preferences?.name??p.name??p.id,split:p.preferences?.split??null,
+            weeks:p.weeks.length,mode:trainingModeView(p)}));
+        if(!requested||!w.plans.some(p=>p.id===requested)){
+            if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library};
+        }
+        const view=projectView(w,{planId:requested,today});
+        if(view.status!=='training_view_ready')return view;
+        if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor)};
+        return {status:'training_screen_ready',workspaceRevision:w.revision,library,
+            selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
+            hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
+            hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
+            workoutClockAnchor:w.workoutClockAnchor?clone(w.workoutClockAnchor):null};
+    }
     // Review does not alter the store, and the returned proposal is not a
     // grant of consent. Exact revision-bound acceptance stays in CAS.
     return Object.freeze({
         readView,
+        readTrainingScreen,
+        // Display-only timer projection from the already replay-verified
+        // screen snapshot. Every mutating event still reads durable data
+        // and verifies the clock/revision again before compare-and-swap.
+        async projectScreenClock({workspaceRevision,workoutRevision,sample}={}){
+            if(typeof store.assertCurrent!=='function')return reviewScheduledWorkoutClock(await store.read(),clone(sample));
+            store.assertCurrent();
+            if(!clockView||clockView.workspaceRevision!==workspaceRevision||clockView.state.revision!==workoutRevision)
+                return refused('WORKOUT_CLOCK_VIEW_STALE');
+            return projectWorkoutClock(clockView.state,clockView.anchor,clone(sample));
+        },
         async compareBlocks(request){request=clone(request);return reviewPlanComparison({...request,workspace:await store.read()});},
         async readLibrary(){
             const w=await store.read();
             return {workspaceRevision:w.revision,plans:clone(w.plans),
                 activeWorkoutId:w.activeWorkout?.workoutId??null};
         },
+        async inspectLegacyLibrary(){
+            if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
+            return reviewLegacyLibraryInventory(migration.storage,{ownership:migration.ownership});
+        },
+        async reviewLegacyLibraryStage({inventory,requests,replaceStageFingerprint}={}){
+            if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
+            return reviewLibraryStage(await store.read(),migration.storage,
+                {ownership:migration.ownership,baseCatalog:migration.baseCatalog,inventory:clone(inventory),requests:clone(requests),replaceStageFingerprint});
+        },
+        async acceptLegacyLibraryStage({inventory,requests,review,approval,operationId,replaceStageFingerprint}={}){
+            if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
+            return commitLibraryStage(store,migration.storage,{ownership:migration.ownership,
+                baseCatalog:migration.baseCatalog,inventory:clone(inventory),requests:clone(requests),
+                review:clone(review),approval:clone(approval),operationId,replaceStageFingerprint});
+        },
+        async readLegacyLibraryStage(){
+            const w=await store.read(),stage=w.legacyLibraryStage;
+            if(stage===undefined)return {status:'library_stage_absent',workspaceRevision:w.revision};
+            if(!await verifyLibraryStageArchive(w))return refused('LEGACY_LIBRARY_STAGE_INTEGRITY_REQUIRED');
+            const current=migrationReady()?await verifyLegacyLibraryInventory(migration.storage,{
+                status:'legacy_library_inventory_ready',packet:stage.inventory,
+                inventoryFingerprint:stage.batch.inventoryFingerprint},{ownership:migration.ownership}):null;
+            // Deliberately omit raw bytes and candidate plan payloads from
+            // the ordinary view. A reviewed archive is not active training.
+            return {status:'library_stage_view_ready',workspaceRevision:w.revision,
+                stagedAtRevision:stage.stagedAtRevision,stageFingerprint:stage.integrityFingerprint,sourceCurrent:current===null?null:
+                    current.status==='legacy_library_inventory_verified',
+                activeSource:clone(stage.inventory.activeSource),history:clone(stage.inventory.history),
+                sources:stage.batch.results.map(r=>({kind:r.kind,sourceId:r.sourceId,status:r.status,
+                    ...(r.newPlanId!==undefined?{newPlanId:r.newPlanId}:{}),
+                    ...(r.protectedThrough!==undefined?{protectedThrough:r.protectedThrough}:{})})),
+                activationBlocked:true,mayActivate:false};
+        },
+        async reviewLegacyCutover({requests,today,calendarChoices}={}){
+            if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
+            return reviewLibraryCutoverContinuity(await store.read(),migration.storage,
+                {ownership:migration.ownership,baseCatalog:migration.baseCatalog,requests:clone(requests),today,calendarChoices:clone(calendarChoices)});
+        },
+        async materializeReviewedLegacyLibrary({requests,today,calendarChoices,review,approval,operationId}={}){
+            if(!migrationReady())return refused('LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
+            return commitReviewedLibraryMaterialization(store,migration.storage,{
+                ownership:migration.ownership,baseCatalog:migration.baseCatalog,requests:clone(requests),today,
+                calendarChoices:clone(calendarChoices),review:clone(review),approval:clone(approval),operationId});
+        },
+        async readLegacyLibraryMaterialization(){
+            const w=await store.read();
+            if(!w.legacyLibraryMaterialization)return {status:'library_materialization_absent'};
+            if(!await verifyLibraryMaterialization(w))return refused('LEGACY_LIBRARY_MATERIALIZATION_INTEGRITY_REQUIRED');
+            return {status:'library_materialization_ready',receipt:clone(w.legacyLibraryMaterialization),
+                productionActivation:false,mayActivate:false};
+        },
+        async readArchivedHistory(request){
+            return readArchivedLegacyHistory(await store.read(),clone(request));
+        },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
+        async reviewMigratedPlan(request,catalog){
+            request=clone(request);catalog=clone(catalog);
+            const w=await store.read(),p=w.plans.find(p=>p.id===request.planId);
+            if(!p||!['optimize','refresh'].includes(request.operation))return refused('MIGRATED_PLAN_OPERATION_UNSUPPORTED');
+            const mapped=await reviewMigratedConstruction(w,request,catalog);
+            if(mapped.status!=='migrated_construction_ready')return mapped;
+            const scope=p.weeks.filter(w=>w.status==='planned').map(w=>w.id);
+            if(!scope.length)return refused('NO_UNISSUED_WEEKS');
+            const q={operation:request.operation,sourcePlanId:p.id,
+                expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                scopeWeekIds:scope,construction:mapped.construction,recordConstructionRecipe:true,
+                retentionMode:'constructive'};
+            const first=await reviewPlanOperation(w,q);
+            if(mapped.construction.input.seedRetainedRoster===true||first.status!=='operation_unresolved'||
+                !['CONSTRUCTION_UNRESOLVED','DOSE_REDUCTION_REQUIRES_REVIEW','PROTECTED_PROGRAMMING_CHANGED'].includes(first.reason))return first;
+            const seeded=await reviewPlanOperation(w,{...q,construction:{...q.construction,input:{...q.construction.input,
+                seedRetainedRoster:true,seedAccessoryCap:request.volumeApproach==='high_volume'?5:4}}});
+            return seeded.status==='operation_unresolved'?{...first,seededAttempt:{reason:seeded.reason,detail:seeded.detail}}:seeded;
+        },
         async reviewRenewal(request){request=clone(request);return reviewContinuousRenewal(await store.read(),request);},
         async acceptPlan(review,approval,operationId){
             return commitPlanReview(store,clone(review),clone(approval),operationId);
@@ -65,14 +203,16 @@ export function createBrowserTrainingController(store){
         async undoPlan(request){return undoPlanCommit(store,clone(request));},
         async reviewStart(request){
             request=clone(request);
-            const w=await store.read(),r=startScheduledWorkout(w,request);
-            // Clocked issuance is committed only by the clock-aware
-            // transaction owner. Don't expose an unclocked approximation.
-            if(request?.clockSample!==undefined)return refused('CLOCKED_START_REVIEW_REQUIRES_CLOCK_AUTHORITY');
+            const w=await store.read();
+            // Review the exact same clock-aware issuance owner that commits
+            // the transaction. The proposed clock anchor remains read-only.
+            const r=request?.clockSample!==undefined?
+                applyClockedScheduledTraining(w,request,'start'):startScheduledWorkout(w,request);
             if(r.status!=='training_ready')return r;
             return {status:'workout_start_review',workspaceRevision:w.revision,
                 request,issuance:clone(r.workspace.activeWorkout.issuance),
-                rows:clone(r.workspace.activeWorkout.rows),mayAutoApply:false};
+                rows:clone(r.workspace.activeWorkout.rows),
+                ...(r.workspace.workoutClockAnchor?{clockAnchor:clone(r.workspace.workoutClockAnchor)}:{}),mayAutoApply:false};
         },
         async start(request){return commitScheduledTraining(store,clone(request),'start');},
         async event(request){return commitScheduledTraining(store,clone(request),'event');},
@@ -89,7 +229,73 @@ export function createBrowserTrainingController(store){
         async restoreBackup(request){return restoreWorkspaceBackup(store,clone(request));},
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},
+        async readTrainingProfile(asOf){return readTrainingProfile(await store.read(),asOf);},
+        async saveProfileEvent(request){return commitProfileEvent(store,clone(request));},
+        async bodyWeightTrend(options){return projectBodyWeightTrend(await store.read(),clone(options));},
+        async bodyMeasurementTrend(options){return projectBodyMeasurementTrend(await store.read(),clone(options));},
+        async historicalBodyWeight(request){return reviewHistoricalBodyWeight(await store.read(),clone(request));},
+        async savedStrengthStandards(request){
+            const w=await store.read(),r=savedStrengthOptions(w,clone(request));
+            if(r.status!=='saved_strength_options_ready')return r;
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            if(performance.status!=='performance_review')return performance;
+            if(performance.strengthEvidence.some(e=>e.completedAt>request.asOf))return refused('STRENGTH_PROFILE_TIME_PRECEDES_HISTORY');
+            const view=projectStrengthStandards(performance,r.options);
+            return {...view,profileProvenance:r.provenance};
+        },
+        async savedStrengthAttribution(request,historical){
+            const w=await store.read(),r=savedStrengthOptions(w,clone(request));
+            if(r.status!=='saved_strength_options_ready')return r;
+            if(historical?.at>=request.asOf)return refused('HISTORICAL_SCORE_MUST_PRECEDE_CURRENT_PROFILE');
+            const weight=reviewHistoricalBodyWeight(w,clone(historical));
+            if(weight.status!=='historical_bodyweight_ready')return weight;
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            if(performance.status!=='performance_review')return performance;
+            if(performance.strengthEvidence.some(e=>e.completedAt>request.asOf))return refused('STRENGTH_PROFILE_TIME_PRECEDES_HISTORY');
+            const view=projectStrengthScoreAttribution(performance,r.options,{at:weight.at,bodyWeight:weight.bodyWeight});
+            return {...view,profileProvenance:r.provenance,historicalWeightProvenance:weight};
+        },
+        async strengthStandardsTrend(options){return projectStrengthStandardsTrend(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true}),clone(options));},
+        async strengthScoreAttribution(options,historical){return projectStrengthScoreAttribution(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true}),clone(options),clone(historical));},
+        async strengthStandards(options){return projectStrengthStandards(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true}),clone(options));},
+        async exportSharedWeek({planId,weekId,title}={}){
+            const w=await store.read();return exportSharedWeek(w.plans.find(p=>p.id===planId),weekId,title);
+        },
+        async exportSharedCycle({planId,title,includeSpecialized=false}={}){
+            const w=await store.read();return exportSharedCycle(w.plans.find(p=>p.id===planId),title,{includeSpecialized});
+        },
+        async decodeSharedCycle(code){return decodeSharedCycle(code);},
+        async decodeSharedWeek(code){return typeof code==='string'&&/^\s*PI2-/i.test(code)?decodeLegacySharedWeek(code):decodeSharedWeek(code);},
         async strengthProfile(options){options=clone(options);return projectStrengthProfile(reviewScheduledPerformance(await store.read()),options);},
+        async strengthClub(options){return reviewStrengthClub((await store.read()).finishedWorkouts??[],clone(options));},
+        async achievements(options){
+            const w=await store.read(),finished=w.finishedWorkouts??[],ids=new Set(finished.map(s=>s.workoutId));
+            const unmatched=new Set((w.coachingReceipts??[]).filter(r=>!ids.has(r.workoutId)).map(r=>r.workoutId));
+            // Imported raw history is not independently replayable yet.
+            // Do not present a partial board as the user's complete lifetime level.
+            const reference=referenceOnlyHistoryCoverage(w);
+            if(reference.rawRecords===null)return refused('RAW_HISTORY_COVERAGE_UNRESOLVED');
+            return reviewAchievements(finished,{...clone(options),unmatchedHistoryCount:unmatched.size+reference.rawRecords,
+                archivedHistoryCount:reference.archivedRecords});
+        },
+        async reviewEquipmentSwitchUndo(request){return reviewScheduledEquipmentSwitchUndo(await store.read(),clone(request));},
+        async reviewEquipmentSwitch(request){return reviewScheduledEquipmentSwitch(await store.read(),clone(request));},
+        async readGyms(){return readGymRegistry(await store.read());},
+        async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
+        async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
+        async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},
+        async reviewStagedCalibration(request){return reviewStagedLegacyCalibration(await store.read(),clone(request));},
+        async acceptStagedCalibration(request,review,approval){return acceptStagedLegacyCalibration(await store.read(),clone(request),clone(review),clone(approval));},
+        async readInjuries(){return readInjuryJournal(await store.read());},
+        async reviewLegacyInjuries(request){return reviewLegacyInjuryImport(await store.read(),clone(request));},
+        async importLegacyInjuries(args){return commitLegacyInjuryImport(store,clone(args));},
+        async saveInjury(request){return commitInjuryEvent(store,clone(request));},
+        async reviewCatalogInjuryRestrictions(){return reviewCatalogInjuryRestrictions(await store.read());},
+        async reviewCatalogInjuryAdjustment(request){return reviewCatalogInjuryAdjustment(await store.read(),clone(request));},
+        async applyCatalogInjuryAdjustment(args){return commitCatalogInjuryAdjustment(store,clone(args));},
+        async reviewInjuryRestrictions(parts){return reviewInjuryRestrictions(await store.read(),clone(parts));},
+        async reviewInjuryAdjustment(request,parts){return reviewInjuryAdjustment(await store.read(),clone(request),clone(parts));},
+        async applyInjuryAdjustment(args){return commitInjuryAdjustment(store,clone(args));},
         async reviewPerformance(){return reviewScheduledPerformance(await store.read());},
         async reviewReceiptRepair(workoutId){return reviewFinishedReceiptRepair(await store.read(),workoutId);},
         async repairReceipts(request){return commitScheduledTraining(store,clone(request),'history_receipt_repair');}

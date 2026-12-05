@@ -1,0 +1,71 @@
+import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace,createAppStorageOwnership} from '../modules/app-storage-ownership.js';
+import {resolveBrowserEngineAuthority} from './browser-engine-authority.mjs';
+import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+
+const refused=(reason)=>({status:'rewrite_bootstrap_unresolved',reason,allowLegacy:false,allowRewrite:false});
+// A separate production entry point can open this controller only after
+// owning the origin lease. No new database, initialization, legacy fallback,
+// migration command or caller-supplied calculation engine on this route.
+export async function openAuthorizedRewriteTraining({storage,indexedDB,ownership}={}){
+    let store;
+    try{
+        if(typeof ownership?.require!=='function'||typeof ownership?.writable!=='function')
+            return refused('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        ownership.require();
+        if(!ownership.writable())return refused('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        const marker=storage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+        if(marker===null)return refused('ENGINE_AUTHORITY_FENCE_MISSING');
+        const source=storage.getItem('wpb:v1'),live=storage.getItem('wpb:live');
+        // Compare exact already-validated bytes at transaction boundaries.
+        // No legacy parsing, hashing or prescription calculation per set.
+        const guard=()=>{try{return storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===marker&&
+            storage.getItem('wpb:v1')===source&&storage.getItem('wpb:live')===live;}
+            catch{return false;}};
+        const existing=await inspectExistingEngineWorkspace(indexedDB);
+        if(!existing||!guard())return refused('ENGINE_AUTHORITY_WORKSPACE_MISSING_OR_CHANGED');
+        store=await openBrowserWorkspaceStore({indexedDB,ownership,authorityGuard:guard});
+        const workspace=await store.read(),authority=await resolveBrowserEngineAuthority(workspace,storage,ownership);
+        if(authority.status!=='rewrite_authority_ready'||!guard()){
+            store.close();return refused(authority.reason??'ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');
+        }
+        const controller=createBrowserTrainingController(store);
+        return {status:'rewrite_bootstrap_ready',allowLegacy:false,allowRewrite:true,
+            selectedPlanId:workspace.legacyLibraryMaterialization.selectedPlanId,
+            controller,close:()=>store.close()};
+    }catch(error){store?.close();return refused(error?.code??error?.message??'REWRITE_BOOTSTRAP_FAILED');}
+}
+
+// Candidate replacement route. The incumbent singleton cannot acquire
+// a lease when the fence exists; use the SAME origin lock with a guard
+// bound to the exact fence bytes. This route never writes a fence,
+// initializes a workspace or falls back to incumbent execution.
+export async function openFencedRewriteRoute({storage,indexedDB,locks}={}){
+    let owner,opened;
+    try{
+        const marker=storage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+        if(marker===null)return refused('ENGINE_AUTHORITY_FENCE_MISSING');
+        const unchanged=()=>{try{return storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===marker;}
+            catch{return false;}};
+        owner=createAppStorageOwnership(locks,{authorityAvailable:unchanged});
+        await owner.acquire();
+        if(!owner.writable())throw Error('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');
+        opened=await openAuthorizedRewriteTraining({storage,indexedDB,ownership:owner});
+        if(opened.status!=='rewrite_bootstrap_ready'){
+            await owner.release();return opened;
+        }
+        if(!owner.writable()){
+            opened.close();await owner.release();return refused('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');
+        }
+        let closing;
+        return {...opened,close:()=>{
+            if(!closing)closing=(async()=>{
+                try{opened.close();}finally{await owner.release();}
+            })();
+            return closing;
+        }};
+    }catch(error){
+        try{opened?.close?.();}finally{await owner?.release();}
+        return refused(error?.code??error?.message??'REWRITE_ROUTE_FAILED');
+    }
+}

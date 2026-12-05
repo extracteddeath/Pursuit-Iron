@@ -1,3 +1,4 @@
+import {validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts,performanceComparisonContext} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
@@ -18,7 +19,7 @@ const identity=r=>JSON.stringify([r.dayId,r.identity.slotId,r.identity.exerciseI
         // An experiment deliberately adds one set at the same rest policy.
         // Preserve changes in rest, but not repeated identical positions.
         working:r.observedRest.working.filter((v,i,a)=>i===0||!eq(v,a[i-1]))}:null]);
-const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&
+const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&!r.mixedEquipment&&!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&
     !r.clockInterruptedExposure&&!r.observedTechniqueAdverse&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
     r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.recordIneligible!==true&&s.rir!==null);
 
@@ -62,12 +63,16 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},interna
             for(const r of actual){
                 techniques.set(r.receiptId,performanceComparisonContext(replay.state,r));
             }
-            if(actual.length!==session.exercises.length||session.exercises.some(e=>!actual.some(r=>
-                r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.plannedWorkingSets===e.sets)))
-                return fail('ACTUAL_ROSTER_MISMATCH',w.id);
+            const bySlot=new Map();
+            for(const r of actual){const group=bySlot.get(r.identity.slotId)??[];group.push(r);bySlot.set(r.identity.slotId,group);}
+            if(bySlot.size!==session.exercises.length||session.exercises.some(e=>{
+                const group=bySlot.get(e.slotId);
+                return !group||group.some(r=>r.identity.exerciseId!==e.exerciseId||r.plannedWorkingSets!==e.sets)||
+                    (group.length>1?!validEquipmentReceiptPartition(group):group[0].mixedEquipment===true);
+            }))return fail('ACTUAL_ROSTER_MISMATCH',w.id);
             receipts.push(...actual);
-            rows.push({dayId:session.dayId,exercises:actual.map(r=>({slotId:r.identity.slotId,
-                exerciseId:r.identity.exerciseId,sets:r.sets.filter(s=>s.status==='performed').length}))
+            rows.push({dayId:session.dayId,exercises:session.exercises.map(e=>({slotId:e.slotId,
+                exerciseId:e.exerciseId,sets:bySlot.get(e.slotId).flatMap(r=>r.sets).filter(s=>s.status==='performed').length}))
                 .filter(e=>e.sets>0)});
         }
         const stored=storedByWeek.get(w.id)??[];

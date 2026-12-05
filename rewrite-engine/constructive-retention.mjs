@@ -1,5 +1,8 @@
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {validReviewedRest} from './prescription-policy.mjs';
+import {validProgressionContext} from './phase-load-continuity.mjs';
+import {compileTechnique} from './technique-policy.mjs';
+import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 
 const fail=(reason,detail=null)=>({status:'retention_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -21,7 +24,40 @@ export function retainedIds(week){
 // prescriptions are restored only when the same audited visit/count/timing
 // was selected; advanced techniques need their original compile context.
 export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}){
-    const ids=retainedIds(source),rows=new Map(),visits=new Map(policy.visits.map(v=>[v.id,structuredClone(v)]));
+    const owned=retainedIds(source),seed=policy.seedRetainedRoster===true&&preserveDose;
+    if(seed&&policy.preserveRetainedFractionalDose===true){
+        // The archive recorded actual per-week visit caps, which may
+        // change through a taper. A block-wide minimum cap can refuse
+        // a perfectly valid earlier roster. Reuse only the audited
+        // original day's exact limits and stock; never relax the source.
+        const limits=source.constructionLimits,swap=limits?.swapPolicy;
+        if(limits?.schemaVersion!==1||source.audit?.status!=='pass'||!swap||
+            !Array.isArray(limits.days)||!Array.isArray(swap.dayEquipment)||
+            !same([...new Set(swap.equipment)].sort(),[...new Set(policy.equipment)].sort())||
+            !same([...new Set(swap.excludedExerciseIds)].sort(),[...new Set(policy.excludedExerciseIds)].sort())||
+            swap.allowBodyweight!==policy.allowBodyweight)
+            return fail('MIGRATED_SEEDED_CLOCK_CONTRACT_REQUIRED');
+        const days=[];
+        for(const d of policy.days){
+            const original=limits.days.find(x=>x.dayId===d.id),stock=swap.dayEquipment.find(x=>x.dayId===d.id);
+            if(!original||!stock||!same([...new Set(stock.equipment)].sort(),
+                [...new Set(d.equipmentOverride??policy.equipment)].sort()))
+                return fail('MIGRATED_SEEDED_DAY_CONTRACT_MISMATCH',d.id);
+            days.push({...d,maximumSeconds:original.maximumSeconds,overheadSeconds:original.overheadSeconds,
+                minVisits:original.minVisits,maxVisits:original.maxVisits,maxBarbellVisits:original.maxBarbellVisits,
+                equipmentOverride:structuredClone(stock.equipment)});
+        }
+        if(days.length!==limits.days.length)return fail('MIGRATED_SEEDED_DAY_CONTRACT_MISMATCH');
+        policy={...policy,days,recoveryBudgets:structuredClone(swap.recoveryBudgets??[]),
+            muscleWindowBudgets:structuredClone(swap.muscleWindowBudgets??[]),
+            allowSupersets:swap.allowSupersets===true,pairs:structuredClone(swap.pairs??[])};
+    }
+    if(seed&&source.sessions.some(s=>s.exercises.some(e=>
+        e.prescription?.legacyPercentageReference||e.prescription?.percentageProtocol||
+        e.prescription?.strengthScheme||e.prescription?.straightCurve)))
+        return fail('SEEDED_ADVANCED_ROSTER_REQUIRES_REVIEW');
+    const ids=seed?new Set(source.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))):owned;
+    const rows=new Map(),visits=new Map((seed?[]:policy.visits).map(v=>[v.id,structuredClone(v)]));
     const defs=new Map(catalog.map(e=>[e.id,e])),days=new Set(policy.days.map(d=>d.id));
     const pairs=structuredClone(policy.pairs??[]),pairedIds=new Set();
     for(const s of source.sessions)for(const g of s.executionGroups??[]){
@@ -49,16 +85,37 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         const context=p.techniqueContext;
         const recovered=p.advancedTechnique&&context&&context.phase===source.phase&&
             ['intermediate','advanced'].includes(context.experience)&&['manual','authored','automatic'].includes(context.source);
+        if(seed&&p.legacyEffortProfile&&(!owned.has(e.slotId)||
+            !same(p.legacyEffortProfile,compileLegacyEffortProfile({profile:p.legacyEffortProfile.profile,
+                range:p.legacyEffortProfile.range,sets:e.sets,role:p.role}))))
+            return fail('RETAINED_EFFORT_PROFILE_MISMATCH',e.slotId);
+        if(seed&&p.advancedTechnique){
+            const protocol=recovered?compileTechnique(ex,p.role,source.phase,context.experience,p.advancedTechnique.type):null;
+            if(protocol?.status!=='technique_compiled'||!same(protocol.proposal,p.advancedTechnique)||!owned.has(e.slotId))
+                return fail('RETAINED_TECHNIQUE_PROTOCOL_MISMATCH',e.slotId);
+        }
         if(p.advancedTechnique&&prior?.techniqueType!==p.advancedTechnique.type&&!recovered)
             return fail('RETAINED_TECHNIQUE_CONTEXT_REQUIRED',e.slotId);
         if(p.advancedTechnique&&prior?.techniqueType!==undefined&&prior.techniqueType!==p.advancedTechnique.type)
             return fail('RETAINED_TECHNIQUE_CHANGE',e.slotId);
         if(!p.advancedTechnique&&prior?.techniqueType!==undefined)
             return fail('RETAINED_TECHNIQUE_CHANGE',e.slotId);
+        // A seeded migration candidate preserves the entire original
+        // roster. Only ordinary, engine-owned accessory rows in a
+        // productive phase may gain sets. No new movements or pairs.
+        const cap=policy.seedAccessoryCap??4;
+        const expandable=seed&&!owned.has(e.slotId)&&!p.advancedTechnique&&!p.legacyEffortProfile&&
+            !p.manualRirRange&&!p.restAdjustment&&!pairedIds.has(e.slotId)&&
+            ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(source.phase)&&
+            ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
+            ['double','dynamic','linear','ladder'].includes(p.progressionMethod)&&
+            validProgressionContext({phase:source.phase,method:p.progressionMethod,sets:e.sets,reps:p.reps,rir:p.rir})&&
+            Object.values(p.ownership??{}).every(v=>v==='engine');
+        const maximumSets=expandable?Math.max(e.sets,cap):e.sets;
         const fixed={...prior,id:e.slotId,exerciseId:e.exerciseId,dayId:s.dayId,
-            role:p.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
+            role:p.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets,
             activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:p.restSeconds,
-            retained:true,protected:true,exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily};
+            retained:true,protected:true,...(seed?{}:{exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily})};
         delete fixed.reviewedRestSeconds;
         if(p.restAdjustment){
             if(!validReviewedRest(p))return fail('RETAINED_REST_PROVENANCE_REQUIRED',e.slotId);
@@ -67,10 +124,12 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         if(recovered){
             fixed.techniqueType=p.advancedTechnique.type;fixed.techniquePhase=context.phase;
             fixed.techniqueExperience=context.experience;fixed.techniqueSource=context.source;
+            if(e.sets===1&&p.policyVersion==='legacy-exact-baseline-v1'&&p.legacyLoadingConvention)
+                fixed.archivedSingleTechnique=true;
         }
         if(p.progressionSelection){fixed.progressionSelection=structuredClone(p.progressionSelection);fixed.loadingMode=p.loadingMode;}
         else{delete fixed.progressionSelection;delete fixed.loadingMode;}
-        visits.set(e.slotId,fixed);rows.set(e.slotId,{dayId:s.dayId,exercise:structuredClone(e)});
+        visits.set(e.slotId,fixed);rows.set(e.slotId,{dayId:s.dayId,exercise:structuredClone(e),...(seed?{maximumSets,seeded:true}:{})});
         // Remove duplicate aliases of this exact movement, never another
         // mandatory visit. Keep explicit ordered finisher members distinct.
         for(const [id,v] of visits)if(id!==e.slotId&&v.dayId===s.dayId&&v.exerciseId===e.exerciseId){
@@ -102,13 +161,19 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         const baseline=executablePredecessor(source,catalog,targets.map(t=>t.id));
         if(baseline.status!=='predecessor_ready')return fail('SOURCE_DOSE_UNRESOLVED',baseline);
         const dose=new Map(baseline.predecessor.ledger.map(t=>[t.id,t.actual]));
-        for(const t of targets)if(t.id.startsWith('direct.')){
-            if(dose.get(t.id)>t.max)return fail('SOURCE_DOSE_EXCEEDS_CAP',t.id);
+        for(const t of targets)if(t.id.startsWith('direct.')||(policy.preserveRetainedFractionalDose===true&&(t.id.startsWith('fractional.')||t.id.startsWith('region.')))){
+            if(dose.get(t.id)>t.max){
+                if(!seed||policy.preserveAboveReferenceDose!==true||source.audit?.status!=='pass'||
+                    !Number.isSafeInteger(dose.get(t.id)))return fail('SOURCE_DOSE_EXCEEDS_CAP',t.id);
+                // Exact preservation only: this is not additional volume
+                // capacity. All ordinary timing/recovery audits still apply.
+                t.max=dose.get(t.id);
+            }
             t.min=Math.max(t.min,dose.get(t.id));t.preferred=Math.max(t.preferred,t.min);
         }
     }
     const next={...policy,visits:[...visits.values()],targets,pairs,
-        automaticTechniques:policy.automaticTechniques,retainedRows:[...rows.values()]};
+        automaticTechniques:seed?false:policy.automaticTechniques,retainedRows:[...rows.values()]};
     const audited=catalogWeekContract({...next,catalog,equipment:policy.equipment,
         excludedExerciseIds:policy.excludedExerciseIds,allowBodyweight:policy.allowBodyweight});
     if(audited.status!=='ready_for_construction')return fail('RETAINED_CONTRACT_REFUSED',audited);

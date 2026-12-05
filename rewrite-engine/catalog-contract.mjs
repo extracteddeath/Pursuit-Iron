@@ -127,7 +127,12 @@ export function catalogWeekContract(input){
         if(v.techniqueType!==undefined){
             const reviewed=compileTechnique(ex,v.role,v.techniquePhase,v.techniqueExperience,v.techniqueType);
             if(reviewed.status!=='technique_compiled')return refused(reviewed.reason,v.id);
-            if(v.requiredSets<2)return refused('EXPLICIT_TECHNIQUE_REQUIRES_WORKING_VISIT',v.id);
+            // A fixed archived baseline may represent one original
+            // straight set plus an optional reviewed extension. Ordinary
+            // construction still needs at least two straight sets.
+            const archivedSingle=v.archivedSingleTechnique===true&&v.requiredSets===1&&
+                v.minimumVisitSets===1&&v.maximumSets===1;
+            if(v.requiredSets<2&&!archivedSingle)return refused('EXPLICIT_TECHNIQUE_REQUIRES_WORKING_VISIT',v.id);
             technique=reviewed.proposal;
         }
         const extensionCredits=technique?Object.fromEntries(Object.entries(stress.credits)

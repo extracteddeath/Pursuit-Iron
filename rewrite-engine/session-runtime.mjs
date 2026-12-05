@@ -1,3 +1,5 @@
+import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
+import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmentSwitches,equipmentActualDependency} from './equipment-switch.mjs';
 import {timerIdentity} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
 import {validReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
@@ -44,6 +46,13 @@ function issueWorkoutWithPolicy(input,replaying){
         if(!validIdentity(exercise?.identity)||slots.has(exercise.identity.slotId)||
             !['lb','kg'].includes(exercise.unit)||!Array.isArray(exercise.targets)||
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
+        if(exercise.warmupsEnabled!==undefined&&(typeof exercise.warmupsEnabled!=='boolean'||
+            !['primary_strength','secondary_strength'].includes(exercise.role)||
+            !(exercise.progressionContext?.method==='double'&&!exercise.progressionContext.straightCurve||
+                exercise.role==='primary_strength'&&validStrengthScheme(exercise.strengthScheme)&&exercise.strengthScheme.phase==='strength_accumulation'&&
+                (!exercise.strengthScheme.curve||exercise.strengthScheme.curve.week===1))||exercise.percentageProtocol||
+            exercise.warmupsEnabled===false&&exercise.targets.some(t=>t.kind==='warmup')))
+            return refuse('INVALID_ISSUED_WARMUP_POLICY');
         if(!validateLivePolicy(exercise.livePolicy,exercise.unit))return refuse('INVALID_LIVE_POLICY');
         if(!validateIssuedTechnique(exercise.technique,exercise.unit))return refuse('INVALID_ISSUED_TECHNIQUE');
         const hold=exercise.amplifierHold;
@@ -236,6 +245,7 @@ export function reduceWorkout(state,event){
             JSON.stringify(event.before)!==JSON.stringify(row.actual))
             return refuse('STALE_OR_INVALID_HISTORY_CORRECTION');
         if(JSON.stringify(event.actual)===JSON.stringify(row.actual))return refuse('HISTORY_CORRECTION_UNCHANGED');
+        if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
         if(issued.technique){
             const review=reviewTechniqueActualCorrection(state,row,event.actual);
             if(review.status!=='technique_correction_ready')return refuse(review.reason);
@@ -248,6 +258,17 @@ export function reduceWorkout(state,event){
         return ok(next,'HISTORY_ACTUAL_CORRECTED');
     }
     switch(event.type){
+        case 'undo_equipment_switch': {
+            const undone=applyEquipmentSwitchUndo(state,event);
+            if(undone.status!=='equipment_switch_applied')return refuse(undone.reason);
+            next.rows=undone.state.rows;break;
+        }
+        case 'switch_equipment': {
+            const switched=applyUnstartedEquipmentSwitch(state,event);
+            if(switched.status!=='equipment_switch_applied')return refuse(switched.reason);
+            next.rows=switched.state.rows;
+            break;
+        }
         case 'recover_clock': {
             const q=event.recovery;
             const t=next.timer,remaining=t?Math.max(0,t.deadline-state.lastEventAt):0;
@@ -305,6 +326,8 @@ export function reduceWorkout(state,event){
             break;
         case 'undo':
             if(!row||row.status==='pending')return refuse('INVALID_UNDO');
+            if(effectiveEquipmentSwitches(next.events,row.identity.slotId)?.some(e=>e.review?.preservedRowIds?.includes(row.id)||e.review?.preservedWarmupRowIds?.includes(row.id)))
+                return refuse('PRE_SWITCH_ACTUAL_UNDO_REQUIRES_EQUIPMENT_REVIEW');
             if(row.omissionReason==='TIME_LIMIT')return refuse('SHORT_SESSION_OMISSION_REQUIRES_REVIEW');
             if(!groupAllowsUndo(next,row))return refuse('EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
             if(row.kind==='extension')return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
@@ -319,6 +342,7 @@ export function reduceWorkout(state,event){
         case 'edit_actual':
             if(!row||row.status!=='performed'||!validActual(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_ACTUAL_EDIT');
+            if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             row.actual=structuredClone(event.actual);break;
         case 'edit_pending':
@@ -405,13 +429,21 @@ export function reduceWorkout(state,event){
 export function workoutReceipts(state){
     if(!state||state.status!=='finished'||!int(state.finishedAt,1,Number.MAX_SAFE_INTEGER))
         return refuse('FINISHED_WORKOUT_REQUIRED');
-    const grouped=new Map();
+    const grouped=new Map(),slots=new Map();
     for(const r of state.rows)if(r.kind==='working'){
+        const slot=slots.get(r.identity.slotId)??[];slot.push(r);slots.set(r.identity.slotId,slot);
         const id=identityKey(r.identity),group=grouped.get(id)??[];
         group.push(r);grouped.set(id,group);
     }
+    const mixedSlots=new Set();
+    for(const [slot,rows] of slots){
+        const partition=partitionEquipmentRows(rows);
+        if(partition.status!=='equipment_partitions_ready')return refuse(partition.reason);
+        if(partition.mixed)mixedSlots.add(slot);
+    }
     const receipts=[];
     for(const group of grouped.values()){
+        const slotId=group[0].identity.slotId,mixed=mixedSlots.has(slotId),all=slots.get(slotId);
         const context=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.progressionContext;
         const manualEffort=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.manualEffort;
         const scheme=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.strengthScheme;
@@ -419,7 +451,8 @@ export function workoutReceipts(state){
         const temporaryLoad=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.temporaryLoad;
         const interruptionReturn=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.interruptionReturn;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
-            receiptId:JSON.stringify([state.workoutId,group[0].identity.slotId]),
+            receiptId:mixed?scopedEquipmentReceiptId(state.workoutId,group[0].identity):JSON.stringify([state.workoutId,group[0].identity.slotId]),
+            ...(mixed?{mixedEquipment:true}:{}),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
             ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
                 dayId:state.issuance.dayId}:{}),
@@ -429,7 +462,7 @@ export function workoutReceipts(state){
             ...(percentage?.legacyPercentage?{legacyPercentage:structuredClone(percentage.legacyPercentage)}:{}),
             ...(percentage?.percentageProtocol?{percentageProtocol:structuredClone(percentage.percentageProtocol),
                 percentageBasis:structuredClone(percentage.percentageBasis)}:{}),
-            verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:group.length,
+            verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:mixed?all.length:group.length,
             ...(state.issuance.temporarySession?{temporarySession:true}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
             ...(interruptionReturn?{interruptionReturn:structuredClone(interruptionReturn)}:{}),
@@ -451,7 +484,14 @@ export function workoutReceipts(state){
                 ...(percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});
+        if(mixed){
+            const receipt=receipts.at(-1),owned=new Set(group.map(r=>r.position));
+            receipt.sets=[...receipt.sets,...all.filter(r=>!owned.has(r.position)).map(r=>({position:r.position,status:'skipped',omissionReason:'OTHER_EQUIPMENT'}))]
+                .sort((a,b)=>a.position-b.position);
+        }
     }
+    for(const slotId of mixedSlots)if(!validEquipmentReceiptPartition(receipts.filter(r=>r.identity.slotId===slotId)))
+        return refuse('INVALID_MIXED_EQUIPMENT_RECEIPT_PARTITION');
     const extensionReceipts=state.rows.filter(r=>r.kind==='extension').map(r=>({
         workoutId:state.workoutId,slotId:r.identity.slotId,identity:structuredClone(r.identity),
         stage:r.stage,techniqueType:r.techniqueType,baseReceiptId:r.baseReceiptId,

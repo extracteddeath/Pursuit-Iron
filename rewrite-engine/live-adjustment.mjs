@@ -1,9 +1,16 @@
+import {effectiveEquipmentInventory} from './equipment-switch.mjs';
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow} from './load-inventory.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const roles=new Set(['hypertrophy_compound','hypertrophy_isolation']);
 const methods=new Set(['double','dynamic','ladder']);
 const hold=reason=>({status:'live_hold',reason,advice:null});
+const sameScope=(a,b)=>['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>a?.identity?.[k]===b?.identity?.[k]);
+const policyFor=(state,ex)=>{
+    if(!ex?.livePolicy)return undefined;
+    const inventory=effectiveEquipmentInventory(state,ex.identity.slotId,'live');
+    return inventory===null?undefined:inventory===undefined?ex.livePolicy:{...ex.livePolicy,inventory};
+};
 const allowedRow=r=>r?.kind==='working'&&r.target?.owner==='prescription'&&!r.target?.repBridge&&!r.issuedTarget?.repBridge&&
     r.issuedTarget?.owner==='prescription'&&r.target?.amrap!==true&&
     r.target?.failure!==true&&r.target?.percentage!==true&&
@@ -25,7 +32,7 @@ export function validateLivePolicy(p,unit){
 export function reviewLiveAdjustment(state,slotId){
     if(state?.status!=='active'||!Array.isArray(state.rows))return hold('ACTIVE_SESSION_REQUIRED');
     const ex=state.issuance?.exercises?.find(e=>e.identity.slotId===slotId);
-    const policy=ex?.livePolicy;
+    const policy=policyFor(state,ex);
     if(!policy?.enabled||!validateLivePolicy(policy,ex.unit))return hold('LIVE_POLICY_NOT_ENABLED');
     const work=state.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working');
     const pending=work.find(r=>r.status==='pending');
@@ -38,7 +45,7 @@ export function reviewLiveAdjustment(state,slotId){
         return hold('NON_COMPARABLE_SET_ORDER');
     const source=work.find(r=>r.position===pending.position-1);
     const base=loadHundredths(pending.target.load);
-    const comparable=r=>allowedRow(r)&&r.status==='performed'&&r.actual&&
+    const comparable=r=>allowedRow(r)&&sameScope(r,pending)&&r.status==='performed'&&r.actual&&
         r.actual.unit===pending.target.unit&&loadHundredths(r.actual.load)===base&&
         loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&
         r.actual.interrupted!==true&&r.actual.nonComparable!==true&&r.actual.pain!==true&&
@@ -83,7 +90,7 @@ export function reviewAdaptiveRest(state,slotId,asOf){
     const holdRest=reason=>({status:'rest_hold',reason,advice:null});
     if(state?.status!=='active'||!Array.isArray(state.rows)||
         !int(asOf,state.lastEventAt,Number.MAX_SAFE_INTEGER))return holdRest('ACTIVE_SESSION_TIME_REQUIRED');
-    const ex=state.issuance?.exercises?.find(e=>e.identity.slotId===slotId),p=ex?.livePolicy;
+    const ex=state.issuance?.exercises?.find(e=>e.identity.slotId===slotId),p=policyFor(state,ex);
     if(p?.adaptiveRest!==true||!validateLivePolicy(p,ex.unit))return holdRest('ADAPTIVE_REST_NOT_ENABLED');
     if(ex.technique||ex.strengthScheme||ex.percentageProtocol||ex.temporaryLoad||ex.interruptionReturn||
         state.issuance.shortSession||state.issuance.temporarySession||
@@ -99,7 +106,7 @@ export function reviewAdaptiveRest(state,slotId,asOf){
     const source=work.find(r=>r.position===pending.position-1);
     const prior=work.find(r=>r.position===pending.position-2);
     const base=loadHundredths(pending.target.load);
-    const comparable=r=>allowedRow(r)&&r.status==='performed'&&
+    const comparable=r=>allowedRow(r)&&sameScope(r,pending)&&r.status==='performed'&&
         r.actual?.unit===pending.target.unit&&loadHundredths(r.actual.load)===base&&
         loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&
         !r.actual.pain&&!r.actual.interrupted&&!r.actual.nonComparable&&!r.actual.techniqueBreakdown;

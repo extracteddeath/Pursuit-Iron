@@ -1,0 +1,74 @@
+import {fingerprint} from './plan-operations.mjs';
+import {referenceAthleteBounds} from './automatic-intent.mjs';
+import {planWeekHistory} from './continuous-history.mjs';
+
+// Renewal is not reconstruction of all old weeks. Use the exact saved
+// productive constraints and current executable roster. A completed
+// recovery week is never the productive restoration baseline.
+const fail=(reason,detail=null)=>({status:'renewal_inputs_unresolved',reason,detail});
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const clone=structuredClone;
+export async function deriveBrowserRenewalInputs(plan,catalog,blockId){
+    try{
+        const recipe=plan?.constructionRecipe,history=planWeekHistory(plan),exit=history.at(-1);
+        if(!plan.continuous||!recipe||recipe.schemaVersion!==1||
+            !['automatic','explicit'].includes(recipe.kind)||!recipe.input||
+            recipe.policyVersion!==plan.policyVersion||
+            recipe.catalogFingerprint!==await fingerprint(catalog)||
+            recipe.preferencesFingerprint!==await fingerprint(plan.preferences)||
+            recipe.inputFingerprint!==await fingerprint(recipe.input))
+            return fail('REVIEWED_RENEWAL_CONSTRAINTS_REQUIRED');
+        if(!exit||history.some(w=>w.status!=='completed')||!blockId||history.some(w=>w.blockId===blockId))
+            return fail('TRAINING_BOUNDARY_NOT_COMPLETED');
+        const productive=exit.phase==='recovery'?history.at(-2):exit;
+        const limits=productive?.constructionLimits,policy=limits?.swapPolicy;
+        if(!productive||productive.phase==='recovery'||productive.audit?.status!=='pass'||
+            limits?.schemaVersion!==1||!Array.isArray(limits.days)||!policy||
+            !Array.isArray(policy.equipment)||!Array.isArray(policy.excludedExerciseIds)||
+            typeof policy.allowBodyweight!=='boolean'||!Array.isArray(policy.dayEquipment))
+            return fail('PRODUCTIVE_CONSTRAINTS_REQUIRED');
+        const days=productive.sessions.map(s=>{
+            const d=limits.days.find(x=>x.dayId===s.dayId),equipment=policy.dayEquipment.find(x=>x.dayId===s.dayId);
+            if(!d||!equipment)throw Error('PRODUCTIVE_DAY_CONSTRAINTS_REQUIRED');
+            return {id:s.dayId,...(s.intent!==undefined?{intent:s.intent}:{}),maximumSeconds:d.maximumSeconds,
+                overheadSeconds:d.overheadSeconds,minVisits:d.minVisits,maxVisits:d.maxVisits,
+                maxBarbellVisits:d.maxBarbellVisits,equipmentOverride:clone(equipment.equipment)};
+        });
+        const original=recipe.kind==='automatic'?referenceAthleteBounds(recipe.input.athlete):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
+        if(original.status!=='bounds_ready'||!Array.isArray(original.bounds)||!Array.isArray(productive.audit.ledgers))
+            return fail('PRODUCTIVE_DOSE_BOUNDS_REQUIRED');
+        const bounds=original.bounds.map(t=>{
+            const row=productive.audit.ledgers.find(x=>x.id===t.id);
+            if(!row||row.min>row.actual||row.actual>row.max||row.max>t.max)throw Error('PRODUCTIVE_DOSE_AUDIT_MISMATCH');
+            return {id:t.id,min:row.min,preferred:row.preferred,max:row.max,weight:t.weight};
+        });
+        // Keep phase-specific audited caps, including any recovery window
+        // limits. No inferred scheduling, muscle or equipment relaxation.
+        const common={catalog:clone(catalog),equipment:clone(policy.equipment),
+            excludedExerciseIds:clone(policy.excludedExerciseIds),allowBodyweight:policy.allowBodyweight,
+            days,athleteDoseBounds:bounds,recoveryBudgets:clone(policy.recoveryBudgets??[]),
+            muscleWindowBudgets:clone(policy.muscleWindowBudgets??[])};
+        const visits=productive.sessions.flatMap(s=>s.exercises.map(e=>({
+            id:e.slotId,dayId:s.dayId,exerciseId:e.exerciseId,role:e.prescription.role,
+            setupSeconds:e.setupSeconds,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds,
+            requiredSets:e.sets,minimumVisitSets:Math.min(2,e.sets),maximumSets:e.sets})));
+        const template={kind:'explicit',preferences:clone(plan.preferences),input:{
+            policyVersion:'explicit-phase-curves-v1',catalog:common.catalog,equipment:common.equipment,
+            excludedExerciseIds:common.excludedExerciseIds,allowBodyweight:common.allowBodyweight,
+            athleteDoseBounds:bounds,phases:[{id:blockId,phase:productive.phase,weeks:1,days,visits,
+                doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:0,maximumWorkingSets:3600,
+                minimumPreviousSetRatioPermille:800,maximumPreviousSetRatioPermille:1000,
+                recoveryBudgets:common.recoveryBudgets,muscleWindowBudgets:common.muscleWindowBudgets}]}};
+        const templates={review_maintain_structure:template,review_volume_reduction:template};
+        if(recipe.kind==='automatic'&&same(recipe.input.days.map(d=>[d.id,d.intent??null]),days.map(d=>[d.id,d.intent??null]))){
+            const sourcePhase=recipe.input.phases.find(p=>p.phase===productive.phase)??recipe.input.phases.at(-1);
+            if(sourcePhase)templates.review_next_phase={kind:'automatic',preferences:clone(plan.preferences),input:{
+                ...clone(recipe.input),catalog:common.catalog,equipment:common.equipment,
+                excludedExerciseIds:common.excludedExerciseIds,allowBodyweight:common.allowBodyweight,
+                days,phases:[{...clone(sourcePhase),id:blockId,recoveryBudgets:common.recoveryBudgets,
+                    muscleWindowBudgets:common.muscleWindowBudgets}]}};
+        }
+        return {status:'renewal_inputs_ready',templates,
+            recoveryConstraints:{...common,blockId},restorationConstraints:{...common,blockId,weeks:1}};
+    }catch(error){return fail(error?.message??'RENEWAL_INPUTS_INVALID');}
+}

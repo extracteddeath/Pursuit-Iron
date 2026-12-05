@@ -6,6 +6,7 @@ export async function runBrowserWorkspacePilot(){
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     const {fingerprint}=await import('./plan-operations.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {calendarToday}=await import('./training-calendar.mjs');
     const check=(v,m)=>{if(!v)throw Error(m);};
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -36,7 +37,7 @@ export async function runBrowserWorkspacePilot(){
                 maximumPreviousSetRatioPermille:1000}]}};
         const initial=await store.read();
         const review=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:0,
-            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-plan',preferences:prefs,construction,calendar:{}});
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-plan',preferences:prefs,construction,calendar:{},recordConstructionRecipe:true});
         check(review.status==='operation_review',JSON.stringify(review));
         const approval={accepted:true,fingerprint:review.approvalFingerprint};
         check(same(initial,await store.read()),'review is read only');
@@ -45,12 +46,125 @@ export async function runBrowserWorkspacePilot(){
         const duplicate=await controller.acceptPlan(review,approval,'browser-create');
         check(duplicate.status==='transaction_already_applied','create retry');
         let w=await store.read(),p=w.plans[0],today='2026-12-01';
+        const {restoreSavedConstruction}=await import('./plan-operations.mjs');
+        check(p.constructionRecipe&&!Object.hasOwn(p.constructionRecipe.input,'catalog'),'compact reviewed recipe persists');
+        const restoredRecipe=await restoreSavedConstruction(p,EXERCISES);
+        check(restoredRecipe.status==='saved_construction_ready'&&await fingerprint(restoredRecipe.construction)===await fingerprint(construction),
+            'exact creation request restored from durable recipe');
+        check((await restoreSavedConstruction(p,EXERCISES.slice(1))).reason==='SAVED_CONSTRUCTION_STALE',
+            'mismatched catalog cannot regenerate');
+        const alteredRecipe=structuredClone(p);
+        alteredRecipe.constructionRecipe.input.phases[0].weeks++;
+        check((await restoreSavedConstruction(alteredRecipe,EXERCISES)).reason==='SAVED_CONSTRUCTION_STALE',
+            'altered saved input cannot regenerate');
+        const recipeMutation=structuredClone(p);recipeMutation.weeks[0].sessions[0].exercises[0].sets++;
+        check((await restoreSavedConstruction(recipeMutation,EXERCISES)).reason==='SAVED_CONSTRUCTION_STALE',
+            'unreviewed programming change cannot reuse recipe');
+        let recipeIds=0;
+        const recipeUI=createTrainingScreenSession(controller,{today:()=>today,
+            clock:()=>({timebaseId:'recipe-ui',wallMs:Date.parse(today+'T12:00Z'),elapsedMs:0}),
+            newId:()=> 'recipe-ui-'+(++recipeIds)});
+        await recipeUI.select(p.id);
+        const unchanged=await recipeUI.reviewReconstruction({workspaceRevision:w.revision,operation:'optimize'});
+        check(unchanged.status==='operation_unchanged'&&same(w,await store.read()),'unchanged optimize does not write or reduce volume');
+        const restart=await recipeUI.reviewReconstruction({workspaceRevision:w.revision,operation:'restart',calendar:{mode:'flexible'}});
+        check(restart.status==='operation_review'&&same(w,await store.read()),'restart review read only');
+        check((await recipeUI.acceptPlanSettings({fingerprint:restart.approvalFingerprint,accepted:false})).reason===
+            'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED','restart requires exact consent');
+        const restarted=await recipeUI.acceptPlanSettings({fingerprint:restart.approvalFingerprint,accepted:true});
+        check(restarted.status==='transaction_committed','restart committed through reviewed screen boundary');
+        const copy=restarted.workspace.plans.find(x=>x.id!==p.id);
+        check(copy&&same(copy.weeks.map(x=>x.sessions),p.weeks.map(x=>x.sessions))&&
+            copy.weeks.every(x=>x.status==='planned')&&same(restarted.workspace.plans.find(x=>x.id===p.id),p),
+            'restart copies full exact prescriptions without modifying source');
+        check((await recipeUI.read()).selectedPlanId===copy.id,'copy selected after approval');
+        const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
+        check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
+        w=await store.read();p=w.plans[0];
+        // Exercise the actual automatic builder form, not the explicit
+        // fixture above. Match a validated novice/full-body intent.
+        {
+            const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+            const {createElement}=await import('react');
+            const {createRoot}=await import('react-dom/client');
+            const host=document.createElement('div');document.body.append(host);
+            const root=createRoot(host);
+            const waitFor=async(predicate,message)=>{
+                const until=globalThis.performance.now()+30000;
+                while(globalThis.performance.now()<until){
+                    const result=predicate();if(result)return result;
+                    await new Promise(resolve=>setTimeout(resolve,30));
+                }
+                throw Error(message+' '+host.textContent);
+            };
+            const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+            const field=text=>[...host.querySelectorAll('label')].find(l=>l.firstChild?.textContent===text)?.querySelector('input,select');
+            const change=(el,value)=>{
+                // React's controlled input value tracker observes real
+                // browser setter/event semantics, not direct state writes.
+                const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+                Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));
+                el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));
+            };
+            const baseline=structuredClone(w);
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session:recipeUI}));
+                (await waitFor(()=>button('Program'),'builder program navigation')).click();
+                (await waitFor(()=>button('Create plan'),'open real builder')).click();
+                change(await waitFor(()=>field('Plan name'),'name field'),'Browser automatic plan');
+                change(field('Experience'),'novice');change(field('Volume approach'),'minimalist');
+                change(field('Weekly split'),'full_body');
+                await waitFor(()=>field('Weekly split')?.value==='full_body','full body choice');
+                change(field('Days per week'),3);change(field('Maximum minutes per workout'),60);
+                change(field('Weeks'),2);
+                const chooseLift=async(day,exercise)=>{
+                    change(field('Training day'),day);change(field('Exercise'),exercise);
+                    (await waitFor(()=>button('Add lift exposure'),'add explicit lift')).click();
+                    await waitFor(()=>host.textContent.includes(day+' · '+exercise.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())),
+                        'lift exposure recorded');
+                };
+                await chooseLift('d1','barbell_bench');
+                await chooseLift('d1','back_squat');
+                await chooseLift('d2','incline_db_press');
+                await chooseLift('d3','back_squat');
+                (await waitFor(()=>button('Review new plan'),'review builder choices')).click();
+                await waitFor(()=>button('Apply reviewed plan'),'actual automatic construction preview');
+                check(same(baseline,await store.read()),'builder review does not write');
+                (await waitFor(()=>button('Apply reviewed plan'),'apply builder review')).click();
+                await waitFor(()=>button('Undo last settings change'),'builder commit');
+                const created=await store.read(),plan=created.plans.find(x=>x.preferences.name==='Browser automatic plan');
+                check(plan?.constructionRecipe?.kind==='automatic'&&plan.weeks.length===2&&
+                    plan.weeks.every(x=>x.audit.status==='pass'&&x.sessions.length===3)&&
+                    plan.preferences.experience==='novice'&&plan.preferences.volumeApproach==='minimalist'&&
+                    same(created.plans.find(x=>x.id===p.id),p),
+                    'actual builder persists audited automatic plan without modifying original');
+                check((await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready','builder recipe supports reconstruction');
+                (await waitFor(()=>button('Undo last settings change'),'undo newly created plan')).click();
+                await waitFor(()=>!button('Undo last settings change')&&button('Create plan'),'builder undo');
+                w=await store.read();p=w.plans[0];
+                check(w.plans.length===1&&same(w.plans[0],baseline.plans[0]),'builder undo restores original library');
+            }finally{root.unmount();host.remove();}
+        }
+        const gym={id:'g',label:'Browser gym',active:true,equipment:['cable'],
+            stocks:[{id:'cable-stock',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
+            movements:[{exerciseId:'overhead_cable_triceps',defaultId:'cable-a',variants:[{id:'cable-a',label:'Cable A',active:true,
+                stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'},{id:'cable-b',label:'Cable B',active:true,
+                stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'},{id:'cable-c',label:'Cable C',active:true,
+                stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'}]}]};
+        const gymRequest={operationId:'browser-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+        const gymReview=await controller.reviewGyms(gymRequest);
+        check(gymReview.status==='gym_registry_review',JSON.stringify(gymReview));
+        const gymSaved=await controller.saveGyms({request:gymRequest,review:gymReview,approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}});
+        check(gymSaved.status==='gym_registry_update_ready',JSON.stringify(gymSaved));w=await store.read();p=w.plans[0];
+        const bound=await controller.reviewGymBinding({slotId:p.weeks[0].sessions[0].exercises[0].slotId,exerciseId:'overhead_cable_triceps'});
+        check(bound.status==='gym_binding_ready',JSON.stringify(bound));
         const next=calendarToday(p,today).next;
         const start={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
             workoutId:'browser-workout-1',sessionId:next.id,today,issuedAt:Date.parse(today+'T15:00Z'),
-            equipment:[{slotId:p.weeks[0].sessions[0].exercises[0].slotId,gymId:'g',
-                equipmentInstanceId:'cable-a',attachmentId:'rope',
-                inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5},calibrationLoad:40}]};
+            equipment:[{...bound.binding,calibrationLoad:40}]};
+        const firstScreen=await controller.readTrainingScreen({planId:p.id,today});
+        check(firstScreen.status==='training_screen_ready'&&firstScreen.library.length===1&&
+            firstScreen.workspaceRevision===w.revision&&!firstScreen.selectionLocked,'single-snapshot Home and Plan');
         const beforeView=await controller.readView({planId:p.id,today});
         check(beforeView.status==='training_view_ready'&&beforeView.canStart&&
             same(beforeView.nextSession.session,p.weeks[0].sessions[0]),'canonical plan and today projection');
@@ -73,11 +187,65 @@ export async function runBrowserWorkspacePilot(){
         store.close();store=await open();
         check(same(await store.read(),snapshot),'cold active workout reopen');
         controller=createBrowserTrainingController(store);
+        const activeScreen=await controller.readTrainingScreen({planId:'other-plan',today});
+        check(activeScreen.status==='training_screen_ready'&&activeScreen.selectedPlanId===p.id&&activeScreen.selectionLocked&&
+            same(activeScreen.view.activeWorkout,snapshot.activeWorkout),'active workout owns screen selection');
         const resumed=await controller.readView({planId:p.id,today});
         check(resumed.canResume&&!resumed.canStart&&same(resumed.activeWorkout,snapshot.activeWorkout),
             'application resumes exact persisted rows');
         const retry=await controller.event(complete);
         check(retry.reason==='ALREADY_APPLIED','no duplicate completion');
+        const injuryAt=w.activeWorkout.lastEventAt+1000,parts={overhead_cable_triceps:['triceps']};
+        const injury=await controller.saveInjury({expectedWorkspaceRevision:w.revision,event:{id:'browser-report',injuryId:'browser-injury',
+            previousEventId:null,at:injuryAt,action:'report',report:{region:'elbow',side:'left',level:'sharp',impact:'skip',note:'Test restriction'}}});
+        check(injury.status==='injury_event_ready',JSON.stringify(injury));w=await store.read();
+        const beforeAdjustment=structuredClone(w);
+        const restriction=await controller.reviewCatalogInjuryRestrictions();
+        check(restriction.slots[0].proposedSkipRowIds.length===2,'two remaining rows only');
+        const iq={operationId:'browser-injury-apply',action:'apply',slotIds:[restriction.slots[0].slotId],expectedWorkspaceRevision:w.revision};
+        const ir=await controller.reviewCatalogInjuryAdjustment(iq);
+        const ia={request:iq,review:ir,approval:{accepted:true,fingerprint:ir.approvalFingerprint},exerciseParts:parts,at:injuryAt};
+        const appliedInjury=await controller.applyCatalogInjuryAdjustment(ia);
+        check(appliedInjury.status==='injury_adjustment_ready',JSON.stringify(appliedInjury));w=await store.read();
+        check(w.revision===beforeAdjustment.revision+1&&w.activeWorkout.rows.filter(r=>r.status==='skipped').length===2,'atomic multi-row IndexedDB revision');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(w,await store.read()),'injury adjustment survives cold reopen');
+        check((await controller.applyCatalogInjuryAdjustment(ia)).status==='injury_adjustment_already_applied','injury retry is idempotent');
+        const uq={operationId:'browser-injury-undo',action:'undo',sourceOperationId:iq.operationId,expectedWorkspaceRevision:w.revision};
+        const ur=await controller.reviewCatalogInjuryAdjustment(uq);
+        const undoInjury=await controller.applyCatalogInjuryAdjustment({request:uq,review:ur,approval:{accepted:true,fingerprint:ur.approvalFingerprint},exerciseParts:parts,at:injuryAt+1000});
+        check(undoInjury.status==='injury_adjustment_ready',JSON.stringify(undoInjury));w=await store.read();
+        check(same(w.activeWorkout.rows,beforeAdjustment.activeWorkout.rows),'undo preserves actuals and exact row targets');
+        const resolved=await controller.saveInjury({expectedWorkspaceRevision:w.revision,event:{id:'browser-resolve',injuryId:'browser-injury',previousEventId:'browser-report',at:injuryAt+1000,action:'resolve',report:null}});
+        check(resolved.status==='injury_event_ready',JSON.stringify(resolved));w=await store.read();
+        const switchRequest={expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision,
+            slotId:first.identity.slotId,equipmentInstanceId:'cable-b',attachmentId:'rope',calibrationLoad:25,allowPartial:true};
+        const switchedReview=await controller.reviewEquipmentSwitch(switchRequest);
+        check(switchedReview.status==='equipment_switch_review',JSON.stringify(switchedReview));
+        const switchTimer=structuredClone(w.activeWorkout.timer),switchCommand=command('switch_equipment',{review:switchedReview,approved:true});
+        const switched=await controller.event(switchCommand);
+        check(switched.status==='training_ready',JSON.stringify(switched));w=await store.read();
+        check(same(w.activeWorkout.timer,switchTimer),'switch preserves rest timer');
+        check(same(w.activeWorkout.rows.map(r=>r.identity.equipmentInstanceId),['cable-a','cable-b','cable-b']),'switch retains performed machine identity');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(w,await store.read()),'mixed equipment active workout survives cold reopen');
+        check((await controller.event(switchCommand)).reason==='ALREADY_APPLIED','switch retry is idempotent');
+        const switchUndoRequest={expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision,
+            slotId:first.identity.slotId,sourceEventId:switchCommand.event.id};
+        const switchUndo=await controller.reviewEquipmentSwitchUndo(switchUndoRequest);
+        check(switchUndo.status==='equipment_switch_undo_review',JSON.stringify(switchUndo));
+        const switchUndoCommand=command('undo_equipment_switch',{review:switchUndo,approved:true});
+        const reversed=await controller.event(switchUndoCommand);
+        check(reversed.status==='training_ready',JSON.stringify(reversed));w=await store.read();
+        check(same(w.activeWorkout.timer,switchTimer),'switch undo preserves exact timer');
+        check(w.activeWorkout.rows.every(r=>r.identity.equipmentInstanceId==='cable-a'),'switch undo restores physical scope');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(w,await store.read()),'equipment undo survives cold reopen');
+        check((await controller.event(switchUndoCommand)).reason==='ALREADY_APPLIED','equipment undo retry is idempotent');
+        const again=await controller.reviewEquipmentSwitch({...switchRequest,expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision});
+        check(again.status==='equipment_switch_review',JSON.stringify(again));
+        const reapplied=await controller.event(command('switch_equipment',{review:again,approved:true}));
+        check(reapplied.status==='training_ready',JSON.stringify(reapplied));w=await store.read();
         for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
             const done=await controller.event(command('complete',{rowId:row.id,
                 actual:{load:row.issuedTarget.load,unit:'lb',reps:12,rir:2}}));
@@ -85,7 +253,8 @@ export async function runBrowserWorkspacePilot(){
         }
         const finish=command('finish'),finished=await controller.event(finish);
         check(finished.status==='training_ready',JSON.stringify(finished));w=await store.read();
-        check(w.activeWorkout===null&&w.finishedWorkouts.length===1&&w.coachingReceipts.length===1,'atomic finish');
+        check(w.activeWorkout===null&&w.finishedWorkouts.length===1&&w.coachingReceipts.length===2,'atomic mixed equipment finish');
+        check(same(w.coachingReceipts.map(r=>r.sets.filter(s=>s.status==='performed').map(s=>s.load)),[[40],[25,25]]),'separate actual load receipts');
         const exerciseScope={kind:'exercise',exerciseId:'overhead_cable_triceps'};
         const note=await controller.saveNote({operationId:'browser-note',noteId:'browser-pinned',action:'save',
             scope:exerciseScope,text:'Controlled eccentric',pinned:true,expectedWorkspaceRevision:w.revision,
@@ -127,7 +296,8 @@ export async function runBrowserWorkspacePilot(){
         const safety=await controller.exportBackup(password);
         const restore=await controller.reviewRestore(exported.backup,password);
         check(restore.status==='workspace_restore_review',JSON.stringify(restore));
-        check(restore.proposal.after.finishedWorkouts===1&&restore.proposal.after.notes===1,'restore preview counts');
+        check(restore.proposal.after.finishedWorkouts===1&&restore.proposal.after.notes===1&&
+            restore.proposal.after.gyms===1&&restore.proposal.after.injuryReports===1&&restore.proposal.after.injuryAdjustments===2,'restore preview counts');
         const restored=await controller.restoreBackup({backup:exported.backup,password,review:restore,
             approval:{accepted:true,fingerprint:restore.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
         check(restored.status==='workspace_restored'&&!restored.notifyNewPR,JSON.stringify(restored));
@@ -137,12 +307,498 @@ export async function runBrowserWorkspacePilot(){
         delete expectedRestored.operationUndo;
         check(same(final,expectedRestored),'encrypted restore preserved exact saved actuals and notes');
         check((await controller.readNotes(exerciseScope)).notes[0].pinned,'restored note ownership');
+        check((await controller.readGyms()).registry.defaultGymId==='g'&&(await controller.readInjuries()).active.length===0,
+            'restored gym and resolved injury');
         check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'legacy keys untouched');
+        const shared=await controller.exportSharedWeek({planId:p.id,weekId:p.weeks[0].id,title:'Shared triceps'});
+        check(shared.status==='program_share_ready',JSON.stringify(shared));
+        const shareReview=await controller.reviewPlan({operation:'import_shared_week',expectedWorkspaceRevision:final.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-shared',code:shared.code,repeatWeeks:2,equipment:['cable'],
+            allowBodyweight:false,allowSupersets:false,includeWarmups:false,maximumSessionSeconds:1800,calendar:{}});
+        check(shareReview.status==='operation_review',JSON.stringify(shareReview));
+        check(same(final,await store.read()),'share review read only');
+        const shareApproval={accepted:true,fingerprint:shareReview.approvalFingerprint};
+        const imported=await controller.acceptPlan(shareReview,shareApproval,'browser-share-import');
+        check(imported.status==='transaction_committed',JSON.stringify(imported));
+        const sharedSnapshot=await store.read();
+        check(sharedSnapshot.plans.length===final.plans.length+1&&same(sharedSnapshot.plans[0],final.plans[0])&&
+            same(sharedSnapshot.finishedWorkouts,final.finishedWorkouts)&&same(sharedSnapshot.coachingReceipts,final.coachingReceipts),
+            'shared plan does not duplicate history or alter original');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(sharedSnapshot,await store.read()),'shared import survives cold reopen');
+        check((await controller.acceptPlan(shareReview,shareApproval,'browser-share-import')).status==='transaction_already_applied','import retry');
+        const shareUndo=await controller.undoPlan({operationId:'browser-share-import',undoId:'browser-share-undo',accepted:true,expectedWorkspaceRevision:sharedSnapshot.revision});
+        check(shareUndo.status==='transaction_undone',JSON.stringify(shareUndo));
+        const afterShare=await store.read();
+        check(same(afterShare.plans,final.plans)&&same(afterShare.finishedWorkouts,final.finishedWorkouts),'share undo preserves original plans and actuals');
+        check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'sharing leaves incumbent keys untouched');
+        const portable=await controller.exportSharedCycle({planId:p.id,title:'Shared two-week program'});
+        check(portable.status==='program_cycle_share_ready'&&portable.weekCount===2,JSON.stringify(portable));
+        const decoded=await controller.decodeSharedCycle(portable.code);
+        check(decoded.status==='shared_cycle_decoded'&&same(decoded.payload,portable.payload),'exact multiweek decode');
+        const cycleReview=await controller.reviewPlan({operation:'import_shared_cycle',expectedWorkspaceRevision:afterShare.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-shared-cycle',code:portable.code,equipment:['cable'],
+            allowBodyweight:false,allowSupersets:false,includeWarmups:false,maximumSessionSeconds:1800,calendar:{}});
+        check(cycleReview.status==='operation_review',JSON.stringify(cycleReview));
+        check(same(afterShare,await store.read()),'multiweek import review is read only');
+        const cycleApproval={accepted:true,fingerprint:cycleReview.approvalFingerprint};
+        const cycleApplied=await controller.acceptPlan(cycleReview,cycleApproval,'browser-cycle-import');
+        check(cycleApplied.status==='transaction_committed',JSON.stringify(cycleApplied));
+        const cycleSnapshot=await store.read(),received=cycleSnapshot.plans.find(x=>x.id==='browser-shared-cycle');
+        check(received.weeks.length===2&&received.weeks.every(x=>x.status==='planned')&&
+            received.weeks[0].sessions[0].exercises[0].slotId===received.weeks[1].sessions[0].exercises[0].slotId,
+            'independent planned weeks preserve slot lineage');
+        check(same(cycleSnapshot.finishedWorkouts,afterShare.finishedWorkouts)&&same(cycleSnapshot.coachingReceipts,afterShare.coachingReceipts),
+            'multiweek import leaves actual history untouched');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(cycleSnapshot,await store.read()),'multiweek import survives cold reopen');
+        check((await controller.acceptPlan(cycleReview,cycleApproval,'browser-cycle-import')).status==='transaction_already_applied',
+            'multiweek import retry');
+        const cycleUndo=await controller.undoPlan({operationId:'browser-cycle-import',undoId:'browser-cycle-undo',
+            accepted:true,expectedWorkspaceRevision:cycleSnapshot.revision});
+        check(cycleUndo.status==='transaction_undone',JSON.stringify(cycleUndo));
+        const finalShare=await store.read();
+        check(same(finalShare.plans,afterShare.plans)&&same(finalShare.finishedWorkouts,afterShare.finishedWorkouts),
+            'multiweek import undo preserves original programs and history');
+        // Independently verify the new local measurement journal through the
+        // same durable browser controller, rather than only its pure kernel.
+        let measurementWorkspace=finalShare;
+        const observedAt=Date.parse('2026-12-01T12:00Z'),laterAt=Date.parse('2026-12-08T12:00Z');
+        const saveMeasurement=async event=>{
+            const saved=await controller.saveProfileEvent({expectedWorkspaceRevision:measurementWorkspace.revision,event});
+            check(saved.status==='profile_event_ready',JSON.stringify(saved));measurementWorkspace=await store.read();
+        };
+        await saveMeasurement({id:'browser-measure-1',at:observedAt,type:'body_measurement',previousEventId:null,
+            value:{measurementId:'browser-circumference-1',observedAt,site:'waist',measurement:{value:30,unit:'in'}}});
+        await saveMeasurement({id:'browser-measure-2',at:laterAt,type:'body_measurement',previousEventId:null,
+            value:{measurementId:'browser-circumference-2',observedAt:laterAt,site:'waist',measurement:{value:80,unit:'cm'}}});
+        const persistedMeasurements=structuredClone(measurementWorkspace);
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(persistedMeasurements,await store.read()),'measurement history survives cold reopen');
+        const measurementTrend=await controller.bodyMeasurementTrend({site:'waist',displayUnit:'cm'});
+        check(measurementTrend.status==='body_measurement_trend_ready'&&measurementTrend.rows.length===2&&
+            Math.abs(measurementTrend.summary.change-3.8)<1e-9,'mixed units survive actual durable browser history');
+        await saveMeasurement({id:'browser-measure-correction',at:laterAt+1000,type:'body_measurement',previousEventId:'browser-measure-2',
+            value:{measurementId:'browser-circumference-2',observedAt:laterAt,site:'waist',measurement:{value:31,unit:'in'}}});
+        check((await controller.bodyMeasurementTrend({site:'waist',displayUnit:'in'})).summary.change===1,
+            'corrected historical observation retained');
+        const measurementBackup=await controller.exportBackup(password);
+        check(measurementBackup.status==='encrypted_backup_ready'&&measurementBackup.summary.bodyMeasurements===2,
+            'measurement history included in encrypted backup');
+        const measurementRestore=await controller.reviewRestore(measurementBackup.backup,password);
+        check(measurementRestore.status==='workspace_restore_review'&&measurementRestore.proposal.after.bodyMeasurements===2,
+            'measurement history included in authenticated restore preview');
+        await saveMeasurement({id:'browser-measure-remove',at:laterAt+2000,type:'remove_body_measurement',
+            previousEventId:'browser-measure-correction',value:{measurementId:'browser-circumference-2'}});
+        check((await controller.bodyMeasurementTrend({site:'waist'})).rows.length===1,'measurement removal keeps other observations');
+        check(same(measurementWorkspace.plans,finalShare.plans)&&same(measurementWorkspace.finishedWorkouts,finalShare.finishedWorkouts)&&
+            same(measurementWorkspace.coachingReceipts,finalShare.coachingReceipts),'profile mutations do not alter programming or workout history');
+        // Continue the same actual plan in a clock-aware workout. This is
+        // the browser controller/IndexedDB boundary, not a memory-only test.
+        w=await store.read();p=w.plans.find(x=>x.id==='browser-plan');
+        today='2026-12-09';
+        const secondNext=calendarToday(p,today).next;
+        check(secondNext,'second session available');
+        const secondSlot=p.weeks.find(x=>x.id===secondNext.weekId).sessions.find(s=>s.dayId===secondNext.dayId).exercises[0];
+        const secondBinding=await controller.reviewGymBinding({slotId:secondSlot.slotId,exerciseId:secondSlot.exerciseId});
+        check(secondBinding.status==='gym_binding_ready',JSON.stringify(secondBinding));
+        const wall=Date.parse(today+'T15:00Z');
+        const sample=(elapsedMs,wallMs=wall+elapsedMs,timebaseId='browser-clock-a')=>({elapsedMs,wallMs,timebaseId});
+        const clockStart={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
+            workoutId:'browser-workout-clock',sessionId:secondNext.id,today,issuedAt:wall,
+            equipment:[{...secondBinding.binding,calibrationLoad:40}],clockSample:sample(0)};
+        // The first session mixed machines. Preserve the refusal on that
+        // incomplete equipment exposure; do not bypass it with a new clock.
+        const mixedPreview=await controller.reviewStart(clockStart);
+        check(mixedPreview.reason==='LOAD_REVIEW_REQUIRED'&&mixedPreview.detail?.reviewed?.reason==='MIXED_EQUIPMENT_EXPOSURE_REQUIRES_REVIEW',
+            'clocked start retains mixed-equipment progression guard');
+        // Explicitly choose a previously unused machine identity and its
+        // own calibration, never fabricate comparable previous sets.
+        const freshBinding=await controller.reviewGymBinding({slotId:secondSlot.slotId,exerciseId:secondSlot.exerciseId,equipmentInstanceId:'cable-c'});
+        check(freshBinding.status==='gym_binding_ready',JSON.stringify(freshBinding));
+        clockStart.equipment=[{...freshBinding.binding,calibrationLoad:40}];
+        const clockPreview=await controller.reviewStart(clockStart);
+        check(clockPreview.status==='workout_start_review'&&clockPreview.clockAnchor&&clockPreview.mayAutoApply===false,JSON.stringify(clockPreview));
+        check(same(w,await store.read()),'clocked start preview is read only');
+        check((await controller.reviewStart({...clockStart,clockSample:sample(1)})).reason==='EXACT_ISSUANCE_CLOCK_SAMPLE_REQUIRED',
+            'clocked preview rejects mismatched issuance sample');
+        let uiSample=sample(0),uiIds=0;
+        const ui=createTrainingScreenSession(controller,{today:()=>today,clock:()=>uiSample,
+            newId:()=>uiIds++===0?'browser-workout-clock':'browser-screen-event-'+uiIds});
+        const uiSelected=await ui.select(p.id);
+        check(uiSelected.status==='training_screen_ready'&&uiSelected.view.canStart,'screen selected current plan');
+        const selections=[{slotId:secondSlot.slotId,equipmentInstanceId:'cable-c'}];
+        const bindings=await ui.reviewEquipment({selections});
+        check(bindings.status==='screen_equipment_review'&&same(bindings.bindings[0].review.binding,freshBinding.binding),'screen uses exact registered inventory');
+        const uiPreview=await ui.reviewStart({workspaceRevision:uiSelected.workspaceRevision,selections,
+            calibrations:[{slotId:secondSlot.slotId,load:40}]});
+        check(uiPreview.status==='workout_start_review'&&same(uiPreview.rows,clockPreview.rows),'screen review matches canonical issuance');
+        // The direct preview above is deliberately never accepted. Mount
+        // a fresh screen session and drive selection, review and consent
+        // through the real interface using the same deterministic clock.
+        const {createElement}=await import('react');
+        const {createRoot}=await import('react-dom/client');
+        const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+        let visualIds=0;
+        const visual=createTrainingScreenSession(controller,{today:()=>today,clock:()=>uiSample,
+            newId:()=>visualIds++===0?'browser-workout-clock':'browser-visual-event-'+visualIds});
+        await visual.select(p.id);
+        const host=document.createElement('div');document.body.append(host);
+        const root=createRoot(host);
+        const waitFor=async(predicate,message)=>{
+            const until=globalThis.performance.now()+5000;
+            while(globalThis.performance.now()<until){
+                const result=predicate();if(result)return result;
+                await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            throw Error(message+' '+host.textContent);
+        };
+        const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+        const selectByOption=value=>[...host.querySelectorAll('select')].find(s=>!s.disabled&&
+            [...s.options].some(o=>o.value===value));
+        const rowElement=id=>[...host.querySelectorAll('[data-row-id]')].find(n=>n.getAttribute('data-row-id')===id);
+        try{
+            // Rebind while a prior mount read is still outstanding.
+            // This reproduces the effect cleanup/replay race even in the
+            // production React bundle (which does not double-run effects).
+            let entered=false,releaseRead;
+            const gate=new Promise(resolve=>{releaseRead=resolve;});
+            const delayed={...visual,read:async()=>{entered=true;await gate;return visual.read();}};
+            const beforeMount=await store.read();
+            root.render(createElement(RewriteTrainingScreen,{session:delayed}));
+            await waitFor(()=>entered,'first mounted read is pending');
+            root.render(createElement(RewriteTrainingScreen,{session:visual}));
+            // Let React commit the second render while the first read is
+            // genuinely pending. Both screen generations are read only.
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            releaseRead();
+            (await waitFor(()=>button('Review workout'),'remounted home workout review')).click();
+            check(same(beforeMount,await store.read()),'remount cannot write or leave a stale busy lock');
+            const machine=await waitFor(()=>selectByOption('cable-c'),'registered machine selection');
+            machine.value='cable-c';machine.dispatchEvent(new Event('change',{bubbles:true}));
+            const calibration=await waitFor(()=>{
+                const selected=selectByOption('cable-c');
+                const input=[...host.querySelectorAll('input')].find(i=>i.name===secondSlot.slotId&&!i.disabled);
+                return selected?.value==='cable-c'&&input&&button('Review prescribed sets')&&input;
+            },'reviewed equipment calibration');
+            calibration.value='40';
+            calibration.form.requestSubmit();
+            (await waitFor(()=>button('Start reviewed workout'),'visual prescription preview')).click();
+            await waitFor(()=>host.querySelector('[data-row-id]'),'visual workout start');
+            w=await store.read();
+            check(same(w.workoutClockAnchor,clockPreview.clockAnchor)&&same(w.activeWorkout.rows,clockPreview.rows),
+                'visual equipment review and consent issue the exact canonical targets');
+            check(host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'visual workout shows exact issued row count');
+            const clockRow=w.activeWorkout.rows[0];
+            uiSample=sample(1000);
+            check((await visual.select('other-plan')).reason==='ACTIVE_WORKOUT_OWNS_SELECTION','screen cannot switch active workout');
+            check((await visual.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
+                rowId:clockRow.id,actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}})).reason==='WORKOUT_VIEW_STALE','stale screen command refused');
+            (await waitFor(()=>button('Plan'),'plan navigation')).click();
+            await waitFor(()=>host.querySelector('[data-plan-session]'),'visual plan from same persisted workspace');
+            (await waitFor(()=>button('Program'),'program navigation')).click();
+            (await waitFor(()=>button('Compare training blocks'),'block comparison action')).click();
+            const comparison=await waitFor(()=>host.querySelector('[data-block-comparison]'),'rendered block comparison');
+            check(comparison.textContent.includes('Planned: 3 working sets/week')&&
+                comparison.textContent.includes('direct sets/week'),'program comparison reflects canonical dose');
+            check(same(w,await store.read()),'program comparison is read only during active workout');
+            (await waitFor(()=>button('Home'),'home navigation')).click();
+            await waitFor(()=>host.querySelector('[data-next-session]'),'visual home from same persisted workspace');
+            (await waitFor(()=>button('Resume workout'),'resume action')).click();
+            const form=await waitFor(()=>rowElement(clockRow.id)?.querySelector('form'),'resumed set form');
+            form.elements.reps.value='12';form.elements.rir.value='2';
+            form.requestSubmit();
+            await waitFor(()=>rowElement(clockRow.id)?.getAttribute('data-row-status')==='performed','visual set completion');
+            const saved=await store.read();
+            check(saved.activeWorkout.rows.find(r=>r.id===clockRow.id)?.actual?.reps===12,
+                'visual set actual persisted through controller');
+            const initialClock=await controller.reviewClock(sample(1000));
+            const timerText=()=>host.querySelector('[data-rest-timer]')?.textContent;
+            await waitFor(()=>timerText()===initialClock.remainingSeconds+' seconds remaining','rendered exact rest countdown');
+            uiSample=sample(2000);
+            await waitFor(()=>timerText()===(initialClock.remainingSeconds-1)+' seconds remaining','rendered countdown advances without a workout write');
+            check(same(saved,await store.read()),'countdown presentation is read only');
+            const restInput=await waitFor(()=>[...host.querySelectorAll('input')].find(i=>i.name==='remainingSeconds'&&!i.disabled),'rendered manual rest adjustment');
+            restInput.value='75';restInput.form.requestSubmit();
+            await waitFor(()=>timerText()==='75 seconds remaining','rendered adjusted countdown');
+            const adjusted=await store.read();
+            check(adjusted.activeWorkout.timer.deadline===adjusted.activeWorkout.lastEventAt+75000&&
+                same(adjusted.activeWorkout.rows,saved.activeWorkout.rows),'rest adjustment changes only exact countdown authority');
+        }finally{root.unmount();host.remove();}
+
+        w=await store.read();
+        const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(2000));
+        check(initialAlert.schedule&&w.activeWorkout.timer,'rest scheduled from exact completion');
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(await store.read(),clockSnapshot),'clock anchor and timer survive cold reopen');
+        const rolled=await controller.reviewClock(sample(31000,wall-3600000));
+        check(rolled.status==='workout_clock_ready'&&rolled.wallDiscontinuity&&rolled.remainingSeconds>0,
+            'wall rollback cannot extend or expire rest incorrectly');
+        const expiry=initialAlert.schedule.deadlineElapsedMs;
+        const early=await controller.acknowledgeRestAlert({expectedWorkspaceRevision:w.revision,clockSample:sample(31000),
+            alertId:initialAlert.schedule.id});
+        check(early.reason==='STALE_OR_EARLY_REST_ALERT','early alert cannot be acknowledged');
+        const due=await controller.reviewRestAlert(sample(expiry),initialAlert.schedule);
+        check(due.dueAlert?.id===initialAlert.schedule.id,'exact timer expiry survives reopen');
+        const ack=await controller.acknowledgeRestAlert({expectedWorkspaceRevision:w.revision,clockSample:sample(expiry),alertId:due.dueAlert.id});
+        check(ack.status==='training_ready','durable alert acknowledgement');
+        w=await store.read();
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(!(await controller.reviewRestAlert(sample(expiry+1000),initialAlert.schedule)).dueAlert,
+            'cold reopen cannot reissue acknowledged alert');
+        const recoverySample=sample(100,wall+3600000,'browser-clock-b');
+        const clockRecovery=await controller.reviewClockRecovery(recoverySample,'restart_remaining');
+        check(clockRecovery.status==='workout_clock_recovery_review'&&clockRecovery.measuredElapsedTime===false,JSON.stringify(clockRecovery));
+        const recoveryCommand={...command('recover_clock',{at:clockRecovery.at,recovery:clockRecovery,approved:true}),clockSample:recoverySample};
+        const recovered=await controller.event(recoveryCommand);
+        check(recovered.status==='training_ready'&&same(recovered.workspace.activeWorkout.rows,w.activeWorkout.rows),
+            'explicit clock recovery does not change issued or actual rows');
+        w=await store.read();
+        let elapsed=recoverySample.elapsedMs;
+        for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
+            elapsed+=1000;
+            const s=sample(elapsed,recoverySample.wallMs+elapsed-recoverySample.elapsedMs,'browser-clock-b');
+            const projected=await controller.reviewClock(s);
+            const q={...command('complete',{at:projected.logicalNow,rowId:row.id,
+                actual:{load:row.issuedTarget.load,unit:'lb',reps:12,rir:2}}),clockSample:s};
+            check((await controller.event(q)).status==='training_ready','clocked completion after explicit recovery');
+            w=await store.read();
+        }
+        elapsed+=1000;
+        const endSample=sample(elapsed,recoverySample.wallMs+elapsed-recoverySample.elapsedMs,'browser-clock-b');
+        const endClock=await controller.reviewClock(endSample);
+        const end=await controller.event({...command('finish',{at:endClock.logicalNow}),clockSample:endSample});
+        check(end.status==='training_ready'&&end.workspace.activeWorkout===null&&!end.workspace.workoutClockAnchor&&
+            end.workspace.finishedWorkouts.length===2,'clock-aware finish clears active timer authority and persists history');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,clockedWorkoutJourney:true,clockedPreview:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
+    }finally{store?.close();owner.release();}
+}
+
+
+// Separate real-browser origin/DB for Auto Coach acceptance. Same controller
+// and transaction owner as the main workout pilot. Actual issued rows and
+// event replay, no synthetic receipts or mutation of completed week flags.
+export async function runBrowserAutoCoachPilot(){
+    const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
+    const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {continuousPreset}=await import('./continuous-policy.mjs');
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const check=(v,m)=>{if(!v)throw Error(m);};
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+    let store,controller;
+    const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+    const legacy=localStorage.getItem('wpb:v1'),live=localStorage.getItem('wpb:live');
+    try{
+        store=await open();controller=createBrowserTrainingController(store);
+        check(await store.initializeEmpty({accepted:true}),'initialize separate coach workspace');
+        const preferences={split:'upper_lower',focus:['biceps','triceps'],includeWarmups:false};
+        const exercises=['db_curl','overhead_cable_triceps'];
+        const input={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['dumbbell','cable'],
+            allowBodyweight:false,excludedExerciseIds:[],
+            athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:2000,preferred:4000,max:6000,weight:3})),
+            phases:[{id:'h1',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
+                days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
+                visits:exercises.map(e=>({id:'upper:'+e,exerciseId:e,dayId:'upper',requiredSets:4,
+                    minimumVisitSets:2,maximumSets:4,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation',
+                    ...(e==='db_curl'?{restSeconds:120,reviewedRestSeconds:120}:{})})),
+                minimumWorkingSets:8,maximumWorkingSets:8,minimumPreviousSetRatioPermille:800,
+                maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:['biceps','triceps'].map(m=>({id:'direct.'+m,permille:700}))}]};
+        const q={operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+            newPlanId:'browser-coach',preferences,configuration:continuousPreset('auto_coach').configuration,
+            construction:{kind:'explicit',preferences,input},calendar:{},recordConstructionRecipe:true};
+        const made=await controller.reviewPlan(q);check(made.status==='operation_review',JSON.stringify(made));
+        const approved=r=>({accepted:true,fingerprint:r.approvalFingerprint});
+        check((await controller.acceptPlan(made,approved(made),'coach-create')).status==='transaction_committed','create auto coach');
+        let w=await store.read();
+        // Real Program screen settings journey before coaching begins.
+        // Both reviews and undo must preserve all existing prescriptions.
+        const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+        const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+        const {createElement}=await import('react');
+        const {createRoot}=await import('react-dom/client');
+        let ids=0;
+        const ui=createTrainingScreenSession(controller,{today:()=>'2026-12-01',
+            clock:()=>({timebaseId:'coach-ui',wallMs:Date.parse('2026-12-01T12:00Z'),elapsedMs:0}),
+            newId:()=> 'coach-ui-'+(++ids)});
+        await ui.select('browser-coach');
+        const host=document.createElement('div');document.body.append(host);
+        const root=createRoot(host);
+        const waitFor=async(predicate,message)=>{
+            const until=globalThis.performance.now()+5000;
+            while(globalThis.performance.now()<until){
+                const result=predicate();if(result)return result;
+                await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            throw Error(message+' '+host.textContent);
+        };
+        const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+        const baseline=structuredClone(w.plans[0]);
+        try{
+            root.render(createElement(RewriteTrainingScreen,{session:ui}));
+            (await waitFor(()=>button('Program'),'coach program navigation')).click();
+            (await waitFor(()=>button('Guided'),'coach preset choice')).click();
+            (await waitFor(()=>button('Review coaching permissions'),'coach settings review')).click();
+            await waitFor(()=>host.querySelector('[data-settings-review]'),'coach permissions preview');
+            check(same(w,await store.read()),'coaching preview is read only');
+            (await waitFor(()=>button('Apply reviewed settings'),'apply coach permissions')).click();
+            await waitFor(()=>button('Undo last settings change'),'coach settings committed');
+            let saved=await store.read();
+            check(saved.plans[0].continuous.preset==='guided'&&same(saved.plans[0].weeks,baseline.weeks),'coaching settings retain all programmed weeks');
+            (await waitFor(()=>button('Undo last settings change'),'coach settings undo')).click();
+            await waitFor(()=>button('Auto Coach')&&!button('Undo last settings change'),'coach undo completed');
+            saved=await store.read();
+            check(same(saved.plans[0].continuous,baseline.continuous)&&same(saved.plans[0].weeks,baseline.weeks),'exact coaching configuration restored');
+            (await waitFor(()=>button('Strict'),'strict schedule choice')).click();
+            const offset=await waitFor(()=>[...host.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.textContent==='Start date')),'strict day offset');
+            offset.value='0';offset.dispatchEvent(new Event('change',{bubbles:true}));
+            (await waitFor(()=>button('Review schedule mode'),'strict schedule review')).click();
+            await waitFor(()=>host.querySelector('[data-settings-review]'),'strict schedule preview');
+            check(same(saved,await store.read()),'calendar preview read only');
+            (await waitFor(()=>button('Apply reviewed settings'),'apply strict calendar')).click();
+            await waitFor(()=>button('Undo last settings change'),'strict calendar committed');
+            saved=await store.read();
+            check(saved.plans[0].calendar.mode==='strict'&&saved.plans[0].calendar.entries[0].date==='2026-12-01'&&
+                same(saved.plans[0].weeks,baseline.weeks),'strict dates preserve all prescriptions');
+            (await waitFor(()=>button('Undo last settings change'),'calendar undo')).click();
+            await waitFor(()=>button('Strict')&&!button('Undo last settings change'),'calendar undo completed');
+            w=await store.read();
+            check(same(w.plans[0].calendar,baseline.calendar)&&same(w.plans[0].weeks,baseline.weeks),'flexible schedule restored exactly');
+            (await waitFor(()=>button('Strict'),'strict choice for availability review')).click();
+            const availabilityOffset=await waitFor(()=>[...host.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.textContent==='Start date')),'availability offset');
+            availabilityOffset.value='0';availabilityOffset.dispatchEvent(new Event('change',{bubbles:true}));
+            (await waitFor(()=>button('Review schedule mode'),'availability strict review')).click();
+            (await waitFor(()=>button('Apply reviewed settings'),'apply availability strict mode')).click();
+            await waitFor(()=>button('Undo last settings change'),'availability strict mode committed');
+            const strict=await store.read();
+            const panel=await waitFor(()=>[...host.querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent==='Train on available dates'),'availability panel');
+            panel.open=true;
+            const chosen=await waitFor(()=>[...panel.querySelectorAll('label')].find(l=>l.textContent==='2026-12-02')?.querySelector('input'),'specific available date');
+            chosen.click();
+            (await waitFor(()=>button('Review available dates'),'review confirmed training dates')).click();
+            const availabilityReview=await waitFor(()=>host.querySelector('[data-availability-review]'),'availability before/after preview');
+            check(availabilityReview.textContent.includes('1 sessions fit confirmed dates'),'confirmed availability count');
+            check(same(strict,await store.read()),'availability preview is read only');
+            (await waitFor(()=>button('Apply reviewed settings'),'apply available dates')).click();
+            await waitFor(()=>!host.querySelector('[data-settings-review]')&&button('Undo last settings change'),'availability commit');
+            const rescheduled=await store.read();
+            check(rescheduled.plans[0].calendar.entries[0].date==='2026-12-02'&&
+                same(rescheduled.plans[0].weeks,strict.plans[0].weeks)&&same(rescheduled.coachingReceipts,strict.coachingReceipts),
+                'availability changes dates only');
+            (await waitFor(()=>button('Undo last settings change'),'undo availability')).click();
+            await waitFor(()=>!button('Undo last settings change'),'availability undo');
+            check(same((await store.read()).plans[0].calendar,strict.plans[0].calendar),'availability undo restores strict schedule');
+            (await waitFor(()=>button('Flexible'),'restore flexible mode')).click();
+            (await waitFor(()=>button('Review schedule mode'),'review flexible mode')).click();
+            (await waitFor(()=>button('Apply reviewed settings'),'apply flexible mode')).click();
+            await waitFor(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]'),'flexible mode committed');
+            w=await store.read();
+            check(same(w.plans[0].calendar,baseline.calendar)&&same(w.plans[0].weeks,baseline.weeks),'availability journey preserves original flexible programming');
+        }finally{root.unmount();host.remove();}
+        const reopen=async()=>{const prior=structuredClone(w);store.close();store=await open();
+            controller=createBrowserTrainingController(store);w=await store.read();check(same(w,prior),'coach cold reopen');};
+        const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'];
+        async function perform(i,miss){
+            const p=w.plans[0],today=dates[i],next=calendarToday(p,today).next;
+            check(next,'coach next session');
+            const session=p.weeks.find(x=>x.id===next.weekId).sessions.find(s=>s.dayId===next.dayId);
+            const start={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
+                sessionId:next.id,workoutId:'coach-workout-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+                equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                    inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50,
+                    ...(i===3?{restoration:{approved:true,
+                        recoveryReceiptId:w.coachingReceipts.find(r=>r.weekId===p.weeks[2].id&&r.identity.slotId===e.slotId)?.receiptId,
+                        productiveReceiptId:w.coachingReceipts.find(r=>r.weekId===p.weeks[1].id&&r.identity.slotId===e.slotId)?.receiptId}}:{})}))};
+            const review=await controller.reviewStart(start);check(review.status==='workout_start_review',JSON.stringify(review));
+            const issued=await controller.start(start);check(issued.status==='training_ready',JSON.stringify(issued));
+            check(same(issued.workspace.activeWorkout.rows,review.rows),'coach preview matches issuance');w=await store.read();
+            const trace=w.activeWorkout.rows.map(r=>r.target.load);
+            const command=async(type,extra={})=>{
+                const a=w.activeWorkout,request={expectedWorkspaceRevision:w.revision,today,
+                    event:{id:a.workoutId+':'+(a.revision+1),type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}};
+                const r=await controller.event(request);check(r.status==='training_ready',JSON.stringify(r));w=await store.read();
+                return request;
+            };
+            const rows=[...w.activeWorkout.rows];
+            check(rows.filter(r=>r.identity.slotId==='upper:db_curl').every(r=>r.target.restSeconds===120),'reviewed rest retained');
+            for(const [index,row] of rows.entries()){
+                await command('complete',{rowId:row.id,actual:{load:row.target.load,reps:miss?6:row.target.reps,rir:miss?0:row.target.rir,unit:'lb'}});
+                if(index===0){check(w.activeWorkout.timer.deadline-w.activeWorkout.timer.startedAt===row.target.restSeconds*1000,'coach timer');
+                    await reopen();}
+            }
+            const finish=await command('finish');
+            check((await controller.event(finish)).reason==='ALREADY_APPLIED','no duplicate coach history');
+            check(w.plans[0].weeks.find(v=>v.id===next.weekId).status==='completed','coach completion');
+            await reopen();return trace;
+        }
+        const request=(i,kind)=>({planId:'browser-coach',expectedWorkspaceRevision:w.revision,
+            expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',asOf:Date.parse(dates[i]+'T12:00Z'),
+            [kind]:{blockId:kind==='recoveryConstraints'?'auto-recovery':'auto-restoration',
+                catalog:input.catalog,equipment:input.equipment,allowBodyweight:false,excludedExerciseIds:[],
+                days:input.phases[0].days,athleteDoseBounds:input.athleteDoseBounds,...(kind==='restorationConstraints'?{weeks:1}:{})}});
+        check((await controller.reviewRenewal(request(2,'recoveryConstraints'))).reason==='TRAINING_BOUNDARY_NOT_COMPLETED','premature renewal blocked');
+        await perform(0,true);const second=await perform(1,true);
+        // Use the mounted replacement screen to accept the evidence-driven
+        // recovery and restoration; retain direct reviews only as an
+        // independent comparison of the proposed dose.
+        async function acceptRenderedRenewal(index,expectedSets){
+            const before=structuredClone(w);
+            const session=createTrainingScreenSession(controller,{today:()=>dates[index],
+                clock:()=>({timebaseId:'coach-renewal',wallMs:Date.parse(dates[index]+'T12:00Z'),elapsedMs:0}),
+                newId:()=> 'coach-renewal-'+(++ids)});
+            await session.select('browser-coach');
+            const host=document.createElement('div');document.body.append(host);
+            const root=createRoot(host);
+            const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+            const wait=async(predicate,message)=>{
+                const until=globalThis.performance.now()+10000;
+                while(globalThis.performance.now()<until){
+                    const result=predicate();if(result)return result;
+                    await new Promise(resolve=>setTimeout(resolve,20));
+                }
+                throw Error(message+' '+host.textContent);
+            };
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session}));
+                (await wait(()=>button('Program'),'renewal program navigation')).click();
+                (await wait(()=>button('Review next training block'),'completed-boundary renewal')).click();
+                await wait(()=>button('Apply reviewed plan'),'evidence-driven renewal preview');
+                check(host.textContent.includes('→ '+expectedSets+' working sets')&&same(before,await store.read()),
+                    'rendered renewal displays exact proposed dose and remains read only');
+                (await wait(()=>button('Apply reviewed plan'),'renewal approval')).click();
+                await wait(()=>button('Undo last settings change'),'renewal commit');
+                const after=await store.read();
+                check(after.plans[0].weeks.at(-1).audit.workingSets===expectedSets&&
+                    same(after.coachingReceipts,before.coachingReceipts)&&
+                    same(after.plans[0].weeks.slice(0,-1),before.plans[0].weeks),
+                    'rendered renewal preserves completed weeks and receipts');
+                return after;
+            }finally{root.unmount();host.remove();}
+        }
+        const before=structuredClone(w),recovery=await controller.reviewRenewal(request(2,'recoveryConstraints'));
+        check(recovery.status==='renewal_review_ready'&&recovery.action==='review_recovery_week'&&recovery.mayAutoApply===false,JSON.stringify(recovery));
+        check(same(w,await store.read()),'recovery review read only');
+        check(recovery.review.proposal.plan.weeks.at(-1).audit.workingSets===4,'recovery reduces eight sets to four');
+        w=await acceptRenderedRenewal(2,4);check(same(w.coachingReceipts,before.coachingReceipts)&&same(w.plans[0].weeks.slice(0,2),before.plans[0].weeks),'recovery preserves actual history and issued weeks');
+        await reopen();
+        check((await controller.acceptPlan(recovery.review,approved(recovery.review),'coach-recovery')).reason==='STALE_REVIEW','old competing review cannot duplicate recovery block');
+        const easy=await perform(2,false);check(easy.length===4&&easy.every(v=>v<=second[0]*.8),'recovery load and dose');
+        const priorRestore=structuredClone(w),restoration=await controller.reviewRenewal(request(3,'restorationConstraints'));
+        check(restoration.status==='renewal_review_ready'&&restoration.action==='review_productive_restoration',JSON.stringify(restoration));
+        check(restoration.review.proposal.plan.weeks.at(-1).audit.workingSets===8,'restore productive dose, not recovery baseline');
+        w=await acceptRenderedRenewal(3,8);check(same(w.coachingReceipts,priorRestore.coachingReceipts),'restoration preserves receipts');
+        await reopen();await perform(3,false);
+        check(w.finishedWorkouts.length===4&&w.coachingReceipts.length===8,'exactly four actual sessions and eight receipts');
+        check(same(w.plans[0].weeks.map(v=>v.audit.workingSets),[8,8,4,8]),'complete dose sequence');
+        check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'legacy untouched');
+        return {coachJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+            receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

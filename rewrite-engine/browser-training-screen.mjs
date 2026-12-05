@@ -1,0 +1,338 @@
+// UI command adapter. No programming, progression, timer or persistence
+// decisions live here. All numerical targets come from the controller.
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {continuousPreset} from './continuous-policy.mjs';
+import {restoreSavedConstruction} from './plan-operations.mjs';
+import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
+
+const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
+export function createTrainingScreenSession(controller,{clock,today,newId}={}){
+    if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
+        typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null;
+    async function read(){
+        screen=await controller.readTrainingScreen({planId:selected,today:today()});
+        if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
+        return screen;
+    }
+    async function exclusive(command){
+        if(pending)return refuse('TRAINING_COMMAND_PENDING');
+        pending=true;
+        try{return await command();}
+        catch(error){return refuse(error?.code??error?.message??'TRAINING_COMMAND_FAILED');}
+        finally{pending=false;}
+    }
+    function startable(){
+        return screen?.status==='training_screen_ready'&&screen.view.canStart&&screen.view.nextSession;
+    }
+    const validSelections=(selections,exercises)=>Array.isArray(selections)&&
+        new Set(selections.map(s=>s?.slotId)).size===selections.length&&selections.every(s=>s&&
+            exercises.some(e=>e.slotId===s.slotId)&&['gymId','equipmentInstanceId','attachmentId'].every(k=>
+                s[k]===undefined||typeof s[k]==='string'&&s[k].length>0));
+    const bindingRequest=(e,selections)=>{
+        const s=selections.find(x=>x.slotId===e.slotId)??{};
+        return {slotId:e.slotId,exerciseId:e.exerciseId,...Object.fromEntries(
+            ['gymId','equipmentInstanceId','attachmentId'].filter(k=>s[k]!==undefined).map(k=>[k,s[k]]))};
+    };
+    return Object.freeze({
+        read:()=>exclusive(read),
+        select:planId=>exclusive(async()=>{
+            if(screen?.selectionLocked)return refuse('ACTIVE_WORKOUT_OWNS_SELECTION');
+            preview=null;planReview=null;lastCommit=null;legacyReview=null;selected=planId;return read();
+        }),
+        // These metadata operations retain existing executable weeks.
+        // Do not synthesize a replacement training construction from an
+        // incomplete migrated preference snapshot.
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar}={})=>exclusive(async()=>{
+            planReview=null;
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('PLAN_SETTINGS_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            const p=screen.view.plan;
+            let request={expectedWorkspaceRevision:screen.workspaceRevision,sourcePlanId:p.id,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion};
+            if(kind==='coaching'){
+                if(!p.continuous)return refuse('CONTINUOUS_PLAN_REQUIRED');
+                const result=continuousPreset(preset,permissions);
+                if(result.status!=='continuous_ready')return result;
+                request={...request,operation:'configure_continuous',configuration:result.configuration};
+            }else if(kind==='calendar'){
+                if(!calendar||!['set_mode','move_session','shift_remaining','skip','restore_skipped','redistribute_available'].includes(calendar.action))
+                    return refuse('INVALID_CALENDAR_ACTION');
+                request={...request,operation:'reschedule_calendar',calendar:{...structuredClone(calendar),today:today()}};
+            }else return refuse('INVALID_PLAN_SETTINGS_KIND');
+            const review=await controller.reviewPlan(request);
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
+        // One construction acceptance boundary for all newly created plans
+        // and saved-recipe operations. The catalog is bound here; the view
+        // may supply normalized choices but not a replacement solver/catalog.
+        reviewCreatePlan:({workspaceRevision,operation,preferences,kind,input,configuration,calendar}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(screen?.status)||
+                screen.workspaceRevision!==workspaceRevision)return refuse('PLAN_CREATION_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            if(!['create_program','create_cycle','create_continuous'].includes(operation)||
+                !['automatic','explicit'].includes(kind)||!preferences||!input||!calendar)
+                return refuse('NORMALIZED_CREATION_CHOICES_REQUIRED');
+            const request={operation,expectedWorkspaceRevision:workspaceRevision,targetPolicyVersion:'rewrite-v1',
+                newPlanId:newId(),preferences:structuredClone(preferences),
+                construction:{kind,preferences:structuredClone(preferences),input:{...structuredClone(input),catalog:EXERCISES}},
+                calendar:structuredClone(calendar),recordConstructionRecipe:true,
+                ...(operation==='create_continuous'?{configuration:structuredClone(configuration)}:{})};
+            const review=await controller.reviewPlan(request);
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
+        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('PLAN_RECONSTRUCTION_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            if(!['optimize','refresh','restart','duplicate','restart_archived'].includes(operation))
+                return refuse('INVALID_RECONSTRUCTION_OPERATION');
+            const p=screen.view.plan,copy=['restart','duplicate'].includes(operation);
+            if(operation==='restart_archived'){
+                if(!screen.hasArchivedLoadReference||calendar?.mode!=='flexible'||
+                    !['lower','upper','exact_only'].includes(migrationChoices?.engineRirResolution))
+                    return refuse('EXACT_ARCHIVED_RESTART_CHOICES_REQUIRED');
+                const review=await controller.reviewPlan({operation,sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                    expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,newPlanId:newId(),calendar:structuredClone(calendar),
+                    engineRirResolution:migrationChoices.engineRirResolution,reviewAdvanced:migrationChoices.reviewAdvanced===true});
+                if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+                return review;
+            }
+            const saved=await restoreSavedConstruction(p,EXERCISES);
+            if(saved.status!=='saved_construction_ready'){
+                if(!copy&&screen.hasArchivedConstructionReference&&migrationChoices!==undefined){
+                    const review=await controller.reviewMigratedPlan({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                        operation,volumeApproach:migrationChoices.volumeApproach,
+                        allowTricepsOnLower:migrationChoices.allowTricepsOnLower},EXERCISES);
+                    if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+                    return review;
+                }
+                return saved;
+            }
+            if(copy&&!calendar)return refuse('COPY_SCHEDULE_REVIEW_REQUIRED');
+            const scope=p.weeks.filter(w=>w.status==='planned').map(w=>w.id);
+            if(!copy&&!scope.length)return refuse('NO_UNISSUED_WEEKS');
+            const request={operation,expectedWorkspaceRevision:workspaceRevision,sourcePlanId:p.id,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                construction:saved.construction,recordConstructionRecipe:true,
+                ...(saved.construction.input.seedRetainedRoster===true?{retentionMode:'constructive'}:{}),
+                ...(copy?{newPlanId:newId(),calendar:structuredClone(calendar)}:{scopeWeekIds:scope})};
+            const review=await controller.reviewPlan(request);
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
+        reviewNextBlock:({workspaceRevision}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('RENEWAL_VIEW_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            const p=screen.view.plan;
+            if(!p.continuous)return refuse('CONTINUOUS_PLAN_REQUIRED');
+            if(p.weeks.some(w=>w.status!=='completed'))return refuse('TRAINING_BOUNDARY_NOT_COMPLETED');
+            const inputs=await deriveBrowserRenewalInputs(p,EXERCISES,'renewal-'+newId());
+            if(inputs.status!=='renewal_inputs_ready')return inputs;
+            const result=await controller.reviewRenewal({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,asOf:clock().wallMs,
+                templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,
+                restorationConstraints:inputs.restorationConstraints});
+            if(result.status==='renewal_review_ready')planReview={review:structuredClone(result.review),id:newId()};
+            return result;
+        }),
+        acceptPlanSettings:({fingerprint,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
+                return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+            const {review,id}=planReview;
+            const result=await controller.acceptPlan(review,{accepted:true,fingerprint},id);
+            if(['transaction_committed','transaction_already_applied'].includes(result.status)){
+                lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
+                selected=result.receipt.planId;
+                planReview=null;preview=null;await read();
+            }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')planReview=null;
+            return result;
+        }),
+        undoPlanSettings:({workspaceRevision,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!lastCommit||lastCommit.workspaceRevision!==workspaceRevision)
+                return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
+            const result=await controller.undoPlan({operationId:lastCommit.id,undoId:lastCommit.undoId,
+                expectedWorkspaceRevision:workspaceRevision,accepted:true});
+            if(['transaction_undone','transaction_already_applied'].includes(result.status)){
+                selected=lastCommit.previousSelected;
+                lastCommit=null;planReview=null;preview=null;await read();
+            }
+            return result;
+        }),
+        comparePlan:({workspaceRevision,blockIds}={})=>exclusive(async()=>{
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('PLAN_COMPARISON_STALE');
+            const result=await controller.compareBlocks({planId:screen.selectedPlanId,catalog:EXERCISES,
+                ...(blockIds!==undefined?{blockIds}:{})});
+            if(result.status==='plan_comparison_ready'&&(result.workspaceRevision!==screen.workspaceRevision||
+                result.planRevision!==screen.view.planRevision))return refuse('PLAN_COMPARISON_STALE');
+            return result;
+        }),
+        async reviewEquipment({selections=[]}={}){
+            return exclusive(async()=>{
+                legacyReview=null;preview=null;
+                await read();
+                if(!startable())return refuse('NEXT_WORKOUT_NOT_READY');
+                const context={planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:today()};
+                const exercises=screen.view.nextSession.session.exercises;
+                if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
+                const inventory=await controller.readGyms();
+                if(inventory.status!=='gym_registry_ready')return inventory;
+                if(inventory.workspaceRevision!==screen.workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
+                const registry=inventory.registry;
+                const bindings=await Promise.all(exercises.map(async e=>{
+                    // Choices are the registered physical identities only,
+                    // not generated from exercise names or equipment types.
+                    const gyms=registry.gyms.filter(g=>g.active).flatMap(g=>{
+                        const movement=g.movements.find(m=>m.exerciseId===e.exerciseId);
+                        const variants=(movement?.variants??[]).filter(v=>v.active).map(v=>({
+                            id:v.id,label:v.label,attachments:[...v.attachments],
+                            defaultAttachmentId:v.defaultAttachmentId}));
+                        return variants.length?[{id:g.id,label:g.label,defaultId:movement.defaultId,variants}]:[];
+                    });
+                    const request=bindingRequest(e,selections);
+                    return {slotId:e.slotId,exerciseId:e.exerciseId,gyms,
+                        request,review:await controller.reviewGymBinding(request)};
+                }));
+                const current=await controller.readTrainingScreen({planId:selected,today:today()});
+                if(current.status!=='training_screen_ready'||current.workspaceRevision!==screen.workspaceRevision||
+                    current.selectedPlanId!==context.planId||current.view.calendar.next?.id!==context.sessionId||
+                    !current.view.canStart||today()!==context.today)
+                    return refuse('WORKOUT_REVIEW_STALE');
+                return {status:'screen_equipment_review',workspaceRevision:screen.workspaceRevision,...context,bindings};
+            });
+        },
+        reviewArchivedLoad:({workspaceRevision,slotId,selection}={})=>exclusive(async()=>{
+            legacyReview=null;preview=null;
+            await read();
+            if(!startable()||!screen.hasArchivedLoadReference||screen.workspaceRevision!==workspaceRevision)
+                return refuse('ARCHIVED_LOAD_VIEW_STALE');
+            const next=screen.view.nextSession;
+            const row=next.session.exercises.find(e=>e.slotId===slotId);
+            if(!row||selection?.slotId!==slotId||!validSelections([selection],next.session.exercises))
+                return refuse('EXACT_ARCHIVED_LOAD_SLOT_REQUIRED');
+            const request={...bindingRequest(row,[selection]),expectedWorkspaceRevision:workspaceRevision,
+                planId:screen.selectedPlanId,weekId:next.weekId,dayId:next.session.dayId,
+                today:today(),asOf:clock().wallMs};
+            const result=await controller.reviewStagedCalibration(request);
+            if(result.status==='staged_calibration_review')legacyReview={request,review:structuredClone(result)};
+            return result;
+        }),
+        acceptArchivedLoad:({fingerprint,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!legacyReview||legacyReview.review.approvalFingerprint!==fingerprint)
+                return refuse('EXACT_ARCHIVED_LOAD_APPROVAL_REQUIRED');
+            const {request,review}=legacyReview;legacyReview=null;
+            if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
+            return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
+        }),
+        reviewStart:({workspaceRevision,calibrations,selections=[],equipmentContext}={})=>exclusive(async()=>{
+            preview=null;legacyReview=null;
+            await read();
+            if(!startable()||screen.workspaceRevision!==workspaceRevision||
+                (equipmentContext!==undefined&&(equipmentContext.planId!==screen.selectedPlanId||
+                    equipmentContext.sessionId!==screen.view.calendar.next?.id||equipmentContext.today!==today())))
+                return refuse('WORKOUT_REVIEW_STALE');
+            if(!Array.isArray(calibrations))return refuse('CALIBRATION_REVIEW_REQUIRED');
+            const exercises=screen.view.nextSession.session.exercises,ids=new Set(calibrations.map(c=>c?.slotId));
+            if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
+            if(ids.size!==calibrations.length||calibrations.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||
+                typeof c.load!=='number'||!Number.isFinite(c.load)||c.load<0))return refuse('INVALID_CALIBRATION_REVIEW');
+            const equipment=[];
+            for(const e of exercises){
+                const bound=await controller.reviewGymBinding(bindingRequest(e,selections));
+                if(bound.status!=='gym_binding_ready')return refuse('GYM_BINDING_REVIEW_REQUIRED',{slotId:e.slotId,review:bound});
+                const c=calibrations.find(c=>c.slotId===e.slotId);
+                equipment.push({...bound.binding,...(c?{calibrationLoad:c.load}:{})});
+            }
+            const sample=clock(),date=today();
+            const request={expectedWorkspaceRevision:screen.workspaceRevision,expectedPlanRevision:screen.view.planRevision,
+                planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:date,
+                workoutId:newId(),issuedAt:sample.wallMs,clockSample:sample,equipment};
+            const result=await controller.reviewStart(request);
+            if(result.status==='workout_start_review')preview=structuredClone(result);
+            return result;
+        }),
+        acceptStart:()=>exclusive(async()=>{
+            if(!preview)return refuse('WORKOUT_START_REVIEW_REQUIRED');
+            const request=preview.request,sample=clock();
+            if(request.today!==today()||sample.timebaseId!==request.clockSample.timebaseId||
+                sample.elapsedMs<request.clockSample.elapsedMs||sample.elapsedMs-request.clockSample.elapsedMs>30000){
+                preview=null;return refuse('WORKOUT_START_REVIEW_EXPIRED');
+            }
+            preview=null;
+            const result=await controller.start(request);
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
+        // Timer reads must not occupy the mutation gate. The durable snapshot
+        // may race a set command; callers discard projections for old rows.
+        reviewClock:async()=>{
+            if(pending)return refuse('TRAINING_COMMAND_PENDING');
+            try{
+                const active=screen?.view?.activeWorkout;
+                if(active&&typeof controller.projectScreenClock==='function')return await controller.projectScreenClock({
+                    workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,sample:clock()});
+                return await controller.reviewClock(clock());
+            }
+            catch(error){return refuse(error?.code??error?.message??'TRAINING_CLOCK_READ_FAILED');}
+        },
+        event:({workspaceRevision,workoutRevision,type,rowId,actual}={})=>exclusive(async()=>{
+            await read();
+            const active=screen?.view?.activeWorkout;
+            if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                return refuse('WORKOUT_VIEW_STALE');
+            if(!['complete','skip','undo','finish','edit_actual','stop_extensions'].includes(type))
+                return refuse('TRAINING_SCREEN_EVENT_UNSUPPORTED');
+            const sample=clock(),projection=await controller.reviewClock(sample);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            const request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
+                id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
+                type,at:projection.logicalNow,...(rowId!==undefined?{rowId}:{}),
+                ...(actual!==undefined?{actual:structuredClone(actual)}:{})}};
+            const result=await controller.event(request);
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
+        adjustRest:({workspaceRevision,workoutRevision,timer,remainingSeconds,dismiss=false}={})=>exclusive(async()=>{
+            await read();const active=screen?.view?.activeWorkout,t=active?.timer;
+            if(!t||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision||
+                timer?.sourceRowId!==t.sourceRowId||timer.startedAt!==t.startedAt||timer.deadline!==t.deadline)
+                return refuse('REST_TIMER_VIEW_STALE');
+            if(!dismiss&&(!Number.isSafeInteger(remainingSeconds)||remainingSeconds<0||remainingSeconds>900))
+                return refuse('INVALID_REST_ADJUSTMENT');
+            const sample=clock(),projection=await controller.reviewClock(sample);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
+                    type:dismiss?'dismiss_rest':'adjust_rest',at:projection.logicalNow,sourceRowId:t.sourceRowId,
+                    startedAt:t.startedAt,expectedDeadline:t.deadline,...(dismiss?{}:{remainingSeconds})}});
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
+        recoverClock:({workspaceRevision,workoutRevision,choice,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true)return refuse('EXPLICIT_CLOCK_RECOVERY_REQUIRED');
+            await read();const active=screen?.view?.activeWorkout;
+            if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                return refuse('WORKOUT_VIEW_STALE');
+            const sample=clock(),review=await controller.reviewClockRecovery(sample,choice);
+            if(review.status!=='workout_clock_recovery_review')return review;
+            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
+                    type:'recover_clock',at:review.at,recovery:review,approved:true}});
+            if(result.status==='training_ready')await read();
+            return result;
+        })
+    });
+}

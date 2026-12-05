@@ -178,3 +178,42 @@ test('registered percentage issuance verifies older known block receipts as well
     assert.equal(startScheduledWorkout(missing,start(missing,2)).reason,'PERCENTAGE_LOAD_REVIEW_REQUIRED');
     assert.deepEqual(startScheduledWorkout(w,start(w,2)).workspace.activeWorkout.rows,control.workspace.activeWorkout.rows);
 });
+
+
+test('initial unissued percentage block can rebind to a different registered machine only by exact reviewed approval',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('./gym-registry.mjs');
+    const {reviewInitialPercentageEquipmentRebind}=await import('./training-max.mjs');
+    const original=setup(),gym={id:'g',label:'Gym',active:true,equipment:['barbell'],stocks:[
+        {id:'a',label:'Original',inventory},{id:'b',label:'Destination',inventory:{kind:'grid',unit:'lb',minimum:45,maximum:350,increment:5}}],
+        movements:[{exerciseId:identity.exerciseId,defaultId:'bar',variants:[
+            {id:'bar',label:'Bar A',active:true,stockId:'a',attachments:['none'],defaultAttachmentId:'none'},
+            {id:'bar-b',label:'Bar B',active:true,stockId:'b',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const gr={operationId:'percentage-gyms',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const review=await reviewGymRegistryUpdate(original,gr);
+    const registered=(await applyGymRegistryUpdate(original,{request:gr,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}})).workspace;
+    const w=await bind(registered,initial),dest={...identity,equipmentInstanceId:'bar-b'};
+    const request={identity:dest,blockId:'s1',expectedBasisRevision:'tm1',revision:'tm-b',load:200,unit:'lb',asOf:initial.asOf+1000};
+    const before=structuredClone(w),q={operation:'rebind_percentage_equipment',sourcePlanId:'p',targetPolicyVersion:'v1',
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,equipmentRebind:request};
+    const preview=await reviewPlanOperation(w,q);
+    assert.equal(preview.status,'operation_review',JSON.stringify(preview));assert.deepEqual(w,before);
+    const changed=await applyPlanOperation(w,preview,{accepted:true,fingerprint:preview.approvalFingerprint});
+    assert.equal(changed.status,'operation_applied_for_persistence',JSON.stringify(changed));
+    const saved=changed.workspace;assert.deepEqual(saved.plans[0].weeks,w.plans[0].weeks);
+    assert.deepEqual(saved.plans[0].calendar,w.plans[0].calendar);
+    assert.equal(saved.plans[0].trainingMaxBases.length,1);assert.equal(saved.plans[0].trainingMaxBases[0].load,200);
+    assert.deepEqual(saved.plans[0].trainingMaxBases[0].identity,dest);
+    assert.equal(startScheduledWorkout(saved,start(saved,0)).reason,'REGISTERED_TRAINING_MAX_REQUIRED');
+    const req=start(saved,0);req.equipment=[reviewGymBinding(saved,dest).binding];
+    const issued=startScheduledWorkout(saved,req);assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    assert.deepEqual(issued.workspace.activeWorkout.rows.map(r=>r.target.load),[130,150,170]);
+    const back={...request,identity,expectedBasisRevision:'tm-b',revision:'tm-c',load:225,asOf:request.asOf+1000};
+    assert.equal(reviewInitialPercentageEquipmentRebind({workspace:issued.workspace,plan:issued.workspace.plans[0],request:back}).reason,'INVALID_PERCENTAGE_EQUIPMENT_REBIND');
+    const done=finish(issued.workspace,req,0);
+    assert.equal(reviewInitialPercentageEquipmentRebind({workspace:done,plan:done.plans[0],request:back}).reason,'UNISSUED_INITIAL_PERCENTAGE_BLOCK_REQUIRED');
+    const next=start(done,1);next.equipment=[reviewGymBinding(done,dest).binding];
+    const subsequent=startScheduledWorkout(done,next);assert.equal(subsequent.status,'training_ready',JSON.stringify(subsequent));
+    assert.deepEqual(subsequent.workspace.activeWorkout.rows.map(r=>r.target.load),[140,160,180]);
+    assert.equal(reviewInitialPercentageEquipmentRebind({workspace:w,plan:w.plans[0],request:{...request,load:10}}).reason,'DESTINATION_PERCENTAGE_STOCK_UNAVAILABLE');
+    assert.equal(reviewInitialPercentageEquipmentRebind({workspace:w,plan:w.plans[0],request:{...request,expectedBasisRevision:'wrong'}}).reason,'EXACT_INDIVIDUAL_INITIAL_BASIS_REQUIRED');
+});

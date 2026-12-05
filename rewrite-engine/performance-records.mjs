@@ -1,3 +1,4 @@
+import {validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {clockInterruptedExposure} from './workout-clock.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
@@ -47,7 +48,7 @@ function valid(r){
 }
 const plateauEligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification'].includes(r.progressionContext.phase)&&
     !r.progressionContext.straightCurve&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&
-    !r.clockInterruptedExposure&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&!r.observedTechniqueAdverse&&
+    !r.mixedEquipment&&!r.clockInterruptedExposure&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&!r.observedTechniqueAdverse&&
     r.sets.every(s=>s.status==='performed'&&!bad(s)&&!s.nonComparable&&s.rir!==null);
 const standard=['heaviestLoad','totalLoadVolume','highestSetVolume','totalReps','estimated1RM','workingSets'];
 function compare(a,b){
@@ -61,20 +62,23 @@ function compare(a,b){
 }
 // Receipts must be replay-verified by the caller. This pure review is also
 // reusable by a migrated-history adapter after separate provenance checks.
-export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
+export function reviewPerformanceReceipts(receipts,{minimumExposures=4,includeStrengthEvidence=false}={}){
     if(!Array.isArray(receipts)||!integer(minimumExposures,3,12)||receipts.some(r=>!valid(r))||
         new Set(receipts.map(r=>r.receiptId)).size!==receipts.length)
         return {status:'performance_unresolved',reason:'INVALID_RECEIPT_HISTORY'};
     // Separate receipt IDs cannot represent the same completed workout
     // slot twice. Also require all slots of a workout to share its finish time.
-    const slotIds=new Set(),workoutTimes=new Map();
+    const slots=new Map(),workoutTimes=new Map();
     for(const r of receipts){
         const k=JSON.stringify([r.workoutId,r.identity.slotId]);
-        if(slotIds.has(k))return {status:'performance_unresolved',reason:'DUPLICATE_WORKOUT_SLOT'};
-        slotIds.add(k);
+        const group=slots.get(k)??[];group.push(r);slots.set(k,group);
         if(workoutTimes.has(r.workoutId)&&workoutTimes.get(r.workoutId)!==r.completedAt)
             return {status:'performance_unresolved',reason:'AMBIGUOUS_WORKOUT_TIME'};
         workoutTimes.set(r.workoutId,r.completedAt);
+    }
+    for(const group of slots.values()){
+        if(group.length>1&&!validEquipmentReceiptPartition(group))return {status:'performance_unresolved',reason:'DUPLICATE_WORKOUT_SLOT'};
+        if(group.length===1&&group[0].mixedEquipment)return {status:'performance_unresolved',reason:'INCOMPLETE_EQUIPMENT_PARTITION'};
     }
     const ordered=[...receipts].sort((a,b)=>a.completedAt-b.completedAt||a.receiptId.localeCompare(b.receiptId));
     // Multiple slots for the same movement in a workout form one session
@@ -115,9 +119,12 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
         plateaus.set(k,{status,gains,declines:decline,exposures:window.length,receiptId:r.receiptId,
             trend,directions,mayAutoApply:false});
     }
+    const strengthEvidence=[];
     for(const g of groups.values()){
         if(!g.sets.length)continue;
         const prev=records.get(g.scope)??{},m=metrics(g.sets);
+        if(includeStrengthEvidence===true&&m.estimated1RM>0)strengthEvidence.push({scope:g.scope,workoutId:g.workoutId,
+            completedAt:g.completedAt,estimated1RM:m.estimated1RM});
         const next={...prev};
         for(const [metric,value] of Object.entries(m)){
             if(value<=0)continue;
@@ -128,6 +135,7 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4}={}){
         records.set(g.scope,next);
     }
     return {status:'performance_review',records:Object.fromEntries(records),events,plateaus:Object.fromEntries(plateaus),
+        ...(includeStrengthEvidence===true?{strengthEvidence}:{}),
         units:{load:'hundredths of receipt unit',loadVolume:'hundredths of receipt unit × reps',estimated1RM:'hundredths of receipt unit'}};
 }
 // Derived only from an independently replayed workout; these fields are
@@ -164,10 +172,10 @@ export function reviewFinishedPerformance(snapshots,options){
 // Several independently earned metrics in one movement/workout become
 // one stable notification; incomplete older scope coverage is explicitly
 // withheld rather than claiming an unverified all-time personal record.
-export function reviewPRNotifications({events,workoutId,unmatchedReceipts=[]}={}){
-    if(!Array.isArray(events)||!key(workoutId)||!Array.isArray(unmatchedReceipts))
+export function reviewPRNotifications({events,workoutId,unmatchedReceipts=[],unknownHistoricalCoverage=false}={}){
+    if(!Array.isArray(events)||!key(workoutId)||!Array.isArray(unmatchedReceipts)||typeof unknownHistoricalCoverage!=='boolean')
         return {status:'pr_notifications_unresolved',reason:'INVALID_PR_NOTIFICATION_INPUT'};
-    const unknown=unmatchedReceipts.some(r=>!['lb','kg'].includes(r?.unit)||
+    const unknown=unknownHistoricalCoverage||unmatchedReceipts.some(r=>!['lb','kg'].includes(r?.unit)||
         !['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(r.identity?.[k])));
     const incomplete=new Set(unknown?[]:unmatchedReceipts.map(scope));
     const groups=new Map(),withheld=[];
@@ -180,4 +188,19 @@ export function reviewPRNotifications({events,workoutId,unmatchedReceipts=[]}={}
     }
     return {status:'pr_notifications_ready',notifications:[...groups.values()],
         withheldEventIds:withheld,coverage:unknown?'unknown_legacy_scope':incomplete.size?'partial_scope_coverage':'available_replay_history'};
+}
+
+// Archived/raw workouts have not been independently replayed. Keep their
+// presence distinct from verified new records and scoped receipt-only
+// history. Unknown coverage cannot establish an all-time personal best.
+export function referenceOnlyHistoryCoverage(workspace){
+    const known=new Set((workspace.finishedWorkouts??[]).map(w=>w.workoutId));
+    const receiptOnly=new Set((workspace.coachingReceipts??[]).filter(r=>!known.has(r.workoutId)).map(r=>r.workoutId));
+    const history=workspace.history??[];
+    const raw=Array.isArray(history)?history.filter(r=>!known.has(r?.workoutId??r?.id)&&!receiptOnly.has(r?.workoutId??r?.id)).length:null;
+    const stage=workspace.legacyLibraryStage,count=stage?.inventory?.history?.total;
+    const archived=stage===undefined?0:Number.isSafeInteger(count)&&count>=0?count:null;
+    // Counts may overlap after a reviewed import; never claim an exact
+    // deduplicated lifetime total when the identities are not comparable.
+    return {rawRecords:raw,archivedRecords:archived,unknown:raw===null||raw>0||archived===null||archived>0};
 }

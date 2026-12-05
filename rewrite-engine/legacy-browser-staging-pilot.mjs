@@ -10,7 +10,7 @@ const server=createServer(async(req,res)=>{
         const path=new URL(req.url,'http://127.0.0.1').pathname;
         if(path==='/'){
             res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
-            res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Isolated migration browser acceptance</title>');
+            res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Isolated migration browser acceptance</title><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom/client":"/vendor/react-dom-client.js","lucide-react":"/vendor/lucide-react.js"}}</script>');
             return;
         }
         const file=resolve(root,'.'+decodeURIComponent(path));
@@ -31,10 +31,101 @@ try{
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
-        assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,1);
+        assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,2);assert.equal(result.mixedEquipment,true);
+        assert.equal(result.clockedWorkoutJourney,true);assert.equal(result.clockedPreview,true);assert.equal(result.restAlertRecovery,true);
         assert.equal(result.legacyUnchanged,true);
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();
+    }
+    // Full Auto Coach recovery and productive return through the same
+    // browser controller, isolated from the earlier workout workspace.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
+        assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
+        assert.equal(result.legacyUnchanged,true);console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
+    }
+    // Independent actual saved-app settings migration with origin ownership
+    // and durable IndexedDB. No production app routing or source writes.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        const result=await page.evaluate(async()=>{
+            const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
+            const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+            const {captureLegacySettings,reviewLegacyGymStock}=await import('/rewrite-engine/legacy-settings.mjs');
+            const {reviewCapturedLegacyGyms,commitCapturedLegacyGyms}=await import('/rewrite-engine/captured-gym-import.mjs');
+            const {reviewCapturedLegacyMachineHistory}=await import('/rewrite-engine/legacy-machine-history.mjs');
+            const {reviewLegacyProfileImport,commitLegacyProfileImport}=await import('/rewrite-engine/legacy-profile-import.mjs');
+            const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+            const {reviewCapturedLegacyInjuries,commitCapturedLegacyInjuries}=await import('/rewrite-engine/captured-injury-import.mjs');
+            const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('/rewrite-engine/workspace-backup.mjs');
+            const check=(v,m)=>{if(!v)throw Error(m);};
+            const old={id:'home',name:'Home',equipment:['smith','barbell','dumbbell','machine'],limitUnit:'lb',inventory:{dumbbell:[5,12.5,25]},
+                barWeights:{unit:'lb',barbell:35,smith:0},platePairs:{lb:{45:0,25:2,5:1}},
+                machineVariants:{'machine-press':{defaultId:'A',legacyHistoryMachineId:'B',instances:[
+                    {id:'A',label:'A',active:true,loading:{increment:5}},{id:'B',label:'B',active:true}]}}};
+            const raw=JSON.stringify({v:13,unit:'lb',bodyweight:'195',sex:'male',birth:'1990-12-02',birthEst:true,
+                bwLog:[{date:Date.parse('2026-11-15T12:00Z'),w:90.718474,unit:'kg'},{date:Date.parse('2026-11-22T12:00Z'),w:190,unit:'lb'}],
+                measurements:{waist:[{date:Date.parse('2026-11-15T12:00Z'),v:30,unit:'lb'},{date:Date.parse('2026-11-22T12:00Z'),v:80,unit:'cm'}],arms:[{date:Date.parse('2026-11-15T12:00Z'),v:35}]},
+                gyms:[old],activeGymId:'home',history:[{id:'historic',gymId:'home',date:100,unit:'lb',perf:{'machine-press':{sets:[
+                {w:40,r:10,done:true},{w:25,r:12,done:true,machineInstanceId:'A'}]}}}],injuryLog:[{id:'old-injury',part:'biceps',region:'elbow',
+                level:'sharp',impact:'reduce',side:'right',at:100,adjustments:[{action:'skip',at:200}]}]});
+            localStorage.setItem('wpb:v1',raw);
+            const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();let store;
+            try{
+                const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+                store=await open();check(await store.initializeEmpty({accepted:true}),'initialize');
+                const capture=await captureLegacySettings(localStorage),stock=await reviewLegacyGymStock(capture);
+                check(stock.status==='legacy_gym_stock_review',JSON.stringify(stock));
+                const gym={id:'home',label:'Home',active:true,equipment:old.equipment,stocks:[...stock.gyms[0].stocks,
+                    {id:'stack',label:'Stack',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}}],
+                    movements:[{exerciseId:'barbell_bench',defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'bar:barbell',attachments:['none'],defaultAttachmentId:'none'}]},
+                        {exerciseId:'machine_press',defaultId:'A',legacyHistoryMachineId:'B',variants:['A','B'].map(id=>({id,label:id,active:true,stockId:'stack',attachments:['none'],defaultAttachmentId:'none'}))}]};
+                const q={operationId:'gym',expectedWorkspaceRevision:0,defaultGymId:'home',gyms:[gym],mappings:[{gymId:'home',legacyExerciseId:'machine-press',exerciseId:'machine_press'}],resolutions:[]};
+                const gr=await reviewCapturedLegacyGyms(await store.read(),localStorage,owner,capture,q);
+                check(gr.status==='captured_gym_import_review',JSON.stringify(gr));
+                const g=await commitCapturedLegacyGyms(store,localStorage,owner,{capture,request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});
+                check(g.status==='legacy_gym_import_ready',JSON.stringify(g));
+                const ir=await reviewCapturedLegacyInjuries(await store.read(),localStorage,owner,capture,'injuries');
+                check(ir.status==='captured_injury_import_review',JSON.stringify(ir));
+                const i=await commitCapturedLegacyInjuries(store,localStorage,owner,{capture,operationId:'injuries',review:ir,approval:{accepted:true,fingerprint:ir.approvalFingerprint}});
+                check(i.status==='legacy_injury_import_ready',JSON.stringify(i));
+                const pq={operationId:'profile',expectedWorkspaceRevision:2,at:Date.parse('2026-12-04T12:00Z'),missingWeightUnits:[],
+                    missingMeasurementUnits:[{site:'arms',observedAt:Date.parse('2026-11-15T12:00Z'),unit:'cm'}]};
+                const ambiguous=await reviewLegacyProfileImport(await store.read(),localStorage,owner,capture,{...pq,missingMeasurementUnits:[]});
+                check(ambiguous.reason==='LEGACY_MEASUREMENT_UNIT_REQUIRES_REVIEW','missing historical unit requires review');
+                const pr=await reviewLegacyProfileImport(await store.read(),localStorage,owner,capture,pq);
+                check(pr.status==='legacy_profile_import_review',JSON.stringify(pr));
+                const pi=await commitLegacyProfileImport(store,localStorage,owner,{capture,request:pq,review:pr,approval:{accepted:true,fingerprint:pr.approvalFingerprint}});
+                check(pi.status==='legacy_profile_imported',JSON.stringify(pi));
+                store.close();store=await open();const w=await store.read();
+                const controller=createBrowserTrainingController(store),profile=await controller.readTrainingProfile(pq.at);
+                check(profile.bodyWeight.value===195&&profile.weights.length===2&&profile.age===36&&profile.ageEstimated,'profile and mixed-unit measurements after cold reopen');
+                const trend=await controller.bodyWeightTrend({displayUnit:'lb'});
+                check(trend.summary.changeAbs===-10,'mixed-unit weight trend');
+                check((await controller.historicalBodyWeight({at:Date.parse('2026-11-22T12:00Z')})).bodyWeight.value===190,'historical observed weight, not current override');
+                const waist=await controller.bodyMeasurementTrend({site:'waist',displayUnit:'cm'});
+                check(waist.rows.length===2&&Math.abs(waist.summary.change-3.8)<1e-9&&profile.bodyMeasurements.length===3,'mixed-unit circumference trend after cold reopen');
+                check((await controller.bodyMeasurementTrend({site:'arms',displayUnit:'cm'})).rows[0].value===35,'reviewed missing historical measurement unit');
+                check(w.revision===3&&w.gymRegistry.gyms[0].stocks.find(s=>s.id==='bar:smith').inventory.barWeight===0,'persisted gym');
+                check(w.injuryEvents[0].report.impact==='reduce'&&w.legacyInjuryImports[0].source[0].adjustments.length===1,'persisted injury history');
+                const historical=await reviewCapturedLegacyMachineHistory(w,localStorage,owner,capture,{gymId:'home',exerciseId:'machine_press',legacyExerciseId:'machine-press',equipmentInstanceId:'B'});
+                check(historical.status==='legacy_machine_history_ready'&&historical.records.length===1&&historical.records[0].load===40&&historical.records[0].recordedMachineInstanceId==='__legacy_machine__'&&!historical.mayAuthorizeLoad,'legacy virtual association after cold reopen');
+                const password='isolated browser migration passphrase';
+                const backup=await createEncryptedWorkspaceBackup(w,password);
+                check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));
+                const restored=await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password);
+                check(restored.status==='workspace_restore_review'&&restored.proposal.after.bodyMeasurements===3,JSON.stringify(restored));
+                return {revision:w.revision,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
+                    legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
+            }finally{store?.close();owner.release();}
+        });
+        assert.equal(result.revision,3);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
+        console.log('REWRITE_LEGACY_SETTINGS_IMPORT',JSON.stringify(result));await context.close();
     }
     for(const percentage of [false,true]){
     const context=await browser.createBrowserContext();
@@ -66,6 +157,227 @@ try{
             const raw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],
                 cycles:[],history:[],custom:[],drafts:{},pinnedId:p.id,unit:'lb',warmupCard:false});
             localStorage.setItem('wpb:v1',raw);
+            let authorityEvidence=null;
+            if(!percentage){
+                // Exercise the full-library checkpoint in the actual browser
+                // database, not only the unit-test in-memory CAS adapter.
+                const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+                const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+                const {verifyLibraryStageArchive}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('/rewrite-engine/workspace-backup.mjs');
+                const second=structuredClone(p);second.id='browser-second-saved-program';
+                const two=JSON.stringify({...JSON.parse(raw),saved:[p,second],history:[{id:'archived-orphan',programId:'deleted-program',date:1000}]});
+                localStorage.setItem('wpb:v1',two);
+                let db,other;
+                const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+                try{
+                    db=await open();check(await db.initializeEmpty({accepted:true}),'initialize full-library staging workspace');
+                    other=await open();
+                    const binding={legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}};
+                    const controller=createBrowserTrainingController(db,binding),concurrent=createBrowserTrainingController(other,binding);
+                    const inventory=await controller.inspectLegacyLibrary();
+                    check(inventory.status==='legacy_library_inventory_ready'&&inventory.packet.history.deletedOrUnknownSource===1,JSON.stringify(inventory));
+                    const requests=[p,second].map((program,i)=>({kind:'program',sourceId:program.id,newPlanId:'batch-migrated-'+i,
+                        currentWeekMode:'include_unstarted',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
+                        preferences:{includeWarmups:false,split:program.config.split}}));
+                    const opts={inventory,requests};
+                    const review=await controller.reviewLegacyLibraryStage(opts);
+                    check(review.status==='library_stage_review',JSON.stringify(review));
+                    const command={...opts,review,approval:{accepted:true,fingerprint:review.approvalFingerprint},operationId:'batch-browser-stage'};
+                    const writes=await Promise.all([controller.acceptLegacyLibraryStage(command),concurrent.acceptLegacyLibraryStage(command)]);
+                    check(writes.filter(r=>r.status==='library_stage_committed').length===1&&
+                        writes.filter(r=>r.status==='library_stage_already_applied').length===1,JSON.stringify(writes.map(r=>[r.status,r.reason])));
+                    const saved=await db.read();
+                    check(saved.revision===1&&saved.plans.length===0&&saved.activeWorkout===null&&saved.history.length===0,'no activation or fabricated receipts');
+                    check(saved.legacyLibraryStage.archive.store===two&&saved.legacyLibraryStage.batch.results.length===2&&
+                        await verifyLibraryStageArchive(saved),'full original archive and two candidates');
+                    db.close();other.close();other=null;db=await open();
+                    const reopened=await db.read();
+                    check(JSON.stringify(reopened)===JSON.stringify(saved)&&await verifyLibraryStageArchive(reopened),'exact cold reopen');
+                    const rebound=createBrowserTrainingController(db,binding);
+                    const stagedView=await rebound.readLegacyLibraryStage();
+                    check(stagedView.status==='library_stage_view_ready'&&stagedView.sourceCurrent===true&&stagedView.activationBlocked===true,'bound stage view');
+                    const archived=await rebound.readArchivedHistory({programId:'deleted-program'});
+                    check(archived.status==='archived_history_ready'&&archived.records[0]?.record.id==='archived-orphan','archived history view');
+                    const pass='browser full library archive test';
+                    const backup=await createEncryptedWorkspaceBackup(reopened,pass);
+                    check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));
+                    const restore=await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,pass);
+                    check(restore.status==='workspace_restore_review'&&restore.proposal.after.stagedLegacySources===2,JSON.stringify(restore));
+                    check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,'original source unchanged');
+                    const today='2026-12-05',calendarChoices=requests.map(q=>({planId:q.newPlanId,mode:'flexible'}));
+                    const continuity=await rebound.reviewLegacyCutover({requests,today,calendarChoices});
+                    check(continuity.status==='library_cutover_continuity_review'&&continuity.mayActivate===false,JSON.stringify(continuity));
+                    check(continuity.proposal.selectedPlanId===requests[0].newPlanId,'selected migrated plan preserved');
+                    // This process runs in a disposable browser context on
+                    // loopback, not the production app origin. Exercise
+                    // the approved materialization transaction and receipt.
+                    const materialize={requests,today,calendarChoices,review:continuity,
+                        approval:{accepted:true,fingerprint:continuity.reviewFingerprint},operationId:'library-browser-materialize'};
+                    const refused=await rebound.materializeReviewedLegacyLibrary({...materialize,approval:{accepted:false}});
+                    check(refused.reason==='EXACT_LIBRARY_MATERIALIZATION_APPROVAL_REQUIRED','materialization requires explicit approval');
+                    const materialized=await rebound.materializeReviewedLegacyLibrary(materialize);
+                    check(materialized.status==='library_materialized'&&materialized.mayActivate===false,JSON.stringify(materialized));
+                    check((await rebound.materializeReviewedLegacyLibrary(materialize)).status==='library_materialization_already_applied',
+                        'materialization retry is idempotent');
+                    check(materialized.workspace.revision===reopened.revision+1&&
+                        JSON.stringify(materialized.workspace.plans)===JSON.stringify(continuity.proposal.plans),'exact reviewed library');
+                    const receipt=await rebound.readLegacyLibraryMaterialization();
+                    check(receipt.status==='library_materialization_ready'&&receipt.receipt.selectedPlanId===continuity.proposal.selectedPlanId,
+                        'durable migration receipt');
+                    const {ENGINE_AUTHORITY_FENCE_KEY,incumbentAuthorityAvailable,reviewIncumbentStartup}=await import('/modules/app-storage-ownership.js');
+                    const {reviewBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                    const handoffReview=await reviewBrowserEngineHandoff(await db.read(),localStorage,owner,{operationId:'browser-authority'});
+                    check(handoffReview.status==='engine_handoff_review',JSON.stringify(handoffReview));
+                    const handoff={operationId:'browser-authority',review:handoffReview,
+                        approval:{accepted:true,fingerprint:handoffReview.approvalFingerprint}};
+                    check((await commitBrowserEngineHandoff(db,localStorage,owner,{...handoff,approval:{accepted:false}})).reason===
+                        'EXACT_ENGINE_HANDOFF_APPROVAL_REQUIRED','handoff requires consent');
+                    check(incumbentAuthorityAvailable(localStorage),'no fence before approval');
+                    const startup=()=>reviewIncumbentStartup({storage:localStorage,indexedDB,ownership:owner});
+                    const {openAuthorizedRewriteTraining,openFencedRewriteRoute}=await import('/rewrite-engine/browser-training-bootstrap.mjs');
+                    const route=()=>openFencedRewriteRoute({storage:localStorage,indexedDB,locks:navigator.locks});
+                    check((await route()).reason==='ENGINE_AUTHORITY_FENCE_MISSING','unassigned replacement route refused');
+                    const openAuthorized=()=>openAuthorizedRewriteTraining({storage:localStorage,indexedDB,ownership:owner});
+                    check(!(await openAuthorized()).allowRewrite,'unassigned rewrite bootstrap refused');
+                    check((await startup()).status==='incumbent_startup_ready','staged workspace does not claim incumbent startup');
+                    // Interrupt only the database commit after the durable
+                    // fence write. Recovery must refuse both training owners.
+                    const interrupted=await commitBrowserEngineHandoff({read:()=>db.read(),compareAndSwap:async()=>false},
+                        localStorage,owner,handoff);
+                    check(interrupted.reason==='ENGINE_AUTHORITY_HANDOFF_INCOMPLETE'&&!incumbentAuthorityAvailable(localStorage),
+                        'interrupted handoff fences legacy');
+                    const pending=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
+                    check(!pending.allowLegacy&&!pending.allowRewrite,'interrupted handoff blocks both owners');
+                    check((await startup()).reason==='ENGINE_AUTHORITY_FENCE_PRESENT','incumbent startup fenced before CAS');
+                    const committed=await commitBrowserEngineHandoff(db,localStorage,owner,handoff);
+                    check(committed.status==='engine_handoff_committed'&&committed.allowRewrite&&!committed.allowLegacy,JSON.stringify(committed));
+                    check((await commitBrowserEngineHandoff(db,localStorage,owner,handoff)).status==='engine_handoff_already_applied','handoff retry');
+                    const authorized=await openAuthorized();
+                    check(authorized.status==='rewrite_bootstrap_ready'&&authorized.selectedPlanId===continuity.proposal.selectedPlanId,'authorized replacement bootstrap');
+                    const training=authorized.controller;
+                    const planId=authorized.selectedPlanId,view=await training.readView({planId,today});
+                    check(view.status==='training_view_ready'&&view.canStart&&view.nextSession.session.dayId===p.days[0].id,'correct migrated workout');
+                    const start={expectedWorkspaceRevision:view.workspaceRevision,expectedPlanRevision:view.planRevision,
+                        planId,today,sessionId:view.calendar.next.id,workoutId:'library-rehearsal-workout',
+                        issuedAt:Date.parse(today+'T15:00:00Z'),equipment:view.nextSession.session.exercises.map(e=>({
+                            slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,
+                            attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
+                    const issued=await training.start(start);
+                    check(issued.status==='training_ready',JSON.stringify(issued));
+                    let running=await db.read();
+                    const rowCount=running.activeWorkout.rows.length;
+                    check(rowCount===view.nextSession.session.exercises.reduce((n,e)=>n+e.sets,0),'issued exact working sets');
+                    const commandFor=(w,type,extra={})=>({expectedWorkspaceRevision:w.revision,today,event:{
+                        id:w.activeWorkout.workoutId+':'+(w.activeWorkout.revision+1),workoutId:w.activeWorkout.workoutId,
+                        expectedRevision:w.activeWorkout.revision,at:w.activeWorkout.lastEventAt+1000,type,...extra}});
+                    for(const row of [...running.activeWorkout.rows]){
+                        const r=await training.event(commandFor(running,'complete',{rowId:row.id,actual:{
+                            load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}}));
+                        check(r.status==='training_ready',JSON.stringify(r));running=await db.read();
+                    }
+                    const finished=await training.event(commandFor(running,'finish'));
+                    check(finished.status==='training_ready',JSON.stringify(finished));
+                    const completed=await db.read();
+                    check(completed.activeWorkout===null&&completed.finishedWorkouts.length===1&&
+                        completed.coachingReceipts.reduce((n,r)=>n+r.sets.length,0)===rowCount,'exact completed workout saved');
+                    authorized.close();db.close();db=await open();
+                    const reopenedAuthorized=await openAuthorized();
+                    check(reopenedAuthorized.status==='rewrite_bootstrap_ready','authorized cold startup');
+                    const finalController=reopenedAuthorized.controller;
+                    const after=await finalController.readView({planId,today});
+                    check(after.status==='training_view_ready'&&after.nextSession.session.dayId===p.days[1].id,'next original workout after cold reopen');
+                    check(JSON.stringify(await db.read())===JSON.stringify(completed),'completed rehearsal exact cold reopen');
+                    check((await finalController.readLegacyLibraryMaterialization()).status==='library_materialization_ready','materialization survives training');
+                    const resolved=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
+                    check(resolved.status==='rewrite_authority_ready'&&resolved.allowRewrite&&!resolved.allowLegacy,'rewrite authority survives cold reopen');
+                    const fenced=localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+                    localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
+                    const damaged=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
+                    check(!damaged.allowLegacy&&!damaged.allowRewrite&&!incumbentAuthorityAvailable(localStorage),'corrupt fence never falls back');
+                    let staleBlocked=false;
+                    try{await finalController.readView({planId,today});}catch(error){staleBlocked=error.code==='WORKSPACE_ENGINE_AUTHORITY_CHANGED';}
+                    check(staleBlocked,'already-open replacement controller refuses changed marker');
+                    check(!(await openAuthorized()).allowRewrite,'damaged marker cannot open replacement');
+                    localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                    localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
+                    const missing=await startup();
+                    check(missing.reason==='ENGINE_AUTHORITY_FENCE_MISSING','missing fence cannot reopen incumbent');
+                    check(!(await resolveBrowserEngineAuthority(await db.read(),localStorage,owner)).allowRewrite,'missing fence blocks replacement too');
+                    localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                    const altered=structuredClone(completed);altered.revision++;delete altered.engineAuthority;
+                    let blocked=false;
+                    try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
+                    catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
+                    check(blocked,'ordinary workspace writes cannot remove authority');
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,
+                        coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
+                    const completedBackup=await finalController.exportBackup(pass);
+                    check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));
+                    check((await finalController.reviewRestore(completedBackup.backup,pass)).status==='workspace_restore_review',
+                        'completed materialized library backup review');
+                    check((await finalController.readArchivedHistory({programId:'deleted-program'})).records[0].record.id==='archived-orphan',
+                        'archived history survives new training');
+                    check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,'source unchanged through actual training');
+                    reopenedAuthorized.close();
+                    check((await route()).reason==='APP_STORAGE_BUSY','replacement cannot acquire a second origin lease');
+                    db.close();
+                    await owner.release();
+                    let routed;
+                    try{
+                        routed=await route();
+                        check(routed.status==='rewrite_bootstrap_ready',JSON.stringify(routed));
+                        const screen=await routed.controller.readTrainingScreen({today});
+                        check(screen.status==='training_screen_ready'&&screen.selectedPlanId===planId&&
+                            screen.view.nextSession.session.dayId===p.days[1].id,
+                            'cold replacement route reads exact next training screen');
+                        const competing=createAppStorageOwnership(navigator.locks);
+                        let busy=false;
+                        try{await competing.acquire();}catch(error){busy=error.code==='APP_STORAGE_BUSY';}
+                        finally{await competing.release();}
+                        check(busy,'replacement route owns the same exclusive origin lock');
+                        await routed.close();
+                        routed=null;
+                        localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
+                        check(!(await route()).allowRewrite,'damaged fence refuses cold replacement route');
+                        localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                        routed=await route();
+                        check(routed.status==='rewrite_bootstrap_ready','failed route releases lease for retry');
+                        await routed.close();routed=null;
+                        // Exercise the actual candidate entry with browser
+                        // platform clock/IDs, not a caller-supplied controller.
+                        const {openRewriteScreenRoute}=await import('/rewrite-engine/browser-training-entry.mjs');
+                        const {createRoot}=await import('react-dom/client');
+                        routed=await openRewriteScreenRoute();
+                        check(routed.status==='rewrite_screen_ready'&&routed.initial.selectedPlanId===planId,JSON.stringify(routed.reason));
+                        const host=document.createElement('div');document.body.append(host);
+                        const root=createRoot(host);
+                        try{
+                            root.render(routed.element);
+                            const deadline=globalThis.performance.now()+5000;
+                            let next=null;
+                            while(globalThis.performance.now()<deadline){
+                                next=host.querySelector('[data-next-session]');
+                                if(next)break;
+                                await new Promise(resolve=>setTimeout(resolve,20));
+                            }
+                            check(next?.getAttribute('data-next-session')===p.days[1].id,
+                                'authorized cold UI displays exact next migrated workout '+host.textContent);
+                            check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,
+                                'rendered replacement entry cannot modify archived incumbent source');
+                        }finally{root.unmount();host.remove();}
+                        authorityEvidence.fencedColdRoute=true;
+                        authorityEvidence.renderedColdRoute=true;
+                    }finally{
+                        await routed?.close?.();
+                        localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
+                        await owner.acquire();
+                    }
+                    console.log('REWRITE_LIBRARY_STAGE_BROWSER',JSON.stringify({sources:2,archivedDeletedSourceRecords:1,revision:completed.revision,
+                        coldReopen:true,duplicateCommitPrevented:true,encryptedArchive:true,controllerBinding:true,
+                        isolatedLibraryWorkout:true,performedSets:rowCount,activationBlocked:true}));
+                }finally{db?.close();other?.close();localStorage.setItem('wpb:v1',raw);}
+            }
             const sourceReview=await captureLegacyAppSource(localStorage,{sourceId:p.id,kind:'program',baseCatalog:api.EXERCISES});
             check(sourceReview.status==='legacy_app_source_ready',JSON.stringify(sourceReview.detail));
             const {capture,source,cursor}=sourceReview.packet;
@@ -231,7 +543,7 @@ try{
                 check(sourceRejected&&localStorage.getItem(LEGACY_SHADOW_CHECKPOINT_KEY)===saved,'shadow stale source changed checkpoint');
                 recovery={contract:derived.contract,workspaceFingerprint:latest.workspaceFingerprint,bytes:saved.length,commands:commands.length,appendMs,timings,finishedWorkouts:weekSessions,workingSets:expectedSets};
             }
-            return {percentage,recovery,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
+            return {percentage,recovery,authorityEvidence,sourceId:p.id,raw,stageFingerprint:await fingerprint(stage),stageBytes:persisted.length,
                 workingSets:plan.weeks[0].audit.workingSets,totalSets,sourceSets,percentageReferences:references.length,race:race.map(x=>x.status)};
         }finally{owner.release();}
     },percentage);
@@ -279,7 +591,12 @@ try{
                 originalUnchanged:true,recoveredShadow,stageBytes:localStorage.getItem(LEGACY_STAGE_KEY).length};
         }finally{owner.release();}
     },initial);
-    if(!percentage)assert.equal(initial.workingSets,71);
+    if(!percentage){
+        assert.equal(initial.workingSets,71);
+        assert.ok(initial.authorityEvidence?.performedSets>0);
+        assert.equal(initial.authorityEvidence.coldAuthority,true);
+        console.log('REWRITE_ENGINE_AUTHORITY_BROWSER',JSON.stringify(initial.authorityEvidence));
+    }
     else assert.ok(initial.percentageReferences>0);
     assert.equal(initial.totalSets,initial.sourceSets);
     assert.equal(reopened.revision,2);

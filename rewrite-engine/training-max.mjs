@@ -8,7 +8,8 @@ import {reviewNsunsProgression} from './nsuns-progression.mjs';
 import {reviewGzclpProgression} from './gzclp-progression.mjs';
 import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
 import {validateCalendar} from './training-calendar.mjs';
-import {validPercentagePrescription} from './percentage-prescription.mjs';
+import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
+import {reviewGymBinding} from './gym-registry.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths} from './load-inventory.mjs';
@@ -196,4 +197,49 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:target[0].protocol.basisKind,
         identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit};
     return {status:'training_max_review',policyVersion:'training-max-v1',basis,evidence,mayAutoApply:false};
+}
+
+// An unissued, individually owned initial block may be rebound. Never
+// transfer a numerical training max, discard a completed exposure, or
+// silently split a shared basis. Active and mid-block replacements need
+// a different authority because their historical basis must survive.
+export function reviewInitialPercentageEquipmentRebind({workspace,plan,request}={}){
+    if(!workspace||workspace.activeWorkout||!plan||!validatePlanHistory(plan)||!validateCalendar(plan)||
+        !validTrainingMaxRegistry(plan)||!request||!key(request.blockId)||!key(request.revision)||
+        !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!fields.every(k=>key(request.identity?.[k])))
+        return fail('INVALID_PERCENTAGE_EQUIPMENT_REBIND');
+    const prior=findTrainingMaxBasis(plan,request.blockId,request.identity);
+    if(!prior||prior.sharedGroup!==undefined||prior.revision!==request.expectedBasisRevision||
+        prior.revision===request.revision||request.asOf<=prior.approvedAt||
+        prior.unit!==request.unit||same(prior.identity,request.identity)||
+        prior.identity.exerciseId!==request.identity.exerciseId||prior.identity.gymId!==request.identity.gymId||
+        (plan.percentageRecalibrations??[]).some(r=>r.blockId===request.blockId&&r.slotId===request.identity.slotId))
+        return fail('EXACT_INDIVIDUAL_INITIAL_BASIS_REQUIRED');
+    const target=rows(plan,request.blockId,request.identity);
+    if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned'||
+        !plan.calendar.entries.some(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId&&e.status==='planned'))||
+        planWeekHistory(plan).some(w=>w.absoluteWeek<target[0].week.absoluteWeek&&
+            w.sessions.some(s=>s.exercises.some(e=>e.slotId===request.identity.slotId&&e.prescription?.percentageProtocol)))||
+        (workspace.coachingReceipts??[]).some(r=>r.identity?.slotId===request.identity.slotId&&r.identity?.exerciseId===request.identity.exerciseId)||
+        (workspace.finishedWorkouts??[]).some(w=>w.issuance?.exercises?.some(e=>e.identity?.slotId===request.identity.slotId&&e.identity?.exerciseId===request.identity.exerciseId)))
+        return fail('UNISSUED_INITIAL_PERCENTAGE_BLOCK_REQUIRED');
+    const bound=reviewGymBinding(workspace,{slotId:request.identity.slotId,exerciseId:request.identity.exerciseId,
+        gymId:request.identity.gymId,equipmentInstanceId:request.identity.equipmentInstanceId,attachmentId:request.identity.attachmentId});
+    if(bound.status!=='gym_binding_ready')return fail('EXACT_DESTINATION_GYM_BINDING_REQUIRED',bound);
+    const {inventory,...identity}=bound.binding;
+    if(!same({exerciseId:request.identity.exerciseId,...identity},request.identity)||inventory.unit!==request.unit||
+        !loadHundredths(request.load))return fail('EXPLICIT_DESTINATION_BASIS_REQUIRED');
+    const basis={...structuredClone(prior),identity:structuredClone(request.identity),revision:request.revision,
+        approvedAt:request.asOf,load:request.load};
+    const forecasts=[];
+    for(const x of target){
+        const r=reviewProtocolLoads({protocol:x.protocol,basis,identity:request.identity,planId:plan.id,inventory,asOf:request.asOf});
+        if(r.status!=='progression_review')return fail('DESTINATION_PERCENTAGE_STOCK_UNAVAILABLE',r);
+        forecasts.push({week:x.protocol.week,targets:r.targets});
+    }
+    const next={...structuredClone(plan),revision:plan.revision+1,trainingMaxBases:plan.trainingMaxBases.map(b=>
+        b.blockId===prior.blockId&&b.identity.slotId===prior.identity.slotId?basis:structuredClone(b))};
+    if(!validTrainingMaxRegistry(next))return fail('DESTINATION_BASIS_REGISTRY_INVALID');
+    return {status:'percentage_equipment_rebind_review',policyVersion:'initial-percentage-equipment-rebind-v1',
+        previousBasis:structuredClone(prior),basis,inventory:structuredClone(inventory),forecasts,plan:next,mayAutoApply:false};
 }

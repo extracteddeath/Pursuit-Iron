@@ -14,6 +14,21 @@ const durations={
     hypertrophy_accumulation:[4,12],strength_accumulation:[3,8],
     intensification:[3,6],peak:[1,3]
 };
+// Shared reviewed strategy contract for the builder and renewal selector.
+// UI may offer these choices, but never choose a phase on behalf of the athlete.
+export function coachPhaseOptions(){
+    return Object.entries(cycles).map(([goal,sequence])=>({goal,phases:sequence.map(phase=>({
+        phase,minWeeks:durations[phase][0],maxWeeks:durations[phase][1]
+    }))}));
+}
+export function reviewCoachPhaseStrategy(goal,phases){
+    const sequence=cycles[goal];
+    if(!sequence||!Array.isArray(phases)||phases.length!==sequence.length||
+        phases.some((p,i)=>p?.phase!==sequence[i]||!int(p.weeks,...durations[p.phase])))
+        return refuse('REVIEWED_PHASE_STRATEGY_REQUIRED');
+    return {status:'phase_strategy_ready',goal,phaseStrategy:{schemaVersion:1,
+        weeksByPhase:Object.fromEntries(phases.map(p=>[p.phase,p.weeks]))}};
+}
 const anchors=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>
     ['primary_strength','secondary_strength'].includes(e.prescription?.role))
     .map(e=>({dayId:s.dayId,exerciseId:e.exerciseId,slotId:e.slotId,role:e.prescription.role,sets:e.sets})));

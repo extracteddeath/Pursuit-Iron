@@ -1,0 +1,120 @@
+import {ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
+import {fingerprint,validateWorkspace} from './plan-operations.mjs';
+import {verifyLibraryMaterialization} from './legacy-library-stage.mjs';
+
+const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
+const hex=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
+const fail=(reason,detail=null)=>({status:'engine_authority_unresolved',reason,detail,allowLegacy:false,allowRewrite:false});
+const owned=o=>typeof o?.require==='function'&&typeof o?.writable==='function'&&o.writable();
+const rawSource=s=>({store:s.getItem('wpb:v1'),live:s.getItem('wpb:live')});
+function readFence(storage){
+    const raw=storage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+    if(raw===null)return null;
+    const f=JSON.parse(raw);
+    if(f?.schemaVersion!==1||f.owner!=='rewrite'||!key(f.operationId)||
+        !hex(f.materializationFingerprint)||!hex(f.sourceFingerprint)||!hex(f.approvalFingerprint))
+        throw Error('ENGINE_AUTHORITY_FENCE_INVALID');
+    return f;
+}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
+// Authority handoff protocol (not connected to production routing yet).
+// Write a durable incumbent fence BEFORE committing rewrite authority.
+// Crash between the two steps leaves both engines blocked. An exact
+// retry can finish the same transaction; there is no implicit rollback.
+export async function verifyBrowserEngineAuthority(workspace){
+    try{
+        const a=workspace?.engineAuthority;
+        if(a===undefined)return true;
+        if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||
+            a.schemaVersion!==1||a.owner!=='rewrite'||!key(a.operationId)||
+            !hex(a.approvalFingerprint)||a.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
+            a.sourceFingerprint!==workspace.legacyLibraryStage?.inventory.rawFingerprint||
+            !Number.isSafeInteger(a.activatedAtRevision)||a.activatedAtRevision<=workspace.legacyLibraryMaterialization.materializedAtRevision||
+            a.activatedAtRevision>workspace.revision)return false;
+        const {integrityFingerprint,...payload}=a;
+        return await fingerprint(payload)===integrityFingerprint;
+    }catch{return false;}
+}
+const markerFor=a=>({schemaVersion:1,owner:'rewrite',operationId:a.operationId,
+    materializationFingerprint:a.materializationFingerprint,sourceFingerprint:a.sourceFingerprint,
+    approvalFingerprint:a.approvalFingerprint});
+
+// Boot must resolve this under the origin lease, before mounting an
+// executable training screen. A missing/corrupt receipt, a changed old
+// store or an interrupted fence are recovery states, never legacy fallback.
+export async function resolveBrowserEngineAuthority(workspace,storage,ownership){
+    try{
+        if(!owned(ownership))return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        ownership.require();
+        if(!ownership.writable())return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        const fence=readFence(storage),a=workspace?.engineAuthority;
+        if(!fence)return a===undefined?{status:'incumbent_authority_ready',allowLegacy:true,allowRewrite:false}:
+            fail('ENGINE_AUTHORITY_FENCE_MISSING');
+        if(!a)return fail('ENGINE_AUTHORITY_HANDOFF_INCOMPLETE',{operationId:fence.operationId});
+        if(!await verifyBrowserEngineAuthority(workspace)||!same(fence,markerFor(a)))
+            return fail('ENGINE_AUTHORITY_RECEIPT_MISMATCH');
+        if(await fingerprint(rawSource(storage))!==a.sourceFingerprint)
+            return fail('ARCHIVED_INCUMBENT_SOURCE_CHANGED');
+        if(!owned(ownership))return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        return {status:'rewrite_authority_ready',allowLegacy:false,allowRewrite:true,receipt:structuredClone(a)};
+    }catch(error){return fail('ENGINE_AUTHORITY_STATE_UNREADABLE',String(error?.message??error));}
+}
+export async function reviewBrowserEngineHandoff(workspace,storage,ownership,{operationId}={}){
+    try{
+        if(!owned(ownership)||!key(operationId))return fail('ENGINE_AUTHORITY_LEASE_REQUIRED');
+        ownership.require();
+        if(!ownership.writable()||workspace?.activeWorkout||workspace?.engineAuthority!==undefined||
+            !workspace?.legacyLibraryMaterialization||!await verifyLibraryMaterialization(workspace))
+            return fail('INACTIVE_MATERIALIZED_LIBRARY_REQUIRED');
+        // A rehearsal that already trained on a separate branch of history
+        // is not a valid initial production handoff.
+        if((workspace.finishedWorkouts??[]).length||(workspace.coachingReceipts??[]).length)
+            return fail('REWRITE_HISTORY_ALREADY_STARTED');
+        const m=workspace.legacyLibraryMaterialization;
+        if(await fingerprint(rawSource(storage))!==m.sourceFingerprint)return fail('ARCHIVED_INCUMBENT_SOURCE_CHANGED');
+        const proposal={schemaVersion:1,operationId,workspaceRevision:workspace.revision,
+            workspaceFingerprint:await fingerprint(workspace),materializationFingerprint:m.integrityFingerprint,
+            sourceFingerprint:m.sourceFingerprint,selectedPlanId:m.selectedPlanId};
+        const approvalFingerprint=await fingerprint(proposal),fence=readFence(storage);
+        if(fence&&!same(fence,markerFor({...proposal,approvalFingerprint})))return fail('DIFFERENT_ENGINE_HANDOFF_PENDING');
+        return {status:'engine_handoff_review',proposal,approvalFingerprint,mayAutoApply:false};
+    }catch(error){return fail('ENGINE_HANDOFF_REVIEW_FAILED',String(error?.message??error));}
+}
+export async function commitBrowserEngineHandoff(store,storage,ownership,{operationId,review,approval}={}){
+    try{
+        if(!owned(ownership)||typeof storage?.setItem!=='function'||typeof store?.compareAndSwap!=='function'||
+            review?.status!=='engine_handoff_review'||operationId!==review.proposal?.operationId||
+            approval?.accepted!==true||approval.fingerprint!==review.approvalFingerprint||
+            await fingerprint(review.proposal)!==review.approvalFingerprint)
+            return fail('EXACT_ENGINE_HANDOFF_APPROVAL_REQUIRED');
+        ownership.require();
+        const current=await store.read();
+        if(current.engineAuthority){
+            const resolved=await resolveBrowserEngineAuthority(current,storage,ownership);
+            return resolved.status==='rewrite_authority_ready'&&current.engineAuthority.operationId===operationId&&
+                current.engineAuthority.approvalFingerprint===review.approvalFingerprint?
+                {...resolved,status:'engine_handoff_already_applied'}:fail('ENGINE_AUTHORITY_ALREADY_ASSIGNED');
+        }
+        const fresh=await reviewBrowserEngineHandoff(current,storage,ownership,{operationId});
+        if(fresh.status!=='engine_handoff_review'||fresh.approvalFingerprint!==review.approvalFingerprint)
+            return fail('ENGINE_HANDOFF_REVIEW_STALE',fresh.reason??null);
+        const p=fresh.proposal,payload={schemaVersion:1,owner:'rewrite',operationId,
+            approvalFingerprint:fresh.approvalFingerprint,sourceFingerprint:p.sourceFingerprint,
+            materializationFingerprint:p.materializationFingerprint,activatedAtRevision:current.revision+1};
+        const next={...structuredClone(current),revision:current.revision+1,
+            engineAuthority:{...payload,integrityFingerprint:await fingerprint(payload)}};
+        if(!await verifyBrowserEngineAuthority(next)||!owned(ownership)||
+            await fingerprint(rawSource(storage))!==p.sourceFingerprint)return fail('ENGINE_HANDOFF_SOURCE_CHANGED');
+        const marker=markerFor(payload),existing=readFence(storage);
+        if(existing&&!same(existing,marker))return fail('DIFFERENT_ENGINE_HANDOFF_PENDING');
+        if(!existing)storage.setItem(ENGINE_AUTHORITY_FENCE_KEY,JSON.stringify(marker));
+        if(!same(readFence(storage),marker)||!owned(ownership))return fail('ENGINE_AUTHORITY_FENCE_NOT_DURABLE');
+        const swapped=await store.compareAndSwap({revision:current.revision,fingerprint:p.workspaceFingerprint},next);
+        const resolved=await resolveBrowserEngineAuthority(await store.read(),storage,ownership);
+        if(resolved.status==='rewrite_authority_ready'&&resolved.receipt.operationId===operationId&&
+            resolved.receipt.approvalFingerprint===review.approvalFingerprint)
+            return {...resolved,status:swapped===true?'engine_handoff_committed':'engine_handoff_already_applied'};
+        return fail('ENGINE_AUTHORITY_HANDOFF_INCOMPLETE',resolved.reason??null);
+    }catch(error){return fail('ENGINE_HANDOFF_RESULT_UNKNOWN',String(error?.message??error));}
+}

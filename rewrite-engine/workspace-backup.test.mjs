@@ -34,3 +34,47 @@ test('encrypted backup preview and restore bind exact source and safety bytes wi
     assert.equal((await createEncryptedWorkspaceBackup({...before,activeWorkout:{}},password)).reason,'ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     assert.equal((await createEncryptedWorkspaceBackup({...before,finishedWorkouts:[{workoutId:'corrupt'}]},password)).reason,'BACKUP_HISTORY_REVIEW_REQUIRED');
 });
+
+
+test('encrypted backup preserves injury journal lineage and rejects corrupt history',async()=>{
+    const password='local test passphrase 456',before={revision:0,plans:[]};
+    const report={region:'elbow',side:'left',level:'sore',impact:'reduce',note:'private athlete report'};
+    const first={id:'e1',injuryId:'injury',previousEventId:null,at:100,action:'report',report};
+    const resolved={id:'e2',injuryId:'injury',previousEventId:'e1',at:200,action:'resolve',report:null};
+    const current={revision:2,plans:[],injuryEvents:[first,resolved]};
+    const encrypted=await createEncryptedWorkspaceBackup(current,password);
+    assert.equal(encrypted.status,'encrypted_backup_ready');assert.equal(encrypted.summary.injuryReports,1);
+    assert.equal(encrypted.summary.activeInjuries,0);assert.ok(!encrypted.backup.includes(report.note));
+    assert.equal((await createEncryptedWorkspaceBackup({...current,injuryEvents:[resolved]},password)).reason,'INVALID_INJURY_HISTORY');
+    assert.equal((await reviewWorkspaceRestore({...before,injuryEvents:[resolved]},encrypted.backup,password)).reason,'INVALID_CURRENT_INJURY_HISTORY');
+    const review=await reviewWorkspaceRestore(before,encrypted.backup,password);
+    assert.equal(review.status,'workspace_restore_review');assert.equal(review.proposal.after.injuryReports,1);
+    let saved=before;
+    const store={async read(){return structuredClone(saved);},async compareAndSwapRestore(expected,next){
+        if(expected.revision!==saved.revision||expected.fingerprint!==await fingerprint(saved))return false;
+        saved=structuredClone(next);return true;}};
+    const safety=await createEncryptedWorkspaceBackup(before,password);
+    const r=await restoreWorkspaceBackup(store,{backup:encrypted.backup,password,review,
+        approval:{accepted:true,fingerprint:review.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+    assert.equal(r.status,'workspace_restored');assert.deepEqual(saved.injuryEvents,current.injuryEvents);
+});
+
+
+test('encrypted backup preserves verified original legacy injury records and refuses archive tampering',async()=>{
+    const {reviewLegacyInjuryImport,applyLegacyInjuryImport}=await import('./legacy-injury-import.mjs');
+    const before={revision:0,plans:[]},password='legacy injury test passphrase';
+    const request={operationId:'import',expectedWorkspaceRevision:0,rows:[{id:'old',region:'elbow',part:'biceps',at:100,
+        level:'sharp',impact:'reduce',side:'right',note:'Original private note',adjustments:[{action:'skip',at:200}]}]};
+    const review=await reviewLegacyInjuryImport(before,request);
+    assert.equal(review.status,'legacy_injury_import_review');
+    const r=await applyLegacyInjuryImport(before,{request,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}});
+    assert.equal(r.status,'legacy_injury_import_ready');
+    const exported=await createEncryptedWorkspaceBackup(r.workspace,password);
+    assert.equal(exported.status,'encrypted_backup_ready');assert.equal(exported.summary.legacyInjuryImports,1);
+    assert.ok(!exported.backup.includes('Original private note'));
+    const bad=structuredClone(r.workspace);bad.legacyInjuryImports[0].source[0].note='tampered';
+    assert.equal((await createEncryptedWorkspaceBackup(bad,password)).reason,'INVALID_LEGACY_INJURY_IMPORT_HISTORY');
+    assert.equal((await reviewWorkspaceRestore(bad,exported.backup,password)).reason,'INVALID_CURRENT_LEGACY_INJURY_IMPORT_HISTORY');
+    const restore=await reviewWorkspaceRestore(before,exported.backup,password);
+    assert.equal(restore.status,'workspace_restore_review');assert.equal(restore.proposal.after.legacyInjuryImports,1);
+});

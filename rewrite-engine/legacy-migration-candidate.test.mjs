@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generateNextProgramForShell,EXERCISES,STORE_VERSION} from '../modules/engine-api.js';
-import {config,ids} from '../verification/m265-generation-fixture.mjs';
+import {generateNextCycleForShell,generateNextProgramForShell,EXERCISES,STORE_VERSION} from '../modules/engine-api.js';
+import {config,ids,completedHistory} from '../verification/m265-generation-fixture.mjs';
 import {captureLegacyProgram} from './legacy-capture.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
-import {markUserPrescriptionOverride,getNextShellCell} from '../modules/next-engine/shell-projection.js';
+import {markUserPrescriptionOverride,getNextShellCell,snapshotIssuedShellRoster} from '../modules/next-engine/shell-projection.js';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {issueWorkout} from './session-runtime.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
@@ -16,8 +16,11 @@ import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyStage,commitLegacyStage,discardLegacyStage} from './legacy-migration-staging.mjs';
 import {fingerprint} from './plan-operations.mjs';
-import {captureLegacyAppSource,verifyLegacyAppSource} from './legacy-app-source.mjs';
+import {captureLegacyAppSource,verifyLegacyAppSource,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory,reviewLegacyLibraryCandidates} from './legacy-app-source.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
+import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity} from './legacy-library-stage.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore} from './workspace-backup.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
 export async function ordinaryFixture(seed=7010){
@@ -50,6 +53,19 @@ test('exact legacy future baseline is reconstructed and independently audited wi
     assert.deepEqual(request.excludedExerciseIds,[...new Set(current.program.nextEngine.request.preferences.avoidedExercises)].sort());
     assert.deepEqual(w.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
         old.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])));
+    // A migrated week must retain the exact constraint provenance used
+    // by protected exercise-swap review, including cold serialization.
+    const limits=JSON.parse(JSON.stringify(w)).constructionLimits;
+    assert.equal(limits.schemaVersion,1);
+    const approved=request.weekContracts[0];
+    assert.deepEqual(limits.days,approved.days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds,
+        overheadSeconds:d.overheadSeconds,maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits})));
+    assert.deepEqual(limits.swapPolicy.dayEquipment,approved.days.map(d=>({dayId:d.id,
+        equipment:[...new Set(d.equipmentOverride??request.equipment)].sort()})));
+    assert.deepEqual(limits.swapPolicy.excludedExerciseIds,request.excludedExerciseIds);
+    assert.equal(limits.swapPolicy.allowSupersets,false);
+    assert.equal(limits.swapPolicy.allowBodyweight,request.allowBodyweight);
+    assert.deepEqual(limits.swapPolicy.pairs,approved.pairs??[]);
     assert.equal(r.proposal.mapping[0].legacyWeekIndex,2);
     assert.equal(r.proposal.activationBlocked,true);
     assert.deepEqual(current,before);
@@ -136,6 +152,11 @@ test('audited migration candidate stages atomically, recovers lost responses and
 
 test('actual app store snapshot produces an isolated migrated week that issues, logs, reopens and completes',async()=>{
     const {current}=await ordinaryFixture(),program=current.program;
+    // Saved Mon/Tue/Thu/Fri training order, independent of generation's
+    // internal day numbering. Retain it if the athlete chooses strict mode.
+    assert.equal(program.days.length,4);
+    program.schedule=Array(7).fill(null);
+    [1,2,4,5].forEach((weekday,i)=>{program.schedule[weekday]=program.days[i].id;});
     const blob={v:STORE_VERSION,savedAt:1000,saved:[program],cycles:[],history:[],custom:[],drafts:{},
         pinnedId:program.id,unit:'lb',warmupCard:false,restScale:1};
     const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
@@ -148,6 +169,19 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.equal(captured.packet.cursor.programId,program.id);
     assert.equal((await verifyLegacyAppSource(storage,captured)).status,'legacy_app_source_verified');
     const {capture,source,cursor}=captured.packet;
+    const currentOptions={currentWeekIndex:cursor.weekIndex,currentWeekMode:'include_unstarted',newPlanId:'current-week-migrated',
+        targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false,split:program.config.split}};
+    const currentContract=await deriveLegacyMigrationContract(capture,source.input,currentOptions);
+    assert.equal(currentContract.status,'legacy_contract_ready',JSON.stringify(currentContract.detail));
+    assert.equal(currentContract.contract.currentWeekMode,'include_unstarted');
+    const currentCandidate=await reviewLegacyMigrationCandidate(capture,source.input,currentContract.contract);
+    assert.equal(currentCandidate.status,'legacy_candidate_review',JSON.stringify(currentCandidate.detail));
+    assert.equal(currentCandidate.proposal.protectedThrough,0);
+    assert.deepEqual(currentCandidate.proposal.mapping.map(m=>m.legacyWeekIndex),[1,2]);
+    assert.deepEqual(currentCandidate.proposal.plan.weeks.map(w=>w.audit.workingSets),capture.packet.weeks.map(w=>w.workingSets));
+    assert.deepEqual(currentCandidate.proposal.plan.weeks[0].sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
+        capture.packet.weeks[0].sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])));
+    assert.equal(currentCandidate.proposal.activationBlocked,true);
     const contract=await deriveLegacyMigrationContract(capture,source.input,{currentWeekIndex:cursor.weekIndex,
         newPlanId:'shadow-migrated',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
         preferences:{includeWarmups:false,split:program.config.split}});
@@ -196,6 +230,196 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.deepEqual(w.plans[0].weeks[0].sessions,originalPlan.weeks[0].sessions);
     assert.equal(data.get('wpb:v1'),raw);
     assert.equal((await verifyLegacyAppSource(storage,captured)).status,'legacy_app_source_verified');
+    // A selected migration must not pretend to cover the whole library.
+    // Review actual saved program identity, another saved program,
+    // deleted-program history and drafts without issuing or writing.
+    let owned=true;
+    const ownership={require(){},writable:()=>owned};
+    const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    assert.equal(inventory.status,'legacy_library_inventory_ready');
+    assert.deepEqual(inventory.packet.sources.map(s=>[s.kind,s.id]),[['program',program.id]]);
+    assert.deepEqual(inventory.packet.activeSource,{kind:'program',id:program.id});
+    assert.equal(inventory.packet.activationBlocked,true);
+    assert.equal((await verifyLegacyLibraryInventory(storage,inventory,{ownership})).status,'legacy_library_inventory_verified');
+    const batchRequest={ownership,inventory,baseCatalog:EXERCISES,requests:[{kind:'program',sourceId:program.id,
+        newPlanId:'shadow-migrated',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
+        preferences:{includeWarmups:false,split:program.config.split}}]};
+    const batch=await reviewLegacyLibraryCandidates(storage,batchRequest);
+    assert.equal(batch.status,'legacy_library_candidates_reviewed',JSON.stringify(batch.detail));
+    assert.equal(batch.packet.reviewedSources,1);
+    assert.equal(batch.packet.results[0].candidateFingerprint,candidate.approvalFingerprint);
+    assert.equal(batch.packet.activationBlocked,true);
+    assert.equal((await reviewLegacyLibraryCandidates(storage,{...batchRequest,requests:[]})).reason,'COMPLETE_LIBRARY_REQUEST_REQUIRED');
+    const additional=structuredClone(program);additional.id='another-saved-program';
+    const library={...structuredClone(blob),saved:[program,additional],history:[{id:'orphan-record',programId:'deleted-program',date:1000}],
+        drafts:{[additional.id]:additional}};
+    data.set('wpb:v1',JSON.stringify(library));
+    const expanded=await reviewLegacyLibraryInventory(storage,{ownership});
+    assert.equal(expanded.status,'legacy_library_inventory_ready');
+    assert.equal(expanded.packet.sources.length,2);
+    assert.equal(expanded.packet.history.total,1);
+    assert.equal(expanded.packet.history.deletedOrUnknownSource,1);
+    assert.equal(expanded.packet.history.requiresArchive,true);
+    assert.ok(expanded.packet.blockers.some(x=>x.reason==='LEGACY_UNSAVED_PROGRAM_DRAFTS'));
+    assert.equal((await verifyLegacyLibraryInventory(storage,inventory,{ownership})).reason,'LEGACY_LIBRARY_INVENTORY_STALE');
+    assert.equal((await reviewLegacyLibraryCandidates(storage,batchRequest)).reason,'LEGACY_LIBRARY_INVENTORY_STALE');
+    const requestBoth={...batchRequest,inventory:expanded,requests:[batchRequest.requests[0],
+        {...batchRequest.requests[0],sourceId:additional.id,newPlanId:'shadow-other'}]};
+    const blockedBatch=await reviewLegacyLibraryCandidates(storage,requestBoth);
+    assert.equal(blockedBatch.status,'legacy_library_candidates_reviewed');
+    assert.equal(blockedBatch.packet.reviewedSources,1);
+    assert.equal(blockedBatch.packet.unresolvedSources,1);
+    assert.equal(blockedBatch.packet.results.find(r=>r.sourceId===additional.id).reason,'LEGACY_UNSAVED_PROGRAM_DRAFT');
+    assert.equal(blockedBatch.packet.activationBlocked,true);
+    const cleanLibrary=structuredClone(library);cleanLibrary.drafts={};
+    data.set('wpb:v1',JSON.stringify(cleanLibrary));
+    const cleanInventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    const all=await reviewLegacyLibraryCandidates(storage,{...requestBoth,inventory:cleanInventory});
+    assert.equal(all.status,'legacy_library_candidates_reviewed',JSON.stringify(all.detail));
+    assert.equal(all.packet.reviewedSources,2,JSON.stringify(all.packet.results.map(r=>({status:r.status,reason:r.reason}))));
+    assert.equal(all.packet.unresolvedSources,0);
+    assert.equal(all.packet.activationBlocked,true);
+    assert.equal(data.get('wpb:v1'),JSON.stringify(cleanLibrary));
+    // The entire reviewed library and the exact original bytes travel
+    // together in a single CAS. Staging cannot activate any candidate.
+    const options={...requestBoth,inventory:cleanInventory};
+    let checkpoint={revision:0,plans:[],history:[],activeWorkout:null},writes=0;
+    const stageStore={read:async()=>structuredClone(checkpoint),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==checkpoint.revision||expected.fingerprint!==await fingerprint(checkpoint))return false;
+        checkpoint=JSON.parse(JSON.stringify(next));writes++;return true;
+    }};
+    const stage=await reviewLibraryStage(checkpoint,storage,options);
+    assert.equal(stage.status,'library_stage_review',JSON.stringify(stage.detail));
+    const command={...options,review:stage,approval:{accepted:true,fingerprint:stage.approvalFingerprint},operationId:'batch-stage'};
+    assert.equal((await commitLibraryStage(stageStore,storage,{...command,approval:{accepted:false}})).reason,'EXACT_LIBRARY_STAGE_APPROVAL_REQUIRED');
+    assert.equal(writes,0);
+    const staged=await commitLibraryStage(stageStore,storage,command);
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify(staged.detail));
+    assert.equal(writes,1);assert.equal(checkpoint.plans.length,0);
+    assert.deepEqual(checkpoint.history,[]);assert.equal(checkpoint.activeWorkout,null);
+    assert.equal(checkpoint.legacyLibraryStage.archive.store,JSON.stringify(cleanLibrary));
+    assert.equal(checkpoint.legacyLibraryStage.batch.results.length,2);
+    assert.equal(await verifyLibraryStageArchive(checkpoint),true);
+    assert.equal((await commitLibraryStage(stageStore,storage,command)).status,'library_stage_already_applied');
+    assert.equal(writes,1);
+    // The ordinary suffix intentionally excludes the current week. It
+    // may be archived, but must not replace the user's next workout.
+    const badCutover=await reviewLibraryCutoverContinuity(checkpoint,storage,{...options,today:'2026-12-02'});
+    assert.equal(badCutover.reason,'CUTOVER_NEXT_SESSION_MISMATCH',JSON.stringify(badCutover));
+    assert.equal(badCutover.detail.cursor.weekIndex,1);
+    assert.equal(badCutover.detail.candidate.weekIndex,2);
+    const fullOptions={...options,requests:options.requests.map(q=>({...q,currentWeekMode:'include_unstarted'})),
+        replaceStageFingerprint:checkpoint.legacyLibraryStage.integrityFingerprint};
+    // Correct the staged database, not a fresh empty one. Its raw archive
+    // and prior revision must survive, and old reviews cannot be reused.
+    const fullDb=structuredClone(checkpoint);
+    const fullStore={read:async()=>structuredClone(fullDb),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==fullDb.revision||expected.fingerprint!==await fingerprint(fullDb))return false;
+        Object.assign(fullDb,structuredClone(next));return true;
+    }};
+    const controller=createBrowserTrainingController(fullStore,{legacyMigration:{storage,ownership,baseCatalog:EXERCISES}});
+    assert.equal((await controller.reviewLegacyLibraryStage({...fullOptions,replaceStageFingerprint:'wrong'})).reason,'EXACT_PRIOR_LIBRARY_STAGE_REQUIRED');
+    const fullReview=await controller.reviewLegacyLibraryStage(fullOptions);
+    assert.equal(fullReview.status,'library_stage_review',JSON.stringify(fullReview.detail));
+    assert.equal(fullReview.proposal.replacesStageFingerprint,checkpoint.legacyLibraryStage.integrityFingerprint);
+    const fullCommand={...fullOptions,review:fullReview,
+        approval:{accepted:true,fingerprint:fullReview.approvalFingerprint},operationId:'cutover-full-stage'};
+    const fullStage=await controller.acceptLegacyLibraryStage(fullCommand);
+    assert.equal(fullStage.status,'library_stage_committed',JSON.stringify(fullStage.detail));
+    assert.equal(fullDb.revision,checkpoint.revision+1);
+    assert.equal(fullDb.legacyLibraryStage.archive.store,checkpoint.legacyLibraryStage.archive.store);
+    assert.equal(fullDb.legacyLibraryStage.replacesStageFingerprint,checkpoint.legacyLibraryStage.integrityFingerprint);
+    assert.equal((await controller.acceptLegacyLibraryStage(fullCommand)).status,'library_stage_already_applied');
+    assert.equal((await commitLibraryStage(fullStore,storage,command)).reason,'LIBRARY_STAGE_ALREADY_EXISTS');
+    const beforeCutover=structuredClone(fullDb);
+    const continuity=await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-02'});
+    assert.equal(continuity.status,'library_cutover_continuity_review',JSON.stringify(continuity.detail??continuity));
+    assert.equal(continuity.mayActivate,false);
+    assert.equal(continuity.proposal.selectedPlanId,fullOptions.requests[0].newPlanId);
+    assert.equal(continuity.proposal.plans.length,2);
+    for(const entry of continuity.proposal.sources){
+        assert.equal(entry.next.weekIndex,1);
+        assert.equal(entry.next.dayId,program.days[0].id);
+        assert.equal(entry.workingSets,capture.packet.weeks.reduce((n,w)=>n+w.workingSets,0));
+    }
+    assert.deepEqual(fullDb,beforeCutover);
+    const strictChoices=fullOptions.requests.map(q=>({planId:q.newPlanId,mode:'strict',anchorDate:'2026-12-07'}));
+    const strict=await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-05',calendarChoices:strictChoices});
+    assert.equal(strict.status,'library_cutover_continuity_review',JSON.stringify(strict.detail??strict));
+    for(const plan of strict.proposal.plans){
+        assert.deepEqual(plan.calendar.entries.slice(0,4).map(e=>e.date),
+            ['2026-12-07','2026-12-08','2026-12-10','2026-12-11']);
+        assert.equal(calendarToday(plan,'2026-12-05').issueEligible,false);
+        assert.equal(calendarToday(plan,'2026-12-07').issueEligible,true);
+        assert.equal(calendarToday(plan,'2026-12-07').next.dayId,program.days[0].id);
+    }
+    assert.ok(strict.proposal.sources.every(s=>s.calendar.mode==='strict'&&s.calendar.explicitChoice&&
+        s.calendar.nextDate==='2026-12-07'&&!s.calendar.issueEligibleToday));
+    const past=await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-08',calendarChoices:strictChoices});
+    assert.equal(past.reason,'CUTOVER_SAVED_SCHEDULE_UNRESOLVED');
+    assert.equal(past.detail.reason,'STRICT_SCHEDULE_PAST_DATE');
+    assert.equal((await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-05',
+        calendarChoices:strictChoices.slice(0,1)})).reason,'EXACT_CALENDAR_CHOICES_REQUIRED');
+    const flexible=await controller.reviewLegacyCutover({requests:fullOptions.requests,today:'2026-12-05',
+        calendarChoices:strictChoices.map(c=>({planId:c.planId,mode:'flexible'}))});
+    assert.equal(flexible.status,'library_cutover_continuity_review');
+    assert.ok(flexible.proposal.sources.every(s=>s.calendar.mode==='flexible'&&s.calendar.explicitChoice&&s.calendar.issueEligibleToday));
+    assert.deepEqual(fullDb,beforeCutover);
+    const archivedHistory=await controller.readArchivedHistory({programId:'deleted-program',limit:1});
+    assert.equal(archivedHistory.status,'archived_history_ready',JSON.stringify(archivedHistory));
+    assert.equal(archivedHistory.total,1);
+    assert.deepEqual(archivedHistory.records,[{ordinal:0,record:cleanLibrary.history[0],replayVerified:false,mayAuthorizeLoad:false}]);
+    assert.equal((await controller.readArchivedHistory({offset:1,limit:1})).records.length,0);
+    assert.equal((await controller.readArchivedHistory({programId:program.id})).total,0);
+    assert.deepEqual(fullDb.history,[]);
+    // An actual durably staged deleted-program record must not vanish
+    // from lifetime coverage just because it is not a replay receipt.
+    const historicalPerformance=await controller.reviewPerformance();
+    assert.equal(historicalPerformance.status,'performance_review');
+    assert.equal(historicalPerformance.historyCoverage.scope,'replay_history_only');
+    assert.deepEqual(historicalPerformance.historyCoverage.referenceOnly,{rawRecords:0,archivedRecords:1,unknown:true});
+    const achievements=await controller.achievements({});
+    assert.equal(achievements.coverage,'partial_replay_history');
+    assert.equal(achievements.archivedHistoryCount,1);
+    assert.equal(achievements.unmatchedHistoryCount,0);
+    assert.deepEqual(fullDb,beforeCutover);
+    assert.equal((await reviewLibraryCutoverContinuity(fullDb,storage,{...options,today:'2026-12-02'})).reason,'STAGED_LIBRARY_REPLAY_MISMATCH');
+    const corrupted=structuredClone(checkpoint);corrupted.legacyLibraryStage.archive.store+=' ';
+    assert.equal(await verifyLibraryStageArchive(corrupted),false);
+    // Internally consistent fingerprints are not proof of full migration
+    // coverage: a damaged or reconstructed manifest must still describe
+    // every source in the unchanged original app archive.
+    const omitted=structuredClone(checkpoint),omittedStage=omitted.legacyLibraryStage;
+    omittedStage.inventory.sources.pop();
+    omittedStage.batch.results.pop();
+    omittedStage.batch.reviewedSources--;
+    omittedStage.batch.inventoryFingerprint=await fingerprint(omittedStage.inventory);
+    const {integrityFingerprint:ignoredOmission,...omittedPayload}=omittedStage;
+    omittedStage.integrityFingerprint=await fingerprint(omittedPayload);
+    assert.equal(await verifyLibraryStageArchive(omitted),false,
+        'A rehashed manifest cannot omit a saved program still present in the original archive');
+    const missingHistory=structuredClone(checkpoint),historyStage=missingHistory.legacyLibraryStage;
+    historyStage.inventory.history.total=0;
+    historyStage.inventory.history.deletedOrUnknownSource=0;
+    historyStage.inventory.history.requiresArchive=false;
+    historyStage.batch.inventoryFingerprint=await fingerprint(historyStage.inventory);
+    const {integrityFingerprint:ignoredHistory,...historyPayload}=historyStage;
+    historyStage.integrityFingerprint=await fingerprint(historyPayload);
+    assert.equal(await verifyLibraryStageArchive(missingHistory),false,
+        'A rehashed history summary cannot erase the archived deleted-program record');
+    const password='isolated library archive test';
+    assert.equal((await createEncryptedWorkspaceBackup(corrupted,password)).reason,'INVALID_LEGACY_LIBRARY_STAGE');
+    const encrypted=await createEncryptedWorkspaceBackup(checkpoint,password);
+    assert.equal(encrypted.status,'encrypted_backup_ready',JSON.stringify(encrypted));
+    const restored=await reviewWorkspaceRestore({revision:0,plans:[]},encrypted.backup,password);
+    assert.equal(restored.status,'workspace_restore_review',JSON.stringify(restored));
+    assert.equal(restored.proposal.after.stagedLegacySources,2);
+    assert.equal((await reviewLegacyLibraryCandidates(storage,{...requestBoth,inventory:cleanInventory,
+        requests:requestBoth.requests.map(r=>({...r,newPlanId:'duplicate'}))})).reason,'EXACT_LIBRARY_SOURCE_MAPPING_REQUIRED');
+    owned=false;
+    assert.equal((await reviewLegacyLibraryInventory(storage,{ownership})).reason,'LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
+    owned=true;
+    data.set('wpb:v1',raw);
     data.set('wpb:live',JSON.stringify({programId:program.id,dayId:program.days[0].id,weekIndex:1}));
     assert.equal((await captureLegacyAppSource(storage,selection)).reason,'LEGACY_ACTIVE_WORKOUT_REQUIRES_RESOLUTION');
     assert.equal((await verifyLegacyAppSource(storage,captured)).reason,'LEGACY_APP_SOURCE_STALE');
@@ -206,9 +430,56 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     const skipped=structuredClone(blob);
     skipped.saved[0].skips=[{programId:program.id,dayId:program.days[0].id,week:2,at:1000}];
     data.set('wpb:v1',JSON.stringify(skipped));
+    const partial=structuredClone(blob);
+    partial.saved[0].skips=[{programId:program.id,dayId:program.days[0].id,week:1,at:Date.parse('2026-12-01T15:00Z')}];
+    data.set('wpb:v1',JSON.stringify(partial));
+    const partialCapture=await captureLegacyAppSource(storage,selection);
+    assert.equal(partialCapture.status,'legacy_app_source_ready',JSON.stringify(partialCapture.detail));
+    assert.equal(partialCapture.packet.cursor.dayId,program.days[1].id);
+    const partialOptions={...currentOptions,currentWeekMode:'include_remaining',currentWeekTimeZone:'America/Los_Angeles'};
+    const partialContract=await deriveLegacyMigrationContract(partialCapture.packet.capture,partialCapture.packet.source.input,partialOptions);
+    assert.equal(partialContract.status,'legacy_contract_ready',JSON.stringify(partialContract.detail));
+    const partialCandidate=await reviewLegacyMigrationCandidate(partialCapture.packet.capture,partialCapture.packet.source.input,partialContract.contract);
+    assert.equal(partialCandidate.status,'legacy_candidate_review',JSON.stringify(partialCandidate.detail));
+    const partialPlan=partialCandidate.proposal.plan;
+    assert.deepEqual(partialPlan.weeks.map(w=>w.audit.workingSets),capture.packet.weeks.map(w=>w.workingSets));
+    assert.equal(partialPlan.calendar.entries[0].status,'skipped');
+    assert.equal(partialPlan.calendar.entries[0].resolvedOn,'2026-12-01');
+    assert.equal(calendarToday(partialPlan,'2026-12-02').next.dayId,program.days[1].id);
+    assert.equal(partialPlan.legacyCurrentWeekBoundary.replayVerified,false);
+    assert.equal(partialPlan.weeks[0].protectedSlotIds.length,partialPlan.weeks[0].sessions.flatMap(s=>s.exercises).length);
+    assert.equal(partialCandidate.proposal.activationBlocked,true);
+    // An actual logged prefix retains its legacy record identity rather
+    // than inventing a finished workout or a new performance receipt.
+    const logged=structuredClone(blob),day=program.days[0];
+    logged.history=[{id:'legacy-day-one',programId:program.id,dayId:day.id,dayLabel:day.label,weekIndex:1,
+        date:Date.parse('2026-12-01T15:00Z'),unit:'lb',perf:{[day.exercises[0]]:{sets:[{w:40,r:10,done:true}]}}}];
+    data.set('wpb:v1',JSON.stringify(logged));
+    const loggedCapture=await captureLegacyAppSource(storage,selection);
+    assert.equal(loggedCapture.status,'legacy_app_source_ready',JSON.stringify(loggedCapture.detail));
+    const loggedContract=await deriveLegacyMigrationContract(loggedCapture.packet.capture,loggedCapture.packet.source.input,partialOptions);
+    assert.equal(loggedContract.status,'legacy_contract_ready',JSON.stringify(loggedContract.detail));
+    const loggedCandidate=await reviewLegacyMigrationCandidate(loggedCapture.packet.capture,loggedCapture.packet.source.input,loggedContract.contract);
+    assert.equal(loggedCandidate.status,'legacy_candidate_review',JSON.stringify(loggedCandidate.detail));
+    const loggedPlan=loggedCandidate.proposal.plan;
+    assert.equal(loggedPlan.weeks[0].status,'issued');
+    assert.equal(loggedPlan.calendar.entries[0].legacyRecordId,'legacy-day-one');
+    assert.equal(loggedPlan.calendar.entries[0].legacyReplayVerified,false);
+    assert.equal(calendarToday(JSON.parse(JSON.stringify(loggedPlan)),'2026-12-02').next.dayId,program.days[1].id);
+    const outOfOrder=structuredClone(partial);outOfOrder.saved[0].skips[0].dayId=program.days[1].id;
+    data.set('wpb:v1',JSON.stringify(outOfOrder));
+    const bad=await captureLegacyAppSource(storage,selection);
+    assert.equal(bad.status,'legacy_app_source_ready');
+    const blocked=await deriveLegacyMigrationContract(bad.packet.capture,bad.packet.source.input,partialOptions);
+    assert.equal(blocked.status,'legacy_contract_unresolved');
+    assert.equal(blocked.detail.detail.reason,'PARTIAL_WEEK_NONCONTIGUOUS_ACTIVITY');
+    data.set('wpb:v1',JSON.stringify(skipped));
     const skipCapture=await captureLegacyAppSource(storage,selection);
     assert.equal(skipCapture.status,'legacy_app_source_ready',JSON.stringify(skipCapture.detail));
     assert.ok(skipCapture.packet.capture.packet.weeks[1].locks.some(x=>x.kind==='scheduled_skip'));
+    const unsafe=await deriveLegacyMigrationContract(skipCapture.packet.capture,skipCapture.packet.source.input,currentOptions);
+    assert.equal(unsafe.status,'legacy_contract_unresolved');
+    assert.equal(unsafe.detail.detail.reason,'CURRENT_OR_LATER_WEEK_HAS_LEGACY_ACTIVITY');
     assert.deepEqual(skipCapture.packet.source.input.history,[]);
     console.log('LEGACY_SHADOW_WORKOUTS',JSON.stringify({sessions:w.finishedWorkouts.length,sets:issuedSets,
         receipts:w.coachingReceipts.length,weekStatus:w.plans[0].weeks[0].status}));
@@ -498,8 +769,10 @@ test('saved engine-owned progressive effort profile preserves original ownership
 for(const scenario of [
     {type:'drop_set',cue:'Drop set',legacySeconds:60,rewriteSeconds:90,loads:[70,50],rests:[10,10]},
     {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20]},
+    {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20],targetRir:3},
+    {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20],targetRir:2,baseSets:1},
     {type:'lengthened_partials',cue:'Lengthened partials',legacySeconds:45,rewriteSeconds:25,loads:[90],rests:[0]}
-])test('reviewed legacy '+scenario.type+' conversion and full runtime retain all straight sets',async()=>{
+])test('reviewed legacy '+scenario.type+' at RIR '+(scenario.targetRir??2)+' with '+(scenario.baseSets??'original')+' straight sets: conversion and full runtime retain all straight sets',async()=>{
     let chosen=null;
     // Search bounded deterministic real generated rosters, not an invented
     // catalog exercise or a fabricated legacy prescription/clock.
@@ -516,7 +789,8 @@ for(const scenario of [
     }
     assert.ok(chosen,'generated compatible fixture required for '+scenario.type);
     const {current,p,original,s,e,seed}=chosen,cell=p.nextWeekPrescriptions[e.slotId][2];
-    cell.rir=[2,2];cell.tech=scenario.cue;
+    cell.rir=[scenario.targetRir??2,scenario.targetRir??2];cell.tech=scenario.cue;
+    if(scenario.baseSets!==undefined)cell.sets=scenario.baseSets;
     const capture=await captureLegacyProgram(current);
     assert.equal(capture.status,'legacy_capture_ready');
     const intent={currentWeekIndex:1,newPlanId:'technique-migrated',targetPolicyVersion:'rewrite-v1',
@@ -527,8 +801,9 @@ for(const scenario of [
     const r=await reviewLegacyMigrationCandidate(capture,current,d.contract);
     assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
     const week=r.proposal.plan.weeks[0],row=week.sessions.find(x=>x.dayId===s.dayId).exercises.find(x=>x.slotId===e.slotId);
-    assert.equal(row.sets,e.sets);
-    assert.equal(week.audit.workingSets,original.packet.weeks[1].workingSets);
+    assert.equal(row.sets,scenario.baseSets??e.sets);
+    assert.equal(row.prescription.rir,scenario.targetRir??2);
+    assert.equal(week.audit.workingSets,capture.packet.weeks[1].workingSets);
     assert.ok(week.protectedSlotIds.includes(e.slotId));
     const diff=r.proposal.representationChanges.find(c=>c.field==='advancedTechnique'&&c.slotId===e.slotId);
     assert.equal(diff.before.type,scenario.type);
@@ -587,8 +862,16 @@ for(const scenario of [
                     stopChecked=true;
                 }
             }else ordinary++;
+            if(final&&scenario.targetRir===3){
+                const noExtension=apply(eventFor('complete',{rowId:x.id,actual:{load:90,
+                    reps:x.issuedTarget.reps,rir:3,unit:'lb'}}));
+                assert.equal(noExtension.status,'training_ready',JSON.stringify(noExtension));
+                assert.equal(noExtension.workspace.activeWorkout.rows.filter(r=>r.kind==='extension').length,0);
+                assert.equal(noExtension.workspace.activeWorkout.rows.find(r=>r.id===x.id).extensionResolution,'VERIFIED_FINAL_WORKING_SET_REQUIRED');
+                assert.equal(x.issuedTarget.rir,3);
+            }
             const event=eventFor('complete',{rowId:x.id,actual:{load:final?90:x.issuedTarget.load,
-                reps:x.issuedTarget.reps,rir:x.issuedTarget.rir,unit:'lb'}});
+                reps:x.issuedTarget.reps,rir:final?2:x.issuedTarget.rir,unit:'lb'}});
             const result=apply(event);
             assert.equal(result.status,'training_ready',JSON.stringify(result));
             state=JSON.parse(JSON.stringify(result.workspace));
@@ -611,4 +894,415 @@ for(const scenario of [
     console.log('LEGACY_TECHNIQUE_RUNTIME',JSON.stringify({type:scenario.type,seed,ordinary,extensions,finalLoad:90,extensionLoads:scenario.loads,
         sessions:state.finishedWorkouts.length,receiptCount:state.coachingReceipts.length,stopChecked}));
     console.log('LEGACY_TECHNIQUE_REPLACEMENT',JSON.stringify({sets:week.audit.workingSets,type:diff.after.type,clock}));
+});
+
+
+test('a completed saved cycle is explicitly archived without creating a new training plan',async()=>{
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
+        blocks:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3}],
+        config:{...config,split:'ulppl',days:5,session:'s90',noSupersets:true},
+        adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('completed-library-cycle')});
+    const cycle={...built.cycle,done:true,activeBlock:built.blocks.length-1};
+    const old=structuredClone(built.blocks),day=old[0].days[0];
+    const blob={v:STORE_VERSION,savedAt:1000,saved:old,cycles:[cycle],
+        history:[{id:'old-cycle-session',programId:old[0].id,dayId:day.id,weekIndex:1,date:1000,unit:'lb',
+            perf:{[day.exercises[0]]:{sets:[{done:true,w:40,r:10}]}}}],
+        custom:[],drafts:{},pinnedId:null,unit:'lb'};
+    const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
+    const legacy={getItem:k=>data.get(k)??null,setItem(){throw Error('Legacy source must remain read-only');}};
+    const ownership={require(){},writable:()=>true};
+    const request={kind:'cycle',sourceId:cycle.id,disposition:'archive_completed_cycle'};
+    const inventory=await reviewLegacyLibraryInventory(legacy,{ownership});
+    assert.equal(inventory.status,'legacy_library_inventory_ready',JSON.stringify(inventory));
+    assert.deepEqual(inventory.packet.blockers,[]);
+    const options={ownership,inventory,baseCatalog:EXERCISES,requests:[request]};
+    const initial={revision:0,plans:[],history:[],activeWorkout:null};
+    const review=await reviewLibraryStage(initial,legacy,options);
+    assert.equal(review.status,'library_stage_review',JSON.stringify(review.detail??review));
+    assert.equal(review.proposal.batch.results[0].status,'completed_cycle_archived');
+    assert.equal(review.proposal.batch.results[0].evidence.historyRows,1);
+    assert.equal(review.proposal.batch.results[0].candidate,undefined);
+    const db=storage(initial);
+    const unbound=createBrowserTrainingController(db);
+    assert.equal((await unbound.inspectLegacyLibrary()).reason,'LEGACY_MIGRATION_SOURCE_NOT_BOUND_OR_OWNED');
+    const bind={legacyMigration:{storage:legacy,ownership,baseCatalog:EXERCISES}};
+    const controller=createBrowserTrainingController(db,bind);
+    assert.equal((await controller.readLegacyLibraryStage()).status,'library_stage_absent');
+    const inspected=await controller.inspectLegacyLibrary();
+    assert.deepEqual(inspected,inventory);
+    const boundReview=await controller.reviewLegacyLibraryStage({inventory:inspected,requests:[request]});
+    assert.deepEqual(boundReview,review);
+    const command={inventory:inspected,requests:[request],review:boundReview,
+        approval:{accepted:true,fingerprint:boundReview.approvalFingerprint},operationId:'archive-completed'};
+    const staged=await controller.acceptLegacyLibraryStage(command);
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify(staged.detail??staged));
+    assert.deepEqual(staged.workspace.plans,[]);
+    assert.deepEqual(staged.workspace.history,[]);
+    assert.equal(staged.workspace.legacyLibraryStage.archive.store,raw);
+    assert.equal(await verifyLibraryStageArchive(staged.workspace),true);
+    const reopened=createBrowserTrainingController(storage(JSON.parse(JSON.stringify(staged.workspace))),bind);
+    const view=await reopened.readLegacyLibraryStage();
+    assert.equal(view.status,'library_stage_view_ready');
+    assert.equal(view.sourceCurrent,true);
+    assert.equal(view.activationBlocked,true);
+    assert.equal(view.mayActivate,false);
+    assert.deepEqual(view.sources,[{kind:'cycle',sourceId:cycle.id,status:'completed_cycle_archived'}]);
+    assert.equal(Object.hasOwn(view,'archive'),false);
+    assert.equal((await controller.acceptLegacyLibraryStage(command)).status,'library_stage_already_applied');
+    const backup=await createEncryptedWorkspaceBackup(staged.workspace,'completed cycle archive regression');
+    assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
+    const restored=await reviewWorkspaceRestore(initial,backup.backup,'completed cycle archive regression');
+    assert.equal(restored.status,'workspace_restore_review',JSON.stringify(restored));
+    for(const [change,reason] of [
+        [b=>{b.cycles[0].done=false;},'COMPLETED_CYCLE_ARCHIVE_REQUIRES_EXPLICIT_COMPLETION'],
+        [b=>{b.pinnedId=old[0].id;},'COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE']
+    ]){
+        const modified=structuredClone(blob);change(modified);
+        data.set('wpb:v1',JSON.stringify(modified));
+        const i=await reviewLegacyLibraryInventory(legacy,{ownership});
+        const refused=await reviewLegacyLibraryCandidates(legacy,{...options,inventory:i});
+        assert.equal(refused.status,'legacy_library_candidates_reviewed',JSON.stringify(refused));
+        assert.equal(refused.packet.results[0].reason,reason);
+        assert.equal(refused.packet.unresolvedSources,1);
+    }
+    data.set('wpb:v1',raw);
+    assert.equal((await db.read()).legacyLibraryStage.archive.store,raw);
+});
+
+test('staged legacy load review uses exact saved source and physical inventory, not synthetic receipts',async()=>{
+    const {current}=await ordinaryFixture(),program=current.program;
+    const history=completedHistory(program).slice(0,program.days.length);
+    const legacyById=Object.fromEntries(EXERCISES.map(e=>[e.id,e]));
+    for(const [i,r] of history.entries()){
+        const day=program.days.find(d=>d.id===r.dayId);
+        r.date=Date.parse('2026-11-20T12:00Z')+i*86400000;r.updatedAt=r.date;
+        r.dayLabel=day.label;r.gymId='g';
+        r.issuedRoster=snapshotIssuedShellRoster(program,day,1,legacyById);
+    }
+    const firstCapture=await captureLegacyProgram({program,legacyExercises:EXERCISES,history});
+    const options={currentWeekIndex:2,currentWeekMode:'include_unstarted',newPlanId:'legacy-calibration-plan',
+        targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false,split:program.config.split}};
+    const derived=await deriveLegacyMigrationContract(firstCapture,firstCapture.packet.source,options);
+    assert.equal(derived.status,'legacy_contract_ready',JSON.stringify(derived.detail));
+    const cand=await reviewLegacyMigrationCandidate(firstCapture,firstCapture.packet.source,derived.contract);
+    assert.equal(cand.status,'legacy_candidate_review',JSON.stringify(cand.detail));
+    const week=cand.proposal.plan.weeks[0],day=week.sessions[0];
+    const row=day.exercises.find(e=>e.prescription.legacyLoadingConvention!=='bodyweight'&&
+        !e.prescription.advancedTechnique&&!e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange);
+    assert.ok(row);
+    const sourceRow=firstCapture.packet.weeks[1].sessions[0].exercises.find(e=>e.slotId===row.slotId);
+    const record=history.find(r=>r.dayId===day.dayId),perf=record.perf[sourceRow.legacyExerciseId];
+    assert.ok(perf);
+    perf.machineInstanceId='A';perf.attachmentId='none';perf.loadingMode=row.prescription.legacyLoadingConvention;
+    for(const set of perf.sets){set.w=40;set.r=30;set.rir=3;set.rirReported=true;}
+    const raw=JSON.stringify({v:STORE_VERSION,saved:[program],cycles:[],history,custom:[],drafts:{},pinnedId:program.id,unit:'lb'});
+    const source={getItem:k=>k==='wpb:v1'?raw:null},ownership={require(){},writable:()=>true};
+    const inventory=await reviewLegacyLibraryInventory(source,{ownership});
+    assert.equal(inventory.status,'legacy_library_inventory_ready');
+    const base={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+    const db=storage(base),requests=[{kind:'program',sourceId:program.id,...options}];
+    const q={ownership,inventory,baseCatalog:EXERCISES,requests};
+    const stage=await reviewLibraryStage(base,source,q);
+    assert.equal(stage.status,'library_stage_review',JSON.stringify(stage.detail));
+    const committed=await commitLibraryStage(db,source,{...q,review:stage,approval:{accepted:true,fingerprint:stage.approvalFingerprint},operationId:'stage-load'});
+    assert.equal(committed.status,'library_stage_committed',JSON.stringify(committed.detail));
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const controller=createBrowserTrainingController(db);
+    const {reviewGymRegistryUpdate,commitGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const gym={id:'g',label:'Gym',active:true,equipment:['dumbbell','cable','machine','barbell','smith'],
+        stocks:[{id:'stock',label:'Reviewed loads',inventory:{kind:'exact',unit:'lb',loads:[35,40,45]}}],
+        movements:[{exerciseId:row.exerciseId,defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'stock',
+            attachments:['none'],defaultAttachmentId:'none'},{id:'B',label:'B',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const gq={operationId:'gym-load',expectedWorkspaceRevision:1,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(await db.read(),gq);
+    assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));
+    const saved=await commitGymRegistryUpdate(db,{request:gq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint},operationId:'gym-load'});
+    assert.equal(saved.status,'gym_registry_update_ready',JSON.stringify(saved));
+    const request={expectedWorkspaceRevision:2,planId:options.newPlanId,weekId:week.id,dayId:day.dayId,slotId:row.slotId,
+        asOf:Date.parse('2026-12-01T12:00Z'),gymId:'g',equipmentInstanceId:'A',attachmentId:'none'};
+    const before=await db.read(),review=await controller.reviewStagedCalibration(request);
+    assert.equal(review.status,'staged_calibration_review',JSON.stringify(review));
+    assert.equal(review.proposal.binding.calibrationLoad,40);
+    assert.ok(review.proposal.targets.every(t=>t.load===40));
+    assert.equal((await controller.acceptStagedCalibration(request,review,{accepted:false})).reason,'EXACT_STAGED_CALIBRATION_APPROVAL_REQUIRED');
+    const accepted=await controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(accepted.status,'staged_calibration_binding_ready');
+    assert.equal(accepted.activationBlocked,true);
+    assert.equal((await controller.reviewStagedCalibration({...request,equipmentInstanceId:'B'})).reason,'STAGED_CALIBRATION_REFERENCE_REQUIRES_REVIEW');
+    assert.deepEqual(await db.read(),before);
+    assert.equal(before.plans.length,0);assert.equal(before.coachingReceipts.length,0);
+    // The real screen runs after materialization, not against the staging
+    // preview. Verify the same archived reference through that boundary.
+    const {commitReviewedLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const calendarChoices=[{planId:options.newPlanId,mode:'flexible'}],today='2026-12-01';
+    const materialize={ownership,baseCatalog:EXERCISES,requests,today,calendarChoices};
+    const cutover=await reviewLibraryCutoverContinuity(before,source,materialize);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify(cutover));
+    const materialized=await commitReviewedLibraryMaterialization(db,source,{...materialize,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'materialize-load'});
+    assert.equal(materialized.status,'library_materialized',JSON.stringify(materialized));
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const screen=createTrainingScreenSession(controller,{today:()=>today,
+        clock:()=>({timebaseId:'legacy-load',wallMs:request.asOf,elapsedMs:0}),newId:()=> 'legacy-load-id'});
+    const state=await screen.select(options.newPlanId);
+    assert.equal(state.status,'training_screen_ready');
+    assert.equal(state.hasArchivedLoadReference,true);
+    const selection={slotId:row.slotId,gymId:'g',equipmentInstanceId:'A',attachmentId:'none'};
+    const query={workspaceRevision:state.workspaceRevision,slotId:row.slotId,selection};
+    const reviewed=await screen.reviewArchivedLoad(query);
+    assert.equal(reviewed.status,'staged_calibration_review',JSON.stringify(reviewed));
+    assert.equal(reviewed.proposal.binding.calibrationLoad,40);
+    assert.equal((await screen.acceptArchivedLoad({accepted:true,fingerprint:'incorrect'})).reason,'EXACT_ARCHIVED_LOAD_APPROVAL_REQUIRED');
+    assert.equal((await screen.acceptArchivedLoad({accepted:true,fingerprint:reviewed.approvalFingerprint})).binding.calibrationLoad,40);
+    assert.deepEqual(await db.read(),materialized.workspace);
+    assert.equal((await screen.reviewArchivedLoad({...query,selection:{...selection,equipmentInstanceId:'B'}})).status,'staged_calibration_unresolved');
+    const {reviewMigratedConstruction}=await import('./migrated-construction-inputs.mjs');
+    const {EXERCISES:canonical}=await import('../modules/next-engine/exercise-db.js');
+    const choices={planId:options.newPlanId,expectedWorkspaceRevision:state.workspaceRevision,
+        volumeApproach:'balanced',allowTricepsOnLower:false};
+    assert.equal((await reviewMigratedConstruction(materialized.workspace,{...choices,volumeApproach:undefined},canonical)).reason,
+        'EXACT_MIGRATED_CONSTRUCTION_CHOICES_REQUIRED');
+    const mapped=await reviewMigratedConstruction(materialized.workspace,choices,canonical);
+    assert.equal(mapped.status,'migrated_construction_ready',JSON.stringify(mapped));
+    assert.equal(mapped.evidence.athlete.volumeApproach,'balanced');
+    assert.equal(mapped.evidence.blocks[0].progressionMethod,'double');
+    assert.deepEqual(mapped.construction.input.phases[0].days.map(d=>d.id),week.sessions.map(d=>d.dayId));
+    const migratedReview=await screen.reviewReconstruction({workspaceRevision:state.workspaceRevision,operation:'optimize',
+        migrationChoices:{volumeApproach:'balanced',allowTricepsOnLower:false}});
+    console.log('MIGRATED_OPTIMIZE_ACTUAL',JSON.stringify({status:migratedReview.status,reason:migratedReview.reason,
+        detail:migratedReview.status==='operation_unresolved'?migratedReview.detail:null,
+        before:materialized.workspace.plans[0].weeks.map(w=>w.audit.workingSets),
+        after:migratedReview.proposal?.plan.weeks.map(w=>w.audit.workingSets)}));
+    // This representative ordinary migrated program must now actually
+    // improve, rather than merely returning a safe refusal.
+    assert.equal(migratedReview.status,'operation_review',JSON.stringify(migratedReview));
+    const oldPlan=materialized.workspace.plans[0],proposed=migratedReview.proposal.plan;
+    assert.equal(oldPlan.weeks[0].audit.workingSets,71);
+    assert.ok(proposed.weeks[0].audit.workingSets>oldPlan.weeks[0].audit.workingSets);
+    assert.ok(proposed.weeks.every(w=>w.audit.status==='pass'));
+    assert.ok(migratedReview.proposal.diff.every(d=>d.proposedSets>=d.previousSets&&
+        d.doseComparison.status==='dose_comparison_ready'&&d.doseComparison.ledger.every(t=>t.after>=t.before)));
+    for(const [i,w] of proposed.weeks.entries()){
+        const prior=oldPlan.weeks[i];
+        for(const [j,day] of w.sessions.entries()){
+            assert.deepEqual(day.exercises.map(e=>e.slotId),prior.sessions[j].exercises.map(e=>e.slotId));
+            assert.ok(w.audit.days.find(d=>d.dayId===day.dayId).seconds<=prior.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds);
+            for(const [k,row] of day.exercises.entries()){
+                const old=prior.sessions[j].exercises[k];
+                assert.deepEqual({...row,sets:old.sets},old);
+                assert.ok(row.sets>=old.sets);
+            }
+        }
+    }
+    assert.equal((await screen.acceptPlanSettings({accepted:false,fingerprint:migratedReview.approvalFingerprint})).reason,
+        'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    assert.deepEqual(await db.read(),materialized.workspace);
+    const stale=await screen.reviewArchivedLoad(query);
+    assert.equal(stale.status,'staged_calibration_review');
+    db.mutate(w=>{w.revision++;});
+    assert.equal((await screen.acceptArchivedLoad({accepted:true,fingerprint:stale.approvalFingerprint})).reason,'STAGED_CALIBRATION_REVIEW_STALE');
+    const changed=await db.read();
+    assert.deepEqual(changed.coachingReceipts,[]);
+    assert.deepEqual(changed.plans,materialized.workspace.plans);
+
+    // Re-review after the stale-load test advanced the revision. Use
+    // distinct operation IDs and the same durable store across cold open.
+    let nextId=0;
+    const fresh=()=>createTrainingScreenSession(createBrowserTrainingController(db),{today:()=>today,
+        clock:()=>({timebaseId:'legacy-optimize',wallMs:request.asOf,elapsedMs:0}),newId:()=> 'legacy-optimize-'+(++nextId)});
+    const editing=fresh(),editingScreen=await editing.select(options.newPlanId);
+    const editReview=await editing.reviewReconstruction({workspaceRevision:editingScreen.workspaceRevision,operation:'optimize',
+        migrationChoices:{volumeApproach:'balanced',allowTricepsOnLower:false}});
+    assert.equal(editReview.status,'operation_review',JSON.stringify(editReview));
+    const applied=await editing.acceptPlanSettings({accepted:true,fingerprint:editReview.approvalFingerprint});
+    assert.equal(applied.status,'transaction_committed',JSON.stringify(applied.reason));
+    assert.deepEqual(applied.workspace.plans[0],editReview.proposal.plan);
+    const {restoreSavedConstruction}=await import('./plan-operations.mjs');
+    assert.equal((await restoreSavedConstruction(applied.workspace.plans[0],canonical)).status,'saved_construction_ready');
+    const reopened=fresh(),cold=await reopened.select(options.newPlanId);
+    assert.deepEqual(cold.view.plan,applied.workspace.plans[0]);
+    const repeat=await reopened.reviewReconstruction({workspaceRevision:cold.workspaceRevision,operation:'optimize'});
+    assert.ok(['operation_review','operation_unchanged'].includes(repeat.status),JSON.stringify(repeat));
+    if(repeat.status==='operation_review')assert.ok(repeat.proposal.diff.every(d=>d.proposedSets>=d.previousSets&&
+        d.doseComparison.ledger.every(t=>t.after>=t.before)));
+    assert.deepEqual(await db.read(),applied.workspace);
+    const undone=await editing.undoPlanSettings({workspaceRevision:applied.workspace.revision,accepted:true});
+    assert.equal(undone.status,'transaction_undone',JSON.stringify(undone.reason));
+    // Undo restores exact executable content but advances revision to
+    // invalidate stale approvals and commands.
+    assert.equal(undone.workspace.plans[0].revision,applied.workspace.plans[0].revision+1);
+    assert.deepEqual(undone.workspace.plans.map(p=>({...p,revision:changed.plans.find(q=>q.id===p.id).revision})),changed.plans);
+    assert.deepEqual(undone.workspace.coachingReceipts,changed.coachingReceipts);
+    console.log('MIGRATED_OPTIMIZE_PERSISTENCE',JSON.stringify({before:oldPlan.weeks[0].audit.workingSets,
+        after:applied.workspace.plans[0].weeks[0].audit.workingSets,repeat:repeat.status,undo:true}));
+
+    // The ordinary migrated plan starts at legacy Week 2. Recover
+    // BOTH original weeks into a new plan, without resurrecting history.
+    const restartUI=fresh(),restartState=await restartUI.select(options.newPlanId);
+    const restart=await restartUI.reviewReconstruction({workspaceRevision:restartState.workspaceRevision,
+        operation:'restart_archived',calendar:{mode:'flexible'},migrationChoices:{engineRirResolution:'upper'}});
+    assert.equal(restart.status,'operation_review',JSON.stringify(restart));
+    assert.equal(restart.proposal.plan.weeks.length,2);
+    assert.deepEqual(restart.proposal.plan.weeks.map(w=>w.audit.workingSets),firstCapture.packet.weeks.map(w=>w.workingSets));
+    assert.ok(restart.proposal.plan.weeks.every(w=>w.status==='planned'&&w.audit.status==='pass'));
+    assert.ok(restart.proposal.plan.calendar.entries.every(e=>e.status==='planned'));
+    assert.deepEqual(await db.read(),undone.workspace);
+    const restarted=await restartUI.acceptPlanSettings({accepted:true,fingerprint:restart.approvalFingerprint});
+    assert.equal(restarted.status,'transaction_committed',JSON.stringify(restarted.reason));
+    assert.deepEqual(restarted.workspace.plans[0],undone.workspace.plans[0]);
+    assert.deepEqual(restarted.workspace.coachingReceipts,undone.workspace.coachingReceipts);
+    assert.deepEqual(restarted.workspace.plans[1],restart.proposal.plan);
+    // The copied full-length plan has archived construction intent, but
+    // is not a continuation of the incumbent's performed load history.
+    const fullId=restarted.workspace.plans[1].id,fullUI=fresh();
+    const fullScreen=await fullUI.select(fullId);
+    assert.equal(fullScreen.hasArchivedConstructionReference,true);
+    assert.equal(fullScreen.hasArchivedLoadReference,false);
+    const fullMapping=await reviewMigratedConstruction(restarted.workspace,{planId:fullId,
+        expectedWorkspaceRevision:restarted.workspace.revision,volumeApproach:'balanced',allowTricepsOnLower:false},canonical);
+    assert.equal(fullMapping.status,'migrated_construction_ready',JSON.stringify(fullMapping));
+    assert.equal(fullMapping.construction.input.phases[0].weeks,2);
+    const fullReview=await fullUI.reviewReconstruction({workspaceRevision:fullScreen.workspaceRevision,
+        operation:'optimize',migrationChoices:{volumeApproach:'balanced',allowTricepsOnLower:false}});
+    assert.equal(fullReview.status,'operation_review',JSON.stringify(fullReview));
+    assert.equal(fullReview.proposal.plan.weeks.length,2);
+    assert.ok(fullReview.proposal.plan.weeks.every(w=>w.audit.status==='pass'));
+    assert.ok(fullReview.proposal.diff.every(d=>d.proposedSets>=d.previousSets&&
+        d.doseComparison.ledger.every(t=>t.after>=t.before)));
+    assert.ok(fullReview.proposal.diff.some(d=>d.proposedSets>d.previousSets));
+    assert.deepEqual(await db.read(),restarted.workspace);
+    console.log('ARCHIVED_RESTART_OPTIMIZE_ACTUAL',JSON.stringify({
+        before:restarted.workspace.plans[1].weeks.map(w=>w.audit.workingSets),
+        after:fullReview.proposal.plan.weeks.map(w=>w.audit.workingSets),loadContinuity:false}));
+    const restartUndo=await restartUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
+    assert.equal(restartUndo.status,'transaction_undone',JSON.stringify(restartUndo.reason));
+    assert.deepEqual(restartUndo.workspace.plans,undone.workspace.plans);
+    console.log('ARCHIVED_RESTART_ACTUAL',JSON.stringify({suffixWeeks:1,restoredWeeks:2,originalRetained:true,undo:true}));
+});
+
+
+test('full archived multi-block restart from a strength suffix preserves actual phase workloads and source history',async()=>{
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
+        blocks:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
+        config:{...config,split:'ulppl',days:5,session:'s90',noSupersets:true,noBodyweight:true,
+            deload:false,progressionStyle:'double',focus:{biceps:1,triceps:1,chest:1,traps:1,forearms:1}},
+        adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('full-multiblock-restart')});
+    const programs=structuredClone(built.blocks);
+    assert.equal(programs.length,3);
+    const cycle={...built.cycle,done:false,activeBlock:1};
+    const history=completedHistory(programs[0]);
+    for(const [i,r] of history.entries()){
+        r.date=Date.parse('2026-11-01T12:00Z')+i*86400000;
+        r.updatedAt=r.date;
+    }
+    const raw=JSON.stringify({v:STORE_VERSION,saved:programs,cycles:[cycle],history,custom:[],drafts:{},
+        pinnedId:programs[1].id,unit:'lb'});
+    const legacy={getItem:k=>k==='wpb:v1'?raw:null},ownership={require(){},writable:()=>true};
+    const inventory=await reviewLegacyLibraryInventory(legacy,{ownership});
+    assert.equal(inventory.status,'legacy_library_inventory_ready',JSON.stringify(inventory));
+    const captured=await captureLegacyAppSource(legacy,{kind:'cycle',sourceId:cycle.id,baseCatalog:EXERCISES});
+    assert.equal(captured.status,'legacy_app_source_ready',JSON.stringify(captured));
+    const request={kind:'cycle',sourceId:cycle.id,currentWeekMode:'include_unstarted',newPlanId:'multi-block-suffix',
+        targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',preferences:{includeWarmups:false,split:'ulppl'}};
+    const base={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+    const db=storage(base),options={ownership,inventory,baseCatalog:EXERCISES,requests:[request]};
+    const batch=await reviewLegacyLibraryCandidates(legacy,options);
+    assert.equal(batch.status,'legacy_library_candidates_reviewed',JSON.stringify(batch));
+    assert.equal(batch.packet.results[0].status,'suffix_reviewed',JSON.stringify(batch.packet.results[0]));
+    const stage=await reviewLibraryStage(base,legacy,options);
+    assert.equal(stage.status,'library_stage_review',JSON.stringify(stage.detail??stage));
+    const staged=await commitLibraryStage(db,legacy,{...options,review:stage,
+        approval:{accepted:true,fingerprint:stage.approvalFingerprint},operationId:'multi-stage'});
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify(staged.detail));
+    const today='2026-12-01',materialize={ownership,baseCatalog:EXERCISES,requests:[request],today,
+        calendarChoices:[{planId:request.newPlanId,mode:'flexible'}]};
+    const cutover=await reviewLibraryCutoverContinuity(staged.workspace,legacy,materialize);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify(cutover.detail??cutover));
+    const {commitReviewedLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const materialized=await commitReviewedLibraryMaterialization(db,legacy,{...materialize,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'multi-materialize'});
+    assert.equal(materialized.status,'library_materialized',JSON.stringify(materialized.detail));
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    let count=0;
+    const ui=createTrainingScreenSession(createBrowserTrainingController(db),{today:()=>today,
+        clock:()=>({timebaseId:'multi-block',wallMs:Date.parse(today+'T12:00Z'),elapsedMs:0}),newId:()=> 'multi-restart-'+(++count)});
+    const screen=await ui.select(request.newPlanId);
+    const original=materialized.workspace.plans[0];
+    assert.equal(original.weeks[0].phase,'strength_accumulation');
+    const refused=await ui.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation:'restart_archived',
+        calendar:{mode:'flexible'},migrationChoices:{engineRirResolution:'upper'}});
+    assert.equal(refused.reason,'ARCHIVED_RESTART_CONTRACT_UNRESOLVED');
+    const restart=await ui.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation:'restart_archived',
+        calendar:{mode:'flexible'},migrationChoices:{engineRirResolution:'upper',reviewAdvanced:true}});
+    assert.equal(restart.status,'operation_review',JSON.stringify(restart));
+    const full=restart.proposal.plan,source=captured.packet.capture.packet.weeks;
+    assert.equal(full.weeks.length,source.length);
+    assert.ok(restart.proposal.transition.representationChanges.some(r=>r.field==='advancedTechnique'));
+    assert.deepEqual(full.weeks.map(w=>w.phase),source.map(w=>w.phase));
+    assert.deepEqual(full.weeks.map(w=>w.audit.workingSets),source.map(w=>w.workingSets));
+    assert.ok(full.weeks.every(w=>w.audit.status==='pass'&&w.status==='planned'));
+    assert.deepEqual(full.weeks.map(w=>w.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets]))),
+        source.map(w=>w.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets]))));
+    assert.deepEqual(await db.read(),materialized.workspace);
+    const accepted=await ui.acceptPlanSettings({accepted:true,fingerprint:restart.approvalFingerprint});
+    assert.equal(accepted.status,'transaction_committed',JSON.stringify(accepted.reason));
+    assert.deepEqual(accepted.workspace.plans[0],original);
+    assert.deepEqual(accepted.workspace.coachingReceipts,[]);
+    assert.equal(accepted.workspace.legacyLibraryStage.archive.store,raw);
+    console.log('MULTIBLOCK_ARCHIVED_RESTART',JSON.stringify({suffix:original.weeks.map(w=>[w.phase,w.audit.workingSets]),
+        full:full.weeks.map(w=>[w.phase,w.audit.workingSets]),historyPreserved:true}));
+    // Restart is not complete parity until the entire restored cycle is
+    // eligible for replacement-engine improvement. Never silently drop
+    // its advanced prescriptions or flatten the original taper.
+    const current=await ui.read();
+    assert.equal(current.selectedPlanId,full.id);
+    const reviewed=await ui.reviewReconstruction({workspaceRevision:current.workspaceRevision,operation:'optimize',
+        migrationChoices:{volumeApproach:'high_volume',allowTricepsOnLower:true}});
+    console.log('MULTIBLOCK_ARCHIVED_OPTIMIZE',JSON.stringify({status:reviewed.status,reason:reviewed.reason,
+        detail:reviewed.detail??null,seededAttempt:reviewed.seededAttempt??null,
+        before:full.weeks.map(w=>w.audit.workingSets),after:reviewed.proposal?.plan.weeks.map(w=>w.audit.workingSets)}));
+    assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+    if(reviewed.status==='operation_review'){
+        const next=reviewed.proposal.plan;
+        assert.equal(next.weeks.length,full.weeks.length);
+        assert.deepEqual(next.weeks.map(w=>w.phase),full.weeks.map(w=>w.phase));
+        assert.ok(next.weeks.every(w=>w.audit.status==='pass'));
+        assert.ok(reviewed.proposal.diff.every(d=>d.proposedSets>=d.previousSets&&d.doseComparison.ledger.every(t=>t.after>=t.before)));
+        for(const [i,w] of full.weeks.entries())for(const day of w.sessions)for(const e of day.exercises.filter(e=>
+            e.prescription.advancedTechnique||e.prescription.role.endsWith('_strength')||w.protectedSlotIds?.includes(e.slotId))){
+            const retained=next.weeks[i].sessions.find(s=>s.dayId===day.dayId)?.exercises.find(r=>r.slotId===e.slotId);
+            assert.deepEqual(retained,e,'Retain protected prescription in every phase');
+        }
+        assert.deepEqual(next.weeks.filter(w=>w.phase==='peak').map(w=>w.audit.workingSets),
+            full.weeks.filter(w=>w.phase==='peak').map(w=>w.audit.workingSets),'Original productive taper is not inflated');
+        assert.ok(reviewed.proposal.diff.some(d=>d.proposedSets>d.previousSets));
+        const originalStrength=full.weeks.filter(w=>w.phase==='strength_accumulation').map(w=>w.audit.workingSets);
+        const revisedStrength=next.weeks.filter(w=>w.phase==='strength_accumulation').map(w=>w.audit.workingSets);
+        for(let i=1;i<originalStrength.length;i++)
+            assert.ok(revisedStrength[i-1]-revisedStrength[i]>=originalStrength[i-1]-originalStrength[i],
+                'Optional improvement must not flatten the original strength workload reduction');
+    }
+    assert.deepEqual(await db.read(),accepted.workspace);
+    const committed=await ui.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint});
+    assert.equal(committed.status,'transaction_committed',JSON.stringify(committed.reason));
+    const optimized=committed.workspace.plans.find(p=>p.id===full.id);
+    assert.deepEqual(optimized,reviewed.proposal.plan);
+    assert.deepEqual(committed.workspace.plans[0],original);
+    assert.equal(committed.workspace.legacyLibraryStage.archive.store,raw);
+    assert.deepEqual(committed.workspace.coachingReceipts,accepted.workspace.coachingReceipts);
+    const reopened=createTrainingScreenSession(createBrowserTrainingController(db),{today:()=>today,
+        clock:()=>({timebaseId:'multi-cold',wallMs:Date.parse(today+'T12:00Z'),elapsedMs:0}),newId:()=> 'multi-cold-'+(++count)});
+    const cold=await reopened.select(full.id);
+    assert.deepEqual(cold.view.plan,optimized);
+    const repeat=await reopened.reviewReconstruction({workspaceRevision:cold.workspaceRevision,operation:'optimize'});
+    assert.equal(repeat.status,'operation_unchanged',JSON.stringify(repeat));
+    assert.deepEqual(await db.read(),committed.workspace);
+    const copy=await reopened.reviewReconstruction({workspaceRevision:cold.workspaceRevision,operation:'restart',calendar:{mode:'flexible'}});
+    assert.equal(copy.status,'operation_review',JSON.stringify(copy));
+    assert.ok(copy.proposal.plan.id!==full.id&&copy.proposal.plan.weeks.every(w=>w.status==='planned'));
+    assert.deepEqual(copy.proposal.plan.weeks.map(w=>w.sessions),optimized.weeks.map(w=>w.sessions));
+    assert.deepEqual(copy.proposal.plan.weeks.map(w=>w.audit.workingSets),optimized.weeks.map(w=>w.audit.workingSets));
+    assert.deepEqual(await db.read(),committed.workspace);
+    console.log('MULTIBLOCK_ARCHIVED_PERSISTENCE',JSON.stringify({committed:true,cold:true,repeat:repeat.status,
+        restartPreserved:true,sets:optimized.weeks.map(w=>w.audit.workingSets)}));
 });

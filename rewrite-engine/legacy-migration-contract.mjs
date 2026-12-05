@@ -124,6 +124,8 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             weekContracts.push({absoluteWeek:w.absoluteWeek,days,rows,...(pairs.length?{pairs}:{})});
         }
         const contract={currentWeekIndex:request.currentWeekIndex,
+            ...(request.currentWeekMode!==undefined?{currentWeekMode:request.currentWeekMode}:{}),
+            ...(request.currentWeekTimeZone!==undefined?{currentWeekTimeZone:request.currentWeekTimeZone}:{}),
             ...(request.scopeAbsoluteWeeks?{scopeAbsoluteWeeks:structuredClone(request.scopeAbsoluteWeeks)}:{}),
             newPlanId:request.newPlanId,targetPolicyVersion:request.targetPolicyVersion,
             preferences:structuredClone(request.preferences),engineRirResolution:request.engineRirResolution,

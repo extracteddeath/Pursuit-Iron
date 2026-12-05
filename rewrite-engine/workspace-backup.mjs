@@ -1,6 +1,15 @@
+import {verifyLegacyProfileArchive} from './legacy-profile-import.mjs';
+import {verifyLibraryStageArchive,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
+import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
+import {trainingProfileIndex} from './training-profile.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
+import {injuryJournalIndex} from './injury-journal.mjs';
+import {verifyInjuryAdjustmentHistory} from './injury-adjustment.mjs';
+import {validGymWorkspace} from './gym-registry.mjs';
+import {verifyLegacyInjuryImports} from './legacy-injury-import.mjs';
+import {verifyLegacyGymArchive} from './captured-gym-import.mjs';
 
 const VERSION='pursuit-iron-encrypted-workspace-v1',ITERATIONS=600000,MAX=32*1024*1024;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -20,12 +29,29 @@ async function key(password,salt){
 const summary=w=>({revision:w.revision,plans:w.plans.length,
     weeks:w.plans.reduce((n,p)=>n+planWeekHistory(p).length,0),
     finishedWorkouts:(w.finishedWorkouts??[]).length,receipts:(w.coachingReceipts??[]).length,
-    notes:(w.trainingNotes??[]).filter(n=>!n.deleted).length,activeWorkout:!!w.activeWorkout});
-function inspect(w){
+    notes:(w.trainingNotes??[]).filter(n=>!n.deleted).length,
+    injuryReports:(w.injuryEvents??[]).filter(e=>e.action==='report').length,
+    activeInjuries:[...injuryJournalIndex(w.injuryEvents).latest.values()].filter(e=>e.action==='report').length,
+    legacyInjuryImports:(w.legacyInjuryImports??[]).length,legacyGymImported:!!w.legacyGymImport,
+    stagedLegacySources:w.legacyLibraryStage?.batch.results.length??0,
+    bodyMeasurements:trainingProfileIndex(w.profileEvents).bodyMeasurements.length,
+    bodyWeightMeasurements:trainingProfileIndex(w.profileEvents).weights.length,profileConfigured:trainingProfileIndex(w.profileEvents).profileEventId!==null,
+    injuryAdjustments:(w.injuryAdjustmentJournal??[]).length,gyms:w.gymRegistry?.gyms.length??0,activeWorkout:!!w.activeWorkout});
+async function inspect(w){
     if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
     if(w.activeWorkout)return fail('ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
+    if(trainingProfileIndex(w.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_TRAINING_PROFILE_HISTORY');
+    if(!await verifyLegacyProfileArchive(w))return fail('INVALID_LEGACY_PROFILE_ARCHIVE');
+    if(!await verifyLibraryStageArchive(w))return fail('INVALID_LEGACY_LIBRARY_STAGE');
+    if(!await verifyLibraryMaterialization(w))return fail('INVALID_LEGACY_LIBRARY_MATERIALIZATION');
+    if(!await verifyBrowserEngineAuthority(w))return fail('INVALID_ENGINE_AUTHORITY_RECEIPT');
+    if(injuryJournalIndex(w.injuryEvents).status!=='injury_index_ready')return fail('INVALID_INJURY_HISTORY');
+    if(!verifyInjuryAdjustmentHistory(w))return fail('INVALID_INJURY_ADJUSTMENT_HISTORY');
+    if(!validGymWorkspace(w))return fail('INVALID_GYM_REGISTRY_HISTORY');
+    if(!await verifyLegacyInjuryImports(w))return fail('INVALID_LEGACY_INJURY_IMPORT_HISTORY');
+    if(!await verifyLegacyGymArchive(w))return fail('INVALID_LEGACY_GYM_ARCHIVE');
     const finished=w.finishedWorkouts??[],ids=new Set();
     for(const snapshot of finished){
         if(!snapshot||typeof snapshot.workoutId!=='string'||ids.has(snapshot.workoutId))
@@ -43,7 +69,7 @@ function inspect(w){
 export async function createEncryptedWorkspaceBackup(workspace,password){
     if(!passwordOk(password))return fail('BACKUP_PASSPHRASE_REQUIRED');
     try{
-        const w=structuredClone(workspace),checked=inspect(w);
+        const w=structuredClone(workspace),checked=await inspect(w);
         if(checked.status!=='backup_integrity_ready')return checked;
         const plaintext=encoder.encode(JSON.stringify({workspace:w,fingerprint:await fingerprint(w)}));
         if(plaintext.length>MAX)return fail('BACKUP_SIZE_LIMIT');
@@ -68,13 +94,21 @@ async function decrypt(backup,password){
             await key(password,s),c);
         const payload=JSON.parse(decoder.decode(bytes)),w=payload.workspace;
         if(await fingerprint(w)!==payload.fingerprint)return fail('BACKUP_FINGERPRINT_CONFLICT');
-        const checked=inspect(w);
+        const checked=await inspect(w);
         if(checked.status!=='backup_integrity_ready')return checked;
         return {...checked,workspace:w,fingerprint:payload.fingerprint};
     }catch{return fail('BACKUP_DECRYPTION_OR_INTEGRITY_FAILED');}
 }
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
+    if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');
+    if(!await verifyLegacyProfileArchive(current))return fail('INVALID_CURRENT_LEGACY_PROFILE_ARCHIVE');
+    if(!await verifyLibraryStageArchive(current))return fail('INVALID_CURRENT_LEGACY_LIBRARY_STAGE');
+    if(injuryJournalIndex(current.injuryEvents).status!=='injury_index_ready')return fail('INVALID_CURRENT_INJURY_HISTORY');
+    if(!verifyInjuryAdjustmentHistory(current))return fail('INVALID_CURRENT_INJURY_ADJUSTMENT_HISTORY');
+    if(!validGymWorkspace(current))return fail('INVALID_CURRENT_GYM_REGISTRY_HISTORY');
+    if(!await verifyLegacyInjuryImports(current))return fail('INVALID_CURRENT_LEGACY_INJURY_IMPORT_HISTORY');
+    if(!await verifyLegacyGymArchive(current))return fail('INVALID_CURRENT_LEGACY_GYM_ARCHIVE');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
     const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,

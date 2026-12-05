@@ -1,5 +1,5 @@
 import {prepareRetainedWeek,isOwned} from './constructive-retention.mjs';
-import {constructWeek} from './construct-week.mjs';
+import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {selectWeekTechniques} from './automatic-techniques.mjs';
@@ -27,6 +27,28 @@ function acceptablePeakSpread(before,after){
     const beforeLongest=Math.max(...before.days.map(d=>d.seconds));
     return spread(after)<=spread(before)+300&&longest<=beforeLongest+300;
 }
+// The unconstrained familiar search can meet every dose target with a
+// different number of working sets. Before rejecting it for changing the
+// taper, try the same bounded solver with the baseline's exact set count.
+// The temporary search ledger is never part of an executable prescription;
+// re-audit the selected rows against the original contract and still require
+// the caller's unchanged dose, fatigue, ownership and time comparisons.
+function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRetry){
+    const original={...contract,options};
+    const first=constructWeek(original);
+    if(!allowRetry||first.status!=='constructed_for_review'||first.proposal.audit.workingSets===workingSets||
+        !integer(workingSets,1,600)||contract.targets.length>=100)return first;
+    const id='construction.peak_working_sets';
+    if(contract.targets.some(t=>t.id===id))return first;
+    const target={id,min:workingSets*1000,preferred:workingSets*1000,max:workingSets*1000,weight:1};
+    const matched=constructWeek({...original,targets:[...contract.targets,target],
+        options:options.map(o=>({...o,credits:{...o.credits,[id]:1000}}))});
+    if(matched.status!=='constructed_for_review')return first;
+    const audit=auditConstructedWeek(original,matched.proposal.rows);
+    if(audit.status!=='pass'||audit.workingSets!==workingSets)return first;
+    return {...matched,proposal:{...matched.proposal,audit},
+        evidence:{...matched.evidence,setMatchedPeakRetry:true}};
+}
 export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedClockTradeoff=false}={}){
     if(baseline.status!=='constructed_for_review'||!prior.size)return baseline;
     const familiar=new Set([...prior.values()].map(v=>v.exerciseId));
@@ -34,7 +56,9 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     const unfamiliar=result=>result.proposal.rows.filter(r=>!familiar.has(byId.get(r.optionId).exerciseId)&&!byId.get(r.optionId).requiredSets).length;
     const originalNovel=unfamiliar(baseline);
     if(!originalNovel)return baseline;
-    const candidate=constructWeek({...contract,options:contract.options.filter(o=>o.requiredSets||o.balanceProtected||familiar.has(o.exerciseId))});
+    const candidate=constructSetMatchedPeakAlternative(contract,
+        contract.options.filter(o=>o.requiredSets||o.balanceProtected||familiar.has(o.exerciseId)),
+        baseline.proposal.audit.workingSets,boundedClockTradeoff);
     const record=(result,reason,selected=false)=>({...result,evidence:{...result.evidence,
         familiarPeak:{reason,selected,baselineNovel:originalNovel,selectedNovel:unfamiliar(result)}}});
     if(candidate.status!=='constructed_for_review')return record(baseline,candidate.reason);
@@ -175,18 +199,32 @@ export function constructCycle(input){
                 return fail('UNKNOWN_DOSE_CONTINUITY_TARGET',where,completed);
             const targets=policy.targets.map(t=>({...t}));
             const continuity=[];
+            // A full-roster migration starts with every existing working
+            // set fixed. Optional gains in one week must not become a
+            // mandatory additional workload in a different saved week.
+            // Use the exact reviewed archived dose as the ceiling on the
+            // provisional cross-week minimum, not as the new target.
+            const archivedSeed=source&&!swapSource&&policy.seedRetainedRoster===true&&
+                policy.preserveRetainedFractionalDose===true;
+            const savedDose=archivedSeed?executablePredecessor(source,input.catalog,targets.map(t=>t.id)):null;
+            if(archivedSeed&&savedDose.status!=='predecessor_ready')
+                return fail('MIGRATED_CONTINUITY_BASELINE_UNRESOLVED',where,completed);
+            const savedLedger=archivedSeed?new Map(savedDose.predecessor.ledger.map(t=>[t.id,t.actual])):null;
             if(previousLedger!==null)for(const requirement of requirements){
                 const previous=previousLedger.get(requirement.id);
                 if(previous===undefined)
                     return fail('MISSING_PREDECESSOR_DOSE', {...where,targetId:requirement.id},completed);
-                const minimum=Math.ceil(previous*requirement.permille/1000);
+                const referenceMinimum=Math.ceil(previous*requirement.permille/1000);
+                const minimum=archivedSeed?Math.min(referenceMinimum,savedLedger.get(requirement.id)):referenceMinimum;
                 const target=targets.find(t=>t.id===requirement.id);
                 if(minimum>target.max)
                     return fail('DOSE_CONTINUITY_CONFLICT',{...where,targetId:requirement.id,
                         previous,minimum,maximum:target.max},completed);
                 target.min=Math.max(target.min,minimum);
                 target.preferred=Math.max(target.preferred,target.min);
-                continuity.push({id:requirement.id,previous,minimum,permille:requirement.permille});
+                continuity.push({id:requirement.id,previous,minimum,permille:requirement.permille,
+                    ...(archivedSeed&&minimum<referenceMinimum?{referenceMinimum,
+                        reason:'ARCHIVED_WEEK_DOSE_PRESERVED',archivedDose:savedLedger.get(requirement.id)}:{})});
             }
             const adapted=catalogWeekContract({...policy,targets,catalog:input.catalog,
                 equipment:input.equipment,excludedExerciseIds:input.excludedExerciseIds,
@@ -211,7 +249,41 @@ export function constructCycle(input){
             }
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true};
-            const baseline=constructWeek(contract);
+            // Preserve a descending source strength/intensification
+            // workload when adding optional accessory work. Carry forward
+            // no more additional sets than the preceding revised week
+            // received, so its originally planned reduction is retained.
+            // A fresh program and a source with ascending workload are
+            // unaffected. This is an allocation constraint, not a trim
+            // after prescription realization.
+            let archivedStrengthCeiling=null;
+            if(archivedSeed&&index>0&&['strength_accumulation','intensification'].includes(block.phase)){
+                const priorSource=input.retentionWeeks?.[where.absoluteWeek-2]??input.lockedWeeks?.[where.absoluteWeek-2];
+                if(priorSource?.blockId===block.id&&priorSource.audit?.status==='pass'){
+                    const priorSaved=executablePredecessor(priorSource,input.catalog,[]);
+                    if(priorSaved.status!=='predecessor_ready')
+                        return fail('MIGRATED_STRENGTH_BASELINE_UNRESOLVED',where,completed);
+                    const before=priorSaved.predecessor.workingSets,now=savedDose.predecessor.workingSets;
+                    if(before>=now&&predecessor>=before)
+                        archivedStrengthCeiling=Math.min(600,now+predecessor-before);
+                }
+            }
+            let baseline;
+            if(archivedStrengthCeiling!==null&&contract.targets.length<100){
+                const id='construction.archived_strength_sets';
+                const originalMin=savedDose.predecessor.workingSets*1000;
+                const bounded={...contract,targets:[...contract.targets,{id,min:originalMin,
+                    preferred:originalMin,max:archivedStrengthCeiling*1000,weight:1}],
+                    options:contract.options.map(o=>({...o,credits:{...o.credits,[id]:1000}}))};
+                baseline=constructWeek(bounded);
+                if(baseline.status==='constructed_for_review'){
+                    const audit=auditConstructedWeek(contract,baseline.proposal.rows);
+                    if(audit.status!=='pass'||audit.workingSets>archivedStrengthCeiling)
+                        return fail('MIGRATED_STRENGTH_CEILING_AUDIT_FAILED',where,completed);
+                    baseline={...baseline,proposal:{...baseline.proposal,audit},evidence:{...baseline.evidence,
+                        archivedStrengthCeiling}};
+                }
+            }else baseline=constructWeek(contract);
             // Give the taper the strongest safe opportunity to retain exact
             // slots, not merely a previously seen exercise on another day.
             // A second candidate remains subject to the original hard audit
@@ -226,7 +298,7 @@ export function constructCycle(input){
                 // never remove authored/protected options to force retention.
                 const hasNovel=result.proposal.rows.some(r=>!prior.has(r.optionId)&&!protectedIds.has(r.optionId));
                 if(hasNovel&&allowed.length){
-                    const exact=constructWeek({...contract,options:allowed});
+                    const exact=constructSetMatchedPeakAlternative(contract,allowed,result.proposal.audit.workingSets,true);
                     if(exact.status==='constructed_for_review'){
                         const a=result.proposal.audit,b=exact.proposal.audit;
                         const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
@@ -250,7 +322,9 @@ export function constructCycle(input){
             if(sets<policy.minimumWorkingSets||sets>policy.maximumWorkingSets)
                 return fail('WEEK_WORKING_SET_BOUND',{...where,sets,
                     minimum:policy.minimumWorkingSets,maximum:policy.maximumWorkingSets},completed);
-            if(predecessor!==null&&(sets*1000<predecessor*policy.minimumPreviousSetRatioPermille||
+            const previousSetMinimum=predecessor===null?0:Math.ceil(predecessor*policy.minimumPreviousSetRatioPermille/1000);
+            const retainedSetMinimum=archivedSeed?Math.min(previousSetMinimum,savedDose.predecessor.workingSets):previousSetMinimum;
+            if(predecessor!==null&&(sets<retainedSetMinimum||
                 (policy.maximumPreviousSetRatioPermille!==null&&
                     sets*1000>predecessor*policy.maximumPreviousSetRatioPermille)))
                 return fail('WEEK_CONTINUITY_BOUND',{...where,sets,predecessor,
@@ -272,13 +346,14 @@ export function constructCycle(input){
                     const old=retained.get(e.slotId);
                     if(!old)continue;
                     const a=old.exercise;
-                    if(old.dayId!==session.dayId||a.exerciseId!==e.exerciseId||a.sets!==e.sets||
+                    if(old.dayId!==session.dayId||a.exerciseId!==e.exerciseId||
+                        (old.seeded===true?(e.sets<a.sets||e.sets>old.maximumSets||JSON.stringify(a.prescription)!==JSON.stringify(e.prescription)):a.sets!==e.sets)||
                         a.activeSeconds!==e.activeSeconds||a.setupSeconds!==e.setupSeconds||
                         a.prescription.restSeconds!==e.prescription.restSeconds||
                         a.prescription.role!==e.prescription.role||
                         JSON.stringify(a.prescription.advancedTechnique??null)!==JSON.stringify(e.prescription.advancedTechnique??null))
                         return fail('RETAINED_REALIZATION_MISMATCH',{...where,slotId:e.slotId},completed);
-                    session.exercises[i]=structuredClone(a);retained.delete(e.slotId);
+                    session.exercises[i]=old.seeded===true?{...structuredClone(a),sets:e.sets}:structuredClone(a);retained.delete(e.slotId);
                 }
                 if(retained.size)return fail('RETAINED_REALIZATION_MISSING',where,completed);
             }

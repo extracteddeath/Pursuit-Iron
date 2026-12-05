@@ -292,13 +292,14 @@ export function RewriteTrainingScreen({session}){
     });
     const reviewStart=event=>{
         event.preventDefault();
-        setPreview(null);
+        setPreview(null);setArchivedReview(null);
         const data=new FormData(event.currentTarget);
         const calibrations=equipment.bindings.flatMap(b=>{
             const v=data.get(b.slotId);
             return v===null||v===''?[]:[{slotId:b.slotId,load:Number(v)}];
         });
         void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,
+            equipmentContext:{planId:equipment.planId,sessionId:equipment.sessionId,today:equipment.today},
             selections:equipment.bindings.map(b=>b.request)}),
             result=>setPreview(result.status==='workout_start_review'?result:null));
     };
@@ -311,6 +312,12 @@ export function RewriteTrainingScreen({session}){
     const recover=choice=>run(()=>session.recoverClock({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,choice,accepted:true}));
     const v=screen?.view,next=v?.nextSession;
+    const currentEquipment=equipment?.workspaceRevision===screen?.workspaceRevision&&
+        equipment?.planId===screen?.selectedPlanId&&equipment?.sessionId===v?.calendar?.next?.id&&
+        equipment?.today===v?.calendar?.today&&v?.canStart===true?equipment:null;
+    const currentPreview=preview?.request?.expectedWorkspaceRevision===screen?.workspaceRevision&&
+        preview?.request?.planId===screen?.selectedPlanId&&preview?.request?.sessionId===v?.calendar?.next?.id&&
+        preview?.request?.today===v?.calendar?.today&&v?.canStart===true?preview:null;
     const week=v?.plan.weeks.find(w=>w.id===(planWeek??next?.weekId))??v?.plan.weeks.at(-1);
     const compared=comparison?.workspaceRevision===screen?.workspaceRevision&&comparison?.planId===screen?.selectedPlanId?comparison:null;
     const reviewComparison=()=>run(()=>session.comparePlan({workspaceRevision:screen.workspaceRevision}),result=>{
@@ -459,7 +466,7 @@ export function RewriteTrainingScreen({session}){
             action(reconstruction?'Apply reviewed plan':'Apply reviewed settings',applySettings,busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
         page==='Program'&&undoRevision===screen?.workspaceRevision&&action('Undo last settings change',undoSettings,busy),
-        equipment&&page==='Home'&&!active&&section('Equipment and starting loads',
+        currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart},equipment.bindings.map(b=>{
                 const current=b.review.binding;
                 const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
@@ -494,10 +501,10 @@ export function RewriteTrainingScreen({session}){
             }),
                 action('Review prescribed sets',undefined,busy||equipment.bindings.some(b=>b.review.status!=='gym_binding_ready'),
                     'primary',{type:'submit'}))),
-        preview&&page==='Home'&&!active&&section('Confirm workout',h('div',null,
+        currentPreview&&page==='Home'&&!active&&section('Confirm workout',h('div',null,
             preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},label(row.identity.exerciseId)+' · '+target(row.target))),
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
-                setPreview(null);setEquipment(null);if(result.status==='training_ready')setPage('Workout');
+                setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
             }),busy,'primary'))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
             section('Rest timer',h('div',null,

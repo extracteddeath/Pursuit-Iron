@@ -37,7 +37,7 @@ export async function runBrowserWorkspacePilot(){
                 maximumPreviousSetRatioPermille:1000}]}};
         const initial=await store.read();
         const review=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:0,
-            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-plan',preferences:prefs,construction,calendar:{}});
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-plan',preferences:prefs,construction,calendar:{},recordConstructionRecipe:true});
         check(review.status==='operation_review',JSON.stringify(review));
         const approval={accepted:true,fingerprint:review.approvalFingerprint};
         check(same(initial,await store.read()),'review is read only');
@@ -46,6 +46,37 @@ export async function runBrowserWorkspacePilot(){
         const duplicate=await controller.acceptPlan(review,approval,'browser-create');
         check(duplicate.status==='transaction_already_applied','create retry');
         let w=await store.read(),p=w.plans[0],today='2026-12-01';
+        const {restoreSavedConstruction}=await import('./plan-operations.mjs');
+        check(p.constructionRecipe&&!Object.hasOwn(p.constructionRecipe.input,'catalog'),'compact reviewed recipe persists');
+        const restoredRecipe=await restoreSavedConstruction(p,EXERCISES);
+        check(restoredRecipe.status==='saved_construction_ready'&&await fingerprint(restoredRecipe.construction)===await fingerprint(construction),
+            'exact creation request restored from durable recipe');
+        check((await restoreSavedConstruction(p,EXERCISES.slice(1))).reason==='SAVED_CONSTRUCTION_STALE',
+            'mismatched catalog cannot regenerate');
+        const modified=structuredClone(p);modified.weeks[0].sessions[0].exercises[0].sets++;
+        check((await restoreSavedConstruction(modified,EXERCISES)).reason==='SAVED_CONSTRUCTION_STALE',
+            'unreviewed programming change cannot reuse recipe');
+        let recipeIds=0;
+        const recipeUI=createTrainingScreenSession(controller,{today:()=>today,
+            clock:()=>({timebaseId:'recipe-ui',wallMs:Date.parse(today+'T12:00Z'),elapsedMs:0}),
+            newId:()=> 'recipe-ui-'+(++recipeIds)});
+        await recipeUI.select(p.id);
+        const unchanged=await recipeUI.reviewReconstruction({workspaceRevision:w.revision,operation:'optimize'});
+        check(unchanged.status==='operation_unchanged'&&same(w,await store.read()),'unchanged optimize does not write or reduce volume');
+        const restart=await recipeUI.reviewReconstruction({workspaceRevision:w.revision,operation:'restart',calendar:{mode:'flexible'}});
+        check(restart.status==='operation_review'&&same(w,await store.read()),'restart review read only');
+        check((await recipeUI.acceptPlanSettings({fingerprint:restart.approvalFingerprint,accepted:false})).reason===
+            'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED','restart requires exact consent');
+        const restarted=await recipeUI.acceptPlanSettings({fingerprint:restart.approvalFingerprint,accepted:true});
+        check(restarted.status==='transaction_committed','restart committed through reviewed screen boundary');
+        const copy=restarted.workspace.plans.find(x=>x.id!==p.id);
+        check(copy&&same(copy.weeks.map(x=>x.sessions),p.weeks.map(x=>x.sessions))&&
+            copy.weeks.every(x=>x.status==='planned')&&same(restarted.workspace.plans.find(x=>x.id===p.id),p),
+            'restart copies full exact prescriptions without modifying source');
+        check((await recipeUI.read()).selectedPlanId===copy.id,'copy selected after approval');
+        const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
+        check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
+        w=await store.read();p=w.plans[0];
         const gym={id:'g',label:'Browser gym',active:true,equipment:['cable'],
             stocks:[{id:'cable-stock',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
             movements:[{exerciseId:'overhead_cable_triceps',defaultId:'cable-a',variants:[{id:'cable-a',label:'Cable A',active:true,

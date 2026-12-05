@@ -265,7 +265,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                     _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy},settingsReview.reviewFingerprint):
                     _jsx('p',{role:'alert',children:formatReason(settingsReview.reason)}))
             ]}),
-            _jsx('p',{children:'The current engine remains active unless a separate reviewed authority assignment is completed.'})
+            _jsx('p',{children:'The current engine remains active. A separate reviewed authority assignment is required to activate the replacement.'})
         ]:_jsx('p',{children:'Readiness review unavailable: '+String(result.reason??'Unknown reason')})}),
         result&&_jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>{setResult(null);setChoices({});setProgramming(null);resetContinuity();},children:'Close readiness review'})
     ]});

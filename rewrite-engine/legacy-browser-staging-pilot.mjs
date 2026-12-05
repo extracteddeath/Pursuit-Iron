@@ -104,6 +104,42 @@ try{
             await clickText('Home');
             await clickText('Create your first plan');
             await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
+            // An exact high-volume, short-session request cannot silently
+            // create a lower-volume plan. Exercise the actual review and
+            // editable suggestion through the real guarded app shell.
+            const setBuilderField=async(title,value)=>{
+                await page.evaluate(({title,value})=>{
+                    const form=[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name'));
+                    const field=[...form.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select');
+                    if(!field)throw Error('Missing builder field '+title);
+                    const proto=field.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+                    Object.getOwnPropertyDescriptor(proto,'value').set.call(field,String(value));
+                    field.dispatchEvent(new Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
+                },{title,value});
+                await page.waitForFunction(({title,value})=>{
+                    const form=[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name'));
+                    return [...form.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value===String(value);
+                },{timeout:30000},{title,value});
+            };
+            await setBuilderField('Plan name','Constrained high volume review');
+            await setBuilderField('Experience','advanced');
+            await setBuilderField('Volume approach','high_volume');
+            await setBuilderField('Weekly split','ppl');
+            await setBuilderField('Days per week','3');
+            await setBuilderField('Maximum minutes per workout','40');
+            for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
+                await setBuilderField(title,value);
+            await clickText('Review new plan');
+            await visible('[data-builder-feasibility]');
+            assert.ok(await page.evaluate(()=>document.querySelector('[data-builder-feasibility]').textContent.includes('week 1')));
+            assert.deepEqual(await probe(),genesis);
+            await clickText('Try 55 minutes');
+            await page.waitForFunction(()=>!document.querySelector('[data-builder-feasibility]'));
+            assert.equal(await page.evaluate(()=>[...document.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Maximum minutes per workout').querySelector('input').value),'55');
+            assert.deepEqual(await probe(),genesis);
+            await clickText('Close builder');await clickText('Create plan');
+            await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
+            console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({actualFailure:true,explicitTimeChange:true,trainingUnchanged:true}));
             await page.evaluate(()=>{
                 const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Fresh install verification');

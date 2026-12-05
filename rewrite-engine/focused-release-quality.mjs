@@ -62,7 +62,7 @@ for(const minutes of durations){
         weeks:q.weeks.map(w=>({week:w.week,phase:w.phase,sets:w.workingSets,
             direct:Object.fromEntries(focused.map(m=>[m,w.direct[m]])),creditedLats:w.fractional.lats,
             directFrequency:Object.fromEntries(focused.map(m=>[m,w.frequency[m]])),dayMinutes:w.days.map(d=>d.minutes)})),
-        transitions:q.transitions,compactPullDosePolicy:r.assumptions?.compactPullDosePolicy??null,selectedChestPolicy:r.assumptions?.productiveChestSelection?.policy??null}));
+        transitions:q.transitions,compactPullDosePolicy:r.assumptions?.compactPullDosePolicy??null,extendedChestSelection:r.assumptions?.extendedChestSelection??null,selectedChestPolicy:r.assumptions?.productiveChestSelection?.policy??null}));
 }
 console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations}));
 if(unresolved||violations)process.exitCode=1;

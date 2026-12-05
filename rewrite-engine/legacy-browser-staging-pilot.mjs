@@ -625,6 +625,13 @@ try{
                                     const gymForm=doc.querySelector('[data-add-gym]');
                                     changeField(gymForm.querySelector('[name="gymName"]'),'Offline secondary gym');
                                     await new Promise(r=>setTimeout(r,50));gymForm.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-gym-select]')?.selectedOptions[0]?.textContent==='Offline secondary gym');
+                                    const addStock=doc.querySelector('[data-add-stock]');
+                                    changeField(addStock.querySelector('[name="stockName"]'),'Offline bar');
+                                    changeField(addStock.querySelector('[name="stockKind"]'),'barbell');
+                                    await waitReady(()=>[...addStock.querySelectorAll('button')].some(b=>b.textContent==='Add inventory'&&!b.disabled));
+                                    addStock.requestSubmit();
+                                    await waitReady(()=>doc.querySelector('[data-stock-editor]'));
                                     const reviewGymButton=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review gym changes');
                                     check(reviewGymButton&&!reviewGymButton.disabled,'gym draft can be reviewed');reviewGymButton.click();
                                     await waitReady(()=>doc.querySelector('[data-gym-review]'));
@@ -635,9 +642,23 @@ try{
                                     const gymSaved=await probe();
                                     check(gymSaved.revision===measured.revision+1&&gymSaved.gymRegistry.gyms.some(g=>g.label==='Offline secondary gym'),
                                         'new gym persisted offline');
-                                    check(measured.gymRegistry.gyms.every(g=>gymSaved.gymRegistry.gyms.some(x=>JSON.stringify(x)===JSON.stringify(g)))&&
+                                    check((measured.gymRegistry?.gyms??[]).every(g=>gymSaved.gymRegistry.gyms.some(x=>JSON.stringify(x)===JSON.stringify(g)))&&
                                         JSON.stringify(gymSaved.finishedWorkouts)===JSON.stringify(measured.finishedWorkouts)&&
                                         JSON.stringify(gymSaved.plans)===JSON.stringify(measured.plans),'gym addition preserves existing machine identities and training');
+                                    const addedGym=gymSaved.gymRegistry.gyms.find(g=>g.label==='Offline secondary gym');
+                                    check(addedGym.stocks.length===1&&addedGym.stocks[0].inventory.kind==='barbell'&&
+                                        addedGym.stocks[0].inventory.barWeight===45,'reviewed bar inventory persisted');
+                                    changeField(doc.querySelector('[data-gym-select]'),addedGym.id);
+                                    await waitReady(()=>[...doc.querySelector('[data-plate-stock]').options].some(o=>o.value===addedGym.stocks[0].id));
+                                    changeField(doc.querySelector('[data-plate-stock]'),addedGym.stocks[0].id);
+                                    changeField(doc.querySelector('[data-plate-target]'),'45');
+                                    const calculate=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Calculate plates');
+                                    await waitReady(()=>!calculate.disabled);
+                                    calculate.click();
+                                    await waitReady(()=>doc.querySelector('[data-plate-result]'));
+                                    check(doc.querySelector('[data-plate-result]').innerText.includes('Exact load available')&&
+                                        doc.querySelector('[data-plate-result]').innerText.includes('45 lb'),'saved bar calculator returns exact physical load');
+                                    check(JSON.stringify(await probe())===JSON.stringify(gymSaved),'plate calculation does not mutate training');
                                     authorityEvidence.canonicalOfflineGym=true;
                                     authorityEvidence.canonicalOfflineProfile=true;
                                     authorityEvidence.canonicalOfflineStrength=true;

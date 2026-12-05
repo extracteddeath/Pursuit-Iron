@@ -64,9 +64,20 @@ export async function verifyLibraryStageArchive(w){
         return true;
     }catch{return false;}
 }
-export async function reviewLibraryStage(workspace,storage,{ownership,inventory,baseCatalog,requests}={}){
+export async function reviewLibraryStage(workspace,storage,{ownership,inventory,baseCatalog,requests,replaceStageFingerprint}={}){
     try{
-        if(!validBase(workspace)||workspace.legacyLibraryStage!==undefined)return fail('EMPTY_INACTIVE_UNSTAGED_PLAN_LIBRARY_REQUIRED');
+        if(!validBase(workspace))return fail('EMPTY_INACTIVE_UNSTAGED_PLAN_LIBRARY_REQUIRED');
+        const prior=workspace.legacyLibraryStage;
+        if(prior!==undefined){
+            // A staged suffix can fail the later cursor review. Permit an
+            // explicit corrected review against the SAME original source,
+            // rather than requiring a database reset or dropping the archive.
+            if(replaceStageFingerprint!==prior.integrityFingerprint||!await verifyLibraryStageArchive(workspace))
+                return fail('EXACT_PRIOR_LIBRARY_STAGE_REQUIRED');
+            if(inventory?.packet?.rawFingerprint!==prior.inventory.rawFingerprint||
+                !equal(prior.archive,rawOf(storage)))
+                return fail('LIBRARY_RESTAGE_ORIGINAL_SOURCE_CHANGED');
+        }else if(replaceStageFingerprint!==undefined)return fail('EXACT_PRIOR_LIBRARY_STAGE_REQUIRED');
         if(!ownerReady(ownership))return fail('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
         ownership.require();
         const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
@@ -77,11 +88,12 @@ export async function reviewLibraryStage(workspace,storage,{ownership,inventory,
         if(await fingerprint(archive)!==inventory.packet.rawFingerprint||!ownerReady(ownership))
             return fail('LEGACY_LIBRARY_INVENTORY_STALE');
         const proposal={schemaVersion:1,workspaceRevision:workspace.revision,workspaceFingerprint:await fingerprint(workspace),
-            inventory:structuredClone(inventory.packet),batch:structuredClone(batch.packet),activationBlocked:true};
+            inventory:structuredClone(inventory.packet),batch:structuredClone(batch.packet),
+            ...(prior!==undefined?{replacesStageFingerprint:prior.integrityFingerprint}:{}),activationBlocked:true};
         return {status:'library_stage_review',proposal,approvalFingerprint:await fingerprint(proposal),mayAutoApply:false};
     }catch(error){return fail('LIBRARY_STAGE_REVIEW_FAILED',String(error?.message??error));}
 }
-export async function commitLibraryStage(store,storage,{ownership,inventory,baseCatalog,requests,review,approval,operationId}={}){
+export async function commitLibraryStage(store,storage,{ownership,inventory,baseCatalog,requests,review,approval,operationId,replaceStageFingerprint}={}){
     try{
         if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function'||!key(operationId)||
             !ownerReady(ownership)||review?.status!=='library_stage_review'||approval?.accepted!==true||
@@ -92,14 +104,17 @@ export async function commitLibraryStage(store,storage,{ownership,inventory,base
         if(prior!==undefined){
             if(prior.operationId===operationId&&prior.approvalFingerprint===review.approvalFingerprint&&
                 await verifyLibraryStageArchive(current))return {status:'library_stage_already_applied',workspace:current};
-            return fail('LIBRARY_STAGE_ALREADY_EXISTS');
+            if(replaceStageFingerprint!==prior.integrityFingerprint||prior.operationId===operationId)
+                return fail('LIBRARY_STAGE_ALREADY_EXISTS');
         }
-        const fresh=await reviewLibraryStage(current,storage,{ownership,inventory,baseCatalog,requests});
+        const fresh=await reviewLibraryStage(current,storage,{ownership,inventory,baseCatalog,requests,replaceStageFingerprint});
         if(fresh.status!=='library_stage_review'||fresh.approvalFingerprint!==review.approvalFingerprint)
             return fail('LIBRARY_STAGE_REVIEW_STALE',fresh);
         const archive=rawOf(storage),payload={schemaVersion:1,operationId,approvalFingerprint:review.approvalFingerprint,
             archive,inventory:fresh.proposal.inventory,batch:fresh.proposal.batch,
-            stagedAtRevision:current.revision+1,activationBlocked:true};
+            stagedAtRevision:current.revision+1,
+            ...(fresh.proposal.replacesStageFingerprint?{replacesStageFingerprint:fresh.proposal.replacesStageFingerprint}:{}),
+            activationBlocked:true};
         const next={...structuredClone(current),revision:current.revision+1,
             legacyLibraryStage:{...payload,integrityFingerprint:await fingerprint(payload)}};
         if(!await verifyLibraryStageArchive(next))return fail('LIBRARY_STAGE_ARCHIVE_INVALID');

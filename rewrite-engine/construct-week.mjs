@@ -77,10 +77,15 @@ export function constructWeek(input){
     // Keep partial rows private; only the final independently audited exchange
     // may become a proposal. Ordinary and existing alternative successes win.
     const stranded=[];
+    let bestDiagnostic=null;
     const run=(emphasis,reserveDays=false)=>constructCandidate(input,model,emphasis,reserveDays,(rows,stats)=>{
+        const deficit=sum(stats.unmet.map(t=>t.minimum-t.actual));
+        const dayDeficit=sum((stats.unmetDays??[]).map(d=>d.minimum-d.actual));
+        if(!bestDiagnostic||dayDeficit<bestDiagnostic.dayDeficit||
+            (dayDeficit===bestDiagnostic.dayDeficit&&deficit<bestDiagnostic.deficit))
+            bestDiagnostic={rows,stats,deficit,dayDeficit};
         if(stats.unmet.length&&stats.unmet.length<=4&&!stats.unmetDays?.length&&
             stats.unmet.every(t=>t.minimum-t.actual<=2500)){
-            const deficit=sum(stats.unmet.map(t=>t.minimum-t.actual));
             if(!stranded.some(s=>JSON.stringify(s.rows)===JSON.stringify(rows)))
                 stranded.push({rows,stats,deficit});
         }
@@ -134,7 +139,56 @@ export function constructWeek(input){
         const exchanged=exchangeStrandedVisits(input,model,seed);
         if(exchanged) return balanceWorkload(input,model,withEvidence(exchanged));
     }
-    return withEvidence(first);
+    const failed=withEvidence(first);
+    return bestDiagnostic?{...failed,evidence:{...failed.evidence,
+        candidateCapacity:diagnoseStrandedCapacity(input,model,bestDiagnostic)}}:failed;
+}
+
+// Evidence only. A nearest partial allocation is not an executable week,
+// and its blockers describe this roster rather than proving infeasibility.
+function diagnoseStrandedCapacity(input,model,seed){
+    const audit=auditConstructedWeek(input,seed.rows);
+    const counts=new Map(seed.rows.map(r=>[r.optionId,r.sets]));
+    const actual=new Map(audit.ledgers.map(t=>[t.id,t.actual]));
+    const targets=new Map(model.targets.map(t=>[t.id,t]));
+    const paired=new Set(model.pairs.flatMap(p=>p.optionIds));
+    const byDay=new Map(model.days.map(d=>{
+        const a=audit.days.find(x=>x.dayId===d.id);
+        const active=model.options.filter(o=>o.dayId===d.id&&counts.has(o.id));
+        return [d.id,{d,a,active}];
+    }));
+    const days=[...byDay.values()].map(({d,a,active})=>({
+        dayId:d.id,seconds:a.seconds,maximumSeconds:d.maximumSeconds,
+        remainingSeconds:d.maximumSeconds-a.seconds,visits:a.visits,maxVisits:d.maxVisits,
+        remainingVisits:d.maxVisits-a.visits,barbellVisits:a.barbellVisits,maxBarbellVisits:d.maxBarbellVisits,
+        activeExercises:active.map(o=>({exerciseId:o.exerciseId,optionId:o.id,sets:counts.get(o.id),
+            protected:!!(o.requiredSets||o.retained||o.balanceProtected||paired.has(o.id)||o.extensionSeconds||o.extensionCredits.length)}))
+    }));
+    const deficits=seed.stats.unmet.map(t=>{
+        const candidates=model.options.filter(o=>o.credits.some(([id,c])=>id===t.id&&c>0)).map(o=>{
+            const before=counts.get(o.id)??0,n=before?1:o.minimumVisitSets;
+            const {d,a,active}=byDay.get(o.dayId),blockers=[];
+            if(before+n>o.maximumSets)blockers.push('SET_CAP');
+            if(a.seconds+cost(o,before+n)-cost(o,before)>d.maximumSeconds)blockers.push('TIME_CAP');
+            if(!before&&a.visits>=d.maxVisits)blockers.push('VISIT_CAP');
+            if(!before&&o.barbell&&a.barbellVisits>=d.maxBarbellVisits)blockers.push('BARBELL_CAP');
+            if(!before&&o.exclusiveGroup&&active.some(x=>x.exclusiveGroup===o.exclusiveGroup))blockers.push('EXCLUSIVE_GROUP');
+            const maximumTargets=new Set();
+            for(const [id,c] of o.credits)if(actual.get(id)+n*c>targets.get(id).max)maximumTargets.add(id);
+            if(!before)for(const [id,c] of o.extensionCredits){
+                const regular=o.credits.find(([k])=>k===id)?.[1]??0;
+                if(actual.get(id)+n*regular+c>targets.get(id).max)maximumTargets.add(id);
+            }
+            if(maximumTargets.size)blockers.push('DOSE_CAP');
+            return {optionId:o.id,exerciseId:o.exerciseId,dayId:o.dayId,activeSets:before,
+                maximumSets:o.maximumSets,additionalSets:n,blockers,maximumTargets:[...maximumTargets]};
+        });
+        const blockedBy={};
+        for(const c of candidates)for(const reason of c.blockers)blockedBy[reason]=(blockedBy[reason]??0)+1;
+        return {...t,candidateCount:candidates.length,availableCount:candidates.filter(c=>!c.blockers.length).length,
+            blockedBy,candidates:candidates.sort((a,b)=>a.blockers.length-b.blockers.length||order(a.optionId,b.optionId)).slice(0,8)};
+    });
+    return {kind:'nearest_partial_allocation_not_feasibility_proof',days,deficits};
 }
 
 // One-for-one same-day optional visit exchange. No extra visits, authored

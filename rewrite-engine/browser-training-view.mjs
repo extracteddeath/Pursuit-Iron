@@ -527,6 +527,62 @@ function BackupSummary({summary}){
     return h('dl',null,Object.entries(summary).map(([key,value])=>h('div',{key},
         h('dt',null,label(key)),h('dd',null,typeof value==='boolean'?(value?'Yes':'No'):String(value)))));
 }
+function ProgramSharePanel({session,screen,busy,run,onImported}){
+    const plan=screen.view?.plan,revision=screen.workspaceRevision,locked=busy||screen.selectionLocked;
+    const [kind,setKind]=useState('week'),[weekId,setWeekId]=useState(plan?.weeks[0]?.id??'');
+    const [title,setTitle]=useState(plan?.preferences?.name??plan?.name??'Shared training plan');
+    const [specialized,setSpecialized]=useState(false),[exported,setExported]=useState(null);
+    const [code,setCode]=useState(''),[repeatWeeks,setRepeatWeeks]=useState(1),[equipment,setEquipment]=useState([]);
+    const [allowBodyweight,setAllowBodyweight]=useState(false),[allowSupersets,setAllowSupersets]=useState(false);
+    const [includeWarmups,setIncludeWarmups]=useState(true),[minutes,setMinutes]=useState(60),[review,setReview]=useState(null);
+    const exact=review?.proposal.workspaceRevision===revision,cycle=/^PI[45]-/.test(code.trim());
+    const change=(setter,value)=>{setter(value);setReview(null);};
+    const toggle=(title,value,setter)=>h('label',null,h(UiField,{type:'checkbox',checked:value,disabled:locked,onChange:e=>change(setter,e.target.checked)}),title);
+    return h('div',{'data-program-sharing':true},
+        section('Share a program',h('div',null,
+            h('p',null,'Share prescriptions only. Personal history, calibration loads, notes and private measurements are not included.'),
+            plan?h('div',null,
+                h('label',null,'Share title',h(UiField,{value:title,maxLength:100,disabled:locked,onChange:e=>{setTitle(e.target.value);setExported(null);}})),
+                h('label',null,'Share type',h(UiField,{as:'select',value:kind,disabled:locked,onChange:e=>{setKind(e.target.value);setExported(null);}},
+                    h('option',{value:'week'},'One training week'),h('option',{value:'cycle'},'Entire fixed cycle'))),
+                kind==='week'&&h('label',null,'Training week',h(UiField,{as:'select',value:weekId,disabled:locked,onChange:e=>{setWeekId(e.target.value);setExported(null);}},
+                    plan.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+label(w.phase))))),
+                kind==='cycle'&&h('label',null,h(UiField,{type:'checkbox',checked:specialized,disabled:locked,onChange:e=>{setSpecialized(e.target.checked);setExported(null);}}),'Include supported specialized prescriptions'),
+                action('Prepare program share',()=>run(()=>session.exportProgramShare({workspaceRevision:revision,kind,weekId,title,includeSpecialized:specialized}),result=>{
+                    if(['program_share_ready','program_cycle_share_ready'].includes(result.status))setExported(result);
+                }),locked||!title.trim()),
+                exported&&h('div',{'data-share-code':true},
+                    h('label',null,'Share code',h(UiField,{as:'textarea',value:exported.code,readOnly:true,rows:5})),
+                    action('Copy share code',async()=>{try{await navigator.clipboard.writeText(exported.code);}catch{/* Select and copy the visible code manually. */}},busy),
+                    h('p',null,'You can also select and copy the code manually.'))):
+                h('p',null,'Select a training plan to export.'))),
+        section('Import a shared program',h('div',null,
+            h('p',null,'Import creates a separate plan with flexible scheduling. Review equipment and duration. Loads require independent calibration.'),
+            h('label',null,'Share code',h(UiField,{as:'textarea',value:code,disabled:locked,rows:5,onChange:e=>change(setCode,e.target.value)})),
+            /^PI2-/i.test(code.trim())&&h('p',null,'Legacy PI2 shares require a separate mapping review.'),
+            !cycle&&h('label',null,'Repeat shared week',h(UiField,{type:'number',min:1,max:16,value:repeatWeeks,disabled:locked,onChange:e=>change(setRepeatWeeks,Number(e.target.value))})),
+            h('h4',null,'Available equipment'),
+            BUILDER_EQUIPMENT.map(e=>h('label',{key:e},h(UiField,{type:'checkbox',checked:equipment.includes(e),disabled:locked,
+                onChange:event=>change(setEquipment,event.target.checked?[...equipment,e]:equipment.filter(x=>x!==e))}),label(e))),
+            toggle('Allow bodyweight exercises',allowBodyweight,setAllowBodyweight),toggle('Allow supersets',allowSupersets,setAllowSupersets),
+            toggle('Include warmups',includeWarmups,setIncludeWarmups),
+            h('label',null,'Maximum session minutes',h(UiField,{type:'number',min:5,max:240,value:minutes,disabled:locked,onChange:e=>change(setMinutes,Number(e.target.value))})),
+            action('Review shared program',()=>run(()=>session.reviewProgramShare({workspaceRevision:revision,code,repeatWeeks,equipment,
+                allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds:minutes*60}),result=>{
+                setReview(result.status==='operation_review'?result:null);
+            }),locked||!/^PI[345]-/.test(code.trim())||!Number.isSafeInteger(minutes)||minutes<5||minutes>240||!cycle&&(!Number.isSafeInteger(repeatWeeks)||repeatWeeks<1||repeatWeeks>16)),
+            exact&&h('div',{'data-share-import-review':true},
+                h('h4',null,review.proposal.plan.name??'Shared program'),
+                h('p',null,review.proposal.plan.weeks.length+' weeks · independent load calibration required'),
+                review.proposal.plan.weeks.map(w=>h('details',{key:w.id},
+                    h('summary',null,'Week '+w.absoluteWeek+' · '+label(w.phase)),w.sessions.map(s=>h('div',{key:s.dayId},
+                        h('h4',null,s.label??label(s.dayId)),sessionOutline(s))))),
+                action('Import reviewed program',()=>run(()=>session.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint}),result=>{
+                    if(['transaction_committed','transaction_already_applied'].includes(result.status)){setReview(null);setCode('');onImported(result);}
+                    else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setReview(null);
+                }),locked,'primary'),
+                action('Cancel share review',()=>setReview(null),busy)))));
+}
 function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
     const [password,setPassword]=useState(''),[exported,setExported]=useState(null),
         [backup,setBackup]=useState(''),[restorePassword,setRestorePassword]=useState(''),
@@ -1476,6 +1532,10 @@ export function RewriteTrainingScreen({session}){
         page==='Progress'&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
             h(PerformancePanel,{dashboard,busy,onScope:loadDashboard}):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
+        page==='Data'&&screen&&h(ProgramSharePanel,{key:screen.selectedPlanId??'no-plan',session,screen,busy,run,onImported:result=>{
+            setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setPlanWeek(null);
+            setMessage('Shared program imported.');setPage('Program');
+        }}),
         page==='Data'&&screen&&h(WorkspaceBackupPanel,{session,screen,busy,run,onRestored:()=>{
             setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setUndoRevision(null);
             setSettingsReview(null);setHistory(null);setDashboard(null);setStrength(null);setProfile(null);

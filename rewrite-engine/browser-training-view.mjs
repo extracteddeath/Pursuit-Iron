@@ -170,7 +170,8 @@ export function RewriteTrainingScreen({session}){
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
-        [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false);
+        [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
+        [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({});
     const pending=useRef(false),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
     async function run(command,after){
@@ -213,15 +214,29 @@ export function RewriteTrainingScreen({session}){
         const timer=setInterval(sample,1000);
         return ()=>{stopped=true;clearInterval(timer);};
     },[session,active?.workoutId,active?.revision]);
-    const changePage=name=>{setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);};
-    const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);});
+    const changePage=name=>{setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});};
+    const select=id=>run(()=>session.select(id),()=>{setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
-        setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);
+        setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);setArchivedReview(null);setArchivedLoads({});
     });
     const changeEquipment=(slotId,changes)=>{
         const selections=equipment.bindings.map(b=>b.slotId===slotId?{...b.request,...changes}:b.request);
         void reviewEquipment(selections);
     };
+    const reviewArchived=b=>{
+        setArchivedReview(null);setPreview(null);
+        return run(()=>session.reviewArchivedLoad({workspaceRevision:equipment.workspaceRevision,slotId:b.slotId,selection:b.request}),result=>{
+            if(result.status==='staged_calibration_review')setArchivedReview(result);
+            else setMessage(label(result.detail?.reason??result.reason??'Archived load unavailable'));
+        });
+    };
+    const acceptArchived=()=>run(()=>session.acceptArchivedLoad({accepted:true,fingerprint:archivedReview.approvalFingerprint}),result=>{
+        if(result.status==='staged_calibration_binding_ready'){
+            const slot=archivedReview.proposal.slotId;
+            setArchivedLoads(old=>({...old,[slot]:{load:result.binding.calibrationLoad,fingerprint:result.approvalFingerprint}}));
+            setArchivedReview(null);
+        }
+    });
     const reviewStart=event=>{
         event.preventDefault();
         setPreview(null);
@@ -388,8 +403,16 @@ export function RewriteTrainingScreen({session}){
                         changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId:variant.id,attachmentId});
                     }),
                     b.review.status==='gym_binding_ready'?
-                        h('label',null,'Optional reviewed starting load ('+current.inventory.unit+')',
-                            h(UiField,{key:JSON.stringify(current),name:b.slotId,type:'number',min:0,step:'0.01',disabled:busy})):
+                        h('div',null,
+                            h('label',null,'Optional reviewed starting load ('+current.inventory.unit+')',
+                                h(UiField,{key:JSON.stringify([current,archivedLoads[b.slotId]?.fingerprint??null]),name:b.slotId,type:'number',
+                                    min:0,step:'0.01',disabled:busy,defaultValue:archivedLoads[b.slotId]?.load??''})),
+                            screen.hasArchivedLoadReference&&action('Review archived starting load',()=>reviewArchived(b),busy),
+                            archivedReview?.proposal.slotId===b.slotId&&h('div',{'data-archived-load-review':true},
+                                h('p',null,'Recorded comparable load: '+archivedReview.proposal.binding.calibrationLoad+' '+current.inventory.unit),
+                                h('p',null,'Same registered equipment. This uses recorded performance only as an explicit starting calibration, not new history or an automatic increase.'),
+                                action('Use reviewed starting load',acceptArchived,busy,'primary'),
+                                action('Keep manual calibration',()=>setArchivedReview(null),busy))):
                         h('p',{role:'status'},label(b.review.reason)));
             }),
                 action('Review prescribed sets',undefined,busy||equipment.bindings.some(b=>b.review.status!=='gym_binding_ready'),

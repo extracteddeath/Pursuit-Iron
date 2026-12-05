@@ -324,8 +324,59 @@ try{
                         'engine_authority_unresolved','incorrect saved approval cannot resume transfer');
                     const resumed={operationId:pendingReview.proposal.operationId,review:pendingReview,
                         approval:{accepted:true,fingerprint:pendingReview.approvalFingerprint}};
-                    const committed=await commitBrowserEngineHandoff(db,localStorage,owner,resumed);
-                    check(committed.status==='engine_handoff_committed'&&committed.allowRewrite&&!committed.allowLegacy,JSON.stringify(committed));
+                    // Exercise actual startup recovery rather than a direct
+                    // transaction retry in the finalized application rehearsal.
+                    if(verifyStartup){
+                        const before=await db.read(),marker=localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+                        db.close();await owner.release();
+                        const frame=document.createElement('iframe');
+                        frame.style.cssText='position:absolute;inset:0;width:393px;height:852px;border:0';
+                        frame.src='/startup/index.html';document.body.append(frame);
+                        const wait=async(predicate,message)=>{
+                            const until=performance.now()+20000;
+                            while(performance.now()<until){
+                                const doc=frame.contentDocument,win=frame.contentWindow;
+                                if(win?.__pursuitBootError)throw Error(win.__pursuitBootError);
+                                const value=win?.__pursuitMounted&&predicate(doc);
+                                if(value)return value;
+                                await new Promise(r=>setTimeout(r,30));
+                            }
+                            throw Error(message+' '+frame.contentDocument?.body?.textContent?.slice(-1800));
+                        };
+                        const button=name=>doc=>[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name&&!b.disabled);
+                        const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                        try{
+                            (await wait(button('Review interrupted transfer'),'startup recovery available')).click();
+                            await wait(button('Finish reviewed transfer'),'exact transfer reviewed');
+                            check(frame.contentDocument.querySelector('[data-engine-transfer-review]')?.textContent.includes('2 training plans and 1 archived history records'),
+                                'review shows exact migrated inventory counts');
+                            check(JSON.stringify(await inspectExistingEngineWorkspace(indexedDB))===JSON.stringify(before)&&
+                                localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===marker,'review does not change workspace or marker');
+                            (await wait(button('Cancel review'),'cancel transfer review')).click();
+                            await wait(button('Review interrupted transfer'),'review cancelled');
+                            check(JSON.stringify(await inspectExistingEngineWorkspace(indexedDB))===JSON.stringify(before),'cancel does not complete transfer');
+                            (await wait(button('Review interrupted transfer'),'review again')).click();
+                            (await wait(button('Finish reviewed transfer'),'confirm exact transfer')).click();
+                            await wait(doc=>doc.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[0].id,'recovered replacement route');
+                            check(!frame.contentDocument.querySelector('.wpb-storage-gate')&&localStorage.getItem('wpb:v1')===two&&
+                                localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===marker,'confirmed recovery mounts replacement and preserves source and marker');
+                        }finally{
+                            frame.remove();
+                            const until=performance.now()+5000;
+                            while(true){
+                                try{await owner.acquire();break;}
+                                catch(error){if(error.code!=='APP_STORAGE_BUSY'||performance.now()>until)throw error;
+                                    await new Promise(r=>setTimeout(r,30));}
+                            }
+                            db=await open();
+                        }
+                        const recovered=await resolveBrowserEngineAuthority(await db.read(),localStorage,owner);
+                        check(recovered.status==='rewrite_authority_ready'&&recovered.receipt.approvalFingerprint===pendingReview.approvalFingerprint,
+                            'canonical recovery completed exact original approval');
+                    }else{
+                        const committed=await commitBrowserEngineHandoff(db,localStorage,owner,resumed);
+                        check(committed.status==='engine_handoff_committed'&&committed.allowRewrite&&!committed.allowLegacy,JSON.stringify(committed));
+                    }
                     check((await commitBrowserEngineHandoff(db,localStorage,owner,handoff)).status==='engine_handoff_already_applied','handoff retry');
                     const authorized=await openAuthorized();
                     check(authorized.status==='rewrite_bootstrap_ready'&&authorized.selectedPlanId===continuity.proposal.selectedPlanId,'authorized replacement bootstrap');
@@ -384,7 +435,7 @@ try{
                     try{await db.compareAndSwap({revision:completed.revision,fingerprint:await fingerprint(completed)},altered);}
                     catch(error){blocked=error.code==='ENGINE_AUTHORITY_RECEIPT_IMMUTABLE';}
                     check(blocked,'ordinary workspace writes cannot remove authority');
-                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,
+                    authorityEvidence={performedSets:rowCount,authorizedBootstrap:true,staleControllerBlocked:true,interruptedHandoffBlocked:true,retriedHandoff:true,coldPendingHandoffReview:true,materializedRevisionGuard:true,canonicalPendingTransferRecovery:verifyStartup,
                         coldAuthority:true,corruptFenceBlocked:true,missingFenceBlocked:true,incumbentStartupGuard:true,receiptImmutable:true};
                     const completedBackup=await finalController.exportBackup(pass);
                     check(completedBackup.status==='encrypted_backup_ready',JSON.stringify(completedBackup));

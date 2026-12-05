@@ -41,12 +41,12 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
 const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload']);
-const copies=new Set(['restart','duplicate']);
+const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 export function validateWorkspace(w){
     if(!w||!int(w.revision,0,Number.MAX_SAFE_INTEGER-1)||!Array.isArray(w.plans)||w.plans.length>1000)return false;
@@ -310,6 +310,14 @@ async function reviewPlanOperationOnce(workspace,request){
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
+        if(op==='restart_archived'){
+            const {compileArchivedRestart}=await import('./archived-restart.mjs');
+            const compiled=await compileArchivedRestart(workspace,source,request);
+            if(compiled.status!=='archived_restart_ready')return fail(compiled.reason,compiled.detail);
+            return envelopeReview(workspace,request,source,compiled.plan,
+                compiled.plan.weeks.map(w=>summarize(null,w,compiled.catalog)),null,
+                {archivedRestartRequest:structuredClone(request),sourceFingerprint:compiled.sourceFingerprint});
+        }
         if(op==='import_shared_week'||op==='import_shared_cycle'){
             if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
             const compiled=await (op==='import_shared_cycle'?compileSharedCycleImport(request):compileSharedProgramImport(request));
@@ -1105,6 +1113,11 @@ export async function applyPlanOperation(workspace,review,approval){
                 for(const [i,w] of current.weeks.entries())if(allowed.has(w.id)&&checkProtection(w,p.plan.weeks[i],p.operation==='swap_exercise'?p.transition?.swapRequest?.exerciseSwap:null,p.operation==='swap_exercise'?p.transition?.exerciseSwap:null))return fail('PROTECTED_SLOT_CHANGED');
             }
         }else if(current)return fail('PLAN_ID_CONFLICT');
+        if(p.operation==='restart_archived'){
+            const rebuilt=await reviewPlanOperation(workspace,p.transition?.archivedRestartRequest);
+            if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                return fail('ARCHIVED_RESTART_REVIEW_CHANGED');
+        }
         if(p.operation==='import_shared_week'||p.operation==='import_shared_cycle'){
             const rebuilt=await reviewPlanOperation(workspace,p.transition?.sharedImportRequest);
             if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

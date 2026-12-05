@@ -6,7 +6,7 @@ const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
 const ownerReady=o=>typeof o?.require==='function'&&typeof o?.writable==='function'&&o.writable();
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const validBase=w=>validateWorkspace(w)&&!w.activeWorkout&&w.plans.length===0;
+const validBase=w=>validateWorkspace(w)&&!w.activeWorkout&&w.plans.length===0&&w.legacyLibraryMaterialization===undefined;
 
 // A durable migration checkpoint is only a read-only archive plus reviewed
 // candidates. It does not activate a plan, populate performance receipts,
@@ -259,4 +259,94 @@ export async function readArchivedLegacyHistory(workspace,{offset=0,limit=50,pro
                 ordinal,record:structuredClone(record),replayVerified:false,mayAuthorizeLoad:false})),
             total:matching.length,offset,hasMore:offset+limit<matching.length,referenceOnly:true};
     }catch{return refused('ARCHIVED_HISTORY_READ_FAILED');}
+}
+
+// Materialize the exact reviewed executable library into the rewrite
+// workspace. This is not production engine authority: the incumbent
+// application remains frozen until a separate exclusive routing handoff.
+// The archive remains immutable evidence, even after training progresses.
+export async function verifyLibraryMaterialization(workspace){
+    try{
+        const m=workspace?.legacyLibraryMaterialization;
+        if(m===undefined)return true;
+        const stage=workspace.legacyLibraryStage;
+        if(!stage||!await verifyLibraryStageArchive(workspace)||m.schemaVersion!==1||
+            !key(m.operationId)||!key(m.approvalFingerprint)||m.stageFingerprint!==stage.integrityFingerprint||
+            m.sourceFingerprint!==stage.inventory.rawFingerprint||m.productionActivation!==false||
+            !Number.isSafeInteger(m.materializedAtRevision)||m.materializedAtRevision<=stage.stagedAtRevision||
+            m.materializedAtRevision>workspace.revision||!Array.isArray(m.plans))return false;
+        const {integrityFingerprint,...payload}=m;
+        if(await fingerprint(payload)!==integrityFingerprint)return false;
+        const expected=stage.batch.results.filter(r=>r.status==='suffix_reviewed');
+        if(m.plans.length!==expected.length||new Set(m.plans.map(x=>x.planId)).size!==m.plans.length||
+            expected.some(r=>!m.plans.some(x=>x.planId===r.newPlanId&&x.sourceId===r.sourceId&&
+                x.kind===r.kind&&x.candidateFingerprint===r.candidateFingerprint&&
+                typeof x.initialPlanFingerprint==='string'&&/^[0-9a-f]{64}$/.test(x.initialPlanFingerprint))))return false;
+        const selected=stage.inventory.activeSource;
+        const selectedId=selected?expected.find(r=>r.sourceId===selected.id&&r.kind===selected.kind)?.newPlanId:null;
+        if(m.selectedPlanId!==selectedId)return false;
+        // After legitimate edits or deletions the receipt describes the
+        // initial library, not a lock on future plan operations.
+        if(workspace.revision===m.materializedAtRevision){
+            if(workspace.plans.length!==m.plans.length||workspace.activeWorkout)return false;
+            for(const x of m.plans){
+                const plan=workspace.plans.find(p=>p.id===x.planId);
+                if(!plan||await fingerprint(plan)!==x.initialPlanFingerprint)return false;
+            }
+        }
+        return true;
+    }catch{return false;}
+}
+export async function commitReviewedLibraryMaterialization(store,storage,{ownership,baseCatalog,requests,today,
+    calendarChoices,review,approval,operationId}={}){
+    const refuse=(reason,detail=null)=>({status:'library_materialization_unresolved',reason,detail,mayActivate:false});
+    try{
+        if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function'||!key(operationId)||
+            !ownerReady(ownership)||review?.status!=='library_cutover_continuity_review'||
+            approval?.accepted!==true||approval.fingerprint!==review.reviewFingerprint||
+            await fingerprint(review.proposal)!==review.reviewFingerprint)
+            return refuse('EXACT_LIBRARY_MATERIALIZATION_APPROVAL_REQUIRED');
+        ownership.require();
+        if(!ownership.writable())return refuse('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
+        const current=await store.read(),prior=current.legacyLibraryMaterialization;
+        if(prior!==undefined){
+            if(prior.operationId===operationId&&prior.approvalFingerprint===review.reviewFingerprint&&
+                await verifyLibraryMaterialization(current))
+                return {status:'library_materialization_already_applied',workspace:current,mayActivate:false};
+            return refuse('LIBRARY_ALREADY_MATERIALIZED');
+        }
+        if(!Array.isArray(calendarChoices))return refuse('EXPLICIT_CALENDAR_CHOICES_REQUIRED');
+        const fresh=await reviewLibraryCutoverContinuity(current,storage,{ownership,baseCatalog,requests,today,calendarChoices});
+        if(fresh.status!=='library_cutover_continuity_review'||fresh.reviewFingerprint!==review.reviewFingerprint)
+            return refuse('LIBRARY_MATERIALIZATION_REVIEW_STALE',fresh.reason??null);
+        const stage=current.legacyLibraryStage,p=fresh.proposal,plans=structuredClone(p.plans);
+        const entries=[];
+        for(const r of stage.batch.results.filter(x=>x.status==='suffix_reviewed')){
+            const plan=plans.find(x=>x.id===r.newPlanId);
+            if(!plan)return refuse('MATERIALIZED_PLAN_MISSING');
+            entries.push({kind:r.kind,sourceId:r.sourceId,planId:plan.id,candidateFingerprint:r.candidateFingerprint,
+                initialPlanFingerprint:await fingerprint(plan)});
+        }
+        const payload={schemaVersion:1,operationId,approvalFingerprint:fresh.reviewFingerprint,
+            stageFingerprint:stage.integrityFingerprint,sourceFingerprint:stage.inventory.rawFingerprint,
+            materializedAtRevision:current.revision+1,selectedPlanId:p.selectedPlanId,
+            plans:entries,productionActivation:false};
+        const next={...structuredClone(current),revision:current.revision+1,plans,
+            legacyLibraryMaterialization:{...payload,integrityFingerprint:await fingerprint(payload)}};
+        if(!validateWorkspace(next)||!await verifyLibraryMaterialization(next))
+            return refuse('MATERIALIZED_LIBRARY_INVALID');
+        const inventory={status:'legacy_library_inventory_ready',packet:stage.inventory,
+            inventoryFingerprint:stage.batch.inventoryFingerprint};
+        const source=await verifyLegacyLibraryInventory(storage,inventory,{ownership});
+        if(source.status!=='legacy_library_inventory_verified'||!ownerReady(ownership)||!equal(stage.archive,rawOf(storage)))
+            return refuse('LEGACY_LIBRARY_INVENTORY_STALE');
+        if(await store.compareAndSwap({revision:current.revision,fingerprint:p.workspaceFingerprint},next)!==true){
+            const latest=await store.read(),m=latest.legacyLibraryMaterialization;
+            if(m?.operationId===operationId&&m.approvalFingerprint===fresh.reviewFingerprint&&
+                await verifyLibraryMaterialization(latest))
+                return {status:'library_materialization_already_applied',workspace:latest,mayActivate:false};
+            return refuse('CONCURRENT_LIBRARY_MATERIALIZATION_CHANGE');
+        }
+        return {status:'library_materialized',workspace:next,mayActivate:false};
+    }catch(error){return refuse('LIBRARY_MATERIALIZATION_RESULT_UNKNOWN',String(error?.message??error));}
 }

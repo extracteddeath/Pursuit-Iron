@@ -139,7 +139,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false}={}){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false}={}){
     const catalog=input.catalog,days=input.days;
     if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
         !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
@@ -176,7 +176,8 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&(matching(ex,day.intent,input.allowTricepsOnLower)||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
-                (ex.muscles.core?.credit===1||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
+                ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
+            (compactPull&&compactCorePlacement&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.core?.credit===1)||
             (compactPpl&&compactRearDeltFallback&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.rear_delts?.credit===1));
     const overrides=input.progressionOverrides??{};
     if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||
@@ -319,7 +320,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -373,7 +374,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback});
+            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement});
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
@@ -603,6 +604,30 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
             assumptions:{...candidate.assumptions,compactPullDosePolicy:'distinct_pull_patterns_v1'}};
         ordinary={...ordinary,compactPullDoseAttempt:{reason:candidate.reason,
             detail:candidate.detail}};
+        // Capacity evidence: the only pull day has no time or visit slots,
+        // but push has slack and the failed roster spends pull capacity on
+        // optional core isolation. Try a fresh cycle with core on push/legs.
+        // Never migrate an authored/issued/retained or explicitly selected slot.
+        const capacity=candidate.detail?.result?.evidence?.candidateCapacity;
+        const pullDay=input.days.find(d=>d.intent==='pull');
+        const pull=capacity?.days?.find(d=>d.dayId===pullDay.id);
+        const coreIds=new Set(input.catalog.filter(e=>!e.flags.compound&&e.muscles.core?.credit===1).map(e=>e.id));
+        const protectedCore=input.phases.some(p=>p.anchors.some(a=>a.dayId===pullDay.id&&coreIds.has(a.exerciseId))||
+            Object.keys(p.progressionContexts??{}).some(k=>k.startsWith(pullDay.id+':')&&coreIds.has(k.slice(pullDay.id.length+1)))||
+            (p.reviewedRestChoices??[]).some(a=>a.dayId===pullDay.id&&coreIds.has(a.exerciseId))||
+            (p.suspendedAmplifiers??[]).some(a=>a.dayId===pullDay.id&&coreIds.has(a.exerciseId)))||
+            Object.keys(input.progressionOverrides??{}).some(k=>k.startsWith(pullDay.id+':')&&coreIds.has(k.slice(pullDay.id.length+1)));
+        const pushSlack=capacity?.days?.some(d=>input.days.some(x=>x.id===d.dayId&&x.intent==='push')&&
+            d.remainingSeconds>=240&&d.remainingVisits>0);
+        if(pull&&pull.remainingSeconds<120&&pull.activeExercises.some(e=>coreIds.has(e.exerciseId))&&pushSlack&&
+            !protectedCore&&!input.predecessorWeek&&!input.retentionWeeks?.length&&!input.lockedWeeks?.length&&
+            !input.swapRetentionWeeks?.length){
+            const relocated=run(compileAutomaticIntent(input,{compactPullDoseFallback:true,compactRearDeltFallback:true,
+                compactCorePlacement:true,focusedChestPhaseExperiment}));
+            if(relocated.status==='cycle_constructed_for_review')return {...relocated,
+                assumptions:{...relocated.assumptions,compactPullDosePolicy:'core_isolation_on_push_v1'}};
+            ordinary={...ordinary,compactCorePlacementAttempt:{reason:relocated.reason,detail:relocated.detail}};
+        }
     }
     // Retry a diagnosed compact-PPL shoulder deficit, including when it
     // competes for the same pull-day capacity as direct upper-back work.

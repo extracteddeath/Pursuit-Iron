@@ -68,6 +68,7 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
         phases:[{id:constraints.blockId,phase:restoring?exit.phase:'recovery',weeks:restoring?(constraints.weeks??1):1,days:structuredClone(constraints.days),visits,
             doseCurve:{entryPermille:1000,exitPermille:1000},
             recoveryBudgets:structuredClone(constraints.recoveryBudgets),
+            muscleWindowBudgets:structuredClone(constraints.muscleWindowBudgets),
             minimumWorkingSets:0,maximumWorkingSets:3600,minimumPreviousSetRatioPermille:restoring?1000:500,
             maximumPreviousSetRatioPermille:restoring?1000:750}]};
     const amplifierReview=restoring?reviewRecoveryAmplifierSuspensions({workspace,plan,asOf}):{status:'recovery_amplifier_review',suspensions:[]};

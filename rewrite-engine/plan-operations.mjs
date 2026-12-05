@@ -999,7 +999,9 @@ async function reviewPlanOperationOnce(workspace,request){
         // solver state. A reviewed plan must be reproducible at commit.
         return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?
             {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:
-            {constructionRequest:structuredClone(request)});
+            {constructionRequest:structuredClone(request),
+                ...(result.assumptions?.provisionalNearMissReview?{provisionalNearMissReview:structuredClone(result.assumptions.provisionalNearMissReview)}:{}),
+                ...(result.assumptions?.provisionalDirectFloorQuantization?{provisionalDirectFloorQuantization:structuredClone(result.assumptions.provisionalDirectFloorQuantization)}:{})});
     }catch(e){return fail('OPERATION_CONTRACT_INVALID',String(e?.message??e));}
 }
 

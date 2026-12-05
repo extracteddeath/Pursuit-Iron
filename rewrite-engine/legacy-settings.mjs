@@ -129,10 +129,16 @@ export async function reviewInitialTransferSettings(storage,{ownership,baseCatal
         if(prepared.status!=='initial_transfer_prepared'||prepared.batch.reviewFingerprint!==programmingFingerprint)
             return fail('TRANSFER_PROGRAMMING_REVIEW_STALE');
         const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
-        const requiredIds=[...new Set(prepared.batch.packet.results.filter(r=>r.status==='suffix_reviewed').flatMap(r=>
-            r.candidate.plan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)))))].sort();
+        const required=new Map();
+        for(const r of prepared.batch.packet.results.filter(r=>r.status==='suffix_reviewed'))
+            for(const w of r.candidate.plan.weeks)for(const s of w.sessions)for(const e of s.exercises){
+                if(!required.has(e.exerciseId))required.set(e.exerciseId,new Set());
+                if(e.prescription?.legacyLoadingConvention)required.get(e.exerciseId).add(e.prescription.legacyLoadingConvention);
+            }
         const movementChoices=EXERCISES.map(e=>({id:e.id,name:e.name??e.id}));
-        const requiredMovements=requiredIds.map(id=>movementChoices.find(e=>e.id===id)??{id,name:id});
+        const requiredMovements=[...required.keys()].sort().map(id=>({
+            ...(movementChoices.find(e=>e.id===id)??{id,name:id}),loadingConventions:[...required.get(id)].sort()
+        }));
         const captured=await captureLegacySettings(storage);
         if(captured.status!=='legacy_settings_captured')return captured;
         const stock=await reviewLegacyGymStock(captured);

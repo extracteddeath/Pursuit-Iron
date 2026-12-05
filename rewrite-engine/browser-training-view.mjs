@@ -1377,6 +1377,11 @@ export function RewriteTrainingScreen({session}){
         screen&&!['Workout','History','Progress','Strength','Profile','Gyms','Recovery','Notes','Workout equipment','Alternatives','Data'].includes(page)&&section('Training library',h('div',null,screen.library?.map(p=>
             h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                 onClick:()=>select(p.id)},p.name)))),
+        screen&&page==='Home'&&screen.library?.length===0&&section('Start training',h('div',null,
+            h('p',null,'Create your first training plan, configure your gym, or restore a compatible backup.'),
+            action('Create your first plan',()=>{changePage('Program');setBuilderOpen(true);},busy,'primary'),
+            action('Set up gym',()=>changePage('Gyms'),busy),
+            action('Backup and restore',()=>changePage('Data'),busy))),
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
             h('div',null,next&&h('p',{'data-next-session':next.session.dayId},'Week '+next.absoluteWeek+' · '+label(next.session.dayId)),
                 next&&sessionOutline(next.session),

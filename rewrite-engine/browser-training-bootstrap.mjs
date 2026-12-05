@@ -1,5 +1,5 @@
 import {ENGINE_AUTHORITY_FENCE_KEY,inspectExistingEngineWorkspace,createAppStorageOwnership,reviewIncumbentStartup} from '../modules/app-storage-ownership.js';
-import {resolveBrowserEngineAuthority,reviewBrowserEngineHandoff,reviewPendingBrowserEngineHandoff,commitBrowserEngineHandoff} from './browser-engine-authority.mjs';
+import {resolveBrowserEngineAuthority,reviewBrowserEngineHandoff,reviewPendingBrowserEngineHandoff,commitBrowserEngineHandoff,createFreshAuthorityGenesis,verifyFreshAuthorityGenesis,freshAuthorityFence} from './browser-engine-authority.mjs';
 import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {calendarToday} from './training-calendar.mjs';
@@ -34,9 +34,47 @@ export async function openAuthorizedRewriteTraining({storage,indexedDB,ownership
         }
         const controller=createBrowserTrainingController(store);
         return {status:'rewrite_bootstrap_ready',allowLegacy:false,allowRewrite:true,
-            selectedPlanId:workspace.legacyLibraryMaterialization.selectedPlanId,
+            selectedPlanId:workspace.legacyLibraryMaterialization?.selectedPlanId??null,
             controller,close:()=>store.close()};
     }catch(error){store?.close();return refused(error?.code??error?.message??'REWRITE_BOOTSTRAP_FAILED');}
+}
+
+// On a genuinely empty origin, persist the empty authority receipt first.
+ // If the document dies before fencing, only the exact revision-zero genesis
+ // may resume. A present fence with a missing DB is never recreated.
+export async function initializeFreshRewriteAuthority({storage,indexedDB,locks,newId}={}){
+    let owner,store,marker=null;
+    const emptySource=()=>storage.getItem('wpb:v1')===null&&storage.getItem('wpb:live')===null;
+    const guard=()=>{try{
+        const actual=storage.getItem(ENGINE_AUTHORITY_FENCE_KEY);
+        return emptySource()&&(actual===null||marker!==null&&actual===marker);
+    }catch{return false;}};
+    try{
+        if(typeof newId!=='function'||!emptySource()||storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null)
+            return refused('FRESH_AUTHORITY_SOURCE_NOT_EMPTY');
+        owner=createAppStorageOwnership(locks,{authorityAvailable:guard});
+        await owner.acquire();
+        if(!guard()||storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null)return refused('FRESH_AUTHORITY_SOURCE_CHANGED');
+        const prior=await inspectExistingEngineWorkspace(indexedDB);
+        if(prior&&!await verifyFreshAuthorityGenesis(prior))return refused('EXISTING_WORKSPACE_REQUIRES_REVIEW');
+        store=await openBrowserWorkspaceStore({indexedDB,ownership:owner,authorityGuard:guard});
+        if(!prior){
+            const genesis=await createFreshAuthorityGenesis(newId());
+            if(!await store.initializeFreshAuthority({storage,workspace:genesis}))return refused('FRESH_AUTHORITY_INITIALIZATION_CONFLICT');
+        }
+        const workspace=await store.read();
+        if(!await verifyFreshAuthorityGenesis(workspace)||!owner.writable()||!guard())
+            return refused('FRESH_AUTHORITY_GENESIS_INVALID');
+        marker=JSON.stringify(await freshAuthorityFence(workspace));
+        if(!owner.writable()||!guard()||storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null)
+            return refused('FRESH_AUTHORITY_SOURCE_CHANGED');
+        storage.setItem(ENGINE_AUTHORITY_FENCE_KEY,marker);
+        if(storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==marker)return refused('ENGINE_AUTHORITY_FENCE_NOT_DURABLE');
+        const resolved=await resolveBrowserEngineAuthority(workspace,storage,owner);
+        return resolved.status==='rewrite_authority_ready'?{status:'fresh_authority_ready',allowLegacy:false,allowRewrite:true}:
+            refused(resolved.reason);
+    }catch(error){return refused(error?.code??error?.message??'FRESH_AUTHORITY_INITIALIZATION_FAILED');}
+    finally{try{store?.close();}finally{await owner?.release();}}
 }
 
 // Candidate replacement route. The incumbent singleton cannot acquire

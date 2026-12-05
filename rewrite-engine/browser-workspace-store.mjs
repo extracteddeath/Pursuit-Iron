@@ -1,7 +1,7 @@
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {verifyLibraryMaterialization,reviewInitialTransferAssembly,verifyInitialTransferAssemblyReceipt,reviewSavedInitialTransfer} from './legacy-library-stage.mjs';
-import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
+import {verifyBrowserEngineAuthority,verifyFreshAuthorityGenesis} from './browser-engine-authority.mjs';
 
 import {ENGINE_WORKSPACE_DB,ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 export const REWRITE_WORKSPACE_DB=ENGINE_WORKSPACE_DB;
@@ -132,7 +132,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
                 JSON.stringify(prior.workspace.legacyLibraryStage)!==JSON.stringify(next.legacyLibraryStage))
                 fail('ENGINE_AUTHORITY_RECEIPT_IMMUTABLE');
         }else if(newAuthority!==undefined){
-            if(restoring||!await verifyBrowserEngineAuthority(next))fail('INVALID_ENGINE_AUTHORITY_ASSIGNMENT');
+            if(restoring||newAuthority.kind==='fresh'||!await verifyBrowserEngineAuthority(next))fail('INVALID_ENGINE_AUTHORITY_ASSIGNMENT');
         }
         const replacement=await encode(next);
         return transaction('readwrite',(actual,store,finish)=>{
@@ -150,6 +150,18 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
             const raw=await encode({revision:0,plans:[],history:[],activeWorkout:null});
             return transaction('readwrite',(prior,store,finish)=>{
                 if(prior!==null){finish(false);return;}
+                store.add(raw,KEY);finish(true);
+            });
+        },
+        // Fresh installation is a distinct empty-store transaction. Never
+        // replace a migration candidate, existing authority or user history.
+        async initializeFreshAuthority({storage,workspace}={}){
+            const sourceEmpty=()=>storage.getItem('wpb:v1')===null&&storage.getItem('wpb:live')===null&&
+                storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null;
+            if(!sourceEmpty()||!await verifyFreshAuthorityGenesis(workspace))fail('FRESH_AUTHORITY_SOURCE_NOT_EMPTY');
+            const raw=await encode(workspace);
+            return transaction('readwrite',(prior,store,finish)=>{
+                if(prior!==null||!sourceEmpty()){finish(false);return;}
                 store.add(raw,KEY);finish(true);
             });
         },

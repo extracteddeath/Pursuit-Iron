@@ -64,6 +64,70 @@ try{
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
+    // The real installed shell must create its own rewrite workspace on a
+    // pristine origin, not initialize the incumbent store. Then create a
+    // plan through the real first-run UI and cold reopen from the worker.
+    if(verifyStartup){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const origin='http://127.0.0.1:'+server.address().port;
+        const visible=selector=>page.waitForSelector(selector,{visible:true,timeout:30000});
+        const clickText=async title=>{
+            await page.waitForFunction(title=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===title&&!b.disabled),{timeout:30000},title);
+            await page.evaluate(title=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled).click(),title);
+        };
+        const probe=()=>page.evaluate(async()=>{
+            const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
+            return {workspace:await inspectExistingEngineWorkspace(indexedDB),
+                marker:JSON.parse(localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)),
+                old:localStorage.getItem('wpb:v1'),live:localStorage.getItem('wpb:live')};
+        });
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto(origin+'/startup/index.html',{waitUntil:'load'});
+            await visible('.wpb-rewrite-training');
+            const genesis=await probe();
+            assert.equal(genesis.workspace.revision,0);
+            assert.equal(genesis.workspace.engineAuthority.kind,'fresh');
+            assert.equal(genesis.marker.kind,'fresh');
+            assert.equal(genesis.old,null);assert.equal(genesis.live,null);
+            await clickText('Create your first plan');
+            await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
+            await page.evaluate(()=>{
+                const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Fresh install verification');
+                field.dispatchEvent(new Event('input',{bubbles:true}));
+                field.dispatchEvent(new Event('change',{bubbles:true}));
+            });
+            await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
+            await visible('[data-settings-review]');
+            await clickText('Apply reviewed plan');
+            await page.waitForFunction(()=>!document.querySelector('[data-settings-review]')&&document.body.textContent.includes('Fresh install verification'),{timeout:30000});
+            const saved=await probe();
+            assert.equal(saved.workspace.plans.length,1);
+            assert.equal(saved.workspace.plans[0].preferences.name,'Fresh install verification');
+            assert.deepEqual(saved.marker,genesis.marker);
+            assert.equal(saved.old,null);assert.equal(saved.live,null);
+            await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+            await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
+            await page.evaluate(()=>fetch('/__startup-network?blocked=1',{method:'POST'}));
+            try{
+                await page.reload({waitUntil:'load'});
+                await visible('.wpb-rewrite-training');
+                await page.waitForFunction(()=>document.body.textContent.includes('Fresh install verification'),{timeout:30000});
+                const reopened=await probe();
+                assert.deepEqual(reopened,saved);
+            }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
+            // Losing a marker after actual training-plan creation must not
+            // manufacture new authority or silently open the old engine.
+            await page.evaluate(()=>localStorage.removeItem('wpb:engine-authority-v1'));
+            await page.reload({waitUntil:'load'});
+            await visible('.wpb-storage-gate');
+            const refused=await probe();
+            assert.deepEqual(refused.workspace,saved.workspace);assert.equal(refused.marker,null);
+            assert.equal(refused.old,null);assert.equal(refused.live,null);
+            console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,offlineReopen:true,missingFenceBlocked:true,legacyUntouched:true}));
+        }finally{await context.close();}
+    }
     // Verify the real incumbent Settings navigation, queued-save boundary,
     // refusal of live workout data, and return from the exclusive route.
     // Use a separate context: the later replacement-only coverage fixture

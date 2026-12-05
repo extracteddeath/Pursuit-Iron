@@ -343,7 +343,31 @@ try{
                         localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
                         routed=await route();
                         check(routed.status==='rewrite_bootstrap_ready','failed route releases lease for retry');
+                        await routed.close();routed=null;
+                        // Exercise the actual candidate entry with browser
+                        // platform clock/IDs, not a caller-supplied controller.
+                        const {openRewriteScreenRoute}=await import('/rewrite-engine/browser-training-entry.mjs');
+                        const {createRoot}=await import('react-dom/client');
+                        routed=await openRewriteScreenRoute();
+                        check(routed.status==='rewrite_screen_ready'&&routed.initial.selectedPlanId===planId,JSON.stringify(routed.reason));
+                        const host=document.createElement('div');document.body.append(host);
+                        const root=createRoot(host);
+                        try{
+                            root.render(routed.element);
+                            const deadline=globalThis.performance.now()+5000;
+                            let next=null;
+                            while(globalThis.performance.now()<deadline){
+                                next=host.querySelector('[data-next-session]');
+                                if(next)break;
+                                await new Promise(resolve=>setTimeout(resolve,20));
+                            }
+                            check(next?.getAttribute('data-next-session')===p.days[1].id,
+                                'authorized cold UI displays exact next migrated workout '+host.textContent);
+                            check(localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,
+                                'rendered replacement entry cannot modify archived incumbent source');
+                        }finally{root.unmount();host.remove();}
                         authorityEvidence.fencedColdRoute=true;
+                        authorityEvidence.renderedColdRoute=true;
                     }finally{
                         await routed?.close?.();
                         localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);

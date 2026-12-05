@@ -505,6 +505,49 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
         ordinary={...ordinary,assumptions:{...ordinary.assumptions,
             productiveChestSelection:{policy:selected?.policy??'verified_reference',attempts}}};
     }else ordinary=run(compiled);
+    // Independent matrix exposed underdosed early chest work even with
+    // ample time on advanced Full Body / Upper-Lower. Evaluate a bounded
+    // improvement only against a complete reference, never on locked or
+    // explicitly reviewed chest dose. The accepted candidate must retain
+    // every other focused muscle and direct regional back dose.
+    if(focusedChestPhaseExperiment&&ordinary.status==='cycle_constructed_for_review'&&
+        ['full_body','upper_lower'].includes(input.split)&&input.athlete.experience==='advanced'&&
+        input.athlete.volumeApproach==='high_volume'&&input.athlete.musclePriorities.chest==='high'&&
+        input.days.every(d=>d.maximumSeconds>=7200)&&
+        !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'))&&
+        !input.predecessorWeek&&!input.retentionWeeks?.length&&!input.lockedWeeks?.length&&
+        ordinary.proposal.weeks.some(w=>w.phase==='hypertrophy_accumulation'&&
+            (w.audit.ledgers.find(t=>t.id==='direct.chest')?.actual??0)<8000)){
+        const reference=ordinary,attempts=[];
+        let best=null;
+        const direct=(w,m)=>w.audit.ledgers.find(t=>t.id==='direct.'+m)?.actual??0;
+        for(const [entry,exit] of [[10000,12000],[8000,10000]]){
+            const trial=structuredClone(compiled.contract);
+            const chest=trial.athleteDoseBounds.find(t=>t.id==='direct.chest');
+            if(!chest||chest.min<=0||chest.preferred<=0||exit>chest.max)continue;
+            const minimum=curve(Math.ceil(entry*1000/chest.min),Math.ceil(exit*1000/chest.min));
+            const preferred=curve(Math.round(Math.max(entry,12000)*1000/chest.preferred),
+                Math.round(Math.max(exit,14000)*1000/chest.preferred));
+            if([minimum,preferred].some(c=>c.exitPermille>2000))continue;
+            for(const p of trial.phases)if(p.phase==='hypertrophy_accumulation'){
+                p.targetMinimumCurves={...p.targetMinimumCurves,'direct.chest':p.weeks===1?curve(minimum.entryPermille):minimum};
+                p.targetCurves={...p.targetCurves,'direct.chest':p.weeks===1?curve(preferred.entryPermille):preferred};
+            }
+            const candidate=run({...compiled,contract:trial}),review=reviewProductiveChestCandidate(reference,candidate,input);
+            const old=reference.proposal.weeks,next=candidate.proposal?.weeks??[];
+            const regionalRetention=review.accepted&&['lats','upper_back'].every(m=>
+                ['hypertrophy_accumulation','strength_accumulation'].every(phase=>
+                    next.filter(w=>w.phase===phase).reduce((n,w)=>n+direct(w,m),0)>=
+                    old.filter(w=>w.phase===phase).reduce((n,w)=>n+direct(w,m),0)*.95));
+            const weeklyImprovement=review.accepted&&next.every((w,i)=>w.phase!=='hypertrophy_accumulation'||
+                direct(w,'chest')>=direct(old[i],'chest'));
+            attempts.push({entry,exit,...review,regionalRetention,weeklyImprovement});
+            if(review.accepted&&regionalRetention&&weeklyImprovement&&(!best||review.candidateChest>best.review.candidateChest))
+                best={candidate,review,entry,exit};
+        }
+        ordinary={...(best?.candidate??reference),assumptions:{...(best?.candidate??reference).assumptions,
+            extendedChestSelection:{policy:best?'reviewed_productive_chest_v1':'verified_reference',attempts}}};
+    }
     const unmet=ordinary.detail?.result?.evidence?.unmet;
     // Only retry a diagnosed failure of the once-weekly pull exposure.
     // Successful reference programs remain byte-for-byte unchanged. No

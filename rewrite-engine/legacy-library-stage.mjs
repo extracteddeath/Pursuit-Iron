@@ -1,5 +1,6 @@
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {reviewCompletedLegacyCycleArchive,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {captureLegacyAppSource,reviewCompletedLegacyCycleArchive,reviewLegacyLibraryCandidates,reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
+import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 const fail=(reason,detail=null)=>({status:'library_stage_unresolved',reason,detail});
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
@@ -114,4 +115,64 @@ export async function commitLibraryStage(store,storage,{ownership,inventory,base
         }
         return {status:'library_stage_committed',workspace:next};
     }catch(error){return fail('LIBRARY_STAGE_PERSISTENCE_RESULT_UNKNOWN',String(error?.message??error));}
+}
+
+// Read-only cutover rehearsal. Rebuild the approved staged candidates from
+// the current original source before constructing a calendar. A protected
+// suffix alone is not sufficient: its first pending session must be the
+// incumbent cursor, not a later week. No activation or history conversion.
+export async function reviewLibraryCutoverContinuity(workspace,storage,{ownership,baseCatalog,requests,today}={}){
+    const refuse=(reason,detail=null)=>({status:'library_cutover_unresolved',reason,detail,mayActivate:false});
+    try{
+        const stage=workspace?.legacyLibraryStage;
+        if(!validBase(workspace)||!stage||!await verifyLibraryStageArchive(workspace))
+            return refuse('VERIFIED_INACTIVE_LIBRARY_STAGE_REQUIRED');
+        if(!ownerReady(ownership))return refuse('LEGACY_LIBRARY_OWNERSHIP_REQUIRED');
+        ownership.require();
+        const inventory={status:'legacy_library_inventory_ready',packet:stage.inventory,
+            inventoryFingerprint:stage.batch.inventoryFingerprint};
+        const rebuilt=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
+        if(rebuilt.status!=='legacy_library_candidates_reviewed'||!equal(rebuilt.packet,stage.batch))
+            return refuse('STAGED_LIBRARY_REPLAY_MISMATCH',rebuilt.reason??null);
+        const sources=[],plans=[];
+        for(const result of rebuilt.packet.results){
+            if(result.status==='completed_cycle_archived'){
+                sources.push({kind:result.kind,sourceId:result.sourceId,status:result.status});continue;
+            }
+            const captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog});
+            if(captured.status!=='legacy_app_source_ready'||captured.sourceFingerprint!==result.sourceFingerprint)
+                return refuse('CUTOVER_SOURCE_CHANGED',result.sourceId);
+            const cursor=captured.packet.cursor,plan=structuredClone(result.candidate.plan);
+            if(plan.legacyPercentageMigration)
+                return refuse('PERCENTAGE_ACTIVATION_REQUIRES_REVIEW',result.sourceId);
+            if(!plan.calendar){
+                const initialized=initializeCalendar(plan);
+                if(initialized.status!=='calendar_ready')return refuse('CUTOVER_CALENDAR_UNRESOLVED',result.sourceId);
+                plan.calendar=initialized.calendar;
+            }
+            const view=calendarToday(plan,today);
+            const mapping=result.candidate.mapping.find(m=>m.weekId===view.next?.weekId);
+            if(view.status!=='calendar_ready'||!view.issueEligible||!mapping||
+                mapping.legacyProgramId!==cursor.programId||mapping.legacyWeekIndex!==cursor.weekIndex||
+                view.next.dayId!==cursor.dayId)
+                return refuse('CUTOVER_NEXT_SESSION_MISMATCH',{sourceId:result.sourceId,cursor,
+                    candidate:mapping?{programId:mapping.legacyProgramId,weekIndex:mapping.legacyWeekIndex,
+                        dayId:view.next?.dayId??null}:null});
+            plans.push(plan);
+            sources.push({kind:result.kind,sourceId:result.sourceId,status:'cursor_preserved',
+                newPlanId:plan.id,next:structuredClone(cursor),workingSets:plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0)});
+        }
+        if(!validateWorkspace({...workspace,plans}))return refuse('CUTOVER_PLAN_LIBRARY_INVALID');
+        const current=await verifyLegacyLibraryInventory(storage,inventory,{ownership});
+        if(current.status!=='legacy_library_inventory_verified'||!ownerReady(ownership))
+            return refuse('LEGACY_LIBRARY_INVENTORY_STALE');
+        const selected=stage.inventory.activeSource;
+        const selectedPlanId=selected?sources.find(s=>s.sourceId===selected.id&&s.kind===selected.kind)?.newPlanId??null:null;
+        if(selected&&!selectedPlanId)return refuse('CUTOVER_SELECTED_PLAN_UNRESOLVED');
+        const proposal={schemaVersion:1,workspaceRevision:workspace.revision,workspaceFingerprint:await fingerprint(workspace),
+            stageFingerprint:stage.integrityFingerprint,sourceFingerprint:stage.inventory.rawFingerprint,
+            today,selectedPlanId,sources,plans,activationBlocked:true};
+        return {status:'library_cutover_continuity_review',proposal,reviewFingerprint:await fingerprint(proposal),
+            mayActivate:false,mayAutoApply:false};
+    }catch(error){return refuse('LIBRARY_CUTOVER_REVIEW_FAILED',String(error?.message??error));}
 }

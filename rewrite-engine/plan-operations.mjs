@@ -64,6 +64,31 @@ export function validateWorkspace(w){
 }
 const executable=w=>({blockId:w.blockId,phase:w.phase,weekInBlock:w.weekInBlock,
     absoluteWeek:w.absoluteWeek,sessions:w.sessions,accessoryRecoverySlotIds:w.accessoryRecoverySlotIds??null});
+// Compact, exact construction provenance. Store the reviewed input, not
+// another full catalog per plan. Any executable change outside this
+// construction path (swap, deload removal, renewal) invalidates reuse.
+async function captureConstructionRecipe(plan,construction){
+    const {catalog,...input}=structuredClone(construction.input);
+    for(const key of ['predecessorWeek','retentionWeeks','lockedWeeks','retainProtectedPredecessor','swapRetentionWeeks'])
+        delete input[key];
+    return {schemaVersion:1,kind:construction.kind,policyVersion:plan.policyVersion,
+        catalogFingerprint:await fingerprint(catalog),preferencesFingerprint:await fingerprint(plan.preferences),
+        executionFingerprint:await fingerprint(plan.weeks.map(executable)),input};
+}
+export async function restoreSavedConstruction(plan,catalog){
+    try{
+        const r=plan?.constructionRecipe;
+        if(!r||r.schemaVersion!==1||!['automatic','explicit'].includes(r.kind)||!r.input)
+            return fail('SAVED_CONSTRUCTION_REVIEW_REQUIRED');
+        if(!Array.isArray(catalog)||!catalog.length||r.policyVersion!==plan.policyVersion||
+            r.catalogFingerprint!==await fingerprint(catalog)||
+            r.preferencesFingerprint!==await fingerprint(plan.preferences)||
+            r.executionFingerprint!==await fingerprint(plan.weeks.map(executable)))
+            return fail('SAVED_CONSTRUCTION_STALE');
+        return {status:'saved_construction_ready',construction:{kind:r.kind,
+            preferences:structuredClone(plan.preferences),input:{...structuredClone(r.input),catalog:structuredClone(catalog)}}};
+    }catch{return fail('SAVED_CONSTRUCTION_INVALID');}
+}
 const topology=w=>({blockId:w.blockId,phase:w.phase,weekInBlock:w.weekInBlock,
     absoluteWeek:w.absoluteWeek,days:w.sessions.map(s=>s.dayId)});
 function bySlot(w){
@@ -917,6 +942,8 @@ async function reviewPlanOperationOnce(workspace,request){
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
+        if(request.recordConstructionRecipe===true&&op!=='swap_exercise')
+            plan.constructionRecipe=await captureConstructionRecipe(plan,request.construction);
         // Carry the exact pre-construction request, not derived mutable
         // solver state. A reviewed plan must be reproducible at commit.
         return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?

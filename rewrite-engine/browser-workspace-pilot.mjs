@@ -293,13 +293,21 @@ export async function runBrowserWorkspacePilot(){
             scope:exerciseScope,text:'Modified after backup',pinned:false,
             expectedWorkspaceRevision:raceResult.revision,expectedNoteRevision:1,at:Date.parse(today+'T18:00Z')});
         check(modified.status==='training_note_ready',JSON.stringify(modified));
-        const safety=await controller.exportBackup(password);
-        const restore=await controller.reviewRestore(exported.backup,password);
+        const dataSession=createTrainingScreenSession(controller,{today:()=>today,
+            clock:()=>({wallMs:Date.parse(today+'T18:00Z'),elapsedMs:0,timebaseId:'data-screen'}),newId:()=>crypto.randomUUID()});
+        const dataScreen=await dataSession.select(p.id);
+        const safety=await dataSession.exportBackup({workspaceRevision:dataScreen.workspaceRevision,password});
+        check(safety.status==='encrypted_backup_ready','screen safety backup');
+        const restore=await dataSession.reviewRestore({workspaceRevision:dataScreen.workspaceRevision,backup:exported.backup,password});
         check(restore.status==='workspace_restore_review',JSON.stringify(restore));
         check(restore.proposal.after.finishedWorkouts===1&&restore.proposal.after.notes===1&&
             restore.proposal.after.gyms===1&&restore.proposal.after.injuryReports===1&&restore.proposal.after.injuryAdjustments===2,'restore preview counts');
-        const restored=await controller.restoreBackup({backup:exported.backup,password,review:restore,
-            approval:{accepted:true,fingerprint:restore.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+        const restoreArgs={workspaceRevision:dataScreen.workspaceRevision,backup:exported.backup,password,
+            fingerprint:restore.approvalFingerprint,safetyBackup:safety.backup,safetyPassword:password,accepted:true};
+        check((await dataSession.acceptRestore({...restoreArgs,safetySaved:false})).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED',
+            'screen requires safety copy confirmation');
+        check(same(modified.workspace,await store.read()),'screen restore preview and refusal are read only');
+        const restored=await dataSession.acceptRestore({...restoreArgs,safetySaved:true});
         check(restored.status==='workspace_restored'&&!restored.notifyNewPR,JSON.stringify(restored));
         store.close();store=await open();controller=createBrowserTrainingController(store);
         const final=await store.read();
@@ -312,13 +320,20 @@ export async function runBrowserWorkspacePilot(){
         check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'legacy keys untouched');
         const shared=await controller.exportSharedWeek({planId:p.id,weekId:p.weeks[0].id,title:'Shared triceps'});
         check(shared.status==='program_share_ready',JSON.stringify(shared));
-        const shareReview=await controller.reviewPlan({operation:'import_shared_week',expectedWorkspaceRevision:final.revision,
-            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-shared',code:shared.code,repeatWeeks:2,equipment:['cable'],
-            allowBodyweight:false,allowSupersets:false,includeWarmups:false,maximumSessionSeconds:1800,calendar:{}});
+        let shareIds=0;
+        const shareSession=createTrainingScreenSession(controller,{today:()=>today,
+            clock:()=>({wallMs:Date.parse(today+'T18:00Z'),elapsedMs:0,timebaseId:'share-screen'}),
+            newId:()=>++shareIds===1?'browser-shared':'browser-share-import'});
+        await shareSession.select(p.id);
+        const exportedFromScreen=await shareSession.exportProgramShare({workspaceRevision:final.revision,kind:'week',weekId:p.weeks[0].id,title:'Shared triceps'});
+        check(exportedFromScreen.status==='program_share_ready'&&exportedFromScreen.code===shared.code,'exact screen share code');
+        const shareReview=await shareSession.reviewProgramShare({workspaceRevision:final.revision,
+            code:shared.code,repeatWeeks:2,equipment:['cable'],
+            allowBodyweight:false,allowSupersets:false,includeWarmups:false,maximumSessionSeconds:1800});
         check(shareReview.status==='operation_review',JSON.stringify(shareReview));
         check(same(final,await store.read()),'share review read only');
         const shareApproval={accepted:true,fingerprint:shareReview.approvalFingerprint};
-        const imported=await controller.acceptPlan(shareReview,shareApproval,'browser-share-import');
+        const imported=await shareSession.acceptPlanSettings(shareApproval);
         check(imported.status==='transaction_committed',JSON.stringify(imported));
         const sharedSnapshot=await store.read();
         check(sharedSnapshot.plans.length===final.plans.length+1&&same(sharedSnapshot.plans[0],final.plans[0])&&

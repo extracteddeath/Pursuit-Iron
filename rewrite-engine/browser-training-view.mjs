@@ -208,29 +208,46 @@ export function RewriteTrainingScreen({session}){
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({});
-    const pending=useRef(false),generation=useRef(0);
+    const pending=useRef(null),generation=useRef(0);
     const active=screen?.view?.activeWorkout;
-    async function run(command,after){
-        if(pending.current)return;
-        pending.current=true;setBusy(true);setMessage('');
-        const token=generation.current;
-        try{
-            const result=await command();
-            if(token!==generation.current)return;
-            if(result?.reason&&!['training_ready','workout_start_review','screen_equipment_review','training_screen_ready','training_screen_selection_required'].includes(result.status))
-                setMessage(label(result.reason));
-            if(after)after(result);
-            const next=await session.read();
-            if(token===generation.current){
-                setScreen(next);
-                if(next.status==='training_screen_ready'&&next.selectionLocked&&!screen?.selectionLocked)setPage('Workout');
-                if(next.reason)setMessage(label(next.reason));
+    function run(command,after){
+        if(pending.current)return pending.current.promise;
+        const token=generation.current,job={promise:null};
+        pending.current=job;setBusy(true);setMessage('');
+        job.promise=(async()=>{
+            try{
+                const result=await command();
+                if(token!==generation.current)return;
+                if(result?.reason&&!['training_ready','workout_start_review','screen_equipment_review','training_screen_ready','training_screen_selection_required'].includes(result.status))
+                    setMessage(label(result.reason));
+                if(after)after(result);
+                const next=await session.read();
+                if(token===generation.current){
+                    setScreen(next);
+                    if(next.status==='training_screen_ready'&&next.selectionLocked&&!screen?.selectionLocked)setPage('Workout');
+                    if(next.reason)setMessage(label(next.reason));
+                }
+            }catch(error){if(token===generation.current)setMessage(label(error?.message??'Training command failed'));}
+            finally{
+                if(pending.current===job)pending.current=null;
+                if(token===generation.current)setBusy(false);
             }
-        }catch(error){if(token===generation.current)setMessage(label(error?.message??'Training command failed'));}
-        finally{pending.current=false;if(token===generation.current)setBusy(false);}
+        })();
+        return job.promise;
     }
     useEffect(()=>{
-        void run(()=>session.read());
+        // React may clean up and re-run the mount effect while the
+        // exclusive read is still pending. Wait for that read to settle
+        // before opening the new generation; never leave busy stuck.
+        const token=++generation.current;
+        setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
+        setComparison(null);setSettingsReview(null);setUndoRevision(null);
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);
+        async function open(){
+            if(pending.current)await pending.current.promise;
+            if(token===generation.current)await run(()=>session.read());
+        }
+        void open();
         return ()=>{generation.current++;};
     },[session]);
     useEffect(()=>{

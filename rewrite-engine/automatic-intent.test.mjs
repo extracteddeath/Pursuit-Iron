@@ -345,7 +345,7 @@ test('explicit reviewed muscle bounds retain focused chest dose without changing
 test('automatic accumulation effort guards preserve constructed dose and roster while removing routine failure at high volume',()=>{
     const raw=input(),compiled=compileAutomaticIntent(raw);
     assert.equal(compiled.status,'automatic_intent_compiled');
-    const guarded=planAutomaticCycle(raw);
+    const guarded=planAutomaticCycle(raw,{focusedChestPhaseExperiment:false});
     const baseline=structuredClone(compiled.contract);
     for(const phase of baseline.phases)for(const v of phase.visits)delete v.effortContext;
     const original=planCycle(baseline);
@@ -380,6 +380,34 @@ test('automatic accumulation effort guards preserve constructed dose and roster 
     assert.ok(beforeFailure>0);assert.equal(afterFailure,0);assert.equal(adjusted,beforeFailure);
     console.log('HIGH_VOLUME_EFFORT_GUARD',JSON.stringify({weeks:weeks.length,beforeFailure,afterFailure,
         adjusted,workingSets:weeks.map(w=>w.audit.workingSets),identicalDose:true,identicalRoster:true}));
+});
+
+test('selected productive chest policy preserves exact dose and roster under effort guard',()=>{
+    const raw=input(),selected=planAutomaticCycle(raw);
+    assert.equal(selected.status,'cycle_constructed_for_review');
+    const policy=selected.assumptions.productiveChestSelection?.policy;
+    assert.ok(policy,'explicit policy selection evidence');
+    const reference=compileAutomaticIntent(raw,{focusedChestPhaseExperiment:false});
+    const chosen=policy==='verified_reference'?reference:compileAutomaticIntent(raw,{focusedChestPhaseExperiment:true});
+    const contract=structuredClone(chosen.contract);
+    if(policy.startsWith('reference_'))for(const [i,p] of contract.phases.entries())if(p.phase===policy.slice('reference_'.length)){
+        for(const k of ['targetCurves','targetMinimumCurves']){
+            const old=reference.contract.phases[i][k];
+            if(old===undefined)delete p[k];else p[k]=structuredClone(old);
+        }
+    }
+    const replay=planCycle(contract);
+    assert.deepEqual(replay.proposal.weeks,selected.proposal.weeks,'exact selected contract replays actual output');
+    for(const p of contract.phases)for(const v of p.visits)delete v.effortContext;
+    const unguarded=planCycle(contract);
+    assert.equal(unguarded.status,'cycle_constructed_for_review');
+    for(const [i,w] of selected.proposal.weeks.entries()){
+        assert.deepEqual(w.audit,unguarded.proposal.weeks[i].audit);
+        assert.deepEqual(w.rows,unguarded.proposal.weeks[i].rows);
+        for(const e of w.sessions.flatMap(s=>s.exercises))
+            if(w.phase==='hypertrophy_accumulation'&&e.prescription.role==='hypertrophy_isolation')
+                assert.ok(e.prescription.rir>=1,'no routine isolation failure in high-volume accumulation');
+    }
 });
 
 test('advanced high-volume lat work has a distinct direct floor and cannot be hidden by fractional rows',()=>{

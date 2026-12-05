@@ -79,8 +79,25 @@ export function constructWeek(input){
     // request. One coverage-first, time-normalized construction; do not
     // confuse its soft reference objectives with hard executable minima.
     if(input.allocationPolicy==='capacity_balanced_v1'){
-        const result=constructCandidate(input,model,new Map(),model.days.some(d=>d.minVisits>0),undefined,true,true);
-        return result.status==='constructed_for_review'?balanceWorkload(input,model,result):result;
+        let seed=null;
+        const result=constructCandidate(input,model,new Map(),model.days.some(d=>d.minVisits>0),(rows,stats)=>{
+            seed={rows,stats,deficit:sum(stats.unmet.map(t=>t.minimum-t.actual))};
+        },true,true);
+        if(result.status==='constructed_for_review')return balanceWorkload(input,model,result);
+        if(!seed)return result;
+        // Reuse the bounded same-session repair operators rather than
+        // reducing coverage or introducing another weighting search.
+        // Independently audited moves must also satisfy the taper cap.
+        if(seed.stats.unmet.length<=4&&!seed.stats.unmetDays?.length&&
+            seed.stats.unmet.every(t=>t.minimum-t.actual<=2500)){
+            for(const repair of [()=>exchangeStrandedVisits(input,model,seed),
+                ()=>redistributeStrandedSets(input,model,seed,true)]){
+                const candidate=repair();
+                if(candidate?.status==='constructed_for_review'&&candidate.proposal.audit.status==='pass')
+                    return balanceWorkload(input,model,candidate);
+            }
+        }
+        return {...result,evidence:{...result.evidence,candidateCapacity:diagnoseStrandedCapacity(input,model,seed)}};
     }
     // Keep partial rows private; only the final independently audited exchange
     // may become a proposal. Ordinary and existing alternative successes win.

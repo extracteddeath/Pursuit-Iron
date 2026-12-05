@@ -91,14 +91,17 @@ function ScheduleSettings({view,busy,onReview}){
 }
 
 function ArchivedRestartReview({busy,onReview}){
-    const [rir,setRir]=useState('');
+    const [rir,setRir]=useState(''),[reviewAdvanced,setReviewAdvanced]=useState(false);
     return h('div',null,
         h('p',null,'Restart the complete original archived plan from Week 1, including blocks already trained before migration. This creates a separate plan with flexible scheduling. It does not include later optimizations, old workouts or old skips.'),
         h('label',null,'Archived engine RIR ranges',h(UiField,{as:'select',value:rir,disabled:busy,onChange:e=>setRir(e.target.value)},
             h('option',{value:''},'Choose how to resolve RIR ranges'),
             h('option',{value:'upper'},'Upper RIR (more conservative)'),h('option',{value:'lower'},'Lower RIR'),
             h('option',{value:'exact_only'},'Exact values only'))),
-        action('Review original Week 1 restart',()=>onReview('restart_archived',{engineRirResolution:rir}),busy||!rir,'tonal'));
+        h('label',null,h('input',{type:'checkbox',checked:reviewAdvanced,disabled:busy,onChange:e=>setReviewAdvanced(e.target.checked)}),
+            'Review supported archived training techniques and effort profiles for conversion'),
+        h('p',null,'Conversions are shown before approval; unsupported combinations remain blocked.'),
+        action('Review original Week 1 restart',()=>onReview('restart_archived',{engineRirResolution:rir,reviewAdvanced}),busy||!rir,'tonal'));
 }
 function MigratedPlanReview({busy,onReview}){
     const [volumeApproach,setVolume]=useState(''),[triceps,setTriceps]=useState('');
@@ -404,6 +407,13 @@ export function RewriteTrainingScreen({session}){
         page==='Program'&&visibleSettings&&section(reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
             h('p',null,reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+            visibleSettings.proposal.operation==='restart_archived'&&visibleSettings.proposal.transition?.representationChanges?.length>0&&
+                h('details',{open:true},h('summary',null,'Archived prescription conversions'),
+                    h('ul',null,visibleSettings.proposal.transition.representationChanges.map((r,i)=>h('li',{key:i},
+                        'Week '+r.absoluteWeek+' · '+label(r.slotId)+' · '+label(r.field),
+                        h('p',null,'Original: '+JSON.stringify(r.before??r.originalCue??null)),
+                        h('p',null,'Replacement: '+JSON.stringify(r.after??null)),
+                        r.legacySeconds!==undefined&&h('p',null,'Extra seconds: '+r.legacySeconds+' → '+r.rewriteSeconds))))),
             reconstruction?h('div',null,visibleSettings.proposal.diff.map(d=>h(UiCard,{key:d.week,className:'wpb-rewrite-card'},
                 h('h3',null,'Week '+d.week),
                 h('p',null,d.previousSets+' → '+d.proposedSets+' working sets'),

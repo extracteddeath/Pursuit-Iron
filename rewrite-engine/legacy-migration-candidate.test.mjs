@@ -1019,4 +1019,36 @@ test('staged legacy load review uses exact saved source and physical inventory, 
     assert.equal((await controller.reviewStagedCalibration({...request,equipmentInstanceId:'B'})).reason,'STAGED_CALIBRATION_REFERENCE_REQUIRES_REVIEW');
     assert.deepEqual(await db.read(),before);
     assert.equal(before.plans.length,0);assert.equal(before.coachingReceipts.length,0);
+    // The real screen runs after materialization, not against the staging
+    // preview. Verify the same archived reference through that boundary.
+    const {commitReviewedLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const calendarChoices=[{planId:options.newPlanId,mode:'flexible'}],today='2026-12-01';
+    const materialize={ownership,baseCatalog:EXERCISES,requests,today,calendarChoices};
+    const cutover=await reviewLibraryCutoverContinuity(before,source,materialize);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify(cutover));
+    const materialized=await commitReviewedLibraryMaterialization(db,source,{...materialize,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'materialize-load'});
+    assert.equal(materialized.status,'library_materialized',JSON.stringify(materialized));
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const screen=createTrainingScreenSession(controller,{today:()=>today,
+        clock:()=>({timebaseId:'legacy-load',wallMs:request.asOf,elapsedMs:0}),newId:()=> 'legacy-load-id'});
+    const state=await screen.select(options.newPlanId);
+    assert.equal(state.status,'training_screen_ready');
+    assert.equal(state.hasArchivedLoadReference,true);
+    const selection={slotId:row.slotId,gymId:'g',equipmentInstanceId:'A',attachmentId:'none'};
+    const query={workspaceRevision:state.workspaceRevision,slotId:row.slotId,selection};
+    const reviewed=await screen.reviewArchivedLoad(query);
+    assert.equal(reviewed.status,'staged_calibration_review',JSON.stringify(reviewed));
+    assert.equal(reviewed.proposal.binding.calibrationLoad,40);
+    assert.equal((await screen.acceptArchivedLoad({accepted:true,fingerprint:'incorrect'})).reason,'EXACT_ARCHIVED_LOAD_APPROVAL_REQUIRED');
+    assert.equal((await screen.acceptArchivedLoad({accepted:true,fingerprint:reviewed.approvalFingerprint})).binding.calibrationLoad,40);
+    assert.deepEqual(await db.read(),materialized.workspace);
+    assert.equal((await screen.reviewArchivedLoad({...query,selection:{...selection,equipmentInstanceId:'B'}})).status,'staged_calibration_unresolved');
+    const stale=await screen.reviewArchivedLoad(query);
+    assert.equal(stale.status,'staged_calibration_review');
+    db.mutate(w=>{w.revision++;});
+    assert.equal((await screen.acceptArchivedLoad({accepted:true,fingerprint:stale.approvalFingerprint})).reason,'STAGED_CALIBRATION_REVIEW_STALE');
+    const changed=await db.read();
+    assert.deepEqual(changed.coachingReceipts,[]);
+    assert.deepEqual(changed.plans,materialized.workspace.plans);
 });

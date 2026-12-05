@@ -202,6 +202,39 @@ try{
                 check(w.injuryEvents[0].report.impact==='reduce'&&w.legacyInjuryImports[0].source[0].adjustments.length===1,'persisted injury history');
                 const historical=await reviewCapturedLegacyMachineHistory(w,localStorage,owner,capture,{gymId:'home',exerciseId:'machine_press',legacyExerciseId:'machine-press',equipmentInstanceId:'B'});
                 check(historical.status==='legacy_machine_history_ready'&&historical.records.length===1&&historical.records[0].load===40&&historical.records[0].recordedMachineInstanceId==='__legacy_machine__'&&!historical.mayAuthorizeLoad,'legacy virtual association after cold reopen');
+                // Assemble the same source in memory, without changing the
+                // already persisted settings workspace or the original data.
+                const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
+                const {reviewInitialTransferContinuity,reviewInitialTransferAssembly}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                const initialInventory=await reviewInitialLegacyTransfer(localStorage,{ownership:owner});
+                const initialChoices=[{kind:'program',sourceId:savedPlan.id,disposition:'migrate_suffix',
+                    currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:false}];
+                const initialRequest={ownership:owner,baseCatalog:api.EXERCISES,inventoryFingerprint:initialInventory.inventoryFingerprint,choices:initialChoices};
+                const initialProgramming=await reviewInitialTransferProgramming(localStorage,initialRequest);
+                check(initialProgramming.status==='initial_transfer_programming_review'&&initialProgramming.unresolvedSources===0,JSON.stringify(initialProgramming));
+                const initialContinuityRequest={...initialRequest,programmingFingerprint:initialProgramming.reviewFingerprint,today:'2026-12-05',
+                    sourceCalendars:[{kind:'program',sourceId:savedPlan.id,mode:'flexible'}]};
+                const initialContinuity=await reviewInitialTransferContinuity(localStorage,initialContinuityRequest);
+                check(initialContinuity.status==='initial_transfer_continuity_review',JSON.stringify(initialContinuity));
+                const assemblyRequest={...initialContinuityRequest,continuityFingerprint:initialContinuity.reviewFingerprint,
+                    operationId:'complete-settings-assembly',settings:{gym:q,injuries:true,profile:pq}};
+                const refused=await reviewInitialTransferAssembly(localStorage,{...assemblyRequest,settings:{...assemblyRequest.settings,profile:null}});
+                check(refused.reason==='COMPLETE_SOURCE_SETTINGS_REVIEW_REQUIRED','cannot silently omit source profile');
+                const badUnits=await reviewInitialTransferAssembly(localStorage,{...assemblyRequest,settings:{...assemblyRequest.settings,
+                    profile:{...pq,missingMeasurementUnits:[]}}});
+                check(badUnits.reason==='LEGACY_MEASUREMENT_UNIT_REQUIRES_REVIEW','failed profile assembly writes no partial gym or injury import');
+                const assembly=await reviewInitialTransferAssembly(localStorage,assemblyRequest);
+                check(assembly.status==='initial_transfer_assembly_review'&&assembly.workspace.revision===5&&
+                    assembly.workspace.plans.length===1&&assembly.workspace.legacyLibraryStage.archive.store===raw&&
+                    assembly.workspace.engineAuthority===undefined,JSON.stringify({status:assembly.status,reason:assembly.reason,detail:assembly.detail}));
+                check(JSON.stringify(assembly.workspace.gymRegistry)===JSON.stringify(w.gymRegistry)&&
+                    JSON.stringify(assembly.workspace.profileEvents)===JSON.stringify(w.profileEvents)&&
+                    JSON.stringify(assembly.workspace.injuryEvents)===JSON.stringify(w.injuryEvents),
+                    'assembled exact settings match individually imported records');
+                const repeated=await reviewInitialTransferAssembly(localStorage,assemblyRequest);
+                check(repeated.approvalFingerprint===assembly.approvalFingerprint,'assembled review deterministically replays exact approval');
+                check(JSON.stringify(await store.read())===JSON.stringify(w)&&localStorage.getItem('wpb:v1')===raw,
+                    'both failed and successful in-memory assembly leave durable storage unchanged');
                 const password='isolated browser migration passphrase';
                 const backup=await createEncryptedWorkspaceBackup(w,password);
                 check(backup.status==='encrypted_backup_ready',JSON.stringify(backup));
@@ -241,11 +274,11 @@ try{
                 const handoff=await reviewBrowserEngineHandoff(combined,localStorage,owner,{operationId:'settings-authority-review'});
                 check(handoff.status==='engine_handoff_review','same settings revision eligible for exact authority review '+JSON.stringify(handoff));
                 check(combined.engineAuthority===undefined,'settings migration rehearsal did not activate replacement');
-                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
+                return {revision:w.revision,combinedRevision:combined.revision,combinedSettingsAndLibrary:true,atomicAssemblyReviewed:true,gymImported:true,injuriesImported:true,archiveBackup:true,legacyMachineAssociation:true,profileImported:true,measurementImport:true,
                     legacyUnchanged:localStorage.getItem('wpb:v1')===raw&&localStorage.getItem('wpb:live')===null};
             }finally{store?.close();owner.release();}
         });
-        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
+        assert.equal(result.revision,3);assert.equal(result.combinedRevision,5);assert.equal(result.combinedSettingsAndLibrary,true);assert.equal(result.atomicAssemblyReviewed,true);assert.equal(result.profileImported,true);assert.equal(result.measurementImport,true);assert.equal(result.legacyUnchanged,true);
         console.log('REWRITE_LEGACY_SETTINGS_IMPORT',JSON.stringify(result));await context.close();
     }
     for(const percentage of [false,true]){

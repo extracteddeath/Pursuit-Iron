@@ -139,7 +139,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false}={}){
     const catalog=input.catalog,days=input.days;
     if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
         !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
@@ -156,9 +156,22 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
     // isolation is not another vertical press. Preserve the same
     // muscle bounds, visit caps, exercise exclusions and set ceilings.
     const compactPpl=input.split==='ppl'&&days.length===3;
-    const family=ex=>compactPpl&&ex.movementFamily==='vertical_press'&&
-        !ex.flags.compound&&['front-raise','cable-front-raise'].includes(ex.id)?
-        'shoulder_flexion_isolation':ex.movementFamily;
+    const compactPull=compactPullDoseFallback&&input.split==='ppl'&&days.filter(d=>d.intent==='pull').length===1;
+    const family=ex=>{
+        if(compactPpl&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&
+            ['front-raise','cable-front-raise'].includes(ex.id))return 'shoulder_flexion_isolation';
+        if(compactPull){
+            // Distinct grip and line-of-pull options, not two equivalent
+            // variants of one exercise. Catalog credits and all set caps
+            // remain unchanged. Kelso is scapular retraction, not elevation.
+            if(ex.movementFamily==='elbow_flexion'&&!ex.flags.compound&&
+                ex.legacyPattern==='elbow-flexion-neutral')return 'elbow_flexion_neutral';
+            if(ex.movementFamily==='horizontal_pull'&&ex.legacyPart==='lats'&&ex.muscles.back?.credit===1)
+                return 'lat_biased_horizontal_pull';
+            if(ex.movementFamily==='shrug'&&ex.id==='kelso-shrug')return 'scapular_retraction_shrug';
+        }
+        return ex.movementFamily;
+    };
     const exact=new Map(),anchorGroups=new Set();
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&(matching(ex,day.intent,input.allowTricepsOnLower)||
@@ -306,7 +319,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false}={}){
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -360,7 +373,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,arch
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback});
+            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback});
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
@@ -493,6 +506,21 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
             productiveChestSelection:{policy:selected?.policy??'verified_reference',attempts}}};
     }else ordinary=run(compiled);
     const unmet=ordinary.detail?.result?.evidence?.unmet;
+    // Only retry a diagnosed failure of the once-weekly pull exposure.
+    // Successful reference programs remain byte-for-byte unchanged. No
+    // dose floor, time budget, exclusions or visit/set caps are relaxed.
+    const compactPull=input?.split==='ppl'&&input.days?.filter(d=>d.intent==='pull').length===1&&
+        input.athlete?.experience==='advanced'&&input.athlete?.volumeApproach==='high_volume'&&
+        ordinary.reason==='WEEK_CONSTRUCTION_REFUSED'&&Array.isArray(unmet)&&
+        unmet.some(t=>['direct.biceps','direct.traps','direct.lats'].includes(t.id));
+    if(compactPull){
+        const candidate=run(compileAutomaticIntent(input,{compactPullDoseFallback:true,
+            compactRearDeltFallback:true,focusedChestPhaseExperiment}));
+        if(candidate.status==='cycle_constructed_for_review')return {...candidate,
+            assumptions:{...candidate.assumptions,compactPullDosePolicy:'distinct_pull_patterns_v1'}};
+        ordinary={...ordinary,compactPullDoseAttempt:{reason:candidate.reason,
+            detail:candidate.detail}};
+    }
     // Retry a diagnosed compact-PPL shoulder deficit, including when it
     // competes for the same pull-day capacity as direct upper-back work.
     // The named split, every target, equipment restriction and authored

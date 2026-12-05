@@ -52,19 +52,20 @@ export async function openFencedRewriteRoute({storage,indexedDB,locks}={}){
         if(!owner.writable())throw Error('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');
         opened=await openAuthorizedRewriteTraining({storage,indexedDB,ownership:owner});
         if(opened.status!=='rewrite_bootstrap_ready'){
-            owner.release();return opened;
+            await owner.release();return opened;
         }
         if(!owner.writable()){
-            opened.close();owner.release();return refused('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');
+            opened.close();await owner.release();return refused('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');
         }
-        let closed=false;
+        let closing;
         return {...opened,close:()=>{
-            if(closed)return;
-            closed=true;
-            try{opened.close();}finally{owner.release();}
+            if(!closing)closing=(async()=>{
+                try{opened.close();}finally{await owner.release();}
+            })();
+            return closing;
         }};
     }catch(error){
-        try{opened?.close?.();}finally{owner?.release();}
+        try{opened?.close?.();}finally{await owner?.release();}
         return refused(error?.code??error?.message??'REWRITE_ROUTE_FAILED');
     }
 }

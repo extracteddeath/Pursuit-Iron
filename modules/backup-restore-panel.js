@@ -364,7 +364,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                 if(request.current===id&&!r?.ok)setEntryError(r?.msg??'Transfer review could not open.');
             }catch{if(request.current===id)setEntryError('Transfer review could not open.');}
             finally{if(request.current===id){running.current=false;setBusy(false);}}
-        },children:'Open exclusive transfer review'}),
+        },children:'Review engine upgrade'}),
         entryError&&_jsx('p',{role:'alert',children:entryError}),
         (isolated||!onOpenTransferReview)&&_jsx(UiAction,{variant:'primary',disabled:reviewLocked,onClick:review,children:busy?'Reviewing saved training…':result?'Review again':'Review saved training'}),
         result&&_jsxs('div',{role:'status',className:'wpb-backup-review',children:ready?[
@@ -670,7 +670,6 @@ export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExpor
             _jsx('h2', { className: 'wpb-settings-title', children: 'Backup & restore' }) }),
         _jsx('p', { className: 'wpb-backup-intro', children: 'Your training data stays on this device. Save a backup periodically so you can recover it or move it to another device.' }),
         backup === null && _jsxs(_Fragment, { children: [
-            _jsx(EngineTransferInventory,{onOpenTransferReview}),
             _jsxs('div', { className: 'wpb-backup-device-note', children: [
                 _jsxs('div', { className: 'wpb-backup-device-title', children: [_jsx(Smartphone, { size: 15, 'aria-hidden': true }), 'Using two devices?'] }),
                 _jsx('div', { children: 'Restores merge safely instead of replacing your log. Move the backup between devices whenever you want them to share the same history.' })

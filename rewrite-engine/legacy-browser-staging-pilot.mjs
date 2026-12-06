@@ -456,9 +456,9 @@ try{
             };
             await visible('[data-tab="profile"]');
             await page.click('[data-tab="profile"]');
-            await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-you-settings-row')].some(b=>b.textContent.includes('Data & backup')),{timeout:20000});
-            await page.evaluate(()=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.textContent.includes('Data & backup')).click());
-            await visible('[data-settings-page="data"]');
+            await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-you-settings-row')].some(b=>b.textContent.includes('Training engine')),{timeout:20000});
+            await page.evaluate(()=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.textContent.includes('Training engine')).click());
+            await visible('[data-settings-page="engine"]');
             await visible('[data-engine-compatibility-boundary]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-engine-compatibility-boundary]').textContent.includes('Legacy compatibility mode')&&
                 document.querySelector('[data-engine-compatibility-boundary]').textContent.includes('peak-week taper')),'incumbent compatibility and known limitation disclosed');
@@ -467,14 +467,14 @@ try{
             // still refuse navigation, and must not clear the marker.
             const unfinished='{"workoutId":"boundary-fixture"}';
             await page.evaluate(raw=>localStorage.setItem('wpb:live',raw),unfinished);
-            await clickText('Open exclusive transfer review');
+            await clickText('Review engine upgrade');
             await page.waitForFunction(()=>document.querySelector('[data-engine-transfer-inventory] [role="alert"]')?.textContent.includes('unfinished workout'),{timeout:20000});
             assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:live')),unfinished);
             assert.equal(new URL(page.url()).hash,'');
             await page.evaluate(()=>localStorage.removeItem('wpb:live'));
             const before=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
             await new Promise(r=>setTimeout(r,50));
-            await clickText('Open exclusive transfer review');
+            await clickText('Review engine upgrade');
             await visible('[data-exclusive-transfer-review]');
             await visible('[data-engine-compatibility-boundary]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-engine-compatibility-boundary]').textContent.includes('Transfer review — training paused')));

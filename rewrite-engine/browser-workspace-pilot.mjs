@@ -1214,6 +1214,8 @@ export async function runBrowserAutoCoachPilot(){
                 extensions.every(r=>r.baseRowId===base.id&&r.issuedTarget.load===40),
                 'myo-reps use final actual working load rather than top or issued load');
             await wait(()=>rowEl(extensions[0].id)?.querySelector('form'),'first extension controls');
+            check(rowEl(extensions[0].id).querySelector('[data-extension-base]')?.textContent.includes('40 lb'),
+                'amplifier displays the actual final working load basis');
             check(!rowEl(extensions[1].id)?.querySelector('form')&&rowEl(extensions[1].id)?.querySelector('[data-extension-order-blocked]')&&
                 !rowEl(base.id)?.querySelector('form'),'later stages and base actual edits protected');
             const ampClockSnapshot=structuredClone(w);

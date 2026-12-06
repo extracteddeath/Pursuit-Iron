@@ -1,7 +1,7 @@
 name: Upgrade flow active-program preflight
 on:
   push:
-    branches: [fix/engine-upgrade-flow, hotfix/1105-sequential-advanced-migration]
+    branches: [fix/engine-upgrade-flow, hotfix/1105-sequential-advanced-migration, hotfix/1106-today-active-card]
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node scripts/finalize-release.mjs --next-build
-      - run: PURSUIT_RELEASE_BASE=${{ github.ref_name == 'hotfix/1105-sequential-advanced-migration' && '7ef55949a5ac39688ec1400ca90458c493877b88' || 'aeb55b5ecf6023a362fa1af3ee8c3f5ea4588cb8' }} node scripts/verify-release.mjs
+      - run: PURSUIT_RELEASE_BASE=${{ github.ref_name == 'hotfix/1106-today-active-card' && '034f50d26a94ba42a1933fd30f2cc30e6949fb4e' || github.ref_name == 'hotfix/1105-sequential-advanced-migration' && '7ef55949a5ac39688ec1400ca90458c493877b88' || 'aeb55b5ecf6023a362fa1af3ee8c3f5ea4588cb8' }} node scripts/verify-release.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/transfer-mobile-hotfix-pilot.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
       - run: SCREENSHOT_ARCHIVE_FIXTURE="$RUNNER_TEMP/screenshot-archive.json" node --test --test-name-pattern='a completed saved cycle is explicitly archived|screenshot-shaped inactive incompatible cycle|saved equal-set noninterfering supersets|a generated legacy program with an explicitly saved compatible pair|with sequential pairing|actual paired queued renewal|migrated user-owned paired-mixed' rewrite-engine/legacy-migration-candidate.test.mjs

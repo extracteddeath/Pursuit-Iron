@@ -456,6 +456,16 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                     _jsx('p',{children:programming?'Blocked: '+formatReason(s.pairIssue.reason):'Timing edited — review candidate programming again before continuing.'}),
                     select('Saved exercise pair execution',choices[sourceKey(s)]?.pairMigrationMode??'keep_supersets',[['keep_supersets','Keep compatible alternating supersets'],['reviewed_sequential','Convert saved pairs to sequential pairs (A then B)']],v=>choose(s,'pairMigrationMode',v==='keep_supersets'?undefined:v)),
                     choices[sourceKey(s)]?.pairMigrationMode==='reviewed_sequential'&&_jsx('p',{children:'Complete all sets of A, then B. Full prescribed rest and dose remain; the new time estimate is reviewed before transfer.'}),
+                    ...(s.pairIssue.rows??[]).map(row=>_jsxs('div',{children:[
+                        _jsx('strong',{children:row.exerciseId+' · '+row.sets+' sets'}),
+                        _jsx('p',{children:row.reasons.map(formatReason).join('; ')}),
+                        row.reasons.includes('PRESERVE_MANUAL_RIR_RANGE')&&_jsx(UiAction,{variant:'tonal',disabled:reviewLocked,
+                            onClick:()=>choose(s,'manualRirMode','preserve_range'),children:'Preserve saved manual RIR range'}),
+                        row.reasons.includes('REVIEW_SAVED_EFFORT_PROFILE')&&_jsx(UiAction,{variant:'tonal',disabled:reviewLocked,
+                            onClick:()=>choose(s,'effortProfileMode','reviewed_profile'),children:'Review saved progressive RIR'}),
+                        row.reasons.includes('REVIEW_SAVED_INTENSIFIER')&&_jsx(UiAction,{variant:'tonal',disabled:reviewLocked,
+                            onClick:()=>choose(s,'techniqueMigrationMode','reviewed_replacement'),children:'Review saved intensifier'})
+                    ]},row.slotId)),
                     s.pairIssue.reason==='LEGACY_PAIR_REVIEW_REQUIRED'&&choices[sourceKey(s)]?.pairMigrationMode!=='reviewed_sequential'?_jsxs('div',{children:[
                         _jsx('p',{children:'Enter your actual transition time. A prohibited or incompatible pair stays blocked.'}),
                         _jsxs('label',{children:['Transition seconds (5–120)',_jsx(UiField,{type:'number',min:5,max:120,step:1,

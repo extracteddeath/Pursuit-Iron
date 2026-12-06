@@ -16,7 +16,7 @@ export function reviewManualPrescriptionIssuance({workspaceRevision,plan,week,se
     if(!p||!(p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.legacyEffortProfile!==undefined)||
         !methods.has(p.progressionMethod)||week?.phase==='recovery'||p.advancedTechnique||p.percentageProtocol||
         p.strengthScheme||p.straightCurve||p.repFlex||
-        (session?.executionGroups??[]).some(g=>g.optionIds.includes(exercise.slotId)))
+        (session?.executionGroups??[]).some(g=>g.kind!=='ordered_sequence'&&g.optionIds.includes(exercise.slotId)))
         return fail('MANUAL_PRESCRIPTION_CONTEXT_UNSUPPORTED');
     const profile=p.legacyEffortProfile;
     if(profile!==undefined){

@@ -94,7 +94,8 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                 days.push({id:s.dayId,intent:s.intent,maximumSeconds,overheadSeconds:420,
                     maxVisits:s.rows.length,maxBarbellVisits:Math.min(cap,s.rows.length),equipmentOverride:structuredClone(dayEquipment)});
                 const paired=reviewLegacyPairs({session:s,catalog:defs,transitionSeconds:request.pairTransitionSeconds,
-                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode,techniqueMigrationMode:request.techniqueMigrationMode});
+                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode,techniqueMigrationMode:request.techniqueMigrationMode,
+                    manualRirMode:request.manualRirMode,effortProfileMode:request.effortProfileMode});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 let seconds=420,techniqueLegacy=0,techniqueRewrite=0;
@@ -112,7 +113,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                         return fail('LEGACY_LOADING_CONVENTION_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,
                             exerciseId:e.exerciseId,legacyExerciseId:e.legacyExerciseId,displayLoadingMode:e.displayLoadingMode,
                             resolvedLoadingConvention:loadingConvention,dayEquipment,canonicalCatalog:EXERCISE_MAP.has(e.exerciseId)});
-                    const effort=reviewLegacyEffortRow(e,request.effortProfileMode);
+                    const effort=reviewLegacyEffortRow(e,request.effortProfileMode,{pairMigrationMode:request.pairMigrationMode});
                     if(effort.status!=='legacy_effort_ready')
                         return fail('LEGACY_EFFORT_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,effort});
                     const technique=reviewLegacyTechnique(e,{mode:request.techniqueMigrationMode,pairMigrationMode:request.pairMigrationMode,exercise:defs.get(e.exerciseId),

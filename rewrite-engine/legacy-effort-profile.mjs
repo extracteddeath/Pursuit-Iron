@@ -11,9 +11,9 @@ export function compileLegacyEffortProfile({profile,range,sets,role}={}){
     return {profile,range:[...range],ranges:Array.from({length:sets},(_,i)=>sets<2?[...range]:
         i===sets-1?[Math.max(lo,Math.min(1,hi)),hi]:[Math.min(hi,Math.max(1,lo)+1),hi])};
 }
-export function reviewLegacyEffortRow(row,mode){
+export function reviewLegacyEffortRow(row,mode,{pairMigrationMode}={}){
     if(!row.effortProfile)return {status:'legacy_effort_ready',profile:null};
-    if(mode!=='reviewed_profile'||row.ownership?.rir==='user'||row.supersetGroup||row.technique||
+    if(mode!=='reviewed_profile'||row.ownership?.rir==='user'||(row.supersetGroup&&pairMigrationMode!=='reviewed_sequential')||row.technique||
         !['double','dynamic','linear','ladder'].includes(row.progressionStyle))
         return {status:'legacy_effort_unresolved',reason:'LEGACY_EFFORT_CONTEXT_REVIEW_REQUIRED'};
     const profile=compileLegacyEffortProfile({profile:row.effortProfile,range:row.rirRange,sets:row.sets,role:row.role});

@@ -494,7 +494,9 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                 detailReason:typeof r.detail?.reason==='string'?r.detail.reason:
                     typeof r.detail?.paired?.reason==='string'?r.detail.paired.reason:null,
                 ...(r.detail?.paired?{pairIssue:{week:r.detail.week,day:r.detail.day,reason:r.detail.paired.reason,
-                    ...(typeof r.detail.paired.detail==='string'?{pairId:r.detail.paired.detail}:{})}}:{})};
+                    ...(typeof r.detail.paired.detail==='string'?{pairId:r.detail.paired.detail}:
+                        r.detail.paired.detail?.pairId?{pairId:r.detail.paired.detail.pairId,
+                            rows:structuredClone(r.detail.paired.detail.rows??[])}:{})}}:{})};
             if(archiveOnlyResult(r))return {...entry,historyRows:r.evidence.historyRows};
             return {...entry,protectedThrough:r.protectedThrough??null,
                 ...(r.continuousRehearsal?{continuousRehearsal:true,mode:r.candidate.mode,renewalRequirements:structuredClone(r.candidate.renewalRequirements)}:{}),

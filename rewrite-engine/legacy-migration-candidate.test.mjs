@@ -710,18 +710,24 @@ test('a generated legacy program with an explicitly saved compatible pair conver
     console.log('LEGACY_PAIR_MIGRATION',JSON.stringify({sets:w.audit.workingSets,clock:d.clock.find(d=>d.dayId===dayId),groups:session.executionGroups}));
 });
 
-for(const mode of ['scalar','range','mixed'])test('migrated user-owned '+mode+' requires exact manual target consent and never earns automatic progression',async()=>{
-    const ranged=mode!=='scalar',mixed=mode==='mixed';
+for(const mode of ['scalar','range','mixed','paired-mixed'])test('migrated user-owned '+mode+' requires exact manual target consent and never earns automatic progression',async()=>{
+    const ranged=mode!=='scalar',mixed=mode==='mixed'||mode==='paired-mixed',paired=mode==='paired-mixed';
     const {current}=await ordinaryFixture(),p=current.program,day=p.days[0],slot=day.id+':0';
     const original=getNextShellCell(p,day,0,2);
     p.overrides[slot]=markUserPrescriptionOverride(p.overrides[slot],'sets',original.sets);
     if(ranged)p.overrides[slot]=markUserPrescriptionOverride(p.overrides[slot],'rir','1–3');
+    if(paired){
+        p.config.noSupersets=false;p.nextEngine.request.restrictions.allowSupersets=true;
+        p.ss={[day.id+':0']:true};
+        const first=p.nextWeekPrescriptions?.[day.id+':0']?.[2];
+        if(first&&Object.hasOwn(first,'supersetLinks'))first.supersetLinks=[0];
+    }
     const capture=await captureLegacyProgram(current);
     assert.equal(capture.status,'legacy_capture_ready');
     assert.equal(capture.packet.weeks[1].sessions[0].exercises[0].protected,true);
     const d=await deriveLegacyMigrationContract(capture,current,{currentWeekIndex:1,newPlanId:'manual-migrated',
         targetPolicyVersion:'rewrite-v1',preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper',
-        ...(ranged?{manualRirMode:'preserve_range'}:{})});
+        ...(ranged?{manualRirMode:'preserve_range'}:{}),...(paired?{pairMigrationMode:'reviewed_sequential'}:{})});
     assert.equal(d.status,'legacy_contract_ready',JSON.stringify(d.detail));
     const r=await reviewLegacyMigrationCandidate(capture,current,d.contract);
     assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
@@ -731,7 +737,9 @@ for(const mode of ['scalar','range','mixed'])test('migrated user-owned '+mode+' 
         assert.deepEqual(exercise.prescription.manualRirRange,[1,3]);
         assert.ok(!r.proposal.representationChanges.some(c=>c.field==='rir'&&c.slotId===slot));
         const missingMode=structuredClone(d.contract);delete missingMode.manualRirMode;
-        assert.equal((await reviewLegacyMigrationCandidate(capture,current,missingMode)).reason,'LEGACY_RIR_RANGE_REQUIRES_EXACT_REPRESENTATION');
+        const refused=await reviewLegacyMigrationCandidate(capture,current,missingMode);
+        assert.equal(refused.reason,paired?'LEGACY_PAIR_CANDIDATE_UNRESOLVED':'LEGACY_RIR_RANGE_REQUIRES_EXACT_REPRESENTATION');
+        if(paired)assert.ok(refused.detail.paired.detail.rows.some(r=>r.slotId===slot&&r.reasons.includes('PRESERVE_MANUAL_RIR_RANGE')));
     }
     assert.equal(exercise.prescription.ownership.sets,'user');
     assert.equal(exercise.sets,original.sets);
@@ -797,6 +805,12 @@ for(const mode of ['scalar','range','mixed'])test('migrated user-owned '+mode+' 
     if(mixed){assert.deepEqual(receipt.manualEffort.rirByPosition,targets.map(t=>t.rir));assert.deepEqual(receipt.sets.map(s=>s.issuedRir),targets.map(t=>t.rir));}
     assert.deepEqual(receipt.sets.map(s=>s.load),targets.map(t=>t.load));
     assert.deepEqual(done.workspace.plans[0].weeks[0].sessions,plan.weeks[0].sessions);
+    if(paired){
+        assert.equal(session.executionGroups[0].kind,'ordered_sequence');
+        assert.equal(session.executionGroups[0].optionIds[0],slot);
+        assert.equal(restoreWorkout(JSON.parse(JSON.stringify(live))).status,'session_ready');
+        console.log('LEGACY_SEQUENTIAL_MANUAL_RIR',JSON.stringify({sets:receipt.sets.length,rirByPosition:receipt.manualEffort.rirByPosition,sourcePreserved:true}));
+    }
     console.log('LEGACY_MANUAL_ISSUANCE',JSON.stringify({slot,ranged,mixed,sets:receipt.sets.length,loads:receipt.sets.map(s=>s.load),issuedRir:receipt.progressionContext.rir}));
 });
 
@@ -808,20 +822,30 @@ test('legacy progressive effort profile exactly matches incumbent positional ran
             assert.deepEqual(result.ranges,Array.from({length:sets},(_,i)=>workingSetRirRange(range,i,sets,profile,role)));
         }
 });
-test('saved engine-owned progressive effort profile preserves original ownership and issues reviewed positional effort',async()=>{
+for(const paired of [false,true])test('saved engine-owned progressive effort profile preserves original ownership and issues reviewed positional effort'+(paired?' with sequential pairing':''),async()=>{
     const {current}=await ordinaryFixture(),p=current.program;
     const original=await captureLegacyProgram(current);
-    const s=original.packet.weeks[1].sessions[0],e=s.exercises.find(x=>x.sets>=2&&['hypertrophy_isolation','hypertrophy_compound'].includes(x.resolvedCell.role));
+    const s=original.packet.weeks[1].sessions[0],e=s.exercises.find((x,i)=>x.sets>=2&&['hypertrophy_isolation','hypertrophy_compound'].includes(x.resolvedCell.role)&&
+        (!paired||i+1<s.exercises.length&&!s.exercises[i+1].protected&&!s.exercises[i+1].resolvedCell.tech&&!s.exercises[i+1].resolvedCell.effortProfile));
     assert.ok(e);
     const cell=p.nextWeekPrescriptions[e.slotId][2];
     cell.rir=[1,3];cell.effortProfile='progressive_rir_v1';
+    if(paired){
+        const i=s.exercises.indexOf(e);
+        p.config.noSupersets=false;p.nextEngine.request.restrictions.allowSupersets=true;
+        p.ss={[s.dayId+':'+i]:true};
+        const first=p.nextWeekPrescriptions?.[s.dayId+':0']?.[2];
+        if(first&&Object.hasOwn(first,'supersetLinks'))first.supersetLinks=[i];
+    }
     const capture=await captureLegacyProgram(current);
     assert.equal(capture.status,'legacy_capture_ready');
     const saved=capture.packet.weeks[1].sessions[0].exercises.find(x=>x.slotId===e.slotId);
     assert.equal(saved.resolvedCell.effortProfile,'progressive_rir_v1');
     const intent={currentWeekIndex:1,newPlanId:'profile-migrated',targetPolicyVersion:'rewrite-v1',
-        preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper'};
-    assert.equal((await deriveLegacyMigrationContract(capture,current,intent)).reason,'LEGACY_EFFORT_CONTRACT_UNRESOLVED');
+        preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper',...(paired?{pairMigrationMode:'reviewed_sequential'}:{})};
+    const missing=await deriveLegacyMigrationContract(capture,current,intent);
+    assert.equal(missing.reason,paired?'LEGACY_PAIR_CONTRACT_UNRESOLVED':'LEGACY_EFFORT_CONTRACT_UNRESOLVED');
+    if(paired)assert.ok(missing.detail.paired.detail.rows.some(r=>r.slotId===e.slotId&&r.reasons.includes('REVIEW_SAVED_EFFORT_PROFILE')));
     const derived=await deriveLegacyMigrationContract(capture,current,{...intent,effortProfileMode:'reviewed_profile'});
     assert.equal(derived.status,'legacy_contract_ready',JSON.stringify(derived.detail));
     const r=await reviewLegacyMigrationCandidate(capture,current,derived.contract);
@@ -849,6 +873,31 @@ test('saved engine-owned progressive effort profile preserves original ownership
     const issued=startScheduledWorkout(workspace,start);
     assert.equal(issued.status,'training_ready',JSON.stringify(issued));
     assert.deepEqual(issued.workspace.activeWorkout.rows.filter(x=>x.identity.slotId===e.slotId).map(x=>x.issuedTarget.rir),targets.map(t=>t.rir));
+    if(paired){
+        const group=session.executionGroups[0];
+        assert.equal(group.kind,'ordered_sequence');assert.equal(group.optionIds[0],e.slotId);
+        let state=issued.workspace;
+        const ids=state.activeWorkout.executionGroups[0].rowIds;
+        const bRow=state.activeWorkout.rows.find(x=>x.id===ids.at(-1));
+        assert.equal(reduceWorkout(state.activeWorkout,{id:'early-b',workoutId:state.activeWorkout.workoutId,type:'complete',
+            expectedRevision:state.activeWorkout.revision,at:issuedAt+1000,rowId:bRow.id,
+            actual:{load:bRow.target.load,reps:bRow.target.reps,rir:bRow.target.rir,unit:'lb'}}).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
+        while(nextWorkoutFocusRow(state.activeWorkout)){
+            const live=state.activeWorkout,row=nextWorkoutFocusRow(live),at=Math.max(live.lastEventAt+35000,live.timer?.deadline??0);
+            const next=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event:{
+                id:live.workoutId+':'+(live.revision+1),workoutId:live.workoutId,type:'complete',expectedRevision:live.revision,
+                at,rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}}});
+            assert.equal(next.status,'training_ready',JSON.stringify(next));state=JSON.parse(JSON.stringify(next.workspace));
+        }
+        const live=state.activeWorkout,done=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event:{
+            id:live.workoutId+':'+(live.revision+1),workoutId:live.workoutId,type:'finish',expectedRevision:live.revision,at:live.lastEventAt+1000}});
+        assert.equal(done.status,'training_ready',JSON.stringify(done));
+        const receipt=done.workspace.coachingReceipts.find(x=>x.identity.slotId===e.slotId);
+        assert.deepEqual(receipt.manualEffort.rirByPosition,targets.map(t=>t.rir));
+        assert.ok(receipt.sets.every(s=>s.nonComparable===true));
+        assert.equal(restoreWorkout(JSON.parse(JSON.stringify(live))).status,'session_ready');
+        console.log('LEGACY_SEQUENTIAL_EFFORT_PROFILE',JSON.stringify({sets:exercise.sets,ranges:profile.ranges,normalRest:true,order:true,coldReplay:true}));
+    }
     console.log('LEGACY_EFFORT_PROFILE',JSON.stringify({sets:exercise.sets,ranges:profile.ranges,issuedRir:targets.map(t=>t.rir)}));
 });
 

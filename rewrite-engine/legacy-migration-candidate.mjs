@@ -88,7 +88,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     !int(day.maximumSeconds,1,14400)||day.maximumSeconds>prior.maximumMinutes*60)
                     return fail('LEGACY_SESSION_CAP_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId});
                 const paired=reviewLegacyPairs({session:s,catalog,transitionSeconds:request.pairTransitionSeconds,
-                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode,techniqueMigrationMode:request.techniqueMigrationMode});
+                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode,techniqueMigrationMode:request.techniqueMigrationMode,
+                    manualRirMode:request.manualRirMode,effortProfileMode:request.effortProfileMode});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 if(paired.pairs.length)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,field:'supersetTiming',
@@ -101,7 +102,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     if(!t||!old||!ex||!equal(Object.entries(old.muscles).sort(([a],[b])=>order(a,b)),
                         Object.entries(ex.muscles).sort(([a],[b])=>order(a,b))))
                         return fail('LEGACY_CATALOG_DOSE_IDENTITY_MISMATCH',{week:w.absoluteWeek,slot:row.slotId});
-                    const effort=reviewLegacyEffortRow(row,request.effortProfileMode);
+                    const effort=reviewLegacyEffortRow(row,request.effortProfileMode,{pairMigrationMode:request.pairMigrationMode});
                     if(effort.status!=='legacy_effort_ready'||(effort.profile&&w.phase==='recovery'))
                         return fail('LEGACY_EFFORT_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,slot:row.slotId,effort});
                     const technique=reviewLegacyTechnique(row,{mode:request.techniqueMigrationMode,pairMigrationMode:request.pairMigrationMode,exercise:ex,

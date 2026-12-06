@@ -164,7 +164,7 @@ function issueWorkoutWithPolicy(input,replaying){
         return refuse('LEGACY_ADVANCED_PAIRING_NOT_REVIEWED');
     if(input.exercises.some(e=>e.legacyPercentage&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
         return refuse('LEGACY_PERCENTAGE_GROUP_NOT_SUPPORTED');
-    if(input.exercises.some(e=>e.manualEffort&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
+    if(input.exercises.some(e=>e.manualEffort&&pairing.groups.some(g=>g.kind!=='ordered_sequence'&&g.optionIds.includes(e.identity.slotId))))
         return refuse('MANUAL_EFFORT_GROUP_NOT_SUPPORTED');
     if(input.exercises.some(e=>e.temporaryLoad&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
         return refuse('TEMPORARY_GROUP_NOT_SUPPORTED');

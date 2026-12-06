@@ -2355,21 +2355,26 @@ try{
                     const {createElement:reviewElement}=await import('react'),{createRoot:reviewRoot}=await import('react-dom/client');
                     const {EngineTransferInventory}=await import('/modules/backup-restore-panel.js');
                     const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
-                    const {reviewInitialTransferContinuity}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                    const {reviewInitialTransferContinuity,reviewInitialTransferAssembly,verifyInitialTransferAssemblyReceipt}=await import('/rewrite-engine/legacy-library-stage.mjs');
                     const {reviewInitialContinuousSource}=await import('/rewrite-engine/legacy-continuous-transfer.mjs');
                     const host=document.createElement('div');document.body.append(host);
                     const root=reviewRoot(host);
                     const wait=async(fn)=>{for(let i=0;i<200;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error('continuous review UI timeout');};
                     const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled);
                     const select=(field,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));};
-                    let continuousSourceUI=false,continuousColdRecovery=null;
+                    let continuousSourceUI=false,continuousColdRecovery=null,initialContinuousCommand=null;
                     localStorage.setItem('wpb:v1',endlessRaw);
                     try{
                         root.render(reviewElement(EngineTransferInventory,{isolated:true,
                             readInventory:()=>reviewInitialLegacyTransfer(localStorage,{ownership:owner}),
                             readContinuousSource:request=>reviewInitialContinuousSource(localStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES}),
                             readProgramming:request=>reviewInitialTransferProgramming(localStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES}),
-                            readContinuity:request=>reviewInitialTransferContinuity(localStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES})}));
+                            readContinuity:async request=>{
+                                const review=await reviewInitialTransferContinuity(localStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES});
+                                if(review.status==='initial_transfer_continuity_review')initialContinuousCommand={...structuredClone(request),
+                                    continuityFingerprint:review.reviewFingerprint,baseCatalog:api.EXERCISES};
+                                return review;
+                            }}));
                         (await wait(()=>button('Review saved training'))).click();
                         const reviewForm=await wait(()=>host.querySelector('[data-continuous-source-review]'));
                         reviewForm.open=true;
@@ -2401,7 +2406,33 @@ try{
                         const {calendarToday}=await import('/rewrite-engine/training-calendar.mjs');
                         const {ENGINE_WORKSPACE_DB}=await import('/modules/app-storage-ownership.js');
                         const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
-                        store=await open();check(await store.initializeEmpty({accepted:true}),'initialize isolated continuous archive');
+                        // Persist the exact rendered initial review atomically in
+                        // a separate inactive assembly, then cold reopen and
+                        // discard it. Do not train in this pre-authority store.
+                        check(initialContinuousCommand!==null,'exact rendered continuity intent captured');
+                        const assemblyRequest={...initialContinuousCommand,operationId:'browser-endless-initial-assembly',
+                            settings:{gym:null,injuries:false,profile:null}};
+                        const assembly=await reviewInitialTransferAssembly(localStorage,{...assemblyRequest,ownership:owner});
+                        check(assembly.status==='initial_transfer_assembly_review',JSON.stringify(concise(assembly)));
+                        store=await open();
+                        const command={storage:localStorage,request:assemblyRequest,review:assembly,
+                            approval:{accepted:true,fingerprint:assembly.approvalFingerprint}};
+                        check((await store.initializeReviewedTransfer({...command,approval:{accepted:false,fingerprint:assembly.approvalFingerprint}})).reason===
+                            'EXACT_INITIAL_TRANSFER_APPROVAL_REQUIRED','inactive assembly requires explicit consent');
+                        const saved=await store.initializeReviewedTransfer(command);
+                        check(saved.status==='initial_transfer_saved',JSON.stringify(concise(saved)));
+                        store.close();store=await open();
+                        const savedWorkspace=await store.read(),savedReview=await store.reviewSavedTransfer(localStorage);
+                        check(await verifyInitialTransferAssemblyReceipt(savedWorkspace)&&
+                            await fingerprint(savedWorkspace)===await fingerprint(saved.workspace)&&
+                            savedReview.status==='saved_initial_transfer_review'&&savedReview.proposal.sourceMatches&&
+                            savedWorkspace.engineAuthority===undefined&&savedWorkspace.plans[0].legacyContinuousRehearsal.activationBlocked===true,
+                            'cold initial assembly receipt and authority fence');
+                        const discarded=await store.discardReviewedTransfer({storage:localStorage,review:savedReview,
+                            approval:{accepted:true,fingerprint:savedReview.reviewFingerprint}});
+                        check(discarded.status==='initial_transfer_discarded',JSON.stringify(concise(discarded)));
+                        check(localStorage.getItem('wpb:v1')===endlessRaw,'initial archive discard preserves original');
+                        check(await store.initializeEmpty({accepted:true}),'initialize independent isolated continuous rehearsal');
                         const bind=()=>createBrowserTrainingController(store,{legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}});
                         let training=bind();
                         const inventory=await training.inspectLegacyLibrary(),planId='browser-endless-materialized',today='2026-12-01';
@@ -2494,7 +2525,7 @@ try{
                             reopened.engineAuthority===undefined&&localStorage.getItem('wpb:v1')===endlessRaw,
                             'all actuals, source archive and authority fence preserved');
                         continuousColdRecovery={sessions,receipts:reopened.coachingReceipts.length,sets:weeks.map(w=>w.audit.workingSets),
-                            coldMaterialization:true,coldBoundary:true,coldRenewal:true,screenConsent:true,screenCancel:true,initialContinuousReviewUI:true,authorityBlocked:true};
+                            coldMaterialization:true,coldBoundary:true,coldRenewal:true,screenConsent:true,screenCancel:true,initialContinuousReviewUI:true,initialAssemblyColdSave:true,authorityBlocked:true};
                         // Reset only this isolated disposable fixture before
                         // the existing independent advanced-cycle journey.
                         store.close();store=undefined;

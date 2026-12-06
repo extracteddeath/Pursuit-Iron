@@ -132,7 +132,9 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     const context={phase:w.phase,method:row.progressionStyle,sets:row.sets,reps:row.reps,rir};
                     if((!pct&&!advanced.context&&!validProgressionContext(context))||(loadingMode==='bodyweight'&&context.method!=='ladder')||
                         row.reps[0]<ex.practicalReps?.[0]||row.reps[1]>ex.practicalReps?.[1])
-                        return fail('LEGACY_CONTEXT_NOT_REPRESENTABLE',{week:w.absoluteWeek,slot:row.slotId});
+                        return fail('LEGACY_CONTEXT_NOT_REPRESENTABLE',{week:w.absoluteWeek,slot:row.slotId,exerciseId:row.exerciseId,
+                            role:row.role,context,loadingMode,practicalReps:ex.practicalReps,advanced:advanced.context??null,
+                            contextValid:validProgressionContext(context)});
                     const prescription={role:row.role,reps:structuredClone(row.reps),rir,restSeconds:row.restSeconds,
                         progressionMethod:row.progressionStyle,loadingMode,ownership:structuredClone(row.ownership),
                         legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',

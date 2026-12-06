@@ -80,11 +80,11 @@ function RestorePreview({ preview, unit, csvUnit, onUnit }) {
 // Read-only continuous review is deliberately separate from the
 // complete-library programming/activation actions. No approval or save
 // callback is available to this panel.
-function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,review}){
+function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,review,onArchive,onInvalidate,archived}){
     const [intent,setIntent]=useState({currentWeekMode:'',engineRirResolution:'',includeWarmups:'',permissions:{volume:false,deload:false,exercises:false,split:false,phase:false,frequency:false}});
     const [seen,setSeen]=useState(false);
     const mode=source.kind==='cycle'?'auto_coach':'guided';
-    const change=(key,value)=>{setSeen(false);setIntent(old=>({...old,[key]:value}));};
+    const change=(key,value)=>{setSeen(false);onInvalidate?.();setIntent(old=>({...old,[key]:value}));};
     const select=(title,key,options)=>_jsxs('label',{children:[title,_jsx(UiField,{as:'select',value:intent[key],disabled,onChange:e=>change(key,e.target.value),children:[_jsx('option',{value:'',disabled:true,children:'Choose…'}),...options.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})]});
     const current=seen?review:null;
     return _jsxs('details',{'data-continuous-source-review':source.id,children:[
@@ -119,7 +119,9 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
             _jsx('ul',{children:current.weeks.map(w=>_jsx('li',{children:'Week '+w.absoluteWeek+' · '+w.phase.replaceAll('_',' ')+' · '+w.workingSets+' sets · '+w.sessions+' sessions · '+w.minutes+' min'},w.absoluteWeek))}),
             _jsx('p',{children:'Queued settings: '+current.queuedPreferenceReview.status.replaceAll('_',' ')}),
             _jsx('ul',{children:current.renewalRequirements.map(r=>_jsx('li',{children:r.replaceAll('_',' ').toLowerCase()},r))}),
-            _jsx('p',{children:'Transfer remains blocked. No training or history has been changed.'})
+            _jsx('p',{children:'Transfer remains blocked. No training or history has been changed.'}),
+            onArchive&&current.mode==='endless'&&current.productiveBaseline.status==='renewal_baseline_review'&&current.queuedPreferenceReview.status==='no_queued_preferences'&&
+                _jsx(UiAction,{variant:'tonal',disabled:disabled||archived,onClick:()=>onArchive(current.reviewedIntent),children:archived?'Inactive archive selected':'Choose inactive archive for review'})
         ]:_jsx('p',{children:'Review unavailable: '+String(current.reason??'source requires review').replaceAll('_',' ').toLowerCase()})})
     ]});
 }
@@ -173,6 +175,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         try{
             const intent={inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
                 const c=choices[sourceKey(s)]??{};
+                if(c.disposition==='migrate_continuous_rehearsal')return structuredClone(c);
                 const {manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,...ordinary}=c;
                 return {kind:s.kind,sourceId:s.id,...ordinary,...(c.disposition==='migrate_suffix'?{
                     ...(manualRirMode==='preserve_range'?{manualRirMode}:{}),
@@ -224,7 +227,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         const key=sourceKey({kind:intent.kind,id:intent.sourceId});
         running.current=true;setBusy(true);setContinuousReviews(old=>({...old,[key]:null}));
         const id=++request.current;
-        try{const r=await readContinuousSource(intent);if(request.current===id)setContinuousReviews(old=>({...old,[key]:r}));}
+        try{const r=await readContinuousSource(intent);if(request.current===id)setContinuousReviews(old=>({...old,[key]:{...r,reviewedIntent:structuredClone(intent)}}));}
         catch{if(request.current===id)setContinuousReviews(old=>({...old,[key]:{status:'unavailable',reason:'Continuous source review could not be read.'}}));}
         finally{if(request.current===id){running.current=false;setBusy(false);}}
     };
@@ -240,9 +243,12 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         }finally{if(request.current===id){running.current=false;setBusy(false);}}
     };
     const ready=result?.status==='initial_transfer_inventory_ready';
-    const canPreview=ready&&result.sources.length>0&&!result.blockers.length&&result.sources.every(s=>{
+    const supportedContinuous=s=>s.issues.includes('ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW')&&s.kind==='program';
+    const eligibleInventory=ready&&result.blockers.every(b=>b.reason==='LEGACY_SOURCE_REQUIRES_REVIEW'&&result.sources.some(s=>s.kind===b.kind&&s.id===b.id&&supportedContinuous(s)));
+    const canPreview=eligibleInventory&&result.sources.length>0&&result.sources.every(s=>{
         const c=choices[sourceKey(s)];
-        return c?.disposition==='archive_completed_cycle'&&s.kind==='cycle'||
+        return c?.disposition==='migrate_continuous_rehearsal'&&c.acceptInactiveSourceArchive===true||
+            c?.disposition==='archive_completed_cycle'&&s.kind==='cycle'||
             c?.disposition==='migrate_suffix'&&c.currentWeekMode&&c.engineRirResolution&&c.includeWarmups;
     });
     const calendarReady=programming?.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0&&reviewedIntent;
@@ -278,12 +284,16 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             result.history.deletedOrUnknownSource>0&&_jsx('p',{children:result.history.deletedOrUnknownSource+' history records reference deleted or unknown programs and require archive preservation.'}),
             result.blockers.length>0&&_jsx('ul',{children:result.blockers.map((b,i)=>_jsx('li',{children:b.reason.replaceAll('_',' ').toLowerCase()},i))}),
             ...result.sources.filter(s=>s.issues.some(i=>['AUTO_COACH_CONTINUATION_REQUIRES_REVIEW','ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW'].includes(i)))
-                .map(s=>_jsx(ContinuousSourceReview,{source:s,inventoryFingerprint:result.inventoryFingerprint,disabled:reviewLocked,onReview:previewContinuous,review:continuousReviews[sourceKey(s)]},sourceKey(s)+result.inventoryFingerprint)),
-            !result.blockers.length&&result.sources.length>0&&_jsxs('div',{children:[
+                .map(s=>_jsx(ContinuousSourceReview,{source:s,inventoryFingerprint:result.inventoryFingerprint,disabled:reviewLocked,onReview:previewContinuous,review:continuousReviews[sourceKey(s)],
+                    ...(eligibleInventory&&supportedContinuous(s)?{archived:choices[sourceKey(s)]?.disposition==='migrate_continuous_rehearsal',
+                        onArchive:intent=>{if(!intent)return;const {inventoryFingerprint:unused,...choice}=intent;setChoices(old=>({...old,[sourceKey(s)]:{...choice,disposition:'migrate_continuous_rehearsal',acceptInactiveSourceArchive:true}}));setProgramming(null);resetContinuity();},
+                        onInvalidate:()=>{setChoices(old=>({...old,[sourceKey(s)]:undefined}));setProgramming(null);resetContinuity();}}:{})},sourceKey(s)+result.inventoryFingerprint)),
+            eligibleInventory&&result.sources.length>0&&_jsxs('div',{children:[
                 _jsx('h3',{children:'Review remaining programming'}),
                 _jsx('p',{children:'Choose how each saved source should be reviewed. A partial week uses this device’s local time zone. Unsupported prescriptions remain blocked; no data will be transferred.'}),
                 ...result.sources.map(s=>{
                     const c=choices[sourceKey(s)]??{};
+                    if(supportedContinuous(s))return _jsxs('fieldset',{children:[_jsx('legend',{children:s.name}),_jsx('p',{children:c.disposition==='migrate_continuous_rehearsal'?'Inactive archive selected. Activation remains blocked.':'Review the continuous source above and explicitly choose its inactive archive.'})]},sourceKey(s));
                     return _jsxs('fieldset',{children:[
                         _jsx('legend',{children:s.name}),
                         select('Source disposition',c.disposition,[['migrate_suffix','Preserve remaining training'],...(s.kind==='cycle'?[['archive_completed_cycle','Archive completed inactive cycle']]:[])],v=>choose(s,'disposition',v)),
@@ -312,7 +322,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         s.status==='source_unresolved'?_jsx('p',{children:'Blocked: '+formatReason(s.reason)+(s.detailReason?' — '+formatReason(s.detailReason):'')}):
                         s.status==='completed_cycle_archived'?_jsx('p',{children:'Completed inactive cycle: archive only'}):
                         _jsxs('div',{children:[
-                            _jsx('p',{children:s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
+                            _jsx('p',{children:s.continuousRehearsal?'Inactive continuous archive · '+s.representationChanges+' representation changes · activation blocked':s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
                             s.preservedRepresentations?.length>0&&_jsxs('details',{'data-preserved-advanced-representations':true,children:[
                                 _jsx('summary',{children:s.preservedRepresentations.length+' preserved prescription representations'}),
                                 _jsx('ul',{children:s.preservedRepresentations.map((c,i)=>_jsx('li',{children:'Original week '+c.legacyWeek+' · '+c.slotId+' · '+c.field+': '+JSON.stringify(c.value)},i))})

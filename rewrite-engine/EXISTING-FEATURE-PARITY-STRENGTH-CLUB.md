@@ -1,7 +1,0 @@
-# Existing feature parity — strength club (F17)
-
-Feature-first gate reaffirmed Dec 4: finish existing and approved new engine behavior; then prove programming quality (Q01–Q06); only then activate application integration. No merge to main, production activation or deployment.
-
-Existing source: modules/training-domain/analytics.js strengthClubSnapshot, STRENGTH_CLUB_LIFTS, STRENGTH_CLUB_TIERS_LB. New isolated implementation uses exact canonical exercise IDs from the catalog and verified actual working-set history; supports all five tiers, separate estimated view, mixed units, partial lift totals and evidence provenance. No warmup, planned weight, cached summary, variant or incomplete three-lift total can award actual achievement. This is a historical training total, not a same-day competition result. No estimated result earns actual membership. The source is replayed workouts only, not yet migrated legacy history.
-
-Acceptance remaining: exact-head CI, legacy history conversion and coverage review, application presentation mapping to existing tiers/labels and source details, strength standards, level/milestone analytics, chart parity and actual offline UI. Do not treat this slice as complete F17. Preserve original app features including program sharing/import, manual targets, training maxes, injury journal, gym and equipment configuration, progress/achievements, notes, and existing history workflows in separate parity review.

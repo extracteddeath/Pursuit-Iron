@@ -78,15 +78,7 @@ assert.match(runtime,/progressionEvidenceByExercise: analysis\.progressionEviden
 assert.match(runtime,/techniqueLimitedExerciseIds: analysis\.techniqueLimitedExerciseIds/,'real cycle advancement must pass technique-limited evidence');
 assert.match(runtime,/fatigueLimitedExerciseIds: analysis\.fatigueLimitedExerciseIds/,'real cycle advancement must pass fatigue-limited evidence');
 assert.match(runtime,/nextBlockWeeks: weeks/,'real cycle advancement must pass the actual target block duration');
-// The shared transition authority must own duration forwarding for both
-// adaptive and locked paths. Do not require duplicated implementation sites.
-const transitionAuthority=runtime.slice(runtime.indexOf('function buildCyclePhaseTransition('),
-    runtime.indexOf('function generateCycleCore('));
-assert.match(transitionAuthority,/weeks = spec\.weeks/,'Default to the requested block duration');
-assert.match(transitionAuthority,/retargetStatic\(previous, request, phase, weeks\)/,'Locked path forwards the actual duration');
-assert.match(transitionAuthority,/nextBlockWeeks: weeks/,'Adaptive path forwards the actual duration');
-assert.match(runtime,/buildCyclePhaseTransition\(previous, requested, candidateSpec, options\.config/,'Fresh cycle uses the shared authority');
-assert.match(runtime,/buildCyclePhaseTransition\(previous, request, candidateSpec, baseConfig/,'Converted cycle uses the shared authority');
-assert.match(runtime,/buildCyclePhaseTransition\(source, request, candidateSpec, baseCfg/,'Measured advancement uses the shared authority');
+assert.ok((runtime.match(/nextBlockWeeks: (?:spec|candidateSpec)\.weeks/g)??[]).length>=2,'both new-cycle and converted-cycle adaptive previews must pass target block duration');
+assert.ok((runtime.match(/retargetStatic\(previous, (?:baseRequest|targetRequest|request), (?:spec|candidateSpec)\.phase, (?:spec|candidateSpec)\.weeks\)/g)??[]).length>=2,'both new-cycle and converted-cycle locked previews must pass target block duration');
 
 console.log(`PASS M193: cycle creation built ${adaptive.blocks.length+locked.blocks.length+manual.blocks.length} audited preview blocks with phase/duration-aware progression; adaptive, locked, manual, conversion, and real-advance paths now carry progression context.`);

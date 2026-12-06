@@ -930,22 +930,7 @@ try{
  await page.waitForFunction(()=>document.body.innerText.includes("1 exercise choice selected to keep")&&[...document.querySelectorAll("summary[data-retention-day]")].some(s=>/^Upper · 1\//.test(s.textContent)));
  assert.equal(await page.$eval('[aria-label="Keep Seated Dumbbell Lateral Raise on Upper"]',el=>el.getAttribute("aria-pressed")),"true");
  await clickLabel('Review available upgrades');
- // A terminal refusal is an immediate failure, not a worker timeout.
- // Continue to require the same positive retention evidence; do not accept
- // a blocked review or change the existing deadline for real calculation.
- try{
-     await page.waitForFunction(()=>{
-         const text=document.querySelector('[role="dialog"][aria-label="Optimize programming"]')?.innerText??document.body.innerText;
-         return text.includes('Kept by your choice: Upper · Seated Dumbbell Lateral Raise')||
-             (text.includes('No upgrades can be applied yet')&&text.includes('Whole-cycle upgrade unavailable:'));
-     },{timeout:120000});
-     const reviewText=await page.evaluate(()=>document.querySelector('[role="dialog"][aria-label="Optimize programming"]')?.innerText??document.body.innerText);
-     assert.ok(reviewText.includes('Kept by your choice: Upper · Seated Dumbbell Lateral Raise')&&
-         !reviewText.includes('Whole-cycle upgrade unavailable:'),'Retained-exercise cycle review must succeed');
- }catch(error){
-     const reviewText=await page.evaluate(()=>document.querySelector('[role="dialog"][aria-label="Optimize programming"]')?.innerText??document.body.innerText);
-     throw new Error('Retained-exercise cycle review did not complete: '+reviewText.slice(0,6000),{cause:error});
- }
+ await page.waitForFunction(()=>document.body.innerText.includes('Kept by your choice: Upper · Seated Dumbbell Lateral Raise'),{timeout:120000});
  await clickLabel('Change exercises to keep');
  await page.waitForFunction(()=>document.body.innerText.includes('1 selected'));
  await page.evaluate(()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Keep exercises ·')).click());

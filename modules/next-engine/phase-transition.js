@@ -238,11 +238,6 @@ export function transitionProgramPhase(previous, request, target, evidence) {
     const effectiveRequest = generation.request;
     const generated = generation.result.program;
     const successful = new Set(evidence.successfulExerciseIds);
-    // A forecast can preserve reviewed planned identities without claiming
-    // those exercises were completed or successful. Progression history
-    // and measured retention metrics continue to use successful alone.
-    const planned = new Set(evidence.plannedContinuityExerciseIds ?? []);
-    const retainable = id => successful.has(id) || planned.has(id);
     const protectedIds = new Set(evidence.protectedExerciseIds ?? []);
     const replaceIds = new Set(evidence.replaceExerciseIds ?? []);
     const context = createEngineContext(effectiveRequest);
@@ -267,7 +262,7 @@ export function transitionProgramPhase(previous, request, target, evidence) {
             if (priorSession.exercises.some(ex => ex.exerciseId === candidate.exerciseId))
                 continue;
             const alternatives = priorSession.exercises
-                .filter(ex => retainable(ex.exerciseId) || protectedIds.has(ex.exerciseId))
+                .filter(ex => successful.has(ex.exerciseId) || protectedIds.has(ex.exerciseId))
                 .filter(ex => !replaceIds.has(ex.exerciseId))
                 .filter(ex => !alreadyUsed.has(ex.exerciseId))
                 .filter(ex => isCompatibleReplacement(ex, candidate, session.day, effectiveRequest, context))
@@ -276,7 +271,7 @@ export function transitionProgramPhase(previous, request, target, evidence) {
                 const proposedSessions = sessionsWithExercise(program, session.id, candidate.exerciseId, previousExercise, context);
                 const checked = transaction.evaluate(proposedSessions);
                 if (checked.audit.result === 'pass') {
-                    program = { ...checked.base, audit: checked.audit, rationale: [...program.rationale, `${previousExercise.name} was retained across the phase transition because ${successful.has(previousExercise.exerciseId) ? 'recent performance supported continuity' : 'the prior roster supported continuity'} and the target-phase program still passed audit.`] };
+                    program = { ...checked.base, audit: checked.audit, rationale: [...program.rationale, `${previousExercise.name} was retained across the phase transition because recent performance supported continuity and the target-phase program still passed audit.`] };
                     alreadyUsed.delete(candidate.exerciseId);
                     alreadyUsed.add(previousExercise.exerciseId);
                     break;
@@ -308,7 +303,7 @@ export function transitionProgramPhase(previous, request, target, evidence) {
                 if (!prior || prior.intent!==session.intent) continue;
                 for (const old of prior.exercises) {
                     if (!['hypertrophy_compound','hypertrophy_isolation'].includes(old.role) || replaceIds.has(old.exerciseId)
-                        || !retainable(old.exerciseId) || evidence.fatigueLimitedExerciseIds?.includes(old.exerciseId) || evidence.techniqueLimitedExerciseIds?.includes(old.exerciseId) || session.exercises.some(e=>e.exerciseId===old.exerciseId)) continue;
+                        || !successful.has(old.exerciseId) || evidence.fatigueLimitedExerciseIds?.includes(old.exerciseId) || evidence.techniqueLimitedExerciseIds?.includes(old.exerciseId) || session.exercises.some(e=>e.exerciseId===old.exerciseId)) continue;
                     const def=context.exerciseById(old.exerciseId),muscle=def&&primaryMuscle(def);
                     // A prior verified, low-fatigue arm/delt isolation on an upper-body
                     // day is not newly invented spillover. Retain it when its weekly dose
@@ -377,7 +372,7 @@ export function transitionProgramPhase(previous, request, target, evidence) {
         progressionMethodChanges: adaptive.changes,
         rationale: eligible.length
             ? `${preserved.length}/${eligible.length} recently successful exercises were retained (${preserved.length}/${continuityCapacity} of structurally available continuity slots) while applying the target phase prescription.`
-            : planned.size ? 'The planned predecessor roster informed exercise continuity; no measured success was assumed.' : 'No recent successful-exercise evidence was available, so the target phase was generated without measured continuity preferences.'
+            : 'No recent successful-exercise evidence was available, so the target phase was generated without continuity preferences.'
     };
     const progressionSummary = adaptive.changes.length
         ? `${adaptive.changes.length} retained exercise progression method${adaptive.changes.length === 1 ? ' was' : 's were'} re-selected for the new phase/history evidence.`

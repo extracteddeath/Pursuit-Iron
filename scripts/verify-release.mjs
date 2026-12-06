@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { withPreloads, releaseRuntimeFiles } from './module-graph.mjs';
+import { withPreloads } from './module-graph.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -58,10 +58,6 @@ const config = read('modules/next-engine/config.js');
 if (!config.includes(`ENGINE_VERSION = '${manifest.engineVersion}'`))
     fail('engine version mismatch');
 
-// A self-consistent hash list can still omit an imported runtime.
-const requiredRuntime=releaseRuntimeFiles(index);
-if(JSON.stringify(Object.keys(manifest.runtimeFiles??{}).sort())!==JSON.stringify(requiredRuntime))
-    fail('runtime manifest does not cover the exact production module inventory');
 for (const [file, expected] of Object.entries(manifest.runtimeFiles ?? {})) {
     const full = path.join(root, file);
     if (!fs.existsSync(full)) fail(`manifest runtime file missing: ${file}`);
@@ -90,8 +86,6 @@ const walk = p => {
     }
 };
 walk(path.join(root, 'modules'));
-for(const file of requiredRuntime.filter(f=>f.endsWith('.mjs')||f.startsWith('rewrite-engine/')))
-    if(!jsFiles.includes(path.join(root,file)))jsFiles.push(path.join(root,file));
 for (const file of jsFiles)
     execFileSync(process.execPath, ['--check', file], { stdio: 'ignore' });
 execFileSync(process.execPath, ['--check', path.join(root, 'sw.js')], { stdio: 'ignore' });

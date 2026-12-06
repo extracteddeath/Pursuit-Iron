@@ -43,16 +43,6 @@ for (const fixture of fixtures) {
     const repaired = reconcileShellWeekDose(raw, EXERCISES);
     assert.equal(JSON.stringify(raw), input, 'repair never mutates the original program');
     assertOnlySetChanges(raw, repaired.program);
-    // The former unconditional rounded-entry pass has no objective outside
-    // strength/peak. Replay it on the actual candidate after capacity
-    // enforcement and require identical cells, metadata and object identity.
-    if(!['strength_accumulation','peak'].includes(built.nextProgram.phase)){
-        const capacity=enforceShellWeekCapacity(repaired.program,EXERCISES).program;
-        const formerPass=reconcileShellWeekDose(capacity,EXERCISES,{restoreRoundedProductiveAccessories:true});
-        assert.equal(formerPass.program,capacity,fixture.label+' redundant rounding pass must not write a new candidate');
-        assert.deepEqual(formerPass.changes,[]);
-        assert.equal(formerPass.changed,false);
-    }
     const after = auditShellVolume(built.program, EXERCISES);
     assert.deepEqual(after.issues, [], fixture.label + ': retain actual regional floors and ceilings');
     assertClock(after);

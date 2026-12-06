@@ -333,11 +333,6 @@ try{
   assert.equal(await page.$('.wpb-cycle-block-preview'),null,'Cycle block opens the full Plan schedule');
   await click('Compare blocks');
   await page.waitForSelector('.wpb-cycle-comparison');
-  const phaseHeaders=await page.$$eval('.wpb-cycle-comparison thead th:not(:first-child)',headers=>headers.map(h=>{
-    const range=document.createRange();range.selectNode(h.firstChild);
-    return {label:h.firstChild.textContent,lines:range.getClientRects().length,nowrap:getComputedStyle(h).whiteSpace};
-  }));
-  assert.ok(phaseHeaders.length>=3&&phaseHeaders.every(h=>h.lines===1&&h.nowrap==='nowrap'),'Full phase names must not break at phone widths: '+JSON.stringify(phaseHeaders));
   assert.deepEqual(await page.$$eval('.wpb-cycle-comparison tbody tr:first-child td',cells=>cells.map(c=>Number(c.textContent))),
     saved.map(p=>savedWorkingSets(p,1)),'Comparison reads Week 1 sets from each saved prescription');
   await page.select('.wpb-cycle-comparison select','2');

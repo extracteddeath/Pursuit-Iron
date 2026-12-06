@@ -82,23 +82,6 @@ function describe(result){
    'Fixed split must not execute or display adaptive finalist selection');
  assert.equal(h.nextEngine.program.audit.result,'pass');
  assert.equal(s.nextEngine.program.audit.result,'pass');
- // These fixtures explicitly allow a phase rebuild. The generated program
- // and the persisted effective request must identify the same actual seed,
- // even when the capacity search chooses a deterministic alternate seed.
- assert.equal(s.nextEngine.request.seed,s.nextEngine.program.seed,
-   'Saved phase request must retain the seed that generated the accepted program');
- assert.deepEqual(s.nextEngine.baseRequest,result.cycle.nextEngineCycle.baseRequest,
-   'The immutable athlete request must remain separate from phase-generation adjustments');
- const dayLimits=new Map(s.nextEngine.request.schedule.days.map(day=>[day.day,day.maxMinutes]));
- for(let week=1;week<=s.config.weeks;week++){
-  const actual=captureShellVolumeSnapshot(s,week,EXERCISES);
-  assert.ok(actual&&!actual.missing,'Every executable phase week must be present');
-  for(const session of actual.sessions){
-   assert.equal(session.maxMinutes,dayLimits.get(session.day),
-     'Projected session must use the hard capacity from the accepted effective request');
-   assert.ok(session.estimatedMinutes<=session.maxMinutes+.01);
-  }
- }
  for(const snapshot of [b,a,end]){
   assert.ok(snapshot&&!snapshot.missing);
   assert.ok(snapshot.sessions.every(x=>x.exercises.every(e=>Number.isInteger(e.sets)&&e.sets>=1)));

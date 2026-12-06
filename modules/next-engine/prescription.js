@@ -727,11 +727,5 @@ export function strengthContinuityDose(p, priorLedger, preferences = {}) {
         || (preferences.athleteResponse?.muscles?.[p.muscle]?.doseScale ?? 1) < 1;
     const productive = recoveryLimited ? Math.min(p.upper,p.preferred)
         : Math.min(p.upper, Math.max(p.preferred, Math.min(prior * (focused?.75:.65), p.preferred + (p.upper - p.preferred) * (focused?.5:.35))));
-    // Preserve the established direct work of focused small muscles rather
-    // than treating indirect pressing/pulling credit as interchangeable.
-    // This is a bounded carryover preference, not a higher hard minimum;
-    // measured recovery, the phase ceiling and session feasibility still win.
-    const focusedIsolation=focused&&['biceps','triceps','traps','forearms','side_delts','rear_delts','calves'].includes(p.muscle);
-    const directCarryover=direct*(focusedIsolation?.85:.55);
-    return { target: Math.min(prior, productive), directTarget: Math.min(direct, productive, (recoveryLimited ? p.directPreferred : Math.max(p.directPreferred, directCarryover))) };
+    return { target: Math.min(prior, productive), directTarget: Math.min(direct, productive, (recoveryLimited ? p.directPreferred : Math.max(p.directPreferred, direct * .55))) };
 }

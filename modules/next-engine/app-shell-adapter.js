@@ -389,7 +389,7 @@ function displayedLoadingMode(engineId, legacy) {
         return null; // the displayed implement is not one of this exercise's setups: leave the engine's mode alone
     return shown === 'barbell' ? 'barbell_total' : shown === 'dumbbell' ? 'dumbbell_per_hand' : shown === 'smith' ? 'smith_total' : shown === 'cable' ? 'cable_stack' : 'machine_stack';
 }
-export function nextProgramToShellProgram(nextProgram, config, legacyExercises, makeId = () => `next-${Math.random().toString(36).slice(2, 10)}`, options = {}) {
+export function nextProgramToShellProgram(nextProgram, config, legacyExercises, makeId = () => `next-${Math.random().toString(36).slice(2, 10)}`) {
     const canPerform = performableFor(config);
     if (nextProgram?.audit?.result !== 'pass')
         throw new NextShellAdapterError('NEXT_ENGINE_NOT_PASS', `Pursuit Engine ${nextProgram?.engineVersion ?? 'unknown'} returned ${nextProgram?.audit?.result ?? 'no audit'}.`);
@@ -404,15 +404,6 @@ export function nextProgramToShellProgram(nextProgram, config, legacyExercises, 
     // without reinterpreting already saved plans that used consolidation.
     const scheduledRecovery = !!config.deload && nextProgram.phase === 'hypertrophy_accumulation';
     const projection = { experience: experienceOf(config.experience), scheduledRecovery };
-    const planned=options.plannedWorkWeeks;
-    // Experimental prospective construction only; never accept arbitrary
-    // saved-plan or user-owned prescriptions through this optional path.
-    if(planned!==undefined&&(nextProgram.phase!=='strength_accumulation'||config.progression==='manual'||
-        config.percentScheme||!Array.isArray(planned)||planned.length!==totalWeeks||
-        planned.some((w,i)=>w.week!==i+1||w.valid!==true||w.audit!=='pass'||
-            !Array.isArray(w.sessions)||w.sessions.length!==nextProgram.sessions.length)))
-        throw new NextShellAdapterError('NEXT_CONSTRUCTION_WEEK_INVALID','Prospective strength weeks are incomplete or not eligible for materialization.');
-
     const effortProfile = config.generatedSetEffort === 'progressive_rir_v1' && !config.percentScheme && config.progression !== 'manual' && projection.experience !== 'novice' && ['hypertrophy_accumulation','mixed_accumulation'].includes(nextProgram.phase) ? 'progressive_rir_v1' : undefined;
     const days = nextProgram.sessions.map((session, dayIndex) => {
         const id = `next-${dayIndex + 1}-${session.day}`;
@@ -420,22 +411,9 @@ export function nextProgramToShellProgram(nextProgram, config, legacyExercises, 
         // exercise in that session re-simulated every week, multiplying work by
         // the number of slots. Project once per session/week and read by slot.
         // Each saved cell below is still a fresh object, so edits never alias.
-        const simulatedWeeks = Array.from({ length: totalWeeks }, (_, index) => {
-            const ordinary=prescriptionForSimulationWeek(session,nextProgram.phase,index+1,totalWeeks,projection).exercises;
-            if(!planned)return ordinary;
-            const selected=planned[index].sessions[dayIndex];
-            if(selected.day!==session.day||selected.id!==session.id||selected.exercises.length!==ordinary.length||
-                selected.exercises.some((e,i)=>{
-                    const baseline=ordinary[i];
-                    const {sets,...fields}=e,{sets:originalSets,...originalFields}=baseline;
-                    return !Number.isSafeInteger(sets)||sets<1||
-                        JSON.stringify(fields)!==JSON.stringify(originalFields)||
-                        (!['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&sets!==originalSets)||
-                        (e.advancedTechnique&&sets!==originalSets);
-                }))
-                throw new NextShellAdapterError('NEXT_CONSTRUCTION_WEEK_INVALID','Prospective allocation changes a protected roster or non-set prescription.');
-            return selected.exercises;
-        });
+        const simulatedWeeks = Array.from({ length: totalWeeks }, (_, index) =>
+            prescriptionForSimulationWeek(session, nextProgram.phase,
+                index + 1, totalWeeks, projection).exercises);
         const simulatedDeload = config.deload
             ? prescriptionForSimulationWeek(session, 'recovery', 1, 1, projection).exercises
             : null;

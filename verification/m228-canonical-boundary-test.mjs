@@ -23,7 +23,6 @@ const baseCertified=compareBase ? JSON.parse(fs.readFileSync(path.resolve(proces
 // session-name suffixes. Never normalize numerical or structural fields.
 const displayRenames={'back squat':'Back Squat','deadlift':'Deadlift','overhead press':'Overhead Press'};
 function reviewedDisplayChange(d) {
-    if (/^\/cells\/\d+\/note$/.test(d.path) && d.before === 'Pursuit Engine 0.65.26' && d.after === 'Pursuit Engine 0.65.27') return true;
     if (/^\/cells\/\d+\/note$/.test(d.path) && d.before === 'Pursuit Engine 0.65.25' && d.after === 'Pursuit Engine 0.65.26') return true;
     if (/^\/cells\/\d+\/note$/.test(d.path) && d.before === 'Pursuit Engine 0.65.24' && d.after === 'Pursuit Engine 0.65.25') return true;
     if (/^\/cells\/\d+\/note$/.test(d.path) && d.before === 'Pursuit Engine 0.65.23' && d.after === 'Pursuit Engine 0.65.24') return true;

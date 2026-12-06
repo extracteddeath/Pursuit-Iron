@@ -16,14 +16,7 @@ import { nextSessionCursor } from '../training-domain/programs.js';
 import { computeCell } from '../training-domain/records.js';
 import { cycleBlockMetadata, programWorkingWeeks } from '../program-duration.js';
 const clone = value => JSON.parse(JSON.stringify(value));
-// Review control flow depends on typed constraints, never UI wording.
-const refuse = (message, constraint = null) => {
-    const error = new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', message);
-    if(constraint)error.refreshConstraint=constraint;
-    throw error;
-};
-const compatibleFallbackConstraints=new Set(['layout','issued_layout','manual_identity','custom_identity',
-    'retained_identity','recovery_roster','endless_roster','dose_continuity']);
+const refuse = message => { throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE', message); };
 
 export function cycleRoadmapForReview(cycle, saved) {
     if (!cycle || !Array.isArray(cycle.blockIds) || !Array.isArray(cycle.blockMeta)
@@ -295,7 +288,7 @@ function assertResizableDay(source,candidate,dayId) {
     const fields=['ss','pairs','rounds','slotBias','autoBias','weekOff','progStyle'];
     if([source,candidate].some(p=>fields.some(field=>Object.keys(p[field]??{})
         .some(key=>key===dayId||key.startsWith(dayId+':')))))
-        refuse('This resized workout contains shared positional metadata. Review the groups and slot settings separately.','layout');
+        refuse('This resized workout contains shared positional metadata. Review the groups and slot settings separately.');
 }
 function writeReviewedWeekRoster(target,from,dayId,week,rows) {
     if(!rows?.length||rows.length>40||rows.some((row,slot)=>row.slot!==slot||row.shellDayId!==dayId))
@@ -321,7 +314,7 @@ function preserveIssuedSessions(source, candidate, firstWeek, issuance, legacyEx
         const prior=source.days.find(d=>d.id===id), next=out.days.find(d=>d.id===id);
         if(!next||prior.primaryIndex!==next.primaryIndex||
             prior.type!==next.type||prior.focus!==next.focus)
-            refuse('The proposed roster changes the slot structure of an already issued session.','issued_layout');
+            refuse('The proposed roster changes the slot structure of an already issued session.');
         const priorRows=priorView.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id))?.exercises;
         const priorCount=shellDayForWeek(source,prior,firstWeek).exercises.length;
         if(!priorRows||priorRows.length!==priorCount)refuse('A protected workout has unresolved identity.');
@@ -335,7 +328,7 @@ function preserveIssuedSessions(source, candidate, firstWeek, issuance, legacyEx
         for(let slot=0;slot<prior.exercises.length;slot++){
             const key=id+':'+slot;
             for(const field of ['ss','pairs','rounds'])if(!same(source[field]?.[key],out[field]?.[key]))
-                refuse('The proposed layout changes shared metadata on an issued session.','issued_layout');
+                refuse('The proposed layout changes shared metadata on an issued session.');
             if(!source.nextWeekPrescriptions?.[key]?.[firstWeek]||!out.nextWeekPrescriptions?.[key])
                 refuse('A protected session is missing a saved prescription.');
             const row=priorRows.find(e=>e.slot===slot);
@@ -363,7 +356,7 @@ function protectRemainingPrescriptions(source, candidate, firstWeek, legacyExerc
         for (const [identity, ex] of before) {
             if (!ex.userOwnedFields.length) continue;
             const match = after.get(identity);
-            if (!match) refuse('The proposed roster removes a manually customized exercise: ' + ex.name + '.','manual_identity');
+            if (!match) refuse('The proposed roster removes a manually customized exercise: ' + ex.name + '.');
             const sourceDay = source.days.find(d => d.id === ex.shellDayId);
             const cell = getNextShellCell(source, sourceDay, ex.slot, week);
             const slotKey = match.shellDayId + ':' + match.slot;
@@ -827,77 +820,62 @@ export function alignRefreshCandidateCalendar(source,candidate){
 // block. Reuse the exact generated prescriptions on matching identities,
 // and keep all unmatched/locked slots, groups and issued sessions intact.
 // Audit the resulting hybrid through the same review and staging authority.
-// Construct the constrained candidate directly from the saved plan. Every
-// attempt is independent: no failed review mutates a later candidate.
-function buildCompatiblePrescriptionCandidate(input,preserveDose){
-    const {source,candidate,firstWeek,issuance,legacyExercises}=input;
-    const hybrid={...clone(source),id:candidate.id,engineSourceVersion:candidate.engineSourceVersion,
-        nextEngine:{...clone(source.nextEngine),request:clone(candidate.nextEngine.request)}};
-    let matched=0;
-    const changedFields=[...(preserveDose?[]:['sets']),'reps','rir','rest','progressionStyle','tech','effortProfile'];
-    for(let week=firstWeek;week<=lastWorkWeek(source);week++){
-        const proposed=cellsByIdentity(reviewWeek(candidate,week,legacyExercises));
-        const protectedDays=protectedDayIds(issuance,week);
-        for(const row of cellsByIdentity(reviewWeek(source,week,legacyExercises)).values()){
-            if(protectedDays.has(row.shellDayId))continue;
-            const other=proposed.get(row.key);
-            if(!other||other.legacyId!==row.legacyId||other.role!==row.role)continue;
-            const key=row.shellDayId+':'+row.slot, from=candidate.nextWeekPrescriptions?.[other.shellDayId+':'+other.slot]?.[week],
-                to=hybrid.nextWeekPrescriptions?.[key]?.[week];
-            if(!from||!to)continue;
-            matched++;
-            for(const field of changedFields){
-                const owner=field==='effortProfile'?'rir':field;
-                if(row.userOwnedFields.includes(owner))continue;
-                if(Object.prototype.hasOwnProperty.call(from,field))to[field]=clone(from[field]);
-                else delete to[field];
-            }
-        }
-    }
-    if(!matched)refuse('The generated layout has no compatible prescriptions to optimize without changing protected day structure.');
-    return hybrid;
-}
-
-// The same-phase review can only return a staged, independently audited
-// candidate. Distinguish a programming change from a version-only update;
-// a constrained fallback must not imply programming improvement by itself.
-function compatibleOptimizationOutcome(source,refresh,staged,details){
-    const prescriptionChanged=refresh.weeks.some(week=>week.changes.length>0||!same(week.before,week.after));
-    return {refresh,staged,...details,prescriptionChanged,
-        outcome:prescriptionChanged?'prescription_changed':
-            isRemainingRefreshNoop(source,refresh,staged)?'unchanged':'metadata_only'};
-}
-
 export function reviewCompatibleProgramOptimization(input){
     input={...input,candidate:alignRefreshCandidateCalendar(input.source,input.candidate)};
-    const {source,candidate,firstWeek,issuance}=input;
     try{
         const refresh=reviewRemainingProgramRefresh(input);
         const staged=stageRemainingRefreshRevision(refresh,input);
-        return compatibleOptimizationOutcome(source,refresh,staged,{layoutConstrained:false});
+        return {refresh,staged,layoutConstrained:false};
     }catch(error){
         if(error?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
-            !compatibleFallbackConstraints.has(error.refreshConstraint))throw error;
+            !/shared day structure or groups|slot structure of an already issued session|shared metadata on an issued session|shared positional metadata|proposed strength or accessory role changed|removes a manually customized exercise|protected recovery week|removes a saved custom exercise|removes a selected exercise|preserve all exercise identities|forecast excessively contracts established|optimization excessively contracts established/i.test(error.message))throw error;
+        const {source,candidate,firstWeek,issuance,legacyExercises}=input;
         assertCompatibleRefreshRequest(source,candidate);
         assertRefreshBoundary(source,firstWeek,input.history,issuance);
         if(candidate.nextEngine?.program?.audit?.result!=='pass'||candidate.nextEngine.program.phase!==source.nextEngine?.program?.phase||totalWeeks(source)!==totalWeeks(candidate))throw error;
+        const hybrid={...clone(source),id:candidate.id,engineSourceVersion:candidate.engineSourceVersion,
+            nextEngine:{...clone(source.nextEngine),request:clone(candidate.nextEngine.request)}};
+        let matched=0;
         // Keep the saved set allocation when the proposed week loses
         // established dose. Other compatible targets still need a full audit.
-        let preserveDose=error.refreshConstraint==='dose_continuity' ||
+        const preserveDose=/excessively contracts established/.test(error.message) ||
             (['hypertrophy_accumulation','mixed_accumulation'].includes(source.nextEngine.program.phase) &&
                 source.nextEngine.request.preferences?.volumeApproach!=='minimalist');
+        const changedFields=[...(preserveDose?[]:['sets']),'reps','rir','rest','progressionStyle','tech','effortProfile'];
+        const restoreSets=[];
+        for(let week=firstWeek;week<=lastWorkWeek(source);week++){
+            const proposed=cellsByIdentity(reviewWeek(candidate,week,legacyExercises));
+            for(const row of cellsByIdentity(reviewWeek(source,week,legacyExercises)).values()){
+                if(protectedDayIds(issuance,week).has(row.shellDayId))continue;
+                const other=proposed.get(row.key);
+                if(!other||other.legacyId!==row.legacyId||other.role!==row.role)continue;
+                const key=row.shellDayId+':'+row.slot, from=candidate.nextWeekPrescriptions?.[other.shellDayId+':'+other.slot]?.[week], to=hybrid.nextWeekPrescriptions?.[key]?.[week];
+                if(!from||!to)continue;
+                matched++;
+                for(const field of changedFields){
+                    const owner=field==='effortProfile'?'rir':field;
+                    if(row.userOwnedFields.includes(owner))continue;
+                    if(field==='sets')restoreSets.push({cell:to,sets:to.sets});
+                    if(Object.prototype.hasOwnProperty.call(from,field))to[field]=clone(from[field]);
+                    else delete to[field];
+                }
+            }
+        }
+        if(!matched)refuse('The generated layout has no compatible prescriptions to optimize without changing protected day structure.');
         let refresh;
         try{
-            refresh=reviewRemainingProgramRefresh({...input,candidate:buildCompatiblePrescriptionCandidate(input,preserveDose)});
+            refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
         }catch(hybridError){
             if(preserveDose||hybridError?.code!=='NEXT_REFRESH_REVIEW_UNAVAILABLE'||
-                hybridError.refreshConstraint!=='dose_continuity')throw hybridError;
-            preserveDose=true;
-            refresh=reviewRemainingProgramRefresh({...input,candidate:buildCompatiblePrescriptionCandidate(input,true)});
+                !/excessively contracts established/.test(hybridError.message))throw hybridError;
+            for(const {cell,sets} of restoreSets){
+                if(sets===undefined)delete cell.sets;
+                else cell.sets=sets;
+            }
+            refresh=reviewRemainingProgramRefresh({...input,candidate:hybrid});
         }
         const staged=stageRemainingRefreshRevision(refresh,input);
-        return compatibleOptimizationOutcome(source,refresh,staged,{layoutConstrained:true,constraint:error.refreshConstraint,
-            constraintMessage:error.message,retainedSavedDose:preserveDose});
+        return {refresh,staged,layoutConstrained:true};
     }
 }
 
@@ -909,44 +887,40 @@ export function reviewCompatibleProgramOptimization(input){
 // MEV/MRV prescriptions. Explicit volume/capacity changes must use the
 // separate settings review rather than silently masquerade as Optimize.
 export function hypertrophyOptimizationContinuityReason(before,after){
-    return optimizationVolumeContinuityFinding(before,after,.85)?.message??'';
+    return optimizationVolumeContinuityReason(before,after,.85);
 }
 
-const continuityFinding=(message,constraint='dose_continuity')=>({message,constraint});
-function optimizationVolumeContinuityFinding(before,after,minimumFraction,regionalFraction=.75){
+function optimizationVolumeContinuityReason(before,after,minimumFraction,regionalFraction=.75){
     if(before.sets>=16&&after.sets<Math.ceil(before.sets*minimumFraction))
-        return continuityFinding('The proposed optimization excessively contracts established weekly working sets. Keep the saved volume or review a lower-volume setting separately.');
+        return 'The proposed optimization excessively contracts established weekly working sets. Keep the saved volume or review a lower-volume setting separately.';
     for(const [region,dose] of Object.entries(before.regions??{})){
         if(dose>=6&&(after.regions?.[region]??0)+.001<dose*regionalFraction)
-            return continuityFinding('The proposed optimization excessively contracts established '+region+' regional volume. Keep the saved dose or explicitly review a reduction.');
+            return 'The proposed optimization excessively contracts established '+region+' regional volume. Keep the saved dose or explicitly review a reduction.';
     }
-    return null;
+    return '';
 }
 
-export function forecastOptimizationContinuityReason(phase,before,after,options={}){
-    return forecastOptimizationContinuityFinding(phase,before,after,options)?.message??'';
-}
-function forecastOptimizationContinuityFinding(phase,before,after,{matchTrainingDays=true,checkRegions=true}={}){
-    if(!['strength_accumulation','intensification','peak'].includes(phase))return null;
+export function forecastOptimizationContinuityReason(phase,before,after,{matchTrainingDays=true,checkRegions=true}={}){
+    if(!['strength_accumulation','intensification','peak'].includes(phase))return '';
     for(const session of matchTrainingDays?before.sessions:[]){
         const next=after.sessions.find(d=>d.day===session.day);
-        if(!next)return continuityFinding('The proposed forecast loses a saved training day.','missing_day');
+        if(!next)return 'The proposed forecast loses a saved training day.';
         if(session.exercises.length>=4&&next.exercises.length<Math.ceil(session.exercises.length/2))
-            return continuityFinding('The proposed forecast excessively contracts established exercise coverage on '+session.label+'.');
+            return 'The proposed forecast excessively contracts established exercise coverage on '+session.label+'.';
     }
     const exercises = week => week.sessions.reduce((sum, day) => sum + day.exercises.length, 0);
     if(exercises(after)<Math.ceil(exercises(before)*.65))
-        return continuityFinding('The proposed forecast excessively contracts established weekly exercise coverage.');
-    const volumeFinding = optimizationVolumeContinuityFinding(before,after,.7,checkRegions ? (phase==='strength_accumulation'?.75:.5) : 0);
-    if (volumeFinding) return volumeFinding;
+        return 'The proposed forecast excessively contracts established weekly exercise coverage.';
+    const volumeReason = optimizationVolumeContinuityReason(before,after,.7,checkRegions ? (phase==='strength_accumulation'?.75:.5) : 0);
+    if (volumeReason) return volumeReason;
     if (phase === 'strength_accumulation') {
         const accessorySingles = week => week.sessions.flatMap(day => day.exercises)
             .filter(ex => ex.sets === 1 && !['primary_strength','secondary_strength','strength_support'].includes(ex.role)).length;
         const beforeSingles = accessorySingles(before), afterSingles = accessorySingles(after);
         if (afterSingles > beforeSingles + 2 && afterSingles > exercises(after)/3)
-            return continuityFinding('The proposed strength forecast adds too many one-set accessory entries.','fragmented_accessories');
+            return 'The proposed strength forecast adds too many one-set accessory entries.';
     }
-    return null;
+    return '';
 }
 
 export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, history, issuance, legacyExercises,
@@ -996,11 +970,11 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
     for (let week = firstWeek; week <= lastWorkWeek(source); week++) {
         const review = compareProgramRefresh({source, candidate:protectedCandidate, sourceWeek:week, candidateWeek:week, legacyExercises});
         const continuity=protectsAccumulationDose
-            ? optimizationVolumeContinuityFinding(review.before,review.after,.85)
+            ? hypertrophyOptimizationContinuityReason(review.before,review.after)
             : ['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase)
-                ? optimizationVolumeContinuityFinding(review.before,review.after,.7)
-                : forecastOptimizationContinuityFinding(phase,review.before,review.after);
-        if(continuity)refuse(continuity.message,continuity.constraint);
+                ? optimizationVolumeContinuityReason(review.before,review.after,.7)
+                : forecastOptimizationContinuityReason(phase,review.before,review.after);
+        if(continuity)refuse(continuity);
         const covered=protectedDayIds(issuance,week);
         for(const id of covered){
             const before=review.before.sessions.find(d=>d.exercises.some(e=>e.shellDayId===id));
@@ -1015,12 +989,12 @@ export function reviewRemainingProgramRefresh({ source, candidate, firstWeek, hi
             seen.add(key);
             const next=afterByIdentity.get(ex.key);
             if(!next||next.legacyId!==ex.legacyId||next.role!==ex.role||next.shellDayId!==ex.shellDayId)
-                refuse('The proposed roster removes a selected exercise: '+ex.name+'.','retained_identity');
+                refuse('The proposed roster removes a selected exercise: '+ex.name+'.');
         }
         for(const ex of cellsByIdentity(review.before).values())if(customIds.has(ex.exerciseId)){
             const next=afterByIdentity.get(ex.key);
             if(!next||next.legacyId!==ex.legacyId||next.role!==ex.role)
-                refuse('The proposed roster removes a saved custom exercise or changes its training role: '+ex.name+'.','custom_identity');
+                refuse('The proposed roster removes a saved custom exercise or changes its training role: '+ex.name+'.');
         }
         if (protectManual && review.changesUserOwnedFields)
             refuse('The proposed refresh changes a protected manual prescription.');
@@ -1194,7 +1168,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
         !same(source.ss ?? {},candidate.ss ?? {}) ||
         !same(source.pairs ?? {},candidate.pairs ?? {}) ||
         !same(source.rounds ?? {},candidate.rounds ?? {});
-    if(issuance.endlessWave&&rosterChanged)refuse('Continuous wave optimization must preserve all exercise identities and shared groups.','endless_roster');
+    if(issuance.endlessWave&&rosterChanged)refuse('Continuous wave optimization must preserve all exercise identities and shared groups.');
     const started=review.firstWeek!==1||issuance.issuedWeeks.length||
         (issuance.issuedSessions??[]).length||history.some(h=>h.programId===source.id)||hasExplicitWeekRoster(source);
     if(rosterChanged && !started)
@@ -1202,7 +1176,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
     if(rosterChanged) {
         const shape=p=>p.days.map(d=>[d.id,d.type,d.focus,d.primaryIndex]);
         if(!same(shape(source),shape(candidate)) || ['ss','pairs','rounds','slotBias','weekOff'].some(f=>!same(source[f]??{},candidate[f]??{})))
-            refuse('This refresh changes shared day structure or groups. Review the layout separately.','layout');
+            refuse('This refresh changes shared day structure or groups. Review the layout separately.');
         if(source.config?.percentScheme || history.some(h=>h.programId===source.id&&!source.days.some(d=>d.id===h.dayId)))
             refuse('The completed day identities or percentage plan cannot safely support a roster replacement.');
     }
@@ -1244,7 +1218,7 @@ export function stageRemainingRefreshRevision(review, {source,history,issuance,l
             const original = getNextShellCell(source,day,slot,week);
             const proposed = getNextShellCell(candidate,candidate.days.find(d=>d.id===day.id),slot,week);
             if (!original || !proposed || original.role !== proposed.role)
-                refuse('The proposed strength or accessory role changed. Review a roster-aware revision.','layout');
+                refuse('The proposed strength or accessory role changed. Review a roster-aware revision.');
             const raw=clone(candidate.nextWeekPrescriptions[key][week]);
             if(rosterChanged || hasExplicitWeekRoster(source)) {
                 const reviewed=review.weeks.find(w=>w.after.week===week)?.after.sessions
@@ -1341,7 +1315,7 @@ export function refreshUndoAllowed(program, boundary, history, inProgress) {
 // athlete-owned program metadata and verify the exact candidate; unsupported
 // slot-attached customizations fail closed instead of migrating by index.
 function stageUnissuedRosterRefresh(review,{source,history,issuance,legacyExercises}) {
-    if(source.config?.deload)refuse('Roster replacements would also change the protected recovery week.','recovery_roster');
+    if(source.config?.deload)refuse('Roster replacements would also change the protected recovery week.');
     if(review.firstWeek!==1||issuance.issuedWeeks.length||
         (issuance.issuedSessions??[]).length||history.some(h=>h.programId===source.id))
         refuse('Exercise replacements in a started program need historical roster routing.');

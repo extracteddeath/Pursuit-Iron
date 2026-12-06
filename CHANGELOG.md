@@ -1,9 +1,3 @@
-## Build 1096 — Strength capacity continuity and readable block comparisons
-
-- Keep phase names and working-week labels intact in a bounded, horizontally scrollable comparison table.
-- Recover the original requested soft session minimum when the saved hard time policy agrees. Retain a stricter high-volume strength continuity floor for five-day 90-minute-cap sessions. Consider productive second sets for additional ordinary direct isolation work without overriding user-owned prescriptions or hard audit limits.
-- Recompute release metadata from actual changed repository blobs against the verified Build 1094 baseline. Correct narrow-screen and cycle browser verification fixtures.
-
 ## Build 1095 — Reviewed cycle refresh and block comparison
 
 - Open each cycle block directly in Plan and compare its working weeks by sets, time, and exercise. Plan explains each phase and shows when you train. Program owns prescriptions, progression, and edits.

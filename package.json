@@ -6,6 +6,6 @@
     "node": ">=22"
   },
   "devDependencies": {
-    "puppeteer-core": "25.19.0"
+    "puppeteer-core": "25.12.0"
   }
 }

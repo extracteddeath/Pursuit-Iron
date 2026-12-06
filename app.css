@@ -6539,7 +6539,7 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-plan .wpb-plan-block-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
 #root .wpb .wpb-plan .wpb-plan-block-nav .wpb-plan-block-title{margin:0;font-size:1rem;line-height:1.375rem;font-weight:650;}
 #root .wpb .wpb-plan .wpb-plan-block-sub{font-size:0.8125rem;line-height:1.125rem;color:var(--wpb-theme-muted);}
-#root .wpb .wpb-plan .wpb-plan-block-nav .wpb-plan-block-choices{display:flex;flex-wrap:wrap;gap:4px;margin:0;padding:0;overflow:visible;}
+#root .wpb .wpb-plan .wpb-plan-block-nav .wpb-plan-block-choices{display:flex;flex-wrap:wrap;row-gap:12px;gap:4px;margin:0;padding:0;overflow:visible;}
 #root .wpb .wpb-plan .wpb-plan-block-choice{flex:1 1 6em;min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;margin:0;padding:8px;border:1px solid var(--wpb-theme-border);border-radius:12px;background:var(--wpb-theme-bg2);color:var(--wpb-theme-muted);font:inherit;text-align:left;cursor:pointer;}
 #root .wpb .wpb-plan .wpb-plan-block-choice[aria-pressed="true"]{background:var(--wpb-theme-accent-dim);border-color:var(--wpb-theme-accent);}
 #root .wpb .wpb-plan .wpb-plan-block-label{overflow-wrap:anywhere;font-size:0.8125rem;font-weight:600;}
@@ -6548,14 +6548,11 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-plan-phase-guidance{align-items:flex-start;margin:0 0 12px;background:color-mix(in srgb,var(--wpb-theme-accent) 10%,var(--pi-color-card,var(--wpb-theme-card)))}
 #root .wpb .wpb-plan-phase-guidance .wpb-ui-banner-text{display:block;margin-top:2px;line-height:1.45;color:var(--wpb-theme-muted)}
 .wpb-cycle-compare-action{margin-top:8px;}
-.wpb-cycle-comparison{margin-top:8px;min-inline-size:0;max-inline-size:100%;}
-.wpb-cycle-comparison-scroll{overflow:auto;max-block-size:26rem;max-inline-size:100%;overscroll-behavior-inline:contain;}
+.wpb-cycle-comparison{margin-top:8px;}
+.wpb-cycle-comparison-scroll{overflow:auto;max-block-size:26rem;}
 .wpb-cycle-comparison table{width:100%;border-collapse:collapse;text-align:left;font-size:.875rem;}
 .wpb-cycle-comparison thead{position:sticky;top:0;background:var(--pi-color-card);}
-.wpb-cycle-comparison th,.wpb-cycle-comparison td{padding:8px;border-bottom:1px solid var(--wpb-theme-border);}
-/* Unwrapped phase labels; bounded horizontal scroll. */
-.wpb-cycle-comparison thead th:not(:first-child),.wpb-cycle-comparison td{white-space:nowrap;}
-.wpb-cycle-comparison th:first-child{min-inline-size:8rem;overflow-wrap:anywhere;}
+.wpb-cycle-comparison th,.wpb-cycle-comparison td{padding:8px;border-bottom:1px solid var(--wpb-theme-border);overflow-wrap:anywhere;}
 .wpb-cycle-comparison th small{display:block;color:var(--wpb-theme-muted);font-weight:400;}
 .wpb-cycle-comparison td{font-variant-numeric:tabular-nums;}
 .wpb-cycle-refresh-review-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px;}
@@ -8996,7 +8993,10 @@ background:var(--pi-color-card)!important;
   #root .wpb .wpb-b977-day-hit-chip:focus-visible{outline:2px solid Highlight;}
 }
 
-/* B982: consolidate workout paint; WorkoutSession owns state. Expressive/forced-colors retain priority. */
+/* B982: consolidate the canonical workout rest and set-header surfaces.
+   Timer values, bar progress and action callbacks remain owned by WorkoutSession;
+   declarative state flags paint the theme-aware surfaces without inline overrides.
+   Keep these rules non-important: existing Expressive/forced-colors owners stay authoritative. */
 #root .wpb-workout .wpb-load-reference{
   display:flex;align-items:center;gap:10px;min-width:0;min-height:48px;
   margin-bottom:8px;padding:0 6px 0 14px;border-radius:16px;
@@ -9671,7 +9671,10 @@ background:var(--pi-color-card)!important;
   content-visibility:auto;contain-intrinsic-size:auto 118px;
 }
 #root .wpb .wpb-library .wpb-library-results>.wpb-library-row span,#root .wpb .wpb-library .wpb-library-results>.wpb-library-row strong{min-width:0;overflow-wrap:anywhere;white-space:normal;line-height:1.28;}
-/* B1052 — Exercise detail: Compose 48px action, 16px gutter, 12px rhythm; chip rails retain scroll padding. */
+/* B1052 — Exercise detail follows the Compose screen anatomy: a full-width small top app bar
+   (standard 48px icon button, titleLarge), then one 16px-gutter column with a 12px block rhythm.
+   Horizontal chip rails bleed to the screen edge and keep the gutter as scroll padding, so the last
+   chip is never cut off at the edge. */
 #root .wpb .wpb-exercise-detail{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;overflow:hidden;padding:0;background:var(--pi-color-canvas);}
 #root .wpb .wpb-exercise-detail-header{
   display:flex;align-items:center;gap:4px;flex-shrink:0;min-height:64px;box-sizing:border-box;

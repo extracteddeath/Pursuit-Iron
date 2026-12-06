@@ -1084,7 +1084,7 @@ export async function runBrowserAutoCoachPilot(){
         flexInput.athleteDoseBounds=flexInput.athleteDoseBounds.filter(t=>t.id==='direct.biceps');
         const flexPhase=flexInput.phases[0];
         delete flexPhase.pairs;
-        flexPhase.id='flex-h';flexPhase.weeks=5;
+        flexPhase.id='flex-h';flexPhase.weeks=7;
         flexPhase.visits=flexPhase.visits.filter(v=>v.exerciseId==='db_curl');
         flexPhase.minimumWorkingSets=flexPhase.maximumWorkingSets=3;
         flexPhase.minimumPreviousDoseRatios=flexPhase.minimumPreviousDoseRatios.filter(t=>t.id==='direct.biceps');
@@ -1094,7 +1094,8 @@ export async function runBrowserAutoCoachPilot(){
         check(flexReview.status==='operation_review',JSON.stringify(flexReview));
         check((await controller.acceptPlan(flexReview,approved(flexReview),'browser-flex-create')).status==='transaction_committed','flex program committed');
         const flexBaseline=await store.read();
-        for(const [i,date] of ['2027-01-05','2027-01-12'].entries()){
+        async function performFlex(i,date){
+            const expected=[null,[50,16,'build_above_range'],[50,16,'build_above_range'],[50,17,'build_above_range'],[50,18,'build_above_range'],[60,9,'enter_below_range'],[60,10,null]][i];
             const wall=Date.parse(date+'T15:00Z');
             let flexSample={timebaseId:'flex-'+i,wallMs:wall,elapsedMs:0};
             const ui=createTrainingScreenSession(controller,{today:()=>date,clock:()=>flexSample,
@@ -1109,8 +1110,8 @@ export async function runBrowserAutoCoachPilot(){
                     attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[50,60]},...(i===0?{calibrationLoad:50}:{})}]};
             const preview=await controller.reviewStart(start);
             check(preview.status==='workout_start_review',JSON.stringify(preview));
-            if(i===1)check(preview.rows.every(r=>r.target.load===50&&r.target.repBridge?.kind==='build_above_range'&&
-                r.target.reps===visit.prescription.reps[1]+1),'coarse inventory earns a bounded above-range bridge '+JSON.stringify(preview.rows));
+            if(expected)check(preview.rows.every(r=>r.target.load===expected[0]&&r.target.reps===expected[1]&&
+                (r.target.repBridge?.kind??null)===expected[2]),'bounded bridge continuation '+i+' '+JSON.stringify(preview.rows));
             check((await controller.start(start)).status==='training_ready','flex workout issued');
             const host=document.createElement('div');document.body.append(host);
             const root=createRoot(host);
@@ -1119,10 +1120,11 @@ export async function runBrowserAutoCoachPilot(){
                 throw Error(msg+' '+host.textContent);};
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:ui}));
-                if(i===1)await wait(()=>host.querySelector('[data-rep-bridge="build_above_range"]'),'issued bridge visible in logger');
+                if(expected?.[2])await wait(()=>host.querySelector('[data-rep-bridge="'+expected[2]+'"]'),'issued bridge visible in logger');
+                if(i===6)check(!host.querySelector('[data-rep-bridge]'),'nominal range restored');
                 for(const row of preview.rows){
                     const form=await wait(()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id&&e.dataset.rowStatus==='pending')?.querySelector('form button[type=submit]:not(:disabled)')?.form,'log next straight set');
-                    form.elements.reps.value=String(visit.prescription.reps[1]+i);
+                    form.elements.reps.value=String(i===0?visit.prescription.reps[1]:expected[1]);
                     form.elements.rir.value=String(visit.prescription.rir);
                     flexSample={...flexSample,wallMs:flexSample.wallMs+180000,elapsedMs:flexSample.elapsedMs+180000};
                     form.requestSubmit();
@@ -1130,12 +1132,13 @@ export async function runBrowserAutoCoachPilot(){
                 }
                 (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Finish workout'&&!b.disabled),'finish flex')).click();
                 const summary=await wait(()=>host.querySelector('[data-workout-completion]'),'flex completion summary');
-                check(i===0?!summary.querySelector('[data-workout-pr]'):
+                if(i<=1)check(i===0?!summary.querySelector('[data-workout-pr]'):
                     !!summary.querySelector('[data-workout-pr]')&&summary.textContent.includes('Total reps'),
                     'baseline versus earned PR distinction');
             }finally{root.unmount();host.remove();}
             w=await store.read();await reopen();
         }
+        await performFlex(0,'2027-01-05');await performFlex(1,'2027-01-12');
         const flexPerformance=await controller.reviewPerformance();
         const flexScope=JSON.stringify(['db_curl','g','coarse-db','none','lb']);
         check(flexPerformance.status==='performance_review'&&flexPerformance.events.some(e=>e.scope===flexScope&&
@@ -1188,12 +1191,22 @@ export async function runBrowserAutoCoachPilot(){
             }finally{root.unmount();host.remove();}
         }
         await reopen();
+        // Replay the corrected weaker exposure, then earn each bounded
+        // rep objective before entering the next available stock load.
+        const correctedBaseline=structuredClone(w);
+        for(const [index,date] of ['2027-01-19','2027-01-26','2027-02-02','2027-02-09','2027-02-16'].entries())
+            await performFlex(index+2,date);
+        const bridgePlan=w.plans.find(p=>p.id==='browser-flex'),bridgeRecords=await controller.reviewPerformance();
+        check(bridgePlan.weeks.every(v=>v.status==='completed'&&v.sessions[0].exercises[0].prescription.reps.join(',')==='10,15')&&
+            same(w.finishedWorkouts.slice(0,-5),correctedBaseline.finishedWorkouts)&&
+            bridgeRecords.status==='performance_review'&&bridgeRecords.events.some(e=>e.workoutId==='browser-flex-5'&&e.metric==='heaviestLoad'&&e.scope===flexScope),
+            'complete bridge returns to nominal range and preserves corrected history; actual new weight earns PR');
         // A reviewed myo-rep prescription with a different final actual
         // load from the first/top set and from the original issued target.
         for(const [ampType,ampDate,expectedLoads,firstRest] of [
-            ['myo_reps','2027-01-19',[40,40,40],20],
-            ['drop_set','2027-01-26',[30,22.5],10],
-            ['lengthened_partials','2027-02-02',[40],0]
+            ['myo_reps','2027-02-23',[40,40,40],20],
+            ['drop_set','2027-03-02',[30,22.5],10],
+            ['lengthened_partials','2027-03-09',[40],0]
         ]){
         const ampPlanId='browser-amplifier-'+ampType,ampWorkoutId=ampPlanId+'-workout';
         const ampBefore=structuredClone(w),ampPrefs={focus:['triceps'],includeWarmups:false};
@@ -1286,7 +1299,7 @@ export async function runBrowserAutoCoachPilot(){
         await reopen();
         }
         w=coachFinished;
-        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,repBridgeContinuationJourney:true,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

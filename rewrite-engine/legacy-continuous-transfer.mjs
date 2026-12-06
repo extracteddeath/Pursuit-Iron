@@ -5,6 +5,7 @@ import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {reviewLegacyContinuous} from './continuous-policy.mjs';
 import {deriveProductiveRenewalConstraints} from './browser-renewal-inputs.mjs';
+import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewAutoCoachQueuedRequest} from '../modules/next-engine/cycle-runtime-adapter.js';
@@ -174,4 +175,38 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
         if(!owned(ownership)||!equal(raw,rawOf(storage)))return fail('CONTINUOUS_TRANSFER_SOURCE_STALE');
         return {status:'legacy_continuous_transfer_review',proposal,reviewFingerprint,activationBlocked:true,mayWrite:false};
     }catch(error){return fail('CONTINUOUS_TRANSFER_REVIEW_FAILED',String(error?.message??error));}
+}
+
+// First real renewal of a materialized source rehearsal. Verify the
+// immutable original candidate and actual completed boundary; use the
+// ordinary coaching/receipt/clock/permission owner for the proposal.
+// A queued round is deliberately not consumed by this restoration path.
+export async function reviewMaterializedLegacyContinuousRenewal(workspace,{planId,expectedWorkspaceRevision,asOf,blockId}={},catalog){
+    try{
+        if(workspace?.revision!==expectedWorkspaceRevision||workspace.activeWorkout||!key(blockId)||!Array.isArray(catalog))
+            return fail('EXACT_CONTINUOUS_REHEARSAL_RENEWAL_REQUIRED');
+        const {verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+        if(!workspace.legacyLibraryMaterialization||!await verifyLibraryMaterialization(workspace))
+            return fail('VERIFIED_CONTINUOUS_REHEARSAL_REQUIRED');
+        const plan=workspace.plans.find(p=>p.id===planId),record=workspace.legacyLibraryStage.batch.results.find(r=>r.continuousRehearsal===true&&r.newPlanId===planId);
+        const marker=plan?.legacyContinuousRehearsal,candidate=record?.candidate;
+        if(!marker||!candidate||marker.activationBlocked!==true||marker.candidateFingerprint!==record.candidateFingerprint||
+            marker.rawFingerprint!==candidate.rawFingerprint||!equal(plan.continuous,candidate.plan.continuous)||
+            !equal(plan.preferences,candidate.plan.preferences)||plan.archivedBlocks?.length||
+            plan.weeks.length!==candidate.plan.weeks.length||
+            plan.weeks.some((w,i)=>w.status!=='completed'||!equal({...w,status:'planned'},{...candidate.plan.weeks[i],status:'planned'})))
+            return fail('EXACT_COMPLETED_CONTINUOUS_SOURCE_BOUNDARY_REQUIRED');
+        if(candidate.queuedPreferences!==null)return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED',candidate.queuedRenewalReview);
+        if(candidate.mode!=='endless')return fail('AUTO_COACH_PHASE_STRATEGY_TRANSLATION_REQUIRED');
+        const productive=plan.weeks.at(-2),exit=plan.weeks.at(-1),baseline=candidate.renewalConstraintReview;
+        if(exit.phase!=='recovery'||productive?.id!==baseline.productiveWeekId||baseline.catalogFingerprint!==await fingerprint(catalog))
+            return fail('SOURCE_PRODUCTIVE_RESTORATION_BASELINE_REQUIRED');
+        const bounds=productive.audit.ledgers.map(r=>({id:r.id,min:r.min,preferred:r.preferred,max:r.max,weight:1}));
+        const derived=deriveProductiveRenewalConstraints(productive,catalog,bounds);
+        if(derived.status!=='productive_renewal_constraints_ready')return fail(derived.reason);
+        const renewal=await reviewContinuousRenewal(workspace,{planId,expectedWorkspaceRevision,expectedPlanRevision:plan.revision,
+            asOf,targetPolicyVersion:plan.policyVersion,restorationConstraints:{...derived.common,blockId,weeks:1}});
+        if(renewal.status!=='renewal_review_ready')return renewal;
+        return {...renewal,legacySourceRehearsal:true,activationBlocked:true,mayAutoApply:false};
+    }catch(error){return fail('CONTINUOUS_REHEARSAL_RENEWAL_FAILED',String(error?.message??error));}
 }

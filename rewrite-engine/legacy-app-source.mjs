@@ -236,7 +236,7 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
         if(bySource.size!==requests.length||inventory.packet.sources.some(s=>!bySource.has(identity(s)))||
             requests.some(q=>q.disposition==='archive_completed_cycle'?
                 q.kind!=='cycle'||q.newPlanId!==undefined:
-                (q.disposition!==undefined&&q.disposition!=='migrate_suffix')||!key(q.newPlanId)||!key(q.targetPolicyVersion))||
+                (q.disposition!==undefined&&!['migrate_suffix','migrate_continuous_rehearsal'].includes(q.disposition))||!key(q.newPlanId)||!key(q.targetPolicyVersion))||
             new Set(requests.filter(q=>q.disposition!=='archive_completed_cycle').map(q=>q.newPlanId)).size!==
                 requests.filter(q=>q.disposition!=='archive_completed_cycle').length)
             return fail('EXACT_LIBRARY_SOURCE_MAPPING_REQUIRED');
@@ -251,6 +251,22 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
                 }
                 results.push({...result,status:'completed_cycle_archived',evidence:archive.evidence,
                     evidenceFingerprint:archive.evidenceFingerprint});continue;
+            }
+            if(q.disposition==='migrate_continuous_rehearsal'){
+                // Only the dedicated reviewed continuous adapter may
+                // resolve these inventory issues. Do not pass the source
+                // through fixed-cycle capture or discard queued settings.
+                const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
+                const continuous=await reviewLegacyContinuousTransfer(storage,{...structuredClone(q),ownership,baseCatalog,inventoryFingerprint:inventory.inventoryFingerprint});
+                if(continuous.status!=='legacy_continuous_transfer_review'||continuous.proposal.renewalConstraintReview.status!=='renewal_baseline_review'){
+                    results.push({...result,status:'source_unresolved',reason:continuous.reason??'CONTINUOUS_RENEWAL_BASELINE_REQUIRED',detail:continuous.detail??null});continue;
+                }
+                if(continuous.proposal.queuedPreferences!==null&&continuous.proposal.queuedRenewalReview?.status!=='queued_renewal_review'){
+                    results.push({...result,status:'source_unresolved',reason:'CONTINUOUS_QUEUED_TRANSLATION_REQUIRED',detail:continuous.proposal.queuedRenewalReview??null});continue;
+                }
+                results.push({...result,status:'suffix_reviewed',continuousRehearsal:true,continuousRequest:structuredClone(q),
+                    sourceFingerprint:continuous.proposal.sourceFingerprint,candidateFingerprint:continuous.reviewFingerprint,
+                    candidate:structuredClone(continuous.proposal)});continue;
             }
             if(s.issues.length){
                 results.push({...result,status:'source_unresolved',reason:'INVENTORY_SOURCE_REQUIRES_REVIEW',detail:s.issues});continue;

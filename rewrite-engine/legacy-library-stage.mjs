@@ -7,6 +7,10 @@ const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb
 const ownerReady=o=>typeof o?.require==='function'&&typeof o?.writable==='function'&&o.writable();
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validBase=w=>validateWorkspace(w)&&!w.activeWorkout&&w.plans.length===0&&w.legacyLibraryMaterialization===undefined;
+// The full stage payload and raw archive are still fingerprinted every time.
+// Memoize only successful, exact continuous archive replays during this
+// process to avoid reconstructing an entire queued round on each read.
+const verifiedContinuousArchives=new Set();
 
 // A durable migration checkpoint is only a read-only archive plus reviewed
 // candidates. It does not activate a plan, populate performance receipts,
@@ -47,7 +51,24 @@ export async function verifyLibraryStageArchive(w){
         const seen=new Set(),ids=new Set();
         for(const r of a.batch.results){
             const identity=JSON.stringify([r.kind,r.sourceId]);
-            if(seen.has(identity)||!a.inventory.sources.some(s=>s.kind===r.kind&&s.id===r.sourceId&&!s.issues.length))return false;
+            const source=a.inventory.sources.find(s=>s.kind===r.kind&&s.id===r.sourceId);
+            if(seen.has(identity)||!source||(!r.continuousRehearsal&&source.issues.length))return false;
+            if(r.continuousRehearsal===true){
+                if(r.status!=='suffix_reviewed'||r.continuousRequest?.disposition!=='migrate_continuous_rehearsal'||
+                    r.continuousRequest.sourceId!==r.sourceId||r.continuousRequest.kind!==r.kind||r.continuousRequest.newPlanId!==r.newPlanId||
+                    r.candidate?.rawFingerprint!==a.inventory.rawFingerprint||r.candidate?.inventoryFingerprint!==a.batch.inventoryFingerprint||
+                    r.candidate?.sourceFingerprint!==r.sourceFingerprint||!r.candidate?.plan?.continuous||
+                    r.candidate.renewalConstraintReview?.status!=='renewal_baseline_review'||
+                    r.candidate.queuedPreferences!==null&&r.candidate.queuedRenewalReview?.status!=='queued_renewal_review')return false;
+                if(!verifiedContinuousArchives.has(integrityFingerprint)){
+                    const {EXERCISES}=await import('../modules/engine-api.js');
+                    const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
+                    const replay=await reviewLegacyContinuousTransfer(archiveStorage,{...structuredClone(r.continuousRequest),
+                        ownership:{require(){},writable:()=>true},baseCatalog:EXERCISES,inventoryFingerprint:a.batch.inventoryFingerprint});
+                    if(replay.status!=='legacy_continuous_transfer_review'||replay.reviewFingerprint!==r.candidateFingerprint||
+                        !equal(replay.proposal,r.candidate))return false;
+                }
+            }
             if(r.status==='completed_cycle_archived'){
                 if(r.kind!=='cycle'||r.newPlanId!==undefined||r.candidate!==undefined)return false;
                 const reviewed=await reviewCompletedLegacyCycleArchive(archiveStorage,a.inventory,r.sourceId);
@@ -60,6 +81,10 @@ export async function verifyLibraryStageArchive(w){
                 await fingerprint(r.candidate)!==r.candidateFingerprint||
                 !validateWorkspace({revision:0,plans:[r.candidate.plan]}))return false;
             seen.add(identity);ids.add(r.newPlanId);
+        }
+        if(a.batch.results.some(r=>r.continuousRehearsal===true)){
+            if(verifiedContinuousArchives.size>=4)verifiedContinuousArchives.delete(verifiedContinuousArchives.values().next().value);
+            verifiedContinuousArchives.add(integrityFingerprint);
         }
         return true;
     }catch{return false;}
@@ -178,10 +203,23 @@ async function reviewCandidateContinuity(workspace,storage,{ownership,baseCatalo
             if(result.status==='completed_cycle_archived'){
                 sources.push({kind:result.kind,sourceId:result.sourceId,status:result.status});continue;
             }
-            const captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog});
-            if(captured.status!=='legacy_app_source_ready'||captured.sourceFingerprint!==result.sourceFingerprint)
-                return refuse('CUTOVER_SOURCE_CHANGED',result.sourceId);
-            const cursor=captured.packet.cursor,plan=structuredClone(result.candidate.plan);
+            let captured,cursor;const plan=structuredClone(result.candidate.plan);
+            if(result.continuousRehearsal===true){
+                // This is a complete-library *rehearsal*, never an authority
+                // transfer. The separate adapter rebuilt the exact source
+                // cursor in the reviewed batch. A strict schedule still
+                // requires a dedicated source mapping, not a downgrade.
+                cursor=result.candidate.cursor;
+                const choice=calendarChoices?.find(c=>c.planId===plan.id);
+                if(choice?.mode!=='flexible')return refuse('CONTINUOUS_REHEARSAL_EXACT_FLEXIBLE_CHOICE_REQUIRED',result.sourceId);
+                plan.legacyContinuousRehearsal={schemaVersion:1,sourceId:result.sourceId,sourceFingerprint:result.sourceFingerprint,
+                    candidateFingerprint:result.candidateFingerprint,rawFingerprint:inventory.packet.rawFingerprint,activationBlocked:true};
+            }else{
+                captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog});
+                if(captured.status!=='legacy_app_source_ready'||captured.sourceFingerprint!==result.sourceFingerprint)
+                    return refuse('CUTOVER_SOURCE_CHANGED',result.sourceId);
+                cursor=captured.packet.cursor;
+            }
             if(plan.legacyPercentageMigration)
                 return refuse('PERCENTAGE_ACTIVATION_REQUIRES_REVIEW',result.sourceId);
             if(!plan.calendar){
@@ -190,7 +228,7 @@ async function reviewCandidateContinuity(workspace,storage,{ownership,baseCatalo
                 plan.calendar=initialized.calendar;
             }
             const choice=calendarChoices?.find(c=>c.planId===plan.id);
-            const schedule=reviewedLegacySchedule(captured,result.candidate,plan,choice,today);
+            const schedule=result.continuousRehearsal===true?{status:'calendar_ready',calendar:plan.calendar}:reviewedLegacySchedule(captured,result.candidate,plan,choice,today);
             if(schedule.status!=='calendar_ready')return refuse('CUTOVER_SAVED_SCHEDULE_UNRESOLVED',{sourceId:result.sourceId,reason:schedule.reason});
             plan.calendar=schedule.calendar;
             const view=calendarToday(plan,today);
@@ -206,7 +244,7 @@ async function reviewCandidateContinuity(workspace,storage,{ownership,baseCatalo
                         dayId:view.next?.dayId??null}:null});
             plans.push(plan);
             sources.push({kind:result.kind,sourceId:result.sourceId,status:'cursor_preserved',
-                newPlanId:plan.id,next:structuredClone(cursor),workingSets:plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0),
+                newPlanId:plan.id,next:structuredClone(cursor),...(result.continuousRehearsal===true?{continuousRehearsal:true,activationBlocked:true}:{}),workingSets:plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0),
                 calendar:{mode:view.mode,nextDate:view.next.date,issueEligibleToday:view.issueEligible,explicitChoice:choice!==undefined}});
         }
         if(!validateWorkspace({...workspace,plans}))return refuse('CUTOVER_PLAN_LIBRARY_INVALID');

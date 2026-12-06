@@ -10,7 +10,7 @@ import {reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_contract_unresolved',reason,detail,contract:null});
 const key=s=>typeof s==='string'&&s.length>0;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
-const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight']);
+const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight','external_load']);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const sorted=a=>[...new Set(a)].sort();
 
@@ -92,7 +92,10 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     // borrow a standard exercise's loading mode.
                     const loadingConvention=e.displayLoadingMode??
                         (EXERCISE_MAP.has(e.exerciseId)?resolveLoadingMode(e.exerciseId,dayEquipment,r.equipment.loading):null);
-                    if(!modes.has(loadingConvention))
+                    // A canonical generic external-load movement (e.g. a band) can retain
+                    // its prescription, but cannot inherit a guessed physical load basis.
+                    if(!modes.has(loadingConvention)||loadingConvention==='external_load'&&
+                        (!EXERCISE_MAP.has(e.exerciseId)||resolveLoadingMode(e.exerciseId,dayEquipment,r.equipment.loading)!=='external_load'))
                         return fail('LEGACY_LOADING_CONVENTION_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,
                             exerciseId:e.exerciseId,legacyExerciseId:e.legacyExerciseId,displayLoadingMode:e.displayLoadingMode,
                             resolvedLoadingConvention:loadingConvention,dayEquipment,canonicalCatalog:EXERCISE_MAP.has(e.exerciseId)});

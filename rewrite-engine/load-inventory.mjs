@@ -103,7 +103,7 @@ export function reviewPlateLoading(input,target){
 // identity. Reject definite contradictions without inferring new history.
 export function legacyStockCompatible(stock,conventions){
     if(!stock||!Array.isArray(conventions)||!conventions.length||
-        conventions.some(c=>!['barbell_total','smith_total','dumbbell_per_hand','machine_stack','cable_stack','bodyweight'].includes(c)))
+        conventions.some(c=>!['barbell_total','smith_total','dumbbell_per_hand','machine_stack','cable_stack','bodyweight','external_load'].includes(c)))
         return false;
     const i=stock.inventory,r=resolveLoadInventory(i);
     if(r.status!=='inventory_ready')return false;
@@ -116,5 +116,7 @@ export function legacyStockCompatible(stock,conventions){
     if(i.kind==='barbell')return mode==='barbell_total';
     if(i.kind==='smith')return mode==='smith_total';
     if(stock.id==='rack:dumbbell')return mode==='dumbbell_per_hand';
+    // Generic external loading needs explicitly reviewed numeric stock.
+    // It does not authorize use of archived actuals with an unknown basis.
     return ['exact','grid'].includes(i.kind);
 }

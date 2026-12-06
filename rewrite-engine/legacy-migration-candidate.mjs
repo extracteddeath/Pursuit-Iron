@@ -10,13 +10,14 @@ import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {reviewLegacyEffortRow} from './legacy-effort-profile.mjs';
 import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
 import {reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
-import {createExerciseMap} from '../modules/next-engine/exercise-db.js';
+import {createExerciseMap,EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
+import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
 const fail=(reason,detail=null)=>({status:'legacy_candidate_unresolved',reason,detail,proposal:null});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight']);
+const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight','external_load']);
 const order=(a,b)=>a<b?-1:a>b?1:0;
 
 // Construct an EXACT ordinary baseline for the future suffix. This is
@@ -105,7 +106,13 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     // target may be issued from it without explicit consent.
                     const rir=manualRange||effort.profile||pct?hi:request.engineRirResolution==='upper'?hi:lo;
                     if(lo!==hi&&!manualRange&&!effort.profile&&!pct)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'rir',before:[lo,hi],after:rir});
+                    // Generic loading is permitted only when the original canonical
+                    // resolver agrees. Do not relabel it as a stack or a bar.
+                    const savedRequest=program.nextEngine.request,savedDay=savedRequest.schedule.days.find(d=>d.day===prior.sourceDay);
+                    const savedGeneric=EXERCISE_MAP.has(row.exerciseId)&&savedDay&&
+                        resolveLoadingMode(row.exerciseId,savedDay.equipmentOverride??savedRequest.equipment.available,savedRequest.equipment.loading)==='external_load';
                     if(!modes.has(t.loadingConvention)||(row.displayLoadingMode!==null&&row.displayLoadingMode!==t.loadingConvention)||
+                        (t.loadingConvention==='external_load'&&!savedGeneric)||(savedGeneric&&row.displayLoadingMode===null&&t.loadingConvention!=='external_load')||
                         !int(t.activeSeconds,1,600)||!int(t.setupSeconds,0,7200))
                         return fail('LEGACY_LOADING_OR_TIMING_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId});
                     // The migrated execution group is compiled against the

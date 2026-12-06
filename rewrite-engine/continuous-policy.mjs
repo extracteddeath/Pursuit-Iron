@@ -1,3 +1,4 @@
+import {samePairIntentAfterDoseChange} from './pair-policy.mjs';
 // One continuous-training policy. Presets are convenience choices, not
 // separate engines or permanent modes. Every permission is independently
 // editable; no preset authorizes writes to issued or completed training.
@@ -35,7 +36,7 @@ const schedule=w=>w.sessions.map(s=>[s.dayId,s.intent??null]);
 const counts=w=>w.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.sets])).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const groups=w=>w.sessions.map(s=>[s.dayId,s.executionGroups??[]]);
-export function reviewContinuousTransition({configuration,previous,weeks,userDirectedChanges=[]}){
+export function reviewContinuousTransition({configuration,previous,weeks,userDirectedChanges=[],reviewedPairDoseChange=false}){
     if(!validContinuous(configuration)||!previous||!Array.isArray(weeks)||!weeks.length||
         !Array.isArray(userDirectedChanges)||new Set(userDirectedChanges).size!==userDirectedChanges.length||
         userDirectedChanges.some(k=>!COACH_PERMISSIONS.includes(k)))
@@ -46,7 +47,9 @@ export function reviewContinuousTransition({configuration,previous,weeks,userDir
         const changed=new Set();
         if(before.sessions.length!==after.sessions.length)changed.add('frequency');
         if(!eq(schedule(before),schedule(after)))changed.add('split');
-        if(!eq(orderedRoster(before),orderedRoster(after))||!eq(groups(before),groups(after)))changed.add('exercises');
+        const sameGroups=eq(groups(before),groups(after))||reviewedPairDoseChange===true&&
+            before.sessions.length===after.sessions.length&&before.sessions.every((s,i)=>samePairIntentAfterDoseChange(s,after.sessions[i]));
+        if(!eq(orderedRoster(before),orderedRoster(after))||!sameGroups)changed.add('exercises');
         if(!eq(counts(before),counts(after)))changed.add('volume');
         if(before.phase!==after.phase){
             changed.add('phase');

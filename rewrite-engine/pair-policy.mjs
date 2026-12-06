@@ -118,3 +118,35 @@ export function reviewSupersetOpportunities(weeks,catalog,{allowSupersets=false,
     return {kind:'optional_noninterfering_pair_advisory_v1',appliedToPrescription:false,
         auditedTimeCreditSeconds:0,transitionSeconds,weeks:reviewed};
 }
+
+// An approved dose change may change a superset's number of rounds, not
+// its membership, order, transition, active time or prescribed rest.
+// Both schedules must be independently reproducible from their own rows.
+export function samePairIntentAfterDoseChange(before,after){
+    const a=before?.executionGroups??[],b=after?.executionGroups??[];
+    if(a.length!==b.length||before?.dayId!==after?.dayId)return false;
+    const eq=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+    for(const [i,g] of a.entries()){
+        const next=b[i];
+        if(!next||g.id!==next.id||g.kind!==next.kind||g.dayId!==next.dayId||
+            !eq(g.optionIds,next.optionIds))return false;
+        if(g.kind==='ordered_sequence'){
+            if(!eq(g,next)||g.schedule!==null)return false;
+            continue;
+        }
+        if(g.kind!=='superset'||!g.schedule||!next.schedule||
+            g.schedule.transitionSeconds!==next.schedule.transitionSeconds)return false;
+        const source=g.optionIds.map(id=>before.exercises.find(e=>e.slotId===id));
+        const target=g.optionIds.map(id=>after.exercises.find(e=>e.slotId===id));
+        if(source.some((e,j)=>!e||!target[j]||e.exerciseId!==target[j].exerciseId||
+            e.activeSeconds!==target[j].activeSeconds||e.prescription.restSeconds!==target[j].prescription.restSeconds))return false;
+        for(const [rows,group] of [[source,g],[target,next]]){
+            const [x,y]=rows;
+            if(x.sets!==y.sets)return false;
+            const expected=compilePairSchedule({activeSeconds:x.activeSeconds,restSeconds:x.prescription.restSeconds},
+                {activeSeconds:y.activeSeconds,restSeconds:y.prescription.restSeconds},x.sets,group.schedule.transitionSeconds);
+            if(!expected||expected.savedSeconds<=0||!eq(expected,group.schedule))return false;
+        }
+    }
+    return true;
+}

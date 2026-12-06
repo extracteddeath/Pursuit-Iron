@@ -175,8 +175,8 @@ test('renewal blocks unfinished or active training and selects restoration after
     assert.equal(d.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
 });
 
-for(const mode of [false,true,'amplifier','sequential'])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(mode===true?' with reviewed rest and timer replay':mode==='amplifier'?' with adverse amplifier suspension':mode==='sequential'?' with unequal sequential pair':''),async()=>{
-    const reviewedRest=mode===true,adverseAmplifier=mode==='amplifier',sequential=mode==='sequential';
+for(const mode of [false,true,'amplifier','sequential','superset'])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(mode===true?' with reviewed rest and timer replay':mode==='amplifier'?' with adverse amplifier suspension':mode==='sequential'?' with unequal sequential pair':mode==='superset'?' with joint superset rounds':''),async()=>{
+    const reviewedRest=mode===true,adverseAmplifier=mode==='amplifier',sequential=mode==='sequential',superset=mode==='superset';
     const raw=construction(),initial={revision:0,plans:[]};
     const pair={id:'authored-sequence',kind:'ordered_sequence',optionIds:['upper:db_curl','upper:overhead_cable_triceps']};
     if(sequential){
@@ -185,6 +185,7 @@ for(const mode of [false,true,'amplifier','sequential'])test('automatic recovery
         phase.minimumWorkingSets=7;phase.maximumWorkingSets=7;
         raw.input.athleteDoseBounds[1].preferred=3000;
     }
+    if(superset){raw.input.allowSupersets=true;raw.input.phases[0].pairs=[{...pair,kind:'superset',transitionSeconds:10}];}
     if(adverseAmplifier)Object.assign(raw.input.phases[0].visits[1],{techniqueType:'lengthened_partials',
         techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'automatic'});
     if(reviewedRest)Object.assign(raw.input.phases[0].visits[0],{restSeconds:120,reviewedRestSeconds:120});
@@ -213,7 +214,12 @@ for(const mode of [false,true,'amplifier','sequential'])test('automatic recovery
                 event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
             assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
         }
-        const rows=w.activeWorkout.rows;
+        const rows=superset?w.activeWorkout.executionGroups[0].rowIds.map(id=>w.activeWorkout.rows.find(r=>r.id===id)):w.activeWorkout.rows;
+        if(superset){
+            const group=w.activeWorkout.executionGroups[0];assert.equal(group.kind,'superset');
+            assert.equal(group.schedule.rounds,rows.length/2);
+            assert.deepEqual(rows.map(r=>r.identity.slotId),Array.from({length:rows.length/2},()=>pair.optionIds).flat());
+        }
         if(sequential){
             const group=w.activeWorkout.executionGroups[0];
             assert.equal(group.kind,'ordered_sequence');assert.equal(group.schedule,null);
@@ -230,6 +236,10 @@ for(const mode of [false,true,'amplifier','sequential'])test('automatic recovery
                 if(index+1<rows.length)assert.equal(timer.nextRowId,rows[index+1].id);
                 const recovered=restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout)));
                 assert.equal(recovered.status,'session_ready');assert.deepEqual(recovered.state,w.activeWorkout);
+            }
+            if(superset){
+                if(index+1<rows.length)assert.equal(w.activeWorkout.timer.nextRowId,rows[index+1].id);
+                assert.equal(restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout))).status,'session_ready');
             }
             if(reviewedRest&&index===0){
                 const timer=w.activeWorkout.timer;
@@ -270,7 +280,8 @@ for(const mode of [false,true,'amplifier','sequential'])test('automatic recovery
     const recovery=finish(2,false);
     assert.equal(recovery.length,4);assert.ok(recovery.every(v=>v<=second[0]*.8));
     assert.equal(w.plans[0].weeks.at(-1).status,'completed');
-    if(reviewedRest||adverseAmplifier||sequential){
+    if(reviewedRest||adverseAmplifier||sequential||superset){
+        if(superset)assert.equal(rec.sessions[0].executionGroups[0].schedule.rounds,2);
         if(sequential)assert.deepEqual(rec.sessions[0].executionGroups,[{...pair,dayId:'upper',schedule:null}]);
         if(reviewedRest)assert.equal(rec.sessions[0].exercises[0].prescription.restSeconds,120);
         const restoration=await reviewContinuousRenewal(w,{planId:'p1',expectedWorkspaceRevision:w.revision,
@@ -285,6 +296,10 @@ for(const mode of [false,true,'amplifier','sequential'])test('automatic recovery
             assert.deepEqual(restored.sessions[0].executionGroups,rec.sessions[0].executionGroups);
             assert.deepEqual(pair.optionIds.map(id=>restored.sessions[0].exercises.find(e=>e.slotId===id).sets),[4,3]);
         }
+        if(superset){
+            assert.deepEqual(restored.sessions[0].executionGroups,w.plans[0].weeks[1].sessions[0].executionGroups);
+            assert.equal(restored.sessions[0].executionGroups[0].schedule.rounds,4);
+        }
         if(reviewedRest)assert.equal(restored.sessions[0].exercises[0].prescription.restSeconds,120);
         if(adverseAmplifier){
             const hold=restored.recoveryAmplifierSuspensions[0];
@@ -297,6 +312,7 @@ for(const mode of [false,true,'amplifier','sequential'])test('automatic recovery
         assert.equal(appliedRestore.status,'operation_applied_for_persistence',JSON.stringify(appliedRestore));
         w=appliedRestore.workspace;finish(3,false);
         assert.equal(w.plans[0].weeks.at(-1).status,'completed');
+        if(superset)console.log('SUPERSET_COACH_RECOVERY_RESTORATION',JSON.stringify({sets:w.plans[0].weeks.map(w=>w.audit.workingSets),sessions:w.finishedWorkouts.length,receipts:w.coachingReceipts.length,rounds:[4,4,2,4]}));
         if(sequential)console.log('SEQUENTIAL_COACH_RECOVERY_RESTORATION',JSON.stringify({sets:w.plans[0].weeks.map(w=>w.audit.workingSets),sessions:w.finishedWorkouts.length,receipts:w.coachingReceipts.length,group:restored.sessions[0].executionGroups[0]}));
     }
     console.log('AUTOMATIC_RECOVERY_CONSTRUCTION_JOURNEY',JSON.stringify({sets:sequential?[7,7,4]:[8,8,4],first,second,recovery}));

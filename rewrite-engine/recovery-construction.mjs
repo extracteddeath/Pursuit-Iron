@@ -57,7 +57,7 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
         setupSeconds:e.setupSeconds,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds,
         requiredSets:e.sets,minimumVisitSets:Math.min(2,e.sets),maximumSets:e.sets
     })));
-    if(exit.sessions.some(s=>(s.executionGroups??[]).some(g=>g.kind!=='ordered_sequence')||s.exercises.some(e=>e.prescription.percentageProtocol||
+    if(exit.sessions.some(s=>s.exercises.some(e=>e.prescription.percentageProtocol||
         e.prescription.strengthScheme||e.prescription.straightCurve||
         e.prescription.loadingMode==='bodyweight'||e.prescription.progressionSelection?.source==='manual')))
         return fail('RECOVERY_ADVANCED_ROSTER_REVIEW_REQUIRED');

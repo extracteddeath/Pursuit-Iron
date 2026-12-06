@@ -20,7 +20,7 @@ import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
 import {executablePredecessor,catalogWeekContract} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
-import {reviewSupersetOpportunities} from './pair-policy.mjs';
+import {reviewSupersetOpportunities,samePairIntentAfterDoseChange} from './pair-policy.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
 // bytes reject unsupported values; Web Crypto works in modern browsers
@@ -156,7 +156,7 @@ function inheritedSwapSelections(week,...sources){
     }
     return [...selected.values()].sort((a,b)=>order(a.slotId,b.slotId));
 }
-function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWideMethod=null){
+function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWideMethod=null,reviewedPairDoseChange=false){
     if(!same(before.accessoryRecoverySlotIds??null,after.accessoryRecoverySlotIds??null))return 'PROTECTED_ACCESSORY_RECOVERY_CHANGED';
     const ids=protectedSlots(before,planWideMethod),a=bySlot(before),b=bySlot(after);
     if(!ids||!a||!b)return 'INVALID_PROTECTED_ROSTER';
@@ -193,7 +193,8 @@ function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWi
     // Explicit authored order/paired groups are protected as a whole.
     for(const session of before.sessions)if(session.executionGroups?.length){
         const next=after.sessions.find(s=>s.dayId===session.dayId);
-        if(!next||!same(session.executionGroups,next.executionGroups??[]))return 'PROTECTED_GROUP_CHANGED:'+session.dayId;
+        if(!next||!same(session.executionGroups,next.executionGroups??[])&&
+            !(reviewedPairDoseChange&&samePairIntentAfterDoseChange(session,next)))return 'PROTECTED_GROUP_CHANGED:'+session.dayId;
     }
     return null;
 }
@@ -939,8 +940,9 @@ async function reviewPlanOperationOnce(workspace,request){
                 return fail('CONTINUOUS_BLOCK_ID_CONFLICT');
             const appended=weeks.map((w,i)=>({...structuredClone(w),absoluteWeek:offset+i+1,
                 id:id+':week:'+(offset+i+1),status:'planned',protectedSlotIds:[]}));
+            const reviewedPairDoseChange=['review_recovery_week','review_productive_restoration'].includes(adaptation?.action);
             const transition=reviewContinuousTransition({configuration:source.continuous,
-                previous:source.weeks.at(-1),weeks:appended,userDirectedChanges:request.userDirectedChanges??[]});
+                previous:source.weeks.at(-1),weeks:appended,userDirectedChanges:request.userDirectedChanges??[],reviewedPairDoseChange});
             if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
             if(adaptation){
                 if(appended.some(w=>w.audit.workingSets!==adaptation.proposedSets))return fail('ADAPTATION_DOSE_MISMATCH');
@@ -1076,7 +1078,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 preservesExplicitSlotLocks:true};
             for(const w of appended){
                 const prior=source.weeks.at(-1),baseline=constructionInput.predecessorWeek;
-                const conflict=checkProtection(prior,w,null,null,queuedMethod)||checkProtection(baseline,w,null,null,queuedMethod);
+                const conflict=checkProtection(prior,w,null,null,queuedMethod,reviewedPairDoseChange)||checkProtection(baseline,w,null,null,queuedMethod,reviewedPairDoseChange);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
                 w.protectedSlotIds=[...new Set([...protectedSlots(prior,queuedMethod),...protectedSlots(baseline,queuedMethod)])].sort(order);
                 const selections=inheritedSwapSelections(w,baseline,prior);

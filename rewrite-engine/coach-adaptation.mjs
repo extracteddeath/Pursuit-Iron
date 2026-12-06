@@ -129,8 +129,8 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     // Derive grouping from the completed executable source, not a new
     // caller-authored pairing. A sequential group's ordinary visit dose
     // can change under the same reviewed rules as unpaired rows. An
-    // alternating group's schedule remains fixed until separately audited
-    // joint-dose adaptation is supported.
+    // alternating group's recovery dose is changed jointly and its clock
+    // recompiled by the ordinary independent constructor.
     const sourceGroups=exit.sessions.flatMap(s=>(s.executionGroups??[]).map(g=>({s,g})));
     const pairs=sourceGroups.map(({g})=>({id:g.id,kind:g.kind,optionIds:[...g.optionIds],
         ...(g.kind==='superset'?{transitionSeconds:g.schedule?.transitionSeconds}:{})}));
@@ -145,8 +145,8 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         return fail('PAIRED_ADAPTATION_SOURCE_MISMATCH');
     const alternating=new Set(pairs.filter(p=>p.kind==='superset').flatMap(p=>p.optionIds));
     const allowSupersets=exit.constructionLimits?.swapPolicy?.allowSupersets===true;
-    if(alternating.size&&(!allowSupersets||recovery))
-        return fail('PAIRED_ALTERNATING_RECOVERY_REQUIRES_REVIEW');
+    if(alternating.size&&!allowSupersets)
+        return fail('PAIRED_ALTERNATING_PERMISSION_REQUIRED');
     if(experiment&&alternating.has(volumeExperiment.selectedSlotId))
         return fail('PAIRED_ALTERNATING_VOLUME_REQUIRES_JOINT_REVIEW');
     const catalog=new Map(template.catalog.map(e=>[e.id,e]));
@@ -238,6 +238,11 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         selected.sets+=experimentDelta;
     }else if(recovery){
         for(const r of rows)r.sets=Math.max(r.floor,Math.ceil(r.e.sets*.5));
+        for(const p of pairs.filter(p=>p.kind==='superset')){
+            const members=p.optionIds.map(id=>rows.find(r=>r.e.slotId===id));
+            const rounds=Math.max(...members.map(r=>r.sets));
+            for(const r of members)r.sets=rounds;
+        }
     }else if(!restoring&&!maintaining){
         // Target about 10% less straight work, with a maximum 20% loss.
         // Only affected unprotected accessory visits lose sets. Never

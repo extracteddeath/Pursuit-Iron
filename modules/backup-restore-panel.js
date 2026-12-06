@@ -96,11 +96,22 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
         select('Warm-up checklist','includeWarmups',[['yes','Include'],['no','Do not include']]),
         _jsxs('fieldset',{children:[_jsx('legend',{children:'Reviewed coaching permissions'}),
             ...Object.keys(intent.permissions).map(k=>_jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:intent.permissions[k],disabled,onChange:e=>change('permissions',{...intent.permissions,[k]:e.target.checked})}), ' '+k]},k))]}),
+        _jsxs('details',{children:[
+            _jsx('summary',{children:'Review archived prescription representations'}),
+            ...[['manualRirMode','preserve_range','Preserve manually authored RIR ranges'],
+                ['effortProfileMode','reviewed_profile','Review saved progressive RIR profiles'],
+                ['techniqueMigrationMode','reviewed_replacement','Review supported replacement intensifier protocols'],
+                ['advancedProgressionMode','reviewed_preservation','Preserve exact saved wave / e1RM intent'],
+                ['repRangeMigrationMode','reviewed_preservation','Review supported archived incline rep-range exceptions']]
+                .map(([k,v,label])=>_jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:intent[k]===v,disabled,onChange:e=>change(k,e.target.checked?v:undefined)}),' '+label]},k)),
+            _jsxs('label',{children:['Saved compatible pair transition seconds',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:intent.pairTransitionSeconds??'',disabled,onChange:e=>change('pairTransitionSeconds',e.target.value)})]})
+        ]}),
         _jsx(UiAction,{variant:'tonal',disabled:disabled||!intent.currentWeekMode||!intent.engineRirResolution||!intent.includeWarmups,onClick:()=>{
             setSeen(true);onReview({kind:source.kind,sourceId:source.id,inventoryFingerprint,
                 configuration:{schemaVersion:1,kind:'continuous',preset:mode,permissions:intent.permissions},
                 currentWeekMode:intent.currentWeekMode,engineRirResolution:intent.engineRirResolution,
-                includeWarmups:intent.includeWarmups==='yes',...(intent.currentWeekMode==='include_remaining'?{currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})});
+                includeWarmups:intent.includeWarmups==='yes',...Object.fromEntries(['manualRirMode','effortProfileMode','techniqueMigrationMode','advancedProgressionMode','repRangeMigrationMode'].filter(k=>intent[k]!==undefined).map(k=>[k,intent[k]])),
+                ...(intent.pairTransitionSeconds!==undefined&&intent.pairTransitionSeconds!==''?{pairTransitionSeconds:Number(intent.pairTransitionSeconds)}:{}),...(intent.currentWeekMode==='include_remaining'?{currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})});
         },children:'Preview continuous source'}),
         current&&_jsxs('div',{role:'status','data-continuous-source-result':true,children:current.status==='initial_continuous_source_review'?[
             _jsx('strong',{children:current.weeks.length+' saved weeks reviewed · '+current.archivedHistoryCount+' archived history records'}),

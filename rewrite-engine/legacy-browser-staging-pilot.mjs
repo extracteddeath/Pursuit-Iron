@@ -2343,6 +2343,44 @@ try{
                 const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
                 let store;
                 try{
+                    // The same isolated browser context first exercises the
+                    // owned, presentation-only Endless source review. Its
+                    // unresolved transfer flag and untouched source remain
+                    // visible; no workspace initialization during preview.
+                    const {config:ordinaryConfig,ids}=await import('/verification/m265-generation-fixture.mjs');
+                    const endless=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
+                        config:{...ordinaryConfig,goal:'hypertrophy',weeks:2,deload:true,endless:true,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+                        makeId:ids('browser-endless-review')}).program;
+                    const endlessRaw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[endless],cycles:[],history:[],custom:[],drafts:{},pinnedId:endless.id,unit:'lb'});
+                    const {createElement:reviewElement}=await import('react'),{createRoot:reviewRoot}=await import('react-dom/client');
+                    const {EngineTransferInventory}=await import('/modules/backup-restore-panel.js');
+                    const {reviewInitialLegacyTransfer}=await import('/rewrite-engine/legacy-app-source.mjs');
+                    const {reviewInitialContinuousSource}=await import('/rewrite-engine/legacy-continuous-transfer.mjs');
+                    const host=document.createElement('div');document.body.append(host);
+                    const root=reviewRoot(host);
+                    const wait=async(fn)=>{for(let i=0;i<200;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error('continuous review UI timeout');};
+                    const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled);
+                    const select=(field,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));};
+                    let continuousSourceUI=false;
+                    localStorage.setItem('wpb:v1',endlessRaw);
+                    try{
+                        root.render(reviewElement(EngineTransferInventory,{isolated:true,
+                            readInventory:()=>reviewInitialLegacyTransfer(localStorage,{ownership:owner}),
+                            readContinuousSource:request=>reviewInitialContinuousSource(localStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES})}));
+                        (await wait(()=>button('Review saved training'))).click();
+                        const reviewForm=await wait(()=>host.querySelector('[data-continuous-source-review]'));
+                        reviewForm.open=true;
+                        const fields=reviewForm.querySelectorAll('select');
+                        check(fields.length===3,'continuous review explicit intent');
+                        select(fields[0],'include_unstarted');select(fields[1],'upper');select(fields[2],'no');
+                        (await wait(()=>button('Preview continuous source'))).click();
+                        const result=await wait(()=>reviewForm.querySelector('[data-continuous-source-result]'));
+                        check(result.textContent.includes('3 saved weeks reviewed')&&result.textContent.includes('Productive baseline: 71 working sets')&&
+                            result.textContent.includes('Transfer remains blocked'),'real continuous source preview and boundary disclosure');
+                        check(![...host.querySelectorAll('button')].some(b=>/Apply|Save transfer|Activate/.test(b.textContent)),'no activation or save action in blocked review');
+                        check(localStorage.getItem('wpb:v1')===endlessRaw,'source preview did not write');
+                        continuousSourceUI=true;
+                    }finally{root.unmount();host.remove();localStorage.setItem('wpb:v1',raw);}
                     store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
                     check(await store.initializeEmpty({accepted:true}),'initialize isolated advanced migration');
                     const controller=createBrowserTrainingController(store,{legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}});
@@ -2501,7 +2539,7 @@ try{
                     }
                     check(JSON.stringify(reviews[0].weeks)===JSON.stringify(reviews[1].weeks),'equivalent same-intent reconstruction dose');
                     return {accepted:true,sourceVolumePolicy:f.normalized.preferences.volumeApproach,requestedVolumeApproach:q.volumeApproach,
-                        baseline,reviews,advancedRows,sourceIssuance,authorityBlocked:true,sourceUnchanged:true,archivedActualPreserved:true};
+                        baseline,reviews,advancedRows,sourceIssuance,advancedNoticeCount:notices.length,continuousSourceUI,authorityBlocked:true,sourceUnchanged:true,archivedActualPreserved:true};
                 }finally{store?.close();owner.release();}
             });
             console.log('REWRITE_MIGRATED_HIGH_VOLUME_REVIEW',JSON.stringify(evidence));

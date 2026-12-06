@@ -2361,7 +2361,7 @@ try{
                     const wait=async(fn)=>{for(let i=0;i<200;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error('continuous review UI timeout');};
                     const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled);
                     const select=(field,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));};
-                    let continuousSourceUI=false;
+                    let continuousSourceUI=false,continuousColdRecovery=null;
                     localStorage.setItem('wpb:v1',endlessRaw);
                     try{
                         root.render(reviewElement(EngineTransferInventory,{isolated:true,
@@ -2380,6 +2380,97 @@ try{
                         check(![...host.querySelectorAll('button')].some(b=>/Apply|Save transfer|Activate/.test(b.textContent)),'no activation or save action in blocked review');
                         check(localStorage.getItem('wpb:v1')===endlessRaw,'source preview did not write');
                         continuousSourceUI=true;
+                        // Extend the existing browser fixture into the real
+                        // owned IndexedDB transaction and cold-open journey.
+                        const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
+                        const {verifyLibraryMaterialization}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                        const {calendarToday}=await import('/rewrite-engine/training-calendar.mjs');
+                        const {ENGINE_WORKSPACE_DB}=await import('/modules/app-storage-ownership.js');
+                        const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+                        store=await open();check(await store.initializeEmpty({accepted:true}),'initialize isolated continuous archive');
+                        const bind=()=>createBrowserTrainingController(store,{legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}});
+                        let training=bind();
+                        const inventory=await training.inspectLegacyLibrary(),planId='browser-endless-materialized',today='2026-12-01';
+                        check(inventory.status==='legacy_library_inventory_ready','continuous inventory ready');
+                        const requests=[{kind:'program',sourceId:endless.id,newPlanId:planId,disposition:'migrate_continuous_rehearsal',
+                            acceptInactiveSourceArchive:true,targetPolicyVersion:'rewrite-v1',currentWeekMode:'include_unstarted',
+                            engineRirResolution:'upper',includeWarmups:false,manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',
+                            techniqueMigrationMode:'reviewed_replacement',configuration:continuousPreset('guided',{
+                                volume:true,phase:true,exercises:true,deload:true}).configuration}];
+                        const stagedReview=await training.reviewLegacyLibraryStage({inventory,requests});
+                        check(stagedReview.status==='library_stage_review',JSON.stringify(concise(stagedReview)));
+                        const staged=await training.acceptLegacyLibraryStage({inventory,requests,review:stagedReview,
+                            approval:{accepted:true,fingerprint:stagedReview.approvalFingerprint},operationId:'browser-endless-stage'});
+                        check(staged.status==='library_stage_committed',JSON.stringify(concise(staged)));
+                        const calendarChoices=[{planId,mode:'flexible'}],cutover=await training.reviewLegacyCutover({requests,today,calendarChoices});
+                        check(cutover.status==='library_cutover_continuity_review',JSON.stringify(concise(cutover)));
+                        const materialized=await training.materializeReviewedLegacyLibrary({requests,today,calendarChoices,review:cutover,
+                            approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'browser-endless-materialize'});
+                        check(materialized.status==='library_materialized',JSON.stringify(concise(materialized)));
+                        const initial=await store.read(),initialHash=await fingerprint(initial);
+                        store.close();store=await open();training=bind();
+                        let current=await store.read();
+                        check(await fingerprint(current)===initialHash&&await verifyLibraryMaterialization(current),'actual IndexedDB cold materialization');
+                        const initialWeeks=structuredClone(current.plans[0].weeks),sessions=initialWeeks.reduce((n,w)=>n+w.sessions.length,0);
+                        for(let i=0;i<sessions;i++){
+                            const date=new Date(Date.parse(today+'T15:00Z')+i*86400000).toISOString().slice(0,10),issuedAt=Date.parse(date+'T15:00Z');
+                            const plan=current.plans[0],next=calendarToday(plan,date).next;
+                            const week=plan.weeks.find(w=>w.id===next.weekId),session=week.sessions.find(s=>s.dayId===next.dayId);
+                            const equipment=session.exercises.map(e=>{
+                                const instance='round-stock-'+e.exerciseId,prior=(current.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&
+                                    r.identity.exerciseId===e.exerciseId&&r.identity.equipmentInstanceId===instance);
+                                return {slotId:e.slotId,gymId:'browser-endless-test-gym',equipmentInstanceId:instance,attachmentId:'none',
+                                    inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},...(!prior?{calibrationLoad:40}:{})};
+                            });
+                            const preview=await training.reviewStart({expectedWorkspaceRevision:current.revision,expectedPlanRevision:plan.revision,
+                                planId,sessionId:next.id,today:date,issuedAt,workoutId:'browser-endless-actual-'+i,equipment});
+                            check(preview.status==='workout_start_review',JSON.stringify(concise(preview)));
+                            const started=await training.start(preview.request);check(started.status==='training_ready',JSON.stringify(concise(started)));
+                            current=started.workspace;
+                            let guard=0;
+                            while(current.activeWorkout.rows.some(r=>r.status==='pending')){
+                                const state=current.activeWorkout,row=state.rows.find(r=>r.status==='pending');
+                                check(++guard<=200,'bounded browser session');
+                                const completed=await training.event({expectedWorkspaceRevision:current.revision,today:date,event:{
+                                    id:state.workoutId+':'+(state.revision+1),workoutId:state.workoutId,type:'complete',
+                                    expectedRevision:state.revision,at:state.lastEventAt+1000,rowId:row.id,
+                                    actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:Math.max(row.issuedTarget.rir??2,3),unit:'lb'}}});
+                                check(completed.status==='training_ready',JSON.stringify(concise(completed)));current=completed.workspace;
+                            }
+                            const state=current.activeWorkout,finished=await training.event({expectedWorkspaceRevision:current.revision,today:date,event:{
+                                id:state.workoutId+':finish',workoutId:state.workoutId,type:'finish',expectedRevision:state.revision,at:state.lastEventAt+1000}});
+                            check(finished.status==='training_ready',JSON.stringify(concise(finished)));current=finished.workspace;
+                        }
+                        const completed=await store.read(),completedHash=await fingerprint(completed);
+                        store.close();store=await open();training=bind();
+                        check(await fingerprint(await store.read())===completedHash,'cold completed boundary');
+                        const renewal=await training.reviewLegacyContinuousRenewal({planId,expectedWorkspaceRevision:completed.revision,
+                            asOf:Date.parse('2026-12-20T15:00Z'),blockId:'browser-endless-restored'},EXERCISES);
+                        check(renewal.status==='renewal_review_ready',JSON.stringify(concise(renewal)));
+                        const applied=await training.acceptPlan(renewal.review,{accepted:true,fingerprint:renewal.review.approvalFingerprint},'browser-endless-renew');
+                        check(applied.status==='transaction_committed',JSON.stringify(concise(applied)));
+                        const renewedHash=await fingerprint(await store.read());
+                        store.close();store=await open();training=bind();
+                        const reopened=await store.read(),weeks=reopened.plans[0].weeks;
+                        check(await fingerprint(reopened)===renewedHash&&await verifyLibraryMaterialization(reopened),'actual IndexedDB cold renewal');
+                        check(weeks.length===initialWeeks.length+1&&weeks.at(-1).audit.workingSets===71&&weeks.at(-2).audit.workingSets===47,
+                            '71 to 47 to 71 preserved');
+                        check(reopened.finishedWorkouts.length===12&&reopened.coachingReceipts.length===78&&
+                            await fingerprint(reopened.coachingReceipts)===await fingerprint(completed.coachingReceipts)&&
+                            await fingerprint(reopened.finishedWorkouts)===await fingerprint(completed.finishedWorkouts)&&
+                            await fingerprint(reopened.legacyLibraryStage)===await fingerprint(initial.legacyLibraryStage)&&
+                            reopened.engineAuthority===undefined&&localStorage.getItem('wpb:v1')===endlessRaw,
+                            'all actuals, source archive and authority fence preserved');
+                        continuousColdRecovery={sessions,receipts:reopened.coachingReceipts.length,sets:weeks.map(w=>w.audit.workingSets),
+                            coldMaterialization:true,coldBoundary:true,coldRenewal:true,authorityBlocked:true};
+                        // Reset only this isolated disposable fixture before
+                        // the existing independent advanced-cycle journey.
+                        store.close();store=undefined;
+                        await new Promise((resolve,reject)=>{
+                            const reset=indexedDB.deleteDatabase(ENGINE_WORKSPACE_DB);
+                            reset.onsuccess=resolve;reset.onerror=()=>reject(reset.error);
+                            reset.onblocked=()=>reject(Error('disposable continuous fixture reset blocked'));
+                        });
                     }finally{root.unmount();host.remove();localStorage.setItem('wpb:v1',raw);}
                     store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
                     check(await store.initializeEmpty({accepted:true}),'initialize isolated advanced migration');
@@ -2539,7 +2630,7 @@ try{
                     }
                     check(JSON.stringify(reviews[0].weeks)===JSON.stringify(reviews[1].weeks),'equivalent same-intent reconstruction dose');
                     return {accepted:true,sourceVolumePolicy:f.normalized.preferences.volumeApproach,requestedVolumeApproach:q.volumeApproach,
-                        baseline,reviews,advancedRows,sourceIssuance,advancedNoticeCount:notices.length,continuousSourceUI,authorityBlocked:true,sourceUnchanged:true,archivedActualPreserved:true};
+                        baseline,reviews,advancedRows,sourceIssuance,advancedNoticeCount:notices.length,continuousSourceUI,continuousColdRecovery,authorityBlocked:true,sourceUnchanged:true,archivedActualPreserved:true};
                 }finally{store?.close();owner.release();}
             });
             console.log('REWRITE_MIGRATED_HIGH_VOLUME_REVIEW',JSON.stringify(evidence));

@@ -78,3 +78,13 @@
 .wpb-rewrite-theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:var(--pi-space-2)}
 .wpb-rewrite-theme-grid>.wpb-ui-choice{min-width:0;min-height:48px;justify-content:flex-start;white-space:normal;gap:var(--pi-space-2)}
 .wpb-rewrite-theme-swatch{width:24px;height:24px;flex:none;border-radius:50%;border:1px solid var(--pi-color-divider)}
+
+/* Review layout: semantic palette and shared action anatomy remain authoritative. */
+.wpb-rewrite-management-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:var(--pi-space-2);margin-block:var(--pi-space-2)}
+.wpb-rewrite-management-option{display:flex;flex-direction:column;gap:var(--pi-space-1);min-width:0;background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px);padding:var(--pi-space-3)}
+.wpb-rewrite-management-option p{flex:1;margin:0;font-size:var(--pi-type-support);color:var(--pi-color-on-muted)}
+.wpb-rewrite-management-option button,.wpb-rewrite-management-actions>button{width:100%;white-space:normal;min-height:var(--pi-control-touch,48px)}
+.wpb-rewrite-review-overview{padding:var(--pi-space-3);background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px);margin-block:var(--pi-space-2)}
+.wpb-rewrite-review-metrics{display:grid;gap:var(--pi-space-2)}
+.wpb-rewrite-training .wpb-rewrite-review-metrics>div{align-items:center;border-bottom:1px solid var(--pi-color-divider);padding-block:var(--pi-space-2)}
+.wpb-rewrite-review-metrics dd{font-weight:600}

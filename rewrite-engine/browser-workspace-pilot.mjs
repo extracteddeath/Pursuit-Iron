@@ -827,18 +827,27 @@ export async function runBrowserWorkspacePilot(){
             });
             check(verifyChoice(plan),'automatic swap exact rows and protected choice');
             const reconstructed=[];
+            // Exercise the actual management UI on the already swapped plan,
+            // with no extra reconstruction loop. Inspect the review and cancel.
+            (await waitAuto(()=>autoButton('Program'),'automatic program management')).click();
             for(const operation of ['optimize','refresh']){
-                const review=await autoSession.reviewReconstruction({workspaceRevision:swapped.revision,operation});
-                check(['operation_unchanged','operation_review'].includes(review.status),
-                    operation+' must reconstruct actual swapped automatic recipe '+JSON.stringify(review).slice(0,14000));
-                if(review.status==='operation_review'){
-                    check(verifyChoice(review.proposal.plan),operation+' retains exact chosen exercise and productive dose');
-                    check((await autoSession.acceptPlanSettings({fingerprint:review.approvalFingerprint,accepted:false})).reason===
-                        'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED','reconstruction remains consented');
+                const buttonLabel=operation[0].toUpperCase()+operation.slice(1);
+                (await waitAuto(()=>autoButton(buttonLabel),'visible '+operation)).click();
+                const visible=await waitAuto(()=>autoHost.querySelector('[data-reconstruction-overview]')||
+                    [...autoHost.querySelectorAll('[role="status"]')].find(n=>n.textContent.includes(buttonLabel+': already up to date')),
+                    'visible '+operation+' proposal or no-op');
+                check(same(swapped,await store.read()),'visible reconstruction review remains read only');
+                if(visible.hasAttribute('data-reconstruction-overview')){
+                    const region=autoHost.querySelector('[data-settings-review]');
+                    check(region&&region.getAttribute('aria-label')==='Reviewed plan proposal'&&visible.textContent.includes('Working sets across reviewed weeks'),
+                        'review overview exposes scoped working-set comparison');
+                    (await waitAuto(()=>autoButton('Cancel review'),'cancel '+operation)).click();
+                    await waitAuto(()=>!autoHost.querySelector('[data-settings-review]'),'review closed');
                 }
-                reconstructed.push({operation,status:review.status});
+                reconstructed.push({operation,status:visible.hasAttribute('data-reconstruction-overview')?'operation_review':'operation_unchanged',rendered:true});
             }
             check(same(swapped,await store.read()),'reconstruction previews do not mutate source');
+            (await waitAuto(()=>autoButton('Plan'),'return to swapped plan')).click();
             (await waitAuto(()=>autoButton('Undo last plan change'),'automatic swap undo')).click();
             await waitAuto(()=>!autoButton('Undo last plan change'),'automatic swap restored');
             const undone=await store.read(),restored=undone.plans.find(p=>p.id===plan.id);

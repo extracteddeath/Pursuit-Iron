@@ -140,6 +140,23 @@ function PrescriptionExplanation({exercise,review,rows=[]}){
         h('ul',null,working.map(r=>h('li',{key:r.id},'Set '+r.position+' · '+target(r.issuedTarget)+' · '+r.issuedTarget.restSeconds+'s rest',
             JSON.stringify(r.target)!==JSON.stringify(r.issuedTarget)&&h('p',null,'Current target: '+target(r.target))))));
 }
+function ReconstructionOverview({proposal}){
+    const rows=proposal.diff,changed=rows.filter(d=>d.added?.length||d.removed?.length||d.changed?.length);
+    const sum=key=>rows.reduce((n,d)=>n+(d[key]??0),0);
+    const isEdit=['optimize','refresh'].includes(proposal.operation);
+    const before=sum('previousSets'),after=sum('proposedSets');
+    const proposed=proposal.plan.weeks.filter(w=>rows.some(d=>d.week===w.absoluteWeek));
+    const protectedWeeks=proposal.plan.weeks.filter(w=>w.status!=='planned').length;
+    return h('div',{className:'wpb-rewrite-review-overview','data-reconstruction-overview':true},
+        h('p',{className:'wpb-rewrite-support'},isEdit?'Unissued weeks only. No change is saved until you approve.':'Review the proposed training before applying.'),
+        h('dl',{className:'wpb-rewrite-review-metrics'},
+            h('div',null,h('dt',null,'Reviewed weeks'),h('dd',null,rows.length)),
+            h('div',null,h('dt',null,'Working sets across reviewed weeks'),h('dd',null,isEdit?before+' → '+after:after)),
+            h('div',null,h('dt',null,'Weeks with exercise changes'),h('dd',null,changed.length)),
+            isEdit&&h('div',null,h('dt',null,'Issued or completed weeks retained'),h('dd',null,protectedWeeks))),
+        proposed.length>0&&h('p',{className:'wpb-rewrite-support'},'Weeks '+proposed.map(w=>w.absoluteWeek).join(', ')+' · '+[...new Set(proposed.map(w=>phaseTitle(w.phase)))].join(' · ')),
+        h('p',null,'Inspect individual workouts, before/after muscle volume and daily sets below. Totals are not a substitute for the individual prescriptions.'));
+}
 function ReviewedWeekRoster({week}){
     if(!week)return null;
     return h('details',{'data-reviewed-week':week.absoluteWeek},
@@ -1312,7 +1329,7 @@ export function RewriteTrainingScreen({session}){
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const pending=useRef(null),generation=useRef(0);
-    const trainingRoot=useRef(null),trainingNav=useRef(null);
+    const trainingRoot=useRef(null),trainingNav=useRef(null),reviewAnchor=useRef(null);
     // Keep destination changes at the start of their own content, not at
     // the previous screen's scroll offset. Reveal the selected destination
     // within the horizontal navigation strip without moving the document.
@@ -1655,7 +1672,8 @@ export function RewriteTrainingScreen({session}){
         return run(()=>session.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation,migrationChoices,
             ...(['restart','duplicate','restart_archived'].includes(operation)?{calendar:{mode:'flexible'}}:{})}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
-            else if(result.status==='operation_unchanged')setMessage('Already up to date. No programming changes were needed.');
+            else if(result.status==='operation_unchanged')setMessage(label(operation)+': already up to date. No programming changes were needed or saved.');
+            else if(result.reason==='SAVED_CONSTRUCTION_STALE')setMessage('The saved construction no longer matches the current program. Your training is unchanged; a verified reconstruction mapping is required before '+label(operation)+'.');
         });
     };
     const applySettings=(queuedConsent={})=>run(()=>session.acceptPlanSettings({accepted:true,
@@ -1675,6 +1693,18 @@ export function RewriteTrainingScreen({session}){
     const removalReview=visibleSettings?.proposal.operation==='remove_planned_deload';
     const volumeDecisionReview=visibleSettings?.proposal.operation==='resolve_volume_experiment';
     const queuedReview=visibleSettings?.proposal.operation==='advance_legacy_queued_round';
+    // Reviews can appear below a long cycle or builder. Move focus once
+    // per proposal, after command completion, without changing plan state.
+    const visibleReviewId=page==='Program'?visibleSettings?.approvalFingerprint:null;
+    useEffect(()=>{
+        if(!visibleReviewId||busy)return;
+        const anchor=reviewAnchor.current,root=trainingRoot.current;
+        if(!anchor||!root)return;
+        anchor.focus({preventScroll:true});
+        const chrome=root.querySelector('.wpb-rewrite-chrome');
+        const offset=anchor.getBoundingClientRect().top-root.getBoundingClientRect().top;
+        root.scrollTop=Math.max(0,root.scrollTop+offset-(chrome?.getBoundingClientRect().height??0)-12);
+    },[visibleReviewId,busy]);
     const lastPlanWeek=v?.plan.weeks.at(-1);
     const finalRecovery=lastPlanWeek?.phase==='recovery'&&v.plan.weeks.some(w=>w.blockId!==lastPlanWeek.blockId)&&
         v.plan.weeks.filter(w=>w.blockId===lastPlanWeek.blockId).every(w=>w.phase==='recovery'&&w.status==='planned')&&
@@ -1773,12 +1803,19 @@ export function RewriteTrainingScreen({session}){
         v&&page==='Program'&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
                 h('div',null,
-                    h('p',null,'Optimize and Refresh review unissued weeks only. Restart and Duplicate create a separate plan with flexible scheduling.'),
-                    ['optimize','refresh','restart','duplicate'].map(op=>action(label(op),()=>reviewReconstruction(op),
-                        busy||!!active||(['optimize','refresh'].includes(op)&&!v.plan.weeks.some(w=>w.status==='planned')),
-                        'tonal',{key:op}))):
+                    h('p',{className:'wpb-rewrite-support'},'Review programming without changing completed or issued workouts.'),
+                    h('div',{className:'wpb-rewrite-management-actions'},
+                        ['optimize','refresh'].map(op=>h('div',{key:op,className:'wpb-rewrite-management-option'},
+                            h('strong',null,label(op)),
+                            h('p',null,op==='optimize'?'Review the saved program for improvements.':'Rebuild unissued weeks using the saved programming choices.'),
+                            action(label(op),()=>reviewReconstruction(op),busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),'tonal')))),
+                    !v.plan.weeks.some(w=>w.status==='planned')&&h('p',{className:'wpb-rewrite-support'},'No unissued weeks to update.'),
+                    h('details',null,h('summary',null,'Start a separate copy'),
+                        h('p',null,'Restart and Duplicate create a separate plan with flexible scheduling. Your source plan is retained.'),
+                        h('div',{className:'wpb-rewrite-management-actions'},['restart','duplicate'].map(op=>
+                            action(label(op),()=>reviewReconstruction(op),busy||!!active||!!visibleSettings,'tonal',{key:op}))))):
                 screen.hasArchivedConstructionReference?
-                    h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
+                    h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
                     h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
         v&&page==='Program'&&screen.hasArchivedLoadReference&&section('Original archived plan',
             h(ArchivedRestartReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction})),
@@ -1810,7 +1847,7 @@ export function RewriteTrainingScreen({session}){
                     if(result.status==='operation_review')setSettingsReview(result);
                     else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
                 });}})),
-        page==='Program'&&visibleSettings&&section(volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
+        page==='Program'&&visibleSettings&&section(volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
             visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},
@@ -1869,7 +1906,7 @@ export function RewriteTrainingScreen({session}){
                             h('strong',null,'Authored finisher: Hammer curl → Reverse EZ-bar curl'),
                             h('p',null,'Complete all hammer curl sets before the reverse EZ-bar curl sets. Saved set counts, rest targets and order are retained; no superset time credit is applied.')),
                         r.conditionalOnActualRir!==undefined&&h('p',null,'Optional extension only if the verified final working set is at RIR '+r.conditionalOnActualRir+' or less and the base exposure is eligible.'))))),
-            reconstruction?h('div',null,visibleSettings.proposal.diff.map(d=>h(UiCard,{key:d.week,className:'wpb-rewrite-card'},
+            reconstruction?h('div',null,h(ReconstructionOverview,{proposal:visibleSettings.proposal}),visibleSettings.proposal.diff.map(d=>h(UiCard,{key:d.week,className:'wpb-rewrite-card'},
                 h('h3',null,'Week '+d.week),
                 h(ReviewedWeekRoster,{week:visibleSettings.proposal.plan.weeks.find(w=>w.absoluteWeek===d.week)}),
                 h('p',null,d.previousSets+' → '+d.proposedSets+' working sets'),

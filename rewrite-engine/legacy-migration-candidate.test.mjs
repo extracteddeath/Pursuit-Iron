@@ -1454,7 +1454,28 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     const startDate='2026-12-01';
     assert.equal((await reviewLegacyQueuedContinuousBoundary(storage,queuedOptions,detached,{
         expectedWorkspaceRevision:0,asOf:Date.parse(startDate+'T15:00Z')})).reason,'EXACT_COMPLETED_SOURCE_ROUND_REQUIRED');
-    const actual=await completeDetachedSourceRound(detached,startDate,'auto-coach-queue'),completed=actual.workspace;
+    const {ownership:unusedOwner,baseCatalog:unusedCatalog,inventoryFingerprint:unusedFingerprint,...queueIntent}=queuedOptions;
+    const requests=[{...queueIntent,disposition:'migrate_continuous_rehearsal',acceptInactiveSourceArchive:true}];
+    let materialized={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+    const db={read:async()=>structuredClone(materialized),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==materialized.revision||expected.fingerprint!==await fingerprint(materialized))return false;
+        materialized=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const archiveOptions={ownership,inventory,baseCatalog:EXERCISES,requests};
+    const archive=await reviewLibraryStage(materialized,storage,archiveOptions);
+    assert.equal(archive.status,'library_stage_review',JSON.stringify({reason:archive.reason,detail:archive.detail}));
+    const staged=await commitLibraryStage(db,storage,{...archiveOptions,review:archive,
+        approval:{accepted:true,fingerprint:archive.approvalFingerprint},operationId:'queue-source-archive'});
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify({reason:staged.reason,detail:staged.detail}));
+    const {commitReviewedLibraryMaterialization,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const cutoverOptions={ownership,baseCatalog:EXERCISES,requests,today:startDate,calendarChoices:[{planId:options.newPlanId,mode:'flexible'}]};
+    const cutover=await reviewLibraryCutoverContinuity(materialized,storage,cutoverOptions);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify({reason:cutover.reason,detail:cutover.detail}));
+    const saved=await commitReviewedLibraryMaterialization(db,storage,{...cutoverOptions,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'queue-source-materialization'});
+    assert.equal(saved.status,'library_materialized',JSON.stringify({reason:saved.reason,detail:saved.detail}));
+    const actual=await completeDetachedSourceRound(materialized,startDate,'auto-coach-queue',db),completed=actual.workspace;
+    assert.deepEqual(completed,materialized);
     const beforeBoundary=await fingerprint(completed);
     const reviewBoundary=userDirectedChanges=>reviewLegacyQueuedContinuousBoundary(storage,queuedOptions,completed,{
         expectedWorkspaceRevision:completed.revision,asOf:actual.asOf,userDirectedChanges});
@@ -1482,11 +1503,44 @@ test('read-only continuous source rehearsal preserves round, queued settings and
         separateReview:continuity.requiresSeparateDoseReview}));
     assert.equal(boundary.proposal.activationBlocked,true);assert.equal(boundary.mayApply,false);
     assert.equal(await fingerprint(completed),beforeBoundary);assert.equal(data.get('wpb:v1'),raw);
-    assert.equal(completed.legacyLibraryMaterialization,undefined);
+    assert.equal(await verifyLibraryMaterialization(completed),true);
     console.log('LEGACY_QUEUED_COMPLETED_BOUNDARY_REVIEW',JSON.stringify({sessions:actual.sessionCount,
         receipts:completed.coachingReceipts.length,nextWeeks:boundary.proposal.nextRoundSummary.length,
         nextSets:boundary.proposal.nextRoundSummary.map(w=>w.workingSets),protectedConflicts:boundary.proposal.protectedConflicts.length,
         explicitTopologyReview:true,activationBlocked:true}));
+    // One exact plan transaction, with independent preference and dose
+    // consent; the archived queue and all actuals remain immutable.
+    const controller=createBrowserTrainingController(db),request={operation:'advance_legacy_queued_round',
+        sourcePlanId:options.newPlanId,expectedWorkspaceRevision:completed.revision,expectedPlanRevision:completed.plans[0].revision,
+        targetPolicyVersion:completed.plans[0].policyVersion,asOf:actual.asOf,userDirectedChanges:['split','frequency']};
+    const review=await controller.reviewPlan(request);
+    assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,9000));
+    const transition=review.proposal.transition;
+    assert.ok(transition.doseLossReview.weeks[0].losses.some(x=>x.id==='direct.lats'));
+    assert.equal(transition.preferenceReview.queued.split,'upper_lower');
+    const approval={accepted:true,fingerprint:review.approvalFingerprint,queuedPreferenceFingerprint:transition.preferenceFingerprint,
+        queuedDoseLossFingerprint:transition.doseLossFingerprint};
+    const refused=await controller.acceptPlan(review,{...approval,queuedDoseLossFingerprint:undefined},'queue-round-advance');
+    assert.equal(refused.reason,'EXACT_QUEUED_PREFERENCE_AND_DOSE_CONSENT_REQUIRED');
+    assert.equal(await fingerprint(materialized),beforeBoundary);
+    const applied=await controller.acceptPlan(review,approval,'queue-round-advance');
+    assert.equal(applied.status,'transaction_committed',JSON.stringify({reason:applied.reason,detail:applied.detail}));
+    const reopened=await db.read(),plan=reopened.plans[0];
+    assert.deepEqual(plan.weeks.slice(0,completed.plans[0].weeks.length),completed.plans[0].weeks);
+    assert.equal(plan.weeks.length,completed.plans[0].weeks.length+q.preview.weeks.length);
+    assert.equal(plan.preferences.split,'upper_lower');assert.equal(plan.preferences.days,4);
+    assert.equal(plan.legacyQueuedRenewal.sourceQueueFingerprint,q.sourceQueueFingerprint);
+    assert.equal(plan.legacyQueuedRenewal.doseLossFingerprint,transition.doseLossFingerprint);
+    for(const key of ['legacyLibraryStage','legacyLibraryMaterialization','finishedWorkouts','coachingReceipts','history'])
+        assert.deepEqual(reopened[key],completed[key]);
+    assert.equal(reopened.engineAuthority,undefined);assert.equal(await verifyLibraryMaterialization(reopened),true);
+    assert.equal((await controller.acceptPlan(review,approval,'queue-round-advance')).status,'transaction_already_applied');
+    assert.equal((await controller.reviewPlan({...request,expectedWorkspaceRevision:reopened.revision,expectedPlanRevision:plan.revision})).reason,
+        'INACTIVE_MATERIALIZED_QUEUED_ROUND_REQUIRED');
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('LEGACY_QUEUED_ROUND_TRANSACTION',JSON.stringify({sessions:actual.sessionCount,receipts:reopened.coachingReceipts.length,
+        appendedWeeks:q.preview.weeks.length,sets:plan.weeks.slice(-q.preview.weeks.length).map(w=>w.audit.workingSets),
+        explicitPreferenceConsent:true,explicitDoseConsent:true,immutableArchive:true,idempotent:true,authorityBlocked:true}));
     const badChoices=structuredClone(queuedRenewalChoices);badChoices.anchors.pop();
     const badTranslation=await reviewLegacyContinuousTransfer(storage,{...options,queuedRenewalChoices:badChoices});
     assert.equal(badTranslation.proposal.queuedRenewalReview.reason,'QUEUED_STRENGTH_FREQUENCY_OR_VARIANT_MISMATCH');

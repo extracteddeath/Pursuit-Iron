@@ -13,7 +13,7 @@ import {reviewLegacyAdvancedProgression} from './legacy-advanced-progression.mjs
 import {reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 import {createExerciseMap,EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
-import {legacyBlockEligibility} from './legacy-migration-contract.mjs';
+import {legacyBlockEligibility,legacyPairAuthorized,savedBlockSupersets} from './legacy-migration-contract.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
@@ -60,6 +60,9 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
         const percentageRows=new Map((percentage?.proposal.occurrences??[]).map(o=>[
             JSON.stringify([o.reference.source.absoluteWeek,o.reference.source.dayId,o.reference.source.slotId]),o]));
         const savedPrograms=cycle?source.programs:[source.program],used=new Set(requestedWeeks.map(w=>w.programId));
+        if(request.pairPolicyMode!==undefined&&(request.pairPolicyMode!=='saved_blocks'||!cycle||
+            !savedPrograms.some(savedBlockSupersets)||savedPrograms.every(savedBlockSupersets)))
+            return fail('EXACT_BLOCK_PAIR_POLICY_REQUIRED');
         const savedPolicies=savedPrograms.filter(p=>used.has(p.id)).map(p=>legacyBlockEligibility(p.nextEngine.request));
         const mixedEligibility=savedPolicies.some(p=>!equal(p,savedPolicies[0]));
         const weeks=[],mapping=[],changes=[];
@@ -84,7 +87,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     !int(day.maximumSeconds,1,14400)||day.maximumSeconds>prior.maximumMinutes*60)
                     return fail('LEGACY_SESSION_CAP_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId});
                 const paired=reviewLegacyPairs({session:s,catalog,transitionSeconds:request.pairTransitionSeconds,
-                    authorized:request.preferences.allowSupersets===true&&program.nextEngine.request.restrictions.allowSupersets===true&&!program.config.noSupersets});
+                    authorized:legacyPairAuthorized(request,program)});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 if(paired.pairs.length)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,field:'supersetTiming',
@@ -219,7 +222,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             const targets=baseline.predecessor.ledger.map(t=>({id:t.id,min:t.actual,preferred:t.actual,max:t.actual,weight:1}));
             const adapted=catalogWeekContract({catalog:request.catalog,equipment:request.equipment,
                 excludedExerciseIds:eligibility.excludedExerciseIds,allowBodyweight:eligibility.allowBodyweight,
-                days:contract.days,visits,targets,allowSupersets:request.preferences.allowSupersets===true,pairs,
+                days:contract.days,visits,targets,allowSupersets:request.pairPolicyMode==='saved_blocks'?legacyPairAuthorized(request,program):request.preferences.allowSupersets===true,pairs,
                 recoveryBudgets:contract.recoveryBudgets,muscleWindowBudgets:contract.muscleWindowBudgets});
             if(adapted.status!=='ready_for_construction')return fail('LEGACY_BASELINE_CONTRACT_REFUSED',{week:w.absoluteWeek,adapted});
             const built=constructWeek(adapted.contract);
@@ -245,8 +248,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     recoveryBudgets:structuredClone(contract.recoveryBudgets??[]),
                     muscleWindowBudgets:structuredClone(contract.muscleWindowBudgets??[]),
                     pairs:structuredClone(pairs),
-                    allowSupersets:request.preferences.allowSupersets===true&&
-                        program.nextEngine.request.restrictions.allowSupersets===true&&!program.config.noSupersets}},
+                    allowSupersets:legacyPairAuthorized(request,program)}},
                 protectedSlotIds,sessions,audit:built.proposal.audit};
             weeks.push(week);mapping.push({weekId:week.id,legacyProgramId:w.programId,
                 legacyWeekIndex:w.weekIndex,legacyAbsoluteWeek:w.absoluteWeek});

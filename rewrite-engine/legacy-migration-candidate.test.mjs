@@ -1039,6 +1039,25 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     peak.nextEngine.request.preferences.avoidedExercises.push(excluded);
     const active={...built.cycle,name:'SekuFit fixture',done:false,activeBlock:0};
     const first=built.blocks[0];
+    // Retain a compatible saved pair in the last hypertrophy week,
+    // even though the later strength/peak blocks prohibit supersets.
+    const prePair=await captureLegacyProgram({program:first,legacyExercises:EXERCISES});
+    assert.equal(prePair.status,'legacy_capture_ready');
+    const {reviewLegacyPairs:reviewPair}=await import('./legacy-pair-bridge.mjs');
+    let pairedFixture=null;
+    outer:for(const session of prePair.packet.weeks[9].sessions)for(let i=0;i<session.exercises.length-1;i++){
+        const rows=session.exercises.slice(i,i+2).map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets,
+            restSeconds:e.projectedPrescription.prescription.restSeconds,role:e.resolvedCell.role,
+            protected:e.protected,technique:e.resolvedCell.tech,effortProfile:e.resolvedCell.effortProfile,supersetGroup:session.dayId+':pair:'+i}));
+        const review=reviewPair({session:{dayId:session.dayId,rows},catalog:EXERCISE_MAP,transitionSeconds:10,authorized:true});
+        if(review.status!=='legacy_pairs_ready')continue;
+        first.config.noSupersets=false;first.nextEngine.request.restrictions.allowSupersets=true;
+        first.ss={[session.dayId+':'+i]:true};
+        const cell=first.nextWeekPrescriptions?.[session.dayId+':0']?.[10];
+        if(cell&&Object.hasOwn(cell,'supersetLinks'))cell.supersetLinks=[i];
+        pairedFixture={dayId:session.dayId,review};break outer;
+    }
+    assert.ok(pairedFixture,'fixture needs an actual retained compatible saved pair');
     assert.equal(first.config.weeks,10);
     const originalRecords=completedHistory(first).filter(r=>r.weekIndex<10);
     // The fixture records must follow the saved weekday rotation, not
@@ -1086,6 +1105,9 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     for(const q of choices)q.archiveDraftIds=[first.id];
     const inventory=await reviewLegacyLibraryInventory(legacy,{ownership});
     assert.equal((await reviewInactiveLegacyCycleArchive(legacy,inventory.packet,active.id)).status,'legacy_app_source_unresolved');
+    const blocked=await reviewInitialTransferProgramming(legacy,intent);
+    assert.equal(blocked.sources.find(s=>s.id===active.id).detailReason,'LEGACY_PAIR_REVIEW_REQUIRED',JSON.stringify(blocked));
+    choices[0].pairTransitionSeconds=10;
     const programming=await reviewInitialTransferProgramming(legacy,intent);
     assert.equal(programming.status,'initial_transfer_programming_review',JSON.stringify(programming));
     assert.equal(programming.unresolvedSources,0,JSON.stringify(programming));
@@ -1096,8 +1118,10 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     for(const [i,w] of migrated.plan.weeks.entries()){
         const saved=built.blocks.find(b=>b.id===migrated.mapping[i].legacyProgramId).nextEngine.request;
         assert.equal(w.constructionLimits.swapPolicy.allowBodyweight,saved.equipment.bodyweight==='allow');
+        assert.equal(w.constructionLimits.swapPolicy.allowSupersets,saved.restrictions.allowSupersets===true);
         assert.deepEqual(w.constructionLimits.swapPolicy.excludedExerciseIds,[...new Set(saved.preferences.avoidedExercises)].sort());
     }
+    assert.deepEqual(migrated.plan.weeks[0].sessions.find(s=>s.dayId===pairedFixture.dayId).executionGroups,pairedFixture.review.executionGroups);
     const captured=await captureLegacyAppSource(legacy,{kind:'cycle',sourceId:active.id,baseCatalog,archiveDraftIds:[first.id]});
     assert.equal(captured.status,'legacy_app_source_ready',JSON.stringify(captured.reason));
     const req=prepared.requests.find(q=>q.sourceId===active.id);
@@ -1158,13 +1182,13 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     assert.equal((await readArchivedLegacyHistory(recovered,{limit:100})).total,84);
     assert.equal(recovered.gymRegistry.gyms.length,2);
     assert.equal(data.get('wpb:v1'),raw);
-    console.log('SCREENSHOT_ARCHIVE_ASSEMBLY_RECOVERY',JSON.stringify({activeWeek:10,activeDay:first.days[0].id,records:84,unknown:39,gyms:2,drafts:1,inactiveCycles:1,byteExact:true,blockEligibilityPreserved:true,forgedEligibilityRejected:true}));
+    console.log('SCREENSHOT_ARCHIVE_ASSEMBLY_RECOVERY',JSON.stringify({activeWeek:10,activeDay:first.days[0].id,records:84,unknown:39,gyms:2,drafts:1,inactiveCycles:1,byteExact:true,blockEligibilityPreserved:true,forgedEligibilityRejected:true,blockPairPolicyPreserved:true,missingTransitionDiagnosed:true}));
     if(process.env.SCREENSHOT_ARCHIVE_FIXTURE){
         const {writeFile}=await import('node:fs/promises');
         await writeFile(process.env.SCREENSHOT_ARCHIVE_FIXTURE,JSON.stringify({raw,choices,
             settings:{gym:{gyms,defaultGymId:p.gym.defaultGymId,mappings:[],resolutions:[]},injuries:false,profile:null},
             nextDay:first.days[0].id,activeId:active.id,inactiveId:incompatible.id,draftId:first.id,
-            eligibility:migrated.plan.weeks.map(w=>({allowBodyweight:w.constructionLimits.swapPolicy.allowBodyweight,excludedExerciseIds:w.constructionLimits.swapPolicy.excludedExerciseIds}))}));
+            eligibility:migrated.plan.weeks.map(w=>({allowBodyweight:w.constructionLimits.swapPolicy.allowBodyweight,excludedExerciseIds:w.constructionLimits.swapPolicy.excludedExerciseIds,allowSupersets:w.constructionLimits.swapPolicy.allowSupersets}))}));
     }
 });
 

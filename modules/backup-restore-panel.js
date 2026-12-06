@@ -448,7 +448,18 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                     _jsx('strong',{children:programming.reviewedSources+' reviewed · '+programming.unresolvedSources+' unresolved'}),
                     ...programming.sources.map(s=>_jsxs('div',{children:[
                         _jsx('h4',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
-                        s.status==='source_unresolved'?_jsx('p',{children:'Blocked: '+formatReason(s.reason)+(s.detailReason?' — '+formatReason(s.detailReason):'')}):
+                        s.status==='source_unresolved'?_jsxs('div',{role:'alert',children:[
+                            _jsx('p',{children:'Blocked: '+formatReason(s.reason)+(s.detailReason?' — '+formatReason(s.detailReason):'')}),
+                            s.pairIssue&&_jsxs('div',{'data-transfer-pair-diagnostic':true,children:[
+                                _jsx('p',{children:'Saved pair in original week '+s.pairIssue.week+' · '+s.pairIssue.day+(s.pairIssue.pairId?' · '+s.pairIssue.pairId:'')}),
+                                s.pairIssue.reason==='LEGACY_PAIR_REVIEW_REQUIRED'?_jsxs('div',{children:[
+                                    _jsx('p',{children:'A saved pair needs explicit transition timing and permission in its original block. Enter your actual transition time, then review again. A prohibited or incompatible pair stays blocked.'}),
+                                    _jsxs('label',{children:['Transition seconds (5–120)',_jsx(UiField,{type:'number',min:5,max:120,step:1,
+                                        value:choices[sourceKey(s)]?.pairTransitionSeconds??'',disabled:reviewLocked,
+                                        onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
+                                ]}):_jsx('p',{children:'This pair needs a compatible reviewed representation. Your original training is unchanged; no pair or working sets have been removed.'})
+                            ]})
+                        ]}):
                         ['completed_cycle_archived','inactive_cycle_archived'].includes(s.status)?_jsx('p',{children:'Inactive cycle: preserved in archive only'}):
                         _jsxs('div',{children:[
                             _jsx('p',{children:s.continuousRehearsal?'Inactive continuous archive · '+s.representationChanges+' representation changes · activation blocked':s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),

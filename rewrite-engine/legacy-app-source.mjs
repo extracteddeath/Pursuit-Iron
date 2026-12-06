@@ -1,7 +1,7 @@
 import {parseStoredData,nextSessionCursor} from '../modules/engine-api.js';
 import {captureLegacyProgram,captureLegacyCycle} from './legacy-capture.mjs';
 import {fingerprint} from './plan-operations.mjs';
-import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
+import {deriveLegacyMigrationContract,savedBlockSupersets} from './legacy-migration-contract.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const fail=(reason,detail=null)=>({status:'legacy_app_source_unresolved',reason,detail,packet:null});
@@ -458,7 +458,8 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
                 ...(q.techniqueMigrationMode!==undefined?{techniqueMigrationMode:q.techniqueMigrationMode}:{}),
                 ...(q.advancedProgressionMode!==undefined?{advancedProgressionMode:q.advancedProgressionMode}:{}),
                 ...(q.repRangeMigrationMode!==undefined?{repRangeMigrationMode:q.repRangeMigrationMode}:{}),
-                ...(q.pairTransitionSeconds!==undefined?{pairTransitionSeconds:q.pairTransitionSeconds}:{}),preferences:{
+                ...(q.pairTransitionSeconds!==undefined?{pairTransitionSeconds:q.pairTransitionSeconds}:{}),
+                ...(s.kind==='cycle'&&programs.some(savedBlockSupersets)&&!programs.every(savedBlockSupersets)?{pairPolicyMode:'saved_blocks'}:{}),preferences:{
                     name:typeof saved?.name==='string'&&saved.name.trim()?saved.name:s.id,
                     ...(typeof split==='string'&&programs.every(x=>x.config?.split===split)?{split}:{}),
                     includeWarmups:q.includeWarmups,allowSupersets:programs.every(x=>x.nextEngine?.request?.restrictions?.allowSupersets===true&&!x.config?.noSupersets)
@@ -488,7 +489,10 @@ export async function reviewInitialTransferProgramming(storage,options={}){
         const sources=batch.packet.results.map(r=>{
             const entry={kind:r.kind,id:r.sourceId,status:r.status};
             if(r.status==='source_unresolved')return {...entry,reason:r.reason,
-                detailReason:typeof r.detail?.reason==='string'?r.detail.reason:null};
+                detailReason:typeof r.detail?.reason==='string'?r.detail.reason:
+                    typeof r.detail?.paired?.reason==='string'?r.detail.paired.reason:null,
+                ...(r.detail?.paired?{pairIssue:{week:r.detail.week,day:r.detail.day,reason:r.detail.paired.reason,
+                    ...(typeof r.detail.paired.detail==='string'?{pairId:r.detail.paired.detail}:{})}}:{})};
             if(archiveOnlyResult(r))return {...entry,historyRows:r.evidence.historyRows};
             return {...entry,protectedThrough:r.protectedThrough??null,
                 ...(r.continuousRehearsal?{continuousRehearsal:true,mode:r.candidate.mode,renewalRequirements:structuredClone(r.candidate.renewalRequirements)}:{}),

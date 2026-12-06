@@ -14,6 +14,10 @@ const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight','external_load']);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const sorted=a=>[...new Set(a)].sort();
+export const savedBlockSupersets=p=>p.nextEngine?.request?.restrictions?.allowSupersets===true&&!p.config?.noSupersets;
+export function legacyPairAuthorized(request,program){
+    return savedBlockSupersets(program)&&(request.preferences.allowSupersets===true||request.pairPolicyMode==='saved_blocks');
+}
 export function legacyBlockEligibility(r){
     return {allowBodyweight:r.equipment.bodyweight==='allow',excludedExerciseIds:sorted(r.preferences.avoidedExercises)};
 }
@@ -42,6 +46,9 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
         const p=capture.packet,cycle=capture.status==='legacy_cycle_capture_ready';
         const programs=cycle?p.source.programs:[p.source.program],used=new Set(n.proposal.weeks.map(w=>w.programId));
         const requests=programs.filter(p=>used.has(p.id)).map(p=>p.nextEngine?.request);
+        if(request.pairPolicyMode!==undefined&&(request.pairPolicyMode!=='saved_blocks'||!cycle||
+            !programs.some(savedBlockSupersets)||programs.every(savedBlockSupersets)))
+            return fail('EXACT_BLOCK_PAIR_POLICY_REQUIRED');
         if(requests.some(r=>!r||!Array.isArray(r.equipment?.available)||!r.equipment.available.every(key)||
             !['allow','exclude'].includes(r.equipment.bodyweight)||!Array.isArray(r.preferences?.avoidedExercises)||
             !r.preferences.avoidedExercises.every(key)||!Array.isArray(r.schedule?.days)||
@@ -86,7 +93,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                 days.push({id:s.dayId,intent:s.intent,maximumSeconds,overheadSeconds:420,
                     maxVisits:s.rows.length,maxBarbellVisits:Math.min(cap,s.rows.length),equipmentOverride:structuredClone(dayEquipment)});
                 const paired=reviewLegacyPairs({session:s,catalog:defs,transitionSeconds:request.pairTransitionSeconds,
-                    authorized:request.preferences.allowSupersets===true&&r.restrictions.allowSupersets===true&&!program.config.noSupersets});
+                    authorized:legacyPairAuthorized(request,program)});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 let seconds=420,techniqueLegacy=0,techniqueRewrite=0;
@@ -152,6 +159,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             ...(request.repRangeMigrationMode!==undefined?{repRangeMigrationMode:request.repRangeMigrationMode}:{}),
             ...(percentage?{percentageBindings:structuredClone(request.percentageBindings),percentageSuffixFingerprint:percentage.reviewFingerprint}:{}),
             ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
+            ...(request.pairPolicyMode!==undefined?{pairPolicyMode:request.pairPolicyMode}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};
         const evidence={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,normalizationFingerprint:n.reviewFingerprint,
             contract,clock};

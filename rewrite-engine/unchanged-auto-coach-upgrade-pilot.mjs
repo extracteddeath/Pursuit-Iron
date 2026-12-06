@@ -303,6 +303,12 @@ async function verifyScreenshotArchive(browser,origin){
         await page.evaluate(()=>{const f=[...document.querySelectorAll('fieldset')].find(e=>e.querySelector('legend')?.textContent.includes('SekuFit fixture'));
             for(const box of f.querySelectorAll('details input[type="checkbox"]'))if(!box.checked)box.click();});
         await click('Review candidate programming');
+        await page.waitForSelector('[data-transfer-pair-diagnostic]',{visible:true,timeout:45000});
+        assert.match(await page.$eval('[data-transfer-pair-diagnostic]',e=>e.textContent),/transition/i);
+        await page.evaluate(()=>{const input=document.querySelector('[data-transfer-pair-diagnostic] input');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'10');
+            input.dispatchEvent(new Event('input',{bubbles:true}));});
+        await click('Review candidate programming');
         await page.waitForFunction(()=>document.querySelector('[data-transfer-programming-review]')?.textContent.includes('2 reviewed · 0 unresolved'),{timeout:45000});
         await click('Use flexible scheduling for remaining unreviewed plans');
         await click('Review calendar continuity');
@@ -359,7 +365,7 @@ async function verifyScreenshotArchive(browser,origin){
                 exactHistory:JSON.stringify(a.records.map(r=>r.record))===JSON.stringify(raw.history),gyms:w.gymRegistry.gyms.length,
                 draftExact:JSON.stringify(a.drafts?.[0]?.draft)===JSON.stringify(raw.drafts[f.draftId]),
                 inactive:a.inactiveCycles?.[0]?.id===f.inactiveId,verified:await verifyLibraryMaterialization(w),
-                blockEligibility:JSON.stringify(w.plans[0].weeks.map(w=>({allowBodyweight:w.constructionLimits.swapPolicy.allowBodyweight,excludedExerciseIds:w.constructionLimits.swapPolicy.excludedExerciseIds})))===JSON.stringify(f.eligibility)};
+                blockEligibility:JSON.stringify(w.plans[0].weeks.map(w=>({allowBodyweight:w.constructionLimits.swapPolicy.allowBodyweight,excludedExerciseIds:w.constructionLimits.swapPolicy.excludedExerciseIds,allowSupersets:w.constructionLimits.swapPolicy.allowSupersets})))===JSON.stringify(f.eligibility)};
         },fixture,result.selected);
         const expected={sourceUnchanged:true,authority:true,selected:true,plans:1,records:84,unknown:39,exactHistory:true,gyms:2,draftExact:true,inactive:true,verified:true,blockEligibility:true};
         assert.deepEqual(await check(),expected);

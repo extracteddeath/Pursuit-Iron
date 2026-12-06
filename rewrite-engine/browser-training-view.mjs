@@ -122,8 +122,8 @@ function ReviewedWeekRoster({week}){
         week.sessions.map(s=>h('div',{key:s.dayId},
             h('h4',null,s.label??label(s.dayId)),sessionOutline(s))));
 }
-function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,undoBlocked=false}){
-    const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked||done&&row.kind!=='extension';
+function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false}){
+    const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
     return h(UiCard,{as:'section','data-row-id':row.id,'data-row-status':row.status,className:'wpb-rewrite-card'},
         h('h3',null,label(row.identity.exerciseId)+' · '+(row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.position??row.kind)),
@@ -138,6 +138,8 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
         h(UiTag,null,label(row.status)),
         done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
         groupBlocked&&h('p',{'data-group-order-blocked':true},'Complete or skip the next set in the exercise sequence first.'),
+        extensionBlocked&&h('p',{'data-extension-order-blocked':true},'Complete or stop the current amplifier stage first.'),
+        editBlocked&&done&&h('p',null,'This actual is protected by its recorded amplifier sequence.'),
         editable&&h('form',{key:JSON.stringify([row.status,row.actual??row.target]),onSubmit:event=>{
             event.preventDefault();
             const f=new FormData(event.currentTarget),load=f.get('load'),reps=f.get('reps'),rir=f.get('rir');
@@ -156,7 +158,7 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
         h('details',null,h('summary',null,'Set feedback'),
             actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
         action(done?'Save actual':'Complete set',undefined,busy,'primary',{type:'submit'})),
-        row.status==='pending'&&!groupBlocked&&action(row.kind==='extension'?'Stop extensions':'Skip set',
+        row.status==='pending'&&!groupBlocked&&!extensionBlocked&&action(row.kind==='extension'?'Stop extensions':'Skip set',
             ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy||undoBlocked));
 }
@@ -1156,6 +1158,7 @@ export function RewriteTrainingScreen({session}){
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
     const focusRow=nextWorkoutFocusRow(active);
+    const pendingExtension=active?.rows.find(r=>r.kind==='extension'&&r.status==='pending');
     const focusGroup=focusRow?groupFor(active,focusRow.id):null;
     const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
     function run(command,after,resultIsScreen=false){
@@ -1864,7 +1867,9 @@ export function RewriteTrainingScreen({session}){
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
                     h(WorkoutRow,{row,busy,onEvent:event,previous,showLast,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
-                        undoBlocked:!groupAllowsUndo(active,row),
+                        extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,
+                        editBlocked:row.kind!=='extension'&&active.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId),
+                        undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true}));
             }),

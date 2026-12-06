@@ -235,6 +235,25 @@ try{
             assert.equal(await page.evaluate(()=>!!document.querySelector('[data-program-chooser]')),false);
             await clickText('Switch program');
             await visible('[data-program-chooser]');
+            const searchSelector='[data-program-chooser] input[type=search]';
+            await page.waitForSelector(searchSelector);
+            await page.type(searchSelector,'FRESH verification');
+            await page.waitForFunction(()=>document.querySelectorAll('[data-program-chooser] .wpb-rewrite-program-option').length===1);
+            assert.equal(await page.$eval('[data-program-chooser] .wpb-rewrite-program-option',e=>e.textContent),'Fresh install verification');
+            await clickText('Clear search');
+            await page.waitForFunction(()=>document.querySelectorAll('[data-program-chooser] .wpb-rewrite-program-option').length===2);
+            await page.type(searchSelector,'no such training program');
+            await page.waitForFunction(()=>document.querySelector('[data-program-chooser]')?.textContent.includes('No matching programs.'));
+            await clickText('Clear search');
+            await page.waitForFunction(()=>document.querySelectorAll('[data-program-chooser] .wpb-rewrite-program-option').length===2);
+            for(const width of [360,430]){
+                await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                const fit=await page.evaluate(()=>{const main=document.querySelector('.wpb-rewrite-training');
+                    const chooser=main.querySelector('[data-program-chooser]');
+                    return main.scrollWidth<=main.clientWidth+1&&chooser.scrollWidth<=chooser.clientWidth+1;});
+                assert.equal(fit,true,'program chooser fits '+width+'px mobile viewport');
+            }
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await clickText('Fresh install verification');
             await page.waitForFunction(()=>document.querySelector('main header')?.textContent.includes('Fresh install verification'),{timeout:30000});
             const selected=await probe();

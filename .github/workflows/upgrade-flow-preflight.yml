@@ -18,10 +18,10 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node scripts/finalize-release.mjs --next-build
-      - run: PURSUIT_RELEASE_BASE=3683606017934aa792079d7cbe7c39689f2fc7d5 node scripts/verify-release.mjs
+      - run: PURSUIT_RELEASE_BASE=1547cef48f8a11f9abfc06e2c42ffc4a12b48120 node scripts/verify-release.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/transfer-mobile-hotfix-pilot.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
-      - run: node --test --test-name-pattern='a completed saved cycle is explicitly archived' rewrite-engine/legacy-migration-candidate.test.mjs
+      - run: node --test --test-name-pattern='a completed saved cycle is explicitly archived|screenshot-shaped inactive incompatible cycle' rewrite-engine/legacy-migration-candidate.test.mjs
       - name: Build isolated engine rehearsal package
         id: rehearsal
         run: node scripts/engine-rehearsal-package.mjs create "$RUNNER_TEMP/pursuit-engine-rehearsal"

@@ -1021,6 +1021,109 @@ test('a completed saved cycle is explicitly archived without creating a new trai
     assert.equal((await db.read()).legacyLibraryStage.archive.store,raw);
 });
 
+test('screenshot-shaped inactive incompatible cycle and exact draft archive preserve active week 10 and all 84 records',async()=>{
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
+        blocks:[{phase:'hypertrophy_accumulation',weeks:10},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
+        config:{...config,split:'ulppl',days:5,session:'s120',noSupersets:true,noBodyweight:true,deload:false,progressionStyle:'double'},
+        adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('screenshot-active')});
+    const active={...built.cycle,name:'SekuFit fixture',done:false,activeBlock:0};
+    const first=built.blocks[0];
+    assert.equal(first.config.weeks,10);
+    const originalRecords=completedHistory(first).filter(r=>r.weekIndex<10);
+    assert.equal(originalRecords.length,45);
+    const unknown=Array.from({length:39},(_,i)=>({...structuredClone(originalRecords[i]),id:'deleted-history-'+i,programId:'deleted-program'}));
+    const night=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',
+        blocks:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
+        config:{...config,split:'ulppl',days:5,session:'s90',noSupersets:true,noBodyweight:true,deload:false,progressionStyle:'double'},
+        adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('screenshot-night')});
+    const incompatible={...night.cycle,name:'Night Shift fixture',engineSource:'legacy',done:false};
+    const draft={...structuredClone(first),name:'Unsaved fixture edits'};
+    const gym=id=>({id,name:id,equipment:[...config.equipment],limitUnit:'lb',limits:{},inventory:{dumbbell:[5,10,15,20,25,30,35,40,45,50,60,70,80,90,100]},
+        barWeights:{unit:'lb',barbell:45,smith:25},platePairs:{lb:{'2.5':2,'5':2,'10':2,'25':2,'45':4}},machineVariants:{}});
+    const blob={v:STORE_VERSION,savedAt:1000,saved:[...built.blocks,...night.blocks],cycles:[active,incompatible],
+        history:[...originalRecords,...unknown],custom:[],drafts:{[first.id]:draft},pinnedId:first.id,unit:'lb',warmupCard:false,
+        gyms:[gym('fixture-a'),gym('fixture-b')],activeGymId:'fixture-a'};
+    const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]),legacy={getItem:k=>data.get(k)??null,setItem(){throw Error('Original source must stay read-only');}};
+    const ownership={require(){},writable:()=>true},baseCatalog=EXERCISES;
+    const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming,prepareInitialTransferProgramming,reviewInactiveLegacyCycleArchive}=await import('./legacy-app-source.mjs');
+    const {reviewInitialTransferContinuity,reviewInitialTransferAssembly,readArchivedLegacyHistory}=await import('./legacy-library-stage.mjs');
+    const {reviewInitialTransferSettings}=await import('./legacy-settings.mjs');
+    const {legacyStockCompatible}=await import('./load-inventory.mjs');
+    const hint=await reviewInitialLegacyTransfer(legacy,{ownership});
+    assert.equal(hint.status,'initial_transfer_inventory_ready',JSON.stringify(hint));
+    assert.equal(hint.sources.length,2);
+    assert.equal(hint.sources.find(s=>s.current).id,active.id);
+    assert.equal(hint.sources.find(s=>s.current).nextWorkout.week,10);
+    assert.equal(hint.sources.find(s=>s.id===incompatible.id).inactiveArchiveReady,true);
+    assert.equal(hint.history.total,84);assert.equal(hint.history.deletedOrUnknownSource,39);assert.equal(hint.gymCount,2);
+    const choices=[{kind:'cycle',sourceId:active.id,disposition:'migrate_suffix',currentWeekMode:'include_unstarted',
+        engineRirResolution:'upper',includeWarmups:false,manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',
+        techniqueMigrationMode:'reviewed_replacement',advancedProgressionMode:'reviewed_preservation',repRangeMigrationMode:'reviewed_preservation'},
+        {kind:'cycle',sourceId:incompatible.id,disposition:'archive_incompatible_inactive_cycle'}];
+    const intent={ownership,baseCatalog,inventoryFingerprint:hint.inventoryFingerprint,choices};
+    assert.equal((await prepareInitialTransferProgramming(legacy,intent)).reason,'EXACT_DRAFT_ARCHIVE_CONSENT_REQUIRED');
+    for(const q of choices)q.archiveDraftIds=[first.id];
+    const inventory=await reviewLegacyLibraryInventory(legacy,{ownership});
+    assert.equal((await reviewInactiveLegacyCycleArchive(legacy,inventory.packet,active.id)).status,'legacy_app_source_unresolved');
+    const programming=await reviewInitialTransferProgramming(legacy,intent);
+    assert.equal(programming.status,'initial_transfer_programming_review',JSON.stringify(programming));
+    assert.equal(programming.unresolvedSources,0,JSON.stringify(programming));
+    assert.equal(programming.sources.find(s=>s.id===incompatible.id).status,'inactive_cycle_archived');
+    const today=new Date().toISOString().slice(0,10),calRequest={...intent,programmingFingerprint:programming.reviewFingerprint,today,
+        sourceCalendars:[{kind:'cycle',sourceId:active.id,mode:'flexible'}]};
+    const continuity=await reviewInitialTransferContinuity(legacy,calRequest);
+    assert.equal(continuity.status,'initial_transfer_continuity_review',JSON.stringify(continuity));
+    assert.equal(continuity.sources.find(s=>s.sourceId===active.id).next.weekIndex,10);
+    assert.equal(continuity.sources.find(s=>s.sourceId===active.id).next.dayId,first.days[0].id);
+    const settingsRequest={...calRequest,continuityFingerprint:continuity.reviewFingerprint};
+    const settings=await reviewInitialTransferSettings(legacy,settingsRequest);
+    assert.equal(settings.status,'initial_transfer_settings_review',JSON.stringify(settings));
+    const p=settings.proposal;
+    assert.equal(p.gym.gyms.length,2);assert.deepEqual(p.blockers,[]);
+    const gyms=p.gym.gyms.map(g=>{
+        const stocks=[...g.stocks,
+            {id:'fixture-machine',label:'Fixture machine',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}},
+            {id:'fixture-cable',label:'Fixture cable',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}},
+            {id:'fixture-external',label:'Fixture external',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}},
+            {id:'fixture-bodyweight',label:'Fixture bodyweight',inventory:{kind:'exact',unit:'lb',loads:[0]}}];
+        const stockIds={barbell_total:'bar:barbell',smith_total:'bar:smith',dumbbell_per_hand:'rack:dumbbell',
+            machine_stack:'fixture-machine',cable_stack:'fixture-cable',external_load:'fixture-external',bodyweight:'fixture-bodyweight'};
+        assert.deepEqual(g.issues,[]);
+        const movements=p.requiredMovements.map(m=>{
+            const stockId=stockIds[m.loadingConventions[0]];
+            assert.ok(legacyStockCompatible(stocks.find(s=>s.id===stockId),m.loadingConventions),JSON.stringify(m));
+            return {exerciseId:m.id,defaultId:'reviewed',variants:[{id:'reviewed',label:m.name,active:true,stockId,attachments:['none'],defaultAttachmentId:'none'}]};
+        });
+        return {id:g.gymId,label:g.label,active:true,equipment:g.equipment,stocks,movements};
+    });
+    const assembly=await reviewInitialTransferAssembly(legacy,{...settingsRequest,operationId:'screenshot-archive-assembly',
+        settings:{gym:{gyms,defaultGymId:p.gym.defaultGymId,mappings:[],resolutions:[]},injuries:false,profile:null}});
+    assert.equal(assembly.status,'initial_transfer_assembly_review',JSON.stringify({reason:assembly.reason,detail:assembly.detail}));
+    assert.equal(assembly.workspace.plans.length,1);
+    assert.equal(assembly.workspace.gymRegistry.gyms.length,2);
+    assert.equal(assembly.workspace.legacyLibraryStage.archive.store,raw);
+    assert.ok(await verifyLibraryStageArchive(assembly.workspace));
+    const history=await readArchivedLegacyHistory(assembly.workspace,{limit:100});
+    assert.equal(history.total,84);assert.deepEqual(history.records.map(r=>r.record),blob.history);
+    assert.equal(history.inactiveCycles[0].id,incompatible.id);assert.deepEqual(history.drafts[0].draft,draft);
+    const password='screenshot archive regression',backup=await createEncryptedWorkspaceBackup(assembly.workspace,password);
+    assert.equal(backup.status,'encrypted_backup_ready');
+    const initial={revision:0,plans:[],history:[],activeWorkout:null},recoveryDb=storage(initial);
+    const restored=await reviewWorkspaceRestore(initial,backup.backup,password);
+    assert.equal(restored.status,'workspace_restore_review',JSON.stringify(restored));
+    const recovery=createBrowserTrainingController({...recoveryDb,compareAndSwapRestore:recoveryDb.compareAndSwap});
+    const safety=await recovery.exportBackup(password);
+    const applied=await recovery.restoreBackup({backup:backup.backup,password,review:restored,
+        approval:{accepted:true,fingerprint:restored.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+    assert.equal(applied.status,'workspace_restored',JSON.stringify(applied));
+    const recovered=await recoveryDb.read();
+    assert.equal(recovered.legacyLibraryStage.archive.store,raw);
+    assert.equal((await readArchivedLegacyHistory(recovered,{limit:100})).total,84);
+    assert.equal(recovered.gymRegistry.gyms.length,2);
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('SCREENSHOT_ARCHIVE_ASSEMBLY_RECOVERY',JSON.stringify({activeWeek:10,activeDay:first.days[0].id,records:84,unknown:39,gyms:2,drafts:1,inactiveCycles:1,byteExact:true}));
+});
+
 test('staged legacy load review uses exact saved source and physical inventory, not synthetic receipts',async()=>{
     const {current}=await ordinaryFixture(),program=current.program;
     const history=completedHistory(program).slice(0,program.days.length);

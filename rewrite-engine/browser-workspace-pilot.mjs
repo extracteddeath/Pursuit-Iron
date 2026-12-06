@@ -1028,6 +1028,9 @@ export async function runBrowserAutoCoachPilot(){
             for(const id of pairOrder.slice(1)){tick(180000);await submit(id);}
             (await pairWait(()=>pairButton('Finish workout'),'all paired sets complete')).click();
             await pairWait(()=>pairButton('Home')&&!pairHost.querySelector('[data-row-id]'),'paired finish');
+            const completion=await pairWait(()=>pairHost.querySelector('[data-workout-completion]'),'committed workout summary');
+            check(completion.textContent.includes('Workout saved')&&!completion.querySelector('[data-workout-pr]'),
+                'new equipment baseline does not manufacture personal records');
             const pairedFinished=await store.read();
             check(!pairedFinished.activeWorkout&&pairedFinished.finishedWorkouts.length===coachFinished.finishedWorkouts.length+1&&
                 pairedFinished.coachingReceipts.length===coachFinished.coachingReceipts.length+2&&

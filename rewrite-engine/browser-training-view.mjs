@@ -1206,6 +1206,34 @@ function BuilderForm({busy,onReview,failedReview}){
         action('Review new plan',undefined,busy,'primary',{type:'submit'}));
 }
 
+
+function QueuedTopologyReview({busy,onReview}){
+    const [split,setSplit]=useState(false),[frequency,setFrequency]=useState(false);
+    return h('div',{'data-queued-topology-review':true},
+        h('p',null,'Your saved next-round settings may change the split or training frequency. Allow only changes you intend to review; nothing is applied yet.'),
+        h('label',null,h('input',{type:'checkbox',checked:split,disabled:busy,onChange:e=>setSplit(e.target.checked)}),' Review a change of split'),
+        h('label',null,h('input',{type:'checkbox',checked:frequency,disabled:busy,onChange:e=>setFrequency(e.target.checked)}),' Review a change of weekly training frequency'),
+        action('Review saved next round',()=>onReview([...(split?['split']:[]),...(frequency?['frequency']:[])]),busy,'primary'));
+}
+function QueuedRoundConsent({review,busy,onApply}){
+    const [preferences,setPreferences]=useState(false),[dose,setDose]=useState(false);
+    const t=review.proposal.transition,m=t.preferenceReview.queued;
+    return h('div',{'data-queued-round-consent':true},
+        h('h3',null,'Accept the saved next round'),
+        h('p',null,label(m.goal)+' · '+label(m.split)+' · '+m.days+' days per week · '+label(m.volumeApproach)),
+        h('details',null,h('summary',null,'Exact preference changes'),
+            h('ul',null,Object.entries(m).filter(([k])=>k!=='schemaVersion').map(([k,v])=>h('li',{key:k},
+                label(k)+': '+JSON.stringify(t.preferenceReview.before[k]??null)+' → '+JSON.stringify(v))))),
+        h('p',null,'Compare the next round with your last productive week. Reductions in direct work and fractional credits are shown separately, including planned phase changes.'),
+        h('div',null,t.doseLossReview.weeks.map(w=>h('details',{key:w.weekId,open:w===t.doseLossReview.weeks[0]},
+            h('summary',null,'Week '+w.weekId.split(':').at(-1)+' · '+label(w.phase)+' · '+w.workingSets+' working sets'),
+            h('ul',null,w.losses.map(d=>h('li',{key:d.id},label(d.id.replaceAll('.',' '))+': '+d.before/1000+' → '+d.after/1000)))))),
+        h('label',null,h('input',{type:'checkbox',checked:preferences,disabled:busy,onChange:e=>setPreferences(e.target.checked)}),' I accept these exact preference changes.'),
+        h('label',null,h('input',{type:'checkbox',checked:dose,disabled:busy,onChange:e=>setDose(e.target.checked)}),' I accept the listed dose reductions.'),
+        action('Apply consented next round',()=>onApply({queuedPreferenceFingerprint:t.preferenceFingerprint,
+            queuedDoseLossFingerprint:t.doseLossFingerprint}),busy||!preferences||!dose,'primary'));
+}
+
 export function RewriteTrainingScreen({session}){
     const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
         [busy,setBusy]=useState(false),[message,setMessage]=useState(''),
@@ -1541,9 +1569,9 @@ export function RewriteTrainingScreen({session}){
             if(result.status==='operation_review')setSettingsReview(result);
         });
     };
-    const reviewNextBlock=()=>{
+    const reviewNextBlock=(userDirectedChanges=[])=>{
         setSettingsReview(null);
-        return run(()=>session.reviewNextBlock({workspaceRevision:screen.workspaceRevision}),result=>{
+        return run(()=>session.reviewNextBlock({workspaceRevision:screen.workspaceRevision,userDirectedChanges}),result=>{
             if(result.status==='renewal_review_ready'){
                 setSettingsReview(result.review);setMessage('Review '+label(result.action.replace(/^review_/,''))+' before continuing.');
             }else setMessage(label(result.detail?.review?.reason??result.reason??'Renewal requires review'));
@@ -1567,8 +1595,8 @@ export function RewriteTrainingScreen({session}){
             else if(result.status==='operation_unchanged')setMessage('Already up to date. No programming changes were needed.');
         });
     };
-    const applySettings=()=>run(()=>session.acceptPlanSettings({accepted:true,
-        fingerprint:settingsReview.approvalFingerprint}),result=>{
+    const applySettings=(queuedConsent={})=>run(()=>session.acceptPlanSettings({accepted:true,
+        fingerprint:settingsReview.approvalFingerprint,...queuedConsent}),result=>{
         if(['transaction_committed','transaction_already_applied'].includes(result.status)){
             setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setBuilderOpen(false);
         }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setSettingsReview(null);
@@ -1580,8 +1608,9 @@ export function RewriteTrainingScreen({session}){
     });
     const visibleSettings=settingsReview?.proposal.workspaceRevision===screen?.workspaceRevision&&
         (settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId||settingsReview?.proposal.sourcePlanId===null)?settingsReview:null;
-    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','restart_archived','create_program','create_cycle','create_continuous','advance_continuous'].includes(visibleSettings.proposal.operation);
+    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','restart_archived','create_program','create_cycle','create_continuous','advance_continuous','advance_legacy_queued_round'].includes(visibleSettings.proposal.operation);
     const removalReview=visibleSettings?.proposal.operation==='remove_planned_deload';
+    const queuedReview=visibleSettings?.proposal.operation==='advance_legacy_queued_round';
     const lastPlanWeek=v?.plan.weeks.at(-1);
     const finalRecovery=lastPlanWeek?.phase==='recovery'&&v.plan.weeks.some(w=>w.blockId!==lastPlanWeek.blockId)&&
         v.plan.weeks.filter(w=>w.blockId===lastPlanWeek.blockId).every(w=>w.phase==='recovery'&&w.status==='planned')&&
@@ -1699,7 +1728,9 @@ export function RewriteTrainingScreen({session}){
         v&&page==='Program'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
             section('Next training block',h('div',null,
                 h('p',null,'Review your actual completed training before continuing. Recovery and phase changes require approval.'),
-                action('Review next training block',reviewNextBlock,busy,'primary'))),
+                v.plan.legacyContinuousRehearsal&&v.plan.continuous.preset==='auto_coach'&&!v.plan.legacyQueuedRenewal?
+                    h(QueuedTopologyReview,{key:v.plan.id+':'+v.plan.revision,busy,onReview:reviewNextBlock}):
+                    action('Review next training block',()=>reviewNextBlock(),busy,'primary'))),
         v&&page==='Program'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active,onReview:reviewSettings})),
         page==='Program'&&visibleSettings&&section(removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
@@ -1783,7 +1814,8 @@ export function RewriteTrainingScreen({session}){
                         h('ul',null,visibleSettings.proposal.diff.map((d,i)=>h('li',{key:i},
                             label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
                             (d.availability?' · '+label(d.availability):'')))))),
-            action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',applySettings,busy,'primary'),
+            queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
+                action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
         ['Program','Plan'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',

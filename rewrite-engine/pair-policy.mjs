@@ -35,7 +35,7 @@ export function normalizePairs(pairs,options){
             !['superset','ordered_sequence'].includes(p.kind))
             return fail('INVALID_OR_DUPLICATE_PAIR',p?.id);
         const [a,b]=p.optionIds.map(id=>byId.get(id));
-        if(!a||!b||a.dayId!==b.dayId||a.requiredSets<2||b.requiredSets<2||
+        if(!a||!b||a.dayId!==b.dayId||!int(a.requiredSets,p.kind==='superset'?2:1,20)||!int(b.requiredSets,p.kind==='superset'?2:1,20)||
             a.requiredSets!==a.maximumSets||b.requiredSets!==b.maximumSets||
             (a.extensionSeconds??0)>0||(b.extensionSeconds??0)>0)
             return fail('PAIR_REQUIRES_FIXED_SAME_DAY_VISITS',p.id);

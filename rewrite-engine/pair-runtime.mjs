@@ -18,9 +18,14 @@ export function compileRuntimeGroups(input,rows){
             return bad('INVALID_EXECUTION_GROUP');
         const [a,b]=g.optionIds.map(s=>exercises.get(s));
         const [ar,br]=g.optionIds.map(s=>rows.filter(r=>r.identity.slotId===s));
-        if(a.technique!==undefined||b.technique!==undefined||
-            [ar,br].some(rs=>rs.length<2||rs.some(r=>r.kind!=='working')))
+        if(a.technique!==undefined||b.technique!==undefined)
             return bad('GROUP_REQUIRES_WORKING_ROWS_ONLY');
+        if(g.kind==='superset'&&[ar,br].some(rs=>rs.length<2||rs.some(r=>r.kind!=='working')))
+            return bad('GROUP_REQUIRES_WORKING_ROWS_ONLY');
+        // Serial execution retains each member's own preparatory rows.
+        if(g.kind==='ordered_sequence'&&[ar,br].some(rs=>!rs.some(r=>r.kind==='working')||
+            rs.some(r=>!['warmup','working'].includes(r.kind))))
+            return bad('ORDERED_SEQUENCE_REQUIRES_ORDINARY_ROWS');
         const ai=input.exercises.indexOf(a),bi=input.exercises.indexOf(b);
         if(bi!==ai+1)return bad('GROUP_ORDER_NOT_CONTIGUOUS');
         let schedule=null,ordered;

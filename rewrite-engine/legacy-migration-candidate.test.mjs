@@ -7,7 +7,7 @@ import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {markUserPrescriptionOverride,getNextShellCell,snapshotIssuedShellRoster} from '../modules/next-engine/shell-projection.js';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
-import {issueWorkout} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout} from './session-runtime.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
@@ -537,6 +537,40 @@ test('saved equal-set noninterfering supersets preserve exact identities and exp
     assert.deepEqual(custom,original);
     const unsupported=structuredClone(custom);unsupported.rows[1].sourceTechnique={type:'myoreps'};
     assert.equal(reviewLegacyPairs({session:unsupported,catalog:EXERCISE_MAP,migrationMode:'reviewed_sequential'}).reason,'LEGACY_SEQUENTIAL_PAIR_REQUIRES_SUPPORTED_ORDINARY_ROWS');
+
+    const makeExercise=(slotId,exerciseId,role,sets,restSeconds,warmups=[])=>({
+        identity:{slotId,exerciseId,gymId:'fixture',equipmentInstanceId:slotId,attachmentId:'none'},role,unit:'lb',activeSeconds:35,
+        targets:[...warmups,...Array.from({length:sets},()=>({kind:'working',load:40,reps:10,rir:2,unit:'lb',owner:'prescription',restSeconds}))]});
+    const warmup={kind:'warmup',load:20,reps:5,rir:null,unit:'lb',owner:'prescription',restSeconds:60};
+    const exercises=[makeExercise('a','db_curl','hypertrophy_isolation',3,120,[warmup]),makeExercise('b','hammer','hypertrophy_isolation',2,90)];
+    const issued=issueWorkout({workoutId:'serial-unequal',planRevision:'1',issuedAt:1000,exercises,
+        executionGroups:[{id:'serial',kind:'ordered_sequence',optionIds:['a','b'],schedule:null}],allowSupersets:false});
+    assert.equal(issued.status,'session_ready',JSON.stringify(issued));
+    let live=issued.state;
+    const rowIds=live.executionGroups[0].rowIds;
+    assert.deepEqual(rowIds.map(id=>live.rows.find(r=>r.id===id).identity.slotId),['a','a','a','a','b','b']);
+    const eventFor=(rowId,at,type='complete')=>{
+        const row=live.rows.find(r=>r.id===rowId);
+        return {id:'serial-'+(live.revision+1),type,workoutId:live.workoutId,expectedRevision:live.revision,at,rowId,
+            ...(type==='complete'?{actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}}:{})};
+    };
+    assert.equal(reduceWorkout(live,eventFor(rowIds[4],2000)).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
+    for(const [i,id] of rowIds.entries()){
+        const at=Math.max(live.lastEventAt+35000,live.timer?.deadline??0),row=live.rows.find(r=>r.id===id);
+        const result=reduceWorkout(live,eventFor(id,at));
+        assert.equal(result.status,'session_ready',JSON.stringify(result));
+        live=result.state;
+        assert.equal(live.timer.deadline,at+row.target.restSeconds*1000);
+        if(i<rowIds.length-1)assert.equal(live.timer.nextRowId,rowIds[i+1]);
+        const recovered=restoreWorkout(JSON.parse(JSON.stringify(live)));
+        assert.equal(recovered.status,'session_ready',JSON.stringify(recovered));
+        assert.deepEqual(recovered.state,live);
+        if(i===4)assert.equal(reduceWorkout(live,eventFor(rowIds[3],at+1000,'undo')).reason,'EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
+    }
+    const finish=reduceWorkout(live,{id:'serial-finish',type:'finish',workoutId:live.workoutId,expectedRevision:live.revision,at:live.lastEventAt+1000});
+    assert.equal(finish.status,'session_ready',JSON.stringify(finish));
+    assert.equal(finish.state.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,5);
+    console.log('SEQUENTIAL_PAIR_RUNTIME',JSON.stringify({workingSets:5,warmups:1,unequal:true,normalRest:true,orderEnforced:true,coldReplay:true,reverseUndoProtected:true}));
 });
 test('a generated legacy program with an explicitly saved compatible pair converts through the audited candidate',async()=>{
     let fixture=null;
@@ -594,7 +628,10 @@ test('a generated legacy program with an explicitly saved compatible pair conver
     // Execute the full migrated week, not just a numeric pair audit.
     // The equipment and calibration below are synthetic, deliberately
     // independent of any imported historical load authorization.
-    const plan=structuredClone(r.proposal.plan),originalSessions=structuredClone(plan.weeks[0].sessions);
+    for(const mode of ['superset','ordered_sequence']){
+    const plan=structuredClone(mode==='superset'?r.proposal.plan:sequenceCandidate.proposal.plan),originalSessions=structuredClone(plan.weeks[0].sessions);
+    // Verify week-local permission with a different plan-wide preference.
+    plan.preferences.allowSupersets=false;
     plan.calendar=initializeCalendar(plan).calendar;
     let state={revision:0,plans:[plan],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
     let completedSets=0,groupRows=0,timerChecks=0;
@@ -603,7 +640,7 @@ test('a generated legacy program with an explicitly saved compatible pair conver
         const today='2026-12-0'+(i+1),at=Date.parse(today+'T15:00:00Z'),p=state.plans[0],next=calendarToday(p,today);
         assert.equal(next.next.dayId,s.dayId);
         const start={expectedWorkspaceRevision:state.revision,expectedPlanRevision:p.revision,
-            planId:p.id,sessionId:next.next.id,today,issuedAt:at,workoutId:'migrated-pair-'+i,
+            planId:p.id,sessionId:next.next.id,today,issuedAt:at,workoutId:'migrated-pair-'+mode+'-'+i,
             equipment:s.exercises.map(e=>({slotId:e.slotId,gymId:'pair-fixture-gym',equipmentInstanceId:'fixture-'+e.exerciseId,
                 attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,40,45]},calibrationLoad:40}))};
         const issued=startScheduledWorkout(state,start);
@@ -626,7 +663,7 @@ test('a generated legacy program with an explicitly saved compatible pair conver
         };
         for(const group of groups){
             const [a,b]=group.optionIds;
-            assert.deepEqual(group.rowIds.map(id=>byId.get(id).identity.slotId),[a,b,a,b,a,b]);
+            assert.deepEqual(group.rowIds.map(id=>byId.get(id).identity.slotId),mode==='superset'?[a,b,a,b,a,b]:[a,a,a,b,b,b]);
             const invalid=eventFor(group.rowIds[1],at+1000),before=await fingerprint(state);
             assert.equal(applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,event:invalid}).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
             assert.equal(await fingerprint(state),before);
@@ -646,8 +683,9 @@ test('a generated legacy program with an explicitly saved compatible pair conver
                     const nextId=group.rowIds[groupIndex+1],nextRow=byId.get(nextId);
                     const earlier=state.activeWorkout.rows.filter(r=>r.status==='performed'&&
                         r.identity.slotId===nextRow.identity.slotId).at(-1);
-                    const expected=Math.max(time+group.schedule.transitionSeconds*1000,
-                        earlier?earlier.completedAt+Math.max(earlier.issuedTarget.restSeconds,earlier.target.restSeconds)*1000:0);
+                    const expected=mode==='superset'?Math.max(time+group.schedule.transitionSeconds*1000,
+                        earlier?earlier.completedAt+Math.max(earlier.issuedTarget.restSeconds,earlier.target.restSeconds)*1000:0):
+                        time+byId.get(id).target.restSeconds*1000;
                     assert.equal(timer.nextRowId,nextId);assert.equal(timer.deadline,expected);
                     timerChecks++;
                 }
@@ -665,8 +703,9 @@ test('a generated legacy program with an explicitly saved compatible pair conver
     assert.equal(state.plans[0].weeks[0].status,'completed');
     assert.deepEqual(state.plans[0].weeks[0].sessions,originalSessions);
     assert.equal(await fingerprint(current),originalSource);
-    console.log('LEGACY_PAIR_RUNTIME',JSON.stringify({sets:completedSets,groupRows,timerChecks,
+    console.log('LEGACY_PAIR_RUNTIME',JSON.stringify({mode,sets:completedSets,groupRows,timerChecks,
         sessions:state.finishedWorkouts.length,receipts:state.coachingReceipts.length}));
+    }
     console.log('LEGACY_PAIR_MIGRATION',JSON.stringify({sets:w.audit.workingSets,clock:d.clock.find(d=>d.dayId===dayId),groups:session.executionGroups}));
 });
 

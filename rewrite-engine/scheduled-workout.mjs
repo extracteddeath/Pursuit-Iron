@@ -537,7 +537,7 @@ function startWorkout(workspace,request,shadow){
             owner:'prescription',restSeconds:p.restSeconds}));
         const warmups=reviewWarmups({role:p.role,workingTargets:targets,inventory:b.inventory,
             enabled:plan.preferences.includeWarmups!==false,loadingMode:p.loadingMode??'external_load',
-            paired:(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))});
+            paired:(session.executionGroups??[]).some(g=>g.kind==='superset'&&g.optionIds.includes(e.slotId))});
         if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
         const setupSeconds=warmupSetupSeconds(e,warmups.targets);
         if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
@@ -601,7 +601,7 @@ function startWorkout(workspace,request,shadow){
     const issued=issueWorkout({workoutId:request.workoutId,planRevision:String(plan.revision),
         planId:plan.id,weekId:week.id,dayId:session.dayId,issuedAt:request.issuedAt,
         exercises,executionGroups:structuredClone(session.executionGroups??[]),
-        allowSupersets:plan.preferences.allowSupersets===true,
+        allowSupersets:(week.constructionLimits?.swapPolicy?.allowSupersets??plan.preferences.allowSupersets)===true,
         ...(shadow?{legacyPercentageShadow:true}:{}),
         ...(shortReview?{shortSession:shortReview}:{}),
         ...(readiness?{readiness:structuredClone(readiness)}:{}),

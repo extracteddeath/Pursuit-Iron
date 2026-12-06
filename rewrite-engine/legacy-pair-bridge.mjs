@@ -28,10 +28,10 @@ export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,
         if(migrationMode==='reviewed_sequential'){
             // Explicit source-level choice, not an automatic fallback from
             // a failed superset. Preserve contiguous identities, each
-            // prescription and full serial clock. Existing advanced/strength
-            // issuance boundaries still require their own reviewed support.
-            if(![a,b].every(e=>catalog.get(e.exerciseId)&&e.role==='hypertrophy_isolation'&&
-                Number.isSafeInteger(e.sets)&&e.sets>=2&&e.sets<=20&&
+            // prescription and full serial clock. Ordinary compound/strength
+            // rows retain warmups; advanced issuance still requires review.
+            if(![a,b].every(e=>catalog.get(e.exerciseId)&&['hypertrophy_isolation','hypertrophy_compound','primary_strength','secondary_strength'].includes(e.role)&&
+                Number.isSafeInteger(e.sets)&&e.sets>=1&&e.sets<=20&&
                 Number.isSafeInteger(e.restSeconds)&&e.restSeconds>=0&&e.restSeconds<=900&&
                 !e.technique&&!e.sourceTechnique&&!e.effortProfile&&
                 !(e.ownership?.rir==='user'&&e.rirRange?.[0]!==e.rirRange?.[1])&&

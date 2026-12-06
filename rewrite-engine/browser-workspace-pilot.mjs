@@ -1154,7 +1154,12 @@ export async function runBrowserAutoCoachPilot(){
         await reopen();
         // A reviewed myo-rep prescription with a different final actual
         // load from the first/top set and from the original issued target.
-        {
+        for(const [ampType,ampDate,expectedLoads,firstRest] of [
+            ['myo_reps','2027-01-19',[40,40,40],20],
+            ['drop_set','2027-01-26',[30,22.5],10],
+            ['lengthened_partials','2027-02-02',[40],0]
+        ]){
+        const ampPlanId='browser-amplifier-'+ampType,ampWorkoutId=ampPlanId+'-workout';
         const ampBefore=structuredClone(w),ampPrefs={focus:['triceps'],includeWarmups:false};
         const ampInput=structuredClone(pairInput);
         delete ampInput.allowSupersets;
@@ -1164,27 +1169,27 @@ export async function runBrowserAutoCoachPilot(){
         delete ampPhase.pairs;
         ampPhase.id='amp-h';ampPhase.weeks=1;
         ampPhase.visits=ampPhase.visits.filter(v=>v.exerciseId==='overhead_cable_triceps').map(v=>({...v,
-            techniqueType:'myo_reps',techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'authored'}));
+            techniqueType:ampType,techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'authored'}));
         ampPhase.minimumWorkingSets=ampPhase.maximumWorkingSets=3;
         ampPhase.minimumPreviousDoseRatios=ampPhase.minimumPreviousDoseRatios.filter(t=>t.id==='direct.triceps');
         const ampReview=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:w.revision,
-            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-amplifier',preferences:ampPrefs,
+            targetPolicyVersion:'rewrite-v1',newPlanId:ampPlanId,preferences:ampPrefs,
             construction:{kind:'explicit',preferences:ampPrefs,input:ampInput},calendar:{}});
         check(ampReview.status==='operation_review',JSON.stringify(ampReview));
-        check((await controller.acceptPlan(ampReview,approved(ampReview),'browser-amp-create')).status==='transaction_committed','amplifier plan committed');
-        const ampDate='2027-01-19',ampWall=Date.parse(ampDate+'T15:00Z');
+        check((await controller.acceptPlan(ampReview,approved(ampReview),'browser-amp-create-'+ampType)).status==='transaction_committed','amplifier plan committed');
+        const ampWall=Date.parse(ampDate+'T15:00Z');
         let ampSample={timebaseId:'amp-a',wallMs:ampWall,elapsedMs:0};
         const ampUI=()=>createTrainingScreenSession(controller,{today:()=>ampDate,clock:()=>ampSample,newId:()=> 'amp-ui-'+(++ids)});
         let ampSession=ampUI();
-        check((await ampSession.select('browser-amplifier')).status==='training_screen_ready','amplifier plan selected');
-        const ampSaved=await store.read(),ampPlan=ampSaved.plans.find(p=>p.id==='browser-amplifier');
+        check((await ampSession.select(ampPlanId)).status==='training_screen_ready','amplifier plan selected');
+        const ampSaved=await store.read(),ampPlan=ampSaved.plans.find(p=>p.id===ampPlanId);
         const ampVisit=ampPlan.weeks[0].sessions[0].exercises[0],ampNext=calendarToday(ampPlan,ampDate).next;
         const ampStart={expectedWorkspaceRevision:ampSaved.revision,expectedPlanRevision:ampPlan.revision,
-            planId:ampPlan.id,sessionId:ampNext.id,workoutId:'browser-amplifier-workout',today:ampDate,issuedAt:ampWall,clockSample:ampSample,
-            equipment:[{slotId:ampVisit.slotId,gymId:'g',equipmentInstanceId:'amp-cable',attachmentId:'none',
+            planId:ampPlan.id,sessionId:ampNext.id,workoutId:ampWorkoutId,today:ampDate,issuedAt:ampWall,clockSample:ampSample,
+            equipment:[{slotId:ampVisit.slotId,gymId:'g',equipmentInstanceId:'amp-cable-'+ampType,attachmentId:'none',
                 inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}]};
         const ampPreview=await controller.reviewStart(ampStart);
-        check(ampPreview.status==='workout_start_review'&&ampPreview.issuance.exercises[0].technique?.protocol.type==='myo_reps',
+        check(ampPreview.status==='workout_start_review'&&ampPreview.issuance.exercises[0].technique?.protocol.type===ampType,
             JSON.stringify(ampPreview));
         check((await controller.start(ampStart)).status==='training_ready','amplifier workout issued');
         const host=document.createElement('div');document.body.append(host);
@@ -1211,14 +1216,18 @@ export async function runBrowserAutoCoachPilot(){
             }
             const base=w.activeWorkout.rows.filter(r=>r.kind==='working').at(-1);
             const extensions=w.activeWorkout.rows.filter(r=>r.kind==='extension');
-            check(base.actual.load===40&&base.issuedTarget.load===50&&extensions.length===3&&
-                extensions.every(r=>r.baseRowId===base.id&&r.issuedTarget.load===40),
-                'myo-reps use final actual working load rather than top or issued load');
+            check(base.actual.load===40&&base.issuedTarget.load===50&&same(extensions.map(r=>r.issuedTarget.load),expectedLoads)&&
+                extensions.every(r=>r.baseRowId===base.id),
+                ampType+' uses final actual working load rather than top or issued load');
             await wait(()=>rowEl(extensions[0].id)?.querySelector('form'),'first extension controls');
             check(rowEl(extensions[0].id).querySelector('[data-extension-base]')?.textContent.includes('40 lb'),
                 'amplifier displays the actual final working load basis');
-            check(!rowEl(extensions[1].id)?.querySelector('form')&&rowEl(extensions[1].id)?.querySelector('[data-extension-order-blocked]')&&
+            check((extensions.length===1||!rowEl(extensions[1].id)?.querySelector('form')&&rowEl(extensions[1].id)?.querySelector('[data-extension-order-blocked]'))&&
                 !rowEl(base.id)?.querySelector('form'),'later stages and base actual edits protected');
+            check(firstRest===0?w.activeWorkout.timer===null:w.activeWorkout.timer.deadline-w.activeWorkout.lastEventAt===firstRest*1000,
+                'exact first extension rest');
+            if(ampType==='lengthened_partials')check(extensions[0].issuedTarget.rangeOfMotion==='lengthened_partial','lengthened partial movement range retained');
+            if(ampType==='myo_reps'){
             const ampClockSnapshot=structuredClone(w);
             root.unmount();root=null;
             await reopen();
@@ -1229,18 +1238,19 @@ export async function runBrowserAutoCoachPilot(){
             w=await store.read();
             check(same(w.activeWorkout.rows,ampClockSnapshot.activeWorkout.rows)&&
                 w.activeWorkout.timer.deadline-w.activeWorkout.lastEventAt===20000,'recovery preserves extension rows and remaining rest');
-            for(const r of extensions)w=await log(r,undefined,4,0);
+            }
+            for(const r of extensions)w=await log(r,undefined,r.issuedTarget.repRange[0]+1,0);
             (await wait(()=>button('Finish workout'),'finish amplifier workout')).click();
             await wait(()=>host.querySelector('[data-workout-completion]'),'amplifier completion committed');
             w=await store.read();
-            check(!w.activeWorkout&&!w.workoutClockAnchor&&w.extensionReceipts.filter(r=>r.workoutId==='browser-amplifier-workout').length===3&&
-                w.coachingReceipts.filter(r=>r.workoutId==='browser-amplifier-workout').length===1&&
+            check(!w.activeWorkout&&!w.workoutClockAnchor&&w.extensionReceipts.filter(r=>r.workoutId===ampWorkoutId).length===expectedLoads.length&&
+                w.coachingReceipts.filter(r=>r.workoutId===ampWorkoutId).length===1&&
                 same(w.finishedWorkouts.slice(0,-1),ampBefore.finishedWorkouts),'atomic extension receipts and preserved earlier actuals');
         }finally{root?.unmount();host.remove();}
         await reopen();
         }
         w=coachFinished;
-        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

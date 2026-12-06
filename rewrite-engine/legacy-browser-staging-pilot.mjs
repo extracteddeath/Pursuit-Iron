@@ -2354,7 +2354,8 @@ try{
                     const endlessRaw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[endless],cycles:[],history:[],custom:[],drafts:{},pinnedId:endless.id,unit:'lb'});
                     const {createElement:reviewElement}=await import('react'),{createRoot:reviewRoot}=await import('react-dom/client');
                     const {EngineTransferInventory}=await import('/modules/backup-restore-panel.js');
-                    const {reviewInitialLegacyTransfer}=await import('/rewrite-engine/legacy-app-source.mjs');
+                    const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
+                    const {reviewInitialTransferContinuity}=await import('/rewrite-engine/legacy-library-stage.mjs');
                     const {reviewInitialContinuousSource}=await import('/rewrite-engine/legacy-continuous-transfer.mjs');
                     const host=document.createElement('div');document.body.append(host);
                     const root=reviewRoot(host);
@@ -2366,7 +2367,9 @@ try{
                     try{
                         root.render(reviewElement(EngineTransferInventory,{isolated:true,
                             readInventory:()=>reviewInitialLegacyTransfer(localStorage,{ownership:owner}),
-                            readContinuousSource:request=>reviewInitialContinuousSource(localStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES})}));
+                            readContinuousSource:request=>reviewInitialContinuousSource(localStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES}),
+                            readProgramming:request=>reviewInitialTransferProgramming(localStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES}),
+                            readContinuity:request=>reviewInitialTransferContinuity(localStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES})}));
                         (await wait(()=>button('Review saved training'))).click();
                         const reviewForm=await wait(()=>host.querySelector('[data-continuous-source-review]'));
                         reviewForm.open=true;
@@ -2384,12 +2387,12 @@ try{
                         (await wait(()=>button('Review candidate programming'))).click();
                         const programming=await wait(()=>host.querySelector('[data-transfer-programming-review]'));
                         check(programming.textContent.includes('1 reviewed · 0 unresolved')&&programming.textContent.includes('Inactive continuous archive'),
-                            'explicit complete-library continuous programming review');
+                            'explicit complete-library continuous programming review: '+programming.textContent);
                         const calendar=await wait(()=>host.querySelector('[data-transfer-calendar-choices]'));
                         select(calendar.querySelector('select'),'flexible');
                         (await wait(()=>button('Review calendar continuity'))).click();
                         const continuityUI=await wait(()=>host.querySelector('[data-transfer-continuity-review]'));
-                        check(continuityUI.textContent.includes('Next workout continuity verified'),'continuous initial calendar review');
+                        check(continuityUI.textContent.includes('Next workout continuity verified'),'continuous initial calendar review: '+continuityUI.textContent);
                         check(localStorage.getItem('wpb:v1')===endlessRaw,'initial archive preflight unchanged source');
                         // Extend the existing browser fixture into the real
                         // owned IndexedDB transaction and cold-open journey.

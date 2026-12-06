@@ -2362,7 +2362,7 @@ try{
                     const wait=async(fn)=>{for(let i=0;i<200;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error('continuous review UI timeout');};
                     const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled);
                     const select=(field,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));};
-                    let continuousSourceUI=false,continuousColdRecovery=null,initialContinuousCommand=null;
+                    let continuousSourceUI=false,continuousColdRecovery=null,initialContinuousCommand=null,continuousAuthorityAcceptance=null;
                     localStorage.setItem('wpb:v1',endlessRaw);
                     try{
                         root.render(reviewElement(EngineTransferInventory,{isolated:true,
@@ -2457,6 +2457,7 @@ try{
                         let current=await store.read();
                         check(await fingerprint(current)===initialHash&&await verifyLibraryMaterialization(current),'actual IndexedDB cold materialization');
                         const initialWeeks=structuredClone(current.plans[0].weeks),sessions=initialWeeks.reduce((n,w)=>n+w.sessions.length,0);
+                        const trainRound=async({current,training,planId,today,sessions,prefix})=>{
                         for(let i=0;i<sessions;i++){
                             const date=new Date(Date.parse(today+'T15:00Z')+i*86400000).toISOString().slice(0,10),issuedAt=Date.parse(date+'T15:00Z');
                             const plan=current.plans[0],next=calendarToday(plan,date).next;
@@ -2468,7 +2469,7 @@ try{
                                     inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},...(!prior?{calibrationLoad:40}:{})};
                             });
                             const preview=await training.reviewStart({expectedWorkspaceRevision:current.revision,expectedPlanRevision:plan.revision,
-                                planId,sessionId:next.id,today:date,issuedAt,workoutId:'browser-endless-actual-'+i,equipment});
+                                planId,sessionId:next.id,today:date,issuedAt,workoutId:prefix+i,equipment});
                             check(preview.status==='workout_start_review',JSON.stringify(concise(preview)));
                             const started=await training.start(preview.request);check(started.status==='training_ready',JSON.stringify(concise(started)));
                             current=started.workspace;
@@ -2486,6 +2487,9 @@ try{
                                 id:state.workoutId+':finish',workoutId:state.workoutId,type:'finish',expectedRevision:state.revision,at:state.lastEventAt+1000}});
                             check(finished.status==='training_ready',JSON.stringify(concise(finished)));current=finished.workspace;
                         }
+                        return current;
+                        };
+                        current=await trainRound({current,training,planId,today,sessions,prefix:'browser-endless-actual-'});
                         const completed=await store.read(),completedHash=await fingerprint(completed);
                         store.close();store=await open();training=bind();
                         check(await fingerprint(await store.read())===completedHash,'cold completed boundary');
@@ -2526,6 +2530,64 @@ try{
                             'all actuals, source archive and authority fence preserved');
                         continuousColdRecovery={sessions,receipts:reopened.coachingReceipts.length,sets:weeks.map(w=>w.audit.workingSets),
                             coldMaterialization:true,coldBoundary:true,coldRenewal:true,screenConsent:true,screenCancel:true,initialContinuousReviewUI:true,initialAssemblyColdSave:true,authorityBlocked:true};
+                        // Independently reassemble the exact untrained source
+                        // with explicit Guided permissions, not the rehearsal.
+                        // The same training journey then runs under authority.
+                        const {reviewBrowserEngineHandoff:reviewGuidedHandoff,commitBrowserEngineHandoff:commitGuidedHandoff,
+                            resolveBrowserEngineAuthority:resolveGuidedAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                        const ordinaryRefusal=await reviewGuidedHandoff(reopened,localStorage,owner,{operationId:'guided-rehearsal-refusal'});
+                        check(ordinaryRefusal.reason==='REWRITE_HISTORY_ALREADY_STARTED','trained rehearsal cannot be promoted');
+                        store.close();store=undefined;
+                        await new Promise((resolve,reject)=>{
+                            const reset=indexedDB.deleteDatabase(ENGINE_WORKSPACE_DB);
+                            reset.onsuccess=resolve;reset.onerror=()=>reject(reset.error);reset.onblocked=()=>reject(Error('guided fixture reset blocked'));
+                        });
+                        const guidedRequest={...initialContinuousCommand,choices:[{...initialContinuousCommand.choices[0],
+                            configuration:continuousPreset('guided',{volume:true,phase:true,exercises:true,deload:true}).configuration}]};
+                        const guidedProgramming=await reviewInitialTransferProgramming(localStorage,{...guidedRequest,ownership:owner});
+                        check(guidedProgramming.status==='initial_transfer_programming_review',JSON.stringify(concise(guidedProgramming)));
+                        const guidedCalendarRequest={...guidedRequest,programmingFingerprint:guidedProgramming.reviewFingerprint,today};
+                        const guidedCalendar=await reviewInitialTransferContinuity(localStorage,{...guidedCalendarRequest,ownership:owner});
+                        check(guidedCalendar.status==='initial_transfer_continuity_review',JSON.stringify(concise(guidedCalendar)));
+                        const guidedAssemblyRequest={...guidedCalendarRequest,continuityFingerprint:guidedCalendar.reviewFingerprint,
+                            operationId:'guided-authority-assembly',settings:{gym:null,injuries:false,profile:null}};
+                        const guidedAssembly=await reviewInitialTransferAssembly(localStorage,{...guidedAssemblyRequest,ownership:owner});
+                        check(guidedAssembly.status==='initial_transfer_assembly_review',JSON.stringify(concise(guidedAssembly)));
+                        store=await open();
+                        const guidedSaved=await store.initializeReviewedTransfer({storage:localStorage,request:guidedAssemblyRequest,
+                            review:guidedAssembly,approval:{accepted:true,fingerprint:guidedAssembly.approvalFingerprint}});
+                        check(guidedSaved.status==='initial_transfer_saved',JSON.stringify(concise(guidedSaved)));
+                        const guidedReview=await reviewGuidedHandoff(guidedSaved.workspace,localStorage,owner,{operationId:'guided-authority-handoff'});
+                        check(guidedReview.status==='engine_handoff_review'&&guidedReview.proposal.continuousCapability?.sources.length===1,JSON.stringify(concise(guidedReview)));
+                        const guidedRefused=await commitGuidedHandoff(store,localStorage,owner,{operationId:'guided-authority-handoff',
+                            review:guidedReview,approval:{accepted:false,fingerprint:guidedReview.approvalFingerprint}});
+                        check(guidedRefused.status==='engine_authority_unresolved'&&await fingerprint(await store.read())===await fingerprint(guidedSaved.workspace),'explicit Guided handoff required');
+                        const guidedApplied=await commitGuidedHandoff(store,localStorage,owner,{operationId:'guided-authority-handoff',
+                            review:guidedReview,approval:{accepted:true,fingerprint:guidedReview.approvalFingerprint}});
+                        check(guidedApplied.status==='engine_handoff_committed',JSON.stringify(concise(guidedApplied)));
+                        store.close();store=await open();training=bind();
+                        let guidedLive=await store.read();
+                        check((await resolveGuidedAuthority(guidedLive,localStorage,owner)).status==='rewrite_authority_ready'&&
+                            !(guidedLive.finishedWorkouts??[]).length&&!(guidedLive.coachingReceipts??[]).length,'untrained cold Guided authority');
+                        const guidedId=guidedLive.plans[0].id;
+                        guidedLive=await trainRound({current:guidedLive,training,planId:guidedId,today,sessions,prefix:'guided-authorized-actual-'});
+                        const guidedRenewal=await training.reviewLegacyContinuousRenewal({planId:guidedId,expectedWorkspaceRevision:guidedLive.revision,
+                            asOf:Date.parse('2026-12-20T15:00Z'),blockId:'guided-authorized-renewal'},EXERCISES);
+                        check(guidedRenewal.status==='renewal_review_ready',JSON.stringify(concise(guidedRenewal)));
+                        const guidedRenewed=await training.acceptPlan(guidedRenewal.review,{accepted:true,fingerprint:guidedRenewal.review.approvalFingerprint},'guided-authorized-renewal');
+                        check(guidedRenewed.status==='transaction_committed',JSON.stringify(concise(guidedRenewed)));
+                        store.close();store=await open();
+                        const guidedCold=await store.read();
+                        check((await resolveGuidedAuthority(guidedCold,localStorage,owner)).status==='rewrite_authority_ready'&&
+                            guidedCold.finishedWorkouts.length===12&&guidedCold.coachingReceipts.length===78&&
+                            guidedCold.plans[0].weeks.at(-1).audit.workingSets===71&&localStorage.getItem('wpb:v1')===endlessRaw,
+                            'authorized real Guided renewal cold receipt');
+                        continuousAuthorityAcceptance={sessions:12,receipts:78,sets:guidedCold.plans[0].weeks.map(w=>w.audit.workingSets),
+                            rehearsalRefused:true,explicitHandoff:true,coldAuthority:true,sourceUnchanged:true};
+                        // Clear ONLY this isolated fixture's fence after the
+                        // complete authorized journey and before resetting its DB.
+                        const {ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
+                        localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
                         // Reset only this isolated disposable fixture before
                         // the existing independent advanced-cycle journey.
                         store.close();store=undefined;
@@ -2789,7 +2851,7 @@ try{
                         localStorage.getItem('wpb:v1')===raw,'actual advanced receipt survives cold authorized reopen');
                     const advancedAuthorityAcceptance={occurrences:43,issuedAdvanced,completedSessions,explicitHandoff:true,
                         coldAuthority:true,coldActuals:true,rehearsalRefused:true,archiveUnchanged:true};
-                    return {accepted:true,advancedAuthorityAcceptance,sourceVolumePolicy:f.normalized.preferences.volumeApproach,requestedVolumeApproach:q.volumeApproach,
+                    return {accepted:true,advancedAuthorityAcceptance,continuousAuthorityAcceptance,sourceVolumePolicy:f.normalized.preferences.volumeApproach,requestedVolumeApproach:q.volumeApproach,
                         baseline,reviews,advancedRows,sourceIssuance,advancedNoticeCount:notices.length,continuousSourceUI,continuousColdRecovery,authorityBlocked:true,sourceUnchanged:true,archivedActualPreserved:true};
                 }finally{store?.close();owner.release();}
             });

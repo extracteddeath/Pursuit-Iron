@@ -2306,6 +2306,102 @@ try{
     console.log('LEGACY_MOBILE_STAGING',JSON.stringify({...initial,raw:undefined,recovery:initial.recovery?{bytes:initial.recovery.bytes,commands:initial.recovery.commands,appendMs:initial.recovery.appendMs,timings:initial.recovery.timings,finishedWorkouts:initial.recovery.finishedWorkouts,workingSets:initial.recovery.workingSets}:null,...reopened}));
     await context.close();
     }
+    // Reuse the measured advanced five-day benchmark source for an actual
+    // migrated high-volume review, independent of the small authority and
+    // timer fixtures above. The incumbent has only standard/minimalist;
+    // high_volume is the explicit replacement reconstruction preference.
+    if(verifyStartup){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const evidence=await page.evaluate(async()=>{
+                const api=await import('/modules/engine-api.js');
+                const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                const {commonIntentFixture}=await import('/rewrite-engine/benchmark-fixture.mjs');
+                const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
+                const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+                const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+                const {reviewMigratedConstruction}=await import('/rewrite-engine/migrated-construction-inputs.mjs');
+                const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+                const {executablePredecessor}=await import('/rewrite-engine/catalog-contract.mjs');
+                const check=(v,m)=>{if(!v)throw Error(m);};
+                const concise=r=>({status:r.status,reason:r.reason,detail:r.detail,seededAttempt:r.seededAttempt});
+                const f=commonIntentFixture(api,120);let seq=0;
+                const built=api.generateNextCycleForShell({legacyExercises:api.EXERCISES,
+                    config:f.config,banned:f.banned,seed:f.seed,templateId:'custom',blocks:f.blocks,
+                    adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:()=> 'high-migrated-'+(++seq)});
+                const raw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[built.cycle],
+                    history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb',warmupCard:false});
+                localStorage.setItem('wpb:v1',raw);
+                const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+                let store;
+                try{
+                    store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+                    check(await store.initializeEmpty({accepted:true}),'initialize isolated advanced migration');
+                    const controller=createBrowserTrainingController(store,{legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}});
+                    const inventory=await controller.inspectLegacyLibrary();
+                    check(inventory.status==='legacy_library_inventory_ready',JSON.stringify(concise(inventory)));
+                    const planId='advanced-migrated-cycle',today='2026-12-05';
+                    const requests=[{kind:'cycle',sourceId:built.cycle.id,newPlanId:planId,
+                        currentWeekMode:'include_unstarted',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
+                        preferences:{includeWarmups:false,split:'ulppl'}}];
+                    const stage=await controller.reviewLegacyLibraryStage({inventory,requests});
+                    check(stage.status==='library_stage_review',JSON.stringify(concise(stage)));
+                    const staged=await controller.acceptLegacyLibraryStage({inventory,requests,review:stage,
+                        approval:{accepted:true,fingerprint:stage.approvalFingerprint},operationId:'high-volume-stage'});
+                    check(staged.status==='library_stage_committed',JSON.stringify(concise(staged)));
+                    const calendarChoices=[{planId,mode:'flexible'}];
+                    const continuity=await controller.reviewLegacyCutover({requests,today,calendarChoices});
+                    check(continuity.status==='library_cutover_continuity_review',JSON.stringify(concise(continuity)));
+                    const materialized=await controller.materializeReviewedLegacyLibrary({requests,today,calendarChoices,review:continuity,
+                        approval:{accepted:true,fingerprint:continuity.reviewFingerprint},operationId:'high-volume-materialize'});
+                    check(materialized.status==='library_materialized',JSON.stringify(concise(materialized)));
+                    const before=await store.read(),source=before.plans.find(p=>p.id===planId),beforeHash=await fingerprint(before);
+                    check(source?.weeks.length===18,'full migrated cycle has all 18 weeks');
+                    const q={planId,expectedWorkspaceRevision:before.revision,volumeApproach:'high_volume',allowTricepsOnLower:true};
+                    const mapped=await reviewMigratedConstruction(before,q,EXERCISES);
+                    check(mapped.status==='migrated_construction_ready',JSON.stringify(concise(mapped)));
+                    const targets=mapped.construction.input.athleteDoseBounds.map(t=>t.id);
+                    const dose=w=>{
+                        const r=executablePredecessor(w,EXERCISES,targets);
+                        check(r.status==='predecessor_ready','recompute actual regional and direct dose '+w.id);
+                        return Object.fromEntries(r.predecessor.ledger.map(t=>[t.id,t.actual]));
+                    };
+                    const snapshot=weeks=>weeks.map(w=>({id:w.id,phase:w.phase,sets:w.audit.workingSets,dose:dose(w),
+                        daySeconds:w.audit.days.map(d=>d.seconds)}));
+                    const baseline=snapshot(source.weeks),reviews=[];
+                    check(Math.max(...baseline.map(w=>w.sets))>=100,'nontrivial advanced source volume');
+                    for(const operation of ['optimize','refresh']){
+                        const r=await controller.reviewMigratedPlan({...q,operation},EXERCISES);
+                        if(!['operation_review','operation_unchanged'].includes(r.status)){
+                            // Emit a real blocker before failing acceptance, never
+                            // substitute a fresh generated plan for the migrated one.
+                            console.log('HIGH_VOLUME_RECONSTRUCTION_UNRESOLVED',JSON.stringify({operation,baseline,result:concise(r)}));
+                            return {accepted:false,operation,baseline,result:concise(r)};
+                        }
+                        const next=r.status==='operation_unchanged'?source:r.proposal.plan;
+                        const actual=snapshot(next.weeks);
+                        check(actual.length===baseline.length,'cycle length preserved');
+                        for(const [i,w] of actual.entries()){
+                            const old=baseline[i];
+                            check(w.id===old.id&&w.phase===old.phase&&w.sets>=old.sets,'no phase, identity or volume regression '+operation+' week '+(i+1));
+                            check(targets.every(id=>w.dose[id]>=old.dose[id]),'no direct/fractional regional dose regression '+operation+' week '+(i+1));
+                            check(next.weeks[i].audit.status==='pass'&&w.daySeconds.every((sec,j)=>sec<=next.weeks[i].constructionLimits.days[j].maximumSeconds),
+                                'actual time and audit preserved '+operation+' week '+(i+1));
+                        }
+                        check(await fingerprint(await store.read())===beforeHash&&localStorage.getItem('wpb:v1')===raw,'read-only reconstruction leaves source intact');
+                        reviews.push({operation,status:r.status,weeks:actual});
+                    }
+                    check(JSON.stringify(reviews[0].weeks)===JSON.stringify(reviews[1].weeks),'equivalent same-intent reconstruction dose');
+                    return {accepted:true,sourceVolumePolicy:f.normalized.preferences.volumeApproach,requestedVolumeApproach:q.volumeApproach,
+                        baseline,reviews,sourceUnchanged:true};
+                }finally{store?.close();owner.release();}
+            });
+            console.log('REWRITE_MIGRATED_HIGH_VOLUME_REVIEW',JSON.stringify(evidence));
+            assert.equal(evidence.accepted,true,'advanced migrated reconstruction must be resolved');
+        }finally{await context.close();}
+    }
 }finally{
     await browser?.close();
     await new Promise(resolve=>server.close(resolve));

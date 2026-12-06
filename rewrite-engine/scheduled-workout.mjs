@@ -22,7 +22,7 @@ import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
 import {constrainAmplifierProgression,reviewAutomaticAmplifierHold} from './amplifier-progression.mjs';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
-import {reviewLegacyAdvancedIssuance} from './legacy-advanced-progression.mjs';
+import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
@@ -383,7 +383,9 @@ function startWorkout(workspace,request,shadow){
             history:workspace.coachingReceipts??[],asOf:request.issuedAt});
         if(returnHistory.status==='temporary_load_unresolved')return fail('TEMPORARY_RETURN_UNRESOLVED',{slotId:e.slotId,review:returnHistory});
         const history=returnHistory.history;
-        let reviewed=accessoryBoundary??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
+        const legacyExit=!accessoryBoundary&&!p.strengthScheme&&!curve&&returnHistory.status==='ordinary_history'?reviewLegacyAdvancedExit({workspace,plan,week,exercise:e,identity,inventory:b.inventory,
+            issuedAt:request.issuedAt,calibrationLoad:b.calibrationLoad,verifyReceipt:id=>checkKnownEvidence(identity,inventory.unit,id)}):null;
+        let reviewed=accessoryBoundary??legacyExit??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
             inventory:b.inventory,basis:b.strengthBasis,history,asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,

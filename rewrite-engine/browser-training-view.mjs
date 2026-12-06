@@ -1773,6 +1773,10 @@ export function RewriteTrainingScreen({session}){
                         choices.map(v=>h('option',{key:v.id,value:v.id},v.label))));
                 return h('div',{key:b.slotId},
                     h('h3',null,label(b.exerciseId)),
+                    v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
+                        h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),
+                    v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyRepRangeException&&
+                        h('p',{className:'wpb-rewrite-support'},'Archived rep range differs from the preferred catalog range. Review the exact target before starting.'),
                     selectField('Gym',gym?.id,b.gyms,gymId=>{
                         changeEquipment(b.slotId,{gymId,equipmentInstanceId:undefined,attachmentId:undefined});
                     }),

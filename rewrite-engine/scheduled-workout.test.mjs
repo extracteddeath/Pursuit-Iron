@@ -1932,7 +1932,7 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
             if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;w=structuredClone(next);return true;
         }});
-        const first=startReq(w);const hash=await fingerprint(w);
+        const first=startReq(w);first.equipment[0].calibrationLoad=50;const hash=await fingerprint(w);
         assert.equal(startScheduledWorkout(w,first).reason,'EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED');
         const missing=structuredClone(first);delete missing.equipment[0].calibrationLoad;
         assert.equal(startScheduledWorkout(w,missing).detail.reviewed.reason,'LEGACY_ADVANCED_EXPLICIT_CALIBRATION_REQUIRED');
@@ -1959,11 +1959,11 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         const renewed=await controller.reviewStart(next);
         assert.equal(renewed.status,'workout_start_review',JSON.stringify(renewed));
         assert.equal(renewed.issuance.exercises[0].legacyAdvancedIssuance.referenceId,receipt.receiptId);
-        const expected=method==='dynamic'?40:42.5;
+        const expected=method==='dynamic'?50:52.5;
         assert.equal(renewed.rows[0].issuedTarget.load,expected);
         const invalid=structuredClone(w);invalid.coachingReceipts[0].sets[0].load=100;
         assert.equal(startScheduledWorkout(invalid,next).reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
-        console.log('LEGACY_ADVANCED_ISSUANCE_ACCEPTANCE',JSON.stringify({method,calibration:40,nextLoad:expected,
+        console.log('LEGACY_ADVANCED_ISSUANCE_ACCEPTANCE',JSON.stringify({method,calibration:50,nextLoad:expected,
             actualReceipt:receipt.receiptId,replayed:true,sourceMethodPreserved:true}));
     }
 });

@@ -368,7 +368,19 @@ export async function readArchivedLegacyHistory(workspace,{offset=0,limit=50,pro
             if(programId!==undefined&&record?.programId!==programId)continue;
             matching.push({ordinal,record});
         }
+        // Completed cycles are not executable plans. Expose their exact saved
+        // identity and coverage beside the reference-only history, even when
+        // no workout was logged. The full original bytes travel in encrypted
+        // workspace backups; no archived record grants issuance authority.
+        const savedName=(item,fallback)=>typeof item?.name==='string'&&item.name.trim()?item.name.trim():
+            typeof item?.config?.name==='string'&&item.config.name.trim()?item.config.name.trim():fallback;
+        const completedCycles=stage.batch.results.filter(r=>r.status==='completed_cycle_archived').map(r=>{
+            const cycle=raw.cycles.find(c=>c.id===r.sourceId);
+            const blocks=r.evidence.programIds.map(id=>({id,name:savedName(raw.saved.find(p=>p.id===id),id)}));
+            return {id:r.sourceId,name:savedName(cycle,r.sourceId),blocks,historyRows:r.evidence.historyRows,referenceOnly:true};
+        });
         return {status:'archived_history_ready',sourceFingerprint:stage.inventory.rawFingerprint,
+            ...(completedCycles.length?{completedCycles}:{}),
             records:matching.slice(offset,offset+limit).map(({ordinal,record})=>({
                 ordinal,record:structuredClone(record),replayVerified:false,mayAuthorizeLoad:false})),
             total:matching.length,offset,hasMore:offset+limit<matching.length,referenceOnly:true};

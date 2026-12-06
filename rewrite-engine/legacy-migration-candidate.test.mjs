@@ -978,8 +978,33 @@ test('a completed saved cycle is explicitly archived without creating a new trai
     assert.equal((await controller.acceptLegacyLibraryStage(command)).status,'library_stage_already_applied');
     const backup=await createEncryptedWorkspaceBackup(staged.workspace,'completed cycle archive regression');
     assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
-    const restored=await reviewWorkspaceRestore(initial,backup.backup,'completed cycle archive regression');
+    const password='completed cycle archive regression';
+    const restored=await reviewWorkspaceRestore(initial,backup.backup,password);
     assert.equal(restored.status,'workspace_restore_review',JSON.stringify(restored));
+    // Complete the actual reviewed restore into an isolated destination.
+    // The restored archive must work without the original legacy storage.
+    const recoveryDb=storage(initial);
+    const recovery=createBrowserTrainingController({...recoveryDb,compareAndSwapRestore:recoveryDb.compareAndSwap});
+    const safety=await recovery.exportBackup(password);
+    assert.equal(safety.status,'encrypted_backup_ready');
+    const applied=await recovery.restoreBackup({backup:backup.backup,password,review:restored,
+        approval:{accepted:true,fingerprint:restored.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+    assert.equal(applied.status,'workspace_restored',JSON.stringify(applied));
+    const recovered=await recoveryDb.read();
+    assert.equal(recovered.legacyLibraryStage.archive.store,raw);
+    assert.deepEqual(recovered.plans,[]);
+    assert.deepEqual(recovered.history,[]);
+    assert.equal(await verifyLibraryStageArchive(recovered),true);
+    const cold=createBrowserTrainingController(storage(JSON.parse(JSON.stringify(recovered))));
+    const history=await cold.readHistory();
+    assert.equal(history.status,'training_history_ready');
+    assert.deepEqual(history.archive.completedCycles.map(c=>({id:c.id,blocks:c.blocks.map(b=>b.id),historyRows:c.historyRows,referenceOnly:c.referenceOnly})),
+        [{id:cycle.id,blocks:old.map(p=>p.id),historyRows:1,referenceOnly:true}]);
+    assert.deepEqual(history.archive.records,[{ordinal:0,record:blob.history[0],replayVerified:false,mayAuthorizeLoad:false}]);
+    assert.equal(history.total,0);
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('COMPLETED_CYCLE_ARCHIVE_RECOVERY',JSON.stringify({cycles:history.archive.completedCycles.length,blocks:old.length,
+        originalRecords:history.archive.total,byteExact:true,executablePlans:0,coldRead:true}));
     for(const [change,reason] of [
         [b=>{b.cycles[0].done=false;},'COMPLETED_CYCLE_ARCHIVE_REQUIRES_EXPLICIT_COMPLETION'],
         [b=>{b.pinnedId=old[0].id;},'COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE']

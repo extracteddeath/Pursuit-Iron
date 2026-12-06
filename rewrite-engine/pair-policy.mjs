@@ -87,6 +87,8 @@ export function reviewSupersetOpportunities(weeks,catalog,{allowSupersets=false,
         for(const session of week.sessions){
             const rows=session.exercises.filter(e=>e.prescription?.role==='hypertrophy_isolation'&&
                 !e.prescription.advancedTechnique&&!e.prescription.techniqueContext&&
+                !e.userOwned&&!e.protected&&e.prescription.owner!=='manual'&&
+                !Object.values(e.prescription.ownership??{}).includes('user')&&
                 !e.prescription.progressionSelection?.source?.includes('manual')&&
                 !week.protectedSlotIds?.includes(e.slotId)&&int(e.sets,2,20));
             const candidates=[];

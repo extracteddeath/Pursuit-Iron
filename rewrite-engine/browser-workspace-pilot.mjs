@@ -1306,8 +1306,111 @@ export async function runBrowserAutoCoachPilot(){
         }finally{root?.unmount();host.remove();}
         await reopen();
         }
+        // Actual short-session review and consent using a registered gym,
+        // then a full subsequent workout on exactly the same equipment.
+        const shortBefore=structuredClone(w);
+        const shortMovements=['cable_curl','cable_triceps','cable_lateral_raise','cable_fly'];
+        const shortMuscles=['biceps','triceps','side_delts','chest'];
+        const shortPrefs={focus:['biceps','triceps'],includeWarmups:false};
+        const shortInput={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],
+            excludedExerciseIds:[],allowBodyweight:false,
+            athleteDoseBounds:shortMuscles.map(m=>({id:'direct.'+m,min:4000,preferred:4000,max:4000,weight:3})),
+            phases:[{id:'short-h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
+                days:[{id:'upper',maximumSeconds:2700,overheadSeconds:420,maxVisits:4,maxBarbellVisits:0}],
+                visits:shortMovements.map(e=>({id:'upper:'+e,exerciseId:e,dayId:'upper',requiredSets:4,
+                    minimumVisitSets:4,maximumSets:4,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation',
+                    effortContext:{experience:'novice',volumeApproach:'balanced'}})),
+                minimumWorkingSets:16,maximumWorkingSets:16,minimumPreviousSetRatioPermille:1000,
+                maximumPreviousSetRatioPermille:1000}]};
+        const shortReview=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:w.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-short',preferences:shortPrefs,
+            construction:{kind:'explicit',preferences:shortPrefs,input:shortInput},calendar:{}});
+        check(shortReview.status==='operation_review',JSON.stringify(shortReview));
+        check((await controller.acceptPlan(shortReview,approved(shortReview),'browser-short-create')).status==='transaction_committed','short fixture plan saved');
+        w=await store.read();
+        const shortGym={id:'short-gym',label:'Short-session gym',active:true,equipment:['cable'],
+            stocks:[{id:'short-stock',label:'Cable stock',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
+            movements:shortMovements.map(exerciseId=>({exerciseId,defaultId:'short-'+exerciseId,variants:[{
+                id:'short-'+exerciseId,label:exerciseId,active:true,stockId:'short-stock',attachments:['rope'],defaultAttachmentId:'rope'}]}))};
+        const shortGymRequest={operationId:'browser-short-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,
+            defaultGymId:shortGym.id,gyms:[shortGym]};
+        const gymReviewed=await controller.reviewGyms(shortGymRequest);
+        check(gymReviewed.status==='gym_registry_review',JSON.stringify(gymReviewed));
+        check((await controller.saveGyms({request:shortGymRequest,review:gymReviewed,approval:approved(gymReviewed)})).status===
+            'gym_registry_update_ready','short fixture gym saved');
+        const shortOutcomes=[];
+        for(const [index,date] of ['2027-03-16','2027-03-23'].entries()){
+            const wall=Date.parse(date+'T15:00Z');
+            let sample={timebaseId:'short-'+index,wallMs:wall,elapsedMs:0};
+            const shortSession=createTrainingScreenSession(controller,{today:()=>date,clock:()=>sample,
+                newId:()=> 'short-ui-'+(++ids)});
+            check((await shortSession.select('browser-short')).status==='training_screen_ready','short plan selected');
+            const before=await store.read(),source=before.plans.find(p=>p.id==='browser-short');
+            const day=source.weeks[index].sessions[0];
+            const host=document.createElement('div');document.body.append(host);
+            const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=globalThis.performance.now()+8000;
+                while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}
+                throw Error(msg+' '+host.textContent);};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            const rowEl=id=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session:shortSession}));
+                (await wait(()=>button('Review workout'),'open short workout review')).click();
+                const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'session duration selector');
+                for(const e of day.exercises){
+                    const field=await wait(()=>[...host.querySelectorAll('input')].find(f=>f.name===e.slotId&&!f.disabled),'registered calibration');
+                    if(index===0)field.value='40';
+                }
+                if(index===0){
+                    for(const minutes of [20,45,30]){
+                        duration.value=String(minutes);duration.dispatchEvent(new Event('change',{bubbles:true}));
+                        (await wait(()=>button('Review prescribed sets'),'review requested duration')).click();
+                        const review=await wait(()=>host.querySelector('[data-short-session-review]')?.textContent.includes(minutes+' minute session')&&
+                            button('Start reviewed workout')&&host.querySelector('[data-short-session-review]'),'exact short review '+minutes);
+                        const omitted=[...host.querySelectorAll('[data-preview-row]')].filter(r=>r.textContent.includes('Omitted for time')).length;
+                        shortOutcomes.push({minutes,omitted});
+                        check(review.textContent.includes(omitted+' working sets omitted')&&same(before,await store.read()),'duration review is read-only');
+                    }
+                    check(shortOutcomes[0].omitted>shortOutcomes[2].omitted&&shortOutcomes[2].omitted>0&&shortOutcomes[1].omitted===0,
+                        '20/30/45 options have appropriate distinct workload');
+                }else{
+                    (await wait(()=>button('Review prescribed sets'),'full return review')).click();
+                    await wait(()=>button('Start reviewed workout'),'full preview');
+                    check(!host.querySelector('[data-short-session-review]'),'full prescribed session is default');
+                }
+                (await wait(()=>button('Start reviewed workout'),'explicit workout consent')).click();
+                await wait(()=>host.querySelector('[data-row-id]'),'issued workout rendered');
+                const issued=await store.read(),active=issued.activeWorkout;
+                const omitted=active.rows.filter(r=>r.omissionReason==='TIME_LIMIT');
+                check(same(issued.plans.find(p=>p.id==='browser-short').weeks[index].sessions,source.weeks[index].sessions),
+                    'shortening never rewrites programmed sessions');
+                check(index===0?omitted.length===shortOutcomes[2].omitted&&omitted.every(r=>r.status==='skipped'&&r.actual===null):
+                    omitted.length===0&&active.rows.length===16&&active.rows.every(r=>r.status==='pending'&&r.issuedTarget.load===40),
+                    'reviewed omissions or full restored targets without arbitrary load change');
+                for(const row of active.rows.filter(r=>r.status==='pending')){
+                    const form=await wait(()=>rowEl(row.id)?.dataset.rowStatus==='pending'&&rowEl(row.id).querySelector('form button[type=submit]:not(:disabled)')?.form,'log short/full actual');
+                    form.elements.reps.value=String(row.target.reps);form.elements.rir.value=String(row.target.rir);
+                    sample={...sample,wallMs:sample.wallMs+180000,elapsedMs:sample.elapsedMs+180000};
+                    form.requestSubmit();
+                    await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed','actual persisted');
+                }
+                (await wait(()=>button('Finish workout'),'finish short/full workout')).click();
+                await wait(()=>host.querySelector('[data-workout-completion]'),'completion saved');
+                w=await store.read();
+                const receipts=w.coachingReceipts.filter(r=>r.workoutId===active.workoutId);
+                check(!w.activeWorkout&&receipts.length===4&&receipts.flatMap(r=>r.sets).filter(r=>r.omissionReason==='TIME_LIMIT').length===omitted.length&&
+                    receipts.flatMap(r=>r.sets).filter(r=>r.status==='performed').length===16-omitted.length&&
+                    receipts.flatMap(r=>r.sets).filter(r=>r.omissionReason==='TIME_LIMIT').every(r=>r.status==='skipped'&&r.issuedLoad===40),
+                    'atomic time-limited omissions are not fabricated performance');
+                check(same(w.plans.find(p=>p.id==='browser-short').weeks.map(v=>v.sessions),source.weeks.map(v=>v.sessions))&&
+                    same(w.finishedWorkouts.slice(0,-1),before.finishedWorkouts),'original prescription and preceding actuals preserved');
+            }finally{root.unmount();host.remove();}
+            await reopen();
+        }
+        check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
         w=coachFinished;
-        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,repBridgeContinuationJourney:true,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

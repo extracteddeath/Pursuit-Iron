@@ -96,7 +96,9 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         return fail('LEGACY_PERCENTAGE_LOADING_MISMATCH',row.slotId);
                     if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[]),
                         ...(percentage?['PERCENTAGE_CONTEXT_REVIEW_REQUIRED']:[]),...(pct?['PROGRESSION_CONTEXT_REVIEW_REQUIRED']:[])].includes(b)))
-                        return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId,blockers:row.blockers});
+                        return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId,blockers:row.blockers,
+                            exerciseId:row.exerciseId,phase:w.phase,role:row.role,progressionStyle:row.progressionStyle,reps:row.reps,rirRange:row.rirRange,
+                            advancedProgressionRows:requestedWeeks.flatMap(v=>v.sessions.flatMap(s=>s.rows.filter(r=>r.blockers.includes('PROGRESSION_CONTEXT_REVIEW_REQUIRED')).map(r=>({week:v.absoluteWeek,phase:v.phase,slot:r.slotId,exerciseId:r.exerciseId,role:r.role,method:r.progressionStyle,reps:r.reps,rir:r.rirRange}))))});
                     const [lo,hi]=row.rirRange;
                     const manualRange=lo!==hi&&row.ownership.rir==='user';
                     if(manualRange&&request.manualRirMode!=='preserve_range'||

@@ -111,7 +111,9 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                         return fail('LEGACY_PERCENTAGE_LOADING_MISMATCH',e.slotId);
                     if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[]),
                         ...(percentage?['PERCENTAGE_CONTEXT_REVIEW_REQUIRED']:[]),...(pct?['PROGRESSION_CONTEXT_REVIEW_REQUIRED']:[])].includes(x)))
-                        return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers});
+                        return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers,
+                            exerciseId:e.exerciseId,phase:w.phase,role:e.role,progressionStyle:e.progressionStyle,reps:e.reps,rirRange:e.rirRange,
+                            advancedProgressionRows:n.proposal.weeks.flatMap(v=>v.sessions.flatMap(s=>s.rows.filter(r=>r.blockers.includes('PROGRESSION_CONTEXT_REVIEW_REQUIRED')).map(r=>({week:v.absoluteWeek,phase:v.phase,slot:r.slotId,exerciseId:r.exerciseId,role:r.role,method:r.progressionStyle,reps:r.reps,rir:r.rirRange}))))});
                     const setupSeconds=setup(e.role),activeSeconds=35;
                     rows.push({slotId:e.slotId,activeSeconds,setupSeconds,loadingConvention});
                     seconds+=setupSeconds+e.sets*activeSeconds+(e.sets-1)*e.restSeconds;

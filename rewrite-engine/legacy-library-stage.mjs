@@ -16,7 +16,7 @@ const verifiedContinuousArchives=new Set();
 // rehearsal disposition resolves only its own exact supported source issues
 // for an inactive archive, never a global blocker or a production handoff.
 // Durable verification independently replays the candidate from raw bytes.
-function unresolvedStageBlockers(inventory,batch){
+export function unresolvedStageBlockers(inventory,batch){
     return inventory.blockers.filter(b=>{
         if(b.reason!=='LEGACY_SOURCE_REQUIRES_REVIEW')return true;
         const source=inventory.sources.find(s=>s.kind===b.kind&&s.id===b.id);
@@ -322,7 +322,7 @@ export async function reviewInitialTransferContinuity(storage,{ownership,baseCat
         if(prepared.status!=='initial_transfer_prepared')return refuse(prepared.reason??'TRANSFER_PROGRAMMING_UNRESOLVED');
         const {inventory,batch,requests}=prepared;
         if(batch.reviewFingerprint!==programmingFingerprint)return refuse('TRANSFER_PROGRAMMING_REVIEW_STALE');
-        if(batch.packet.unresolvedSources||batch.packet.inventoryBlockers.length)
+        if(batch.packet.unresolvedSources||unresolvedStageBlockers(inventory.packet,batch.packet).length)
             return refuse('COMPLETE_RESOLVED_LIBRARY_REQUIRED');
         if(dayNumber(today)===null)return refuse('EXPLICIT_REVIEW_DATE_REQUIRED');
         const planned=requests.filter(r=>r.disposition!=='archive_completed_cycle');

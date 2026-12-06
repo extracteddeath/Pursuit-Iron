@@ -844,12 +844,40 @@ export async function runBrowserWorkspacePilot(){
             const undone=await store.read(),restored=undone.plans.find(p=>p.id===plan.id);
             check(same({...restored,revision:autoPlan.revision},autoPlan)&&same(undone.finishedWorkouts,autoBefore.finishedWorkouts),
                 'automatic swap undo restores exact original recipe and history');
+            // The exact undo above was tested through the visible screen.
+            // Reapply by the same owned screen command, then actually
+            // commit the reconstruction rather than only inspect previews.
+            const replay=await autoSession.reviewSavedExerciseSwap({...exactChoice.request,workspaceRevision:undone.revision});
+            check(replay.status==='operation_review','repeat consented automatic swap '+JSON.stringify(replay).slice(0,4000));
+            const reapplied=await autoSession.acceptPlanSettings({fingerprint:replay.approvalFingerprint,accepted:true});
+            check(reapplied.status==='transaction_committed','repeat exact automatic swap committed');
+            let reconstructionState=await store.read();
+            const committedReconstructions=[];
+            for(const operation of ['optimize','refresh']){
+                const reviewed=await autoSession.reviewReconstruction({workspaceRevision:reconstructionState.revision,operation});
+                check(['operation_unchanged','operation_review'].includes(reviewed.status),
+                    'actual '+operation+' review '+JSON.stringify(reviewed).slice(0,14000));
+                if(reviewed.status==='operation_review'){
+                    check(verifyChoice(reviewed.proposal.plan),'actual '+operation+' retains selected row');
+                    const applied=await autoSession.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint});
+                    check(applied.status==='transaction_committed','actual '+operation+' commit '+JSON.stringify(applied).slice(0,3000));
+                }
+                reconstructionState=await store.read();
+                const saved=reconstructionState.plans.find(p=>p.id===plan.id);
+                check(verifyChoice(saved)&&saved.constructionRecipe.kind==='automatic'&&
+                    (await restoreSavedConstruction(saved,EXERCISES)).status==='saved_construction_ready'&&
+                    same(reconstructionState.finishedWorkouts,autoBefore.finishedWorkouts)&&
+                    same(reconstructionState.coachingReceipts,autoBefore.coachingReceipts),
+                    operation+' durable result preserves selected exercise, dose, recipe and actuals');
+                committedReconstructions.push({operation,status:reviewed.status==='operation_review'?'transaction_committed':'operation_unchanged',
+                    sets:saved.weeks.map(w=>w.audit.workingSets)});
+            }
             autoSwapEvidence={source:exactChoice.row.exerciseId,replacement:exactChoice.request.exerciseId,
-                weeks:plan.weeks.length,independentAudit:true,historyUnchanged:true,reconstructed,undo:true,refusedCandidates:refusals.length};
+                weeks:plan.weeks.length,independentAudit:true,historyUnchanged:true,reconstructed,committedReconstructions,undo:true,refusedCandidates:refusals.length};
         }finally{autoRoot.unmount();autoHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
-        check(same(finalAuto,await store.read()),'automatic swap undo survives cold reopen');
+        check(same(finalAuto,await store.read()),'automatic swap and reconstructed recipe survive cold reopen');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');

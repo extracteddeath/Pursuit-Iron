@@ -136,6 +136,26 @@ try{
             await clickText('Cancel review');
             await page.waitForFunction(()=>!document.querySelector('[data-settings-review]'));
             assert.deepEqual(await probe(),genesis);
+            await setBuilderField('Maximum minutes per workout','60');
+            const setPairPermission=async checked=>{
+                await page.evaluate(checked=>{
+                    const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Allow supersets')?.querySelector('input');
+                    if(!field)throw Error('Missing pairing permission');
+                    if(field.checked!==checked)field.click();
+                },checked);
+                await page.waitForFunction(checked=>[...document.querySelectorAll('label')].find(l=>l.textContent==='Allow supersets')?.querySelector('input')?.checked===checked,{timeout:30000},checked);
+            };
+            await setPairPermission(true);
+            await clickText('Review new plan');
+            await visible('[data-superset-advisory]');
+            assert.ok(await page.evaluate(()=>document.querySelector('[data-superset-advisory]').textContent.includes('audited workout time remain unchanged')));
+            assert.deepEqual(await probe(),genesis);
+            await clickText('Cancel review');
+            await page.waitForFunction(()=>!document.querySelector('[data-settings-review]'));
+            assert.deepEqual(await probe(),genesis);
+            await setPairPermission(false);
+            await setBuilderField('Maximum minutes per workout','40');
+            console.log('REWRITE_SUPERSET_ADVISORY_BROWSER',JSON.stringify({explicitPermission:true,reviewOnly:true,cancelUnchanged:true}));
             // An actually impossible authored workload must still fail,
             // even though estimated volume can now be reviewed separately.
             await setBuilderField('Training day','d1');

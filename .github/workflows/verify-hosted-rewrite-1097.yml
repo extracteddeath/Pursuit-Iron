@@ -1,0 +1,74 @@
+name: Verify hosted rewrite build 1097
+on:
+  push:
+    branches: [rehearsal/package-299c2cef]
+    paths: [.github/workflows/verify-hosted-rewrite-1097.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 208a7ff8991da744ce13c3c99ba068a618df706b
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Verify exact hosted build and complete offline inventory
+        shell: bash
+        env:
+          GITHUB_SHA: 208a7ff8991da744ce13c3c99ba068a618df706b
+          PURSUIT_PAGES_URL: https://extracteddeath.github.io/Pursuit-Iron/
+          PURSUIT_PAGES_VERIFY_TIMEOUT_MS: '420000'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 208a7ff8991da744ce13c3c99ba068a618df706b
+          node scripts/verify-hosted-pages.mjs --report "$RUNNER_TEMP/hosted-integrity.json"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import crypto from 'node:crypto';
+          const base=new URL(process.env.PURSUIT_PAGES_URL);
+          const manifest=JSON.parse(fs.readFileSync('RELEASE_MANIFEST.json','utf8'));
+          assert.equal(manifest.build,1097);
+          assert.equal(manifest.engineVersion,'0.65.27');
+          assert.equal(manifest.runtimeAggregate,'43adecba46938e5fcf1943a51ebb5690d02c6b4d5271e04ce1e9d45c99dadc02');
+          const sw=fs.readFileSync('sw.js','utf8');
+          const shell=JSON.parse(sw.match(/const SHELL=(\[[\s\S]*?\]);/)[1]);
+          assert.equal(shell.length,285);
+          const files=[...new Set([...shell.map(p=>p.slice(2)),...Object.keys(manifest.runtimeFiles),...Object.keys(manifest.uiFiles),'RELEASE_MANIFEST.json','BUILD_PROFILE.json','sw.js'])].sort();
+          const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+          const observations=[];
+          for(let i=0;i<files.length;i+=12) {
+            const batch=await Promise.all(files.slice(i,i+12).map(async file=>{
+              const expected=sha(fs.readFileSync(file));
+              if(manifest.runtimeFiles[file]) assert.equal(expected,manifest.runtimeFiles[file]);
+              if(manifest.uiFiles[file]) assert.equal(expected,manifest.uiFiles[file]);
+              const url=new URL(file,base);url.searchParams.set('__pursuit_integrity',expected.slice(0,16));
+              const response=await fetch(url,{cache:'no-store',redirect:'error',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(20000)});
+              assert.equal(response.status,200,file);
+              const actual=sha(Buffer.from(await response.arrayBuffer()));
+              assert.equal(actual,expected,file);
+              const mime=response.headers.get('content-type')||'';
+              if(/\.(m?js)$/.test(file)) assert.match(mime,/javascript|ecmascript/i,file);
+              if(/\.css$/.test(file)) assert.match(mime,/text\/css/i,file);
+              return {file,sha256:actual,mime};
+            }));
+            observations.push(...batch);
+          }
+          const report={status:'pass',revision:process.env.GITHUB_SHA,site:base.href,build:1097,engine:manifest.engineVersion,cache:manifest.cache,runtimeAggregate:manifest.runtimeAggregate,filesVerified:observations.length,offlineEntries:shell.length,observations};
+          console.log('HOSTED_FULL_INVENTORY',JSON.stringify({...report,observations:undefined}));
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/hosted-full-inventory.json',JSON.stringify(report,null,2)+'\n');
+          NODE
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: hosted-rewrite-1097-integrity
+          path: |
+            ${{ runner.temp }}/hosted-integrity.json
+            ${{ runner.temp }}/hosted-full-inventory.json
+          if-no-files-found: warn
+          retention-days: 14

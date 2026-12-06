@@ -2702,8 +2702,6 @@ try{
                         reset.onsuccess=resolve;reset.onerror=()=>reject(reset.error);
                         reset.onblocked=()=>reject(Error('advanced disposable fixture reset blocked'));
                     });
-                    const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
-                    const {reviewInitialTransferContinuity,reviewInitialTransferAssembly}=await import('/rewrite-engine/legacy-library-stage.mjs');
                     const {reviewAdvancedSourceAuthorityCapability,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
                     const freshInventory=await reviewInitialLegacyTransfer(localStorage,{ownership:owner});
                     const initialRequest={ownership:owner,baseCatalog:api.EXERCISES,inventoryFingerprint:freshInventory.inventoryFingerprint,

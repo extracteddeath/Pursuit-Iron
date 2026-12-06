@@ -1464,6 +1464,18 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.equal(boundary.proposal.sourceQueueFingerprint,q.sourceQueueFingerprint);
     assert.equal(boundary.proposal.nextRoundSummary.length,q.preview.weeks.length);
     assert.equal(boundary.proposal.transition.requiresReview,true);
+    const continuity=boundary.proposal.programming;
+    assert.equal(continuity.status,'queued_programming_continuity_review',JSON.stringify({reason:continuity.reason,detail:continuity.detail}));
+    assert.equal(continuity.baseline.workingSets,completed.plans[0].weeks.findLast(w=>!['peak','recovery'].includes(w.phase)).audit.workingSets);
+    assert.equal(continuity.initial.workingSets,q.preview.weeks[0].audit.workingSets);
+    assert.equal(continuity.mayApply,false);
+    if(continuity.freshComparison.doseLoss.length)assert.equal(continuity.requiresSeparateDoseReview,true);
+    assert.equal(q.preferenceManifest.days,4);assert.equal(q.preferenceManifest.split,'upper_lower');
+    assert.equal(q.preferenceManifest.sessionLimits.length,4);
+    console.log('LEGACY_QUEUED_PROGRAMMING_CONTINUITY',JSON.stringify({baselineSets:continuity.baseline.workingSets,baselineMinutes:continuity.baseline.minutes,
+        freshSets:continuity.initial.workingSets,freshMinutes:continuity.initial.minutes,delta:continuity.freshComparison.workingSetsDelta,
+        directLoss:continuity.freshComparison.doseLoss.filter(d=>d.id.startsWith('direct.')),trial:continuity.predecessorAware,
+        separateReview:continuity.requiresSeparateDoseReview}));
     assert.equal(boundary.proposal.activationBlocked,true);assert.equal(boundary.mayApply,false);
     assert.equal(await fingerprint(completed),beforeBoundary);assert.equal(data.get('wpb:v1'),raw);
     assert.equal(completed.legacyLibraryMaterialization,undefined);

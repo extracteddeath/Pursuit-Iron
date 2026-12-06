@@ -1,6 +1,8 @@
 import {builderDays} from './browser-builder-choices.mjs';
 import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
+import {executablePredecessor} from './catalog-contract.mjs';
+import {EXERCISES as canonicalCatalog} from '../modules/next-engine/exercise-db.js';
 import {fingerprint} from './plan-operations.mjs';
 import {validContinuous,reviewContinuousTransition,COACH_PERMISSIONS} from './continuous-policy.mjs';
 import {validateCalendar} from './training-calendar.mjs';
@@ -70,13 +72,20 @@ export async function reviewQueuedRenewalIntent({source,choices,catalog,sourceQu
         const constructed=planAutomaticCycle(input,{allowConstrainedReview:false});
         if(constructed.status!=='cycle_constructed_for_review')return fail('QUEUED_RENEWAL_CONSTRUCTION_UNRESOLVED',constructed);
         const {catalog:unused,...recipeInput}=input;
+        const preferenceManifest={schemaVersion:1,goal,split:input.split,days:days.length,
+            sessionLimits:days.map(d=>({dayId:d.id,maximumSeconds:d.maximumSeconds,maxBarbellVisits:d.maxBarbellVisits,
+                ...(d.equipmentOverride?{equipmentOverride:clone(d.equipmentOverride)}:{})})),
+            experience:input.athlete.experience,volumeApproach:input.athlete.volumeApproach,musclePriorities:clone(input.athlete.musclePriorities),
+            equipment:clone(input.equipment),allowBodyweight:input.allowBodyweight,allowSupersets:input.allowSupersets,
+            allowTricepsOnLower:input.allowTricepsOnLower,excludedExerciseIds:clone(input.excludedExerciseIds),
+            strengthStyle:input.strengthStyle,progressionMethod:input.progressionMethod,anchors:clone(anchors),phaseStrategy:clone(phase.phaseStrategy)};
         // No implicit boundary, recipe installation or acceptance. This is
         // a prospective exact reviewed new-round plan, not present training.
         return {status:'queued_renewal_review',schemaVersion:1,sourceQueueFingerprint,sourceRequestFingerprint:await fingerprint(r),
             catalogFingerprint:await fingerprint(catalog),sourceSchedule:clone(r.schedule),sourceStrengthSelection:clone(r.goal.liftPriorities),
             sourceFrequencies:clone(r.goal.liftFrequency),sourceVariants:clone(r.preferences.preferredStrengthVariants??{}),
             sourceAdaptTrainingSplit:settings.adaptTrainingSplit,choices:clone(choices),goal,phaseStrategy:phase.phaseStrategy,
-            configuration:clone(configuration),construction:{kind:'automatic',input:recipeInput},preview:constructed.proposal,
+            configuration:clone(configuration),preferenceManifest,construction:{kind:'automatic',input:recipeInput},preview:constructed.proposal,
             effectiveBoundary:'next_round_only',completedBoundaryVerified:false,mayApply:false};
     }catch(error){return fail(error?.message??'QUEUED_RENEWAL_TRANSLATION_FAILED');}
 }
@@ -155,13 +164,59 @@ export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWor
                 const retained=first.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(n=>n.slotId===e.slotId);
                 return JSON.stringify(retained)===JSON.stringify(e)?null:{dayId:s.dayId,slotId:e.slotId,exerciseId:e.exerciseId};
             }).filter(Boolean));
+        const programming=await reviewQueuedProgrammingContinuity(queue,protectedSource);
         const proposal={schemaVersion:1,workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,
             sourceRound:candidate.boundary.round,sourceFingerprint:candidate.sourceFingerprint,rawFingerprint:candidate.rawFingerprint,
             sourceQueueFingerprint:queue.sourceQueueFingerprint,queuedProgrammingFingerprint:await fingerprint(queue.preview),
             sourceBoundaryWeekId:exit.id,sourceRoundFingerprint:await fingerprint(source),asOf,completedEvidence:evidence,
-            assessment,transition,protectedConflicts,userDirectedChanges:[...userDirectedChanges],
+            assessment,transition,protectedConflicts,programming,userDirectedChanges:[...userDirectedChanges],
             nextRoundSummary:next.map(w=>({absoluteWeek:w.absoluteWeek,phase:w.phase,workingSets:w.audit.workingSets})),
             activationBlocked:true,mayApply:false};
         return {status:'queued_completed_boundary_review',proposal,reviewFingerprint:await fingerprint(proposal),mayApply:false};
     }catch(error){return fail(error?.message??'QUEUED_BOUNDARY_REVIEW_FAILED');}
+}
+
+// Distinguish an attractive fresh-cycle preview from an executable,
+// predecessor-aware continuation. A user-requested shorter split can
+// reduce capacity; expose actual dose loss rather than equating a valid
+// independent cycle with continuity. No automatic override is authorized.
+async function reviewQueuedProgrammingContinuity(queue,productive){
+    const unavailable=(reason,detail=null)=>({status:'queued_programming_continuity_unresolved',reason,detail,mayApply:false});
+    if(!productive||productive.audit?.status!=='pass'||await fingerprint(canonicalCatalog)!==queue.catalogFingerprint)
+        return unavailable('EXACT_PRODUCTIVE_CATALOG_REQUIRED');
+    const ids=[...new Set([...productive.audit.ledgers,...queue.preview.weeks.flatMap(w=>w.audit.ledgers)]
+        .map(t=>t.id).filter(id=>/^(direct|fractional|region)\./.test(id)))].sort();
+    const measure=week=>{
+        const r=executablePredecessor(week,canonicalCatalog,ids);
+        if(r.status!=='predecessor_ready'||r.predecessor.workingSets!==week.audit.workingSets)return null;
+        if(r.predecessor.ledger.some(t=>week.audit.ledgers.some(a=>a.id===t.id&&a.actual!==t.actual)))return null;
+        return {weekId:week.id??null,phase:week.phase,workingSets:r.predecessor.workingSets,
+            minutes:Math.round(week.audit.days.reduce((n,d)=>n+d.seconds,0)/60*10)/10,
+            dose:Object.fromEntries(r.predecessor.ledger.map(t=>[t.id,t.actual]))};
+    };
+    const baseline=measure(productive);
+    const initial=measure(queue.preview.weeks[0]);
+    if(!baseline||!initial)return unavailable('EXECUTABLE_SOURCE_OR_QUEUED_DOSE_AUDIT_REQUIRED');
+    const compare=next=>({workingSetsDelta:next.workingSets-baseline.workingSets,
+        minutesDelta:Math.round((next.minutes-baseline.minutes)*10)/10,
+        doseLoss:ids.filter(id=>next.dose[id]<baseline.dose[id]).map(id=>({id,before:baseline.dose[id],after:next.dose[id],delta:next.dose[id]-baseline.dose[id]}))});
+    const freshComparison=compare(initial);
+    const trial=planAutomaticCycle({...clone(queue.construction.input),catalog:canonicalCatalog,predecessorWeek:productive},
+        {allowConstrainedReview:false});
+    const sourceFingerprint=await fingerprint(productive);
+    if(trial.status!=='cycle_constructed_for_review'){
+        return {status:'queued_programming_continuity_review',sourceFingerprint,baseline,initial,freshComparison,
+            predecessorAware:{status:'unresolved',reason:trial.reason??'CONSTRUCTION_UNRESOLVED',
+                detail:trial.detail?.absoluteWeek??trial.detail?.reason??null},
+            requiresSeparateDoseReview:true,mayApply:false};
+    }
+    const revised=measure(trial.proposal.weeks[0]);
+    if(!revised)return unavailable('CONTINUITY_TRIAL_DOSE_AUDIT_REQUIRED');
+    const revisedComparison=compare(revised);
+    return {status:'queued_programming_continuity_review',sourceFingerprint,baseline,initial,freshComparison,
+        predecessorAware:{status:'audited',fingerprint:await fingerprint(trial.proposal),initial:revised,comparison:revisedComparison,
+            workingSets:trial.proposal.weeks.map(w=>w.audit.workingSets)},
+        requiresSeparateDoseReview:freshComparison.doseLoss.length>0||freshComparison.workingSetsDelta<0||
+            revisedComparison.doseLoss.length>0||revisedComparison.workingSetsDelta<0,
+        mayApply:false};
 }

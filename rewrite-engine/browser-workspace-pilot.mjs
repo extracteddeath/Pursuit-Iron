@@ -129,6 +129,10 @@ export async function runBrowserWorkspacePilot(){
                 await chooseLift('d3','back_squat');
                 (await waitFor(()=>button('Review new plan'),'review builder choices')).click();
                 await waitFor(()=>button('Apply reviewed plan'),'actual automatic construction preview');
+                const prescriptions=host.querySelector('[data-reviewed-prescriptions]');
+                check(prescriptions&&prescriptions.textContent.includes('working sets')&&prescriptions.textContent.includes('reps')&&
+                    prescriptions.textContent.includes('RIR')&&prescriptions.textContent.includes('s rest'),
+                    'real builder review includes executable prescription details');
                 check(same(baseline,await store.read()),'builder review does not write');
                 (await waitFor(()=>button('Apply reviewed plan'),'apply builder review')).click();
                 await waitFor(()=>button('Undo last settings change'),'builder commit');
@@ -860,6 +864,15 @@ export async function runBrowserAutoCoachPilot(){
             const review=await controller.reviewStart(start);check(review.status==='workout_start_review',JSON.stringify(review));
             const issued=await controller.start(start);check(issued.status==='training_ready',JSON.stringify(issued));
             check(same(issued.workspace.activeWorkout.rows,review.rows),'coach preview matches issuance');w=await store.read();
+            if(i===0){
+                const locked=createTrainingScreenSession(controller,{today:()=>today});
+                const active=await locked.read();
+                check(active.selectionLocked,'active coach selection locked');
+                for(const operation of ['optimize','refresh'])
+                    check((await locked.reviewReconstruction({workspaceRevision:w.revision,operation})).reason==='ACTIVE_WORKOUT_LOCK',
+                        operation+' cannot alter issued training');
+                check(same(w,await store.read()),'locked reconstruction attempts are read only');
+            }
             const trace=w.activeWorkout.rows.map(r=>r.target.load);
             const command=async(type,extra={})=>{
                 const a=w.activeWorkout,request={expectedWorkspaceRevision:w.revision,today,
@@ -885,7 +898,24 @@ export async function runBrowserAutoCoachPilot(){
                 catalog:input.catalog,equipment:input.equipment,allowBodyweight:false,excludedExerciseIds:[],
                 days:input.phases[0].days,athleteDoseBounds:input.athleteDoseBounds,...(kind==='restorationConstraints'?{weeks:1}:{})}});
         check((await controller.reviewRenewal(request(2,'recoveryConstraints'))).reason==='TRAINING_BOUNDARY_NOT_COMPLETED','premature renewal blocked');
-        await perform(0,true);const second=await perform(1,true);
+        await perform(0,true);
+        {
+            const before=structuredClone(w),partial=createTrainingScreenSession(controller,{today:()=>dates[1],
+                newId:()=> 'partial-coach-'+(++ids)});
+            await partial.select('browser-coach');
+            for(const operation of ['optimize','refresh']){
+                const result=await partial.reviewReconstruction({workspaceRevision:w.revision,operation});
+                check(['operation_unchanged','operation_review'].includes(result.status),operation+' of partially completed coach '+JSON.stringify(result));
+                if(result.status==='operation_review'){
+                    check(same(result.proposal.plan.weeks[0],before.plans[0].weeks[0])&&
+                        result.proposal.plan.weeks[1].audit.workingSets>=before.plans[0].weeks[1].audit.workingSets&&
+                        same(result.proposal.plan.weeks[1].sessions,before.plans[0].weeks[1].sessions),
+                        operation+' preserves completed week and exact remaining same-intent prescriptions');
+                }
+                check(same(before,await store.read()),operation+' partial review remains read only');
+            }
+        }
+        const second=await perform(1,true);
         // Use the mounted replacement screen to accept the evidence-driven
         // recovery and restoration; retain direct reviews only as an
         // independent comparison of the proposed dose.
@@ -911,6 +941,9 @@ export async function runBrowserAutoCoachPilot(){
                 (await wait(()=>button('Program'),'renewal program navigation')).click();
                 (await wait(()=>button('Review next training block'),'completed-boundary renewal')).click();
                 await wait(()=>button('Apply reviewed plan'),'evidence-driven renewal preview');
+                const prescriptionReview=host.querySelector('[data-reviewed-prescriptions]');
+                check(prescriptionReview&&prescriptionReview.textContent.includes('RIR')&&prescriptionReview.textContent.includes('s rest'),
+                    'renewal review displays actual proposed prescription');
                 check(host.textContent.includes('→ '+expectedSets+' working sets')&&same(before,await store.read()),
                     'rendered renewal displays exact proposed dose and remains read only');
                 (await wait(()=>button('Apply reviewed plan'),'renewal approval')).click();

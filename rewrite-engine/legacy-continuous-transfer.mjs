@@ -4,8 +4,9 @@ import {captureLegacyProgram,captureLegacyCycle} from './legacy-capture.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {reviewLegacyContinuous,validContinuous} from './continuous-policy.mjs';
-import {deriveProductiveRenewalConstraints} from './browser-renewal-inputs.mjs';
+import {deriveProductiveRenewalConstraints,deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
+import {planWeekHistory} from './continuous-history.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewAutoCoachQueuedRequest} from '../modules/next-engine/cycle-runtime-adapter.js';
@@ -190,15 +191,32 @@ export async function reviewMaterializedLegacyContinuousRenewal(workspace,{planI
             return fail('VERIFIED_CONTINUOUS_REHEARSAL_REQUIRED');
         const plan=workspace.plans.find(p=>p.id===planId),record=workspace.legacyLibraryStage.batch.results.find(r=>r.continuousRehearsal===true&&r.newPlanId===planId);
         const marker=plan?.legacyContinuousRehearsal,candidate=record?.candidate;
+        const history=plan?planWeekHistory(plan):[];
         if(!marker||!candidate||marker.activationBlocked!==true||marker.candidateFingerprint!==record.candidateFingerprint||
             marker.rawFingerprint!==candidate.rawFingerprint||!equal(plan.continuous,candidate.plan.continuous)||
-            !equal(plan.preferences,candidate.plan.preferences)||plan.archivedBlocks?.length||
-            plan.weeks.length!==candidate.plan.weeks.length||
-            plan.weeks.some((w,i)=>w.status!=='completed'||!equal({...w,status:'planned'},{...candidate.plan.weeks[i],status:'planned'})))
+            !equal(plan.preferences,candidate.plan.preferences)||history.length<candidate.plan.weeks.length||
+            history.some(w=>w.status!=='completed')||
+            history.slice(0,candidate.plan.weeks.length).some((w,i)=>!equal({...w,status:'planned'},{...candidate.plan.weeks[i],status:'planned'})))
             return fail('EXACT_COMPLETED_CONTINUOUS_SOURCE_BOUNDARY_REQUIRED');
         if(candidate.queuedPreferences!==null)return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED',candidate.queuedRenewalReview);
         if(candidate.mode!=='endless')return fail('AUTO_COACH_PHASE_STRATEGY_TRANSLATION_REQUIRED');
-        const productive=plan.weeks.at(-2),exit=plan.weeks.at(-1),baseline=candidate.renewalConstraintReview;
+        const baseline=candidate.renewalConstraintReview;
+        if(baseline.catalogFingerprint!==await fingerprint(catalog))return fail('SOURCE_PRODUCTIVE_RESTORATION_BASELINE_REQUIRED');
+        if(history.length>candidate.plan.weeks.length){
+            const first=history[candidate.plan.weeks.length];
+            if(first.coachRecoveryDecision?.action!=='review_productive_restoration'||
+                first.coachRecoveryDecision.sourceWeekId!==candidate.plan.weeks.at(-1).id)
+                return fail('EXACT_FIRST_RESTORATION_REQUIRED');
+            const productive=history.findLast(w=>w.phase!=='recovery');
+            if(!productive||productive.audit?.status!=='pass')return fail('PRODUCTIVE_DOSE_AUDIT_REQUIRED');
+            const bounds=productive.audit.ledgers.map(t=>({id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:1}));
+            const inputs=await deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedLegacyProductiveBounds:bounds});
+            if(inputs.status!=='renewal_inputs_ready')return inputs;
+            const renewal=await reviewContinuousRenewal(workspace,{planId,expectedWorkspaceRevision,expectedPlanRevision:plan.revision,
+                asOf,targetPolicyVersion:plan.policyVersion,...inputs});
+            return renewal.status==='renewal_review_ready'?{...renewal,legacySourceRehearsal:true,activationBlocked:true,mayAutoApply:false}:renewal;
+        }
+        const productive=plan.weeks.at(-2),exit=plan.weeks.at(-1);
         if(exit.phase!=='recovery'||productive?.id!==baseline.productiveWeekId||baseline.catalogFingerprint!==await fingerprint(catalog))
             return fail('SOURCE_PRODUCTIVE_RESTORATION_BASELINE_REQUIRED');
         const bounds=productive.audit.ledgers.map(r=>({id:r.id,min:r.min,preferred:r.preferred,max:r.max,weight:1}));

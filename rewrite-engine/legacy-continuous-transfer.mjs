@@ -242,7 +242,7 @@ export async function reviewLegacyQueuedContinuousBoundary(storage,options,works
 // a replacement workspace, consumes a queue, or exposes raw archive bytes.
 export async function reviewInitialContinuousSource(storage,{ownership,baseCatalog,inventoryFingerprint,kind,sourceId,
     configuration,currentWeekMode,currentWeekTimeZone,engineRirResolution,includeWarmups,
-    manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds}={}){
+    manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,queuedRenewalChoices}={}){
     try{
         const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
         if(inventory.status!=='legacy_library_inventory_ready')return inventory;
@@ -253,7 +253,7 @@ export async function reviewInitialContinuousSource(storage,{ownership,baseCatal
             return fail('EXACT_CONTINUOUS_SOURCE_REVIEW_REQUIRED');
         const reviewed=await reviewLegacyContinuousTransfer(storage,{ownership,baseCatalog,inventoryFingerprint,kind,sourceId,
             configuration,currentWeekMode,currentWeekTimeZone,engineRirResolution,includeWarmups,manualRirMode,effortProfileMode,
-            techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,newPlanId:'review-'+(await fingerprint([kind,sourceId])).slice(0,24),
+            techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,queuedRenewalChoices,newPlanId:'review-'+(await fingerprint([kind,sourceId])).slice(0,24),
             targetPolicyVersion:'rewrite-v1'});
         if(reviewed.status!=='legacy_continuous_transfer_review')return reviewed;
         const q=reviewed.proposal,baseline=q.renewalConstraintReview;
@@ -264,7 +264,13 @@ export async function reviewInitialContinuousSource(storage,{ownership,baseCatal
             weeks:q.plan.weeks.map(w=>({absoluteWeek:w.absoluteWeek,phase:w.phase,workingSets:w.audit.workingSets,
                 sessions:w.sessions.length,minutes:Math.round(w.audit.days.reduce((n,d)=>n+d.seconds,0)/60)})),
             productiveBaseline:{status:baseline.status,workingSets:baseline.workingSets??null,phase:baseline.phase??null,reason:baseline.reason??null},
-            queuedPreferenceReview:structuredClone(q.queuedPreferenceReview),renewalRequirements:[...q.renewalRequirements],
+            queuedPreferenceReview:structuredClone(q.queuedPreferenceReview),
+            queuedPreferences:q.queuedPreferences===null?null:structuredClone(q.queuedPreferences),
+            queuedRenewalReview:q.queuedRenewalReview?{status:q.queuedRenewalReview.status,reason:q.queuedRenewalReview.reason??null,
+                ...(q.queuedRenewalReview.status==='queued_renewal_review'?{preferenceManifest:structuredClone(q.queuedRenewalReview.preferenceManifest),
+                    sourceFrequencies:structuredClone(q.queuedRenewalReview.sourceFrequencies),sourceVariants:structuredClone(q.queuedRenewalReview.sourceVariants),
+                    weeks:q.queuedRenewalReview.preview.weeks.map(w=>({phase:w.phase,workingSets:w.audit.workingSets})),mayApply:false}:{})}:null,
+            renewalRequirements:[...q.renewalRequirements],
             libraryBlockers:structuredClone(inventory.packet.blockers),activationBlocked:true,mayWrite:false};
     }catch(error){return fail('CONTINUOUS_SOURCE_SUMMARY_FAILED',String(error?.message??error));}
 }

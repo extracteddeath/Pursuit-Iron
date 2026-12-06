@@ -2615,6 +2615,55 @@ try{
                                 {lift:'bench_press',dayId:'d3',exerciseId:'incline_db_press',role:'secondary_strength',sets:3},
                                 {lift:'back_squat',dayId:'d2',exerciseId:'back_squat',role:'primary_strength',sets:3},
                                 {lift:'back_squat',dayId:'d4',exerciseId:'back_squat',role:'secondary_strength',sets:3}]};
+                        // Initial translation is a read-only UI over the exact
+                        // same queue and choices used by the real transaction.
+                        // No separate programming fixture or invented settings.
+                        let renderedQueueChoices=null;
+                        const incumbentBeforeQueuePreview=localStorage.getItem('wpb:v1');
+                        root.render(reviewElement(EngineTransferInventory,{key:'initial-queued-translation',isolated:true,
+                            readInventory:()=>reviewInitialLegacyTransfer(queuedStorage,{ownership:owner}),
+                            readContinuousSource:async request=>{
+                                const result=await reviewInitialContinuousSource(queuedStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES});
+                                if(request.queuedRenewalChoices)renderedQueueChoices=structuredClone(request.queuedRenewalChoices);
+                                return result;
+                            }}));
+                        (await wait(()=>button('Review saved training'),'queued initial inventory')).click();
+                        const initialQueueForm=await wait(()=>host.querySelector('[data-continuous-source-review="'+queuedCycle.id+'"]'),'queued source form');
+                        initialQueueForm.open=true;
+                        const initialQueueFields=initialQueueForm.querySelectorAll('select');
+                        select(initialQueueFields[0],'include_unstarted');select(initialQueueFields[1],'upper');select(initialQueueFields[2],'no');
+                        for(const label of initialQueueForm.querySelectorAll('label')){
+                            if(/Preserve manually authored RIR ranges|Review saved progressive RIR profiles|Review supported replacement intensifier protocols/.test(label.textContent))
+                                label.querySelector('input[type=checkbox]')?.click();
+                        }
+                        (await wait(()=>button('Preview continuous source'),'queued source preview')).click();
+                        const translation=await wait(()=>initialQueueForm.querySelector('[data-initial-queued-translation]'),'exact queued translation options');
+                        const translationFields=translation.querySelectorAll('select');
+                        const initialValues=[queuedChoices.split,queuedChoices.volumeApproach,queuedChoices.strengthStyle,
+                            String(queuedChoices.allowTricepsOnLower),...queuedChoices.phases.map(p=>String(p.weeks))];
+                        check(translationFields.length===initialValues.length,'explicit queued translation fields');
+                        for(let i=0;i<initialValues.length;i++)select(translationFields[i],initialValues[i]);
+                        check(!button('Preview saved next-round translation'),'source strength frequencies must be filled');
+                        for(const [i,a] of queuedChoices.anchors.entries()){
+                            (await wait(()=>button('Add strength exposure'))).click();
+                            const row=await wait(()=>translation.querySelectorAll('fieldset')[i],'queued exposure '+i);
+                            select(row.querySelectorAll('select')[0],a.lift);
+                            select(row.querySelectorAll('select')[1],a.dayId);
+                            await wait(()=>[...row.querySelectorAll('select')[2].options].some(o=>o.value===a.exerciseId),'exact catalog variant');
+                            select(row.querySelectorAll('select')[2],a.exerciseId);
+                            select(row.querySelectorAll('select')[3],a.role);
+                            select(row.querySelectorAll('select')[4],String(a.sets));
+                        }
+                        (await wait(()=>button('Preview saved next-round translation'),'explicit complete translation')).click();
+                        const translated=await wait(()=>initialQueueForm.querySelector('[data-initial-queued-translation-result]'),'queued translation result',120000);
+                        check(translated.textContent.includes('Audited next-round preview · 9 weeks')&&
+                            translated.textContent.includes('4 days per week')&&translated.textContent.includes('Preview only'),
+                            'exact nine-week queued preview: '+translated.textContent);
+                        check(await fingerprint(renderedQueueChoices)===await fingerprint(queuedChoices)&&
+                            queuedStorage.getItem('wpb:v1')===queuedRaw&&localStorage.getItem('wpb:v1')===incumbentBeforeQueuePreview&&
+                            ![...host.querySelectorAll('button')].some(b=>/Apply|Save transfer|Activate/.test(b.textContent)),
+                            'exact choices and immutable source; no activation');
+                        console.log('REWRITE_LIFECYCLE_INITIAL_QUEUED_TRANSLATION');
                         let queuedWorkspace={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
                         const queuedStore={read:async()=>structuredClone(queuedWorkspace),compareAndSwap:async(expected,next)=>{
                             if(expected.revision!==queuedWorkspace.revision||expected.fingerprint!==await fingerprint(queuedWorkspace))return false;

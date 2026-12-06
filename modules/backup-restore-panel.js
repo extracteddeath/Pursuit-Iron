@@ -77,12 +77,52 @@ function RestorePreview({ preview, unit, csvUnit, onUnit }) {
     ] }) : preview.msg });
 }
 
+// Read-only continuous review is deliberately separate from the
+// complete-library programming/activation actions. No approval or save
+// callback is available to this panel.
+function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,review}){
+    const [intent,setIntent]=useState({currentWeekMode:'',engineRirResolution:'',includeWarmups:'',permissions:{volume:false,deload:false,exercises:false,split:false,phase:false,frequency:false}});
+    const [seen,setSeen]=useState(false);
+    const mode=source.kind==='cycle'?'auto_coach':'guided';
+    const change=(key,value)=>{setSeen(false);setIntent(old=>({...old,[key]:value}));};
+    const select=(title,key,options)=>_jsxs('label',{children:[title,_jsx(UiField,{as:'select',value:intent[key],disabled,onChange:e=>change(key,e.target.value),children:[_jsx('option',{value:'',disabled:true,children:'Choose…'}),...options.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})]});
+    const current=seen?review:null;
+    return _jsxs('details',{'data-continuous-source-review':source.id,children:[
+        _jsx('summary',{children:'Review continuous source · '+source.name}),
+        _jsx('p',{children:'Preview only. Your current round, queued settings, saved history and current engine remain unchanged. A successful preview does not resolve the complete-library transfer.'}),
+        _jsx('p',{children:mode==='guided'?'Endless maps to Guided continuous training.':'Saved Auto Coach maps to Auto Coach continuous training.'}),
+        select('Current week','currentWeekMode',[['include_unstarted','Entire week is unstarted'],...(mode==='auto_coach'?[['include_remaining','Review remaining days']]:[])]),
+        select('Engine effort ranges','engineRirResolution',[['upper','Use upper RIR (more reserve)'],['lower','Use lower RIR (less reserve)'],['exact_only','Require exact RIR']]),
+        select('Warm-up checklist','includeWarmups',[['yes','Include'],['no','Do not include']]),
+        _jsxs('fieldset',{children:[_jsx('legend',{children:'Reviewed coaching permissions'}),
+            ...Object.keys(intent.permissions).map(k=>_jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:intent.permissions[k],disabled,onChange:e=>change('permissions',{...intent.permissions,[k]:e.target.checked})}), ' '+k]},k))]}),
+        _jsx(UiAction,{variant:'tonal',disabled:disabled||!intent.currentWeekMode||!intent.engineRirResolution||!intent.includeWarmups,onClick:()=>{
+            setSeen(true);onReview({kind:source.kind,sourceId:source.id,inventoryFingerprint,
+                configuration:{schemaVersion:1,kind:'continuous',preset:mode,permissions:intent.permissions},
+                currentWeekMode:intent.currentWeekMode,engineRirResolution:intent.engineRirResolution,
+                includeWarmups:intent.includeWarmups==='yes',...(intent.currentWeekMode==='include_remaining'?{currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})});
+        },children:'Preview continuous source'}),
+        current&&_jsxs('div',{role:'status','data-continuous-source-result':true,children:current.status==='initial_continuous_source_review'?[
+            _jsx('strong',{children:current.weeks.length+' saved weeks reviewed · '+current.archivedHistoryCount+' archived history records'}),
+            _jsx('p',{children:'Productive baseline: '+(current.productiveBaseline.workingSets??'Unresolved')+' working sets'}),
+            _jsx('ul',{children:current.weeks.map(w=>_jsx('li',{children:'Week '+w.absoluteWeek+' · '+w.phase.replaceAll('_',' ')+' · '+w.workingSets+' sets · '+w.sessions+' sessions · '+w.minutes+' min'},w.absoluteWeek))}),
+            _jsx('p',{children:'Queued settings: '+current.queuedPreferenceReview.status.replaceAll('_',' ')}),
+            _jsx('ul',{children:current.renewalRequirements.map(r=>_jsx('li',{children:r.replaceAll('_',' ').toLowerCase()},r))}),
+            _jsx('p',{children:'Transfer remains blocked. No training or history has been changed.'})
+        ]:_jsx('p',{children:'Review unavailable: '+String(current.reason??'source requires review').replaceAll('_',' ').toLowerCase()})})
+    ]});
+}
+
 // A readiness inventory is not a transfer approval or a backup. Read the
 // persisted snapshot under the current app lease, and never initialize a
 // rewrite workspace here. All unsupported dispositions remain visible.
 export function EngineTransferInventory({isolated=false,onOpenTransferReview,readSettings,reviewAssembly,saveAssembly,onSaved,onBusyChange,readInventory=async()=>{
     const {reviewInitialLegacyTransfer}=await import('../rewrite-engine/legacy-app-source.mjs');
     return reviewInitialLegacyTransfer(globalThis.localStorage,{ownership:appStorageOwnership});
+},readContinuousSource=async request=>{
+    const {reviewInitialContinuousSource}=await import('../rewrite-engine/legacy-continuous-transfer.mjs');
+    const {EXERCISES}=await import('./engine-api.js');
+    return reviewInitialContinuousSource(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
 },readProgramming=async request=>{
     const {reviewInitialTransferProgramming}=await import('../rewrite-engine/legacy-app-source.mjs');
     const {EXERCISES}=await import('./engine-api.js');
@@ -93,7 +133,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     return reviewInitialTransferContinuity(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
 }}={}){
     const [result,setResult]=useState(null),[busy,setBusy]=useState(false);
-    const [entryError,setEntryError]=useState(null);
+    const [entryError,setEntryError]=useState(null),[continuousReviews,setContinuousReviews]=useState({});
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
     const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
     const [reviewedIntent,setReviewedIntent]=useState(null);
@@ -166,9 +206,18 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     const request=useRef(0),running=useRef(false);
     useEffect(()=>{onBusyChange?.(busy||settingsBusy);return ()=>onBusyChange?.(false);},[busy,settingsBusy,onBusyChange]);
     useEffect(()=>()=>{request.current++;running.current=false;},[]);
+    const previewContinuous=async intent=>{
+        if(running.current||settingsBusy||result?.inventoryFingerprint!==intent.inventoryFingerprint)return;
+        const key=sourceKey({kind:intent.kind,id:intent.sourceId});
+        running.current=true;setBusy(true);setContinuousReviews(old=>({...old,[key]:null}));
+        const id=++request.current;
+        try{const r=await readContinuousSource(intent);if(request.current===id)setContinuousReviews(old=>({...old,[key]:r}));}
+        catch{if(request.current===id)setContinuousReviews(old=>({...old,[key]:{status:'unavailable',reason:'Continuous source review could not be read.'}}));}
+        finally{if(request.current===id){running.current=false;setBusy(false);}}
+    };
     const review=async()=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setResult(null);setChoices({});setProgramming(null);resetContinuity();
+        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
             const r=await readInventory();
@@ -215,6 +264,8 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             ]},s.kind+':'+s.id))}),
             result.history.deletedOrUnknownSource>0&&_jsx('p',{children:result.history.deletedOrUnknownSource+' history records reference deleted or unknown programs and require archive preservation.'}),
             result.blockers.length>0&&_jsx('ul',{children:result.blockers.map((b,i)=>_jsx('li',{children:b.reason.replaceAll('_',' ').toLowerCase()},i))}),
+            ...result.sources.filter(s=>s.issues.some(i=>['AUTO_COACH_CONTINUATION_REQUIRES_REVIEW','ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW'].includes(i)))
+                .map(s=>_jsx(ContinuousSourceReview,{source:s,inventoryFingerprint:result.inventoryFingerprint,disabled:reviewLocked,onReview:previewContinuous,review:continuousReviews[sourceKey(s)]},sourceKey(s)+result.inventoryFingerprint)),
             !result.blockers.length&&result.sources.length>0&&_jsxs('div',{children:[
                 _jsx('h3',{children:'Review remaining programming'}),
                 _jsx('p',{children:'Choose how each saved source should be reviewed. A partial week uses this device’s local time zone. Unsupported prescriptions remain blocked; no data will be transferred.'}),

@@ -1534,6 +1534,12 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     assert.equal(r.proposal.renewalConstraintReview.completedBoundaryVerified,false);
     assert.equal(r.activationBlocked,true);
     assert.equal(data.get('wpb:v1'),raw);
+    const {reviewInitialContinuousSource}=await import('./legacy-continuous-transfer.mjs');
+    const summary=await reviewInitialContinuousSource(storage,options);
+    assert.equal(summary.status,'initial_continuous_source_review',JSON.stringify({reason:summary.reason,detail:summary.detail}));
+    assert.equal(summary.weeks.length,3);assert.equal(summary.productiveBaseline.workingSets,r.proposal.plan.weeks[1].audit.workingSets);
+    assert.deepEqual(summary.libraryBlockers,inventory.packet.blockers);assert.equal(summary.mayWrite,false);
+    assert.equal(summary.activationBlocked,true);assert.equal(summary.plan,undefined);assert.equal(data.get('wpb:v1'),raw);
     // Keep the complete-library gate honest: this source remains unresolved
     // at the inventory layer. A successful source candidate is not a
     // materialization receipt and does not authorize a production transfer.

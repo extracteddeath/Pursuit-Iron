@@ -3,7 +3,7 @@ import {reviewLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {captureLegacyProgram,captureLegacyCycle} from './legacy-capture.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
-import {reviewLegacyContinuous} from './continuous-policy.mjs';
+import {reviewLegacyContinuous,validContinuous} from './continuous-policy.mjs';
 import {deriveProductiveRenewalConstraints} from './browser-renewal-inputs.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
@@ -217,4 +217,36 @@ export async function reviewLegacyQueuedContinuousBoundary(storage,options,works
     const candidate=await reviewLegacyContinuousTransfer(storage,options);
     if(candidate.status!=='legacy_continuous_transfer_review')return candidate;
     return reviewQueuedRoundBoundary({candidate:candidate.proposal,workspace,expectedWorkspaceRevision,asOf,userDirectedChanges});
+}
+
+// Presentation-only source review under the same inventory epoch and
+// ownership lease. This never resolves the complete-library gate, creates
+// a replacement workspace, consumes a queue, or exposes raw archive bytes.
+export async function reviewInitialContinuousSource(storage,{ownership,baseCatalog,inventoryFingerprint,kind,sourceId,
+    configuration,currentWeekMode,currentWeekTimeZone,engineRirResolution,includeWarmups,
+    manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,pairTransitionSeconds}={}){
+    try{
+        const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+        if(inventory.status!=='legacy_library_inventory_ready')return inventory;
+        if(inventory.inventoryFingerprint!==inventoryFingerprint)return fail('CONTINUOUS_TRANSFER_SOURCE_STALE');
+        const source=inventory.packet.sources.find(s=>s.kind===kind&&s.id===sourceId);
+        if(!source||!validContinuous(configuration)||
+            !source.issues.some(i=>['AUTO_COACH_CONTINUATION_REQUIRES_REVIEW','ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW'].includes(i)))
+            return fail('EXACT_CONTINUOUS_SOURCE_REVIEW_REQUIRED');
+        const reviewed=await reviewLegacyContinuousTransfer(storage,{ownership,baseCatalog,inventoryFingerprint,kind,sourceId,
+            configuration,currentWeekMode,currentWeekTimeZone,engineRirResolution,includeWarmups,manualRirMode,effortProfileMode,
+            techniqueMigrationMode,advancedProgressionMode,pairTransitionSeconds,newPlanId:'review-'+(await fingerprint([kind,sourceId])).slice(0,24),
+            targetPolicyVersion:'rewrite-v1'});
+        if(reviewed.status!=='legacy_continuous_transfer_review')return reviewed;
+        const q=reviewed.proposal,baseline=q.renewalConstraintReview;
+        return {status:'initial_continuous_source_review',inventoryFingerprint,reviewFingerprint:reviewed.reviewFingerprint,
+            kind,sourceId,mode:q.mode,sourceIssues:[...source.issues],configuration:structuredClone(q.plan.continuous),
+            cursor:structuredClone(q.cursor),archivedHistoryCount:q.archivedHistoryCount,
+            boundary:{kind:q.boundary.kind,...(q.mode==='auto_coach'?{round:q.boundary.round,goal:q.boundary.goal}: {})},
+            weeks:q.plan.weeks.map(w=>({absoluteWeek:w.absoluteWeek,phase:w.phase,workingSets:w.audit.workingSets,
+                sessions:w.sessions.length,minutes:Math.round(w.audit.days.reduce((n,d)=>n+d.seconds,0)/60)})),
+            productiveBaseline:{status:baseline.status,workingSets:baseline.workingSets??null,phase:baseline.phase??null,reason:baseline.reason??null},
+            queuedPreferenceReview:structuredClone(q.queuedPreferenceReview),renewalRequirements:[...q.renewalRequirements],
+            libraryBlockers:structuredClone(inventory.packet.blockers),activationBlocked:true,mayWrite:false};
+    }catch(error){return fail('CONTINUOUS_SOURCE_SUMMARY_FAILED',String(error?.message??error));}
 }

@@ -444,6 +444,7 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                     ...(c.before!==undefined?{before:structuredClone(c.before)}:{}),
                     ...(c.after!==undefined?{after:structuredClone(c.after)}:{}),
                     ...(c.transitionSeconds!==undefined?{transitionSeconds:c.transitionSeconds,legacySavings:c.legacySavings,rewriteSavings:c.rewriteSavings}:{}),
+                    ...(c.orderedSequences?.length?{orderedSequences:structuredClone(c.orderedSequences)}:{}),
                     ...(c.conditionalOnActualRir!==undefined?{conditionalOnActualRir:c.conditionalOnActualRir}:{}),
                     ...(c.originalCue!==undefined?{originalCue:c.originalCue}:{})
                 }))};

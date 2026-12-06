@@ -373,7 +373,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                                 _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.techniqueMigrationMode==='reviewed_replacement',disabled:reviewLocked,onChange:e=>choose(s,'techniqueMigrationMode',e.target.checked?'reviewed_replacement':undefined)}),' Review supported replacement intensifier protocols']}),
                                 _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.advancedProgressionMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'advancedProgressionMode',e.target.checked?'reviewed_preservation':undefined)}),' Preserve exact saved wave / e1RM prescriptions; starting loads require review']}),
                                 _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.repRangeMigrationMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'repRangeMigrationMode',e.target.checked?'reviewed_preservation':undefined)}),' Preserve supported saved rep-range exceptions']}),
-                                _jsxs('label',{children:['Superset transition seconds (only for saved compatible pairs)',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:c.pairTransitionSeconds??'',disabled:reviewLocked,onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
+                                _jsxs('label',{children:['Saved pair review: transition seconds for compatible supersets',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:c.pairTransitionSeconds??'',disabled:reviewLocked,onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
                             ]})
                         ]})
                     ]},sourceKey(s));
@@ -398,6 +398,11 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                                     c.before!==undefined&&_jsx('div',{children:'Saved: '+JSON.stringify(c.before)}),
                                     c.after!==undefined&&_jsx('div',{children:'Replacement: '+JSON.stringify(c.after)}),
                                     c.transitionSeconds!==undefined&&_jsx('div',{children:'Transition '+c.transitionSeconds+'s · saved clock overlap '+c.legacySavings+'s → reviewed overlap '+c.rewriteSavings+'s'}),
+                                    c.orderedSequences?.length>0&&_jsxs('div',{'data-authored-finisher-review':true,children:[
+                                        _jsx('strong',{children:'Authored finisher: Hammer curl → Reverse EZ-bar curl'}),
+                                        _jsx('p',{children:'Complete all prescribed hammer curl sets, then all reverse EZ-bar curl sets. Saved sets, exercise order and rest targets are retained. This is a serial sequence, not an alternating superset; no time savings are credited.'}),
+                                        _jsx('p',{children:'The original archive stays unchanged. If the full serial session does not fit your saved time limit, the transfer is blocked rather than silently reducing your workout.'})
+                                    ]}),
                                     c.conditionalOnActualRir!==undefined&&_jsx('div',{children:'Optional extension requires actual final RIR ≤ '+c.conditionalOnActualRir})
                                 ]},i))})
                             ]}),

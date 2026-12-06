@@ -172,7 +172,7 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
             const topology=builderDays(queuedRenewalChoices.split,renewalSource.settings.days);
             const identity=w=>w?.sessions.map(s=>({dayId:s.dayId,intent:s.intent}));
             const last=identity(plan.weeks.at(-1)),prior=identity(productive);
-            const unchangedDayIdentity=unchangedRenewal&&equal(last,prior)&&last?.length===topology.length&&
+            const unchangedDayIdentity=equal(last,prior)&&last?.length===topology.length&&
                 last.every((d,i)=>d.intent===topology[i].intent)?last:undefined;
             queuedRenewalReview=await reviewQueuedRenewalIntent({source:renewalSource,choices:queuedRenewalChoices,catalog:derived.contract.catalog,
                 sourceQueueFingerprint:renewalSourceFingerprint,configuration:mapping.configuration,unchangedDayIdentity});

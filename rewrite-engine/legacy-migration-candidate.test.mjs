@@ -2250,3 +2250,112 @@ test('a generated legacy program with an explicitly saved compatible pair retain
     console.log('GUIDED_PAIRED_MATERIALIZED_RENEWAL_BACKUP',JSON.stringify({workouts:completed.sessionCount,pairedWorkouts:snapshots.length,
         receipts:stored.coachingReceipts.length,restoredSets:reviewedWeek.audit.workingSets,sourceUnchanged:true,encryptedRestore:true,activationBlocked:true}));
 });
+
+test('actual paired queued renewal preserves authored sequential group and source receipts',async()=>{
+    const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
+    const {continuousPreset}=await import('./continuous-policy.mjs');
+    const {autoCoachNextRoundSettings,queueAutoCoachNextRoundSettings}=await import('../modules/engine-api.js');
+    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'auto_coach',
+        config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',equipment:[...config.equipment,'inclinebench'],
+            noSupersets:true,noBodyweight:true,progressionStyle:'double'},
+        adaptTrainingSplit:false,makeId:ids('paired-queue')});
+    const originalSettings=autoCoachNextRoundSettings(built.cycle);
+    const cycle=queueAutoCoachNextRoundSettings(built.cycle,{...originalSettings},EXERCISES);
+    assert.ok(cycle.nextEngineCycle.pendingPreferences);
+    let raw;
+    const serialize=()=>JSON.stringify({v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
+        history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'});
+    raw=serialize();
+    const storage={getItem:k=>k==='wpb:v1'?raw:null,setItem(){throw Error('Original source is read-only');}};
+    const ownership={require(){},writable:()=>true};
+    const choices={split:'ulppl',volumeApproach:'balanced',strengthStyle:'straight_curve',allowTricepsOnLower:true,
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
+    let inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    const options={ownership,baseCatalog:EXERCISES,inventoryFingerprint:inventory.inventoryFingerprint,
+        kind:'cycle',sourceId:cycle.id,newPlanId:'paired-queued-round',targetPolicyVersion:'rewrite-v1',
+        currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:false,
+        manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',techniqueMigrationMode:'reviewed_replacement',
+        configuration:continuousPreset('auto_coach',{split:false,frequency:false}).configuration,
+        queuedRenewalChoices:choices,pairMigrationMode:'reviewed_sequential'};
+    const before=await reviewLegacyContinuousTransfer(storage,options);
+    assert.equal(before.status,'legacy_continuous_transfer_review',JSON.stringify({reason:before.reason,detail:before.detail}));
+    assert.equal(before.proposal.queuedRenewalReview.status,'queued_renewal_review',JSON.stringify(before.proposal.queuedRenewalReview.reason));
+    const baseline=before.proposal.plan.weeks.findLast(w=>!['peak','recovery'].includes(w.phase));
+    const mapping=before.proposal.mapping.find(m=>m.weekId===baseline.id),program=built.blocks.find(p=>p.id===mapping.legacyProgramId);
+    assert.ok(program);
+    const preview=before.proposal.queuedRenewalReview.preview.weeks;
+    const sourceCapture=await captureLegacyProgram({program,legacyExercises:EXERCISES,history:[]});
+    assert.equal(sourceCapture.status,'legacy_capture_ready',JSON.stringify(sourceCapture.reason));
+    const sourceWeek=sourceCapture.packet.weeks.find(w=>w.weekIndex===mapping.legacyWeekIndex)??sourceCapture.packet.weeks[mapping.legacyWeekIndex-1];
+    let selected;
+    outer:for(const s of sourceWeek.sessions)for(let i=0;i<s.exercises.length-1;i++){
+        const rows=s.exercises.slice(i,i+2);
+        if(rows.some(e=>e.protected||e.resolvedCell.tech||e.resolvedCell.effortProfile||e.sets<2||
+            e.resolvedCell.role!=='hypertrophy_isolation'||!['double','dynamic','linear'].includes(e.resolvedCell.progressionStyle)))continue;
+        if(!preview.every(w=>rows.every(e=>w.sessions.find(d=>d.dayId===s.dayId)?.exercises.some(x=>x.exerciseId===e.exerciseId&&x.sets===e.sets))))continue;
+        selected={s,i,rows};break outer;
+    }
+    assert.ok(selected,'same-topology queue fixture requires two adjacent independently compatible accessories');
+    const {s,i,rows}=selected,slots=rows.map(e=>e.slotId);
+    program.config.noSupersets=false;program.nextEngine.request.restrictions.allowSupersets=true;
+    program.ss={[s.dayId+':'+i]:true};
+    const cell=program.nextWeekPrescriptions?.[s.dayId+':0']?.[mapping.legacyWeekIndex];
+    if(cell&&Object.hasOwn(cell,'supersetLinks'))cell.supersetLinks=[i];
+    raw=serialize();inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    options.inventoryFingerprint=inventory.inventoryFingerprint;
+    const translated=await reviewLegacyContinuousTransfer(storage,options);
+    assert.equal(translated.status,'legacy_continuous_transfer_review',JSON.stringify({reason:translated.reason,detail:translated.detail}));
+    const productive=translated.proposal.plan.weeks.findLast(w=>!['peak','recovery'].includes(w.phase));
+    const group=productive.sessions.find(d=>d.dayId===s.dayId).executionGroups?.find(g=>JSON.stringify(g.optionIds)===JSON.stringify(slots));
+    assert.ok(group,'saved productive pair must be captured');
+    const {ownership:unusedOwner,baseCatalog:unusedCatalog,inventoryFingerprint:unusedFingerprint,...intent}=options;
+    const requests=[{...intent,disposition:'migrate_continuous_rehearsal',acceptInactiveSourceArchive:true}];
+    let stored={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+    const db={read:async()=>structuredClone(stored),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==stored.revision||expected.fingerprint!==await fingerprint(stored))return false;
+        stored=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const stageOptions={ownership,inventory,baseCatalog:EXERCISES,requests};
+    const staged=await reviewLibraryStage(stored,storage,stageOptions);
+    assert.equal(staged.status,'library_stage_review',JSON.stringify({reason:staged.reason,detail:staged.detail}));
+    assert.equal((await commitLibraryStage(db,storage,{...stageOptions,review:staged,
+        approval:{accepted:true,fingerprint:staged.approvalFingerprint},operationId:'paired-queue-archive'})).status,'library_stage_committed');
+    const {commitReviewedLibraryMaterialization,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const materialize={ownership,baseCatalog:EXERCISES,requests,today:'2026-12-01',calendarChoices:[{planId:options.newPlanId,mode:'flexible'}]};
+    const cutover=await reviewLibraryCutoverContinuity(stored,storage,materialize);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify({reason:cutover.reason,detail:cutover.detail}));
+    const materialized=await commitReviewedLibraryMaterialization(db,storage,{...materialize,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'paired-queue-materialize'});
+    assert.equal(materialized.status,'library_materialized',JSON.stringify({reason:materialized.reason,detail:materialized.detail}));
+    const completed=await completeDetachedSourceRound(stored,'2026-12-01','paired-queue',db);
+    const snapshots=stored.finishedWorkouts.filter(w=>w.executionGroups?.length);
+    assert.ok(snapshots.length);
+    const historyHash=await fingerprint(stored.finishedWorkouts),receiptHash=await fingerprint(stored.coachingReceipts),sourceWeeks=structuredClone(stored.plans[0].weeks);
+    const controller=createBrowserTrainingController(db);
+    const review=await controller.reviewPlan({operation:'advance_legacy_queued_round',sourcePlanId:options.newPlanId,
+        expectedWorkspaceRevision:stored.revision,expectedPlanRevision:stored.plans[0].revision,
+        targetPolicyVersion:stored.plans[0].policyVersion,asOf:completed.asOf,userDirectedChanges:[]});
+    assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,20000));
+    const tr=review.proposal.transition,appended=review.proposal.plan.weeks.slice(sourceWeeks.length);
+    assert.equal(appended.length,4);
+    for(const week of appended){const d=week.sessions.find(d=>d.dayId===s.dayId),g=d.executionGroups.find(g=>g.id===group.id);
+        assert.equal(g.kind,'ordered_sequence');assert.equal(g.schedule,null);assert.deepEqual(g.optionIds,slots);
+        assert.deepEqual(slots.map(id=>d.exercises.find(e=>e.slotId===id).sets),rows.map(e=>e.sets));assert.equal(week.audit.status,'pass');}
+    const approval={accepted:true,fingerprint:review.approvalFingerprint,queuedPreferenceFingerprint:tr.preferenceFingerprint,
+        queuedDoseLossFingerprint:tr.doseLossFingerprint};
+    assert.equal((await controller.acceptPlan(review,{...approval,queuedDoseLossFingerprint:undefined},'paired-queue-advance')).reason,
+        'EXACT_QUEUED_PREFERENCE_AND_DOSE_CONSENT_REQUIRED');
+    assert.equal((await controller.acceptPlan(review,approval,'paired-queue-advance')).status,'transaction_committed');
+    assert.equal(await fingerprint(stored.finishedWorkouts),historyHash);assert.equal(await fingerprint(stored.coachingReceipts),receiptHash);
+    assert.deepEqual(stored.plans[0].weeks.slice(0,sourceWeeks.length),sourceWeeks);
+    assert.equal(await verifyLibraryMaterialization(stored),true);assert.equal(storage.getItem('wpb:v1'),raw);
+    const nextDate=new Date(completed.asOf).toISOString().slice(0,10);
+    const renewed=await completeDetachedSourceRound(stored,nextDate,'paired-queue',db);
+    const newSnapshots=stored.finishedWorkouts.slice(completed.sessionCount).filter(w=>w.executionGroups?.length);
+    assert.equal(newSnapshots.length,4);
+    for(const snapshot of newSnapshots){const g=snapshot.executionGroups[0];
+        assert.deepEqual(snapshot.events.filter(e=>e.type==='complete'&&g.rowIds.includes(e.rowId)).map(e=>e.rowId),g.rowIds);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);}
+    console.log('ACTUAL_PAIRED_QUEUED_RENEWAL',JSON.stringify({sourceWorkouts:completed.sessionCount,sourcePaired:snapshots.length,
+        renewedWorkouts:renewed.sessionCount,renewedPaired:newSnapshots.length,sets:appended.map(w=>w.audit.workingSets),sourceUnchanged:true,exactConsent:true,coldReplay:true}));
+});

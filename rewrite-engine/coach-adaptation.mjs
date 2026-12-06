@@ -1,5 +1,5 @@
 import {planWeekHistory} from './continuous-history.mjs';
-import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit,reviewPostRecoveryEvidenceWeek} from './coach-assessment.mjs';
 import {visitPrescription,validReviewedRest,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {compileTechnique} from './technique-policy.mjs';
@@ -12,7 +12,7 @@ const protectedRow=(e,week)=>week.protectedSlotIds?.includes(e.slotId)||e.userOw
     e.protected===true||e.prescription?.owner==='manual'||
     e.prescription?.progressionSelection?.source==='manual'||
     Object.values(e.prescription?.ownership??{}).includes('user');
-const supported=new Set(['review_recovery_week','review_volume_reduction','review_productive_restoration','review_maintain_structure']);
+const supported=new Set(['review_recovery_week','review_volume_reduction','review_productive_restoration','review_maintain_structure','review_evidence_maintenance']);
 
 // Generate a constrained candidate from the actual executable exit roster.
 // The supplied template provides reviewed equipment, day limits and athlete
@@ -22,10 +22,15 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     if(!supported.has(action)||!template||!Array.isArray(template.catalog)||
         !Array.isArray(template.athleteDoseBounds)||!Array.isArray(template.phases)||
         template.phases.length!==1)return fail('INVALID_ADAPTATION_TEMPLATE');
-    const restoring=action==='review_productive_restoration',maintaining=action==='review_maintain_structure';
-    const assessment=restoring?reviewRecoveryExit({plan,receipts,asOf,finishedWorkouts}):assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
+    const restoring=action==='review_productive_restoration',evidenceOnly=action==='review_evidence_maintenance',
+        maintaining=action==='review_maintain_structure'||evidenceOnly;
+    if(evidenceOnly&&(volumeExperiment!==undefined||amplifierSuspension!==undefined||amplifierRestoration!==undefined||
+        recoveryAmplifierSuspensions.length||template.phases[0].weeks!==1))
+        return fail('EVIDENCE_MAINTENANCE_MUST_BE_UNCHANGED');
+    const context={plan,receipts,asOf,finishedWorkouts};
+    const assessment=evidenceOnly?reviewPostRecoveryEvidenceWeek(context):restoring?reviewRecoveryExit(context):assessContinuousCoaching(context);
     if(assessment.status!=='coach_assessment_ready'||!assessment.recommendations.some(r=>
-        r.kind===(maintaining?'continue_current_structure':action)&&r.authority==='coach'))return fail('COACH_ACTION_NOT_SUPPORTED_BY_EVIDENCE',assessment);
+        r.kind===(evidenceOnly?action:maintaining?'continue_current_structure':action)&&r.authority===(evidenceOnly?'athlete':'coach')))return fail('COACH_ACTION_NOT_SUPPORTED_BY_EVIDENCE',assessment);
     const history=planWeekHistory(plan),boundary=history.at(-1),exit=restoring?history.at(-2):boundary,recovery=action==='review_recovery_week';
     if(!exit||exit.status!=='completed'||exit.phase==='recovery'||assessment.evidence.at(-1)?.weekId!==boundary.id)
         return fail('PRODUCTIVE_EXIT_REQUIRED');

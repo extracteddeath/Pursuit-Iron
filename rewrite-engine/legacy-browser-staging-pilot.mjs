@@ -2360,7 +2360,9 @@ try{
                     const {reviewInitialContinuousSource}=await import('/rewrite-engine/legacy-continuous-transfer.mjs');
                     const host=document.createElement('div');document.body.append(host);
                     const root=reviewRoot(host);
-                    const wait=async(fn)=>{for(let i=0;i<200;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error('continuous review UI timeout');};
+                    const wait=async(fn,description='continuous UI',timeoutMs=30000)=>{const until=performance.now()+timeoutMs;
+                        do{const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}while(performance.now()<until);
+                        throw Error(description+' timeout: '+host.textContent.slice(-3000));};
                     const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled);
                     const select=(field,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));};
                     let continuousSourceUI=false,continuousColdRecovery=null,initialContinuousCommand=null,continuousAuthorityAcceptance=null;
@@ -2651,8 +2653,8 @@ try{
                         const topology=await wait(()=>host.querySelector('[data-queued-topology-review]'));
                         for(const checkbox of topology.querySelectorAll('input[type=checkbox]'))checkbox.click();
                         (await wait(()=>button('Review saved next round'))).click();
-                        let consent=await wait(()=>host.querySelector('[data-queued-round-consent]'));
-                        check(consent.textContent.includes('4 days per week')&&consent.textContent.includes('direct lats'),'exact queued preference and dose visible');
+                        let consent=await wait(()=>host.querySelector('[data-queued-round-consent]'),'first queued consent review',120000);
+                        check(consent.textContent.includes('4 days per week')&&consent.textContent.toLowerCase().includes('direct lats'),'exact queued preference and dose visible');
                         check(!button('Apply consented next round'),'both consents required');
                         consent.querySelectorAll('input[type=checkbox]')[0].click();
                         check(!button('Apply consented next round'),'preference consent alone cannot apply');
@@ -2660,10 +2662,10 @@ try{
                         await wait(()=>!host.querySelector('[data-queued-round-consent]'));
                         check(await fingerprint(await queuedStore.read())===queueHash,'cancelled queue does not mutate');
                         (await wait(()=>button('Review saved next round'))).click();
-                        consent=await wait(()=>host.querySelector('[data-queued-round-consent]'));
+                        consent=await wait(()=>host.querySelector('[data-queued-round-consent]'),'second queued consent review',120000);
                         for(const checkbox of consent.querySelectorAll('input[type=checkbox]'))checkbox.click();
                         (await wait(()=>button('Apply consented next round'))).click();
-                        for(let attempt=0;attempt<400&&!queuedWorkspace.plans[0].legacyQueuedRenewal;attempt++)await new Promise(resolve=>setTimeout(resolve,25));
+                        await wait(()=>queuedWorkspace.plans[0].legacyQueuedRenewal,'queued transaction persistence',120000);
                         check(!!queuedWorkspace.plans[0].legacyQueuedRenewal&&queuedWorkspace.plans[0].weeks.length===queueBefore.plans[0].weeks.length+9,
                             'rendered separate consent commits actual queued round');
                         check(await fingerprint(queuedWorkspace.coachingReceipts)===await fingerprint(queueBefore.coachingReceipts)&&

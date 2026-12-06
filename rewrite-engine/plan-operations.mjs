@@ -20,7 +20,7 @@ import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
 import {executablePredecessor,catalogWeekContract} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
-import {reviewSupersetOpportunities,samePairIntentAfterDoseChange} from './pair-policy.mjs';
+import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs} from './pair-policy.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
 // bytes reject unsupported values; Web Crypto works in modern browsers
@@ -44,11 +44,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 export function validateWorkspace(w){
@@ -461,6 +461,116 @@ function auditFixedSwapWeek(week,catalog){
     if(compiled.status!=='ready_for_construction')return null;
     return auditConstructedWeek(compiled.contract,visits.map(v=>({optionId:v.id,sets:v.requiredSets})));
 }
+// Explicit pairing edit: exact rows are retained, only reviewed order/group
+// and independently audited timing may change. Never regenerate a workout
+// just to link or unlink two existing exercises.
+async function reviewExercisePairEdit(workspace,request,source){
+    const q=request.pairEdit,catalog=request.catalog;
+    if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||
+        !q||!['upsert','remove'].includes(q.action)||!key(q.dayId)||!key(q.groupId)||
+        !Array.isArray(catalog)||!catalog.length||!Array.isArray(q.weekIds)||!q.weekIds.length||
+        new Set(q.weekIds).size!==q.weekIds.length||
+        q.action==='upsert'&&(!['ordered_sequence','superset'].includes(q.kind)||!Array.isArray(q.optionIds)||
+            q.optionIds.length!==2||q.optionIds[0]===q.optionIds[1]||q.optionIds.some(id=>!key(id))||
+            (q.kind==='superset'&&!int(q.transitionSeconds,5,120))))
+        return fail('EXPLICIT_PAIR_EDIT_REQUIRED');
+    const selected=source.weeks.filter(w=>q.weekIds.includes(w.id));
+    if(selected.length!==q.weekIds.length||selected.some(w=>w.status!=='planned')||
+        new Set(selected.map(w=>w.blockId)).size!==1)
+        return fail('UNISSUED_PAIR_SCOPE_REQUIRED');
+    const next=structuredClone(source),diff=[];
+    const auditBytes=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const defs=new Map(catalog.map(e=>[e.id,e]));
+    for(const old of selected){
+        const w=next.weeks.find(x=>x.id===old.id),session=w.sessions.find(s=>s.dayId===q.dayId);
+        const policy=w.constructionLimits?.swapPolicy;
+        if(!session||!policy)return fail('PAIR_SOURCE_CONSTRAINTS_REQUIRED',old.id);
+        const before=auditFixedSwapWeek(old,catalog);
+        if(!before||before.status!=='pass'||!same(auditBytes(before),auditBytes(old.audit)))
+            return fail('PAIR_SOURCE_AUDIT_MISMATCH',{week:old.id,before});
+        const oldGroups=w.sessions.flatMap(s=>s.executionGroups??[]);
+        const groupSpec=g=>({id:g.id,kind:g.kind,optionIds:[...g.optionIds],
+            ...(g.kind==='superset'?{transitionSeconds:g.schedule?.transitionSeconds}:{})});
+        const pairs=oldGroups.map(groupSpec);
+        if(!same(pairs.slice().sort((a,b)=>order(a.id,b.id)),(policy.pairs??[]).slice().sort((a,b)=>order(a.id,b.id))))
+            return fail('PAIR_SOURCE_GROUP_MISMATCH',old.id);
+        const existing=oldGroups.find(g=>g.id===q.groupId);
+        if(existing&&existing.dayId!==q.dayId||q.action==='remove'&&!existing)
+            return fail('PAIR_GROUP_NOT_FOUND',old.id);
+        const updated=pairs.filter(p=>p.id!==q.groupId);
+        if(q.action==='upsert'){
+            const [a,b]=q.optionIds.map(id=>session.exercises.find(e=>e.slotId===id));
+            if(!a||!b||updated.some(p=>p.optionIds.some(id=>q.optionIds.includes(id))))
+                return fail('PAIR_MEMBERS_UNAVAILABLE',old.id);
+            // Runtime support must agree with the constructor; do not
+            // accept an advanced group merely because the clock fits.
+            if([a,b].some(e=>e.prescription.advancedTechnique))
+                return fail('PAIR_ADVANCED_EXECUTION_REVIEW_REQUIRED',old.id);
+            if(q.kind==='superset'&&policy.allowSupersets!==true)
+                return fail('SUPERSETS_NOT_AUTHORIZED',old.id);
+            updated.push({id:q.groupId,kind:q.kind,optionIds:[...q.optionIds],
+                ...(q.kind==='superset'?{transitionSeconds:q.transitionSeconds}:{})});
+            // Move the selected second exercise directly after the first.
+            // Preserve every other row's relative order and exact bytes.
+            session.exercises=session.exercises.filter(e=>e.slotId!==b.slotId);
+            session.exercises.splice(session.exercises.findIndex(e=>e.slotId===a.slotId)+1,0,b);
+        }
+        const options=w.sessions.flatMap(s=>s.exercises.map(e=>({id:e.slotId,dayId:s.dayId,
+            requiredSets:e.sets,maximumSets:e.sets,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds,
+            barbell:defs.get(e.exerciseId)?.flags?.barbell,extensionSeconds:e.prescription.advancedTechnique?.extraSeconds??0})));
+        const compiled=normalizePairs(updated,options);
+        if(compiled.status!=='pairs_ready')return fail(compiled.reason,{week:old.id,detail:compiled.detail});
+        for(const s of w.sessions){
+            const groups=compiled.pairs.filter(g=>g.dayId===s.dayId);
+            if(groups.some(g=>{
+                const index=s.exercises.findIndex(e=>e.slotId===g.optionIds[0]);
+                return index<0||s.exercises[index+1]?.slotId!==g.optionIds[1];
+            }))return fail('PAIR_REORDER_CONFLICT',{week:old.id,dayId:s.dayId});
+            if(groups.length)s.executionGroups=groups;
+            else delete s.executionGroups;
+        }
+        policy.pairs=structuredClone(updated);
+        const after=auditFixedSwapWeek(w,catalog);
+        if(!after||after.status!=='pass')return fail('PAIR_TIME_OR_CONSTRAINT_REVIEW_REQUIRED',{week:old.id,audit:after});
+        if(after.workingSets!==before.workingSets||!same(after.ledgers.slice().sort((a,b)=>order(a.id,b.id)),
+            before.ledgers.slice().sort((a,b)=>order(a.id,b.id)))||
+            !same([...bySlot(old)].sort((a,b)=>order(a[0],b[0])),[...bySlot(w)].sort((a,b)=>order(a[0],b[0]))))
+            return fail('PAIR_DOSE_OR_PRESCRIPTION_CHANGED',old.id);
+        w.audit=after;
+        diff.push({kind:'exercise_pair',weekId:w.id,week:w.absoluteWeek,dayId:q.dayId,
+            previousSets:before.workingSets,proposedSets:after.workingSets,
+            from:existing?.kind??'unpaired',to:q.action==='remove'?'unpaired':q.kind,
+            beforeSeconds:before.days.find(d=>d.dayId===q.dayId).seconds,
+            afterSeconds:after.days.find(d=>d.dayId===q.dayId).seconds,
+            beforeOrder:old.sessions.find(s=>s.dayId===q.dayId).exercises.map(e=>e.slotId),
+            afterOrder:session.exercises.map(e=>e.slotId)});
+    }
+    next.revision++;
+    // Update a block-wide explicit recipe only when every unissued week
+    // of that block was reviewed and their pair declarations agree.
+    // A partial edit keeps the old recipe fenced, never silently regenerates.
+    let recipeUpdated=false;
+    const saved=await restoreSavedConstruction(source,catalog);
+    if(saved.status==='saved_construction_ready'){
+        const construction=saved.construction,block=selected[0].blockId;
+        const all=next.weeks.filter(w=>w.blockId===block&&w.status==='planned');
+        const selectedAll=all.every(w=>q.weekIds.includes(w.id));
+        if(construction.kind==='explicit'&&selectedAll){
+            const phase=construction.input.phases.find(p=>p.id===block);
+            const pairs=all[0].constructionLimits.swapPolicy.pairs;
+            if(phase&&all.every(w=>same(w.constructionLimits.swapPolicy.pairs,pairs))){
+                phase.pairs=structuredClone(pairs);
+                next.constructionRecipe=await captureConstructionRecipe(next,construction);recipeUpdated=true;
+            }
+        }else if(construction.kind==='automatic'&&selectedAll){
+            next.constructionRecipe=await captureConstructionRecipe(next,construction);recipeUpdated=true;
+        }
+    }
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
+        return fail('INVALID_PAIR_RESULT_WORKSPACE');
+    return envelopeReview(workspace,request,source,next,diff,q.weekIds,
+        {pairEditRequest:structuredClone(request),recipeUpdated});
+}
 async function reviewAutomaticRecipeSwap(workspace,request,source){
     const q=request.exerciseSwap,ids=q?.weekIds??[q?.weekId],construction=request.construction;
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||request.recordConstructionRecipe!==true||
@@ -532,6 +642,7 @@ async function reviewPlanOperationOnce(workspace,request){
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if(op==='edit_exercise_pair')return reviewExercisePairEdit(workspace,request,source);
         if(op==='advance_legacy_queued_round')return reviewLegacyQueuedRoundOperation(workspace,request,source);
         if(op==='swap_exercise'&&request.construction?.kind==='automatic')return reviewAutomaticRecipeSwap(workspace,request,source);
         if(op==='advance_continuous'&&pendingLegacyQueue(workspace,source)&&source.legacyQueuedRenewal===undefined)
@@ -1288,6 +1399,10 @@ export async function applyPlanOperation(workspace,review,approval){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.queuedRoundRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                     return fail('QUEUED_ROUND_REVIEW_CHANGED');
+            }else if(p.operation==='edit_exercise_pair'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.pairEditRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('PAIR_EDIT_REVIEW_CHANGED');
             }else if(p.operation==='remove_planned_deload'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.deloadRemovalRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

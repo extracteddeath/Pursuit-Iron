@@ -48,7 +48,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision,pairEdit}={})=>exclusive(async()=>{
             planReview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -70,6 +70,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(typeof deload?.blockId!=='string'||typeof deload?.reason!=='string'||!deload.reason.trim())
                     return refuse('EXPLICIT_DELOAD_REMOVAL_REQUIRED');
                 request={...request,operation:'remove_planned_deload',deload:structuredClone(deload)};
+            }else if(kind==='edit_exercise_pair'){
+                const week=p.weeks.find(w=>w.id===pairEdit?.weekId);
+                if(!week||week.status!=='planned')return refuse('UNISSUED_PAIR_SCOPE_REQUIRED');
+                const weekIds=pairEdit.scope==='block'?p.weeks.filter(w=>w.blockId===week.blockId&&w.status==='planned').map(w=>w.id):[week.id];
+                const {weekId,scope,...choice}=pairEdit;
+                request={...request,operation:'edit_exercise_pair',catalog:EXERCISES,pairEdit:{...structuredClone(choice),weekIds,groupId:choice.groupId??'pair-'+newId()}};
             }else if(kind==='resolve_volume_experiment'){
                 if(decision?.confirmed!==true||!['retain_current_dose','close_without_conclusion'].includes(decision.disposition))
                     return refuse('EXPLICIT_CURRENT_EXPERIMENT_DECISION_REQUIRED');

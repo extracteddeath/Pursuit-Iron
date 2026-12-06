@@ -159,6 +159,38 @@ function ReconstructionOverview({proposal}){
         proposed.length>0&&h('p',{className:'wpb-rewrite-support'},'Weeks '+proposed.map(w=>w.absoluteWeek).join(', ')+' · '+[...new Set(proposed.map(w=>phaseTitle(w.phase)))].join(' · ')),
         h('p',null,'Inspect individual workouts, before/after muscle volume and daily sets below. Totals are not a substitute for the individual prescriptions.'));
 }
+function ExercisePairEditor({week,busy,onReview}){
+    const [dayId,setDay]=useState(week.sessions[0]?.dayId??'');
+    const [groupId,setGroup]=useState('');
+    const [kind,setKind]=useState('ordered_sequence');
+    const [a,setA]=useState(''),[b,setB]=useState('');
+    const [transition,setTransition]=useState('15'),[scope,setScope]=useState('block');
+    const session=week.sessions.find(s=>s.dayId===dayId);
+    const groups=session?.executionGroups??[];
+    const name=e=>EXERCISES.find(x=>x.id===e.exerciseId)?.name??label(e.exerciseId);
+    const field=(title,value,choices,change)=>h('label',null,title,h(UiField,{as:'select',value,disabled:busy,onChange:e=>change(e.target.value)},
+        choices.map(([id,caption])=>h('option',{key:id,value:id},caption))));
+    const choose=id=>{
+        setGroup(id);const g=groups.find(g=>g.id===id);
+        setKind(g?.kind??'ordered_sequence');setA(g?.optionIds[0]??'');setB(g?.optionIds[1]??'');
+        setTransition(String(g?.schedule?.transitionSeconds??15));
+    };
+    const submit=action=>onReview({kind:'edit_exercise_pair',pairEdit:{action,weekId:week.id,scope,dayId,
+        ...(groupId?{groupId}:{}),...(action==='upsert'?{kind,optionIds:[a,b],...(kind==='superset'?{transitionSeconds:Number(transition)}:{})}:{})}});
+    const valid=a&&b&&a!==b&&(kind!=='superset'||Number.isInteger(Number(transition))&&Number(transition)>=5&&Number(transition)<=120);
+    const choices=[['','Choose exercise'],...(session?.exercises??[]).map(e=>[e.slotId,name(e)+' · '+e.sets+' sets'])];
+    return h('details',{'data-exercise-pair-editor':true},
+        h('summary',null,'Edit exercise pairs · Week '+week.absoluteWeek),
+        h('p',null,'Sequential pairs finish all sets of A before B with normal rest. Supersets alternate sets. Review preserves every prescribed set; moving B directly after A is shown before approval.'),
+        field('Workout',dayId,week.sessions.map(s=>[s.dayId,s.label??label(s.dayId)]),id=>{setDay(id);choose('');}),
+        field('Pair',groupId,[['','New pair'],...groups.map(g=>[g.id,g.optionIds.map(id=>name(session.exercises.find(e=>e.slotId===id))).join(' + ')])],choose),
+        field('Execution',kind,[['ordered_sequence','Sequential pair (A then B)'],['superset','Alternating superset']],setKind),
+        field('First exercise',a,choices,setA),field('Second exercise',b,choices,setB),
+        kind==='superset'&&h('label',null,'Transition seconds',h(UiField,{type:'number',min:5,max:120,value:transition,disabled:busy,onChange:e=>setTransition(e.target.value)})),
+        field('Scope',scope,[['block','All unissued weeks in this block'],['week','This week only']],setScope),
+        action('Review pair change',()=>submit('upsert'),busy||!valid,'primary'),
+        groupId&&action('Review unpair',()=>submit('remove'),busy));
+}
 function ReviewedWeekRoster({week}){
     if(!week)return null;
     return h('details',{'data-reviewed-week':week.absoluteWeek},
@@ -1841,6 +1873,7 @@ export function RewriteTrainingScreen({session}){
         screen&&page==='Program'&&section('Create training plan',h('div',null,
             action(builderOpen?'Close builder':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);setBuilderFailure(null);},busy||!!active,'primary'),
             builderOpen&&!active&&h(BuilderForm,{busy:busy||!!visibleSettings,onReview:reviewCreation,failedReview:builderFailure}))),
+        v&&page==='Program'&&week?.status==='planned'&&section('Exercise pairing',h(ExercisePairEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Program'&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
                 h('div',null,
@@ -1967,6 +2000,11 @@ export function RewriteTrainingScreen({session}){
                             return h('li',{key:day.dayId},label(day.dayId)+': '+(prior?prior.workingSets+' → ':'')+day.workingSets+
                                 ' working sets; '+(prior?prior.singleSetAccessories+' → ':'')+day.singleSetAccessories+' one-set accessories');
                         })))))):
+            visibleSettings.proposal.operation==='edit_exercise_pair'?h('div',{'data-pair-edit-review':true},
+                h('p',null,'No working sets or exercise prescriptions changed.'),
+                visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+label(d.from)+' → '+label(d.to)+' · '+d.previousSets+' sets · '+Math.round(d.beforeSeconds/60)+' → '+Math.round(d.afterSeconds/60)+' min'),
+                    h('p',null,'Reviewed order: '+d.afterOrder.map(label).join(' → ')))),
+                !visibleSettings.proposal.transition.recipeUpdated&&h('p',null,'A later regeneration may need a reviewed construction mapping; this edit does not overwrite the old recipe.')):
             removalReview?h('ul',null,visibleSettings.proposal.diff.map(d=>h('li',{key:d.weekId},
                 'Week '+d.absoluteWeek+' · '+d.previousSets+' → '+d.proposedSets+' working sets (removed)'))):
             visibleSettings.proposal.operation==='configure_continuous'?

@@ -1410,3 +1410,37 @@ test('scheduled automatic amplifier reentry follows two tolerated held workouts 
     assert.equal(w.extensionReceipts.at(-1).status,'performed');
     assert.ok(!w.extensionReceipts.at(-1).actual.techniqueBreakdown);
 });
+
+test('manual pair review creates reverses converts and removes exact unissued groups',async()=>{
+    const raw=construction(),empty={revision:0,plans:[],history:[{id:'retained'}]};
+    raw.input.allowSupersets=true;
+    const created=await reviewPlanOperation(empty,{operation:'create_program',newPlanId:'manual-pair',
+        expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',preferences,construction:raw,recordConstructionRecipe:true});
+    assert.equal(created.status,'operation_review',JSON.stringify(created));
+    let w=(await accept(empty,created)).workspace;
+    const initial=structuredClone(w.plans[0].weeks),ids=initial.map(x=>x.id),slots=initial[0].sessions[0].exercises.map(e=>e.slotId);
+    const edit=async(choice)=>{
+        const p=w.plans[0],request={operation:'edit_exercise_pair',sourcePlanId:p.id,expectedWorkspaceRevision:w.revision,
+            expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,
+            pairEdit:{weekIds:ids,dayId:'upper',groupId:'manual-pair-group',...choice}};
+        const reviewed=await reviewPlanOperation(w,request);
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+        assert.ok(reviewed.proposal.diff.every(d=>d.previousSets===d.proposedSets));
+        const applied=await accept(w,reviewed);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+        assert.equal((await accept(applied.workspace,reviewed)).reason,'STALE_REVIEW');
+        w=applied.workspace;
+        assert.deepEqual(w.history,empty.history);
+        for(const [i,week] of w.plans[0].weeks.entries())assert.deepEqual(week.sessions[0].exercises.slice().sort((a,b)=>a.slotId.localeCompare(b.slotId)),initial[i].sessions[0].exercises.slice().sort((a,b)=>a.slotId.localeCompare(b.slotId)));
+        return reviewed;
+    };
+    await edit({action:'upsert',kind:'ordered_sequence',optionIds:slots});
+    assert.ok(w.plans[0].weeks.every(x=>x.sessions[0].executionGroups[0].schedule===null));
+    await edit({action:'upsert',kind:'ordered_sequence',optionIds:[...slots].reverse()});
+    assert.deepEqual(w.plans[0].weeks[0].sessions[0].exercises.map(e=>e.slotId),[...slots].reverse());
+    const alternate=await edit({action:'upsert',kind:'superset',optionIds:slots,transitionSeconds:10});
+    assert.ok(alternate.proposal.diff.every(d=>d.afterSeconds<d.beforeSeconds));
+    await edit({action:'remove'});
+    assert.ok(w.plans[0].weeks.every(x=>!x.sessions[0].executionGroups?.length));
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),initial.map(x=>x.audit.workingSets));
+    console.log('MANUAL_PAIR_EDIT_LIFECYCLE',JSON.stringify({weeks:ids.length,sets:initial.map(x=>x.audit.workingSets),create:true,reverse:true,convert:true,unpair:true,historyPreserved:true,staleRejected:true}));
+});

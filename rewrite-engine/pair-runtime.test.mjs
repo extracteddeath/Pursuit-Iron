@@ -143,7 +143,7 @@ for(const type of ['myo_reps','drop_set','lengthened_partials'])test('sequential
     const derived=s.rows.filter(r=>r.kind==='extension');assert.equal(derived.length,a.technique.protocol.stages.length);
     assert.deepEqual(s.executionGroups[0].rowIds,[...first,...derived.map(r=>r.id),...second]);
     assert.equal(nextWorkoutFocusRow(s).id,derived[0].id);
-    assert.equal(restRemainingSeconds(s,s.lastEventAt),derived[0].restBeforeSeconds);
+    assert.equal(restRemainingSeconds(s,s.lastEventAt),derived[0].restBeforeSeconds||null);
     assert.equal(reduceWorkout(s,event(s,'complete',{rowId:second[0],actual})).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
     const undone=apply(s,'undo',{rowId:first[2]});

@@ -94,7 +94,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                 days.push({id:s.dayId,intent:s.intent,maximumSeconds,overheadSeconds:420,
                     maxVisits:s.rows.length,maxBarbellVisits:Math.min(cap,s.rows.length),equipmentOverride:structuredClone(dayEquipment)});
                 const paired=reviewLegacyPairs({session:s,catalog:defs,transitionSeconds:request.pairTransitionSeconds,
-                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode});
+                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode,techniqueMigrationMode:request.techniqueMigrationMode});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 let seconds=420,techniqueLegacy=0,techniqueRewrite=0;
@@ -115,7 +115,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     const effort=reviewLegacyEffortRow(e,request.effortProfileMode);
                     if(effort.status!=='legacy_effort_ready')
                         return fail('LEGACY_EFFORT_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,effort});
-                    const technique=reviewLegacyTechnique(e,{mode:request.techniqueMigrationMode,exercise:defs.get(e.exerciseId),
+                    const technique=reviewLegacyTechnique(e,{mode:request.techniqueMigrationMode,pairMigrationMode:request.pairMigrationMode,exercise:defs.get(e.exerciseId),
                         phase:w.phase,experience:r.athlete?.experience,rir:request.engineRirResolution==='upper'?e.rirRange[1]:e.rirRange[0]});
                     if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,technique});
                     if(technique.protocol){techniqueLegacy+=technique.legacySeconds;techniqueRewrite+=technique.rewriteSeconds;}

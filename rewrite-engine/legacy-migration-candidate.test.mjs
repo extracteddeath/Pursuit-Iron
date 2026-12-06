@@ -857,15 +857,19 @@ for(const scenario of [
     {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20]},
     {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20],targetRir:3},
     {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20],targetRir:2,baseSets:1},
-    {type:'lengthened_partials',cue:'Lengthened partials',legacySeconds:45,rewriteSeconds:25,loads:[90],rests:[0]}
-])test('reviewed legacy '+scenario.type+' at RIR '+(scenario.targetRir??2)+' with '+(scenario.baseSets??'original')+' straight sets: conversion and full runtime retain all straight sets',async()=>{
+    {type:'lengthened_partials',cue:'Lengthened partials',legacySeconds:45,rewriteSeconds:25,loads:[90],rests:[0]},
+    {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20],paired:true}
+])test('reviewed legacy '+scenario.type+' at RIR '+(scenario.targetRir??2)+' with '+(scenario.baseSets??'original')+' straight sets: conversion and full runtime retain all straight sets'+(scenario.paired?' with sequential pairing':''),async()=>{
     let chosen=null;
     // Search bounded deterministic real generated rosters, not an invented
     // catalog exercise or a fabricated legacy prescription/clock.
     for(let seed=7010;seed<7026&&!chosen;seed++){
         const {current}=await ordinaryFixture(seed),p=current.program,original=await captureLegacyProgram(current);
         for(const s of original.packet.weeks[1].sessions){
-            const e=s.exercises.find(x=>x.sets>=2&&!x.protected&&
+            const e=s.exercises.find((x,i)=>x.sets>=2&&!x.protected&&
+                (!scenario.paired||i+1<s.exercises.length&&s.exercises[i+1].sets>=2&&!s.exercises[i+1].protected&&
+                    !s.exercises[i+1].resolvedCell.tech&&!s.exercises[i+1].resolvedCell.effortProfile&&
+                    ['double','dynamic','linear'].includes(s.exercises[i+1].resolvedCell.progressionStyle))&&
                 !x.resolvedCell.effortProfile&&['double','dynamic','linear'].includes(x.resolvedCell.progressionStyle)&&
                 compileTechnique(EXERCISE_MAP.get(x.exerciseId),x.resolvedCell.role,
                     'hypertrophy_accumulation',p.nextEngine.request.athlete.experience,scenario.type).status==='technique_compiled'&&
@@ -877,16 +881,24 @@ for(const scenario of [
     const {current,p,original,s,e,seed}=chosen,cell=p.nextWeekPrescriptions[e.slotId][2];
     cell.rir=[scenario.targetRir??2,scenario.targetRir??2];cell.tech=scenario.cue;
     if(scenario.baseSets!==undefined)cell.sets=scenario.baseSets;
+    if(scenario.paired){
+        const i=s.exercises.indexOf(e);p.config.noSupersets=false;p.nextEngine.request.restrictions.allowSupersets=true;
+        p.ss={[s.dayId+':'+i]:true};const first=p.nextWeekPrescriptions?.[s.dayId+':0']?.[2];
+        if(first&&Object.hasOwn(first,'supersetLinks'))first.supersetLinks=[i];
+    }
     const capture=await captureLegacyProgram(current);
     assert.equal(capture.status,'legacy_capture_ready');
     const intent={currentWeekIndex:1,newPlanId:'technique-migrated',targetPolicyVersion:'rewrite-v1',
         preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper'};
-    assert.equal((await deriveLegacyMigrationContract(capture,current,intent)).reason,'LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED');
-    const d=await deriveLegacyMigrationContract(capture,current,{...intent,techniqueMigrationMode:'reviewed_replacement'});
+    assert.equal((await deriveLegacyMigrationContract(capture,current,intent)).reason,scenario.paired?'LEGACY_PAIR_CONTRACT_UNRESOLVED':'LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED');
+    const d=await deriveLegacyMigrationContract(capture,current,{...intent,techniqueMigrationMode:'reviewed_replacement',
+        ...(scenario.paired?{pairMigrationMode:'reviewed_sequential'}:{})});
     assert.equal(d.status,'legacy_contract_ready',JSON.stringify(d.detail));
     const r=await reviewLegacyMigrationCandidate(capture,current,d.contract);
     assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
     const week=r.proposal.plan.weeks[0],row=week.sessions.find(x=>x.dayId===s.dayId).exercises.find(x=>x.slotId===e.slotId);
+    if(scenario.paired){const group=week.sessions.find(x=>x.dayId===s.dayId).executionGroups[0];
+        assert.equal(group.kind,'ordered_sequence');assert.equal(group.schedule,null);assert.equal(group.optionIds[0],e.slotId);}
     assert.equal(row.sets,scenario.baseSets??e.sets);
     assert.equal(row.prescription.rir,scenario.targetRir??2);
     assert.equal(week.audit.workingSets,capture.packet.weeks[1].workingSets);
@@ -940,7 +952,7 @@ for(const scenario of [
                     assert.equal(base.actual.load,90);assert.equal(base.position,row.sets);
                     assert.equal(apply(eventFor('finish')).reason,'PENDING_ROWS_REQUIRE_RESOLUTION');
                     const tail=live.rows.find(r=>r.kind==='extension'&&r.stage===2);
-                    if(tail)assert.equal(apply(eventFor('complete',{rowId:tail.id,actual:{load:scenario.loads[1],reps:tail.issuedTarget.reps,rir:0,unit:'lb'}})).reason,'EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
+                    if(tail)assert.equal(apply(eventFor('complete',{rowId:tail.id,actual:{load:scenario.loads[1],reps:tail.issuedTarget.reps,rir:0,unit:'lb'}})).reason,scenario.paired?'EXECUTION_GROUP_ORDER_REQUIRED':'EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
                     assert.equal(apply(eventFor('complete',{rowId:x.id,actual:{load:x.issuedTarget.load+5,reps:x.issuedTarget.reps,rir:0,unit:'lb'}})).reason,'EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
                     const stopped=apply(eventFor('stop_extensions',{rowId:x.id}));
                     assert.equal(stopped.status,'training_ready');
@@ -980,6 +992,10 @@ for(const scenario of [
     console.log('LEGACY_TECHNIQUE_RUNTIME',JSON.stringify({type:scenario.type,seed,ordinary,extensions,finalLoad:90,extensionLoads:scenario.loads,
         sessions:state.finishedWorkouts.length,receiptCount:state.coachingReceipts.length,stopChecked}));
     console.log('LEGACY_TECHNIQUE_REPLACEMENT',JSON.stringify({sets:week.audit.workingSets,type:diff.after.type,clock}));
+    if(scenario.paired){const snapshot=state.finishedWorkouts.find(w=>w.executionGroups?.length);assert.ok(snapshot);
+        const g=snapshot.executionGroups[0];assert.deepEqual(snapshot.events.filter(e=>e.type==='complete'&&g.rowIds.includes(e.rowId)).map(e=>e.rowId),g.rowIds);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);
+        console.log('LEGACY_SEQUENTIAL_AMPLIFIER_RUNTIME',JSON.stringify({sets:ordinary,extensions,receipts:state.coachingReceipts.length,sourceUnchanged:true}));}
 });
 
 

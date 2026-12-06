@@ -21,7 +21,7 @@ jobs:
       - run: PURSUIT_RELEASE_BASE=aeb55b5ecf6023a362fa1af3ee8c3f5ea4588cb8 node scripts/verify-release.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/transfer-mobile-hotfix-pilot.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
-      - run: SCREENSHOT_ARCHIVE_FIXTURE="$RUNNER_TEMP/screenshot-archive.json" node --test --test-name-pattern='a completed saved cycle is explicitly archived|screenshot-shaped inactive incompatible cycle|saved equal-set noninterfering supersets|a generated legacy program with an explicitly saved compatible pair' rewrite-engine/legacy-migration-candidate.test.mjs
+      - run: SCREENSHOT_ARCHIVE_FIXTURE="$RUNNER_TEMP/screenshot-archive.json" node --test --test-name-pattern='a completed saved cycle is explicitly archived|screenshot-shaped inactive incompatible cycle|saved equal-set noninterfering supersets|a generated legacy program with an explicitly saved compatible pair|with sequential pairing' rewrite-engine/legacy-migration-candidate.test.mjs
       - run: node --test --test-name-pattern='automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads|manual pair review creates reverses converts and removes exact unissued groups' rewrite-engine/coach-adaptation.test.mjs
       - run: node --test --test-name-pattern='authored sequential group reserves exact member identities through real phase construction' rewrite-engine/coach-phase.test.mjs
       - run: node --test rewrite-engine/pair-runtime.test.mjs rewrite-engine/technique-runtime.test.mjs

@@ -88,7 +88,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     !int(day.maximumSeconds,1,14400)||day.maximumSeconds>prior.maximumMinutes*60)
                     return fail('LEGACY_SESSION_CAP_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId});
                 const paired=reviewLegacyPairs({session:s,catalog,transitionSeconds:request.pairTransitionSeconds,
-                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode});
+                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode,techniqueMigrationMode:request.techniqueMigrationMode});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 if(paired.pairs.length)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,field:'supersetTiming',
@@ -104,7 +104,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     const effort=reviewLegacyEffortRow(row,request.effortProfileMode);
                     if(effort.status!=='legacy_effort_ready'||(effort.profile&&w.phase==='recovery'))
                         return fail('LEGACY_EFFORT_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,slot:row.slotId,effort});
-                    const technique=reviewLegacyTechnique(row,{mode:request.techniqueMigrationMode,exercise:ex,
+                    const technique=reviewLegacyTechnique(row,{mode:request.techniqueMigrationMode,pairMigrationMode:request.pairMigrationMode,exercise:ex,
                         phase:w.phase,experience:program.nextEngine.request.athlete?.experience,
                         rir:request.engineRirResolution==='upper'?row.rirRange[1]:row.rirRange[0]});
                     if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,slot:row.slotId,technique});

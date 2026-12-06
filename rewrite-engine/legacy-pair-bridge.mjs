@@ -8,7 +8,7 @@ const authoredFinisher=(a,b,terminal)=>terminal&&a.exerciseId==='hammer'&&b.exer
     [a,b].every(e=>authoredDose(e)&&e.role==='hypertrophy_isolation'&&!e.technique&&!e.sourceTechnique&&!e.effortProfile&&
         Number.isSafeInteger(e.restSeconds)&&e.restSeconds>=0&&e.restSeconds<=900)&&
     Number.isSafeInteger(a.sets)&&a.sets>=2&&a.sets<=20&&a.sets===b.sets;
-export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,migrationMode}={}){
+export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,migrationMode,techniqueMigrationMode}={}){
     if(migrationMode!==undefined&&migrationMode!=='reviewed_sequential')return fail('INVALID_PAIR_MIGRATION_MODE');
     const rows=session?.rows;
     if(!Array.isArray(rows))return fail('INVALID_LEGACY_PAIR_ROWS');
@@ -33,7 +33,8 @@ export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,
             if(![a,b].every(e=>catalog.get(e.exerciseId)&&['hypertrophy_isolation','hypertrophy_compound','primary_strength','secondary_strength'].includes(e.role)&&
                 Number.isSafeInteger(e.sets)&&e.sets>=1&&e.sets<=20&&
                 Number.isSafeInteger(e.restSeconds)&&e.restSeconds>=0&&e.restSeconds<=900&&
-                !e.technique&&!e.sourceTechnique&&!e.effortProfile&&
+                ((!e.technique&&!e.sourceTechnique)||(techniqueMigrationMode==='reviewed_replacement'&&
+                    ['myo_reps','drop_set','lengthened_partials'].includes(e.sourceTechnique?.type)&&e.sourceTechnique.appliesTo==='last_set'))&&!e.effortProfile&&
                 !(e.ownership?.rir==='user'&&e.rirRange?.[0]!==e.rirRange?.[1])&&
                 !(e.blockers??[]).some(b=>['PROGRESSION_CONTEXT_REVIEW_REQUIRED','PERCENTAGE_CONTEXT_REVIEW_REQUIRED'].includes(b))))
                 return fail('LEGACY_SEQUENTIAL_PAIR_REQUIRES_SUPPORTED_ORDINARY_ROWS',id);

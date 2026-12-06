@@ -1085,7 +1085,10 @@ export async function runBrowserAutoCoachPilot(){
         const flexPhase=flexInput.phases[0];
         delete flexPhase.pairs;
         flexPhase.id='flex-h';flexPhase.weeks=7;
-        flexPhase.visits=flexPhase.visits.filter(v=>v.exerciseId==='db_curl');
+        flexPhase.visits=flexPhase.visits.filter(v=>v.exerciseId==='db_curl').map(v=>({...v,
+            // Isolate the bridge from a changing effort prescription. The
+            // existing novice floor keeps this controlled fixture at 2 RIR.
+            effortContext:{experience:'novice',volumeApproach:'balanced'}}));
         flexPhase.minimumWorkingSets=flexPhase.maximumWorkingSets=3;
         flexPhase.minimumPreviousDoseRatios=flexPhase.minimumPreviousDoseRatios.filter(t=>t.id==='direct.biceps');
         const flexReview=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:w.revision,
@@ -1094,6 +1097,8 @@ export async function runBrowserAutoCoachPilot(){
         check(flexReview.status==='operation_review',JSON.stringify(flexReview));
         check((await controller.acceptPlan(flexReview,approved(flexReview),'browser-flex-create')).status==='transaction_committed','flex program committed');
         const flexBaseline=await store.read();
+        check(flexBaseline.plans.find(p=>p.id==='browser-flex').weeks.every(v=>
+            v.sessions[0].exercises[0].prescription.rir===2),'constant effort bridge fixture');
         async function performFlex(i,date){
             const expected=[null,[50,16,'build_above_range'],[50,16,'build_above_range'],[50,17,'build_above_range'],[50,18,'build_above_range'],[60,9,'enter_below_range'],[60,10,null]][i];
             const wall=Date.parse(date+'T15:00Z');

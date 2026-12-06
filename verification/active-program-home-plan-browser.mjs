@@ -68,19 +68,41 @@ try{
       await home(ids.a);
       await page.waitForFunction(()=>{const h=document.querySelector('.wpb-home-hero');return h?.querySelector('.wpb-home-session-summary')?.firstElementChild?.matches('.wpb-home-workout-title')&&h.querySelector('.wpb-primary-action')?.textContent.includes('Start workout');});
       await page.click('.wpb-home-hero .wpb-primary-action');await wait('.wpb-workout');
-      const minimize=async()=>{await page.click('[aria-label="Leave workout"]');await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Minimize workout')));await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Minimize workout')).click());};
+      const minimize=async()=>{await page.click('[aria-label="Workout options"]');await wait('.wpb-workout-options-sheet');await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-workout-options-sheet button,.wpb-workout-options-sheet [role="button"]')].some(b=>b.textContent.includes('Minimize workout')));await page.evaluate(()=>[...document.querySelectorAll('.wpb-workout-options-sheet button,.wpb-workout-options-sheet [role="button"]')].find(b=>b.textContent.includes('Minimize workout')).click());};
+      // Log a real working set, rather than relying on an injected snapshot.
+      await page.waitForFunction(()=>document.querySelector('.wpb-set-complete[aria-label="Mark set done"]'));
+      await page.evaluate(()=>{const buttons=[...document.querySelectorAll('.wpb-set-complete[aria-label="Mark set done"]')];const target=buttons.at(-1);if(!target)throw Error('working set control missing');target.click();});
+      await page.waitForFunction(()=>Number(document.querySelector('[aria-label="Workout completion"]')?.getAttribute('aria-valuenow'))>0);
+      const loggedCount=await page.$eval('[aria-label="Workout completion"]',e=>Number(e.getAttribute('aria-valuenow')));
       await minimize();await wait('[data-home-active-workout]');
       const live=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
       assert.ok(live?.sessionId,'actual minimized snapshot');
+      const actualRows=s=>s.data.flatMap(e=>e.sets.filter(x=>x.done&&!x.warm).map(x=>({exercise:e.id,set:x})));
+      assert.ok(actualRows(live).length>=1,'real working set logged');
       const active=async()=>page.waitForFunction(()=>{const h=document.querySelector('[data-home-active-workout]');return h?.querySelector('.wpb-primary-action')?.textContent.includes('Resume workout')&&!h.textContent.includes('Start workout')&&!h.textContent.includes('Preview & adjust')&&!h.textContent.includes('Up next');});
-      await active();await page.reload({waitUntil:'load'});await active();
+      await active();
+      const mobileLayout=[];
+      for(const width of [393,360,320]){
+        await page.setViewport({width,height:852,isMobile:true,hasTouch:true});
+        const layout=await page.evaluate(()=>{const h=document.querySelector('[data-home-active-workout]'),title=h.querySelector('h2'),cta=h.querySelector('.wpb-primary-action');return {width:innerWidth,overflow:h.scrollWidth>h.clientWidth+2,titleFirst:title===h.firstElementChild,titleTop:title.getBoundingClientRect().top-h.getBoundingClientRect().top,ctaHeight:cta.getBoundingClientRect().height,dock:!!document.querySelector('.wpb-live-dock'),text:h.textContent};});
+        assert.ok(!layout.overflow&&layout.titleFirst&&layout.ctaHeight>=44&&!layout.dock,JSON.stringify(layout));
+        mobileLayout.push(layout);
+      }
+      await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+      await page.reload({waitUntil:'load'});await active();
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')).sessionId),live.sessionId);
-      await page.click('[data-home-active-workout] .wpb-primary-action');await wait('.wpb-workout');await minimize();await active();
+      await page.click('[data-home-active-workout] .wpb-primary-action');await wait('.wpb-workout');
+      await page.waitForFunction(count=>Number(document.querySelector('[aria-label="Workout completion"]')?.getAttribute('aria-valuenow'))===count,{},loggedCount);
+      await minimize();await active();
+      assert.deepEqual(actualRows(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')))),actualRows(live),'exact logged working sets preserved');
+      await tab('plan');await plan(ids.a);await wait('.wpb-live-dock');
+      await tab('home');await active();assert.equal(await page.$('.wpb-live-dock'),null);
       assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')).sessionId),live.sessionId);
-      console.log('TODAY_ACTIVE_WORKOUT_CARD',JSON.stringify({titleFirst:true,resumeOnly:true,coldReopen:true,sameSession:true}));
+      console.log('TODAY_ACTIVE_WORKOUT_CARD',JSON.stringify({titleFirst:true,resumeOnly:true,coldReopen:true,sameSession:true,loggedCount,exactActuals:true,mobileLayout,dockOnlyOtherTabs:true}));
       await page.click('[aria-label="Discard in-progress workout"]');
-      await page.waitForFunction(()=>!document.querySelector('[data-home-active-workout]')||document.querySelector('[aria-label="Confirm discard workout"]'));
-      if(await page.$('[aria-label="Confirm discard workout"]'))await page.click('[aria-label="Confirm discard workout"]');
+      await wait('[aria-label="Confirm discard workout"]');
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')).sessionId),live.sessionId,'first discard tap read-only');
+      await page.click('[aria-label="Confirm discard workout"]');
       await home(ids.a);await page.waitForFunction(()=>!document.querySelector('[data-home-active-workout]'));
       await tab('plan');await plan(ids.a);
       await page.$$eval('.wpb-plan-block-choice',ns=>ns[1].click());await plan(ids.future,true);

@@ -213,8 +213,8 @@ export async function reviewMaterializedLegacyContinuousRenewal(workspace,{planI
 
 // Rebuild the original source and queue on every review. The completed
 // boundary preview never writes either store or grants transfer authority.
-export async function reviewLegacyQueuedContinuousBoundary(storage,options,workspace,request){
+export async function reviewLegacyQueuedContinuousBoundary(storage,options,workspace,{expectedWorkspaceRevision,asOf,userDirectedChanges}={}){
     const candidate=await reviewLegacyContinuousTransfer(storage,options);
     if(candidate.status!=='legacy_continuous_transfer_review')return candidate;
-    return reviewQueuedRoundBoundary({candidate:candidate.proposal,workspace,...request});
+    return reviewQueuedRoundBoundary({candidate:candidate.proposal,workspace,expectedWorkspaceRevision,asOf,userDirectedChanges});
 }

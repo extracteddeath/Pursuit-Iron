@@ -1349,6 +1349,43 @@ test('saved Auto Coach, loop cycles and Endless cannot silently become finite pl
         'LEGACY_APP_CAPTURE_UNRESOLVED');
 });
 
+// Test-only detached state; actual events exercise the runtime but are
+// never user records, persisted app workspaces or migration receipts.
+async function completeDetachedSourceRound(shadow,today,prefix){
+    const sessionCount=shadow.plans[0].weeks.reduce((n,w)=>n+w.sessions.length,0);
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(shadow)});
+    for(let i=0;i<sessionCount;i++){
+        const date=new Date(Date.parse(today+'T15:00Z')+i*86400000).toISOString().slice(0,10),issuedAt=Date.parse(date+'T15:00Z');
+        const plan=shadow.plans[0],next=calendarToday(plan,date),week=plan.weeks.find(w=>w.id===next.next.weekId),session=week.sessions.find(s=>s.dayId===next.next.dayId);
+        const equipment=session.exercises.map(e=>{
+            const instance='round-stock-'+e.exerciseId,prior=(shadow.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.identity.equipmentInstanceId===instance);
+            return {slotId:e.slotId,gymId:prefix+'-test-gym',equipmentInstanceId:instance,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},...(!prior?{calibrationLoad:40}:{})};
+        });
+        const req={expectedWorkspaceRevision:shadow.revision,expectedPlanRevision:plan.revision,planId:plan.id,sessionId:next.next.id,
+            today:date,issuedAt,workoutId:prefix+'-actual-'+i,equipment};
+        const review=await controller.reviewStart(req);
+        assert.equal(review.status,'workout_start_review',JSON.stringify({week:week.absoluteWeek,day:session.dayId,reason:review.reason,detail:review.detail}));
+        const issued=startScheduledWorkout(shadow,review.request);
+        assert.equal(issued.status,'training_ready',JSON.stringify(issued.reason));shadow=issued.workspace;
+        let guard=0;
+        while(shadow.activeWorkout.rows.some(r=>r.status==='pending')){
+            const state=shadow.activeWorkout,row=state.rows.find(r=>r.status==='pending');
+            assert.ok(++guard<=200,'bounded actual session rows');
+            const event={id:state.workoutId+':'+(state.revision+1),workoutId:state.workoutId,type:'complete',
+                expectedRevision:state.revision,at:state.lastEventAt+1000,rowId:row.id,
+                actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:Math.max(row.issuedTarget.rir??2,3),unit:'lb'}};
+            const completed=applyScheduledWorkoutEvent(shadow,{expectedWorkspaceRevision:shadow.revision,today:date,event});
+            assert.equal(completed.status,'training_ready',JSON.stringify({week:week.absoluteWeek,slot:row.identity.slotId,reason:completed.reason}));
+            shadow=completed.workspace;
+        }
+        const state=shadow.activeWorkout,finished=applyScheduledWorkoutEvent(shadow,{expectedWorkspaceRevision:shadow.revision,today:date,
+            event:{id:state.workoutId+':finish',workoutId:state.workoutId,type:'finish',expectedRevision:state.revision,at:state.lastEventAt+1000}});
+        assert.equal(finished.status,'training_ready',JSON.stringify(finished.reason));shadow=JSON.parse(JSON.stringify(finished.workspace));
+    }
+    return {workspace:shadow,asOf:Date.parse(today+'T15:00Z')+sessionCount*86400000,sessionCount};
+}
+
 test('read-only continuous source rehearsal preserves round, queued settings and explicit permissions',async()=>{
     const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
     const {continuousPreset}=await import('./continuous-policy.mjs');
@@ -1406,6 +1443,33 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.deepEqual(translated.proposal.plan,r.proposal.plan);assert.equal(translated.activationBlocked,true);
     assert.deepEqual(q.sourceFrequencies,{bench_press:2,back_squat:2});
     assert.ok(translated.proposal.renewalRequirements.includes('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED'));
+    const {reviewLegacyQueuedContinuousBoundary}=await import('./legacy-continuous-transfer.mjs');
+    const queuedOptions={...options,queuedRenewalChoices};
+    const currentPlan=structuredClone(translated.proposal.plan);
+    currentPlan.calendar=initializeCalendar(currentPlan).calendar;
+    const detached={revision:0,plans:[currentPlan],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+    const startDate='2026-12-01';
+    assert.equal((await reviewLegacyQueuedContinuousBoundary(storage,queuedOptions,detached,{
+        expectedWorkspaceRevision:0,asOf:Date.parse(startDate+'T15:00Z')})).reason,'EXACT_COMPLETED_SOURCE_ROUND_REQUIRED');
+    const actual=await completeDetachedSourceRound(detached,startDate,'auto-coach-queue'),completed=actual.workspace;
+    const beforeBoundary=await fingerprint(completed);
+    const reviewBoundary=userDirectedChanges=>reviewLegacyQueuedContinuousBoundary(storage,queuedOptions,completed,{
+        expectedWorkspaceRevision:completed.revision,asOf:actual.asOf,userDirectedChanges});
+    const blocked=await reviewBoundary([]);
+    assert.equal(blocked.reason,'COACH_PERMISSION_REQUIRED',JSON.stringify({reason:blocked.reason,detail:blocked.detail}));
+    const boundary=await reviewBoundary(['split','frequency']);
+    assert.equal(boundary.status,'queued_completed_boundary_review',JSON.stringify({reason:boundary.reason,detail:boundary.detail}));
+    assert.equal(boundary.proposal.completedEvidence.length,actual.sessionCount);
+    assert.equal(boundary.proposal.sourceQueueFingerprint,q.sourceQueueFingerprint);
+    assert.equal(boundary.proposal.nextRoundSummary.length,q.preview.weeks.length);
+    assert.equal(boundary.proposal.transition.requiresReview,true);
+    assert.equal(boundary.proposal.activationBlocked,true);assert.equal(boundary.mayApply,false);
+    assert.equal(await fingerprint(completed),beforeBoundary);assert.equal(data.get('wpb:v1'),raw);
+    assert.equal(completed.legacyLibraryMaterialization,undefined);
+    console.log('LEGACY_QUEUED_COMPLETED_BOUNDARY_REVIEW',JSON.stringify({sessions:actual.sessionCount,
+        receipts:completed.coachingReceipts.length,nextWeeks:boundary.proposal.nextRoundSummary.length,
+        nextSets:boundary.proposal.nextRoundSummary.map(w=>w.workingSets),protectedConflicts:boundary.proposal.protectedConflicts.length,
+        explicitTopologyReview:true,activationBlocked:true}));
     const badChoices=structuredClone(queuedRenewalChoices);badChoices.anchors.pop();
     const badTranslation=await reviewLegacyContinuousTransfer(storage,{...options,queuedRenewalChoices:badChoices});
     assert.equal(badTranslation.proposal.queuedRenewalReview.reason,'QUEUED_STRENGTH_FREQUENCY_OR_VARIANT_MISMATCH');
@@ -1505,35 +1569,8 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     // Every coaching receipt below originates from scheduled issuance,
     // actual set events and finish; no week or receipt is fabricated.
     const originalWeeks=structuredClone(live.weeks),sessionCount=live.weeks.reduce((n,w)=>n+w.sessions.length,0);
-    for(let i=0;i<sessionCount;i++){
-        const date=new Date(Date.parse(today+'T15:00Z')+i*86400000).toISOString().slice(0,10),issuedAt=Date.parse(date+'T15:00Z');
-        const plan=shadow.plans[0],next=calendarToday(plan,date),week=plan.weeks.find(w=>w.id===next.next.weekId),session=week.sessions.find(s=>s.dayId===next.next.dayId);
-        const equipment=session.exercises.map(e=>{
-            const instance='source-stock-'+e.exerciseId,prior=(shadow.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.identity.equipmentInstanceId===instance);
-            return {slotId:e.slotId,gymId:'endless-test-gym',equipmentInstanceId:instance,attachmentId:'none',
-                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},...(!prior?{calibrationLoad:40}:{})};
-        });
-        const req={expectedWorkspaceRevision:shadow.revision,expectedPlanRevision:plan.revision,planId:plan.id,sessionId:next.next.id,
-            today:date,issuedAt,workoutId:'endless-actual-'+i,equipment};
-        const review=await controller.reviewStart(req);
-        assert.equal(review.status,'workout_start_review',JSON.stringify({week:week.absoluteWeek,day:session.dayId,reason:review.reason,detail:review.detail}));
-        const issued=startScheduledWorkout(shadow,review.request);
-        assert.equal(issued.status,'training_ready',JSON.stringify(issued.reason));shadow=issued.workspace;
-        let guard=0;
-        while(shadow.activeWorkout.rows.some(r=>r.status==='pending')){
-            const state=shadow.activeWorkout,row=state.rows.find(r=>r.status==='pending');
-            assert.ok(++guard<=200,'bounded actual session rows');
-            const event={id:state.workoutId+':'+(state.revision+1),workoutId:state.workoutId,type:'complete',
-                expectedRevision:state.revision,at:state.lastEventAt+1000,rowId:row.id,
-                actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:Math.max(row.issuedTarget.rir??2,3),unit:'lb'}};
-            const completed=applyScheduledWorkoutEvent(shadow,{expectedWorkspaceRevision:shadow.revision,today:date,event});
-            assert.equal(completed.status,'training_ready',JSON.stringify({week:week.absoluteWeek,slot:row.identity.slotId,reason:completed.reason}));
-            shadow=completed.workspace;
-        }
-        const state=shadow.activeWorkout,finished=applyScheduledWorkoutEvent(shadow,{expectedWorkspaceRevision:shadow.revision,today:date,
-            event:{id:state.workoutId+':finish',workoutId:state.workoutId,type:'finish',expectedRevision:state.revision,at:state.lastEventAt+1000}});
-        assert.equal(finished.status,'training_ready',JSON.stringify(finished.reason));shadow=JSON.parse(JSON.stringify(finished.workspace));
-    }
+    const completedRound=await completeDetachedSourceRound(shadow,today,'endless');
+    shadow=completedRound.workspace;
     assert.ok(shadow.plans[0].weeks.every(w=>w.status==='completed'));
     assert.equal(shadow.finishedWorkouts.length,sessionCount);
     const beforeRenewal=await fingerprint(shadow),receiptsHash=await fingerprint(shadow.coachingReceipts),snapshotsHash=await fingerprint(shadow.finishedWorkouts);

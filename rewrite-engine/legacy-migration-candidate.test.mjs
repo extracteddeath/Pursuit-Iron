@@ -1353,7 +1353,8 @@ test('saved Auto Coach, loop cycles and Endless cannot silently become finite pl
 // never user records, persisted app workspaces or migration receipts.
 async function completeDetachedSourceRound(shadow,today,prefix){
     const sessionCount=shadow.plans[0].weeks.reduce((n,w)=>n+w.sessions.length,0);
-    const controller=createBrowserTrainingController({read:async()=>structuredClone(shadow)});
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(shadow),
+        compareAndSwap:async()=>{throw Error('Detached preview must never persist through controller');}});
     for(let i=0;i<sessionCount;i++){
         const date=new Date(Date.parse(today+'T15:00Z')+i*86400000).toISOString().slice(0,10),issuedAt=Date.parse(date+'T15:00Z');
         const plan=shadow.plans[0],next=calendarToday(plan,date),week=plan.weeks.find(w=>w.id===next.next.weekId),session=week.sessions.find(s=>s.dayId===next.next.dayId);

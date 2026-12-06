@@ -2467,7 +2467,7 @@ try{
                         (await wait(()=>button('Review saved training'))).click();
                         const reviewForm=await wait(()=>host.querySelector('[data-continuous-source-review]'));
                         reviewForm.open=true;
-                        const fields=reviewForm.querySelectorAll('select');
+                        const fields=[...reviewForm.querySelectorAll('select')].filter(el=>el.closest('details')===reviewForm);
                         check(fields.length===3,'continuous review explicit intent');
                         select(fields[0],'include_unstarted');select(fields[1],'upper');select(fields[2],'no');
                         (await wait(()=>button('Preview continuous source'))).click();
@@ -2722,7 +2722,8 @@ try{
                         (await wait(()=>button('Review saved training'),'queued initial inventory')).click();
                         const initialQueueForm=await wait(()=>host.querySelector('[data-continuous-source-review="'+queuedCycle.id+'"]'),'queued source form');
                         initialQueueForm.open=true;
-                        const initialQueueFields=initialQueueForm.querySelectorAll('select');
+                        const initialQueueFields=[...initialQueueForm.querySelectorAll('select')].filter(el=>el.closest('details')===initialQueueForm);
+                        check(initialQueueFields.length===3,'queued review explicit intent');
                         select(initialQueueFields[0],'include_unstarted');select(initialQueueFields[1],'upper');select(initialQueueFields[2],'no');
                         for(const label of initialQueueForm.querySelectorAll('label')){
                             if(['volume','deload','exercises','phase'].includes(label.textContent.trim()))label.querySelector('input[type=checkbox]')?.click();

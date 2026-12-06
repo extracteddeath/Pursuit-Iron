@@ -1196,6 +1196,19 @@ export function RewriteTrainingScreen({session}){
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const pending=useRef(null),generation=useRef(0);
+    const trainingRoot=useRef(null),trainingNav=useRef(null);
+    // Keep destination changes at the start of their own content, not at
+    // the previous screen's scroll offset. Reveal the selected destination
+    // within the horizontal navigation strip without moving the document.
+    useEffect(()=>{
+        const root=trainingRoot.current,nav=trainingNav.current;
+        if(root)root.scrollTop=0;
+        const selected=nav?.querySelector('button[aria-pressed="true"]');
+        if(!selected)return;
+        const viewport=nav.getBoundingClientRect(),item=selected.getBoundingClientRect();
+        if(item.left<viewport.left)nav.scrollLeft+=item.left-viewport.left;
+        else if(item.right>viewport.right)nav.scrollLeft+=item.right-viewport.right;
+    },[page]);
     const [restVibration,setRestVibration]=useState(false);
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const lastVibration=useRef(null);
@@ -1560,11 +1573,11 @@ export function RewriteTrainingScreen({session}){
     const libraryTerms=libraryQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const listedPlans=(screen?.library??[]).filter(p=>libraryTerms.every(term=>
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
-    return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
+    return h('main',{ref:trainingRoot,className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('div',{className:'wpb-rewrite-chrome'},
             h('header',null,h('h1',{className:'wpb-screen-title'},page),name&&h('p',{className:'wpb-rewrite-header-context'},name+
                 (selectedPlan.split?' · '+label(selectedPlan.split):''))),
-            h('nav',{'aria-label':'Training screens',className:'wpb-rewrite-nav'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery','Data'].map(n=>
+            h('nav',{ref:trainingNav,'aria-label':'Training screens',className:'wpb-rewrite-nav'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery','Data'].map(n=>
                 h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n)))),
         message&&h('p',{role:'status'},message),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),

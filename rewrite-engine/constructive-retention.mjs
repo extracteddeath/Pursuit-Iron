@@ -59,7 +59,11 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
     const ids=seed?new Set(source.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))):owned;
     const rows=new Map(),visits=new Map((seed?[]:policy.visits).map(v=>[v.id,structuredClone(v)]));
     const defs=new Map(catalog.map(e=>[e.id,e])),days=new Set(policy.days.map(d=>d.id));
-    const pairs=structuredClone(policy.pairs??[]),pairedIds=new Set();
+    // The exact reviewed week owns its full grouping, including an
+    // explicitly empty list after unpairing. Do not merge stale block pairs.
+    const exactPairs=source.reviewedPairEdit===true;
+    const pairs=exactPairs?[]:structuredClone(policy.pairs??[]),pairedIds=new Set();
+    if(exactPairs)policy={...policy,allowSupersets:source.constructionLimits?.swapPolicy?.allowSupersets===true};
     for(const s of source.sessions)for(const g of s.executionGroups??[]){
         const pair={id:g.id,kind:g.kind,optionIds:[...g.optionIds],
             ...(g.schedule?{transitionSeconds:g.schedule.transitionSeconds}:{})};

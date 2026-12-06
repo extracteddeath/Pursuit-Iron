@@ -66,7 +66,8 @@ export function validateWorkspace(w){
     return true;
 }
 const executable=w=>({blockId:w.blockId,phase:w.phase,weekInBlock:w.weekInBlock,
-    absoluteWeek:w.absoluteWeek,sessions:w.sessions,accessoryRecoverySlotIds:w.accessoryRecoverySlotIds??null});
+    absoluteWeek:w.absoluteWeek,sessions:w.sessions,accessoryRecoverySlotIds:w.accessoryRecoverySlotIds??null,
+    ...(w.reviewedPairEdit===true?{reviewedPairEdit:true}:{})});
 // Compact, exact construction provenance. Store the reviewed input, not
 // another full catalog per plan. Any executable change outside this
 // construction path (swap, deload removal, renewal) invalidates reuse.
@@ -191,9 +192,9 @@ function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWi
             return 'PROTECTED_AMPLIFIER_CHANGED:'+id;
     }
     // Explicit authored order/paired groups are protected as a whole.
-    for(const session of before.sessions)if(session.executionGroups?.length){
+    for(const session of before.sessions)if(session.executionGroups?.length||before.reviewedPairEdit===true){
         const next=after.sessions.find(s=>s.dayId===session.dayId);
-        if(!next||!same(session.executionGroups,next.executionGroups??[])&&
+        if(!next||!same(session.executionGroups??[],next.executionGroups??[])&&
             !(reviewedPairDoseChange&&samePairIntentAfterDoseChange(session,next)))return 'PROTECTED_GROUP_CHANGED:'+session.dayId;
     }
     return null;
@@ -536,7 +537,7 @@ async function reviewExercisePairEdit(workspace,request,source){
             before.ledgers.slice().sort((a,b)=>order(a.id,b.id)))||
             !same([...bySlot(old)].sort((a,b)=>order(a[0],b[0])),[...bySlot(w)].sort((a,b)=>order(a[0],b[0]))))
             return fail('PAIR_DOSE_OR_PRESCRIPTION_CHANGED',old.id);
-        w.audit=after;
+        w.audit=after;w.reviewedPairEdit=true;
         diff.push({kind:'exercise_pair',weekId:w.id,week:w.absoluteWeek,dayId:q.dayId,
             previousSets:before.workingSets,proposedSets:after.workingSets,
             from:existing?.kind??'unpaired',to:q.action==='remove'?'unpaired':q.kind,
@@ -546,25 +547,15 @@ async function reviewExercisePairEdit(workspace,request,source){
             afterOrder:session.exercises.map(e=>e.slotId)});
     }
     next.revision++;
-    // Update a block-wide explicit recipe only when every unissued week
-    // of that block was reviewed and their pair declarations agree.
-    // A partial edit keeps the old recipe fenced, never silently regenerates.
+    // A reviewed week-local override is authoritative even when a
+    // block recipe originally declared a different pair. Keep the exact
+    // original recipe intent; reconstruction binds the override from the
+    // reviewed executable week rather than rewriting all block weeks.
     let recipeUpdated=false;
     const saved=await restoreSavedConstruction(source,catalog);
     if(saved.status==='saved_construction_ready'){
-        const construction=saved.construction,block=selected[0].blockId;
-        const all=next.weeks.filter(w=>w.blockId===block&&w.status==='planned');
-        const selectedAll=all.every(w=>q.weekIds.includes(w.id));
-        if(construction.kind==='explicit'&&selectedAll){
-            const phase=construction.input.phases.find(p=>p.id===block);
-            const pairs=all[0].constructionLimits.swapPolicy.pairs;
-            if(phase&&all.every(w=>same(w.constructionLimits.swapPolicy.pairs,pairs))){
-                phase.pairs=structuredClone(pairs);
-                next.constructionRecipe=await captureConstructionRecipe(next,construction);recipeUpdated=true;
-            }
-        }else if(construction.kind==='automatic'&&selectedAll){
-            next.constructionRecipe=await captureConstructionRecipe(next,construction);recipeUpdated=true;
-        }
+        next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
+        recipeUpdated=true;
     }
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('INVALID_PAIR_RESULT_WORKSPACE');
@@ -1282,7 +1273,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 if(loss)return fail('DOSE_REDUCTION_REQUIRES_REVIEW',{week:old.id,...loss});
             }
             const next={...(isEdit?structuredClone(old):{}),...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',
-                protectedSlotIds:old?protectedSlots(old):[]};
+                protectedSlotIds:old?protectedSlots(old):[],...(old?.reviewedPairEdit===true?{reviewedPairEdit:true}:{})};
             if(old&&!swapEvidence){
                 const selections=inheritedSwapSelections(next,old);
                 if(selections.length)next.exerciseSwapSelections=selections;

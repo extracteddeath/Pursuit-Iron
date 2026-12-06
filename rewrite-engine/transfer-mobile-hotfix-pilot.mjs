@@ -150,4 +150,71 @@ try{
             console.log('REWRITE_INCUMBENT_TRANSFER_ENTRY',JSON.stringify({queuedSave:true,liveRefusal:true,exclusiveReview:true,returnToTraining:true}));
         }finally{await context.close();}
     }
+    // Render the actual replacement Program editor in an isolated origin
+    // using IndexedDB and the normal revision-bound screen adapter.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const result=await page.evaluate(async()=>{
+                const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+                const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
+                const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+                const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+                const {RewriteTrainingScreen}=await import('/rewrite-engine/browser-training-view.mjs');
+                const {construction,preferences}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
+                const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+                const check=(v,m)=>{if(!v)throw Error(m);};
+                const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+                const store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+                await store.initializeEmpty({accepted:true});
+                const controller=createBrowserTrainingController(store),raw=construction();
+                raw.input.allowSupersets=true;
+                const created=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:0,
+                    targetPolicyVersion:'rewrite-v1',newPlanId:'pair-ui',preferences,construction:raw,calendar:{},recordConstructionRecipe:true});
+                check(created.status==='operation_review',JSON.stringify(created));
+                const committed=await controller.acceptPlan(created,{accepted:true,fingerprint:created.approvalFingerprint},'pair-ui-create');
+                check(committed.status==='transaction_committed',JSON.stringify(committed));
+                const baseline=await store.read(),slots=baseline.plans[0].weeks[0].sessions[0].exercises.map(e=>e.slotId);
+                let seq=0;const ui=createTrainingScreenSession(controller,{today:()=> '2026-12-01',
+                    clock:()=>({timebaseId:'pair-ui',wallMs:Date.parse('2026-12-01T12:00Z'),elapsedMs:0}),newId:()=> 'pair-ui-'+(++seq)});
+                await ui.select('pair-ui');
+                const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+                const wait=async(fn,m)=>{const until=performance.now()+20000;while(performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,30));}throw Error(m+' '+host.textContent);};
+                const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===t&&!b.disabled);
+                const editor=()=>host.querySelector('[data-exercise-pair-editor]');
+                const field=t=>[...editor().querySelectorAll('label')].find(l=>l.firstChild?.textContent===t)?.querySelector('select,input');
+                const change=(el,v)=>{const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(v));el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));};
+                const open=async()=>{const e=await wait(editor,'pair editor');if(!e.open)e.querySelector('summary').click();return e;};
+                const review=async(t)=>{(await wait(()=>button(t),t)).click();await wait(()=>host.querySelector('[data-pair-edit-review]'),'pair review');};
+                const apply=async()=>{(await wait(()=>button('Apply reviewed settings'),'apply')).click();await wait(()=>!host.querySelector('[data-settings-review]')&&button('Undo last settings change'),'pair commit');return store.read();};
+                try{
+                    root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                    (await wait(()=>button('Program'),'Program')).click();await open();
+                    change(field('First exercise'),slots[0]);change(field('Second exercise'),slots[1]);
+                    await review('Review pair change');
+                    check(JSON.stringify(await store.read())===JSON.stringify(baseline),'preview must be read only');
+                    let w=await apply(),g=w.plans[0].weeks[0].sessions[0].executionGroups[0];
+                    check(g.kind==='ordered_sequence'&&w.plans[0].weeks.every(x=>x.sessions[0].executionGroups?.length===1),'create block group');
+                    await open();change(field('Pair'),g.id);
+                    await wait(()=>field('First exercise')?.value===slots[0],'loaded pair');
+                    change(field('First exercise'),slots[1]);change(field('Second exercise'),slots[0]);
+                    await review('Review pair change');w=await apply();
+                    check(JSON.stringify(w.plans[0].weeks[0].sessions[0].executionGroups[0].optionIds)===JSON.stringify([...slots].reverse()),'reverse');
+                    await open();change(field('Pair'),g.id);await wait(()=>field('First exercise')?.value===slots[1],'loaded reversed pair');
+                    change(field('Execution'),'superset');await review('Review pair change');w=await apply();
+                    check(w.plans[0].weeks[0].sessions[0].executionGroups[0].kind==='superset','convert');
+                    await open();change(field('Pair'),g.id);change(field('Scope'),'week');await review('Review unpair');w=await apply();
+                    check(w.plans[0].weeks.filter(x=>x.sessions[0].executionGroups?.length).length===1,'one week only');
+                    (await wait(()=>button('Undo last settings change'),'undo')).click();
+                    await wait(()=>!button('Undo last settings change'),'undo complete');
+                    w=await store.read();check(w.plans[0].weeks.every(x=>x.sessions[0].executionGroups[0].kind==='superset'),'undo restores group');
+                    check(w.plans[0].weeks.every(x=>x.audit.workingSets===8),'unchanged working sets');
+                    return {created:true,reversed:true,converted:true,weekOnly:true,undo:true,sets:w.plans[0].weeks.map(x=>x.audit.workingSets)};
+                }finally{root.unmount();host.remove();store.close();await owner.release();}
+            });
+            console.log('MANUAL_PAIR_EDITOR_BROWSER',JSON.stringify(result));
+        }finally{await context.close();}
+    }
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

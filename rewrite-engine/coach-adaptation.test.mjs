@@ -13,7 +13,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
-import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {preferences,exercises,construction,accept,createVolumeFixtureBaseline,completeVolumeFixtureWorkout} from './volume-experiment-pilot.mjs';
@@ -1442,5 +1442,25 @@ test('manual pair review creates reverses converts and removes exact unissued gr
     await edit({action:'remove'});
     assert.ok(w.plans[0].weeks.every(x=>!x.sessions[0].executionGroups?.length));
     assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),initial.map(x=>x.audit.workingSets));
+    // A partial override must not rewrite a block recipe or resurrect an
+    // explicitly removed group when a later reconstruction runs.
+    await edit({action:'upsert',kind:'ordered_sequence',optionIds:slots});
+    await edit({action:'remove',weekIds:[ids[0]]});
+    const p=w.plans[0],saved=await restoreSavedConstruction(p,EXERCISES);
+    assert.equal(saved.status,'saved_construction_ready',JSON.stringify(saved));
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const copy=['restart','duplicate'].includes(operation);
+        const reviewed=await reviewPlanOperation(w,{operation,sourcePlanId:p.id,expectedWorkspaceRevision:w.revision,
+            expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,construction:saved.construction,recordConstructionRecipe:true,
+            retentionMode:'constructive',...(copy?{newPlanId:'copy-'+operation,calendar:{mode:'flexible'}}:{scopeWeekIds:ids})});
+        assert.ok(['operation_review','operation_unchanged'].includes(reviewed.status),JSON.stringify(reviewed));
+        if(reviewed.status==='operation_review'){
+            assert.ok(!reviewed.proposal.plan.weeks[0].sessions[0].executionGroups?.length);
+            assert.equal(reviewed.proposal.plan.weeks[1].sessions[0].executionGroups[0].kind,'ordered_sequence');
+            assert.deepEqual(reviewed.proposal.plan.weeks.map(x=>x.audit.workingSets),[8,8]);
+            assert.equal((await accept(w,reviewed)).status,'operation_applied_for_persistence');
+        }
+    }
+    console.log('PAIR_RECIPE_RECONCILIATION',JSON.stringify({weekOneUnpaired:true,weekTwoPaired:true,operations:['optimize','refresh','restart','duplicate'],sets:[8,8]}));
     console.log('MANUAL_PAIR_EDIT_LIFECYCLE',JSON.stringify({weeks:ids.length,sets:initial.map(x=>x.audit.workingSets),create:true,reverse:true,convert:true,unpair:true,historyPreserved:true,staleRejected:true}));
 });

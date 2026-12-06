@@ -98,6 +98,30 @@ function GamePlan({view}){
                     e.prescription?.rir!==undefined?' · '+e.prescription.rir+' RIR':'',
                     e.prescription?.restSeconds!==undefined?' · '+e.prescription.restSeconds+'s rest':'')))))));
 }
+// Always show the archived source contract before the Start action.
+ // A collapsed generic explanation is insufficient for a calibration or
+ // out-of-catalog prescription. The receipt remains the single authority.
+export function LegacyAdvancedReviewNotice({exercise}){
+    const r=exercise.legacyAdvancedIssuance,c=r?.context;
+    if(!c)return null;
+    const sourceRange=c.reps.join('–'),effort=c.rirRange.join('–');
+    const title=c.method==='wave'?'Saved rep wave':c.method==='e1rm'?'Saved estimated-1RM progression':label(c.method)+' progression';
+    const decision={
+        LEGACY_ADVANCED_EXPLICIT_CALIBRATION:'Starting calibration · explicitly reviewed load; no comparable history is being inferred.',
+        LEGACY_ADVANCED_HOLD_VERIFIED_LOAD:'Hold the last verified comparable load.',
+        LEGACY_REP_WAVE_EARNED_INCREMENT:'Reviewed increment supported by full comparable rep-wave exposure.',
+        LEGACY_E1RM_EARNED_INCREMENT:'Reviewed increment supported by full comparable effort and capacity evidence.'
+    }[r.reason]??label(r.reason);
+    return h('div',{'data-legacy-advanced-review':exercise.identity.slotId,className:'wpb-rewrite-support'},
+        h('h4',null,EXERCISES.find(e=>e.id===exercise.identity.exerciseId)?.name??label(exercise.identity.exerciseId)),
+        h('p',null,title+' · '+c.sets+' sets · saved '+sourceRange+' reps · '+effort+' RIR · '+c.restSeconds+'s rest'),
+        h('p',{'data-advanced-review-decision':r.reason},decision),
+        h('p',null,'Issued working target: '+target(r.targets[0])+' per set. Loading basis: '+label(c.loadingConvention)+'.'),
+        c.rangeException&&h('p',{'data-advanced-range-warning':true},'Archived range '+sourceRange+' differs from the catalog range '+c.rangeException.catalogRange.join('–')+'. This reviewed exception does not authorize an automatic load increase.'),
+        c.method==='wave'&&h('p',null,'The saved rep bands are retained; this is not a percentage-based wave.'),
+        r.referenceId&&h('p',null,'Based on a replay-verified exposure, not a reconstructed strength estimate.'),
+        h('p',null,'Starting the reviewed workout confirms these exact issued targets. The saved program is not changed.'));
+}
 function PrescriptionExplanation({exercise,review,rows=[]}){
     const working=rows.filter(r=>r.kind==='working'&&r.omissionReason!=='TIME_LIMIT');
     const method=exercise.legacyAdvancedIssuance?.context.method??exercise.progressionContext?.method;
@@ -1812,6 +1836,7 @@ export function RewriteTrainingScreen({session}){
                 h('ul',null,preview.issuance.shortSession.selections.map(s=>h('li',{key:s.slotId},
                     label(preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.identity.exerciseId??s.slotId)+
                     ' · '+s.selectedSets+' / '+s.plannedSets+' sets · '+label(s.reason))))),
+            preview.issuance.exercises.filter(e=>e.legacyAdvancedIssuance).map(e=>h(LegacyAdvancedReviewNotice,{key:'advanced:'+e.identity.slotId,exercise:e})),
             preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,
                 review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)})),
             preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},

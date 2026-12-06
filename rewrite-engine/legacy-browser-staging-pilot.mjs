@@ -2377,6 +2377,10 @@ try{
                     const {reviewLegacyAdvancedIssuance}=await import('/rewrite-engine/legacy-advanced-progression.mjs');
                     const {issueWorkout,restoreWorkout,reduceWorkout,workoutReceipts}=await import('/rewrite-engine/session-runtime.mjs');
                     const sourceIssuance=[];
+                    const {createElement:h}=await import('react');
+                    const {createRoot}=await import('react-dom/client');
+                    const {LegacyAdvancedReviewNotice}=await import('/rewrite-engine/browser-training-view.mjs');
+                    const notices=[];
                     for(const w of source.weeks)for(const session of w.sessions)for(const e of session.exercises){
                         if(!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyRepRangeException)continue;
                         const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:'isolated-calibration-gym',equipmentInstanceId:'calibration-stock',attachmentId:'none'};
@@ -2405,8 +2409,25 @@ try{
                         const receipt=workoutReceipts(replay.state).receipts?.[0];
                         check(receipt?.legacyAdvancedIssuance?.context.method===c.method&&receipt.sets.length===c.sets&&receipt.progressionContext===undefined,'typed source actuals');
                         sourceIssuance.push({week:w.absoluteWeek,method:c.method,exerciseId:e.exerciseId,sets:c.sets,reps:c.reps,rangeException:!!c.rangeException});
+                        if(!notices.some(n=>n.legacyAdvancedIssuance.context.method===c.method&&!!n.legacyAdvancedIssuance.context.rangeException===!!c.rangeException))
+                            notices.push(result.state.issuance.exercises[0]);
                     }
                     check(sourceIssuance.length===43&&sourceIssuance.filter(x=>x.rangeException).length===6,'43 distinct source occurrences including six range exceptions');
+                    const noticeHost=document.createElement('div');document.body.append(noticeHost);
+                    const noticeRoot=createRoot(noticeHost);
+                    try{
+                        noticeRoot.render(h('div',null,notices.map((exercise,i)=>h(LegacyAdvancedReviewNotice,{key:i,exercise}))));
+                        for(let i=0;i<100&&noticeHost.querySelectorAll('[data-legacy-advanced-review]').length!==notices.length;i++)await new Promise(r=>setTimeout(r,20));
+                        const rendered=[...noticeHost.querySelectorAll('[data-legacy-advanced-review]')];
+                        check(rendered.length===notices.length,'every distinct advanced notice rendered');
+                        for(const [i,node] of rendered.entries()){
+                            const c=notices[i].legacyAdvancedIssuance.context;
+                            check(node.textContent.includes('saved '+c.reps.join('–')+' reps')&&node.textContent.includes(c.rirRange.join('–')+' RIR')&&
+                                node.textContent.includes('50 lb')&&node.textContent.includes('no comparable history is being inferred.'),'exact visible calibration and source range');
+                            check(!!node.querySelector('[data-advanced-range-warning]')===!!c.rangeException,'range exception visible without expanding details');
+                        }
+                    }finally{noticeRoot.unmount();noticeHost.remove();}
+                    console.log('REWRITE_ADVANCED_CONFIRMATION_NOTICE',JSON.stringify({visibleNotices:notices.length,sourceRanges:true,calibrationExplicit:true,rangeWarnings:true,authorityBlocked:true}));
                     check(await fingerprint(await store.read())===beforeHash,'detached issuance rehearsal is read-only');
                     console.log('REWRITE_ADVANCED_SOURCE_PRESERVATION',JSON.stringify({count:advancedRows.length,wave:8,e1rm:31,authorityBlocked:true,sourceIssuance}));
                     const q={planId,expectedWorkspaceRevision:before.revision,volumeApproach:'high_volume',allowTricepsOnLower:true};

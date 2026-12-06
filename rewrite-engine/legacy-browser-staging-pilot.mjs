@@ -41,7 +41,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
-        headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+        headless:true,protocolTimeout:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
     // Independent real IndexedDB runtime and plan transaction journey.
     {
         const context=await browser.createBrowserContext(),page=await context.newPage();
@@ -2315,6 +2315,7 @@ try{
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            page.on('console',message=>{const line=message.text();if(line.startsWith('REWRITE_LIFECYCLE_')||line.startsWith('REWRITE_QUEUED_RENDERED_CONSENT'))console.log(line);});
             const evidence=await page.evaluate(async()=>{
                 const api=await import('/modules/engine-api.js');
                 const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
@@ -2528,6 +2529,7 @@ try{
                             await fingerprint(reopened.legacyLibraryStage)===await fingerprint(initial.legacyLibraryStage)&&
                             reopened.engineAuthority===undefined&&localStorage.getItem('wpb:v1')===endlessRaw,
                             'all actuals, source archive and authority fence preserved');
+                        console.log('REWRITE_LIFECYCLE_INACTIVE_ENDLESS_COMPLETE',JSON.stringify({sessions,receipts:reopened.coachingReceipts.length}));
                         continuousColdRecovery={sessions,receipts:reopened.coachingReceipts.length,sets:weeks.map(w=>w.audit.workingSets),
                             coldMaterialization:true,coldBoundary:true,coldRenewal:true,screenConsent:true,screenCancel:true,initialContinuousReviewUI:true,initialAssemblyColdSave:true,authorityBlocked:true};
                         // Independently reassemble the exact untrained source
@@ -2569,6 +2571,7 @@ try{
                         let guidedLive=await store.read();
                         check((await resolveGuidedAuthority(guidedLive,localStorage,owner)).status==='rewrite_authority_ready'&&
                             !(guidedLive.finishedWorkouts??[]).length&&!(guidedLive.coachingReceipts??[]).length,'untrained cold Guided authority');
+                        console.log('REWRITE_LIFECYCLE_GUIDED_COLD_AUTHORITY');
                         const guidedId=guidedLive.plans[0].id;
                         guidedLive=await trainRound({current:guidedLive,training,planId:guidedId,today,sessions,prefix:'guided-authorized-actual-'});
                         const guidedRenewal=await training.reviewLegacyContinuousRenewal({planId:guidedId,expectedWorkspaceRevision:guidedLive.revision,
@@ -2582,6 +2585,7 @@ try{
                             guidedCold.finishedWorkouts.length===12&&guidedCold.coachingReceipts.length===78&&
                             guidedCold.plans[0].weeks.at(-1).audit.workingSets===71&&localStorage.getItem('wpb:v1')===endlessRaw,
                             'authorized real Guided renewal cold receipt');
+                        console.log('REWRITE_LIFECYCLE_GUIDED_RENEWAL_COMPLETE');
                         continuousAuthorityAcceptance={sessions:12,receipts:78,sets:guidedCold.plans[0].weeks.map(w=>w.audit.workingSets),
                             rehearsalRefused:true,explicitHandoff:true,coldAuthority:true,sourceUnchanged:true};
                         // Clear ONLY this isolated fixture's fence after the
@@ -2630,11 +2634,13 @@ try{
                         const queuedMaterialized=await queuedController.materializeReviewedLegacyLibrary({requests:queuedRequests,today,calendarChoices:queuedCalendar,
                             review:queuedCutover,approval:{accepted:true,fingerprint:queuedCutover.reviewFingerprint},operationId:'browser-queued-materialize'});
                         check(queuedMaterialized.status==='library_materialized',JSON.stringify(concise(queuedMaterialized)));
+                        console.log('REWRITE_LIFECYCLE_QUEUED_MATERIALIZED');
                         const queuedSessions=queuedWorkspace.plans[0].weeks.reduce((n,w)=>n+w.sessions.length,0);
                         check(queuedSessions===50,'same actual source-round fixture');
                         await trainRound({current:await queuedStore.read(),training:queuedController,planId:queuedPlanId,today,
                             sessions:queuedSessions,prefix:'browser-queued-actual-'});
                         const queueBefore=await queuedStore.read(),queueHash=await fingerprint(queueBefore);
+                        console.log('REWRITE_LIFECYCLE_QUEUED_ACTUALS',JSON.stringify({sessions:queuedSessions,receipts:queueBefore.coachingReceipts.length}));
                         check(queueBefore.coachingReceipts.length===290,'same 290 actual receipts');
                         const queueDate=new Date(Date.parse(today+'T15:00Z')+queuedSessions*86400000).toISOString().slice(0,10);
                         const queuedScreen=createTrainingScreenSession(queuedController,{today:()=>queueDate,
@@ -2888,6 +2894,7 @@ try{
                         .findIndex(s=>s.exercises.some(e=>e.prescription.legacyAdvancedProgression||e.prescription.legacyRepRangeException));
                     check(firstAdvancedIndex>=0,'source contains actual scheduled advanced occurrence');
                     const sessionLimit=firstAdvancedIndex+1;
+                    console.log('REWRITE_LIFECYCLE_ADVANCED_COLD_AUTHORITY',JSON.stringify({firstAdvancedIndex,sessionLimit}));
                     while(!issuedAdvanced&&completedSessions<sessionLimit){
                         const date=new Date(Date.parse(today+'T15:00Z')+completedSessions*86400000).toISOString().slice(0,10);
                         const plan=activated.plans[0],next=calendarToday(plan,date).next;

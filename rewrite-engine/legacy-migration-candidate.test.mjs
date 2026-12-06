@@ -1542,6 +1542,47 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     console.log('LEGACY_QUEUED_ROUND_TRANSACTION',JSON.stringify({sessions:actual.sessionCount,receipts:reopened.coachingReceipts.length,
         appendedWeeks:q.preview.weeks.length,sets:plan.weeks.slice(-q.preview.weeks.length).map(w=>w.audit.workingSets),
         explicitPreferenceConsent:true,explicitDoseConsent:true,immutableArchive:true,idempotent:true,authorityBlocked:true}));
+    // Reuse the exact consented queue transaction to exercise the subsequent
+    // ordinary phase rotation. No second source construction, fabricated
+    // completed weeks, or second browser copy of these 36 workouts.
+    const queueReceiptHash=await fingerprint(plan.legacyQueuedRenewal),queueArchiveHash=await fingerprint(reopened.legacyLibraryStage);
+    const nextStart=new Date(actual.asOf).toISOString().slice(0,10);
+    const nextRound=await completeDetachedSourceRound(reopened,nextStart,'auto-coach-queue',db);
+    assert.equal(nextRound.sessionCount,36);
+    const nextBoundary=await db.read(),nextPlan=nextBoundary.plans[0];
+    assert.equal(nextBoundary.finishedWorkouts.length,actual.sessionCount+nextRound.sessionCount);
+    assert.equal(await fingerprint(nextPlan.legacyQueuedRenewal),queueReceiptHash);
+    assert.equal(await fingerprint(nextBoundary.legacyLibraryStage),queueArchiveHash);
+    console.log('LEGACY_QUEUED_NEXT_ROUND_ACTUALS',JSON.stringify({sessions:nextRound.sessionCount,
+        totalSessions:nextBoundary.finishedWorkouts.length,receipts:nextBoundary.coachingReceipts.length}));
+    const {EXERCISES:canonical}=await import('../modules/next-engine/exercise-db.js');
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const inputs=await deriveBrowserRenewalInputs(nextPlan,canonical,'queued-recurring-phase');
+    assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify({reason:inputs.reason,detail:inputs.detail}).slice(0,9000));
+    const adaptiveRequest={planId:nextPlan.id,expectedWorkspaceRevision:nextBoundary.revision,
+        expectedPlanRevision:nextPlan.revision,targetPolicyVersion:nextPlan.policyVersion,asOf:nextRound.asOf,
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints};
+    const adaptive=await controller.reviewRenewal(adaptiveRequest);
+    assert.equal(adaptive.status,'renewal_review_ready',JSON.stringify({reason:adaptive.reason,detail:adaptive.detail}).slice(0,16000));
+    assert.equal(adaptive.action,'review_next_phase');
+    const boundaryHash=await fingerprint(nextBoundary);
+    assert.equal((await controller.acceptPlan(adaptive.review,{accepted:false,fingerprint:adaptive.review.approvalFingerprint},'queued-recurring-phase')).status,'transaction_unresolved');
+    assert.equal(await fingerprint(await db.read()),boundaryHash);
+    const advanced=await controller.acceptPlan(adaptive.review,{accepted:true,fingerprint:adaptive.review.approvalFingerprint},'queued-recurring-phase');
+    assert.equal(advanced.status,'transaction_committed',JSON.stringify({reason:advanced.reason,detail:advanced.detail}).slice(0,9000));
+    const continued=await db.read(),continuedPlan=continued.plans[0];
+    assert.deepEqual(continuedPlan.weeks.slice(0,nextPlan.weeks.length),nextPlan.weeks);
+    assert.equal(continuedPlan.weeks.length,nextPlan.weeks.length+4);
+    assert.ok(continuedPlan.weeks.slice(-4).every(w=>w.phase==='hypertrophy_accumulation'&&w.audit.status==='pass'&&w.status==='planned'));
+    assert.equal(await fingerprint(continuedPlan.legacyQueuedRenewal),queueReceiptHash);
+    assert.equal(await fingerprint(continued.legacyLibraryStage),queueArchiveHash);
+    assert.deepEqual(continued.finishedWorkouts,nextBoundary.finishedWorkouts);
+    assert.deepEqual(continued.coachingReceipts,nextBoundary.coachingReceipts);
+    assert.equal(await verifyLibraryMaterialization(continued),true);
+    assert.equal(continued.engineAuthority,undefined);
+    console.log('LEGACY_QUEUED_RECURRING_RENEWAL',JSON.stringify({sessions:continued.finishedWorkouts.length,receipts:continued.coachingReceipts.length,
+        phase:continuedPlan.weeks.at(-1).phase,appendedWeeks:4,sets:continuedPlan.weeks.slice(-4).map(w=>w.audit.workingSets),
+        separateConsent:true,archiveUnchanged:true,authorityBlocked:true}));
     const badChoices=structuredClone(queuedRenewalChoices);badChoices.anchors.pop();
     const badTranslation=await reviewLegacyContinuousTransfer(storage,{...options,queuedRenewalChoices:badChoices});
     assert.equal(badTranslation.proposal.queuedRenewalReview.reason,'QUEUED_STRENGTH_FREQUENCY_OR_VARIANT_MISMATCH');

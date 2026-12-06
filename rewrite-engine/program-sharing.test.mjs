@@ -435,7 +435,7 @@ test('PI5 percentage sharing preserves a complete 5/3/1 wave and requires a fres
 
 test('shared unequal sequential pair retains same-muscle order and independent actual progression',async()=>{
     const p=structuredClone(source),s=p.weeks[0].sessions[0];
-    s.exercises[1].exerciseId='hammer_curl';s.exercises[1].sets=1;
+    s.exercises[1].exerciseId='hammer';s.exercises[1].sets=1;s.exercises[1].prescription.reps=[10,15];
     const exported=await exportSharedWeek(p,p.weeks[0].id,'Unequal sequential curls');
     assert.equal(exported.status,'program_share_ready',JSON.stringify(exported));
     const initial={revision:0,plans:[p],history:[{id:'local-only-history'}],coachingReceipts:[],finishedWorkouts:[]};
@@ -455,14 +455,14 @@ test('shared unequal sequential pair retains same-muscle order and independent a
     };
     issue('2026-12-01','unequal-first',true);
     const rows=w.activeWorkout.rows;
-    assert.deepEqual(rows.map(r=>r.identity.exerciseId),['db_curl','db_curl','db_curl','hammer_curl']);
+    assert.deepEqual(rows.map(r=>r.identity.exerciseId),['db_curl','db_curl','db_curl','hammer']);
     assert.deepEqual(rows.map(r=>r.issuedTarget.load),[25,25,25,40]);
     const event=(type,extra={})=>{
         const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:'2026-12-01',
             event:{id:a.workoutId+':'+(a.revision+1),workoutId:a.workoutId,expectedRevision:a.revision,type,at:a.lastEventAt+1000,...extra}});
         assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
     };
-    for(const row of rows)event('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.identity.exerciseId==='db_curl'?12:9,rir:2,unit:'lb'}});
+    for(const row of rows)event('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.identity.exerciseId==='db_curl'?12:11,rir:2,unit:'lb'}});
     event('finish');assert.equal(w.coachingReceipts.length,2);
     assert.deepEqual(w.coachingReceipts.map(r=>r.plannedWorkingSets),[3,1]);
     issue('2026-12-08','unequal-next',false);

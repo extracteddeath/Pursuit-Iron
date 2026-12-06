@@ -20,7 +20,7 @@ import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
 import {executablePredecessor,catalogWeekContract} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
-import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs} from './pair-policy.mjs';
+import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
 // bytes reject unsupported values; Web Crypto works in modern browsers
@@ -461,6 +461,51 @@ function auditFixedSwapWeek(week,catalog){
         muscleWindowBudgets:policy.muscleWindowBudgets});
     if(compiled.status!=='ready_for_construction')return null;
     return auditConstructedWeek(compiled.contract,visits.map(v=>({optionId:v.id,sets:v.requiredSets})));
+}
+// Optional generation decorates a successful, independently audited roster
+// without changing a single row, moving an exercise, adding time credit to
+// a serial sequence, or claiming that an otherwise infeasible plan fits.
+// Prefer adjacent ordinary isolation visits. If no compatible candidate
+// exists, retain the successful original and disclose zero generated pairs.
+function reviewGeneratedPairs(week,catalog,kind){
+    if(!['ordered_sequence','superset'].includes(kind))return null;
+    const policy=week.constructionLimits?.swapPolicy,defs=new Map(catalog.map(e=>[e.id,e]));
+    if(!policy||kind==='superset'&&policy.allowSupersets!==true||
+        week.sessions.some(s=>s.executionGroups?.length)||policy.pairs?.length)return null;
+    const auditBytes=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    const before=auditFixedSwapWeek(week,catalog);
+    if(!before||before.status!=='pass'||!same(auditBytes(before),auditBytes(week.audit)))return null;
+    const candidate=structuredClone(week),pairs=[];
+    const eligible=e=>e.prescription.role==='hypertrophy_isolation'&&!manual(e)&&
+        !e.prescription.advancedTechnique&&!e.prescription.techniqueContext&&!e.prescription.percentageProtocol&&
+        !e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
+        !e.prescription.restAdjustment&&!week.protectedSlotIds?.includes(e.slotId);
+    for(const s of candidate.sessions){
+        const groups=[];
+        for(let i=0;i+1<s.exercises.length;i++){
+            const a=s.exercises[i],b=s.exercises[i+1];
+            if(!eligible(a)||!eligible(b))continue;
+            const pair={id:s.dayId+':generated-pair:'+i,kind,optionIds:[a.slotId,b.slotId],
+                ...(kind==='superset'?{transitionSeconds:15}:{})};
+            const visits=[a,b].map(e=>({id:e.slotId,exerciseId:e.exerciseId,dayId:s.dayId,
+                role:e.prescription.role,requiredSets:e.sets,maximumSets:e.sets,activeSeconds:e.activeSeconds,
+                restSeconds:e.prescription.restSeconds,barbell:defs.get(e.exerciseId)?.flags?.barbell}));
+            if(validateCatalogPairs({pairs:[pair],allowSupersets:policy.allowSupersets},visits,defs).status!=='pairs_ready')continue;
+            const compiled=normalizePairs([pair],visits);
+            if(compiled.status!=='pairs_ready')continue;
+            pairs.push(pair);groups.push(compiled.pairs[0]);i++;
+        }
+        if(groups.length)s.executionGroups=groups;
+    }
+    if(!pairs.length)return null;
+    candidate.constructionLimits.swapPolicy.pairs=pairs;
+    const after=auditFixedSwapWeek(candidate,catalog);
+    if(!after||after.status!=='pass'||after.workingSets!==before.workingSets||
+        !same(auditBytes(after).ledgers,auditBytes(before).ledgers)||
+        after.days.some((d,i)=>d.seconds>before.days[i].seconds||
+            kind==='ordered_sequence'&&d.seconds!==before.days[i].seconds))return null;
+    candidate.audit=after;candidate.reviewedPairEdit=true;
+    return candidate;
 }
 // Explicit pairing edit: exact rows are retained, only reviewed order/group
 // and independently audited timing may change. Never regenerate a workout
@@ -1249,8 +1294,19 @@ async function reviewPlanOperationOnce(workspace,request){
         if(isCopy&&weeks.some(w=>w.sessions.some(d=>d.exercises.some(e=>
             e.prescription?.advancedTechnique&&pendingSuspensions.some(a=>a.dayId===d.dayId&&a.exerciseId===e.exerciseId)))))
             return fail('OPEN_AMPLIFIER_SUSPENSION_COPY_REVIEW_REQUIRED',{suspensions:pendingSuspensions});
+        const generatedPairMode=preferences.automaticPairing;
+        if(generatedPairMode!==undefined&&!['none','ordered_sequence','superset'].includes(generatedPairMode)||
+            generatedPairMode==='superset'&&(preferences.allowSupersets!==true||constructionInput.allowSupersets!==true))
+            return fail('INVALID_GENERATED_PAIR_PREFERENCE');
+        const generatedPairReview=!source&&['ordered_sequence','superset'].includes(generatedPairMode)?{kind:generatedPairMode,weeks:[]}:null;
         const proposed=[],diff=[];
-        for(const [i,w] of weeks.entries()){
+        for(const [i,originalWeek] of weeks.entries()){
+            let w=originalWeek;
+            if(generatedPairReview){
+                w=reviewGeneratedPairs(originalWeek,constructionInput.catalog,generatedPairMode)??originalWeek;
+                generatedPairReview.weeks.push({absoluteWeek:w.absoluteWeek,groups:w===originalWeek?0:w.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0),
+                    workingSets:w.audit.workingSets,savedSeconds:originalWeek.audit.days.reduce((n,d)=>n+d.seconds,0)-w.audit.days.reduce((n,d)=>n+d.seconds,0)});
+            }
             const old=source?.weeks[i];
             if(isEdit&&!scope.has(old.id)){
                 // Construction used its own preceding executable week. If
@@ -1274,7 +1330,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 if(loss)return fail('DOSE_REDUCTION_REQUIRES_REVIEW',{week:old.id,...loss});
             }
             const next={...(isEdit?structuredClone(old):{}),...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',
-                protectedSlotIds:old?protectedSlots(old):[],...(old?.reviewedPairEdit===true?{reviewedPairEdit:true}:{})};
+                protectedSlotIds:old?protectedSlots(old):[],...(old?.reviewedPairEdit===true||w.reviewedPairEdit===true?{reviewedPairEdit:true}:{})};
             if(old&&!swapEvidence){
                 const selections=inheritedSwapSelections(next,old);
                 if(selections.length)next.exerciseSwapSelections=selections;
@@ -1349,6 +1405,7 @@ async function reviewPlanOperationOnce(workspace,request){
         return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?
             {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:
             {constructionRequest:structuredClone(request),
+                ...(generatedPairReview?{generatedPairReview}:{}),
                 ...(preferences.allowSupersets===true&&constructionInput.allowSupersets===true?{supersetAdvisory:reviewSupersetOpportunities(proposed.filter(w=>w.status==='planned'&&(!scope||scope.has(w.id))),constructionInput.catalog,{allowSupersets:true})}:{}),
                 ...(result.assumptions?.constrainedSessionReview?{constrainedSessionReview:structuredClone(result.assumptions.constrainedSessionReview)}:{}),
                 ...(result.assumptions?.provisionalNearMissReview?{provisionalNearMissReview:structuredClone(result.assumptions.provisionalNearMissReview)}:{}),

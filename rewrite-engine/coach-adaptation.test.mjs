@@ -1464,3 +1464,22 @@ test('manual pair review creates reverses converts and removes exact unissued gr
     console.log('PAIR_RECIPE_RECONCILIATION',JSON.stringify({weekOneUnpaired:true,weekTwoPaired:true,operations:['optimize','refresh','restart','duplicate'],sets:[8,8]}));
     console.log('MANUAL_PAIR_EDIT_LIFECYCLE',JSON.stringify({weeks:ids.length,sets:initial.map(x=>x.audit.workingSets),create:true,reverse:true,convert:true,unpair:true,historyPreserved:true,staleRejected:true}));
 });
+
+test('manual pair review creates reverses converts and removes exact unissued groups: opted-in generation preserves all prescriptions',async()=>{
+    const empty={revision:0,plans:[]},raw=construction();raw.input.allowSupersets=true;
+    const prefs={...preferences,allowSupersets:true};
+    const base={operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'generated',construction:raw,recordConstructionRecipe:true};
+    const original=await reviewPlanOperation(empty,{...base,preferences:prefs,construction:{...raw,preferences:prefs}});
+    assert.equal(original.status,'operation_review',JSON.stringify(original));
+    for(const kind of ['ordered_sequence','superset']){
+        const choices={...prefs,automaticPairing:kind};
+        const reviewed=await reviewPlanOperation(empty,{...base,preferences:choices,construction:{...raw,preferences:choices}});
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+        const evidence=reviewed.proposal.transition.generatedPairReview;
+        assert.ok(evidence.weeks.every(w=>w.groups===1&&w.workingSets===8&&(kind==='superset'?w.savedSeconds>0:w.savedSeconds===0)));
+        assert.deepEqual(reviewed.proposal.plan.weeks.map(w=>w.sessions[0].exercises),original.proposal.plan.weeks.map(w=>w.sessions[0].exercises));
+        assert.ok(reviewed.proposal.plan.weeks.every(w=>w.sessions[0].executionGroups[0].kind===kind));
+        assert.equal((await accept(empty,reviewed)).status,'operation_applied_for_persistence');
+        console.log('GENERATED_PAIR_REVIEW',JSON.stringify(evidence));
+    }
+});

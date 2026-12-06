@@ -1226,7 +1226,7 @@ function MigratedPlanReview({busy,onReview}){
 function BuilderForm({busy,onReview,failedReview}){
     const [q,setQ]=useState(()=>({name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
         volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
-        musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
+        musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,automaticPairing:'none',
         liveAdjustmentEnabled:false,adaptiveRestEnabled:false,
         strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]}));
     const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
@@ -1238,7 +1238,7 @@ function BuilderForm({busy,onReview,failedReview}){
     const num=(title,value,min,max,onChange)=>h('label',null,title,h(UiField,{type:'number',min,max,step:1,required:true,
         value,disabled:busy,onChange:e=>onChange(e.target.value===''?'':Number(e.target.value))}));
     const toggle=(title,key)=>h('label',{key},h(UiField,{type:'checkbox',checked:q[key],disabled:busy,
-        onChange:e=>update(key,e.target.checked)}),title);
+        onChange:e=>key==='allowSupersets'&&!e.target.checked?setQ(old=>({...old,allowSupersets:false,automaticPairing:old.automaticPairing==='superset'?'none':old.automaticPairing})):update(key,e.target.checked)}),title);
     const days=builderDays(q.split,q.count);
     const currentRequest=normalizeBuilderChoices(q);
     const failure=failedReview?.key===JSON.stringify(currentRequest)?failedReview.report:null;
@@ -1286,7 +1286,10 @@ function BuilderForm({busy,onReview,failedReview}){
         group('Training preferences',[
         h('div',{className:'wpb-rewrite-field-grid'},toggle('Allow bodyweight exercises','allowBodyweight'),toggle('Allow triceps on lower days','allowTricepsOnLower'),
         toggle('Allow supersets','allowSupersets'),toggle('Include warm-ups','includeWarmups'),
-        toggle('Review live target adjustments','liveAdjustmentEnabled'),toggle('Review adaptive rest','adaptiveRestEnabled'))]),
+        toggle('Review live target adjustments','liveAdjustmentEnabled'),toggle('Review adaptive rest','adaptiveRestEnabled')),
+        choose('Generate exercise pairs',q.automaticPairing,[{value:'none',label:'No automatic pairs'},
+            {value:'ordered_sequence',label:'Sequential pairs · normal rest'},...(q.allowSupersets?[{value:'superset',label:'Alternating supersets · reviewed rest'}]:[])],v=>update('automaticPairing',v)),
+        q.automaticPairing!=='none'&&h('p',null,'Pairs link compatible adjacent accessories without changing sets or rep targets. Review the generated groups before applying. No suitable pair means the original workout is retained.')]),
         group('Muscle priorities',[
         h('p',{className:'wpb-rewrite-support'},'Set the priorities that guide exercise selection and volume. All choices are reviewed against available time.'),
         h('div',{className:'wpb-rewrite-field-grid'},BUILDER_MUSCLES.map(m=>choose(label(m),q.musclePriorities[m]??(['traps','forearms','adductors','abductors','neck','lower_back'].includes(m)?'maintenance':'normal'),
@@ -1932,6 +1935,10 @@ export function RewriteTrainingScreen({session}){
                 h('h3',null,label(visibleSettings.proposal.diff[0].record.disposition)),
                 h('p',null,'Observed outcome: '+label(visibleSettings.proposal.diff[0].record.outcome.outcome)),
                 h('p',null,'This records your acknowledgement only. It changes no prescribed work or historical actuals.')),
+            visibleSettings.proposal.transition?.generatedPairReview&&h('div',{'data-generated-pair-review':true},
+                h('h3',null,'Generated '+label(visibleSettings.proposal.transition.generatedPairReview.kind)),
+                h('p',null,'Original working sets and prescriptions are unchanged. Inspect each workout below.'),
+                h('ul',null,visibleSettings.proposal.transition.generatedPairReview.weeks.map(w=>h('li',{key:w.absoluteWeek},'Week '+w.absoluteWeek+' · '+w.groups+' generated pairs · '+w.workingSets+' working sets · '+w.savedSeconds+' seconds saved')))),
             visibleSettings.proposal.transition?.supersetAdvisory?.weeks.some(w=>w.sessions.length>0)&&h('details',{'data-superset-advisory':true},
                 h('summary',null,'Optional time-saving exercise pairs'),
                 h('p',null,'These are suggestions only. Your planned sets, prescribed recovery and audited workout time remain unchanged. Use a pair only if both stations are available and the stated recovery is practical.'),

@@ -160,6 +160,8 @@ function issueWorkoutWithPolicy(input,replaying){
         return refuse('INVALID_TEMPORARY_SESSION');
     const pairing=compileRuntimeGroups(input,rows);
     if(pairing.status!=='groups_ready')return refuse(pairing.reason);
+    if(input.exercises.some(e=>e.legacyAdvancedIssuance&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
+        return refuse('LEGACY_ADVANCED_PAIRING_NOT_REVIEWED');
     if(input.exercises.some(e=>e.legacyPercentage&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
         return refuse('LEGACY_PERCENTAGE_GROUP_NOT_SUPPORTED');
     if(input.exercises.some(e=>e.manualEffort&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))

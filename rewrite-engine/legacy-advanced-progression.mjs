@@ -128,6 +128,7 @@ export function validLegacyAdvancedIssued(exercise,input){
         r.issuedAt!==input.issuedAt||!sameIdentity(r.identity,exercise.identity)||!c||c.role!==exercise.role||
         exercise.progressionContext||exercise.percentageProtocol||exercise.legacyPercentage||exercise.strengthScheme||
         exercise.technique||exercise.livePolicy||exercise.manualEffort||exercise.temporaryLoad||exercise.interruptionReturn||
+        exercise.amplifierHold||exercise.amplifierReentry||exercise.warmupsEnabled!==undefined||
         input.shortSession||input.temporarySession||input.interruptionReturn||stock.status!=='inventory_ready'||stock.unit!==exercise.unit||
         !int(c.sets,1,20)||!range(c.reps,1,100)||!range(c.rirRange,0,10)||!int(c.rir,c.rirRange[0],c.rirRange[1])||
         !same(r.targets,exercise.targets.filter(t=>t.kind==='working'))||r.targets.length!==c.sets||

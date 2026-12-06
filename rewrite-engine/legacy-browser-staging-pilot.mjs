@@ -2371,7 +2371,44 @@ try{
                     const {reviewBrowserEngineHandoff}=await import('/rewrite-engine/browser-engine-authority.mjs');
                     const handoff=await reviewBrowserEngineHandoff(before,localStorage,owner,{operationId:'high-volume-handoff-refusal'});
                     check(handoff.reason==='LEGACY_ADVANCED_PROGRESSION_ISSUER_REQUIRED','unready advanced issuer blocks authority handoff');
-                    console.log('REWRITE_ADVANCED_SOURCE_PRESERVATION',JSON.stringify({count:advancedRows.length,wave:8,e1rm:31,authorityBlocked:true}));
+                    // Review every actual saved advanced or range-exception
+                    // occurrence with explicitly synthetic calibration stock,
+                    // without advancing the real calendar or publishing history.
+                    const {reviewLegacyAdvancedIssuance}=await import('/rewrite-engine/legacy-advanced-progression.mjs');
+                    const {issueWorkout,restoreWorkout,reduceWorkout,workoutReceipts}=await import('/rewrite-engine/session-runtime.mjs');
+                    const sourceIssuance=[];
+                    for(const w of source.weeks)for(const session of w.sessions)for(const e of session.exercises){
+                        if(!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyRepRangeException)continue;
+                        const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:'isolated-calibration-gym',equipmentInstanceId:'calibration-stock',attachmentId:'none'};
+                        const inventory={kind:'grid',unit:'lb',minimum:5,maximum:250,increment:2.5},issuedAt=Date.parse('2026-12-05T15:00Z');
+                        const request={workspace:before,plan:source,week:w,session,exercise:e,identity,inventory,issuedAt};
+                        const refused=reviewLegacyAdvancedIssuance(request);
+                        check(refused.reason==='LEGACY_ADVANCED_EXPLICIT_CALIBRATION_REQUIRED','no fabricated baseline '+w.id+' '+e.slotId);
+                        const review=reviewLegacyAdvancedIssuance({...request,calibrationLoad:50});
+                        check(review.status==='legacy_advanced_issuance_review',JSON.stringify({week:w.id,slot:e.slotId,review}));
+                        const c=review.context;
+                        check(c.method===e.prescription.progressionMethod&&JSON.stringify(c.reps)===JSON.stringify(e.prescription.reps)&&c.sets===e.sets,'exact source prescription');
+                        const id='detached-advanced-'+sourceIssuance.length;
+                        const result=issueWorkout({workoutId:id,planRevision:String(source.revision),planId:source.id,weekId:w.id,dayId:session.dayId,issuedAt,
+                            exercises:[{identity,unit:'lb',role:c.role,activeSeconds:e.activeSeconds,legacyAdvancedIssuance:review,targets:review.targets}]});
+                        check(result.status==='session_ready','source occurrence issue '+JSON.stringify(result.reason));
+                        let state=result.state;
+                        for(const row of state.rows){
+                            const event={id:id+':'+(state.revision+1),workoutId:id,type:'complete',expectedRevision:state.revision,at:state.lastEventAt+1000,rowId:row.id,
+                                actual:{load:50,reps:c.reps[0],rir:c.rir,unit:'lb'}};
+                            const done=reduceWorkout(state,event);check(done.status==='session_ready','source occurrence complete '+done.reason);state=done.state;
+                        }
+                        const finished=reduceWorkout(state,{id:id+':finish',workoutId:id,type:'finish',expectedRevision:state.revision,at:state.lastEventAt+1000});
+                        check(finished.status==='session_ready','source occurrence finish '+finished.reason);
+                        const replay=restoreWorkout(JSON.parse(JSON.stringify(finished.state)));
+                        check(replay.status==='session_ready','source occurrence cold replay '+replay.reason);
+                        const receipt=workoutReceipts(replay.state).receipts?.[0];
+                        check(receipt?.legacyAdvancedIssuance?.context.method===c.method&&receipt.sets.length===c.sets&&receipt.progressionContext===undefined,'typed source actuals');
+                        sourceIssuance.push({week:w.absoluteWeek,method:c.method,exerciseId:e.exerciseId,sets:c.sets,reps:c.reps,rangeException:!!c.rangeException});
+                    }
+                    check(sourceIssuance.length===43&&sourceIssuance.filter(x=>x.rangeException).length===6,'43 distinct source occurrences including six range exceptions');
+                    check(await fingerprint(await store.read())===beforeHash,'detached issuance rehearsal is read-only');
+                    console.log('REWRITE_ADVANCED_SOURCE_PRESERVATION',JSON.stringify({count:advancedRows.length,wave:8,e1rm:31,authorityBlocked:true,sourceIssuance}));
                     const q={planId,expectedWorkspaceRevision:before.revision,volumeApproach:'high_volume',allowTricepsOnLower:true};
                     const mapped=await reviewMigratedConstruction(before,q,EXERCISES);
                     check(mapped.status==='migrated_construction_ready',JSON.stringify(concise(mapped)));

@@ -122,12 +122,13 @@ function ReviewedWeekRoster({week}){
         week.sessions.map(s=>h('div',{key:s.dayId},
             h('h4',null,s.label??label(s.dayId)),sessionOutline(s))));
 }
-function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false}){
+function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null}){
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
     return h(UiCard,{as:'section','data-row-id':row.id,'data-row-status':row.status,className:'wpb-rewrite-card'},
         h('h3',null,label(row.identity.exerciseId)+' · '+(row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.position??row.kind)),
         row.kind==='extension'&&h('p',{'data-extension-protocol':true},'Optional extension · '+row.target.repRange.join('–')+' reps · '+label(row.target.rangeOfMotion)+' · '+row.restBeforeSeconds+'s rest before this stage. Stop if pain or technique breakdown occurs.'),
+        row.kind==='extension'&&baseActual&&h('p',{'data-extension-base':true},'Based on final actual working set: '+target(baseActual)+'.'),
         row.extensionResolution&&h('p',{'data-extension-resolution':true},'Amplifier: '+label(row.extensionResolution)),
         row.stopReason&&h('p',null,label(row.stopReason)),
         h('p',{'data-target':true,hidden:showLast&&row.kind==='working'},target(row.target)),
@@ -1899,6 +1900,7 @@ export function RewriteTrainingScreen({session}){
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
                     h(WorkoutRow,{row,busy,onEvent:event,previous,showLast,
+                        baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,
                         editBlocked:row.kind!=='extension'&&active.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId),

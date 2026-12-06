@@ -1,5 +1,6 @@
 import {createElement as h,useState,useRef} from 'react';
 import {UiAction,UiField} from './ui-primitives.js';
+import {exactCanonicalExerciseId} from './next-engine/shell-projection.js';
 import {resolveLoadInventory,legacyStockCompatible} from '../rewrite-engine/load-inventory.mjs';
 
 const reason=x=>String(x??'Unknown reason').replaceAll('_',' ').toLowerCase();
@@ -142,14 +143,20 @@ function compileGyms(p,drafts,defaultGymId){
     if(!gyms.some(g=>g.id===defaultGymId))throw Error('Choose the default gym.');
     return {gyms,defaultGymId,mappings,resolutions};
 }
+// One-to-one preselection only. A canonical ID collision between saved
+// legacy machine groups must remain unresolved rather than merge history.
+function exactMachineChoices(g,movements){
+    const matches=g.machineVariants.map(m=>({legacyId:m.exerciseId,exerciseId:exactCanonicalExerciseId(m.exerciseId)}));
+    return Object.fromEntries(matches.filter(m=>m.exerciseId&&movements.filter(x=>x.id===m.exerciseId).length===1&&
+        matches.filter(x=>x.exerciseId===m.exerciseId).length===1).map(m=>[m.legacyId,{exerciseId:m.exerciseId}]));
+}
 export function InitialTransferSettingsPanel({review,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange}){
     const p=review.proposal,profile=p.profile;
     const [gyms,setGyms]=useState(()=>Object.fromEntries(p.gym.gyms.map(g=>[g.gymId,{id:g.gymId,label:g.label,equipment:g.equipment,
         stocks:structuredClone(g.stocks),
-        // Stable canonical IDs are exact identities, not name matches.
+        // Exact canonical IDs and authored aliases; no name inference.
         // Physical inventories and attachments are independent decisions.
-        machineChoices:Object.fromEntries(g.machineVariants.filter(m=>p.movementChoices.filter(x=>x.id===m.exerciseId).length===1)
-            .map(m=>[m.exerciseId,{exerciseId:m.exerciseId}])),
+        machineChoices:exactMachineChoices(g,p.movementChoices),
         resolutions:{},bindings:{}}])));
     const [defaultGym,setDefaultGym]=useState(p.gym.defaultGymId??'');
     // Preservation is the default, never a deletion choice. The exact

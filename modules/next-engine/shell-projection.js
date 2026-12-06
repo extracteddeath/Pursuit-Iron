@@ -84,6 +84,17 @@ export function savedExerciseIdentity(program,id){
     const matches=definitions.filter(ex=>typeof ex?.id==='string'&&ex.id.toLowerCase()===id.toLowerCase());
     return matches.length===1&&matches[0].id===id&&typeof matches[0].name==='string'&&!!matches[0].name.trim();
 }
+// For physical equipment migration, never use the name fallback in
+// nextExerciseIdForShellExercise. Only exact canonical IDs and unique
+// explicitly authored aliases establish movement identity.
+export function exactCanonicalExerciseId(shellId) {
+    if(typeof shellId!=='string'||!shellId)return null;
+    const candidates=new Set(EXERCISE_MAP.has(shellId)?[shellId]:[]);
+    for(const [nextId,legacyId] of Object.entries(EXPLICIT_EXERCISE_ALIASES))
+        if(legacyId===shellId&&EXERCISE_MAP.has(nextId))candidates.add(nextId);
+    return candidates.size===1?[...candidates][0]:null;
+}
+
 function nextExerciseIdForShellExercise(exercise) {
     if (!exercise)
         return null;

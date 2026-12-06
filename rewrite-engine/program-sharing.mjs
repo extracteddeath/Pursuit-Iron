@@ -115,7 +115,11 @@ function validatePayload(payload,catalog,context=null){
             if(!fields(g,['kind','indices'],['transitionSeconds'])||!['ordered_sequence','superset'].includes(g.kind)||
                 !Array.isArray(g.indices)||g.indices.length!==2||!int(g.indices[0],0,day.exercises.length-2)||
                 g.indices[1]!==g.indices[0]+1||g.indices.some(i=>used.has(i))||
-                g.indices.some(i=>day.exercises[i].sets<2||day.exercises[i].role.endsWith('_strength')||day.exercises[i].technique)||
+                // Sequential groups have ordinary independent working rows, including
+                // a deliberately authored single set or strength visit. Only alternating
+                // supersets impose the isolation/equal-round timing restrictions.
+                g.indices.some(i=>day.exercises[i].technique||day.exercises[i].percentage||
+                    (g.kind==='superset'&&(day.exercises[i].sets<2||day.exercises[i].role.endsWith('_strength'))))||
                 (g.kind==='superset'?!int(g.transitionSeconds,5,120):g.transitionSeconds!==undefined))
                 return fail('SHARED_GROUP_REVIEW_REQUIRED',di+1);
             g.indices.forEach(i=>used.add(i));

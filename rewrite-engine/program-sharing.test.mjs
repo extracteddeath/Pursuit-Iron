@@ -432,3 +432,56 @@ test('PI5 percentage sharing preserves a complete 5/3/1 wave and requires a fres
     assert.deepEqual(tops,[170,180,190,120]);
     assert.equal(w.finishedWorkouts.length,4);assert.ok(w.plans[0].weeks.every(w=>w.status==='completed'));
 });
+
+test('shared unequal sequential pair retains same-muscle order and independent actual progression',async()=>{
+    const p=structuredClone(source),s=p.weeks[0].sessions[0];
+    s.exercises[1].exerciseId='hammer_curl';s.exercises[1].sets=1;
+    const exported=await exportSharedWeek(p,p.weeks[0].id,'Unequal sequential curls');
+    assert.equal(exported.status,'program_share_ready',JSON.stringify(exported));
+    const initial={revision:0,plans:[p],history:[{id:'local-only-history'}],coachingReceipts:[],finishedWorkouts:[]};
+    const review=await reviewPlanOperation(initial,request(exported.code));
+    assert.equal(review.status,'operation_review',JSON.stringify(review));
+    const applied=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    let w=applied.workspace;
+    const issue=(date,id,first)=>{
+        const plan=w.plans.find(p=>p.id==='imported'),session=calendarToday(plan,date).next;
+        const out=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+            planId:plan.id,workoutId:id,sessionId:session.id,today:date,issuedAt:Date.parse(date+'T15:00Z'),
+            equipment:plan.weeks[0].sessions[0].exercises.map((e,i)=>({slotId:e.slotId,gymId:'local-gym',
+                equipmentInstanceId:'local-'+i,attachmentId:'none',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},
+                ...(first?{calibrationLoad:i?40:25}:{})}))});
+        assert.equal(out.status,'training_ready',JSON.stringify(out));w=out.workspace;
+    };
+    issue('2026-12-01','unequal-first',true);
+    const rows=w.activeWorkout.rows;
+    assert.deepEqual(rows.map(r=>r.identity.exerciseId),['db_curl','db_curl','db_curl','hammer_curl']);
+    assert.deepEqual(rows.map(r=>r.issuedTarget.load),[25,25,25,40]);
+    const event=(type,extra={})=>{
+        const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:'2026-12-01',
+            event:{id:a.workoutId+':'+(a.revision+1),workoutId:a.workoutId,expectedRevision:a.revision,type,at:a.lastEventAt+1000,...extra}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
+    };
+    for(const row of rows)event('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.identity.exerciseId==='db_curl'?12:9,rir:2,unit:'lb'}});
+    event('finish');assert.equal(w.coachingReceipts.length,2);
+    assert.deepEqual(w.coachingReceipts.map(r=>r.plannedWorkingSets),[3,1]);
+    issue('2026-12-08','unequal-next',false);
+    assert.deepEqual(w.activeWorkout.rows.map(r=>r.issuedTarget.load),[27.5,27.5,27.5,40]);
+    assert.deepEqual(w.plans[0],p);assert.deepEqual(w.history,initial.history);
+    console.log('SHARED_UNEQUAL_SEQUENTIAL_PROGRESSION',JSON.stringify({sets:[3,1],nextLoads:[27.5,40],receipts:2,sourceUnchanged:true}));
+});
+test('ordinary strength sequential pair shares without granting a superset time discount',async()=>{
+    const p=structuredClone(source),s=p.weeks[0].sessions[0];
+    s.exercises[0]={...s.exercises[0],exerciseId:'barbell_bench',setupSeconds:420,
+        prescription:{...s.exercises[0].prescription,role:'primary_strength',reps:[5,8],restSeconds:180}};
+    const out=await exportSharedWeek(p,p.weeks[0].id,'Bench then triceps');
+    assert.equal(out.status,'program_share_ready',JSON.stringify(out));
+    const imported=await compileSharedProgramImport({...request(out.code),equipment:['barbell','bench','rack','cable'],
+        includeWarmups:true,maximumSessionSeconds:2400});
+    assert.equal(imported.status,'shared_program_compiled',JSON.stringify(imported));
+    const session=imported.plan.weeks[0].sessions[0];
+    assert.equal(session.executionGroups[0].schedule,null);
+    assert.equal(session.exercises[0].prescription.role,'primary_strength');
+    assert.equal(session.exercises[0].prescription.restSeconds,180);
+    assert.equal(imported.summary[0].workingSets,6);
+});

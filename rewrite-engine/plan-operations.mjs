@@ -505,7 +505,8 @@ async function reviewExercisePairEdit(workspace,request,source){
                 return fail('PAIR_MEMBERS_UNAVAILABLE',old.id);
             // Runtime support must agree with the constructor; do not
             // accept an advanced group merely because the clock fits.
-            if([a,b].some(e=>e.prescription.advancedTechnique))
+            if([a,b].some(e=>e.prescription.advancedTechnique||e.prescription.percentageProtocol||
+                e.prescription.legacyPercentageReference||e.prescription.legacyAdvancedProgression))
                 return fail('PAIR_ADVANCED_EXECUTION_REVIEW_REQUIRED',old.id);
             if(q.kind==='superset'&&policy.allowSupersets!==true)
                 return fail('SUPERSETS_NOT_AUTHORIZED',old.id);

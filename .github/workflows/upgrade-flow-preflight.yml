@@ -23,6 +23,7 @@ jobs:
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
       - run: SCREENSHOT_ARCHIVE_FIXTURE="$RUNNER_TEMP/screenshot-archive.json" node --test --test-name-pattern='a completed saved cycle is explicitly archived|screenshot-shaped inactive incompatible cycle|saved equal-set noninterfering supersets|a generated legacy program with an explicitly saved compatible pair' rewrite-engine/legacy-migration-candidate.test.mjs
       - run: node --test --test-name-pattern='automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads|manual pair review creates reverses converts and removes exact unissued groups' rewrite-engine/coach-adaptation.test.mjs
+      - run: node --test rewrite-engine/program-sharing.test.mjs
       - name: Build isolated engine rehearsal package
         id: rehearsal
         run: node scripts/engine-rehearsal-package.mjs create "$RUNNER_TEMP/pursuit-engine-rehearsal"

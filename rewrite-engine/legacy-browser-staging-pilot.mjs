@@ -2380,6 +2380,17 @@ try{
                         check(![...host.querySelectorAll('button')].some(b=>/Apply|Save transfer|Activate/.test(b.textContent)),'no activation or save action in blocked review');
                         check(localStorage.getItem('wpb:v1')===endlessRaw,'source preview did not write');
                         continuousSourceUI=true;
+                        (await wait(()=>button('Choose inactive archive for review'))).click();
+                        (await wait(()=>button('Review candidate programming'))).click();
+                        const programming=await wait(()=>host.querySelector('[data-transfer-programming-review]'));
+                        check(programming.textContent.includes('1 reviewed · 0 unresolved')&&programming.textContent.includes('Inactive continuous archive'),
+                            'explicit complete-library continuous programming review');
+                        const calendar=await wait(()=>host.querySelector('[data-transfer-calendar-choices]'));
+                        select(calendar.querySelector('select'),'flexible');
+                        (await wait(()=>button('Review calendar continuity'))).click();
+                        const continuityUI=await wait(()=>host.querySelector('[data-transfer-continuity-review]'));
+                        check(continuityUI.textContent.includes('Next workout continuity verified'),'continuous initial calendar review');
+                        check(localStorage.getItem('wpb:v1')===endlessRaw,'initial archive preflight unchanged source');
                         // Extend the existing browser fixture into the real
                         // owned IndexedDB transaction and cold-open journey.
                         const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
@@ -2480,7 +2491,7 @@ try{
                             reopened.engineAuthority===undefined&&localStorage.getItem('wpb:v1')===endlessRaw,
                             'all actuals, source archive and authority fence preserved');
                         continuousColdRecovery={sessions,receipts:reopened.coachingReceipts.length,sets:weeks.map(w=>w.audit.workingSets),
-                            coldMaterialization:true,coldBoundary:true,coldRenewal:true,screenConsent:true,screenCancel:true,authorityBlocked:true};
+                            coldMaterialization:true,coldBoundary:true,coldRenewal:true,screenConsent:true,screenCancel:true,initialContinuousReviewUI:true,authorityBlocked:true};
                         // Reset only this isolated disposable fixture before
                         // the existing independent advanced-cycle journey.
                         store.close();store=undefined;

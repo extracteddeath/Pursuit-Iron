@@ -1352,7 +1352,8 @@ test('saved Auto Coach, loop cycles and Endless cannot silently become finite pl
 // Actual runtime events on test-only state. When a materialized fixture
 // supplies a store, use the real transactional controller for every event.
 async function completeDetachedSourceRound(shadow,today,prefix,store=null){
-    const sessionCount=shadow.plans[0].weeks.reduce((n,w)=>n+w.sessions.length,0);
+    const sessionCount=shadow.plans[0].weeks.filter(w=>w.status==='planned').reduce((n,w)=>n+w.sessions.length,0),
+        workoutOffset=(shadow.finishedWorkouts??[]).length;
     const controller=createBrowserTrainingController(store??{read:async()=>structuredClone(shadow),
         compareAndSwap:async()=>{throw Error('Detached preview must never persist through controller');}});
     for(let i=0;i<sessionCount;i++){
@@ -1364,7 +1365,7 @@ async function completeDetachedSourceRound(shadow,today,prefix,store=null){
                 inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},...(!prior?{calibrationLoad:40}:{})};
         });
         const req={expectedWorkspaceRevision:shadow.revision,expectedPlanRevision:plan.revision,planId:plan.id,sessionId:next.next.id,
-            today:date,issuedAt,workoutId:prefix+'-actual-'+i,equipment};
+            today:date,issuedAt,workoutId:prefix+'-actual-'+(workoutOffset+i),equipment};
         const review=await controller.reviewStart(req);
         assert.equal(review.status,'workout_start_review',JSON.stringify({week:week.absoluteWeek,day:session.dayId,reason:review.reason,detail:review.detail}));
         const issued=store?await controller.start(review.request):startScheduledWorkout(shadow,review.request);
@@ -1690,6 +1691,43 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     console.log('LEGACY_ENDLESS_MATERIALIZED_RENEWAL_ACCEPTANCE',JSON.stringify({sessions:sessionCount,receipts:reopened.coachingReceipts.length,
         productiveSets:originalWeeks.at(-2).audit.workingSets,recoverySets:originalWeeks.at(-1).audit.workingSets,
         restoredSets:restored.audit.workingSets,serializedReopen:true,consented:true,authorityBlocked:true}));
+    // Continue the same materialized training journey: a completed first
+    // restored productive week is not sufficient for adaptive decisions.
+    const firstRestored=await completeDetachedSourceRound(reopened,'2026-12-21','endless',archiveDb);
+    const {assessContinuousCoaching}=await import('./coach-assessment.mjs');
+    const context=()=>({plan:archived.plans[0],receipts:archived.coachingReceipts,finishedWorkouts:archived.finishedWorkouts,
+        asOf:Date.parse('2027-01-10T15:00Z')});
+    assert.equal(assessContinuousCoaching(context()).reason,'FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED');
+    const request={planId:live.id,expectedWorkspaceRevision:archived.revision,asOf:firstRestored.asOf,blockId:'endless-evidence'};
+    const bridge=await controller.reviewLegacyContinuousRenewal(request,canonical);
+    assert.equal(bridge.status,'renewal_review_ready',JSON.stringify({reason:bridge.reason,detail:bridge.detail}).slice(0,12000));
+    assert.equal(bridge.action,'review_evidence_maintenance');
+    assert.equal(bridge.review.proposal.transition.observedAdaptationCertified,false);
+    const beforeBridge=await fingerprint(archived),beforeBridgeWeeks=structuredClone(archived.plans[0].weeks);
+    assert.deepEqual(bridge.review.proposal.plan.weeks.at(-1).sessions,beforeBridgeWeeks.at(-1).sessions);
+    assert.equal((await controller.acceptPlan(bridge.review,{accepted:false,fingerprint:bridge.review.approvalFingerprint},'endless-evidence')).status,'transaction_unresolved');
+    assert.equal(await fingerprint(archived),beforeBridge);
+    const acceptedBridge=await controller.acceptPlan(bridge.review,{accepted:true,fingerprint:bridge.review.approvalFingerprint},'endless-evidence');
+    assert.equal(acceptedBridge.status,'transaction_committed',JSON.stringify({reason:acceptedBridge.reason,detail:acceptedBridge.detail}));
+    assert.deepEqual(archived.plans[0].weeks.slice(0,-1),beforeBridgeWeeks);
+    assert.equal(archived.plans[0].weeks.at(-1).audit.workingSets,71);
+    assert.equal(archived.engineAuthority,undefined);
+    const second=await completeDetachedSourceRound(await archiveDb.read(),'2026-12-28','endless',archiveDb);
+    const ordinary=assessContinuousCoaching(context());
+    assert.equal(ordinary.state,'maintain',JSON.stringify(ordinary));
+    assert.equal(ordinary.evidence.length,2);
+    const recurring=await controller.reviewLegacyContinuousRenewal({planId:live.id,expectedWorkspaceRevision:archived.revision,
+        asOf:second.asOf,blockId:'endless-recurring'},canonical);
+    assert.equal(recurring.status,'renewal_review_ready',JSON.stringify({reason:recurring.reason,detail:recurring.detail}).slice(0,10000));
+    const third=await controller.acceptPlan(recurring.review,{accepted:true,fingerprint:recurring.review.approvalFingerprint},'endless-recurring');
+    assert.equal(third.status,'transaction_committed',JSON.stringify({reason:third.reason,detail:third.detail}));
+    assert.equal(await verifyLibraryMaterialization(archived),true);
+    assert.equal(await fingerprint(archived.legacyLibraryStage),archiveHash);
+    assert.equal(data.get('wpb:v1'),raw);assert.equal(archived.engineAuthority,undefined);
+    console.log('LEGACY_ENDLESS_RECURRING_RENEWAL',JSON.stringify({firstRestoredSessions:firstRestored.sessionCount,
+        secondProductiveSessions:second.sessionCount,adaptiveEvidenceWeeks:ordinary.evidence.length,
+        sets:archived.plans[0].weeks.map(w=>w.audit.workingSets),receipts:archived.coachingReceipts.length,
+        separateConsent:true,archiveUnchanged:true,authorityBlocked:true}));
     // Any partial or ambiguous wave remains blocked, even if the current
     // repeated week number would be legal in a fixed-plan migration.
     const day=program.days[0];

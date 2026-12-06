@@ -937,6 +937,11 @@ test('a completed saved cycle is explicitly archived without creating a new trai
     const inventory=await reviewLegacyLibraryInventory(legacy,{ownership});
     assert.equal(inventory.status,'legacy_library_inventory_ready',JSON.stringify(inventory));
     assert.deepEqual(inventory.packet.blockers,[]);
+    const {reviewInitialLegacyTransfer}=await import('./legacy-app-source.mjs');
+    const hint=await reviewInitialLegacyTransfer(legacy,{ownership});
+    assert.equal(hint.status,'initial_transfer_inventory_ready');
+    assert.equal(hint.sources[0].completedArchiveReady,true);
+    assert.equal(data.get('wpb:v1'),raw);
     const options={ownership,inventory,baseCatalog:EXERCISES,requests:[request]};
     const initial={revision:0,plans:[],history:[],activeWorkout:null};
     const review=await reviewLibraryStage(initial,legacy,options);

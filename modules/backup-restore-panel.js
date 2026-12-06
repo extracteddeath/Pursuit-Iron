@@ -83,7 +83,9 @@ function RestorePreview({ preview, unit, csvUnit, onUnit }) {
 // Explicit translation choices for a validated saved next-round edit.
  // Only a preview callback is available; neither the current source nor the
  // future queue is changed here. The engine revalidates all constraints.
-function QueuedTranslationFields({options,choices,onChange,disabled,onPreview,review}){
+function QueuedTranslationFields({options,choices:explicitChoices,onChange,disabled,onPreview,review}){
+    const choices={...options.defaults,...explicitChoices,
+        phaseWeeks:{...options.defaults?.phaseWeeks,...explicitChoices.phaseWeeks}};
     const fmt=s=>String(s).replaceAll('_',' ');
     const select=(label,value,items,change)=>_jsxs('label',{children:[label,
         _jsx(UiField,{as:'select',value,disabled,onChange:e=>change(e.target.value),children:[
@@ -103,6 +105,7 @@ function QueuedTranslationFields({options,choices,onChange,disabled,onPreview,re
     return _jsxs('fieldset',{'data-initial-queued-translation':true,children:[
         _jsx('legend',{children:options.unchanged?'Review saved Auto Coach continuation':'Translate saved next round'}),
         _jsx('p',{children:fmt(options.goal)+' · '+options.days+' days per week · saved split '+fmt(options.sourceSplit)+'. Current training and the queue remain unchanged.'}),
+        Object.keys(options.defaults??{}).length>0&&_jsx('p',{'data-automatic-renewal-defaults':true,children:'Compatible saved choices are preselected. Review the remaining choices and preview before approving.'}),
         select('Next-round split',choices.split??'',options.splits.map(id=>[id,fmt(id)]),v=>set('split',v)),
         select('Volume approach',choices.volumeApproach??'',[['minimalist','Minimalist'],['balanced','Balanced'],['high_volume','High volume']],v=>set('volumeApproach',v)),
         select('Strength style',choices.strengthStyle??'',[['straight_curve','Straight sets'],['top_backoff','Top set and backoffs']],v=>set('strengthStyle',v)),
@@ -305,7 +308,8 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             if(request.current===id){
                 if(r?.status==='initial_transfer_inventory_ready'){
                     const sources=[...r.sources].sort((a,b)=>Number(b.current)-Number(a.current));
-                    setChoices(Object.fromEntries(sources.filter(s=>!s.issues.length&&s.nextWorkout).map(s=>[sourceKey(s),{
+                    setChoices(Object.fromEntries(sources.filter(s=>s.completedArchiveReady||!s.issues.length&&s.nextWorkout).map(s=>[sourceKey(s),s.completedArchiveReady?
+                        {disposition:'archive_completed_cycle'}:{
                         disposition:'migrate_suffix',currentWeekMode:s.nextWorkout.currentWeekMode,...(s.savedWarmupChecklist?{includeWarmups:s.savedWarmupChecklist}:{})
                     }])));
                     setResult({...r,sources});
@@ -407,6 +411,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                     return _jsxs('fieldset',{children:[
                         _jsx('legend',{children:s.name+(s.current?' · Active':'')}),
                         s.nextWorkout&&_jsx('p',{children:'Saved next workout: Week '+s.nextWorkout.week+' · '+s.nextWorkout.day}),
+                        s.completedArchiveReady&&_jsx('p',{'data-completed-archive-default':true,children:'Completed inactive cycle — keep the original program and its history in the archive. No new training cycle is created.'}),
                         select('Source disposition',c.disposition,[['migrate_suffix','Preserve remaining training'],...(s.kind==='cycle'?[['archive_completed_cycle','Archive completed inactive cycle']]:[])],v=>choose(s,'disposition',v)),
                         c.disposition==='migrate_suffix'&&_jsxs(_Fragment,{children:[
                             select('Current week',c.currentWeekMode,[['include_unstarted','Entire week is unstarted'],['include_remaining','Keep recorded sessions; review remaining days']],v=>choose(s,'currentWeekMode',v)),

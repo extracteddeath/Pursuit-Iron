@@ -85,6 +85,10 @@ try{
                 const args={ownership:owner,baseCatalog:api.EXERCISES,inventoryFingerprint:inventory.inventoryFingerprint};
                 const preview=await reviewInitialContinuousSource(localStorage,{...args,...q});
                 check(preview.status==='initial_continuous_source_review'&&preview.unchangedRenewal&&preview.queuedPreferences===null&&preview.queuedTranslationOptions?.unchanged,JSON.stringify(concise(preview)));
+                check(preview.queuedTranslationOptions.defaults.split==='ulppl'&&
+                    preview.queuedTranslationOptions.defaults.volumeApproach===undefined,
+                    'exact split prefill; ambiguous standard volume remains a choice');
+                console.log('UNCHANGED_AUTO_COACH_SAVED_DEFAULTS',JSON.stringify(preview.queuedTranslationOptions.defaults));
                 const queuedRenewalChoices={split:'ulppl',volumeApproach:'balanced',strengthStyle:'straight_curve',allowTricepsOnLower:true,phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
                 const translated=await reviewInitialContinuousSource(localStorage,{...args,...q,queuedRenewalChoices});
                 check(translated.status==='initial_continuous_source_review'&&translated.queuedRenewalReview?.status==='queued_renewal_review',JSON.stringify({status:translated.status,reason:translated.reason,detail:translated.detail,renewal:translated.queuedRenewalReview}).slice(0,4000));

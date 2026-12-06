@@ -195,10 +195,21 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
             if(!equal(source.settings,unchangedRenewal?.settings??queuedPreferences))return fail('CONTINUOUS_QUEUE_TRANSLATION_SOURCE_MISMATCH');
             const goal={both:'powerbuilding',strength:'strength',hypertrophy:'hypertrophy'}[source.settings.goal];
             const excluded=new Set(r.preferences.avoidedExercises??[]);
-            queuedTranslationOptions={...(unchangedRenewal?{unchanged:true}:{}),goal,days:source.settings.days,sourceSplit:source.settings.split,
-                splits:Object.entries(BUILDER_SPLITS).filter(([id,counts])=>counts.includes(source.settings.days)&&
-                    (source.settings.split==='auto'||id===source.settings.split)).map(([id])=>id),
-                phases:(coachPhaseOptions().find(p=>p.goal===goal)?.phases??[]).map(p=>({...p,minWeeks:p.phase==='peak'?Math.max(2,p.minWeeks):p.minWeeks})),
+            const phases=(coachPhaseOptions().find(p=>p.goal===goal)?.phases??[]).map(p=>({...p,minWeeks:p.phase==='peak'?Math.max(2,p.minWeeks):p.minWeeks}));
+            const splits=Object.entries(BUILDER_SPLITS).filter(([id,counts])=>counts.includes(source.settings.days)&&
+                (source.settings.split==='auto'||id===source.settings.split)).map(([id])=>id);
+            // Standard legacy volume does not distinguish balanced and high
+            // volume. Leave that and unrepresented strength/placement
+            // choices unresolved. Never invent a new phase duration.
+            const defaults={...(source.settings.split!=='auto'&&splits.includes(source.settings.split)?{split:source.settings.split}:{}),
+                ...(r.preferences.volumeApproach==='minimalist'?{volumeApproach:'minimalist'}:{})};
+            const savedBlocks=boundary.plannedBlocks;
+            if(unchangedRenewal&&Array.isArray(savedBlocks)&&savedBlocks.length===phases.length&&
+                phases.length>0&&phases.every((p,i)=>savedBlocks[i]?.phase===p.phase&&Number.isSafeInteger(savedBlocks[i].weeks)&&
+                    savedBlocks[i].weeks>=p.minWeeks&&savedBlocks[i].weeks<=p.maxWeeks))
+                defaults.phaseWeeks=Object.fromEntries(phases.map((p,i)=>[p.phase,savedBlocks[i].weeks]));
+            queuedTranslationOptions={...(unchangedRenewal?{unchanged:true}:{}),goal,days:source.settings.days,sourceSplit:source.settings.split,defaults,
+                splits,phases,
                 lifts:Object.entries(r.goal.liftPriorities??{}).filter(([,v])=>v!=='maintenance').map(([lift])=>({
                     lift,frequency:r.goal.liftFrequency?.[lift]??null,variant:r.preferences.preferredStrengthVariants?.[lift]??null,
                     exercises:derived.contract.catalog.filter(e=>!excluded.has(e.id)&&e.liftSpecificity?.[lift]>.45).map(e=>({id:e.id,name:e.name??e.id}))

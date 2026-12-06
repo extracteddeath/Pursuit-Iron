@@ -324,7 +324,7 @@ export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
             !ownership.writable()||!sameRaw(original,readRaw(storage)))
             return fail('LEGACY_LIBRARY_INVENTORY_STALE');
         const parsed=JSON.parse(original.store),normalized=parseStoredData(original.store),p=inventory.packet;
-        const sources=p.sources.map(s=>{
+        const sources=await Promise.all(p.sources.map(async s=>{
             const saved=(s.kind==='cycle'?parsed.cycles:parsed.saved)?.find(x=>x?.id===s.id);
             const name=typeof saved?.name==='string'&&saved.name.trim()?saved.name.trim():
                 typeof saved?.config?.name==='string'&&saved.config.name.trim()?saved.config.name.trim():s.id;
@@ -346,11 +346,17 @@ export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
             const autoCoach=s.kind==='cycle'&&s.issues.includes('AUTO_COACH_CONTINUATION_REQUIRES_REVIEW');
             const unchangedAutoCoach=autoCoach&&saved?.nextEngineCycle?.autoCoach?.version===1&&
                 saved.nextEngineCycle.pendingPreferences===undefined;
+            // Only the existing exact archive review can certify a completed
+            // inactive source. A hint never resolves blockers by itself.
+            const completedArchive=s.kind==='cycle'&&saved?.done===true?
+                await reviewCompletedLegacyCycleArchive(storage,p,s.id):null;
             return {kind:s.kind,id:s.id,name,programCount:s.programIds.length,historyRows:s.historyRows,
+                ...(completedArchive?.status==='completed_cycle_archive_review'?{completedArchiveReady:true}:{}),
                 current:p.activeSource?.kind===s.kind&&p.activeSource?.id===s.id,issues:[...s.issues],nextWorkout,
                 ...(typeof parsed.warmupCard==='boolean'?{savedWarmupChecklist:parsed.warmupCard?'yes':'no'}:{}),
                 ...(unchangedAutoCoach?{renewalKind:'unchanged_auto_coach'}:{})};
-        });
+        }));
+        if(!ownership.writable()||!sameRaw(original,readRaw(storage)))return fail('LEGACY_LIBRARY_INVENTORY_STALE');
         return {status:'initial_transfer_inventory_ready',sources,history:structuredClone(p.history),
             draftCount:p.drafts.length,customExerciseCount:p.customExerciseCount,gymCount:p.gymCount,
             blockers:structuredClone(p.blockers),inventoryFingerprint:inventory.inventoryFingerprint,

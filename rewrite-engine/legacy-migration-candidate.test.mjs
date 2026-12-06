@@ -2283,19 +2283,30 @@ test('actual paired queued renewal preserves authored sequential group and sourc
     const baseline=before.proposal.plan.weeks.findLast(w=>!['peak','recovery'].includes(w.phase));
     const mapping=before.proposal.mapping.find(m=>m.weekId===baseline.id),program=built.blocks.find(p=>p.id===mapping.legacyProgramId);
     assert.ok(program);
-    const preview=before.proposal.queuedRenewalReview.preview.weeks;
+    const queue=before.proposal.queuedRenewalReview;
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
     const sourceCapture=await captureLegacyProgram({program,legacyExercises:EXERCISES,history:[]});
     assert.equal(sourceCapture.status,'legacy_capture_ready',JSON.stringify(sourceCapture.reason));
     const sourceWeek=sourceCapture.packet.weeks.find(w=>w.weekIndex===mapping.legacyWeekIndex)??sourceCapture.packet.weeks[mapping.legacyWeekIndex-1];
-    let selected;
+    let selected;const rejected=[];
     outer:for(const s of sourceWeek.sessions)for(let i=0;i<s.exercises.length-1;i++){
         const rows=s.exercises.slice(i,i+2);
         if(rows.some(e=>e.protected||e.resolvedCell.tech||e.resolvedCell.effortProfile||e.sets<2||
             e.resolvedCell.role!=='hypertrophy_isolation'||!['double','dynamic','linear'].includes(e.resolvedCell.progressionStyle)))continue;
-        if(!preview.every(w=>rows.every(e=>w.sessions.find(d=>d.dayId===s.dayId)?.exercises.some(x=>x.exerciseId===e.exerciseId&&x.sets===e.sets))))continue;
+        // Do not require the unconstrained fresh recipe to coincidentally
+        // have selected both members at their old counts. Exercise the
+        // actual constructive reservation and independent destination audit.
+        const predecessor=structuredClone(baseline),day=predecessor.sessions.find(d=>d.dayId===s.dayId);
+        const slots=rows.map(e=>e.slotId);
+        if(!day||!slots.every(id=>day.exercises.some(e=>e.slotId===id)))continue;
+        day.executionGroups=[{id:s.dayId+':pair:'+i,kind:'ordered_sequence',dayId:s.dayId,optionIds:slots,schedule:null}];
+        const trial=planAutomaticCycle({...queue.construction.input,catalog:EXERCISES,predecessorWeek:predecessor,carryPairPredecessor:true},
+            {allowConstrainedReview:false});
+        if(trial.status!=='cycle_constructed_for_review'){rejected.push({members:rows.map(e=>[e.exerciseId,e.sets]),reason:trial.reason,detail:trial.detail?.reason??trial.detail?.reserved?.reason});continue;}
+        if(!trial.proposal.weeks.every(w=>w.sessions.find(d=>d.dayId===s.dayId)?.executionGroups?.some(g=>JSON.stringify(g.optionIds)===JSON.stringify(slots))))continue;
         selected={s,i,rows};break outer;
     }
-    assert.ok(selected,'same-topology queue fixture requires two adjacent independently compatible accessories');
+    assert.ok(selected,'same-topology queue fixture needs an audited paired destination: '+JSON.stringify(rejected));
     const {s,i,rows}=selected,slots=rows.map(e=>e.slotId);
     program.config.noSupersets=false;program.nextEngine.request.restrictions.allowSupersets=true;
     program.ss={[s.dayId+':'+i]:true};

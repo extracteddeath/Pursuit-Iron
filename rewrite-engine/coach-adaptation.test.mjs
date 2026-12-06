@@ -13,7 +13,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
-import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 const preferences={split:'upper_lower',focus:['biceps','triceps']};
@@ -669,7 +669,7 @@ test('one-set dose experiment appends an audited executable week after four actu
     c.input.phases=Array.from({length:4},(_,i)=>({...structuredClone(c.input.phases[0]),id:'h'+(i+1)}));
     const initial={revision:0,plans:[]},made=await reviewPlanOperation(initial,{
         operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
-        newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,construction:c,calendar:{}});
+        newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,construction:c,calendar:{},recordConstructionRecipe:true});
     assert.equal(made.status,'operation_review',JSON.stringify(made));
     let w=(await accept(initial,made)).workspace;
     for(let i=0;i<4;i++){
@@ -741,7 +741,42 @@ test('one-set dose experiment appends an audited executable week after four actu
     assert.equal(renewal.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
     assert.equal(renewal.experimentReview.status,'operation_review',JSON.stringify(renewal.experimentReview));
     assert.equal(renewal.experimentReview.approvalFingerprint,r.approvalFingerprint);
-    let experiment=JSON.parse(JSON.stringify((await accept(w,r)).workspace));
+    // Exercise the actual browser screen command and transaction owner, using
+    // a serialized CAS adapter over the same eight-workout regression journey.
+    // This is not a claim of physical browser IndexedDB or rendered DOM acceptance.
+    let serial=0;
+    function screenFixture(source,asOf){
+        let persisted=JSON.stringify(source),writes=0;
+        const store={read:async()=>JSON.parse(persisted),compareAndSwap:async(expected,next)=>{
+            const current=JSON.parse(persisted);
+            if(current.revision!==expected.revision||await fingerprint(current)!==expected.fingerprint)return false;
+            persisted=JSON.stringify(next);writes++;return true;
+        }};
+        const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+            today:()=>new Date(asOf).toISOString().slice(0,10),clock:()=>({wallMs:asOf}),newId:()=> 'volume-ui-'+(++serial)});
+        return {store,open,writes:()=>writes};
+    }
+    const fixture=screenFixture(w,request.asOf),volumeUI=fixture.open();
+    assert.equal((await volumeUI.read()).status,'training_screen_ready');
+    const selection={...structuredClone(request.volumeExperiment),disposition:'increase'};
+    delete selection.selectedSlotId;
+    const candidates=await volumeUI.reviewVolumeChange({workspaceRevision:w.revision,selection});
+    assert.equal(candidates.status,'volume_candidates_ready',JSON.stringify(candidates));
+    assert.equal(fixture.writes(),0);
+    assert.equal((await volumeUI.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint})).status,'training_screen_unresolved');
+    const proposedUI=await volumeUI.reviewVolumeChange({workspaceRevision:w.revision,
+        selection:{...candidates.selection,selectedSlotId:'upper:db_curl'}});
+    assert.equal(proposedUI.status,'operation_review',JSON.stringify(proposedUI));
+    assert.deepEqual(proposedUI.proposal.plan.weeks.at(-1).sessions,r.proposal.plan.weeks.at(-1).sessions);
+    assert.equal(fixture.writes(),0);
+    assert.equal((await volumeUI.acceptPlanSettings({accepted:true,fingerprint:'wrong'})).status,'training_screen_unresolved');
+    const savedUI=await volumeUI.acceptPlanSettings({accepted:true,fingerprint:proposedUI.approvalFingerprint});
+    assert.equal(savedUI.status,'transaction_committed',JSON.stringify(savedUI));
+    assert.equal(fixture.writes(),1);
+    const cold=fixture.open();assert.equal((await cold.read()).status,'training_screen_ready');
+    let experiment=await fixture.store.read();
+    assert.deepEqual(experiment.coachingReceipts,w.coachingReceipts);
+    assert.deepEqual(experiment.plans[0].weeks.slice(0,-1),w.plans[0].weeks);
     const experimentWeek=experiment.plans[0].weeks.at(-1);
     assert.equal(experimentWeek.volumeExperiment.baselineMilliSets,4000);
     assert.equal(experimentWeek.volumeExperiment.proposedMilliSets,5000);
@@ -822,9 +857,7 @@ test('one-set dose experiment appends an audited executable week after four actu
                     weekId:experiment.plans[0].weeks.at(-1).id,recovery:'adequate',discomfort:'none'}};
             // Reuse the eight actual workout weeks: verify the same real
             // outcome and exact approval through the browser screen adapter.
-            const controller=createBrowserTrainingController({read:async()=>structuredClone(experiment),
-                compareAndSwap:async()=>{throw Error('Read/review must not write');}});
-            const ui=createTrainingScreenSession(controller,{today:()=>today,clock:()=>({wallMs:asOf}),newId:()=> 'volume-decision-ui'});
+            const decisionFixture=screenFixture(experiment,asOf),ui=decisionFixture.open();
             const screen=await ui.read();
             assert.equal(screen.status,'training_screen_ready',JSON.stringify(screen));
             const report=await ui.readVolumeExperiment({workspaceRevision:experiment.revision});
@@ -835,9 +868,14 @@ test('one-set dose experiment appends an audited executable week after four actu
                 kind:'resolve_volume_experiment',decision:decisionRequest.decision});
             assert.equal(decision.status,'operation_review',JSON.stringify(decision));
             assert.equal(decision.mayAutoApply,false);
-            const retained=await accept(experiment,decision);
-            assert.equal(retained.status,'operation_applied_for_persistence',JSON.stringify(retained));
-            const reopened=JSON.parse(JSON.stringify(retained.workspace));
+            assert.equal(decisionFixture.writes(),0);
+            const retained=await ui.acceptPlanSettings({accepted:true,fingerprint:decision.approvalFingerprint});
+            assert.equal(retained.status,'transaction_committed',JSON.stringify(retained));
+            assert.equal(decisionFixture.writes(),1);
+            const reopened=await decisionFixture.store.read(),coldDecision=decisionFixture.open();
+            assert.equal((await coldDecision.read()).status,'training_screen_ready');
+            const coldReport=await coldDecision.readVolumeExperiment({workspaceRevision:reopened.revision});
+            assert.equal(coldReport.decision?.disposition,'retain_current_dose');
             assert.deepEqual(reopened.plans[0].weeks,experiment.plans[0].weeks);
             assert.deepEqual(reopened.coachingReceipts,experiment.coachingReceipts);
             assert.equal(reopened.plans[0].volumeExperimentDecisions[0].disposition,'retain_current_dose');
@@ -875,8 +913,21 @@ test('one-set dose experiment appends an audited executable week after four actu
             const protectedDose=structuredClone(experiment);
             protectedDose.plans[0].weeks.at(-1).protectedSlotIds=['upper:db_curl'];
             assert.equal((await reviewPlanOperation(protectedDose,reversalRequest)).reason,'VOLUME_EXPERIMENT_EVIDENCE_REQUIRED');
-            const accepted=await accept(experiment,reversal);
-            assert.equal(accepted.status,'operation_applied_for_persistence',JSON.stringify(accepted));
+            const reversalFixture=screenFixture(experiment,asOf),reverseUI=reversalFixture.open();
+            assert.equal((await reverseUI.read()).status,'training_screen_ready');
+            const reverseSelection=structuredClone(reversalRequest.volumeExperiment);delete reverseSelection.selectedSlotId;
+            const reverseOptions=await reverseUI.reviewVolumeChange({workspaceRevision:experiment.revision,selection:reverseSelection});
+            assert.equal(reverseOptions.status,'volume_candidates_ready',JSON.stringify(reverseOptions));
+            assert.equal(reversalFixture.writes(),0);
+            const reverseReview=await reverseUI.reviewVolumeChange({workspaceRevision:experiment.revision,
+                selection:{...reverseOptions.selection,selectedSlotId:'upper:db_curl'}});
+            assert.equal(reverseReview.status,'operation_review',JSON.stringify(reverseReview));
+            assert.deepEqual(reverseReview.proposal.plan.weeks.at(-1).sessions,reversedWeek.sessions);
+            const accepted=await reverseUI.acceptPlanSettings({accepted:true,fingerprint:reverseReview.approvalFingerprint});
+            assert.equal(accepted.status,'transaction_committed',JSON.stringify(accepted));
+            assert.equal(reversalFixture.writes(),1);
+            const coldReverse=reversalFixture.open();assert.equal((await coldReverse.read()).status,'training_screen_ready');
+            assert.equal((await coldReverse.readVolumeExperiment({workspaceRevision:accepted.workspace.revision})).reversalPendingOrRecorded,true);
             assert.deepEqual(accepted.workspace.plans[0].weeks.slice(0,-1),experiment.plans[0].weeks);
             assert.deepEqual(accepted.workspace.coachingReceipts,experiment.coachingReceipts);
             assert.equal(applyScheduledWorkoutEvent(accepted.workspace,historyCorrection(accepted.workspace,7)).reason,

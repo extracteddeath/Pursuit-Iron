@@ -56,7 +56,7 @@ try{
         const ca={...a.cycle,name:'SekuFit Cycle'},cb={...b.cycle,name:'Test new engine'};
         const pa=a.blocks??a.programs,pb=b.blocks??b.programs;
         if(!Array.isArray(pa)||!Array.isArray(pb))throw Error('cycle fixture structure '+Object.keys(a));
-        localStorage.setItem('wpb:v1',JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[...pa,...pb],cycles:[ca,cb],history:[],drafts:{},custom:[],pinnedId:pa[0].id,unit:'lb',unitChosen:true,experience:'advanced',seenIntro:999,seenWhatsNew:999}));
+        localStorage.setItem('wpb:v1',JSON.stringify({v:13,savedAt:Date.now(),saved:[...pa,...pb],cycles:[ca,cb],history:[],drafts:{},custom:[],pinnedId:pa[0].id,unit:'lb',unitChosen:true,experience:'advanced',seenIntro:999,seenWhatsNew:999,installDismissedAt:Date.now(),lastBackup:Date.now()}));
         return {a:pa[0].id,b:pb[0].id,future:pa[1].id};
       });
       const wait=selector=>page.waitForSelector(selector,{visible:true,timeout:30000});

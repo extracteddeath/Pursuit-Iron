@@ -194,3 +194,44 @@ export function reviewRecoveryExit({plan,receipts,asOf,finishedWorkouts}={}){
         [{kind:'review_productive_restoration',authority:permitted?'coach':'athlete',
             reason:'RESTORE_LAST_PRODUCTIVE_BASELINE',baselineWeekId:baseline.id}]);
 }
+
+
+// One explicitly reviewed unchanged productive week may collect the second
+// exposure after a completed recovery/restoration. This is NOT a two-week
+// adaptive assessment, a recovery certification, or authority to add load.
+export function reviewPostRecoveryEvidenceWeek({plan,receipts,asOf,finishedWorkouts}={}){
+    if(!validContinuous(plan?.continuous)||!Array.isArray(receipts)||receipts.length>20000||
+        !Array.isArray(finishedWorkouts)||!int(asOf,1,Number.MAX_SAFE_INTEGER))
+        return fail('INVALID_POST_RECOVERY_EVIDENCE_INPUT');
+    const history=planWeekHistory(plan),exit=history.at(-1),recovery=history.at(-2),baseline=history.at(-3);
+    if(!exit||exit.status!=='completed'||recovery?.status!=='completed'||recovery.phase!=='recovery'||
+        baseline?.status!=='completed'||baseline.phase!==exit.phase||exit.phase==='recovery'||
+        exit.coachRecoveryDecision?.action!=='review_productive_restoration'||
+        exit.coachRecoveryDecision.sourceWeekId!==recovery.id||
+        JSON.stringify(exit.coachRecoveryDecision.evidenceWeekIds)!==JSON.stringify([baseline.id,recovery.id])||
+        plan.weeks.some(w=>w.status!=='completed'))
+        return fail('EXACT_POST_RECOVERY_BOUNDARY_REQUIRED');
+    const ordinary=assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
+    if(ordinary.status!=='coach_assessment_ready'||ordinary.state!=='collecting_evidence'||
+        ordinary.reason!=='FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED')
+        return fail('POST_RECOVERY_EVIDENCE_BRIDGE_NOT_REQUIRED');
+    const rows=receipts.filter(r=>r?.planId===plan.id&&r.weekId===exit.id);
+    if(!rows.length||rows.some(r=>!int(r.completedAt,1,asOf))||
+        new Set(rows.map(r=>r.receiptId)).size!==rows.length)
+        return fail('POST_RECOVERY_RECEIPTS_REQUIRED');
+    const snapshots=finishedWorkouts.filter(w=>w.issuance?.planId===plan.id&&w.issuance?.weekId===exit.id);
+    const ids=new Set(snapshots.map(w=>w.workoutId));
+    if(ids.size!==exit.sessions.length||snapshots.length!==ids.size||
+        rows.some(r=>!ids.has(r.workoutId))||
+        snapshots.some(w=>!rows.some(r=>r.workoutId===w.workoutId)))
+        return fail('POST_RECOVERY_EXACT_WORKOUT_COVERAGE_REQUIRED');
+    const replayProblem=verifyKnownCoachEvidence(plan,[exit],receipts,finishedWorkouts);
+    if(replayProblem)return fail(replayProblem);
+    const evidence=inspectWeek(plan,exit,rows);
+    if(!evidence||evidence.pain||evidence.hardMisses||evidence.interrupted||evidence.mixedEquipment||
+        evidence.temporarySession||evidence.timeLimited||evidence.planned!==evidence.performed||
+        evidence.comparable!==evidence.performed)
+        return fail('POST_RECOVERY_ATHLETE_REVIEW_REQUIRED');
+    return result(plan,'evidence_week_review','SECOND_PRODUCTIVE_EXPOSURE_REQUIRED',[evidence],
+        [{kind:'review_evidence_maintenance',authority:'athlete',reason:'UNCHANGED_PRODUCTIVE_WEEK_FOR_EVIDENCE'}]);
+}

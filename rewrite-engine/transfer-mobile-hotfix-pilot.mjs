@@ -109,7 +109,7 @@ try{
             });
             assert.ok(hints.active?.includes('Next: Week 1'),JSON.stringify(hints));
             assert.equal(hints.disposition,'migrate_suffix');assert.equal(hints.week,'include_unstarted');
-            assert.equal(hints.rir,'');assert.equal(hints.warmup,'');
+            assert.equal(hints.rir,'');assert.equal(hints.warmup,typeof during.raw.warmupCard==='boolean'?(during.raw.warmupCard?'yes':'no'):'');
             console.log('TRANSFER_ACTIVE_CURSOR_HINTS',JSON.stringify(hints));
             for(const [width,height] of [[393,852],[360,640],[320,568]]){
                 await page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true});

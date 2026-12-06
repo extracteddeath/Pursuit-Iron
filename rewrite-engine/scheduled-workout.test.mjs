@@ -1883,3 +1883,20 @@ test('short-session regional focus uses the same direct credit as program constr
     assert.deepEqual(upper.selections.map(r=>r.selectedSets),[2,0]);
     assert.deepEqual(session,before);
 });
+
+
+test('short-session floor covers distinct focused muscles before duplicate focused visits',()=>{
+    const a=exercise('upper:curl-a','db_curl');
+    const b=exercise('upper:curl-b','db_curl');
+    const c=exercise('upper:pushdown','cable_pushdown');
+    const session={dayId:'upper',exercises:[a,b,c]};
+    const catalog=[{id:'db_curl',muscles:{biceps:{credit:1}}},{id:'cable_pushdown',muscles:{triceps:{credit:1}}}];
+    const original=structuredClone(session);
+    const q=reviewShortSession({session,catalog,focus:['biceps','triceps'],maximumMinutes:10,overheadSeconds:180});
+    assert.equal(q.status,'short_session_review');
+    assert.deepEqual(q.selections.map(r=>r.selectedSets),[2,0,2]);
+    assert.equal(q.estimatedSeconds,590);
+    assert.deepEqual(session,original);
+    const single=reviewShortSession({session,catalog,focus:['biceps'],maximumMinutes:10,overheadSeconds:180});
+    assert.deepEqual(single.selections.map(r=>r.selectedSets),[2,2,0]);
+});

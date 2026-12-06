@@ -153,6 +153,9 @@ try{
                 current=await trainRound({current,training,planId,today,sessions,prefix:'unchanged-actual-'});
                 const before=await store.read(),active=before.plans.find(p=>p.id===planId),asOf=Date.parse(today+'T15:00Z')+sessions*86400000;
                 const request={operation:'advance_legacy_queued_round',sourcePlanId:planId,expectedWorkspaceRevision:before.revision,expectedPlanRevision:active.revision,targetPolicyVersion:active.policyVersion,asOf,userDirectedChanges:[]};
+                const record=before.legacyLibraryStage.batch.results.find(r=>r.newPlanId===planId);
+                const schedule=w=>w.sessions.map(s=>[s.dayId,s.intent]);
+                console.log('UNCHANGED_AUTO_COACH_TOPOLOGY',JSON.stringify({productive:schedule(active.weeks.findLast(w=>!['peak','recovery'].includes(w.phase))),terminal:schedule(active.weeks.at(-1)),renewal:schedule(record.candidate.queuedRenewalReview.preview.weeks[0])}));
                 const review=await training.reviewPlan(request);
                 check(review.status==='operation_review',JSON.stringify(concise(review)).slice(0,7000));
                 const t=review.proposal.transition,approved={accepted:true,fingerprint:review.approvalFingerprint,queuedPreferenceFingerprint:t.preferenceFingerprint,queuedDoseLossFingerprint:t.doseLossFingerprint};

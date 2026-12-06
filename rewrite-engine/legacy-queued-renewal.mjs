@@ -16,7 +16,7 @@ const clone=structuredClone;
 // adapter remains the authority for the queued settings, physical stock,
 // bans, requested frequencies and muscle priorities. This review creates
 // no new plan, completed boundary, permission or receipt.
-export async function reviewQueuedRenewalIntent({source,choices,catalog,sourceQueueFingerprint,configuration}={}){
+export async function reviewQueuedRenewalIntent({source,choices,catalog,sourceQueueFingerprint,configuration,unchangedDayIdentity}={}){
     try{
         const settings=source?.settings,r=source?.request;
         if(!settings||!r||await fingerprint(settings)!==sourceQueueFingerprint||!validContinuous(configuration)||
@@ -27,6 +27,15 @@ export async function reviewQueuedRenewalIntent({source,choices,catalog,sourceQu
             return fail('EXACT_QUEUED_RENEWAL_CHOICES_REQUIRED');
         if(settings.split!=='auto'&&choices.split!==settings.split)return fail('QUEUED_FIXED_SPLIT_MISMATCH');
         const topology=builderDays(choices.split,settings.days);
+        // A compatible unchanged source may retain its exact persisted
+        // day IDs. This is identity continuity, not permission to alter
+        // a split. Reject any changed order/intent or ambiguous identity.
+        const retainDays=unchangedDayIdentity!==undefined;
+        if(retainDays&&(!Array.isArray(unchangedDayIdentity)||unchangedDayIdentity.length!==topology.length||
+            new Set(unchangedDayIdentity.map(d=>d.dayId)).size!==topology.length||
+            unchangedDayIdentity.some((d,i)=>!key(d.dayId)||d.intent!==topology[i]?.intent)))
+            return fail('UNCHANGED_SOURCE_DAY_IDENTITY_MISMATCH');
+        const dayMap=new Map(topology.map((d,i)=>[d.id,retainDays?unchangedDayIdentity[i].dayId:d.id]));
         if(!topology.length||r.schedule.days.length!==topology.length)return fail('QUEUED_SPLIT_FREQUENCY_REVIEW_REQUIRED');
         const goal={both:'powerbuilding',strength:'strength',hypertrophy:'hypertrophy'}[settings.goal];
         const phase=reviewCoachPhaseStrategy(goal,choices.phases);
@@ -36,7 +45,7 @@ export async function reviewQueuedRenewalIntent({source,choices,catalog,sourceQu
         // day constraints. Transfer each ordered day without broadening it.
         const days=topology.map((d,i)=>{
             const old=r.schedule.days[i];
-            return {...d,maximumSeconds:old.maxMinutes*60,overheadSeconds:420,maxVisits:12,
+            return {...d,id:dayMap.get(d.id),maximumSeconds:old.maxMinutes*60,overheadSeconds:420,maxVisits:12,
                 maxBarbellVisits:old.maxBarbellMovements??r.restrictions.maxBarbellMovementsPerDay,
                 ...(old.equipmentOverride?{equipmentOverride:clone(old.equipmentOverride)}:{})};
         });
@@ -44,11 +53,11 @@ export async function reviewQueuedRenewalIntent({source,choices,catalog,sourceQu
         const selected=Object.entries(r.goal.liftPriorities??{}).filter(([,v])=>v!=='maintenance');
         const anchors=[];
         for(const a of choices.anchors){
-            if(!a||!key(a.lift)||!selected.some(([id])=>id===a.lift)||!days.some(d=>d.id===a.dayId)||
+            if(!a||!key(a.lift)||!selected.some(([id])=>id===a.lift)||!dayMap.has(a.dayId)||
                 !key(a.exerciseId)||excluded.includes(a.exerciseId)||!(defs.get(a.exerciseId)?.liftSpecificity?.[a.lift]>.45)||
                 !['primary_strength','secondary_strength'].includes(a.role)||!int(a.sets,1,8))return fail('QUEUED_STRENGTH_ANCHOR_MISMATCH',{
                     anchor:a,selected,available:defs.has(a?.exerciseId),excluded:excluded.includes(a?.exerciseId),specificity:defs.get(a?.exerciseId)?.liftSpecificity??null});
-            anchors.push({lift:a.lift,dayId:a.dayId,exerciseId:a.exerciseId,sets:a.sets,role:a.role});
+            anchors.push({lift:a.lift,dayId:dayMap.get(a.dayId),exerciseId:a.exerciseId,sets:a.sets,role:a.role});
         }
         if(new Set(anchors.map(a=>a.dayId+':'+a.exerciseId)).size!==anchors.length)return fail('QUEUED_DUPLICATE_ANCHOR');
         for(const [lift] of selected){

@@ -11,7 +11,7 @@ import {executablePredecessor} from './catalog-contract.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewAutoCoachQueuedRequest,reviewAutoCoachUnchangedRequest} from '../modules/next-engine/cycle-runtime-adapter.js';
 import {reviewQueuedRenewalIntent,reviewQueuedRoundBoundary} from './legacy-queued-renewal.mjs';
-import {BUILDER_SPLITS} from './browser-builder-choices.mjs';
+import {BUILDER_SPLITS,builderDays} from './browser-builder-choices.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_continuous_transfer_unresolved',reason,detail,activationBlocked:true,mayWrite:false});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -164,8 +164,16 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
         if(queuedRenewalChoices!==undefined){
             if(mode!=='auto_coach'||!renewalSource)return fail('VALIDATED_SOURCE_QUEUE_REQUIRED');
             if(!equal(renewalSource.settings,unchangedRenewal?.settings??queuedPreferences))return fail('CONTINUOUS_QUEUE_TRANSLATION_SOURCE_MISMATCH');
+            // The verified migrated terminal and productive weeks own day
+            // identity. Only reuse IDs when both agree with the requested
+            // ordered topology. Otherwise ordinary split consent is required.
+            const topology=builderDays(queuedRenewalChoices.split,renewalSource.settings.days);
+            const identity=w=>w?.sessions.map(s=>({dayId:s.dayId,intent:s.intent}));
+            const last=identity(plan.weeks.at(-1)),prior=identity(productive);
+            const unchangedDayIdentity=unchangedRenewal&&equal(last,prior)&&last?.length===topology.length&&
+                last.every((d,i)=>d.intent===topology[i].intent)?last:undefined;
             queuedRenewalReview=await reviewQueuedRenewalIntent({source:renewalSource,choices:queuedRenewalChoices,catalog:derived.contract.catalog,
-                sourceQueueFingerprint:renewalSourceFingerprint,configuration:mapping.configuration});
+                sourceQueueFingerprint:renewalSourceFingerprint,configuration:mapping.configuration,unchangedDayIdentity});
         }
         const proposal={schemaVersion:1,sourceId,kind,mode,rawFingerprint:inventory.packet.rawFingerprint,inventoryFingerprint,
             sourceFingerprint:await fingerprint(original),historyFingerprint:await fingerprint(sourceHistory),archivedHistoryCount:sourceHistory.length,

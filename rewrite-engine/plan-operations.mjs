@@ -890,11 +890,19 @@ async function reviewPlanOperationOnce(workspace,request){
                     if(!derivedRecovery)transition.recoveryAmplifierSuspensionRequest=structuredClone(request);
                 }
                 transition.adaptation=adaptation;
-                transition.observedAdaptationCertified=true;
+                transition.observedAdaptationCertified=adaptation.action!=='review_evidence_maintenance';
+                if(adaptation.action==='review_evidence_maintenance'){
+                    const prior=source.weeks.at(-1);
+                    if(appended.length!==1||appended[0].phase!==prior.phase||
+                        !same(appended[0].sessions,prior.sessions)||
+                        !same(appended[0].audit.ledgers.map(t=>[t.id,t.actual]),prior.audit.ledgers.map(t=>[t.id,t.actual])))
+                        return fail('EVIDENCE_MAINTENANCE_CHANGED_PRODUCTIVE_PRESCRIPTION');
+                    transition.evidenceMaintenanceRequest=structuredClone(request);
+                }
                 // Maintenance has independent experiment and amplifier
                 // provenance. Recovery/reduction/return decisions depend
                 // on the entire immediate two-week training window.
-                if(adaptation.action!=='review_maintain_structure'){
+                if(!['review_maintain_structure','review_evidence_maintenance'].includes(adaptation.action)){
                     appended[0].coachRecoveryDecision={policyVersion:'coach-recovery-decision-v1',
                         action:adaptation.action,sourceWeekId:source.weeks.at(-1).id,
                         evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),
@@ -1188,6 +1196,11 @@ export async function applyPlanOperation(workspace,review,approval){
                 if(p.operation==='advance_continuous'){
                     if(pendingLegacyQueue(workspace,current)&&current.legacyQueuedRenewal===undefined)
                         return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED');
+                    if(p.transition?.evidenceMaintenanceRequest||p.transition?.adaptation?.action==='review_evidence_maintenance'){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition?.evidenceMaintenanceRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('EVIDENCE_MAINTENANCE_REVIEW_CHANGED');
+                    }
                     if(p.transition?.recoveryAmplifierSuspensionRequest){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition.recoveryAmplifierSuspensionRequest);
                         if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

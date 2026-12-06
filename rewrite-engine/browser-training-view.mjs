@@ -1580,7 +1580,7 @@ export function RewriteTrainingScreen({session}){
     });
     const changePage=name=>{
         setLibraryOpen(false);setLibraryQuery('');
-        setPage(name);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
+        setPage(name);if(name==='Plan')setPlanWeek(null);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
         if(name==='Progress'&&screen){setDashboard(null);void loadDashboard();}
@@ -1758,7 +1758,7 @@ export function RewriteTrainingScreen({session}){
         screen&&screen.library?.length>0&&['Home','Plan','Program'].includes(page)&&section('Training library',
             h('div',{className:'wpb-rewrite-library','data-training-library':true},
                 selectedPlan&&h('div',{className:'wpb-rewrite-current-plan'},
-                    h('div',null,h('strong',null,selectedPlan.name),
+                    h('div',{'data-active-program-id':selectedPlan.id},h('strong',{'data-active-program-name':true},selectedPlan.name),
                         h('p',null,(selectedPlan.split?label(selectedPlan.split)+' · ':'')+selectedPlan.weeks+' weeks')),
                     screen.library.length>1&&action(libraryOpen?'Close programs':'Switch program',()=>{setLibraryOpen(!libraryOpen);setLibraryQuery('');},
                         busy||screen.selectionLocked,'tonal',{'aria-expanded':libraryOpen})),

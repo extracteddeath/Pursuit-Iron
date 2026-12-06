@@ -78,10 +78,10 @@ export function ProgramSwitcherSheet({ saved, cycles, history, activeId, onPick,
     const rows=useMemo(()=>switchableTrainingRows(saved,cycles,history,activeId),[saved,cycles,history,activeId]);
     const needle=q.trim().toLowerCase();
     const shown=needle?rows.filter(r=>[r.name,r.blockLabel,r.p.name].some(v=>String(v??'').toLowerCase().includes(needle))):rows;
-    const row=r=>_jsxs(UiClickable,{onClick:()=>{if(!r.active){onClose();onPick(r.id);}},
-        "aria-label":r.active?`${r.name}, currently active`:`Switch to ${r.name}`,
+    const row=r=>_jsxs(UiClickable,{onClick:()=>{if(onPick(r.id)!==false)onClose();},
+        "aria-label":r.active?`${r.name}, currently active. View current training`:`Switch to ${r.name}`,
         "data-state":r.active?"active":"available","data-switch-cycle":r.cycleId??undefined,
-        "data-switch-program":r.id,disabled:r.active,
+        "data-switch-program":r.id,
         className:`wpb-switcher-row ${r.active?"":"pressable"}`,children:[
             _jsxs("div",{className:"wpb-selection-copy",children:[
                 _jsxs("div",{className:"wpb-switcher-name-row",children:[

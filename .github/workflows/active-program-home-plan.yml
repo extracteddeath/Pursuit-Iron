@@ -1,0 +1,21 @@
+name: Active program Home Plan consistency
+on:
+  push:
+    branches: [fix/active-program-home-plan]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node scripts/finalize-release.mjs --next-build
+      - run: PURSUIT_RELEASE_BASE=3683606017934aa792079d7cbe7c39689f2fc7d5 node scripts/verify-release.mjs
+      - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs

@@ -2908,7 +2908,11 @@ try{
                     check(source?.weeks.length===18,'full migrated cycle has all 18 weeks');
                     const advancedRows=source.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.legacyAdvancedProgression).map(e=>({weekId:w.id,slotId:e.slotId,method:e.prescription.progressionMethod,source:e.prescription.legacyAdvancedProgression,protected:w.protectedSlotIds.includes(e.slotId)}))));
                     check(advancedRows.length===39&&advancedRows.filter(e=>e.method==='wave').length===8&&advancedRows.filter(e=>e.method==='e1rm').length===31&&advancedRows.every(e=>e.protected&&e.method===e.source.method),'all 39 advanced prescriptions preserved and protected');
-                    const pairedAdvanced=source.weeks.flatMap(w=>w.sessions.flatMap(s=>(s.executionGroups??[]).flatMap(g=>g.optionIds.map(id=>s.exercises.find(e=>e.slotId===id)).filter(e=>e?.prescription.legacyAdvancedProgression).map(e=>({method:e.prescription.progressionMethod,group:g}))));
+                    const pairedAdvanced=[];
+                    for(const w of source.weeks)for(const s of w.sessions)for(const g of s.executionGroups??[])for(const id of g.optionIds){
+                        const e=s.exercises.find(e=>e.slotId===id);
+                        if(e?.prescription.legacyAdvancedProgression)pairedAdvanced.push({method:e.prescription.progressionMethod,group:g});
+                    }
                     check(pairedAdvanced.length===2&&pairedAdvanced.every(x=>x.group.kind==='ordered_sequence'&&x.group.schedule===null)&&new Set(pairedAdvanced.map(x=>x.method)).size===2,'exact saved advanced pairs migrated');
                     console.log('REWRITE_LIFECYCLE_ADVANCED_PAIRED_MIGRATION',JSON.stringify(pairedAdvanced));
                     const {reviewBrowserEngineHandoff}=await import('/rewrite-engine/browser-engine-authority.mjs');

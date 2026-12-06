@@ -1565,6 +1565,24 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     const adaptive=await controller.reviewRenewal(adaptiveRequest);
     assert.equal(adaptive.status,'renewal_review_ready',JSON.stringify({reason:adaptive.reason,detail:adaptive.detail}).slice(0,16000));
     assert.equal(adaptive.action,'review_next_phase');
+    const preference=adaptive.review.proposal.transition.queuedPhaseMethodPreference;
+    assert.deepEqual(preference,{method:'double',sourceQueueFingerprint:q.sourceQueueFingerprint,preservesExplicitSlotLocks:true});
+    const renewedWeeks=adaptive.review.proposal.plan.weeks.slice(nextPlan.weeks.length);
+    assert.ok(renewedWeeks.every(w=>w.sessions.every(s=>s.exercises.every(e=>
+        e.prescription.progressionSelection?.method==='double'&&e.prescription.progressionSelection?.source==='manual'))));
+    // A real explicit lock is not the same thing as the global method.
+    // Exercise the same completed evidence without writing a new fixture.
+    const {reviewPlanOperation}=await import('./plan-operations.mjs');
+    const explicitlyLocked=structuredClone(nextBoundary),lockedExit=explicitlyLocked.plans[0].weeks.at(-1);
+    const lockedSlot=lockedExit.sessions.flatMap(s=>s.exercises).find(e=>e.exerciseId==='barbell_bench').slotId;
+    lockedExit.protectedSlotIds=[...new Set([...lockedExit.protectedSlotIds,lockedSlot])];
+    const exactPhaseRequest=adaptive.review.proposal.transition.coachPhaseRequest;
+    const refusedLock=await reviewPlanOperation(explicitlyLocked,exactPhaseRequest);
+    assert.equal(refusedLock.reason,'PROTECTED_PROGRAMMING_CHANGED');
+    assert.equal(refusedLock.detail.conflict,'PROTECTED_SLOT_CHANGED:'+lockedSlot);
+    const changedMethod=structuredClone(exactPhaseRequest);changedMethod.construction.input.progressionMethod='auto';
+    const refusedMethod=await reviewPlanOperation(nextBoundary,changedMethod);
+    assert.equal(refusedMethod.status,'operation_unresolved');
     const boundaryHash=await fingerprint(nextBoundary);
     assert.equal((await controller.acceptPlan(adaptive.review,{accepted:false,fingerprint:adaptive.review.approvalFingerprint},'queued-recurring-phase')).status,'transaction_unresolved');
     assert.equal(await fingerprint(await db.read()),boundaryHash);

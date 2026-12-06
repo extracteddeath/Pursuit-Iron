@@ -1121,7 +1121,10 @@ export async function runBrowserAutoCoachPilot(){
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:ui}));
                 if(expected?.[2])await wait(()=>host.querySelector('[data-rep-bridge="'+expected[2]+'"]'),'issued bridge visible in logger');
-                if(i===6)check(!host.querySelector('[data-rep-bridge]'),'nominal range restored');
+                if(i===6){
+                    await wait(()=>host.querySelector('[data-row-id]'),'restored nominal workout rendered');
+                    check(!host.querySelector('[data-rep-bridge]'),'nominal range restored');
+                }
                 for(const row of preview.rows){
                     const form=await wait(()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id&&e.dataset.rowStatus==='pending')?.querySelector('form button[type=submit]:not(:disabled)')?.form,'log next straight set');
                     form.elements.reps.value=String(i===0?visit.prescription.reps[1]:expected[1]);

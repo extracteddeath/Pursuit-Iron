@@ -8,19 +8,8 @@ import {planWeekHistory} from './continuous-history.mjs';
 const fail=(reason,detail=null)=>({status:'renewal_inputs_unresolved',reason,detail});
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const clone=structuredClone;
-export async function deriveBrowserRenewalInputs(plan,catalog,blockId){
+export function deriveProductiveRenewalConstraints(productive,catalog,originalBounds){
     try{
-        const recipe=plan?.constructionRecipe,history=planWeekHistory(plan),exit=history.at(-1);
-        if(!plan.continuous||!recipe||recipe.schemaVersion!==1||
-            !['automatic','explicit'].includes(recipe.kind)||!recipe.input||
-            recipe.policyVersion!==plan.policyVersion||
-            recipe.catalogFingerprint!==await fingerprint(catalog)||
-            recipe.preferencesFingerprint!==await fingerprint(plan.preferences)||
-            recipe.inputFingerprint!==await fingerprint(recipe.input))
-            return fail('REVIEWED_RENEWAL_CONSTRAINTS_REQUIRED');
-        if(!exit||history.some(w=>w.status!=='completed')||!blockId||history.some(w=>w.blockId===blockId))
-            return fail('TRAINING_BOUNDARY_NOT_COMPLETED');
-        const productive=exit.phase==='recovery'?history.at(-2):exit;
         const limits=productive?.constructionLimits,policy=limits?.swapPolicy;
         if(!productive||productive.phase==='recovery'||productive.audit?.status!=='pass'||
             limits?.schemaVersion!==1||!Array.isArray(limits.days)||!policy||
@@ -34,10 +23,9 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId){
                 overheadSeconds:d.overheadSeconds,minVisits:d.minVisits,maxVisits:d.maxVisits,
                 maxBarbellVisits:d.maxBarbellVisits,equipmentOverride:clone(equipment.equipment)};
         });
-        const original=recipe.kind==='automatic'?referenceAthleteBounds(recipe.input.athlete):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
-        if(original.status!=='bounds_ready'||!Array.isArray(original.bounds)||!Array.isArray(productive.audit.ledgers))
+        if(!Array.isArray(originalBounds)||!Array.isArray(productive.audit.ledgers))
             return fail('PRODUCTIVE_DOSE_BOUNDS_REQUIRED');
-        const bounds=original.bounds.map(t=>{
+        const bounds=originalBounds.map(t=>{
             const row=productive.audit.ledgers.find(x=>x.id===t.id);
             if(!row||row.min>row.actual||row.actual>row.max||row.max>t.max)throw Error('PRODUCTIVE_DOSE_AUDIT_MISMATCH');
             return {id:t.id,min:row.min,preferred:row.preferred,max:row.max,weight:t.weight};
@@ -52,6 +40,29 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId){
             id:e.slotId,dayId:s.dayId,exerciseId:e.exerciseId,role:e.prescription.role,
             setupSeconds:e.setupSeconds,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds,
             requiredSets:e.sets,minimumVisitSets:Math.min(2,e.sets),maximumSets:e.sets})));
+        return {status:'productive_renewal_constraints_ready',common,visits};
+    }catch(error){return fail(error?.message??'RENEWAL_INPUTS_INVALID');}
+}
+
+export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedLegacyProductiveBounds=null}={}){
+    try{
+        const recipe=plan?.constructionRecipe,history=planWeekHistory(plan),exit=history.at(-1);
+        if(!plan.continuous||(!verifiedLegacyProductiveBounds&&(!recipe||recipe.schemaVersion!==1||
+            !['automatic','explicit'].includes(recipe.kind)||!recipe.input||
+            recipe.policyVersion!==plan.policyVersion||
+            recipe.catalogFingerprint!==await fingerprint(catalog)||
+            recipe.preferencesFingerprint!==await fingerprint(plan.preferences)||
+            recipe.inputFingerprint!==await fingerprint(recipe.input))))
+            return fail('REVIEWED_RENEWAL_CONSTRAINTS_REQUIRED');
+        if(!exit||history.some(w=>w.status!=='completed')||!blockId||history.some(w=>w.blockId===blockId))
+            return fail('TRAINING_BOUNDARY_NOT_COMPLETED');
+        const productive=exit.phase==='recovery'?history.at(-2):exit;
+        const original=verifiedLegacyProductiveBounds?{status:'bounds_ready',bounds:verifiedLegacyProductiveBounds}:
+            recipe.kind==='automatic'?referenceAthleteBounds(recipe.input.athlete):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
+        if(original.status!=='bounds_ready')return fail('PRODUCTIVE_DOSE_BOUNDS_REQUIRED');
+        const derived=deriveProductiveRenewalConstraints(productive,catalog,original.bounds);
+        if(derived.status!=='productive_renewal_constraints_ready')return derived;
+        const {common,visits}=derived,{days,athleteDoseBounds:bounds}=common;
         const template={kind:'explicit',preferences:clone(plan.preferences),input:{
             policyVersion:'explicit-phase-curves-v1',catalog:common.catalog,equipment:common.equipment,
             excludedExerciseIds:common.excludedExerciseIds,allowBodyweight:common.allowBodyweight,
@@ -59,8 +70,8 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId){
                 doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:0,maximumWorkingSets:3600,
                 minimumPreviousSetRatioPermille:800,maximumPreviousSetRatioPermille:1000,
                 recoveryBudgets:common.recoveryBudgets,muscleWindowBudgets:common.muscleWindowBudgets}]}};
-        const templates={review_maintain_structure:template,review_volume_reduction:template};
-        if(recipe.kind==='automatic'&&same(recipe.input.days.map(d=>[d.id,d.intent??null]),days.map(d=>[d.id,d.intent??null]))){
+        const templates={review_maintain_structure:template,review_volume_reduction:template,review_evidence_maintenance:template};
+        if(recipe?.kind==='automatic'&&same(recipe.input.days.map(d=>[d.id,d.intent??null]),days.map(d=>[d.id,d.intent??null]))){
             const sourcePhase=recipe.input.phases.find(p=>p.phase===productive.phase)??recipe.input.phases.at(-1);
             if(sourcePhase)templates.review_next_phase={kind:'automatic',preferences:clone(plan.preferences),input:{
                 ...clone(recipe.input),catalog:common.catalog,equipment:common.equipment,
@@ -71,4 +82,21 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId){
         return {status:'renewal_inputs_ready',templates,
             recoveryConstraints:{...common,blockId},restorationConstraints:{...common,blockId,weeks:1}};
     }catch(error){return fail(error?.message??'RENEWAL_INPUTS_INVALID');}
+}
+
+// Only widen the selected visit's provisional candidate capacity by one.
+// The adaptation compiler still enforces the original audited dose, time,
+// equipment and recovery budgets; no other row or bound is relaxed.
+export function deriveVolumeExperimentTemplate(inputs,candidate){
+    if(inputs?.status!=='renewal_inputs_ready'||!candidate||
+        !Number.isSafeInteger(candidate.before)||candidate.before<2||candidate.before>6||
+        ![candidate.before-1,candidate.before+1].includes(candidate.after)||candidate.after<2||candidate.after>6)
+        return fail('VOLUME_EXPERIMENT_CANDIDATE_REQUIRED');
+    const template=clone(inputs.templates.review_maintain_structure);
+    const visits=template.input.phases[0].visits;
+    const selected=visits.find(v=>v.id===candidate.slotId&&v.dayId===candidate.dayId&&v.exerciseId===candidate.exerciseId);
+    if(!selected||selected.role!=='hypertrophy_isolation'||selected.requiredSets!==candidate.before||
+        selected.maximumSets!==candidate.before)return fail('VOLUME_EXPERIMENT_TEMPLATE_MISMATCH');
+    selected.maximumSets=Math.max(candidate.before,candidate.after);
+    return {status:'volume_experiment_template_ready',template};
 }

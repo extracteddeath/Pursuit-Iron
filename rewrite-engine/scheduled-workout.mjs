@@ -22,6 +22,7 @@ import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
 import {constrainAmplifierProgression,reviewAutomaticAmplifierHold} from './amplifier-progression.mjs';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
+import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
@@ -216,13 +217,35 @@ function startWorkout(workspace,request,shadow){
     };
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
-        if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
+        const legacyAdvanced=p?.legacyRepRangeException!==undefined||p?.legacyAdvancedProgression!==undefined;
+        if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'&&!legacyAdvanced||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
             return fail('PRESCRIPTION_REQUIRES_DEDICATED_ISSUER',e.slotId);
         const inventory=resolveLoadInventory(b.inventory);
         if(inventory.status!=='inventory_ready'||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))
             return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);
         const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
             equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+        if(legacyAdvanced){
+            if(shadow||returning||temporaryRequest!==undefined||request.shortSession!==undefined||b.manualPrescription!==undefined||b.percentageBasis!==undefined||b.strengthBasis!==undefined)
+                return fail('LEGACY_ADVANCED_SESSION_CONFLICT',e.slotId);
+            const problem=checkKnownEvidence(identity,inventory.unit);
+            if(problem)return fail(problem,e.slotId);
+            const reviewed=reviewLegacyAdvancedIssuance({workspace,plan,week,session,exercise:e,identity,inventory:b.inventory,
+                calibrationLoad:b.calibrationLoad,issuedAt:request.issuedAt,verifyReceipt:id=>checkKnownEvidence(identity,inventory.unit,id)});
+            if(reviewed.status!=='legacy_advanced_issuance_review')return fail('LEGACY_ADVANCED_LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+            if(b.legacyAdvancedApproval?.accepted!==true||JSON.stringify(b.legacyAdvancedApproval.review)!==JSON.stringify(reviewed))
+                return fail('EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+            const warmups=reviewWarmups({role:p.role,workingTargets:reviewed.targets,inventory:b.inventory,
+                enabled:plan.preferences.includeWarmups!==false,loadingMode:'external_load',paired:false});
+            if(warmups.status!=='warmup_ready')return fail('WARMUP_REVIEW_REQUIRED',{slotId:e.slotId,warmups});
+            const setupSeconds=warmupSetupSeconds(e,warmups.targets);
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            timingExercises.push({...e,setupSeconds});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                legacyAdvancedIssuance:structuredClone(reviewed),targets:[...warmups.targets,...reviewed.targets]});
+            reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId});continue;
+        }
+        if(b.legacyAdvancedApproval!==undefined)return fail('LEGACY_ADVANCED_APPROVAL_NOT_APPLICABLE',e.slotId);
         if(p.legacyPercentageReference!==undefined){
             const o=p.legacyPercentageReference,d=o.destination,r=o.reference;
             if(!shadow||returning||temporaryRequest!==undefined||request.shortSession!==undefined||
@@ -360,7 +383,35 @@ function startWorkout(workspace,request,shadow){
             history:workspace.coachingReceipts??[],asOf:request.issuedAt});
         if(returnHistory.status==='temporary_load_unresolved')return fail('TEMPORARY_RETURN_UNRESOLVED',{slotId:e.slotId,review:returnHistory});
         const history=returnHistory.history;
-        let reviewed=accessoryBoundary??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
+        // A consented restored week still needs the exact productive and
+        // recovery exposure on this stock. Offer that pair in the read-only
+        // start preview; do not grant arbitrary or cross-plan restoration.
+        const decision=week.coachRecoveryDecision;
+        if(b.restoration===undefined&&decision?.action==='review_productive_restoration'&&
+            returnHistory.status==='ordinary_history'&&!accessoryBoundary&&!returning&&!temporaryRequest&&!request.shortSession){
+            const matching=history.filter(r=>r.unit===inventory.unit&&
+                ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity?.[k]===identity[k]))
+                .sort((a,b)=>b.completedAt-a.completedAt);
+            const recovery=matching[0],productive=matching.find(r=>(r.strengthScheme?.phase??r.progressionContext?.phase)!=='recovery');
+            if(recovery?.progressionContext?.phase==='recovery'&&productive&&
+                recovery.planId===plan.id&&productive.planId===plan.id&&
+                recovery.weekId===decision.sourceWeekId&&recovery.weekId===decision.evidenceWeekIds?.[1]&&
+                productive.weekId===decision.evidenceWeekIds?.[0]&&
+                recovery.completedAt>productive.completedAt&&recovery.completedAt<=decision.asOf&&
+                matching[1]?.completedAt!==recovery.completedAt&&
+                [recovery,productive].every(r=>workspace.finishedWorkouts?.some(w=>w.workoutId===r.workoutId)&&
+                    !checkKnownEvidence(identity,inventory.unit,r.receiptId))){
+                const restoration={approved:true,recoveryReceiptId:recovery.receiptId,productiveReceiptId:productive.receiptId};
+                const reviewed=reviewBoundaryLoads({identity,context:progressionContext,scheme:p.strengthScheme,
+                    inventory:b.inventory,history,asOf:request.issuedAt,restoration,
+                    loadingMode:p.loadingMode??'external_load',role:p.role});
+                if(reviewed.status==='progression_review')
+                    return fail('EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
+            }
+        }
+        const legacyExit=!accessoryBoundary&&!p.strengthScheme&&!curve&&returnHistory.status==='ordinary_history'?reviewLegacyAdvancedExit({workspace,plan,week,exercise:e,identity,inventory:b.inventory,
+            issuedAt:request.issuedAt,calibrationLoad:b.calibrationLoad,verifyReceipt:id=>checkKnownEvidence(identity,inventory.unit,id)}):null;
+        let reviewed=accessoryBoundary??legacyExit??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
             inventory:b.inventory,basis:b.strengthBasis,history,asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,

@@ -25,6 +25,9 @@ import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './sta
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
+import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
+import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
+import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
@@ -383,25 +386,26 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             return {...review,gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),
                 gymId:gym?.id??null,registeredCandidateIds:bindings.map(b=>b.exerciseId),
                 sourceWorkingSets:row.sets,prescription:clone(row.prescription),
-                replacementScope:saved.construction.kind==='explicit'&&
-                    p.weeks.filter(x=>x.blockId===week.blockId).every(x=>x.status==='planned'&&
+                replacementScope:(saved.construction.kind==='automatic'?
+                    p.weeks.filter(x=>x.blockId===week.blockId&&x.status==='planned'):
+                    p.weeks.filter(x=>x.blockId===week.blockId)).every(x=>x.status==='planned'&&
                         x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId))?
-                    'entire_unissued_explicit_block':null};
+                    (saved.construction.kind==='automatic'?'unissued_automatic_block':'entire_unissued_explicit_block'):null};
         },
         async reviewSavedExerciseSwap({workspaceRevision,planId,weekId,dayId,slotId,exerciseId,catalog,asOf,gymId=null}={}){
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);
             if(w.revision!==workspaceRevision||!p||w.activeWorkout)return refused('SWAP_VIEW_STALE_OR_ACTIVE');
             const saved=await restoreSavedConstruction(p,catalog);
             if(saved.status!=='saved_construction_ready')return saved;
-            if(saved.construction.kind!=='explicit')return refused('AUTOMATIC_RECIPE_SWAP_CONSTRUCTION_REVIEW_REQUIRED');
             const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
             if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
-            const weeks=p.weeks.filter(x=>x.blockId===week.blockId);
+            const automatic=saved.construction.kind==='automatic';
+            const weeks=p.weeks.filter(x=>x.blockId===week.blockId&&(!automatic||x.status==='planned'));
             if(!weeks.length||weeks.some(x=>x.status!=='planned'||!x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId)))
-                return refused('ENTIRE_UNISSUED_EXPLICIT_BLOCK_REQUIRED');
+                return refused('UNISSUED_BLOCK_SWAP_REQUIRED');
             const construction=clone(saved.construction);
-            const phase=construction.input.phases.find(x=>x.id===week.blockId),visit=phase?.visits.find(v=>v.id===slotId&&v.dayId===dayId);
-            if(!visit||visit.exerciseId!==row.exerciseId||phase.weeks!==weeks.length)return refused('SAVED_SWAP_VISIT_REQUIRED');
+            const phase=construction.input.phases.find(x=>x.id===week.blockId),visit=phase?.visits?.find(v=>v.id===slotId&&v.dayId===dayId);
+            if(!automatic&&(!visit||visit.exerciseId!==row.exerciseId||phase.weeks!==weeks.length))return refused('SAVED_SWAP_VISIT_REQUIRED');
             const registry=readGymRegistry(w);
             if(registry.status!=='gym_registry_ready')return registry;
             const gym=registry.registry.gyms.find(g=>g.active&&g.id===(gymId??registry.registry.defaultGymId));
@@ -412,13 +416,57 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
                     attachmentId:v.defaultAttachmentId,unit:stock.inventory.unit}]:[];
             }):[];
             const recorded=weeks.every(x=>canReplaceRecordedSwap(x.sessions.find(s=>s.dayId===dayId)?.exercises.find(e=>e.slotId===slotId),x,row.exerciseId));
-            visit.exerciseId=exerciseId;
+            if(!automatic)visit.exerciseId=exerciseId;
             const weekIds=weeks.map(x=>x.id);
             return reviewPlanOperation(w,{operation:'swap_exercise',sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:weekIds,
                 construction,recordConstructionRecipe:true,
                 exerciseSwap:{weekIds,dayId,slotId,exerciseId,asOf,bindings,
                     ...(recorded?{replaceRecordedExerciseId:row.exerciseId}:{})}});
+        },
+        // Explicit on-demand replay; do not scan months of receipts during
+        // ordinary screen navigation or each workout set.
+        async readVolumeExperiment({workspaceRevision,planId,catalog,asOf}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId);
+            if(w.revision!==workspaceRevision||!p?.continuous||w.activeWorkout)return refused('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');
+            const outcome=reviewVolumeExperimentOutcome({workspace:w,planId,catalog,asOf});
+            if(outcome.status!=='volume_experiment_review')return outcome;
+            const decision=(p.volumeExperimentDecisions??[]).find(d=>d.experimentWeekId===outcome.experimentWeekId&&
+                JSON.stringify(d.outcome)===JSON.stringify(outcome));
+            const reversal=planWeekHistory(p).find(x=>x.volumeExperimentResolution?.experimentWeekId===outcome.experimentWeekId);
+            return {status:'volume_experiment_view_ready',workspaceRevision:w.revision,planId,planRevision:p.revision,
+                outcome,decision:decision?clone(decision):null,reversalPendingOrRecorded:!!reversal,
+                currentWeekId:planWeekHistory(p).at(-1)?.id??null};
+        },
+        async reviewVolumeChange({workspaceRevision,planId,catalog,asOf,blockId,selection}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId);
+            if(w.revision!==workspaceRevision||!p?.continuous||w.activeWorkout)return refused('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');
+            if(p.legacyContinuousRehearsal&&!p.legacyQueuedRenewal)return refused('REVIEWED_RENEWAL_CONSTRAINTS_REQUIRED');
+            const q=clone(selection);
+            if(!q||!['increase','reverse'].includes(q.disposition))return refused('VOLUME_EXPERIMENT_SELECTION_REQUIRED');
+            const evidence=(q.disposition==='reverse'?reviewVolumeExperimentReversal:reviewVolumeExperiment)({
+                workspace:w,planId,catalog,asOf,target:q.target,feedback:q.feedback});
+            if(evidence.status!=='volume_experiment_review')return evidence;
+            const inputs=await deriveBrowserRenewalInputs(p,catalog,blockId);
+            if(inputs.status!=='renewal_inputs_ready')return inputs;
+            if(q.selectedSlotId===undefined){
+                // This first step is a candidate list, not a plan approval.
+                return {status:'volume_candidates_ready',workspaceRevision:w.revision,planId,
+                    candidates:evidence.candidates,selection:q};
+            }
+            const candidate=evidence.candidates.find(c=>c.slotId===q.selectedSlotId);
+            const derived=deriveVolumeExperimentTemplate(inputs,candidate);
+            if(derived.status!=='volume_experiment_template_ready')return derived;
+            const result=await reviewContinuousRenewal(w,{planId,expectedWorkspaceRevision:w.revision,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,asOf,
+                templates:{...inputs.templates,review_volume_experiment:derived.template},
+                recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints,
+                volumeExperiment:q});
+            if(result.status!=='renewal_review_ready')return result;
+            if(result.experimentReview?.status==='operation_review')return result.experimentReview;
+            // Never silently substitute a maintenance or recovery proposal
+            // when the user requested an experimental alternative.
+            return result.experimentReview??result.volumeExperiment??refused('VOLUME_EXPERIMENT_ALTERNATIVE_UNAVAILABLE');
         },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
         async reviewMigratedPlan(request,catalog){
@@ -441,6 +489,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             return seeded.status==='operation_unresolved'?{...first,seededAttempt:{reason:seeded.reason,detail:seeded.detail}}:seeded;
         },
         async reviewRenewal(request){request=clone(request);return reviewContinuousRenewal(await store.read(),request);},
+        async reviewLegacyContinuousRenewal(request,catalog){
+            const {reviewMaterializedLegacyContinuousRenewal}=await import('./legacy-continuous-transfer.mjs');
+            return reviewMaterializedLegacyContinuousRenewal(await store.read(),clone(request),clone(catalog));
+        },
         async acceptPlan(review,approval,operationId,{selectPlan=false}={}){
             return commitPlanReview(store,clone(review),clone(approval),operationId,{selectPlan});
         },
@@ -453,6 +505,24 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             const project=()=>request?.clockSample!==undefined?
                 applyClockedScheduledTraining(w,request,'start'):startScheduledWorkout(w,request);
             let r=project();
+            // Build an exact read-only start preview for each source-bound
+            // advanced row. Only accepting the complete preview may start.
+            // The scheduled owner recompiles each review at commit time.
+            const reviewedAdvanced=new Set(),reviewedRestoration=new Set();
+            while(reviewedAdvanced.size+reviewedRestoration.size<request.equipment.length*2){
+                const {slotId,reviewed,restoration}=r.detail??{};
+                const binding=request.equipment.find(e=>e.slotId===slotId);
+                if(!binding)break;
+                if(r.reason==='EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED'){
+                    if(reviewedAdvanced.has(slotId)||reviewed?.status!=='legacy_advanced_issuance_review'||binding.legacyAdvancedApproval!==undefined)break;
+                    reviewedAdvanced.add(slotId);binding.legacyAdvancedApproval={accepted:true,review:clone(reviewed)};
+                }else if(r.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
+                    if(reviewedRestoration.has(slotId)||binding.restoration!==undefined||restoration?.approved!==true||
+                        reviewed?.status!=='progression_review'||reviewed.referenceId!==restoration.productiveReceiptId)break;
+                    reviewedRestoration.add(slotId);binding.restoration=clone(restoration);
+                }else break;
+                r=project();
+            }
             // Obtain the short-session review from the actual issuance
             // inputs, including warmups and protected work. Nothing is
             // committed here: the screen still requires explicit approval

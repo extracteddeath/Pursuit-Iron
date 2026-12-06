@@ -6,11 +6,12 @@ import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {reviewLegacyEffortRow} from './legacy-effort-profile.mjs';
 import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
+import {reviewLegacyAdvancedProgression} from './legacy-advanced-progression.mjs';
 import {reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_contract_unresolved',reason,detail,contract:null});
 const key=s=>typeof s==='string'&&s.length>0;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
-const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight']);
+const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight','external_load']);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const sorted=a=>[...new Set(a)].sort();
 
@@ -27,6 +28,8 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
             (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
             (request.techniqueMigrationMode!==undefined&&request.techniqueMigrationMode!=='reviewed_replacement')||
+            (request.advancedProgressionMode!==undefined&&request.advancedProgressionMode!=='reviewed_preservation')||
+            (request.repRangeMigrationMode!==undefined&&request.repRangeMigrationMode!=='reviewed_preservation')||
             (request.percentageBindings!==undefined&&!Array.isArray(request.percentageBindings))||
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             typeof request.preferences.includeWarmups!=='boolean')
@@ -92,8 +95,13 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     // borrow a standard exercise's loading mode.
                     const loadingConvention=e.displayLoadingMode??
                         (EXERCISE_MAP.has(e.exerciseId)?resolveLoadingMode(e.exerciseId,dayEquipment,r.equipment.loading):null);
-                    if(!modes.has(loadingConvention))
-                        return fail('LEGACY_LOADING_CONVENTION_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId});
+                    // A canonical generic external-load movement (e.g. a band) can retain
+                    // its prescription, but cannot inherit a guessed physical load basis.
+                    if(!modes.has(loadingConvention)||loadingConvention==='external_load'&&
+                        (!EXERCISE_MAP.has(e.exerciseId)||resolveLoadingMode(e.exerciseId,dayEquipment,r.equipment.loading)!=='external_load'))
+                        return fail('LEGACY_LOADING_CONVENTION_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,
+                            exerciseId:e.exerciseId,legacyExerciseId:e.legacyExerciseId,displayLoadingMode:e.displayLoadingMode,
+                            resolvedLoadingConvention:loadingConvention,dayEquipment,canonicalCatalog:EXERCISE_MAP.has(e.exerciseId)});
                     const effort=reviewLegacyEffortRow(e,request.effortProfileMode);
                     if(effort.status!=='legacy_effort_ready')
                         return fail('LEGACY_EFFORT_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,effort});
@@ -102,11 +110,16 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,technique});
                     if(technique.protocol){techniqueLegacy+=technique.legacySeconds;techniqueRewrite+=technique.rewriteSeconds;}
                     const pct=percentageRows.get(JSON.stringify([w.absoluteWeek,s.dayId,e.slotId]));
+                    const advanced=reviewLegacyAdvancedProgression(e,{mode:request.advancedProgressionMode,phase:w.phase,exercise:defs.get(e.exerciseId),loadingConvention,percentage:!!pct});
+                    if(advanced.status==='advanced_progression_unresolved'&&request.advancedProgressionMode!==undefined)
+                        return fail(advanced.reason,{week:w.absoluteWeek,slot:e.slotId,exerciseId:e.exerciseId,detail:advanced.detail});
                     if(pct&&pct.reference.equipment.loadingMode!==loadingConvention)
                         return fail('LEGACY_PERCENTAGE_LOADING_MISMATCH',e.slotId);
                     if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[]),
-                        ...(percentage?['PERCENTAGE_CONTEXT_REVIEW_REQUIRED']:[]),...(pct?['PROGRESSION_CONTEXT_REVIEW_REQUIRED']:[])].includes(x)))
-                        return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers});
+                        ...(percentage?['PERCENTAGE_CONTEXT_REVIEW_REQUIRED']:[]),...(pct||advanced.context?['PROGRESSION_CONTEXT_REVIEW_REQUIRED']:[])].includes(x)))
+                        return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers,
+                            exerciseId:e.exerciseId,phase:w.phase,role:e.role,progressionStyle:e.progressionStyle,reps:e.reps,rirRange:e.rirRange,
+                            advancedProgressionRows:n.proposal.weeks.flatMap(v=>v.sessions.flatMap(s=>s.rows.filter(r=>r.blockers.includes('PROGRESSION_CONTEXT_REVIEW_REQUIRED')).map(r=>({week:v.absoluteWeek,phase:v.phase,slot:r.slotId,exerciseId:r.exerciseId,role:r.role,method:r.progressionStyle,reps:r.reps,rir:r.rirRange}))))});
                     const setupSeconds=setup(e.role),activeSeconds=35;
                     rows.push({slotId:e.slotId,activeSeconds,setupSeconds,loadingConvention});
                     seconds+=setupSeconds+e.sets*activeSeconds+(e.sets-1)*e.restSeconds;
@@ -132,6 +145,8 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             ...(request.manualRirMode!==undefined?{manualRirMode:request.manualRirMode}:{}),
             ...(request.effortProfileMode!==undefined?{effortProfileMode:request.effortProfileMode}:{}),
             ...(request.techniqueMigrationMode!==undefined?{techniqueMigrationMode:request.techniqueMigrationMode}:{}),
+            ...(request.advancedProgressionMode!==undefined?{advancedProgressionMode:request.advancedProgressionMode}:{}),
+            ...(request.repRangeMigrationMode!==undefined?{repRangeMigrationMode:request.repRangeMigrationMode}:{}),
             ...(percentage?{percentageBindings:structuredClone(request.percentageBindings),percentageSuffixFingerprint:percentage.reviewFingerprint}:{}),
             ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};

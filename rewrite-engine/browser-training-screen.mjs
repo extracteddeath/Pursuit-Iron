@@ -48,7 +48,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision}={})=>exclusive(async()=>{
             planReview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -70,8 +70,29 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(typeof deload?.blockId!=='string'||typeof deload?.reason!=='string'||!deload.reason.trim())
                     return refuse('EXPLICIT_DELOAD_REMOVAL_REQUIRED');
                 request={...request,operation:'remove_planned_deload',deload:structuredClone(deload)};
+            }else if(kind==='resolve_volume_experiment'){
+                if(decision?.confirmed!==true||!['retain_current_dose','close_without_conclusion'].includes(decision.disposition))
+                    return refuse('EXPLICIT_CURRENT_EXPERIMENT_DECISION_REQUIRED');
+                request={...request,operation:'resolve_volume_experiment',catalog:EXERCISES,asOf:clock().wallMs,
+                    decision:structuredClone(decision)};
             }else return refuse('INVALID_PLAN_SETTINGS_KIND');
             const review=await controller.reviewPlan(request);
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
+        readVolumeExperiment:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||
+                current.selectionLocked)return refuse('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');
+            return controller.readVolumeExperiment({workspaceRevision,planId:current.selectedPlanId,catalog:EXERCISES,asOf:clock().wallMs});
+        }),
+        reviewVolumeChange:({workspaceRevision,selection}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||
+                current.selectionLocked)return refuse('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');
+            const review=await controller.reviewVolumeChange({workspaceRevision,planId:current.selectedPlanId,
+                catalog:EXERCISES,asOf:clock().wallMs,blockId:'volume-'+newId(),selection:structuredClone(selection)});
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
@@ -203,7 +224,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewNextBlock:({workspaceRevision}={})=>exclusive(async()=>{
+        reviewNextBlock:({workspaceRevision,userDirectedChanges=[]}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -212,6 +233,22 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const p=screen.view.plan;
             if(!p.continuous)return refuse('CONTINUOUS_PLAN_REQUIRED');
             if(p.weeks.some(w=>w.status!=='completed'))return refuse('TRAINING_BOUNDARY_NOT_COMPLETED');
+            if(p.legacyContinuousRehearsal&&!p.legacyQueuedRenewal){
+                if(p.continuous.preset==='auto_coach'){
+                    const review=await controller.reviewPlan({operation:'advance_legacy_queued_round',sourcePlanId:p.id,
+                        expectedWorkspaceRevision:workspaceRevision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                        asOf:clock().wallMs,userDirectedChanges:structuredClone(userDirectedChanges)});
+                    if(review.status==='operation_review'){
+                        planReview={review:structuredClone(review),id:newId()};
+                        return {status:'renewal_review_ready',action:'review_queued_round',review,mayAutoApply:false};
+                    }
+                    return review;
+                }
+                const result=await controller.reviewLegacyContinuousRenewal({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                    asOf:clock().wallMs,blockId:'renewal-'+newId()},EXERCISES);
+                if(result.status==='renewal_review_ready')planReview={review:structuredClone(result.review),id:newId()};
+                return result;
+            }
             const inputs=await deriveBrowserRenewalInputs(p,EXERCISES,'renewal-'+newId());
             if(inputs.status!=='renewal_inputs_ready')return inputs;
             const result=await controller.reviewRenewal({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
@@ -221,11 +258,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='renewal_review_ready')planReview={review:structuredClone(result.review),id:newId()};
             return result;
         }),
-        acceptPlanSettings:({fingerprint,accepted}={})=>exclusive(async()=>{
+        acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint}={})=>exclusive(async()=>{
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
             const {review,id}=planReview;
-            const result=await controller.acceptPlan(review,{accepted:true,fingerprint},id,{selectPlan:true});
+            const queued=review.proposal.operation==='advance_legacy_queued_round';
+            if(queued&&(queuedPreferenceFingerprint!==review.proposal.transition.preferenceFingerprint||
+                queuedDoseLossFingerprint!==review.proposal.transition.doseLossFingerprint))
+                return refuse('EXACT_QUEUED_PREFERENCE_AND_DOSE_CONSENT_REQUIRED');
+            const result=await controller.acceptPlan(review,{accepted:true,fingerprint,
+                ...(queued?{queuedPreferenceFingerprint,queuedDoseLossFingerprint}:{})},id,{selectPlan:true});
             if(['transaction_committed','transaction_already_applied'].includes(result.status)){
                 lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
                 selected=result.receipt.planId;

@@ -1218,6 +1218,15 @@ function autoCoachEditedRequest(cycle, input, legacyExercises) {
     normalizeRequest(request);
     return {settings,config,request};
 }
+// Read-only migration adapter: the exact existing next-round authority
+// owns normalization, equipment, exclusions and queued preference intent.
+export function reviewAutoCoachQueuedRequest(cycle,legacyExercises) {
+    if(cycle?.nextEngineCycle?.autoCoach?.version!==1||cycle.done||cycle.onComplete!=='loop'||
+        cycle.nextEngineCycle.pendingPreferences===undefined)
+        throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS','An active reviewed queued edit is required.');
+    const reviewed=autoCoachEditedRequest(cycle,cycle.nextEngineCycle.pendingPreferences,legacyExercises);
+    return clone({...reviewed,request:normalizeRequest(reviewed.request)});
+}
 export function queueAutoCoachNextRoundSettings(cycle,input,legacyExercises) {
     if(cycle?.nextEngineCycle?.autoCoach?.version!==1 || cycle.done || cycle.onComplete!=='loop')
         throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS','Only a running Auto Coach round can be edited.');

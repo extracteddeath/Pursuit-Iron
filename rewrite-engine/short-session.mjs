@@ -1,3 +1,5 @@
+import {catalogDirectCredit} from './catalog-contract.mjs';
+
 // Short session review: retain the original planned prescription and
 // resolve omitted positions explicitly as time-limited, not performed.
 const fail=(reason,detail=null)=>({status:'short_session_unresolved',reason,detail});
@@ -18,13 +20,14 @@ export function reviewShortSession({session,protectedSlotIds=[],catalog,focus=[]
     for(const [i,e] of session.exercises.entries()){
         const ex=defs.get(e.exerciseId),p=e.prescription;
         if(!ex||!key(e.slotId)||ids.has(e.slotId)||!int(e.sets,1,20)||
-            !int(e.setupSeconds,0,7200)||!int(e.activeSeconds,1,600)||!int(p?.restSeconds,0,900)||
+            !int(e.setupSeconds,0,7200)||!int(e.activeSeconds,1,600)||!int(p?.restSeconds,0,900)||!key(p?.role)||
             !int(p.advancedTechnique?.extraSeconds??0,0,900))return fail('INVALID_SHORT_SESSION_VISIT',e.slotId);
         ids.add(e.slotId);
         const fixed=protectedSlotIds.includes(e.slotId)||owned(e)||groupIds.has(e.slotId)||
             p.role.endsWith('_strength')||!!p.advancedTechnique||p.percentageProtocol||p.progressionMethod==='wave';
-        const focused=focus.some(m=>(ex.muscles?.[m]?.credit??0)===1);
-        rows.push({e,index:i,fixed:!!fixed,focused,sets:fixed?e.sets:0,
+        const focusMuscles=[...new Set(focus)].filter(m=>catalogDirectCredit(ex,m)===1000);
+        const focused=focusMuscles.length>0;
+        rows.push({e,index:i,fixed:!!fixed,focused,focusMuscles,sets:fixed?e.sets:0,
             floor:Math.min(2,e.sets),priority:focused?2:p.role==='hypertrophy_compound'?1:0});
     }
     if([...groupIds].some(id=>!ids.has(id)))return fail('INVALID_SHORT_SESSION_GROUP');
@@ -36,8 +39,19 @@ export function reviewShortSession({session,protectedSlotIds=[],catalog,focus=[]
     const ranked=rows.filter(r=>!r.fixed).sort((a,b)=>b.priority-a.priority||a.index-b.index);
     // Preserve a productive visit before adding extra sets. Focused direct
     // work gets first access; no new singleton accessory visits.
-    for(const r of ranked){
-        r.sets=r.floor;if(estimate()>cap)r.sets=0;
+    // When several muscles are focused, prefer a first productive direct
+    // visit for an uncovered focus over a duplicate visit for another one.
+    // Fixed lifts and authored work are counted before ranking. Keep the
+    // existing order for ties and the existing extra-set allocation.
+    const covered=new Set(rows.filter(r=>r.fixed).flatMap(r=>r.focusMuscles));
+    const pending=[...ranked];
+    const uncovered=r=>r.focusMuscles.filter(m=>!covered.has(m)).length;
+    while(pending.length){
+        pending.sort((a,b)=>b.priority-a.priority||uncovered(b)-uncovered(a)||a.index-b.index);
+        const r=pending.shift();
+        r.sets=r.floor;
+        if(estimate()>cap)r.sets=0;
+        else r.focusMuscles.forEach(m=>covered.add(m));
     }
     for(const r of ranked)while(r.sets>0&&r.sets<r.e.sets){
         r.sets++;if(estimate()>cap){r.sets--;break;}

@@ -35,14 +35,14 @@ export function staticModuleGraph(indexHtml, entry = 'modules/main.js') {
     return seen;
 }
 
-// Preload both explicitly guarded startup entries without evaluating them.
-// Preloading compiles/fetches modules, but the authority gate in main.js
-// alone decides which guarded entry may actually execute.
-// Do not follow arbitrary dynamic imports or add unapproved pilot routes.
+// Preload the canonical authority entry and replacement route only.
+// The incumbent App module stays lazy: a verified replacement workspace
+// should not fetch/compile the retired UI and its generator at startup.
+// The still-supported pre-handoff route can import it after its lease
+// check; its complete offline inventory is preserved separately below.
 export function startupModuleGraph(indexHtml) {
     return [...new Set([
         ...staticModuleGraph(indexHtml),
-        ...staticModuleGraph(indexHtml, 'modules/App.js'),
         ...staticModuleGraph(indexHtml, 'rewrite-engine/browser-training-entry.mjs')
     ])];
 }
@@ -57,7 +57,8 @@ export function releaseRuntimeFiles(indexHtml) {
         const file=path.posix.join(directory,entry.name);
         return entry.isDirectory()?walk(file):/\.(?:m?js)$/.test(file)?[file]:[];
     });
-    const graph=[...startupModuleGraph(indexHtml),...staticModuleGraph(indexHtml,'modules/generation-worker.js')];
+    const graph=[...startupModuleGraph(indexHtml),...staticModuleGraph(indexHtml,'modules/App.js'),
+        ...staticModuleGraph(indexHtml,'modules/generation-worker.js')];
     for(const file of graph){
         if(!/^(?:modules|vendor|rewrite-engine)\//.test(file)||
             !/\.(?:m?js)$/.test(file)||

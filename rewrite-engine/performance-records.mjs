@@ -56,9 +56,22 @@ function compare(a,b){
     const gains=standard.filter(k=>am[k]>bm[k]);
     // At equal load and actual reps, higher RIR is an independent effort
     // marker. Only matched positions count; do not infer from averages.
-    const effort=a.sets.some(s=>b.sets.some(t=>t.position===s.position&&t.load===s.load&&t.reps===s.reps&&s.rir>t.rir));
+    const positions=new Map(b.sets.map(t=>[t.position,t]));
+    const effort=a.sets.some(s=>{
+        const t=positions.get(s.position);
+        return t&&t.load===s.load&&t.reps===s.reps&&s.rir>t.rir;
+    });
     const matched=Object.keys(am).filter(k=>k.startsWith('repsAtLoad:')||k.startsWith('loadAtReps:')).filter(k=>Object.hasOwn(bm,k)&&am[k]>bm[k]);
-    return [...gains,...matched,...(effort?['matchedEffort']:[])];
+    // Aggregate and best-set metrics can hide a real later-set change.
+    // Do not award a gain for merely permuting identical actual sets.
+    // A matched-position increase is directional evidence, not a PR or
+    // permission to increase load. A simultaneous decline remains mixed.
+    const workSignature=r=>JSON.stringify(r.sets.map(s=>[cents(s.load),s.reps]).sort((x,y)=>x[0]-y[0]||x[1]-y[1]));
+    const positional=workSignature(a)!==workSignature(b)&&a.sets.some(s=>{
+        const t=positions.get(s.position);
+        return t&&s.load>=t.load&&s.reps>=t.reps&&(s.load>t.load||s.reps>t.reps);
+    });
+    return [...gains,...matched,...(positional?['matchedSetPerformance']:[]),...(effort?['matchedEffort']:[])];
 }
 // Receipts must be replay-verified by the caller. This pure review is also
 // reusable by a migrated-history adapter after separate provenance checks.

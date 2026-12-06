@@ -1,4 +1,7 @@
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
+import {reviewLegacyAdvancedProgression} from './legacy-advanced-progression.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {reviewObservedVolume,reviewVolumeExperiment} from './observed-volume.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
@@ -1868,4 +1871,101 @@ test('straight strength equipment switch recomputes untouched warmup ramp withou
     const next=startReq(done,'2026-12-08','warmup-next');next.equipment=[reviewGymBinding(done,{slotId:'upper:bench',exerciseId:'barbell_bench',equipmentInstanceId:'B'}).binding];
     const progressed=startScheduledWorkout(done,next);assert.equal(progressed.status,'training_ready',JSON.stringify(progressed));
     assert.ok(progressed.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.issuedTarget.load===52.5));
+});
+
+test('short-session regional focus uses the same direct credit as program construction',()=>{
+    const row=exercise('back:row','chest_supported_row');
+    const pull=exercise('back:pull','straight-pulldown');
+    const session={dayId:'back',exercises:[row,pull]};
+    const before=structuredClone(session);
+    // Two sets of either visit take 205 seconds; only one can fit.
+    const lats=reviewShortSession({session,catalog:EXERCISES,focus:['lats'],maximumMinutes:10,overheadSeconds:360});
+    const upper=reviewShortSession({session,catalog:EXERCISES,focus:['upper_back'],maximumMinutes:10,overheadSeconds:360});
+    assert.equal(lats.status,'short_session_review');
+    assert.deepEqual(lats.selections.map(r=>r.selectedSets),[0,2]);
+    assert.deepEqual(upper.selections.map(r=>r.selectedSets),[2,0]);
+    assert.deepEqual(session,before);
+});
+
+
+test('short-session floor covers distinct focused muscles before duplicate focused visits',()=>{
+    const a=exercise('upper:curl-a','db_curl');
+    const b=exercise('upper:curl-b','db_curl');
+    const c=exercise('upper:pushdown','cable_pushdown');
+    const session={dayId:'upper',exercises:[a,b,c]};
+    const catalog=[{id:'db_curl',muscles:{biceps:{credit:1}}},{id:'cable_pushdown',muscles:{triceps:{credit:1}}}];
+    const original=structuredClone(session);
+    const q=reviewShortSession({session,catalog,focus:['biceps','triceps'],maximumMinutes:10,overheadSeconds:180});
+    assert.equal(q.status,'short_session_review');
+    assert.deepEqual(q.selections.map(r=>r.selectedSets),[2,0,2]);
+    assert.equal(q.estimatedSeconds,590);
+    assert.deepEqual(session,original);
+    const single=reviewShortSession({session,catalog,focus:['biceps'],maximumMinutes:10,overheadSeconds:180});
+    assert.deepEqual(single.selections.map(r=>r.selectedSets),[2,2,0]);
+});
+
+test('reviewed source wave and e1RM issue, complete and replay actual work without changing the saved method',async()=>{
+    // Use the actual reviewed source representation of both methods; the
+    // ordinary scheduled controller still owns all calendar and history writes.
+    for(const method of ['wave','e1rm','dynamic']){
+        let w=setup();const p=w.plans[0];p.preferences.includeWarmups=false;
+        for(const wk of p.weeks){
+            wk.phase='strength_accumulation';
+            const id=method==='dynamic'?'incline_db_press':'barbell_bench',e=wk.sessions[0].exercises[0];
+            e.exerciseId=id;e.slotId='upper:strength';
+            const reps=method==='dynamic'?[4,5]:[3,5],ownership={sets:'engine',reps:'engine',rir:'engine',rest:'engine',progressionStyle:'engine'};
+            e.prescription={role:'primary_strength',reps,rir:2,restSeconds:180,progressionMethod:method,
+                loadingMode:'external_load',legacyLoadingConvention:method==='dynamic'?'dumbbell_per_hand':'barbell_total',ownership,policyVersion:'legacy-exact-baseline-v1'};
+            if(method==='dynamic'){
+                e.prescription.legacyRepRangeException={schemaVersion:1,phase:wk.phase,exerciseId:id,slotId:e.slotId,
+                    savedRange:[...reps],catalogRange:[5,20],issuanceBlocked:true,mayAuthorizeLoad:false};
+            }else{
+                const reviewed=reviewLegacyAdvancedProgression({exerciseId:id,slotId:e.slotId,sets:e.sets,role:e.prescription.role,
+                    progressionStyle:method,reps,rirRange:[1,2],restSeconds:180,ownership},{mode:'reviewed_preservation',
+                    phase:wk.phase,exercise:EXERCISES.find(x=>x.id===id),loadingConvention:'barbell_total'});
+                assert.equal(reviewed.status,'advanced_progression_ready');
+                e.prescription.legacyAdvancedProgression=reviewed.context;
+            }
+            wk.protectedSlotIds=[e.slotId];wk.sessions=wk.sessions.slice(0,1);
+        }
+        delete p.calendar;
+        const initialized=initializeCalendar(p);assert.equal(initialized.status,'calendar_ready',JSON.stringify(initialized));
+        p.calendar=initialized.calendar;
+        const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;w=structuredClone(next);return true;
+        }});
+        const first=startReq(w);first.equipment[0].calibrationLoad=50;const hash=await fingerprint(w);
+        assert.equal(startScheduledWorkout(w,first).reason,'EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED');
+        const missing=structuredClone(first);delete missing.equipment[0].calibrationLoad;
+        assert.equal(startScheduledWorkout(w,missing).detail.reviewed.reason,'LEGACY_ADVANCED_EXPLICIT_CALIBRATION_REQUIRED');
+        const review=await controller.reviewStart(first);
+        assert.equal(review.status,'workout_start_review',JSON.stringify(review));
+        assert.equal(await fingerprint(w),hash);
+        assert.equal(review.issuance.exercises[0].legacyAdvancedIssuance.context.method,method);
+        const tamper=structuredClone(review.request);tamper.equipment[0].legacyAdvancedApproval.review.targets[0].load+=5;
+        assert.equal(startScheduledWorkout(w,tamper).reason,'EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED');
+        const start=await controller.start(review.request);assert.equal(start.status,'training_ready',JSON.stringify(start));
+        for(const row of w.activeWorkout.rows){
+            const actual={load:row.issuedTarget.load,reps:5,rir:2,unit:'lb'};
+            const r=await controller.event(event(w,'complete',{rowId:row.id,actual}));
+            assert.equal(r.status,'training_ready',JSON.stringify(r));
+        }
+        const finish=await controller.event(event(w,'finish'));assert.equal(finish.status,'training_ready',JSON.stringify(finish));
+        assert.equal(w.coachingReceipts.length,1);
+        const receipt=w.coachingReceipts[0];
+        assert.equal(receipt.legacyAdvancedIssuance.context.method,method);
+        assert.equal(receipt.progressionContext,undefined);
+        const replay=restoreWorkout(w.finishedWorkouts[0]);assert.equal(replay.status,'session_ready');
+        assert.deepEqual(workoutReceipts(replay.state).receipts,w.coachingReceipts);
+        const next=startReq(w,'2026-12-05','workout-2');delete next.equipment[0].calibrationLoad;
+        const renewed=await controller.reviewStart(next);
+        assert.equal(renewed.status,'workout_start_review',JSON.stringify(renewed));
+        assert.equal(renewed.issuance.exercises[0].legacyAdvancedIssuance.referenceId,receipt.receiptId);
+        const expected=method==='dynamic'?50:52.5;
+        assert.equal(renewed.rows[0].issuedTarget.load,expected);
+        const invalid=structuredClone(w);invalid.coachingReceipts[0].sets[0].load=100;
+        assert.equal(startScheduledWorkout(invalid,next).reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
+        console.log('LEGACY_ADVANCED_ISSUANCE_ACCEPTANCE',JSON.stringify({method,calibration:50,nextLoad:expected,
+            actualReceipt:receipt.receiptId,replayed:true,sourceMethodPreserved:true}));
+    }
 });

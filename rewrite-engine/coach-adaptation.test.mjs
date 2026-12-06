@@ -4,29 +4,19 @@ import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentOutcome} from './observed-volume.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {deriveProductiveRenewalConstraints,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
-import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
-const preferences={split:'upper_lower',focus:['biceps','triceps']};
-const exercises=['db_curl','overhead_cable_triceps'];
-const construction=(id='h1',weeks=2)=>({kind:'explicit',preferences,input:{
-    policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['dumbbell','cable'],
-    allowBodyweight:false,excludedExerciseIds:[],
-    athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:2000,preferred:4000,max:6000,weight:3})),
-    phases:[{id,phase:'hypertrophy_accumulation',weeks,doseCurve:{entryPermille:1000,exitPermille:1000},
-        days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
-        visits:exercises.map(e=>({id:'upper:'+e,exerciseId:e,dayId:'upper',requiredSets:4,
-            minimumVisitSets:2,maximumSets:4,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'})),
-        minimumWorkingSets:8,maximumWorkingSets:8,minimumPreviousSetRatioPermille:800,
-        maximumPreviousSetRatioPermille:null,
-        minimumPreviousDoseRatios:['biceps','triceps'].map(m=>({id:'direct.'+m,permille:700}))}]}});
-const accept=(w,r)=>applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+import {preferences,exercises,construction,accept,createVolumeFixtureBaseline,completeVolumeFixtureWorkout} from './volume-experiment-pilot.mjs';
 async function start(preset='auto_coach',initial=construction()){
     const w={revision:0,plans:[],history:[{id:'historical'}]},r=await reviewPlanOperation(w,{
         operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
@@ -662,30 +652,7 @@ test('approved recovery suspends amplifiers and restores the same productive pro
 });
 
 test('one-set dose experiment appends an audited executable week after four actual stalled exposures',async()=>{
-    const c=construction('h1',1);
-    c.input.phases=Array.from({length:4},(_,i)=>({...structuredClone(c.input.phases[0]),id:'h'+(i+1)}));
-    const initial={revision:0,plans:[]},made=await reviewPlanOperation(initial,{
-        operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
-        newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,construction:c,calendar:{}});
-    assert.equal(made.status,'operation_review',JSON.stringify(made));
-    let w=(await accept(initial,made)).workspace;
-    for(let i=0;i<4;i++){
-        const today='2026-12-'+String(1+i*7).padStart(2,'0'),p=w.plans[0],session=calendarToday(p,today).next;
-        const started=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
-            planId:p.id,sessionId:session.id,workoutId:'experiment-'+i,today,
-            issuedAt:Date.parse(today+'T15:00Z'),equipment:exercises.map(e=>({
-                slotId:'upper:'+e,gymId:'g',equipmentInstanceId:e,attachmentId:'none',
-                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
-        assert.equal(started.status,'training_ready',JSON.stringify(started));w=started.workspace;
-        const apply=(type,extra={})=>{
-            const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
-                event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
-            assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
-        };
-        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{
-            load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
-        apply('finish');
-    }
+    const {initial,construction:c,workspace:w}=await createVolumeFixtureBaseline();
     const next=construction('experiment-next',1);
     next.input.phases[0].visits[0].maximumSets=5;
     const request=req(w,'review_maintain_structure',{asOf:Date.parse('2026-12-25T12:00Z'),construction:next,
@@ -695,6 +662,24 @@ test('one-set dose experiment appends an audited executable week after four actu
     const before=structuredClone(w),r=await reviewPlanOperation(w,request);
     assert.equal(r.status,'operation_review',JSON.stringify(r));
     assert.equal(r.mayAutoApply,false);
+    // Build the candidate capacity from the same saved productive limits;
+    // reuse actual stalled exposures rather than generating another fixture.
+    const evidence=reviewVolumeExperiment({workspace:w,planId:'p1',catalog:EXERCISES,asOf:request.asOf,
+        target:request.volumeExperiment.target,feedback:request.volumeExperiment.feedback});
+    assert.equal(evidence.status,'volume_experiment_review',JSON.stringify(evidence));
+    const original=deriveProductiveRenewalConstraints(w.plans[0].weeks.at(-1),EXERCISES,c.input.athleteDoseBounds);
+    assert.equal(original.status,'productive_renewal_constraints_ready',JSON.stringify(original));
+    const template=structuredClone(next);template.input.phases[0].visits=original.visits;
+    template.input.phases[0].days=original.common.days;
+    template.input.athleteDoseBounds=original.common.athleteDoseBounds;
+    const browserInputs={status:'renewal_inputs_ready',templates:{review_maintain_structure:template}};
+    const alternative=deriveVolumeExperimentTemplate(browserInputs,evidence.candidates.find(x=>x.slotId==='upper:db_curl'));
+    assert.equal(alternative.status,'volume_experiment_template_ready',JSON.stringify(alternative));
+    assert.deepEqual(alternative.template.input.phases[0].visits.map(v=>v.maximumSets),[5,4]);
+    assert.deepEqual(alternative.template.input.athleteDoseBounds,template.input.athleteDoseBounds);
+    const browserReview=await reviewPlanOperation(w,{...request,construction:alternative.template});
+    assert.equal(browserReview.status,'operation_review',JSON.stringify(browserReview));
+    assert.deepEqual(browserReview.proposal.plan.weeks.at(-1).sessions,r.proposal.plan.weeks.at(-1).sessions);
     const proposed=r.proposal.plan.weeks.at(-1);
     assert.equal(proposed.audit.workingSets,9);
     assert.deepEqual(proposed.sessions[0].exercises.map(e=>e.sets),[5,4]);
@@ -720,7 +705,42 @@ test('one-set dose experiment appends an audited executable week after four actu
     assert.equal(renewal.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
     assert.equal(renewal.experimentReview.status,'operation_review',JSON.stringify(renewal.experimentReview));
     assert.equal(renewal.experimentReview.approvalFingerprint,r.approvalFingerprint);
-    let experiment=JSON.parse(JSON.stringify((await accept(w,r)).workspace));
+    // Exercise the actual browser screen command and transaction owner, using
+    // a serialized CAS adapter over the same eight-workout regression journey.
+    // This is not a claim of physical browser IndexedDB or rendered DOM acceptance.
+    let serial=0;
+    function screenFixture(source,asOf){
+        let persisted=JSON.stringify(source),writes=0;
+        const store={read:async()=>JSON.parse(persisted),compareAndSwap:async(expected,next)=>{
+            const current=JSON.parse(persisted);
+            if(current.revision!==expected.revision||await fingerprint(current)!==expected.fingerprint)return false;
+            persisted=JSON.stringify(next);writes++;return true;
+        }};
+        const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+            today:()=>new Date(asOf).toISOString().slice(0,10),clock:()=>({wallMs:asOf}),newId:()=> 'volume-ui-'+(++serial)});
+        return {store,open,writes:()=>writes};
+    }
+    const fixture=screenFixture(w,request.asOf),volumeUI=fixture.open();
+    assert.equal((await volumeUI.read()).status,'training_screen_ready');
+    const selection={...structuredClone(request.volumeExperiment),disposition:'increase'};
+    delete selection.selectedSlotId;
+    const candidates=await volumeUI.reviewVolumeChange({workspaceRevision:w.revision,selection});
+    assert.equal(candidates.status,'volume_candidates_ready',JSON.stringify(candidates));
+    assert.equal(fixture.writes(),0);
+    assert.equal((await volumeUI.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint})).status,'training_screen_unresolved');
+    const proposedUI=await volumeUI.reviewVolumeChange({workspaceRevision:w.revision,
+        selection:{...candidates.selection,selectedSlotId:'upper:db_curl'}});
+    assert.equal(proposedUI.status,'operation_review',JSON.stringify(proposedUI));
+    assert.deepEqual(proposedUI.proposal.plan.weeks.at(-1).sessions,r.proposal.plan.weeks.at(-1).sessions);
+    assert.equal(fixture.writes(),0);
+    assert.equal((await volumeUI.acceptPlanSettings({accepted:true,fingerprint:'wrong'})).status,'training_screen_unresolved');
+    const savedUI=await volumeUI.acceptPlanSettings({accepted:true,fingerprint:proposedUI.approvalFingerprint});
+    assert.equal(savedUI.status,'transaction_committed',JSON.stringify(savedUI));
+    assert.equal(fixture.writes(),1);
+    const cold=fixture.open();assert.equal((await cold.read()).status,'training_screen_ready');
+    let experiment=await fixture.store.read();
+    assert.deepEqual(experiment.coachingReceipts,w.coachingReceipts);
+    assert.deepEqual(experiment.plans[0].weeks.slice(0,-1),w.plans[0].weeks);
     const experimentWeek=experiment.plans[0].weeks.at(-1);
     assert.equal(experimentWeek.volumeExperiment.baselineMilliSets,4000);
     assert.equal(experimentWeek.volumeExperiment.proposedMilliSets,5000);
@@ -743,26 +763,7 @@ test('one-set dose experiment appends an audited executable week after four actu
         asOf:request.asOf}).outcome,'collecting_followup');
     for(let j=0;j<4;j++){
         const today=new Date(Date.parse('2026-12-29T00:00Z')+j*7*86400000).toISOString().slice(0,10);
-        const p=experiment.plans[0],session=calendarToday(p,today).next;
-        const started=startScheduledWorkout(experiment,{expectedWorkspaceRevision:experiment.revision,
-            expectedPlanRevision:p.revision,planId:p.id,sessionId:session.id,workoutId:'followup-'+j,today,
-            issuedAt:Date.parse(today+'T15:00Z'),equipment:exercises.map(e=>({
-                slotId:'upper:'+e,gymId:'g',equipmentInstanceId:e,attachmentId:'none',
-                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
-        assert.equal(started.status,'training_ready',JSON.stringify(started));experiment=started.workspace;
-        const apply=(type,extra={})=>{
-            const a=experiment.activeWorkout,done=applyScheduledWorkoutEvent(experiment,{
-                expectedWorkspaceRevision:experiment.revision,today,
-                event:{id:'followup-e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,
-                    at:a.lastEventAt+1000,...extra}});
-            assert.equal(done.status,'training_ready',JSON.stringify(done));experiment=done.workspace;
-        };
-        for(const row of experiment.activeWorkout.rows){
-            const prior=w.coachingReceipts.findLast(x=>x.identity.slotId===row.identity.slotId);
-            const actual=prior.sets[Math.min(row.position??1,prior.sets.length)-1];
-            apply('complete',{rowId:row.id,actual:{load:actual.load,reps:actual.reps,rir:actual.rir,unit:'lb'}});
-        }
-        apply('finish');
+        experiment=await completeVolumeFixtureWorkout(experiment,today,'followup-'+j,w);
         const asOf=Date.parse(today+'T23:00Z'),outcome=reviewVolumeExperimentOutcome({
             ...outcomeArgs,workspace:experiment,asOf});
         assert.equal(outcome.completedFollowupWeeks,j+1);
@@ -799,12 +800,27 @@ test('one-set dose experiment appends an audited executable week after four actu
                 targetPolicyVersion:'rewrite-v1',catalog:EXERCISES,asOf,decision:{
                     experimentWeekId:experimentWeek.id,disposition:'retain_current_dose',confirmed:true,
                     weekId:experiment.plans[0].weeks.at(-1).id,recovery:'adequate',discomfort:'none'}};
-            const decision=await reviewPlanOperation(experiment,decisionRequest);
+            // Reuse the eight actual workout weeks: verify the same real
+            // outcome and exact approval through the browser screen adapter.
+            const decisionFixture=screenFixture(experiment,asOf),ui=decisionFixture.open();
+            const screen=await ui.read();
+            assert.equal(screen.status,'training_screen_ready',JSON.stringify(screen));
+            const report=await ui.readVolumeExperiment({workspaceRevision:experiment.revision});
+            assert.equal(report.status,'volume_experiment_view_ready',JSON.stringify(report));
+            assert.deepEqual(report.outcome,outcome);
+            assert.equal(report.decision,null);
+            const decision=await ui.reviewPlanSettings({workspaceRevision:experiment.revision,
+                kind:'resolve_volume_experiment',decision:decisionRequest.decision});
             assert.equal(decision.status,'operation_review',JSON.stringify(decision));
             assert.equal(decision.mayAutoApply,false);
-            const retained=await accept(experiment,decision);
-            assert.equal(retained.status,'operation_applied_for_persistence',JSON.stringify(retained));
-            const reopened=JSON.parse(JSON.stringify(retained.workspace));
+            assert.equal(decisionFixture.writes(),0);
+            const retained=await ui.acceptPlanSettings({accepted:true,fingerprint:decision.approvalFingerprint});
+            assert.equal(retained.status,'transaction_committed',JSON.stringify(retained));
+            assert.equal(decisionFixture.writes(),1);
+            const reopened=await decisionFixture.store.read(),coldDecision=decisionFixture.open();
+            assert.equal((await coldDecision.read()).status,'training_screen_ready');
+            const coldReport=await coldDecision.readVolumeExperiment({workspaceRevision:reopened.revision});
+            assert.equal(coldReport.decision?.disposition,'retain_current_dose');
             assert.deepEqual(reopened.plans[0].weeks,experiment.plans[0].weeks);
             assert.deepEqual(reopened.coachingReceipts,experiment.coachingReceipts);
             assert.equal(reopened.plans[0].volumeExperimentDecisions[0].disposition,'retain_current_dose');
@@ -842,8 +858,21 @@ test('one-set dose experiment appends an audited executable week after four actu
             const protectedDose=structuredClone(experiment);
             protectedDose.plans[0].weeks.at(-1).protectedSlotIds=['upper:db_curl'];
             assert.equal((await reviewPlanOperation(protectedDose,reversalRequest)).reason,'VOLUME_EXPERIMENT_EVIDENCE_REQUIRED');
-            const accepted=await accept(experiment,reversal);
-            assert.equal(accepted.status,'operation_applied_for_persistence',JSON.stringify(accepted));
+            const reversalFixture=screenFixture(experiment,asOf),reverseUI=reversalFixture.open();
+            assert.equal((await reverseUI.read()).status,'training_screen_ready');
+            const reverseSelection=structuredClone(reversalRequest.volumeExperiment);delete reverseSelection.selectedSlotId;
+            const reverseOptions=await reverseUI.reviewVolumeChange({workspaceRevision:experiment.revision,selection:reverseSelection});
+            assert.equal(reverseOptions.status,'volume_candidates_ready',JSON.stringify(reverseOptions));
+            assert.equal(reversalFixture.writes(),0);
+            const reverseReview=await reverseUI.reviewVolumeChange({workspaceRevision:experiment.revision,
+                selection:{...reverseOptions.selection,selectedSlotId:'upper:db_curl'}});
+            assert.equal(reverseReview.status,'operation_review',JSON.stringify(reverseReview));
+            assert.deepEqual(reverseReview.proposal.plan.weeks.at(-1).sessions,reversedWeek.sessions);
+            const accepted=await reverseUI.acceptPlanSettings({accepted:true,fingerprint:reverseReview.approvalFingerprint});
+            assert.equal(accepted.status,'transaction_committed',JSON.stringify(accepted));
+            assert.equal(reversalFixture.writes(),1);
+            const coldReverse=reversalFixture.open();assert.equal((await coldReverse.read()).status,'training_screen_ready');
+            assert.equal((await coldReverse.readVolumeExperiment({workspaceRevision:accepted.workspace.revision})).reversalPendingOrRecorded,true);
             assert.deepEqual(accepted.workspace.plans[0].weeks.slice(0,-1),experiment.plans[0].weeks);
             assert.deepEqual(accepted.workspace.coachingReceipts,experiment.coachingReceipts);
             assert.equal(applyScheduledWorkoutEvent(accepted.workspace,historyCorrection(accepted.workspace,7)).reason,

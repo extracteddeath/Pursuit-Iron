@@ -61,6 +61,14 @@ export function groupAllowsResolve(state,row){
     if(active&&active.id!==group?.id)return false;
     return !group||orderedRows(state,group).find(r=>r.status==='pending')?.id===row.id;
 }
+// Presentation must follow the same executable row order as the reducer.
+// A started superset alternates slots; stored rows are grouped by exercise.
+// Pending extensions take precedence over ordinary working rows.
+export function nextWorkoutFocusRow(state){
+    if(!Array.isArray(state?.rows))return null;
+    return state.rows.find(r=>r.kind==='extension'&&r.status==='pending')??
+        state.rows.find(r=>r.status==='pending'&&groupAllowsResolve(state,r))??null;
+}
 export function groupAllowsUndo(state,row){
     const group=groupFor(state,row.id);
     if(!group)return true;

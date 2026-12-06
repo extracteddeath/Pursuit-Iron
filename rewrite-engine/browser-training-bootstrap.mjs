@@ -277,6 +277,7 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
         const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('./legacy-app-source.mjs');
         const {reviewInitialTransferContinuity,reviewInitialTransferAssembly}=await import('./legacy-library-stage.mjs');
         const {reviewInitialTransferSettings}=await import('./legacy-settings.mjs');
+        const {reviewInitialContinuousSource}=await import('./legacy-continuous-transfer.mjs');
         if(!owner.writable()){await owner.release();return refused('ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');}
         const run=async(fn,request={})=>{
             if(!owner.writable())return refused('TRANSFER_REVIEW_LEASE_REQUIRED');
@@ -309,6 +310,7 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
         };
         return {status:'exclusive_transfer_review_ready',allowLegacy:false,allowRewrite:false,
             readInventory:()=>run(reviewInitialLegacyTransfer),
+            readContinuousSource:request=>run(reviewInitialContinuousSource,request),
             readProgramming:request=>run(reviewInitialTransferProgramming,request),
             readContinuity:request=>run(reviewInitialTransferContinuity,request),
             readSettings:request=>run(reviewInitialTransferSettings,request),

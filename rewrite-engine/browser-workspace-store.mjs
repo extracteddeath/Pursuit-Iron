@@ -83,7 +83,8 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
                 JSON.stringify(replay.state)!==JSON.stringify(workspace.activeWorkout))
                 fail('WORKSPACE_ACTIVE_REPLAY_CONFLICT');
         }
-        return JSON.stringify({schemaVersion:1,workspace,fingerprint:digest});
+        const raw=JSON.stringify({schemaVersion:1,workspace,fingerprint:digest});
+        return {raw,workspace,fingerprint:digest};
     }
     async function replace(expected,next,restoring=false){
         expected=structuredClone(expected);next=structuredClone(next);
@@ -140,10 +141,16 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
             if(restoring||newAuthority.kind==='fresh'||!await verifyBrowserEngineAuthority(next))fail('INVALID_ENGINE_AUTHORITY_ASSIGNMENT');
         }
         const replacement=await encode(next);
-        return transaction('readwrite',(actual,store,finish)=>{
+        const committed=await transaction('readwrite',(actual,store,finish)=>{
             if(actual!==prior.raw){finish(false);return;}
-            store.put(replacement,KEY);finish(true);
+            store.put(replacement.raw,KEY);finish(true);
         });
+        // encode already independently verified normalized bytes and active
+        // replay. Reuse that exact immutable snapshot only after IDB commits.
+        // Every subsequent read still fetches durable raw bytes; any changed
+        // bytes force full decode/hash/replay, including a competing writer.
+        if(committed&&!closed)cached=replacement;
+        return committed;
     }
     return {
         close,
@@ -152,7 +159,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
         assertCurrent:current,
         async initializeEmpty({accepted}={}){
             if(accepted!==true)fail('EXPLICIT_WORKSPACE_INITIALIZATION_REQUIRED');
-            const raw=await encode({revision:0,plans:[],history:[],activeWorkout:null});
+            const {raw}=await encode({revision:0,plans:[],history:[],activeWorkout:null});
             return transaction('readwrite',(prior,store,finish)=>{
                 if(prior!==null){finish(false);return;}
                 store.add(raw,KEY);finish(true);
@@ -164,7 +171,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
             const sourceEmpty=()=>storage.getItem('wpb:v1')===null&&storage.getItem('wpb:live')===null&&
                 storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null;
             if(!sourceEmpty()||!await verifyFreshAuthorityGenesis(workspace))fail('FRESH_AUTHORITY_SOURCE_NOT_EMPTY');
-            const raw=await encode(workspace);
+            const {raw}=await encode(workspace);
             return transaction('readwrite',(prior,store,finish)=>{
                 if(prior!==null||!sourceEmpty()){finish(false);return;}
                 store.add(raw,KEY);finish(true);
@@ -185,7 +192,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
                     return refuse(fresh.reason??'INITIAL_TRANSFER_ASSEMBLY_STALE');
                 const next={...fresh.workspace,initialTransferAssembly:{proposal:fresh.proposal,approvalFingerprint:fresh.approvalFingerprint}};
                 if(!await verifyInitialTransferAssemblyReceipt(next))return refuse('INVALID_INITIAL_TRANSFER_RECEIPT');
-                const raw=await encode(next),archive=next.legacyLibraryStage.archive;
+                const {raw}=await encode(next),archive=next.legacyLibraryStage.archive;
                 const exactSource=()=>storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&
                     storage.getItem('wpb:v1')===archive.store&&storage.getItem('wpb:live')===archive.live;
                 if(!exactSource())return refuse('LEGACY_LIBRARY_INVENTORY_STALE');

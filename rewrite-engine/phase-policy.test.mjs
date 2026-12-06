@@ -112,3 +112,51 @@ test('cross-block split drift requires explicit consent and hard ceilings cannot
     high.phases[0].doseCurve.exitPermille=2000;
     assert.equal(compileCyclePolicy(high).reason,'PHASE_DOSE_EXCEEDS_REVIEWED_MAXIMUM');
 });
+
+test('provisional direct floor quantization is opt-in and never rounds fractional or explicit curves',()=>{
+    const raw=fixture();
+    const t=raw.athleteDoseBounds.find(t=>t.id==='direct.triceps');
+    Object.assign(t,{min:6727,preferred:9000,max:10000});
+    raw.athleteDoseBounds.push({id:'fractional.triceps',min:6727,preferred:9000,max:10000,weight:3});
+    const get=(r,id)=>r.contract.blocks[0].weeks[0].targets.find(t=>t.id===id);
+    const strict=compileCyclePolicy(raw);
+    assert.equal(get(strict,'direct.triceps').min,6055);
+    raw.provisionalDirectFloorQuantization={kind:'nearest_whole_reference_v1',targetIds:['direct.triceps']};
+    const rounded=compileCyclePolicy(raw);
+    assert.equal(get(rounded,'direct.triceps').min,6000);
+    assert.equal(get(rounded,'direct.triceps').preferred,get(strict,'direct.triceps').preferred);
+    assert.equal(get(rounded,'direct.triceps').max,10000);
+    assert.deepEqual(get(rounded,'fractional.triceps'),get(strict,'fractional.triceps'));
+    raw.phases[0].targetMinimumCurves={'direct.triceps':{entryPermille:900,exitPermille:1000}};
+    assert.equal(get(compileCyclePolicy(raw),'direct.triceps').min,6055);
+    raw.retentionWeeks=[{}];
+    assert.equal(compileCyclePolicy(raw).reason,'INVALID_PROVISIONAL_DIRECT_QUANTIZATION');
+});
+
+test('observed reference near miss adjusts only exact failed week; preferred and protected bounds stay strict',()=>{
+    const raw=fixture();
+    const t=raw.athleteDoseBounds.find(t=>t.id==='direct.triceps');
+    Object.assign(t,{min:6727,preferred:9000,max:10000});
+    raw.athleteDoseBounds.push({id:'fractional.triceps',min:6800,preferred:9000,max:10000,weight:3});
+    const strict=compileCyclePolicy(raw);
+    raw.provisionalNearMissReview={kind:'observed_reference_near_miss_v1',entries:[
+        {absoluteWeek:1,id:'direct.triceps',actual:6000,minimum:6055},
+        {absoluteWeek:1,id:'fractional.triceps',actual:6000,minimum:6120}]};
+    const rounded=compileCyclePolicy(raw);
+    assert.equal(rounded.status,'policy_compiled',JSON.stringify(rounded));
+    const get=(r,w,id)=>r.contract.blocks[0].weeks[w].targets.find(t=>t.id===id);
+    for(const id of ['direct.triceps','fractional.triceps']){
+        assert.equal(get(rounded,0,id).min,6000);
+        assert.equal(get(rounded,0,id).preferred,get(strict,0,id).preferred);
+        assert.equal(get(rounded,0,id).max,get(strict,0,id).max);
+        assert.deepEqual(get(rounded,1,id),get(strict,1,id));
+    }
+    const bad=structuredClone(raw);bad.provisionalNearMissReview.entries[0].actual=5000;
+    assert.equal(compileCyclePolicy(bad).reason,'INVALID_PROVISIONAL_NEAR_MISS_REVIEW');
+    const stale=structuredClone(raw);stale.provisionalNearMissReview.entries[0].minimum=6054;
+    assert.equal(compileCyclePolicy(stale).reason,'PROVISIONAL_NEAR_MISS_CONFLICT');
+    const explicit=structuredClone(raw);explicit.phases[0].targetMinimumCurves={'direct.triceps':{entryPermille:900,exitPermille:1000}};
+    assert.equal(compileCyclePolicy(explicit).reason,'PROVISIONAL_NEAR_MISS_CONFLICT');
+    raw.lockedWeeks=[{}];
+    assert.equal(compileCyclePolicy(raw).reason,'INVALID_PROVISIONAL_NEAR_MISS_REVIEW');
+});

@@ -81,6 +81,14 @@ test('migrated physical load convention rejects a later stock basis change while
     const body=id=>reviewGymBinding(w,{slotId:'pushup',exerciseId:'pushup',equipmentInstanceId:id}).binding;
     assert.equal(validateGymBindings(w,bw,[body('body')]).status,'gym_bindings_ready');
     assert.equal(validateGymBindings(w,bw,[body('loaded')]).reason,'LEGACY_LOAD_CONVENTION_STOCK_MISMATCH');
+    // Generic loading is calibration-only; a reviewed fixed stock can be
+    // used, not a conflicting named physical convention or zero-only stock.
+    const generic={exercises:[{slotId:'bench',exerciseId:'barbell_bench',prescription:{legacyLoadingConvention:'external_load'}}]};
+    assert.equal(validateGymBindings(w,generic,[bind('fixed-bar')]).status,'gym_bindings_ready');
+    for(const id of ['bar','wrong-smith','wrong-dumbbell'])
+        assert.equal(validateGymBindings(w,generic,[bind(id)]).reason,'LEGACY_LOAD_CONVENTION_STOCK_MISMATCH');
+    const genericBody={exercises:[{slotId:'pushup',exerciseId:'pushup',prescription:{legacyLoadingConvention:'external_load'}}]};
+    assert.equal(validateGymBindings(w,genericBody,[body('body')]).reason,'LEGACY_LOAD_CONVENTION_STOCK_MISMATCH');
     const ordinary={exercises:[{slotId:'bench',exerciseId:'barbell_bench'}]};
     assert.equal(validateGymBindings(w,ordinary,[bind('fixed-bar')]).status,'gym_bindings_ready');
 });

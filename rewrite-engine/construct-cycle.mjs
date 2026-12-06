@@ -279,7 +279,11 @@ export function constructCycle(input){
                 }
             }
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
-            const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true};
+            const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true,
+                ...(policy.allocationPolicy==='capacity_balanced_v1'?{allocationPolicy:policy.allocationPolicy,
+                    capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,
+                        predecessor!==null&&policy.maximumPreviousSetRatioPermille!==null?
+                            Math.floor(predecessor*policy.maximumPreviousSetRatioPermille/1000):600)}:{})};
             // Preserve a descending source strength/intensification
             // workload when adding optional accessory work. Carry forward
             // no more additional sets than the preceding revised week

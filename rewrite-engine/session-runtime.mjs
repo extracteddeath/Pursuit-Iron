@@ -3,6 +3,7 @@ import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmen
 import {timerIdentity} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
 import {validReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
+import {validLegacyAdvancedIssued} from './legacy-advanced-progression.mjs';
 import {validTemporaryLoad} from './temporary-load.mjs';
 import {validStrengthScheme} from './strength-scheme.mjs';
 import {validIssuedBridge} from './rep-flex.mjs';
@@ -87,6 +88,7 @@ function issueWorkoutWithPolicy(input,replaying){
         }
         if(position<1||position>20)return refuse('INVALID_WORKING_SET_COUNT');
         const scheme=exercise.strengthScheme,working=exercise.targets.filter(t=>t.kind==='working');
+        if(exercise.legacyAdvancedIssuance!==undefined&&!validLegacyAdvancedIssued(exercise,input))return refuse('INVALID_LEGACY_ADVANCED_ISSUANCE');
         if(exercise.legacyPercentage!==undefined&&!validReviewedLegacyPercentage(exercise,input))
             return refuse('INVALID_LEGACY_PERCENTAGE_ISSUANCE');
         if(exercise.percentageProtocol!==undefined&&(
@@ -158,6 +160,8 @@ function issueWorkoutWithPolicy(input,replaying){
         return refuse('INVALID_TEMPORARY_SESSION');
     const pairing=compileRuntimeGroups(input,rows);
     if(pairing.status!=='groups_ready')return refuse(pairing.reason);
+    if(input.exercises.some(e=>e.legacyAdvancedIssuance&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
+        return refuse('LEGACY_ADVANCED_PAIRING_NOT_REVIEWED');
     if(input.exercises.some(e=>e.legacyPercentage&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
         return refuse('LEGACY_PERCENTAGE_GROUP_NOT_SUPPORTED');
     if(input.exercises.some(e=>e.manualEffort&&pairing.groups.some(g=>g.optionIds.includes(e.identity.slotId))))
@@ -229,7 +233,7 @@ export function reduceWorkout(state,event){
             (row.kind==='warmup'&&(issued.technique||issued.strengthScheme||issued.percentageProtocol||
                 row.target.owner!=='prescription'))||
             (group&&!['superset','ordered_sequence'].includes(group.kind))||
-            (row.kind==='extension'&&!issued.technique)||issued.legacyPercentage||
+            (row.kind==='extension'&&!issued.technique)||issued.legacyPercentage||issued.legacyAdvancedIssuance||
             (issued.percentageProtocol&&(
                 row.kind!=='working'||row.target.owner!=='prescription'||
                 !['531','531beg'].includes(issued.percentageProtocol.scheme)||
@@ -446,6 +450,7 @@ export function workoutReceipts(state){
         const slotId=group[0].identity.slotId,mixed=mixedSlots.has(slotId),all=slots.get(slotId);
         const context=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.progressionContext;
         const manualEffort=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.manualEffort;
+        const legacyAdvancedIssuance=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.legacyAdvancedIssuance;
         const scheme=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.strengthScheme;
         const percentage=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId);
         const temporaryLoad=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.temporaryLoad;
@@ -458,6 +463,7 @@ export function workoutReceipts(state){
                 dayId:state.issuance.dayId}:{}),
             ...(context?{progressionContext:structuredClone(context)}:{}),
             ...(manualEffort?{manualEffort:structuredClone(manualEffort)}:{}),
+            ...(legacyAdvancedIssuance?{legacyAdvancedIssuance:structuredClone(legacyAdvancedIssuance)}:{}),
             ...(scheme?{strengthScheme:structuredClone(scheme)}:{}),
             ...(percentage?.legacyPercentage?{legacyPercentage:structuredClone(percentage.legacyPercentage)}:{}),
             ...(percentage?.percentageProtocol?{percentageProtocol:structuredClone(percentage.percentageProtocol),

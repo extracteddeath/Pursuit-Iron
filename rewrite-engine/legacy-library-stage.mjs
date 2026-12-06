@@ -7,6 +7,37 @@ const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb
 const ownerReady=o=>typeof o?.require==='function'&&typeof o?.writable==='function'&&o.writable();
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const validBase=w=>validateWorkspace(w)&&!w.activeWorkout&&w.plans.length===0&&w.legacyLibraryMaterialization===undefined;
+// The full stage payload and raw archive are still fingerprinted every time.
+// Memoize only successful, exact continuous archive replays during this
+// process to avoid reconstructing an entire queued round on each read.
+const verifiedContinuousArchives=new Set();
+ 
+// Raw inventory blockers remain immutable evidence. An explicitly accepted
+// rehearsal disposition resolves only its own exact supported source issues
+// for an inactive archive, never a global blocker or a production handoff.
+// Durable verification independently replays the candidate from raw bytes.
+export function unresolvedStageBlockers(inventory,batch){
+    return inventory.blockers.filter(b=>{
+        if(b.reason!=='LEGACY_SOURCE_REQUIRES_REVIEW')return true;
+        const source=inventory.sources.find(s=>s.kind===b.kind&&s.id===b.id);
+        const result=batch.results.find(r=>r.kind===b.kind&&r.sourceId===b.id);
+        if(!source||!equal(source.issues,b.issues)||!result||
+            result.continuousRehearsal!==true||result.status!=='suffix_reviewed'||
+            result.continuousRequest?.acceptInactiveSourceArchive!==true||
+            result.continuousRequest?.disposition!=='migrate_continuous_rehearsal'||
+            result.candidate?.activationBlocked!==true||result.candidate?.mayWrite!==false||
+            result.candidate?.rawFingerprint!==inventory.rawFingerprint||
+            result.candidate?.inventoryFingerprint!==batch.inventoryFingerprint||
+            result.candidate?.renewalConstraintReview?.status!=='renewal_baseline_review'||
+            result.candidate?.queuedPreferences!==null&&result.candidate?.queuedRenewalReview?.status!=='queued_renewal_review')
+            return true;
+        const supported=b.kind==='cycle'&&result.candidate.mode==='auto_coach'?
+            ['AUTO_COACH_CONTINUATION_REQUIRES_REVIEW']:
+            b.kind==='program'&&result.candidate.mode==='endless'?
+                ['PROGRAM_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW','ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW']:null;
+        return !supported||!equal([...b.issues].sort(),[...supported].sort());
+    });
+}
 
 // A durable migration checkpoint is only a read-only archive plus reviewed
 // candidates. It does not activate a plan, populate performance receipts,
@@ -28,11 +59,12 @@ export async function verifyLibraryStageArchive(w){
             a.batch.rawFingerprint!==a.inventory.rawFingerprint||
             a.batch.activationBlocked!==true||a.inventory.activationBlocked!==true||
             a.batch.mayWrite!==false||a.inventory.mayWrite!==false||
-            a.batch.unresolvedSources!==0||a.inventory.blockers.length||
+            a.batch.unresolvedSources!==0||
             !Array.isArray(a.batch.results)||!Array.isArray(a.inventory.sources)||
             a.batch.results.length!==a.inventory.sources.length||
             a.batch.reviewedSources!==a.inventory.sources.length||
-            !equal(a.batch.inventoryBlockers,a.inventory.blockers))return false;
+            !equal(a.batch.inventoryBlockers,a.inventory.blockers)||
+            unresolvedStageBlockers(a.inventory,a.batch).length)return false;
         // Rebuild the inventory from the archived original bytes. Hashes
         // alone only prove internal consistency: a self-consistent edited
         // archive manifest could otherwise omit a saved program or history.
@@ -47,7 +79,25 @@ export async function verifyLibraryStageArchive(w){
         const seen=new Set(),ids=new Set();
         for(const r of a.batch.results){
             const identity=JSON.stringify([r.kind,r.sourceId]);
-            if(seen.has(identity)||!a.inventory.sources.some(s=>s.kind===r.kind&&s.id===r.sourceId&&!s.issues.length))return false;
+            const source=a.inventory.sources.find(s=>s.kind===r.kind&&s.id===r.sourceId);
+            if(seen.has(identity)||!source||(r.continuousRehearsal!==true&&source.issues.length)||
+                (r.continuousRehearsal!==undefined&&r.continuousRehearsal!==true))return false;
+            if(r.continuousRehearsal===true){
+                if(r.status!=='suffix_reviewed'||r.continuousRequest?.disposition!=='migrate_continuous_rehearsal'||
+                    r.continuousRequest.sourceId!==r.sourceId||r.continuousRequest.kind!==r.kind||r.continuousRequest.newPlanId!==r.newPlanId||
+                    r.candidate?.rawFingerprint!==a.inventory.rawFingerprint||r.candidate?.inventoryFingerprint!==a.batch.inventoryFingerprint||
+                    r.candidate?.sourceFingerprint!==r.sourceFingerprint||!r.candidate?.plan?.continuous||
+                    r.candidate.renewalConstraintReview?.status!=='renewal_baseline_review'||
+                    r.candidate.queuedPreferences!==null&&r.candidate.queuedRenewalReview?.status!=='queued_renewal_review')return false;
+                if(!verifiedContinuousArchives.has(integrityFingerprint)){
+                    const {EXERCISES}=await import('../modules/engine-api.js');
+                    const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
+                    const replay=await reviewLegacyContinuousTransfer(archiveStorage,{...structuredClone(r.continuousRequest),
+                        ownership:{require(){},writable:()=>true},baseCatalog:EXERCISES,inventoryFingerprint:a.batch.inventoryFingerprint});
+                    if(replay.status!=='legacy_continuous_transfer_review'||replay.reviewFingerprint!==r.candidateFingerprint||
+                        !equal(replay.proposal,r.candidate))return false;
+                }
+            }
             if(r.status==='completed_cycle_archived'){
                 if(r.kind!=='cycle'||r.newPlanId!==undefined||r.candidate!==undefined)return false;
                 const reviewed=await reviewCompletedLegacyCycleArchive(archiveStorage,a.inventory,r.sourceId);
@@ -60,6 +110,10 @@ export async function verifyLibraryStageArchive(w){
                 await fingerprint(r.candidate)!==r.candidateFingerprint||
                 !validateWorkspace({revision:0,plans:[r.candidate.plan]}))return false;
             seen.add(identity);ids.add(r.newPlanId);
+        }
+        if(a.batch.results.some(r=>r.continuousRehearsal===true)){
+            if(verifiedContinuousArchives.size>=4)verifiedContinuousArchives.delete(verifiedContinuousArchives.values().next().value);
+            verifiedContinuousArchives.add(integrityFingerprint);
         }
         return true;
     }catch{return false;}
@@ -83,8 +137,10 @@ export async function reviewLibraryStage(workspace,storage,{ownership,inventory,
         }else if(replaceStageFingerprint!==undefined)return fail('EXACT_PRIOR_LIBRARY_STAGE_REQUIRED');
         const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
         if(batch.status!=='legacy_library_candidates_reviewed')return batch;
-        if(batch.packet.unresolvedSources||batch.packet.inventoryBlockers.length)
-            return fail('COMPLETE_RESOLVED_LIBRARY_REQUIRED',{unresolvedSources:batch.packet.unresolvedSources,blockers:batch.packet.inventoryBlockers});
+        const unresolvedBlockers=unresolvedStageBlockers(inventory.packet,batch.packet);
+        if(batch.packet.unresolvedSources||unresolvedBlockers.length)
+            return fail('COMPLETE_RESOLVED_LIBRARY_REQUIRED',{unresolvedSources:batch.packet.unresolvedSources,blockers:unresolvedBlockers,
+                sources:batch.packet.results.filter(r=>r.status==='source_unresolved').map(({kind,sourceId,reason,detail})=>({kind,sourceId,reason,detail}))});
         const archive=rawOf(storage);
         if(await fingerprint(archive)!==inventory.packet.rawFingerprint||!ownerReady(ownership))
             return fail('LEGACY_LIBRARY_INVENTORY_STALE');
@@ -177,10 +233,23 @@ async function reviewCandidateContinuity(workspace,storage,{ownership,baseCatalo
             if(result.status==='completed_cycle_archived'){
                 sources.push({kind:result.kind,sourceId:result.sourceId,status:result.status});continue;
             }
-            const captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog});
-            if(captured.status!=='legacy_app_source_ready'||captured.sourceFingerprint!==result.sourceFingerprint)
-                return refuse('CUTOVER_SOURCE_CHANGED',result.sourceId);
-            const cursor=captured.packet.cursor,plan=structuredClone(result.candidate.plan);
+            let captured,cursor;const plan=structuredClone(result.candidate.plan);
+            if(result.continuousRehearsal===true){
+                // This is a complete-library *rehearsal*, never an authority
+                // transfer. The separate adapter rebuilt the exact source
+                // cursor in the reviewed batch. A strict schedule still
+                // requires a dedicated source mapping, not a downgrade.
+                cursor=result.candidate.cursor;
+                const choice=calendarChoices?.find(c=>c.planId===plan.id);
+                if(choice?.mode!=='flexible')return refuse('CONTINUOUS_REHEARSAL_EXACT_FLEXIBLE_CHOICE_REQUIRED',result.sourceId);
+                plan.legacyContinuousRehearsal={schemaVersion:1,sourceId:result.sourceId,sourceFingerprint:result.sourceFingerprint,
+                    candidateFingerprint:result.candidateFingerprint,rawFingerprint:inventory.packet.rawFingerprint,activationBlocked:true};
+            }else{
+                captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog});
+                if(captured.status!=='legacy_app_source_ready'||captured.sourceFingerprint!==result.sourceFingerprint)
+                    return refuse('CUTOVER_SOURCE_CHANGED',result.sourceId);
+                cursor=captured.packet.cursor;
+            }
             if(plan.legacyPercentageMigration)
                 return refuse('PERCENTAGE_ACTIVATION_REQUIRES_REVIEW',result.sourceId);
             if(!plan.calendar){
@@ -189,7 +258,7 @@ async function reviewCandidateContinuity(workspace,storage,{ownership,baseCatalo
                 plan.calendar=initialized.calendar;
             }
             const choice=calendarChoices?.find(c=>c.planId===plan.id);
-            const schedule=reviewedLegacySchedule(captured,result.candidate,plan,choice,today);
+            const schedule=result.continuousRehearsal===true?{status:'calendar_ready',calendar:plan.calendar}:reviewedLegacySchedule(captured,result.candidate,plan,choice,today);
             if(schedule.status!=='calendar_ready')return refuse('CUTOVER_SAVED_SCHEDULE_UNRESOLVED',{sourceId:result.sourceId,reason:schedule.reason});
             plan.calendar=schedule.calendar;
             const view=calendarToday(plan,today);
@@ -205,7 +274,7 @@ async function reviewCandidateContinuity(workspace,storage,{ownership,baseCatalo
                         dayId:view.next?.dayId??null}:null});
             plans.push(plan);
             sources.push({kind:result.kind,sourceId:result.sourceId,status:'cursor_preserved',
-                newPlanId:plan.id,next:structuredClone(cursor),workingSets:plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0),
+                newPlanId:plan.id,next:structuredClone(cursor),...(result.continuousRehearsal===true?{continuousRehearsal:true,activationBlocked:true}:{}),workingSets:plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0),
                 calendar:{mode:view.mode,nextDate:view.next.date,issueEligibleToday:view.issueEligible,explicitChoice:choice!==undefined}});
         }
         if(!validateWorkspace({...workspace,plans}))return refuse('CUTOVER_PLAN_LIBRARY_INVALID');
@@ -253,7 +322,7 @@ export async function reviewInitialTransferContinuity(storage,{ownership,baseCat
         if(prepared.status!=='initial_transfer_prepared')return refuse(prepared.reason??'TRANSFER_PROGRAMMING_UNRESOLVED');
         const {inventory,batch,requests}=prepared;
         if(batch.reviewFingerprint!==programmingFingerprint)return refuse('TRANSFER_PROGRAMMING_REVIEW_STALE');
-        if(batch.packet.unresolvedSources||batch.packet.inventoryBlockers.length)
+        if(batch.packet.unresolvedSources||unresolvedStageBlockers(inventory.packet,batch.packet).length)
             return refuse('COMPLETE_RESOLVED_LIBRARY_REQUIRED');
         if(dayNumber(today)===null)return refuse('EXPLICIT_REVIEW_DATE_REQUIRED');
         const planned=requests.filter(r=>r.disposition!=='archive_completed_cycle');

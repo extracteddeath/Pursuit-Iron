@@ -23,6 +23,31 @@ export function compileCyclePolicy(input){
         !integer(t.min,0,t.max)||!integer(t.preferred,t.min,t.max)||
         !integer(t.weight,1,100))||new Set(bounds.map(t=>t.id)).size!==bounds.length)
         return invalid('INVALID_ATHLETE_DOSE_BOUNDS',null);
+    // Explicit opt-in for provisional automatic reference floors only.
+    // Strict default remains unchanged for reviewed or authored policies.
+    const quantization=input.provisionalDirectFloorQuantization;
+    if(quantization!==undefined&&(!quantization||quantization.kind!=='nearest_whole_reference_v1'||
+        !Array.isArray(quantization.targetIds)||!quantization.targetIds.length||
+        new Set(quantization.targetIds).size!==quantization.targetIds.length||
+        quantization.targetIds.some(id=>!id.startsWith('direct.')||!bounds.some(t=>t.id===id))||
+        input.predecessorWeek||input.retentionWeeks?.length||input.lockedWeeks?.length||input.swapRetentionWeeks?.length))
+        return invalid('INVALID_PROVISIONAL_DIRECT_QUANTIZATION',null);
+    const quantizedIds=new Set(quantization?.targetIds??[]);
+    // Evidence-bounded numerical reference review, never an adjustment
+    // to a measured or explicitly reviewed hard floor. Each entry binds
+    // an exact failed week, exact old minimum and observed achieved dose.
+    const near=input.provisionalNearMissReview;
+    if(near!==undefined&&(!near||near.kind!=='observed_reference_near_miss_v1'||
+        !Array.isArray(near.entries)||!integer(near.entries.length,1,24)||
+        new Set(near.entries.map(e=>e?.absoluteWeek+':'+e?.id)).size!==near.entries.length||
+        near.entries.some(e=>!e||!integer(e.absoluteWeek,1,104)||!key(e.id)||!bounds.some(t=>t.id===e.id)||
+            !integer(e.actual,1,600000)||!integer(e.minimum,e.actual+1,600000)||
+            (e.id.startsWith('direct.')?(e.actual%1000!==0||e.minimum-e.actual>500):
+                e.id.startsWith('fractional.')?(e.minimum-e.actual>250):true))||
+        input.predecessorWeek||input.retentionWeeks?.length||input.lockedWeeks?.length||input.swapRetentionWeeks?.length))
+        return invalid('INVALID_PROVISIONAL_NEAR_MISS_REVIEW',null);
+    const nearByWeek=new Map((near?.entries??[]).map(e=>[e.absoluteWeek+':'+e.id,e]));
+    const consumed=new Set();
     let total=0;
     const ids=new Set(),blocks=[];
     for(const phase of input.phases){
@@ -59,8 +84,21 @@ export function compileCyclePolicy(input){
                 const c=Object.hasOwn(overrides,t.id)?overrides[t.id]:phase.doseCurve;
                 const scale=lerp(c.entryPermille,c.exitPermille,index,phase.weeks);
                 const minimum=minimumCurves[t.id]??c;
-                const min=Math.ceil(t.min*lerp(minimum.entryPermille,minimum.exitPermille,index,phase.weeks)/1000);
-                const preferred=Math.max(min,Math.round(t.preferred*scale/1000));
+                const rawMin=Math.ceil(t.min*lerp(minimum.entryPermille,minimum.exitPermille,index,phase.weeks)/1000);
+                // A provisional 6.054-set floor is six executable sets,
+                // not seven. Leave explicit target curves, positive floor
+                // identity, preferred dose, fractional ledgers and ceilings
+                // intact. Never quantize a non-reference input implicitly.
+                let min=quantizedIds.has(t.id)&&!Object.hasOwn(minimumCurves,t.id)&&!Object.hasOwn(overrides,t.id)&&rawMin>0?
+                    Math.max(1000,Math.round(rawMin/1000)*1000):rawMin;
+                const nearKey=(total-phase.weeks+index+1)+':'+t.id;
+                const observed=nearByWeek.get(nearKey);
+                if(observed){
+                    if(Object.hasOwn(minimumCurves,t.id)||Object.hasOwn(overrides,t.id)||min!==observed.minimum)
+                        return invalid('PROVISIONAL_NEAR_MISS_CONFLICT',{phaseId:phase.id,targetId:t.id});
+                    min=observed.actual;consumed.add(nearKey);
+                }
+                const preferred=Math.max(observed?rawMin:min,Math.round(t.preferred*scale/1000));
                 if(preferred>t.max)return invalid('PHASE_DOSE_EXCEEDS_REVIEWED_MAXIMUM',
                     {phaseId:phase.id,week:index+1,targetId:t.id,min,preferred,maximum:t.max});
                 targets.push({...t,min,preferred});
@@ -85,6 +123,7 @@ export function compileCyclePolicy(input){
         blocks.push({id:phase.id,phase:phase.phase,weeks,
             allowSplitChangeFromPrevious:phase.allowSplitChangeFromPrevious===true});
     }
+    if(consumed.size!==nearByWeek.size)return invalid('PROVISIONAL_NEAR_MISS_WEEK_UNAVAILABLE',null);
     return {status:'policy_compiled',policyVersion:input.policyVersion,contract:{
         catalog:input.catalog,equipment:input.equipment,allowBodyweight:input.allowBodyweight,
         excludedExerciseIds:input.excludedExerciseIds,predecessorWeek:input.predecessorWeek,

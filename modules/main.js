@@ -153,7 +153,7 @@ function TransferReviewPage({Inventory,transfer}){
         _jsxs("div",{className:"wpb-scroll wpb-page-scroll",children:[
             _jsx("p",{children:"Training is paused in this window while you review the saved data. The current engine has not been replaced."}),
             transfer.savedTransfer?_jsx(SavedTransferRecovery,{transfer}):
-                _jsx(Inventory,{isolated:true,readInventory:transfer.readInventory,readProgramming:transfer.readProgramming,readContinuity:transfer.readContinuity,readSettings:transfer.readSettings,reviewAssembly:transfer.reviewAssembly,saveAssembly:transfer.saveAssembly,onSaved:()=>globalThis.location.reload(),onBusyChange:setWorking})
+                _jsx(Inventory,{isolated:true,readInventory:transfer.readInventory,readContinuousSource:transfer.readContinuousSource,readProgramming:transfer.readProgramming,readContinuity:transfer.readContinuity,readSettings:transfer.readSettings,reviewAssembly:transfer.reviewAssembly,saveAssembly:transfer.saveAssembly,onSaved:()=>globalThis.location.reload(),onBusyChange:setWorking})
         ]}),
         !transfer.savedTransfer&&_jsx(UiAction,{variant:"tonal",disabled:working,onClick:leaveTransferReview,children:"Return to current training"})
     ]});

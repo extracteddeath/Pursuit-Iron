@@ -502,6 +502,28 @@ test('saved equal-set noninterfering supersets preserve exact identities and exp
     assert.equal(reviewLegacyPairs({...args,session:protectedPair}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
     const overlapping=structuredClone(session);overlapping.rows[1].exerciseId='db_curl';
     assert.equal(reviewLegacyPairs({...args,session:overlapping}).reason,'SUPERSET_MUSCLE_INTERFERENCE');
+    // Source-bound, explicitly owned terminal finisher, not an automatic
+    // same-muscle superset. No fictional time credit or changed row dose.
+    const finisher={dayId:'d',rows:[row('d:0','hammer'),row('d:1','reverse-curl')].map(e=>({
+        ...e,protected:true,ownership:{sets:'user'}}))};
+    const before=structuredClone(finisher);
+    const serial=reviewLegacyPairs({...args,session:finisher});
+    assert.equal(serial.status,'legacy_pairs_ready',JSON.stringify(serial));
+    assert.deepEqual(serial.pairs,[{id:'d:pair:0',kind:'ordered_sequence',optionIds:['d:0','d:1']}]);
+    assert.deepEqual(serial.executionGroups,[{...serial.pairs[0],dayId:'d',schedule:null}]);
+    assert.equal(serial.legacySavings,135);assert.equal(serial.rewriteSavings,0);
+    assert.deepEqual(finisher,before);
+    assert.equal(reviewLegacyPairs({...args,session:finisher,authorized:false}).reason,'LEGACY_PAIR_REVIEW_REQUIRED');
+    const methodOnly=structuredClone(finisher);methodOnly.rows[0].ownership={progressionStyle:'user'};
+    assert.equal(reviewLegacyPairs({...args,session:methodOnly}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const reversed=structuredClone(finisher);reversed.rows.reverse();
+    assert.equal(reviewLegacyPairs({...args,session:reversed}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const nonterminal=structuredClone(finisher);nonterminal.rows.push({...row('d:2','db_curl'),supersetGroup:null});
+    assert.equal(reviewLegacyPairs({...args,session:nonterminal}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const advanced=structuredClone(finisher);advanced.rows[1].sourceTechnique={type:'myoreps'};
+    assert.equal(reviewLegacyPairs({...args,session:advanced}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const cold=JSON.parse(JSON.stringify(finisher));
+    assert.deepEqual(reviewLegacyPairs({...args,session:cold}),serial);
 });
 test('a generated legacy program with an explicitly saved compatible pair converts through the audited candidate',async()=>{
     let fixture=null;
@@ -1349,15 +1371,58 @@ test('saved Auto Coach, loop cycles and Endless cannot silently become finite pl
         'LEGACY_APP_CAPTURE_UNRESOLVED');
 });
 
+// Actual runtime events on test-only state. When a materialized fixture
+// supplies a store, use the real transactional controller for every event.
+async function completeDetachedSourceRound(shadow,today,prefix,store=null){
+    const sessionCount=shadow.plans[0].weeks.filter(w=>w.status==='planned').reduce((n,w)=>n+w.sessions.length,0),
+        workoutOffset=(shadow.finishedWorkouts??[]).length;
+    const controller=createBrowserTrainingController(store??{read:async()=>structuredClone(shadow),
+        compareAndSwap:async()=>{throw Error('Detached preview must never persist through controller');}});
+    for(let i=0;i<sessionCount;i++){
+        const date=new Date(Date.parse(today+'T15:00Z')+i*86400000).toISOString().slice(0,10),issuedAt=Date.parse(date+'T15:00Z');
+        const plan=shadow.plans[0],next=calendarToday(plan,date),week=plan.weeks.find(w=>w.id===next.next.weekId),session=week.sessions.find(s=>s.dayId===next.next.dayId);
+        const equipment=session.exercises.map(e=>{
+            const instance='round-stock-'+e.exerciseId,prior=(shadow.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.identity.equipmentInstanceId===instance);
+            return {slotId:e.slotId,gymId:prefix+'-test-gym',equipmentInstanceId:instance,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},...(!prior?{calibrationLoad:40}:{})};
+        });
+        const req={expectedWorkspaceRevision:shadow.revision,expectedPlanRevision:plan.revision,planId:plan.id,sessionId:next.next.id,
+            today:date,issuedAt,workoutId:prefix+'-actual-'+(workoutOffset+i),equipment};
+        const review=await controller.reviewStart(req);
+        assert.equal(review.status,'workout_start_review',JSON.stringify({week:week.absoluteWeek,day:session.dayId,reason:review.reason,detail:review.detail}));
+        const issued=store?await controller.start(review.request):startScheduledWorkout(shadow,review.request);
+        assert.equal(issued.status,'training_ready',JSON.stringify(issued.reason));shadow=issued.workspace;
+        let guard=0;
+        while(shadow.activeWorkout.rows.some(r=>r.status==='pending')){
+            const state=shadow.activeWorkout,row=state.rows.find(r=>r.status==='pending');
+            assert.ok(++guard<=200,'bounded actual session rows');
+            const event={id:state.workoutId+':'+(state.revision+1),workoutId:state.workoutId,type:'complete',
+                expectedRevision:state.revision,at:state.lastEventAt+1000,rowId:row.id,
+                actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:Math.max(row.issuedTarget.rir??2,3),unit:'lb'}};
+            const eventRequest={expectedWorkspaceRevision:shadow.revision,today:date,event};
+            const completed=store?await controller.event(eventRequest):applyScheduledWorkoutEvent(shadow,eventRequest);
+            assert.equal(completed.status,'training_ready',JSON.stringify({week:week.absoluteWeek,slot:row.identity.slotId,reason:completed.reason}));
+            shadow=completed.workspace;
+        }
+        const state=shadow.activeWorkout,finishRequest={expectedWorkspaceRevision:shadow.revision,today:date,
+            event:{id:state.workoutId+':finish',workoutId:state.workoutId,type:'finish',expectedRevision:state.revision,at:state.lastEventAt+1000}};
+        const finished=store?await controller.event(finishRequest):applyScheduledWorkoutEvent(shadow,finishRequest);
+        assert.equal(finished.status,'training_ready',JSON.stringify(finished.reason));shadow=JSON.parse(JSON.stringify(finished.workspace));
+    }
+    return {workspace:shadow,asOf:Date.parse(today+'T15:00Z')+sessionCount*86400000,sessionCount};
+}
+
 test('read-only continuous source rehearsal preserves round, queued settings and explicit permissions',async()=>{
     const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
     const {continuousPreset}=await import('./continuous-policy.mjs');
     const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'auto_coach',
-        config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',
+        config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',equipment:[...config.equipment,'inclinebench'],
             noSupersets:true,noBodyweight:true,progressionStyle:'double'},
         adaptTrainingSplit:false,makeId:ids('auto-coach-transfer')});
-    const cycle=structuredClone(built.cycle);
-    cycle.nextEngineCycle.pendingPreferences={goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true};
+    const {autoCoachNextRoundSettings,queueAutoCoachNextRoundSettings}=await import('../modules/engine-api.js');
+    const originalSettings=autoCoachNextRoundSettings(built.cycle);
+    const cycle=queueAutoCoachNextRoundSettings(built.cycle,{...originalSettings,goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true,
+        strengthPreferences:{bench_press:{priority:'high',frequency:2,secondaryExerciseId:'incline_db_press'},back_squat:{priority:'high',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}},EXERCISES);
     const blob={v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
         history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'};
     const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
@@ -1374,15 +1439,208 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.equal(r.proposal.plan.kind,'continuous');
     assert.deepEqual(r.proposal.plan.continuous,options.configuration);
     assert.deepEqual(r.proposal.queuedPreferences,cycle.nextEngineCycle.pendingPreferences);
+    assert.equal(r.proposal.queuedPreferenceReview.status,'source_queue_validated');
+    assert.equal(r.proposal.queuedPreferenceReview.effectiveBoundary,'next_round_only');
+    assert.equal(r.proposal.queuedPreferenceReview.sourceQueueFingerprint,await fingerprint(cycle.nextEngineCycle.pendingPreferences));
+    assert.equal(r.proposal.queuedPreferenceReview.mayApply,false);
     assert.equal(r.proposal.boundary.round,cycle.nextEngineCycle.autoCoach.round);
     assert.equal(r.proposal.boundary.splitPreference,cycle.nextEngineCycle.autoCoach.splitPreference);
     assert.ok(r.proposal.renewalRequirements.includes('QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED'));
     assert.equal(r.proposal.plan.constructionRecipe,undefined);
+    assert.equal(r.proposal.renewalConstraintReview.status,'renewal_baseline_review',JSON.stringify(r.proposal.renewalConstraintReview));
+    const baseline=r.proposal.plan.weeks.find(w=>w.id===r.proposal.renewalConstraintReview.productiveWeekId);
+    assert.equal(r.proposal.renewalConstraintReview.workingSets,baseline.audit.workingSets);
+    assert.equal(r.proposal.renewalConstraintReview.sourceWeekFingerprint,await fingerprint(baseline));
+    assert.equal(r.proposal.renewalConstraintReview.completedBoundaryVerified,false);
+    assert.equal(r.proposal.renewalConstraintReview.mayApply,false);
     assert.equal(r.activationBlocked,true);assert.equal(r.mayWrite,false);
     assert.equal((await reviewLegacyContinuousTransfer(storage,options)).reviewFingerprint,r.reviewFingerprint);
+    const queuedRenewalChoices={split:'upper_lower',volumeApproach:'balanced',strengthStyle:'straight_curve',allowTricepsOnLower:true,
+        phases:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
+        anchors:[{lift:'bench_press',dayId:'d1',exerciseId:'barbell_bench',role:'primary_strength',sets:3},
+            {lift:'bench_press',dayId:'d3',exerciseId:'incline_db_press',role:'secondary_strength',sets:3},
+            {lift:'back_squat',dayId:'d2',exerciseId:'back_squat',role:'primary_strength',sets:3},
+            {lift:'back_squat',dayId:'d4',exerciseId:'back_squat',role:'secondary_strength',sets:3}]};
+    const translated=await reviewLegacyContinuousTransfer(storage,{...options,queuedRenewalChoices});
+    assert.equal(translated.status,'legacy_continuous_transfer_review',JSON.stringify(translated.detail));
+    const q=translated.proposal.queuedRenewalReview;
+    assert.equal(q.status,'queued_renewal_review',JSON.stringify({reason:q.reason,detail:q.detail}).slice(0,7000));
+    assert.equal(q.effectiveBoundary,'next_round_only');assert.equal(q.mayApply,false);assert.equal(q.completedBoundaryVerified,false);
+    assert.deepEqual(translated.proposal.plan,r.proposal.plan);assert.equal(translated.activationBlocked,true);
+    assert.deepEqual(q.sourceFrequencies,{bench_press:2,back_squat:2});
+    assert.ok(translated.proposal.renewalRequirements.includes('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED'));
+    const {reviewLegacyQueuedContinuousBoundary}=await import('./legacy-continuous-transfer.mjs');
+    const queuedOptions={...options,queuedRenewalChoices};
+    const currentPlan=structuredClone(translated.proposal.plan);
+    currentPlan.calendar=initializeCalendar(currentPlan).calendar;
+    const detached={revision:0,plans:[currentPlan],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+    const startDate='2026-12-01';
+    assert.equal((await reviewLegacyQueuedContinuousBoundary(storage,queuedOptions,detached,{
+        expectedWorkspaceRevision:0,asOf:Date.parse(startDate+'T15:00Z')})).reason,'EXACT_COMPLETED_SOURCE_ROUND_REQUIRED');
+    const {ownership:unusedOwner,baseCatalog:unusedCatalog,inventoryFingerprint:unusedFingerprint,...queueIntent}=queuedOptions;
+    const requests=[{...queueIntent,disposition:'migrate_continuous_rehearsal',acceptInactiveSourceArchive:true}];
+    let materialized={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
+    const db={read:async()=>structuredClone(materialized),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==materialized.revision||expected.fingerprint!==await fingerprint(materialized))return false;
+        materialized=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const archiveOptions={ownership,inventory,baseCatalog:EXERCISES,requests};
+    const archive=await reviewLibraryStage(materialized,storage,archiveOptions);
+    assert.equal(archive.status,'library_stage_review',JSON.stringify({reason:archive.reason,detail:archive.detail}));
+    const staged=await commitLibraryStage(db,storage,{...archiveOptions,review:archive,
+        approval:{accepted:true,fingerprint:archive.approvalFingerprint},operationId:'queue-source-archive'});
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify({reason:staged.reason,detail:staged.detail}));
+    const {commitReviewedLibraryMaterialization,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const cutoverOptions={ownership,baseCatalog:EXERCISES,requests,today:startDate,calendarChoices:[{planId:options.newPlanId,mode:'flexible'}]};
+    const cutover=await reviewLibraryCutoverContinuity(materialized,storage,cutoverOptions);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify({reason:cutover.reason,detail:cutover.detail}));
+    const saved=await commitReviewedLibraryMaterialization(db,storage,{...cutoverOptions,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'queue-source-materialization'});
+    assert.equal(saved.status,'library_materialized',JSON.stringify({reason:saved.reason,detail:saved.detail}));
+    const actual=await completeDetachedSourceRound(materialized,startDate,'auto-coach-queue',db),completed=actual.workspace;
+    assert.deepEqual(completed,materialized);
+    const beforeBoundary=await fingerprint(completed);
+    const reviewBoundary=userDirectedChanges=>reviewLegacyQueuedContinuousBoundary(storage,queuedOptions,completed,{
+        expectedWorkspaceRevision:completed.revision,asOf:actual.asOf,userDirectedChanges});
+    const blocked=await reviewBoundary([]);
+    assert.equal(blocked.reason,'COACH_PERMISSION_REQUIRED',JSON.stringify({reason:blocked.reason,detail:blocked.detail}));
+    const boundary=await reviewBoundary(['split','frequency']);
+    assert.equal(boundary.status,'queued_completed_boundary_review',JSON.stringify({reason:boundary.reason,detail:boundary.detail}));
+    assert.equal(boundary.proposal.completedEvidence.length,actual.sessionCount);
+    assert.equal(boundary.proposal.sourceQueueFingerprint,q.sourceQueueFingerprint);
+    assert.equal(boundary.proposal.nextRoundSummary.length,q.preview.weeks.length);
+    assert.equal(boundary.proposal.transition.requiresReview,true);
+    const continuity=boundary.proposal.programming;
+    assert.equal(continuity.status,'queued_programming_continuity_review',JSON.stringify({reason:continuity.reason,detail:continuity.detail}));
+    assert.equal(continuity.baseline.workingSets,completed.plans[0].weeks.findLast(w=>!['peak','recovery'].includes(w.phase)).audit.workingSets);
+    assert.equal(continuity.initial.workingSets,q.preview.weeks[0].audit.workingSets);
+    assert.equal(continuity.mayApply,false);
+    assert.deepEqual(continuity.topologyReview,{splitChanged:true,frequencyChanged:true,explicitlyReviewed:true,mayApply:false});
+    assert.notEqual(continuity.predecessorAware.reason,'UNAUTHORIZED_BLOCK_SPLIT_CHANGE');
+    if(continuity.freshComparison.doseLoss.length)assert.equal(continuity.requiresSeparateDoseReview,true);
+    assert.equal(q.preferenceManifest.days,4);assert.equal(q.preferenceManifest.split,'upper_lower');
+    assert.equal(q.preferenceManifest.sessionLimits.length,4);
+    console.log('LEGACY_QUEUED_PROGRAMMING_CONTINUITY',JSON.stringify({baselineSets:continuity.baseline.workingSets,baselineMinutes:continuity.baseline.minutes,
+        freshSets:continuity.initial.workingSets,freshMinutes:continuity.initial.minutes,delta:continuity.freshComparison.workingSetsDelta,
+        directLoss:continuity.freshComparison.doseLoss.filter(d=>d.id.startsWith('direct.')),topologyReview:continuity.topologyReview,trial:continuity.predecessorAware,
+        separateReview:continuity.requiresSeparateDoseReview}));
+    assert.equal(boundary.proposal.activationBlocked,true);assert.equal(boundary.mayApply,false);
+    assert.equal(await fingerprint(completed),beforeBoundary);assert.equal(data.get('wpb:v1'),raw);
+    assert.equal(await verifyLibraryMaterialization(completed),true);
+    console.log('LEGACY_QUEUED_COMPLETED_BOUNDARY_REVIEW',JSON.stringify({sessions:actual.sessionCount,
+        receipts:completed.coachingReceipts.length,nextWeeks:boundary.proposal.nextRoundSummary.length,
+        nextSets:boundary.proposal.nextRoundSummary.map(w=>w.workingSets),protectedConflicts:boundary.proposal.protectedConflicts.length,
+        explicitTopologyReview:true,activationBlocked:true}));
+    // One exact plan transaction, with independent preference and dose
+    // consent; the archived queue and all actuals remain immutable.
+    const controller=createBrowserTrainingController(db),request={operation:'advance_legacy_queued_round',
+        sourcePlanId:options.newPlanId,expectedWorkspaceRevision:completed.revision,expectedPlanRevision:completed.plans[0].revision,
+        targetPolicyVersion:completed.plans[0].policyVersion,asOf:actual.asOf,userDirectedChanges:['split','frequency']};
+    const review=await controller.reviewPlan(request);
+    assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,9000));
+    const transition=review.proposal.transition;
+    assert.ok(transition.doseLossReview.weeks[0].losses.some(x=>x.id==='direct.lats'));
+    assert.equal(transition.preferenceReview.queued.split,'upper_lower');
+    const approval={accepted:true,fingerprint:review.approvalFingerprint,queuedPreferenceFingerprint:transition.preferenceFingerprint,
+        queuedDoseLossFingerprint:transition.doseLossFingerprint};
+    const refused=await controller.acceptPlan(review,{...approval,queuedDoseLossFingerprint:undefined},'queue-round-advance');
+    assert.equal(refused.reason,'EXACT_QUEUED_PREFERENCE_AND_DOSE_CONSENT_REQUIRED');
+    assert.equal(await fingerprint(materialized),beforeBoundary);
+    const applied=await controller.acceptPlan(review,approval,'queue-round-advance');
+    assert.equal(applied.status,'transaction_committed',JSON.stringify({reason:applied.reason,detail:applied.detail}));
+    const reopened=await db.read(),plan=reopened.plans[0];
+    assert.deepEqual(plan.weeks.slice(0,completed.plans[0].weeks.length),completed.plans[0].weeks);
+    assert.equal(plan.weeks.length,completed.plans[0].weeks.length+q.preview.weeks.length);
+    assert.equal(plan.preferences.split,'upper_lower');assert.equal(plan.preferences.days,4);
+    assert.equal(plan.legacyQueuedRenewal.sourceQueueFingerprint,q.sourceQueueFingerprint);
+    assert.equal(plan.legacyQueuedRenewal.doseLossFingerprint,transition.doseLossFingerprint);
+    for(const key of ['legacyLibraryStage','legacyLibraryMaterialization','finishedWorkouts','coachingReceipts','history'])
+        assert.deepEqual(reopened[key],completed[key]);
+    assert.equal(reopened.engineAuthority,undefined);assert.equal(await verifyLibraryMaterialization(reopened),true);
+    assert.equal((await controller.acceptPlan(review,approval,'queue-round-advance')).status,'transaction_already_applied');
+    assert.equal((await controller.reviewPlan({...request,expectedWorkspaceRevision:reopened.revision,expectedPlanRevision:plan.revision})).reason,
+        'INACTIVE_MATERIALIZED_QUEUED_ROUND_REQUIRED');
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('LEGACY_QUEUED_ROUND_TRANSACTION',JSON.stringify({sessions:actual.sessionCount,receipts:reopened.coachingReceipts.length,
+        appendedWeeks:q.preview.weeks.length,sets:plan.weeks.slice(-q.preview.weeks.length).map(w=>w.audit.workingSets),
+        explicitPreferenceConsent:true,explicitDoseConsent:true,immutableArchive:true,idempotent:true,authorityBlocked:true}));
+    // Reuse the exact consented queue transaction to exercise the subsequent
+    // ordinary phase rotation. No second source construction, fabricated
+    // completed weeks, or second browser copy of these 36 workouts.
+    const queueReceiptHash=await fingerprint(plan.legacyQueuedRenewal),queueArchiveHash=await fingerprint(reopened.legacyLibraryStage);
+    const nextStart=new Date(actual.asOf).toISOString().slice(0,10);
+    const nextRound=await completeDetachedSourceRound(reopened,nextStart,'auto-coach-queue',db);
+    assert.equal(nextRound.sessionCount,36);
+    const nextBoundary=await db.read(),nextPlan=nextBoundary.plans[0];
+    assert.equal(nextBoundary.finishedWorkouts.length,actual.sessionCount+nextRound.sessionCount);
+    assert.equal(await fingerprint(nextPlan.legacyQueuedRenewal),queueReceiptHash);
+    assert.equal(await fingerprint(nextBoundary.legacyLibraryStage),queueArchiveHash);
+    console.log('LEGACY_QUEUED_NEXT_ROUND_ACTUALS',JSON.stringify({sessions:nextRound.sessionCount,
+        totalSessions:nextBoundary.finishedWorkouts.length,receipts:nextBoundary.coachingReceipts.length}));
+    const {EXERCISES:canonical}=await import('../modules/next-engine/exercise-db.js');
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const inputs=await deriveBrowserRenewalInputs(nextPlan,canonical,'queued-recurring-phase');
+    assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify({reason:inputs.reason,detail:inputs.detail}).slice(0,9000));
+    const adaptiveRequest={planId:nextPlan.id,expectedWorkspaceRevision:nextBoundary.revision,
+        expectedPlanRevision:nextPlan.revision,targetPolicyVersion:nextPlan.policyVersion,asOf:nextRound.asOf,
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints};
+    const adaptive=await controller.reviewRenewal(adaptiveRequest);
+    assert.equal(adaptive.status,'renewal_review_ready',JSON.stringify({reason:adaptive.reason,detail:adaptive.detail}).slice(0,16000));
+    assert.equal(adaptive.action,'review_next_phase');
+    const preference=adaptive.review.proposal.transition.queuedPhaseMethodPreference;
+    assert.deepEqual(preference,{method:'double',sourceQueueFingerprint:q.sourceQueueFingerprint,preservesExplicitSlotLocks:true});
+    const renewedWeeks=adaptive.review.proposal.plan.weeks.slice(nextPlan.weeks.length);
+    assert.ok(renewedWeeks.every(w=>w.sessions.every(s=>s.exercises.every(e=>
+        e.prescription.progressionSelection?.method==='double'&&e.prescription.progressionSelection?.source==='manual'))));
+    // A real explicit lock is not the same thing as the global method.
+    // Exercise the same completed evidence without writing a new fixture.
+    const {reviewPlanOperation}=await import('./plan-operations.mjs');
+    const explicitlyLocked=structuredClone(nextBoundary),lockedExit=explicitlyLocked.plans[0].weeks.at(-1);
+    const lockedSlot=lockedExit.sessions.flatMap(s=>s.exercises).find(e=>e.exerciseId==='barbell_bench').slotId;
+    lockedExit.protectedSlotIds=[...new Set([...lockedExit.protectedSlotIds,lockedSlot])];
+    const exactPhaseRequest=adaptive.review.proposal.transition.coachPhaseRequest;
+    const refusedLock=await reviewPlanOperation(explicitlyLocked,exactPhaseRequest);
+    assert.equal(refusedLock.reason,'PROTECTED_PROGRAMMING_CHANGED');
+    assert.equal(refusedLock.detail.conflict,'PROTECTED_SLOT_CHANGED:'+lockedSlot);
+    const changedMethod=structuredClone(exactPhaseRequest);changedMethod.construction.input.progressionMethod='auto';
+    const refusedMethod=await reviewPlanOperation(nextBoundary,changedMethod);
+    assert.equal(refusedMethod.status,'operation_unresolved');
+    const boundaryHash=await fingerprint(nextBoundary);
+    assert.equal((await controller.acceptPlan(adaptive.review,{accepted:false,fingerprint:adaptive.review.approvalFingerprint},'queued-recurring-phase')).status,'transaction_unresolved');
+    assert.equal(await fingerprint(await db.read()),boundaryHash);
+    const advanced=await controller.acceptPlan(adaptive.review,{accepted:true,fingerprint:adaptive.review.approvalFingerprint},'queued-recurring-phase');
+    assert.equal(advanced.status,'transaction_committed',JSON.stringify({reason:advanced.reason,detail:advanced.detail}).slice(0,9000));
+    const continued=await db.read(),continuedPlan=continued.plans[0];
+    assert.deepEqual(continuedPlan.weeks.slice(0,nextPlan.weeks.length),nextPlan.weeks);
+    assert.equal(continuedPlan.weeks.length,nextPlan.weeks.length+4);
+    assert.ok(continuedPlan.weeks.slice(-4).every(w=>w.phase==='hypertrophy_accumulation'&&w.audit.status==='pass'&&w.status==='planned'));
+    assert.equal(await fingerprint(continuedPlan.legacyQueuedRenewal),queueReceiptHash);
+    assert.equal(await fingerprint(continued.legacyLibraryStage),queueArchiveHash);
+    assert.deepEqual(continued.finishedWorkouts,nextBoundary.finishedWorkouts);
+    assert.deepEqual(continued.coachingReceipts,nextBoundary.coachingReceipts);
+    assert.equal(await verifyLibraryMaterialization(continued),true);
+    assert.equal(continued.engineAuthority,undefined);
+    console.log('LEGACY_QUEUED_RECURRING_RENEWAL',JSON.stringify({sessions:continued.finishedWorkouts.length,receipts:continued.coachingReceipts.length,
+        phase:continuedPlan.weeks.at(-1).phase,appendedWeeks:4,sets:continuedPlan.weeks.slice(-4).map(w=>w.audit.workingSets),
+        separateConsent:true,archiveUnchanged:true,authorityBlocked:true}));
+    const badChoices=structuredClone(queuedRenewalChoices);badChoices.anchors.pop();
+    const badTranslation=await reviewLegacyContinuousTransfer(storage,{...options,queuedRenewalChoices:badChoices});
+    assert.equal(badTranslation.proposal.queuedRenewalReview.reason,'QUEUED_STRENGTH_FREQUENCY_OR_VARIANT_MISMATCH');
+    assert.equal(data.get('wpb:v1'),raw);
     assert.equal((await reviewLegacyContinuousTransfer(storage,{...options,configuration:continuousPreset('guided').configuration})).reason,
         'LEGACY_CONTINUOUS_MAPPING_REQUIRED');
     assert.equal(data.get('wpb:v1'),raw);
+    // A corrupted queued edit remains archived and fenced, never filled
+    // from the current round or treated as a valid translation.
+    const invalidCycle=structuredClone(cycle);delete invalidCycle.nextEngineCycle.pendingPreferences.focus;
+    const invalidRaw=JSON.stringify({...blob,cycles:[invalidCycle]});data.set('wpb:v1',invalidRaw);
+    const invalidInventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    const invalid=await reviewLegacyContinuousTransfer(storage,{...options,inventoryFingerprint:invalidInventory.inventoryFingerprint});
+    assert.equal(invalid.status,'legacy_continuous_transfer_review',JSON.stringify({reason:invalid.reason,detail:invalid.detail}));
+    assert.deepEqual(invalid.proposal.queuedPreferences,invalidCycle.nextEngineCycle.pendingPreferences);
+    assert.equal(invalid.proposal.queuedPreferenceReview.status,'queued_preferences_unresolved');
+    assert.ok(invalid.proposal.renewalRequirements.includes('QUEUED_SOURCE_PREFERENCES_REVIEW_REQUIRED'));
+    assert.equal(invalid.activationBlocked,true);assert.equal(data.get('wpb:v1'),invalidRaw);
     data.set('wpb:v1',JSON.stringify({...blob,savedAt:1001}));
     assert.equal((await reviewLegacyContinuousTransfer(storage,options)).reason,'CONTINUOUS_TRANSFER_SOURCE_STALE');
 });
@@ -1411,8 +1669,146 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     assert.equal(r.proposal.boundary.kind,'unstarted_wave');
     assert.equal(r.proposal.plan.continuous.preset,'guided');
     assert.deepEqual(r.proposal.plan.weeks.map(w=>w.phase),['hypertrophy_accumulation','hypertrophy_accumulation','recovery']);
+    assert.equal(r.proposal.renewalConstraintReview.status,'renewal_baseline_review',JSON.stringify(r.proposal.renewalConstraintReview));
+    assert.equal(r.proposal.renewalConstraintReview.productiveWeekId,r.proposal.plan.weeks[1].id);
+    assert.equal(r.proposal.renewalConstraintReview.completedBoundaryVerified,false);
     assert.equal(r.activationBlocked,true);
     assert.equal(data.get('wpb:v1'),raw);
+    const {reviewInitialContinuousSource}=await import('./legacy-continuous-transfer.mjs');
+    const summary=await reviewInitialContinuousSource(storage,options);
+    assert.equal(summary.status,'initial_continuous_source_review',JSON.stringify({reason:summary.reason,detail:summary.detail}));
+    assert.equal(summary.weeks.length,3);assert.equal(summary.productiveBaseline.workingSets,r.proposal.plan.weeks[1].audit.workingSets);
+    assert.deepEqual(summary.libraryBlockers,inventory.packet.blockers);assert.equal(summary.mayWrite,false);
+    assert.equal(summary.activationBlocked,true);assert.equal(summary.plan,undefined);assert.equal(data.get('wpb:v1'),raw);
+    // Keep the complete-library gate honest: this source remains unresolved
+    // at the inventory layer. A successful source candidate is not a
+    // materialization receipt and does not authorize a production transfer.
+    const {ownership:unusedOwner,baseCatalog:unusedCatalog,inventoryFingerprint:unusedFingerprint,...intent}=options;
+    const requests=[{...intent,disposition:'migrate_continuous_rehearsal',configuration:continuousPreset('guided',{
+        volume:true,phase:true,exercises:true,deload:true}).configuration}];
+    const empty={revision:0,plans:[],history:[],activeWorkout:null};
+    const stagedReview=await reviewLibraryStage(empty,storage,{ownership,inventory,baseCatalog:EXERCISES,requests});
+    assert.equal(stagedReview.reason,'COMPLETE_RESOLVED_LIBRARY_REQUIRED');
+    assert.equal(stagedReview.detail.unresolvedSources,0);
+    assert.ok(stagedReview.detail.blockers.some(b=>b.kind==='program'&&b.id===program.id&&b.reason==='LEGACY_SOURCE_REQUIRES_REVIEW'));
+    assert.deepEqual(empty,{revision:0,plans:[],history:[],activeWorkout:null});
+    // Explicit inactive archive disposition resolves only this exact
+    // source's continuation issues, without clearing the raw inventory.
+    const acceptedRequests=requests.map(q=>({...q,acceptInactiveSourceArchive:true}));
+    const archiveOptions={ownership,inventory,baseCatalog:EXERCISES,requests:acceptedRequests};
+    let archived=structuredClone(empty);
+    const archiveDb={read:async()=>structuredClone(archived),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==archived.revision||expected.fingerprint!==await fingerprint(archived))return false;
+        archived=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const archiveReview=await reviewLibraryStage(archived,storage,archiveOptions);
+    assert.equal(archiveReview.status,'library_stage_review',JSON.stringify({reason:archiveReview.reason,detail:archiveReview.detail}));
+    assert.deepEqual(archiveReview.proposal.inventory.blockers,inventory.packet.blockers);
+    assert.deepEqual(archiveReview.proposal.batch.inventoryBlockers,inventory.packet.blockers);
+    const staged=await commitLibraryStage(archiveDb,storage,{...archiveOptions,review:archiveReview,
+        approval:{accepted:true,fingerprint:archiveReview.approvalFingerprint},operationId:'endless-source-archive'});
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify({reason:staged.reason,detail:staged.detail}));
+    assert.equal(await verifyLibraryStageArchive(JSON.parse(JSON.stringify(archived))),true);
+    const {commitReviewedLibraryMaterialization,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const materializeOptions={ownership,baseCatalog:EXERCISES,requests:acceptedRequests,today:'2026-12-01',
+        calendarChoices:[{planId:options.newPlanId,mode:'flexible'}]};
+    const cutover=await reviewLibraryCutoverContinuity(archived,storage,materializeOptions);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify({reason:cutover.reason,detail:cutover.detail}));
+    const materialized=await commitReviewedLibraryMaterialization(archiveDb,storage,{...materializeOptions,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'endless-inactive-materialization'});
+    assert.equal(materialized.status,'library_materialized',JSON.stringify({reason:materialized.reason,detail:materialized.detail}));
+    assert.equal(await verifyLibraryMaterialization(JSON.parse(JSON.stringify(archived))),true);
+    assert.equal(archived.plans[0].legacyContinuousRehearsal.activationBlocked,true);
+    assert.equal(archived.legacyLibraryMaterialization.productionActivation,false);
+    assert.equal(archived.engineAuthority,undefined);
+    assert.deepEqual(archived.legacyLibraryStage.inventory.blockers,inventory.packet.blockers);
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('LEGACY_ENDLESS_INACTIVE_ARCHIVE',JSON.stringify({staged:true,materialized:true,
+        rawBlockers:archived.legacyLibraryStage.inventory.blockers.length,authorityBlocked:true,
+        serializedVerification:true,rawUnchanged:true}));
+    // Continue the SAME consented, materialized archive through the actual
+    // transactional workout and renewal owners; no detached shadow, no
+    // invented receipts, no extra copy of the old algorithm-only journey.
+    const live=structuredClone(archived.plans[0]),today='2026-12-01';
+    assert.deepEqual(live.weeks,r.proposal.plan.weeks);
+    const {reviewBrowserEngineHandoff}=await import('./browser-engine-authority.mjs');
+    const handoff=await reviewBrowserEngineHandoff(archived,storage,ownership,{operationId:'endless-handoff'});
+    assert.notEqual(handoff.status,'engine_handoff_review');
+    assert.equal(archived.engineAuthority,undefined);
+    const {EXERCISES:canonical}=await import('../modules/next-engine/exercise-db.js');
+    const controller=createBrowserTrainingController(archiveDb);
+    const renew=()=>controller.reviewLegacyContinuousRenewal({planId:live.id,expectedWorkspaceRevision:archived.revision,
+        asOf:Date.parse('2026-12-20T15:00Z'),blockId:'endless-restored'},canonical);
+    assert.equal((await renew()).reason,'EXACT_COMPLETED_CONTINUOUS_SOURCE_BOUNDARY_REQUIRED');
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('LEGACY_ENDLESS_LIBRARY_GATE',JSON.stringify({source:program.id,reason:stagedReview.reason,authorityBlocked:true,rawUnchanged:true}));
+    const originalWeeks=structuredClone(live.weeks),sessionCount=live.weeks.reduce((n,w)=>n+w.sessions.length,0);
+    const completedRound=await completeDetachedSourceRound(archived,today,'endless',archiveDb);
+    assert.deepEqual(archived,completedRound.workspace);
+    assert.ok(archived.plans[0].weeks.every(w=>w.status==='completed'));
+    assert.equal(archived.finishedWorkouts.length,sessionCount);
+    assert.equal(await verifyLibraryMaterialization(await archiveDb.read()),true);
+    const beforeRenewal=await fingerprint(archived),receiptsHash=await fingerprint(archived.coachingReceipts),
+        snapshotsHash=await fingerprint(archived.finishedWorkouts),archiveHash=await fingerprint(archived.legacyLibraryStage);
+    const renewal=await renew();
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify({reason:renewal.reason,detail:renewal.detail}).slice(0,10000));
+    assert.equal(renewal.action,'review_productive_restoration');
+    assert.equal(renewal.legacySourceRehearsal,true);
+    assert.equal(await fingerprint(archived),beforeRenewal);
+    const denied=await controller.acceptPlan(renewal.review,{accepted:false,fingerprint:renewal.review.approvalFingerprint},'endless-restore');
+    assert.equal(denied.status,'transaction_unresolved');
+    assert.equal(await fingerprint(archived),beforeRenewal);
+    const renewed=await controller.acceptPlan(renewal.review,{accepted:true,fingerprint:renewal.review.approvalFingerprint},'endless-restore');
+    assert.equal(renewed.status,'transaction_committed',JSON.stringify({reason:renewed.reason,detail:renewed.detail}));
+    const reopened=await archiveDb.read(),after=reopened.plans[0],restored=after.weeks.at(-1);
+    assert.equal(restored.status,'planned');assert.equal(restored.phase,'hypertrophy_accumulation');
+    assert.equal(restored.audit.workingSets,originalWeeks.at(-2).audit.workingSets);
+    assert.deepEqual(after.weeks.slice(0,originalWeeks.length).map(w=>({...w,status:'planned'})),originalWeeks);
+    assert.equal(await fingerprint(reopened.coachingReceipts),receiptsHash);assert.equal(await fingerprint(reopened.finishedWorkouts),snapshotsHash);
+    assert.equal(await fingerprint(reopened.legacyLibraryStage),archiveHash);
+    assert.equal(await verifyLibraryMaterialization(reopened),true);
+    assert.equal(reopened.legacyLibraryMaterialization.productionActivation,false);assert.equal(reopened.engineAuthority,undefined);
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('LEGACY_ENDLESS_MATERIALIZED_RENEWAL_ACCEPTANCE',JSON.stringify({sessions:sessionCount,receipts:reopened.coachingReceipts.length,
+        productiveSets:originalWeeks.at(-2).audit.workingSets,recoverySets:originalWeeks.at(-1).audit.workingSets,
+        restoredSets:restored.audit.workingSets,serializedReopen:true,consented:true,authorityBlocked:true}));
+    // Continue the same materialized training journey: a completed first
+    // restored productive week is not sufficient for adaptive decisions.
+    const firstRestored=await completeDetachedSourceRound(reopened,'2026-12-21','endless',archiveDb);
+    const {assessContinuousCoaching}=await import('./coach-assessment.mjs');
+    const context=()=>({plan:archived.plans[0],receipts:archived.coachingReceipts,finishedWorkouts:archived.finishedWorkouts,
+        asOf:Date.parse('2027-01-10T15:00Z')});
+    assert.equal(assessContinuousCoaching(context()).reason,'FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED');
+    const request={planId:live.id,expectedWorkspaceRevision:archived.revision,asOf:firstRestored.asOf,blockId:'endless-evidence'};
+    const bridge=await controller.reviewLegacyContinuousRenewal(request,canonical);
+    assert.equal(bridge.status,'renewal_review_ready',JSON.stringify({reason:bridge.reason,detail:bridge.detail}).slice(0,12000));
+    assert.equal(bridge.action,'review_evidence_maintenance');
+    assert.equal(bridge.review.proposal.transition.observedAdaptationCertified,false);
+    const beforeBridge=await fingerprint(archived),beforeBridgeWeeks=structuredClone(archived.plans[0].weeks);
+    assert.deepEqual(bridge.review.proposal.plan.weeks.at(-1).sessions,beforeBridgeWeeks.at(-1).sessions);
+    assert.equal((await controller.acceptPlan(bridge.review,{accepted:false,fingerprint:bridge.review.approvalFingerprint},'endless-evidence')).status,'transaction_unresolved');
+    assert.equal(await fingerprint(archived),beforeBridge);
+    const acceptedBridge=await controller.acceptPlan(bridge.review,{accepted:true,fingerprint:bridge.review.approvalFingerprint},'endless-evidence');
+    assert.equal(acceptedBridge.status,'transaction_committed',JSON.stringify({reason:acceptedBridge.reason,detail:acceptedBridge.detail}));
+    assert.deepEqual(archived.plans[0].weeks.slice(0,-1),beforeBridgeWeeks);
+    assert.equal(archived.plans[0].weeks.at(-1).audit.workingSets,71);
+    assert.equal(archived.engineAuthority,undefined);
+    const second=await completeDetachedSourceRound(await archiveDb.read(),'2026-12-28','endless',archiveDb);
+    const ordinary=assessContinuousCoaching(context());
+    assert.equal(ordinary.state,'maintain',JSON.stringify(ordinary));
+    assert.equal(ordinary.evidence.length,2);
+    const recurring=await controller.reviewLegacyContinuousRenewal({planId:live.id,expectedWorkspaceRevision:archived.revision,
+        asOf:second.asOf,blockId:'endless-recurring'},canonical);
+    assert.equal(recurring.status,'renewal_review_ready',JSON.stringify({reason:recurring.reason,detail:recurring.detail}).slice(0,10000));
+    const third=await controller.acceptPlan(recurring.review,{accepted:true,fingerprint:recurring.review.approvalFingerprint},'endless-recurring');
+    assert.equal(third.status,'transaction_committed',JSON.stringify({reason:third.reason,detail:third.detail}));
+    assert.equal(await verifyLibraryMaterialization(archived),true);
+    assert.equal(await fingerprint(archived.legacyLibraryStage),archiveHash);
+    assert.equal(data.get('wpb:v1'),raw);assert.equal(archived.engineAuthority,undefined);
+    console.log('LEGACY_ENDLESS_RECURRING_RENEWAL',JSON.stringify({firstRestoredSessions:firstRestored.sessionCount,
+        secondProductiveSessions:second.sessionCount,adaptiveEvidenceWeeks:ordinary.evidence.length,
+        sets:archived.plans[0].weeks.map(w=>w.audit.workingSets),receipts:archived.coachingReceipts.length,
+        separateConsent:true,archiveUnchanged:true,authorityBlocked:true}));
     // Any partial or ambiguous wave remains blocked, even if the current
     // repeated week number would be legal in a fixed-plan migration.
     const day=program.days[0];

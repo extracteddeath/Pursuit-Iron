@@ -1,6 +1,9 @@
 import {ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
+import {legacyAdvancedContext} from './legacy-advanced-progression.mjs';
+import {validContinuous} from './continuous-policy.mjs';
+import {planWeekHistory} from './continuous-history.mjs';
 
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const hex=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
@@ -40,11 +43,161 @@ export async function freshAuthorityFence(workspace){
     return markerFor(workspace.engineAuthority);
 }
 
+// A rehearsal can retain an advanced prescription before the dedicated
+// issuer exists. Inspect the immutable staged candidate as well as live
+// plans: deletion or Optimize cannot manufacture authority for it.
+const hasPendingAdvanced=w=>[...(w?.plans??[]),...(w?.legacyLibraryStage?.batch?.results??[]).map(r=>r.candidate?.plan).filter(Boolean)]
+    .some(p=>p.weeks.some(week=>week.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyAdvancedProgression!==undefined||e.prescription?.legacyRepRangeException!==undefined))));
+
+// The capability is derived from immutable source prescriptions, not
+// rehearsed actuals, a caller's boolean or a fabricated training max.
+// Every advanced occurrence must be handled by the dedicated issuer.
+async function advancedSourceCapability(workspace,{checkInitial=false}={}){
+    const stage=workspace?.legacyLibraryStage,materialization=workspace?.legacyLibraryMaterialization;
+    if(!stage||!materialization||!Array.isArray(stage.batch?.results))return null;
+    const occurrences=[];
+    for(const record of stage.batch.results){
+        const plan=record.candidate?.plan;
+        if(!plan)continue;
+        for(const week of plan.weeks)for(const session of week.sessions)for(const exercise of session.exercises){
+            if(exercise.prescription?.legacyAdvancedProgression===undefined&&exercise.prescription?.legacyRepRangeException===undefined)continue;
+            const context=legacyAdvancedContext(week,exercise);
+            if(record.status!=='suffix_reviewed'||record.continuousRehearsal||!context||context.phase==='recovery'||
+                (session.executionGroups??[]).some(g=>g.optionIds.includes(exercise.slotId)))return null;
+            occurrences.push({planId:record.newPlanId,weekId:week.id,dayId:session.dayId,slotId:exercise.slotId,
+                exerciseId:exercise.exerciseId,context,candidateFingerprint:record.candidateFingerprint});
+        }
+    }
+    if(!occurrences.length)return null;
+    const identity=r=>JSON.stringify([r.planId,r.weekId,r.dayId,r.slotId]);
+    if(new Set(occurrences.map(identity)).size!==occurrences.length)return null;
+    {
+        const live=[];
+        for(const plan of workspace.plans)for(const week of plan.weeks)for(const session of week.sessions)for(const exercise of session.exercises){
+            if(exercise.prescription?.legacyAdvancedProgression===undefined&&exercise.prescription?.legacyRepRangeException===undefined)continue;
+            const context=legacyAdvancedContext(week,exercise);
+            if(!context)return null;
+            live.push({planId:plan.id,weekId:week.id,dayId:session.dayId,slotId:exercise.slotId,exerciseId:exercise.exerciseId,context});
+        }
+        if((checkInitial&&live.length!==occurrences.length)||new Set(live.map(identity)).size!==live.length||live.some(row=>{
+            const archived=occurrences.find(x=>identity(x)===identity(row));
+            if(!archived)return true;
+            const {candidateFingerprint:unused,...expected}=archived;
+            return !same(expected,row);
+        }))return null;
+    }
+    return {schemaVersion:1,issuer:'legacy-advanced-issuance-v1',stageFingerprint:stage.integrityFingerprint,
+        materializationFingerprint:materialization.integrityFingerprint,occurrences:occurrences.length,
+        occurrenceFingerprint:await fingerprint(occurrences),requiresExplicitWorkoutStartReview:true,
+        archivedActualsAuthorizeLoad:false};
+}
+export async function reviewAdvancedSourceAuthorityCapability(workspace){
+    try{
+        if(!workspace?.initialTransferAssembly||workspace.engineAuthority!==undefined||workspace.activeWorkout||
+            (workspace.finishedWorkouts??[]).length||(workspace.coachingReceipts??[]).length||
+            workspace.revision!==workspace.legacyLibraryMaterialization?.materializedAtRevision||
+            !await verifyInitialTransferAssemblyReceipt(workspace))return fail('EXACT_UNTRAINED_INITIAL_ASSEMBLY_REQUIRED');
+        const capability=await advancedSourceCapability(workspace,{checkInitial:true});
+        if(!capability)return fail('LEGACY_ADVANCED_PROGRESSION_ISSUER_REQUIRED');
+        return {status:'advanced_source_authority_capability_review',capability,
+            capabilityFingerprint:await fingerprint(capability),mayAutoApply:false};
+    }catch{return fail('LEGACY_ADVANCED_PROGRESSION_ISSUER_REQUIRED');}
+}
+const hasPendingContinuous=w=>(w?.legacyLibraryStage?.batch?.results??[]).some(r=>r.continuousRehearsal===true)||
+    (w?.plans??[]).some(p=>p.legacyContinuousRehearsal!==undefined);
+
+// Exact Guided recovery and reviewed queued Auto Coach sources qualify
+// independently. Unsupported sources and load owners remain fenced.
+// Immutable activationBlocked flags describe archive provenance, not authority.
+async function continuousSourceCapability(workspace,{checkInitial=false}={}){
+    const stage=workspace?.legacyLibraryStage,m=workspace?.legacyLibraryMaterialization;
+    if(!stage||!m||!workspace.initialTransferAssembly)return null;
+    const records=stage.batch.results.filter(r=>r.continuousRehearsal===true),sources=[];
+    if(!records.length)return null;
+    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const catalogFingerprint=await fingerprint(catalog);
+    for(const r of records){
+        const q=r.candidate,p=q?.plan,b=q?.renewalConstraintReview,weeks=p?.weeks;
+        const queued=q?.mode==='auto_coach',queue=q?.queuedRenewalReview;
+        const productive=weeks?.findLast(w=>!['recovery','peak'].includes(w.phase));
+        if(r.status!=='suffix_reviewed'||r.continuousRequest?.acceptInactiveSourceArchive!==true||
+            !validContinuous(p?.continuous)||!['endless','auto_coach'].includes(q?.mode)||
+            p.continuous.preset!==(queued?'auto_coach':'guided')||
+            (!queued&&(!p.continuous.permissions.volume||!p.continuous.permissions.phase||
+                q.queuedPreferences!==null||q.queuedPreferenceReview?.status!=='no_queued_preferences'))||
+            !Array.isArray(weeks)||weeks.length<2||weeks.some(w=>w.status!=='planned'||w.audit?.status!=='pass'||
+                w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyAdvancedProgression||
+                    e.prescription?.legacyRepRangeException||e.prescription?.percentageProtocol||e.prescription?.legacyPercentageReference)))||
+            (!queued&&(weeks.at(-1).phase!=='recovery'||weeks.at(-2).phase==='recovery'||productive?.id!==weeks.at(-2).id))||
+            !productive||b?.status!=='renewal_baseline_review'||b.productiveWeekId!==productive.id||
+            b.catalogFingerprint!==catalogFingerprint||b.sourceWeekFingerprint!==await fingerprint(productive))
+            return null;
+        if(queued&&(
+            q.boundary?.kind!=='auto_coach_round'||!Number.isSafeInteger(q.boundary.round)||q.boundary.round<1||
+            q.queuedPreferenceReview?.status!=='source_queue_validated'||!q.queuedPreferences||
+            queue?.status!=='queued_renewal_review'||queue.effectiveBoundary!=='next_round_only'||
+            queue.mayApply!==false||queue.completedBoundaryVerified!==false||
+            queue.catalogFingerprint!==catalogFingerprint||!same(queue.configuration,p.continuous)||
+            await fingerprint(q.queuedPreferences)!==queue.sourceQueueFingerprint||
+            q.queuedPreferenceReview.sourceQueueFingerprint!==queue.sourceQueueFingerprint||
+            !same(queue.choices,r.continuousRequest.queuedRenewalChoices)||
+            !Array.isArray(queue.preview?.weeks)||!queue.preview.weeks.length||
+            queue.preview.weeks.some(w=>w.audit?.status!=='pass')))return null;
+        const marker={schemaVersion:1,sourceId:r.sourceId,sourceFingerprint:r.sourceFingerprint,
+            candidateFingerprint:r.candidateFingerprint,rawFingerprint:stage.inventory.rawFingerprint,activationBlocked:true};
+        const live=workspace.plans.find(x=>x.id===r.newPlanId);
+        if(!live&&checkInitial)return null;
+        if(live){
+            if(!same(live.legacyContinuousRehearsal,marker)||!validContinuous(live.continuous)||live.continuous.preset!==p.continuous.preset)return null;
+            const history=planWeekHistory(live);
+            if(history.length<weeks.length||weeks.some((w,i)=>history[i]?.id!==w.id))return null;
+            if(checkInitial&&(!same(live.continuous,p.continuous)||!same(live.preferences,p.preferences)||
+                !same(history,weeks)||live.calendar?.mode!=='flexible'||live.legacyQueuedRenewal!==undefined))return null;
+            if(queued&&live.legacyQueuedRenewal!==undefined){
+                const consumed=live.legacyQueuedRenewal;
+                if(consumed.schemaVersion!==1||consumed.sourceRound!==q.boundary.round||
+                    consumed.sourceQueueFingerprint!==queue.sourceQueueFingerprint||consumed.candidateFingerprint!==r.candidateFingerprint||
+                    consumed.activationBlocked!==true||![consumed.boundaryFingerprint,consumed.executableFingerprint,consumed.preferenceFingerprint,consumed.doseLossFingerprint].every(hex)||
+                    !Array.isArray(consumed.appendedWeekIds)||consumed.appendedWeekIds.length!==queue.preview.weeks.length||
+                    consumed.appendedWeekIds.some((id,i)=>history[weeks.length+i]?.id!==id))return null;
+            }
+        }
+        sources.push({planId:r.newPlanId,sourceId:r.sourceId,candidateFingerprint:r.candidateFingerprint,
+            productiveWeekId:b.productiveWeekId,sourceWeekFingerprint:b.sourceWeekFingerprint,
+            ...(queued?{sourceRound:q.boundary.round,sourceQueueFingerprint:queue.sourceQueueFingerprint,
+                sourceRequestFingerprint:queue.sourceRequestFingerprint,queuedPreviewFingerprint:await fingerprint(queue.preview),
+                queuedTranslationFingerprint:await fingerprint(queue.choices)}:{recoveryWeekId:weeks.at(-1).id}),
+            configurationFingerprint:await fingerprint(p.continuous)});
+    }
+    if(workspace.plans.some(p=>p.legacyContinuousRehearsal&&!sources.some(s=>s.planId===p.id)))return null;
+    return {schemaVersion:1,renewalPolicy:sources.some(s=>s.sourceQueueFingerprint)?'reviewed-continuous-source-renewal-v2':'guided-endless-source-renewal-v1',stageFingerprint:stage.integrityFingerprint,
+        materializationFingerprint:m.integrityFingerprint,catalogFingerprint,sources,
+        requiresExplicitRenewalAndWorkoutReview:true,archivedActualsAuthorizeLoad:false};
+}
+export async function reviewContinuousSourceAuthorityCapability(workspace){
+    try{
+        if(!workspace?.initialTransferAssembly||workspace.engineAuthority!==undefined||workspace.activeWorkout||
+            (workspace.finishedWorkouts??[]).length||(workspace.coachingReceipts??[]).length||
+            workspace.revision!==workspace.legacyLibraryMaterialization?.materializedAtRevision||
+            !await verifyInitialTransferAssemblyReceipt(workspace))return fail('EXACT_UNTRAINED_INITIAL_ASSEMBLY_REQUIRED');
+        const capability=await continuousSourceCapability(workspace,{checkInitial:true});
+        if(!capability)return fail('LEGACY_CONTINUOUS_RENEWAL_AUTHORITY_REQUIRED');
+        return {status:'continuous_source_authority_capability_review',capability,
+            capabilityFingerprint:await fingerprint(capability),mayAutoApply:false};
+    }catch{return fail('LEGACY_CONTINUOUS_RENEWAL_AUTHORITY_REQUIRED');}
+}
+
 // Verify original migration provenance independently of the local origin
 // fence. A portable archive keeps its original migration receipt, but
 // never imports the other device's localStorage or authority marker.
 async function verifyMigratedAuthority(workspace,a){
         if(!a||a.kind!==undefined)return false;
+        if(hasPendingContinuous(workspace)){
+            if(!a.continuousCapability||!same(a.continuousCapability,await continuousSourceCapability(workspace)))return false;
+        }else if(a.continuousCapability!==undefined)return false;
+        if(hasPendingAdvanced(workspace)){
+            if(!workspace.initialTransferAssembly||!a.advancedCapability||!same(a.advancedCapability,await advancedSourceCapability(workspace)))return false;
+        }else if(a.advancedCapability!==undefined)return false;
         if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace)||
             a.schemaVersion!==1||a.owner!=='rewrite'||!key(a.operationId)||
             !hex(a.approvalFingerprint)||a.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
@@ -123,6 +276,18 @@ export async function reviewBrowserEngineHandoff(workspace,storage,ownership,{op
         // is not a valid initial production handoff.
         if((workspace.finishedWorkouts??[]).length||(workspace.coachingReceipts??[]).length)
             return fail('REWRITE_HISTORY_ALREADY_STARTED');
+        let advancedCapability;
+        if(hasPendingAdvanced(workspace)){
+            const capability=await reviewAdvancedSourceAuthorityCapability(workspace);
+            if(capability.status!=='advanced_source_authority_capability_review')return fail('LEGACY_ADVANCED_PROGRESSION_ISSUER_REQUIRED',capability.reason);
+            advancedCapability=capability.capability;
+        }
+        let continuousCapability;
+        if(hasPendingContinuous(workspace)){
+            const capability=await reviewContinuousSourceAuthorityCapability(workspace);
+            if(capability.status!=='continuous_source_authority_capability_review')return fail('LEGACY_CONTINUOUS_RENEWAL_AUTHORITY_REQUIRED',capability.reason);
+            continuousCapability=capability.capability;
+        }
         const m=workspace.legacyLibraryMaterialization;
         // Initial handoff must authorize the exact materialized library,
         // not a subsequently edited or restored rehearsal.
@@ -131,7 +296,8 @@ export async function reviewBrowserEngineHandoff(workspace,storage,ownership,{op
         if(await fingerprint(rawSource(storage))!==m.sourceFingerprint)return fail('ARCHIVED_INCUMBENT_SOURCE_CHANGED');
         const proposal={schemaVersion:1,operationId,workspaceRevision:workspace.revision,
             workspaceFingerprint:await fingerprint(workspace),materializationFingerprint:m.integrityFingerprint,
-            sourceFingerprint:m.sourceFingerprint,selectedPlanId:m.selectedPlanId};
+            sourceFingerprint:m.sourceFingerprint,selectedPlanId:m.selectedPlanId,...(advancedCapability?{advancedCapability}:{}),
+            ...(continuousCapability?{continuousCapability}:{})};
         const approvalFingerprint=await fingerprint(proposal),fence=readFence(storage);
         if(fence&&!same(fence,markerFor({...proposal,approvalFingerprint})))return fail('DIFFERENT_ENGINE_HANDOFF_PENDING');
         return {status:'engine_handoff_review',proposal,approvalFingerprint,mayAutoApply:false};
@@ -177,7 +343,9 @@ export async function commitBrowserEngineHandoff(store,storage,ownership,{operat
             return fail('ENGINE_HANDOFF_REVIEW_STALE',fresh.reason??null);
         const p=fresh.proposal,payload={schemaVersion:1,owner:'rewrite',operationId,
             approvalFingerprint:fresh.approvalFingerprint,sourceFingerprint:p.sourceFingerprint,
-            materializationFingerprint:p.materializationFingerprint,activatedAtRevision:current.revision+1};
+            materializationFingerprint:p.materializationFingerprint,activatedAtRevision:current.revision+1,
+            ...(p.advancedCapability?{advancedCapability:structuredClone(p.advancedCapability)}:{}),
+            ...(p.continuousCapability?{continuousCapability:structuredClone(p.continuousCapability)}:{})};
         const next={...structuredClone(current),revision:current.revision+1,
             engineAuthority:{...payload,integrityFingerprint:await fingerprint(payload)}};
         if(!await verifyBrowserEngineAuthority(next))return fail('ENGINE_HANDOFF_SOURCE_CHANGED');

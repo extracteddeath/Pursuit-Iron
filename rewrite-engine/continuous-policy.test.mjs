@@ -138,3 +138,29 @@ test('continuous training crosses 104 weeks repeatedly without losing or renumbe
     assert.equal(configured.status,'operation_review');
     assert.deepEqual(configured.proposal.plan.archivedBlocks,p.archivedBlocks);
 });
+
+
+test('authorized optional pairs carry into a continuous renewal without touching completed history',async()=>{
+    const paired=id=>{
+        const c=construction(id);c.preferences={...preferences,allowSupersets:true};c.input.allowSupersets=true;
+        c.input.equipment.push('dumbbell');
+        c.input.athleteDoseBounds.push({id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3});
+        const phase=c.input.phases[0];phase.visits.push({...phase.visits[0],id:'upper:curl',exerciseId:'db_curl'});
+        phase.minimumWorkingSets=phase.maximumWorkingSets=6;return c;
+    };
+    const w=empty(),c=paired('h1');
+    const created=await reviewPlanOperation(w,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences:c.preferences,configuration:config('auto_coach'),construction:c});
+    assert.equal(created.status,'operation_review',JSON.stringify(created));
+    const applied=await accept(w,created);assert.equal(applied.status,'operation_applied_for_persistence');
+    const existing=completed(applied.workspace),before=structuredClone(existing);
+    const r=await reviewPlanOperation(existing,advance(existing,{construction:paired('h2')}));
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    assert.deepEqual(r.proposal.plan.weeks.slice(0,2),before.plans[0].weeks);
+    const advisory=r.proposal.transition.supersetAdvisory;
+    assert.equal(advisory.auditedTimeCreditSeconds,0);
+    assert.deepEqual(advisory.weeks.map(x=>x.absoluteWeek),[3,4]);
+    assert.ok(advisory.weeks.every(x=>x.sessions[0].pairs.length===1));
+    assert.equal((await accept(existing,r)).status,'operation_applied_for_persistence');
+    assert.deepEqual(existing,before);
+});

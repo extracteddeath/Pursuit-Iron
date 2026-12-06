@@ -78,8 +78,19 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
             !Array.isArray(p.reps)||p.reps.length!==2||!int(p.reps[0],1,100)||!int(p.reps[1],p.reps[0],100)||
             !int(p.rir,0,10))return fail('INVALID_RETAINED_PRESCRIPTION',e.slotId);
         const prior=visits.get(e.slotId);
-        if(prior&&(prior.exerciseId!==e.exerciseId||prior.dayId!==s.dayId))
-            return fail('RETAINED_SLOT_IDENTITY_CONFLICT',e.slotId);
+        if(prior&&(prior.exerciseId!==e.exerciseId||prior.dayId!==s.dayId)){
+            // An exact recorded automatic accessory replacement retains
+            // its original slot identity even though the automatic intent
+            // still proposes the former movement. Only same-family
+            // engine-owned visits may be displaced; all other identity
+            // conflicts remain refused.
+            const recorded=source.exerciseSwapSelections?.some(x=>x.policyVersion==='exercise-swap-selection-v1'&&
+                x.slotId===e.slotId&&x.exerciseId===e.exerciseId)&&source.protectedSlotIds?.includes(e.slotId);
+            if(!recorded||prior.dayId!==s.dayId||!['hypertrophy_isolation','hypertrophy_compound'].includes(prior.role)||
+                prior.role!==p.role||prior.progressionSelection?.source==='manual'||prior.percentage||prior.techniqueType||
+                prior.strengthStyle||defs.get(prior.exerciseId)?.movementFamily!==ex.movementFamily)
+                return fail('RETAINED_SLOT_IDENTITY_CONFLICT',e.slotId);
+        }
         if(prior&&(prior.requiredSets>e.sets||prior.maximumSets<e.sets||prior.minimumVisitSets>e.sets))
             return fail('RETAINED_SET_BOUND_CONFLICT',e.slotId);
         const context=p.techniqueContext;

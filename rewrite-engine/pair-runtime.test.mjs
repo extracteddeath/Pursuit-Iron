@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compilePairSchedule} from './pair-policy.mjs';
+import {nextWorkoutFocusRow} from './pair-runtime.mjs';
 import {issueWorkout,reduceWorkout,restRemainingSeconds,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 const ex=(slotId,restSeconds=90,count=3)=>({identity:{slotId,exerciseId:slotId,gymId:'gym',
     equipmentInstanceId:slotId,attachmentId:'none'},unit:'lb',role:'hypertrophy_isolation',activeSeconds:35,
@@ -21,11 +22,15 @@ const complete=(s,i,at)=>apply(s,'complete',{rowId:s.rows[i].id,actual,...(at===
 test('superset alternates stable rows and computes recovery from actual completion timestamps',()=>{
     let s=start(),before=structuredClone(s);
     assert.deepEqual(s.executionGroups[0].rowIds,[0,3,1,4,2,5].map(i=>s.rows[i].id));
+    assert.equal(nextWorkoutFocusRow(s).id,s.rows[0].id);
     s=complete(s,0,10000);
+    assert.equal(nextWorkoutFocusRow(s).id,s.rows[3].id);
+    assert.equal(nextWorkoutFocusRow(restoreWorkout(s).state).id,s.rows[3].id);
     assert.equal(restRemainingSeconds(s,10000),10);
     assert.equal(reduceWorkout(s,event(s,'complete',{rowId:s.rows[1].id,actual})).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
     assert.equal(reduceWorkout(s,event(s,'complete',{rowId:s.rows[6].id,actual})).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
     s=complete(s,3,55000);
+    assert.equal(nextWorkoutFocusRow(s).id,s.rows[1].id);
     assert.equal(restRemainingSeconds(s,55000),45);
     assert.equal(s.timer.nextRowId,s.rows[1].id);
     s=complete(s,1,135000);

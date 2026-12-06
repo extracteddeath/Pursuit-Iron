@@ -71,3 +71,50 @@ export function validateCatalogPairs(input,visits,catalog){
     }
     return {status:'pairs_ready'};
 }
+
+// Advisory only: never discount the actual audited session or change
+// prescriptions. A compatible pair still requires the athlete to have
+// access to both stations and choose to perform the alternating sequence.
+export function reviewSupersetOpportunities(weeks,catalog,{allowSupersets=false,transitionSeconds=20}={}){
+    if(allowSupersets!==true||!Array.isArray(weeks)||!Array.isArray(catalog)||
+        !int(transitionSeconds,5,120))return null;
+    const defs=new Map(catalog.map(e=>[e.id,e]));
+    const reviewed=weeks.map((week,i)=>{
+        if(week.constructionLimits?.swapPolicy?.allowSupersets!==true||
+            week.constructionLimits.swapPolicy.pairs?.length||week.audit?.status!=='pass')
+            return {absoluteWeek:week.absoluteWeek??i+1,sessions:[]};
+        const sessions=[];
+        for(const session of week.sessions){
+            const rows=session.exercises.filter(e=>e.prescription?.role==='hypertrophy_isolation'&&
+                !e.prescription.advancedTechnique&&!e.prescription.techniqueContext&&
+                !e.userOwned&&!e.protected&&e.prescription.owner!=='manual'&&
+                !Object.values(e.prescription.ownership??{}).includes('user')&&
+                !e.prescription.progressionSelection?.source?.includes('manual')&&
+                !week.protectedSlotIds?.includes(e.slotId)&&int(e.sets,2,20));
+            const candidates=[];
+            for(let a=0;a<rows.length;a++)for(let b=a+1;b<rows.length;b++){
+                const x=rows[a],y=rows[b];if(x.sets!==y.sets||x.exerciseId===y.exerciseId)continue;
+                const visits=[x,y].map((e,j)=>({id:'candidate'+j,exerciseId:e.exerciseId,role:e.prescription.role}));
+                const pair={id:'candidate',kind:'superset',optionIds:visits.map(v=>v.id),transitionSeconds};
+                if(validateCatalogPairs({allowSupersets:true,pairs:[pair]},visits,defs).status!=='pairs_ready')continue;
+                const schedule=compilePairSchedule({activeSeconds:x.activeSeconds,restSeconds:x.prescription.restSeconds},
+                    {activeSeconds:y.activeSeconds,restSeconds:y.prescription.restSeconds},x.sets,transitionSeconds);
+                if(!schedule||schedule.savedSeconds<=0)continue;
+                candidates.push({slotIds:[x.slotId,y.slotId],exerciseIds:[x.exerciseId,y.exerciseId],
+                    schedule});
+            }
+            candidates.sort((a,b)=>b.schedule.savedSeconds-a.schedule.savedSeconds||
+                a.slotIds.join(':').localeCompare(b.slotIds.join(':')));
+            const used=new Set(),pairs=[];
+            for(const pair of candidates){
+                if(pair.slotIds.some(id=>used.has(id)))continue;
+                pair.slotIds.forEach(id=>used.add(id));pairs.push(pair);
+            }
+            if(pairs.length)sessions.push({dayId:session.dayId,
+                potentialSavedSeconds:pairs.reduce((n,p)=>n+p.schedule.savedSeconds,0),pairs});
+        }
+        return {absoluteWeek:week.absoluteWeek??i+1,sessions};
+    });
+    return {kind:'optional_noninterfering_pair_advisory_v1',appliedToPrescription:false,
+        auditedTimeCreditSeconds:0,transitionSeconds,weeks:reviewed};
+}

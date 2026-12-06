@@ -1,3 +1,4 @@
+import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
@@ -139,7 +140,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false}={}){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false}={}){
     const catalog=input.catalog,days=input.days;
     if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
         !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
@@ -158,7 +159,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const compactPpl=input.split==='ppl'&&(days.length===3||compactPullDoseFallback&&days.length===4);
     const compactPull=compactPullDoseFallback&&input.split==='ppl'&&days.filter(d=>d.intent==='pull').length===1;
     const family=ex=>{
-        if(compactPpl&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&
+        if((compactPpl||distinctShoulderPatterns)&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&
             ['front-raise','cable-front-raise'].includes(ex.id))return 'shoulder_flexion_isolation';
         if(compactPull){
             // Distinct grip and line-of-pull options, not two equivalent
@@ -174,9 +175,13 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     };
     const exact=new Map(),anchorGroups=new Set();
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
-        input.allowBodyweight,excluded)&&(matching(ex,day.intent,input.allowTricepsOnLower)||
+        input.allowBodyweight,excluded)&&
+        !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
+            (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
+        (matching(ex,day.intent,input.allowTricepsOnLower)||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
-                (ex.muscles.core?.credit===1||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
+                ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
+            (compactPull&&compactCorePlacement&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.core?.credit===1)||
             (compactPpl&&compactRearDeltFallback&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.rear_delts?.credit===1));
     const overrides=input.progressionOverrides??{};
     if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||
@@ -319,7 +324,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -373,7 +378,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback});
+            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns});
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
@@ -423,7 +428,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         ...(continuity?{reviewedStrengthContinuity:structuredClone(continuity)}:{})},
         ...(input.strengthExposureMode==='auto'?{exposureAssignments}:{}),
         contract:{...input,policyVersion:'explicit-phase-curves-v1',
-            athleteDoseBounds:athlete.bounds,phases}};
+            athleteDoseBounds:athlete.bounds,phases,provisionalDirectFloorQuantization:undefined,provisionalNearMissReview:undefined}};
 }
 // Compare actual constructed cycles, not preferred target counts. The
 // reference is the previously verified rewrite policy, not the incumbent
@@ -468,7 +473,7 @@ export function reviewProductiveChestCandidate(reference,candidate,input){
     return {accepted:true,referenceChest:sum(old,'chest')/1000,candidateChest:sum(next,'chest')/1000,
         phaseChest,retention};
 }
-export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
+function planStrictAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
     const run=compiled=>{
         if(compiled.status!=='automatic_intent_compiled')return compiled;
         return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
@@ -505,6 +510,89 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
         ordinary={...ordinary,assumptions:{...ordinary.assumptions,
             productiveChestSelection:{policy:selected?.policy??'verified_reference',attempts}}};
     }else ordinary=run(compiled);
+    // Independent matrix exposed underdosed early chest work even with
+    // ample time on advanced Full Body / Upper-Lower. Evaluate a bounded
+    // improvement only against a complete reference, never on locked or
+    // explicitly reviewed chest dose. The accepted candidate must retain
+    // every other focused muscle and direct regional back dose.
+    if(focusedChestPhaseExperiment&&ordinary.status==='cycle_constructed_for_review'&&
+        ['full_body','upper_lower'].includes(input.split)&&input.athlete.experience==='advanced'&&
+        input.athlete.volumeApproach==='high_volume'&&input.athlete.musclePriorities.chest==='high'&&
+        input.days.every(d=>d.maximumSeconds>=7200)&&
+        !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id.endsWith('.chest'))&&
+        !input.predecessorWeek&&!input.retentionWeeks?.length&&!input.lockedWeeks?.length&&
+        ordinary.proposal.weeks.some(w=>w.phase==='hypertrophy_accumulation'&&
+            (w.audit.ledgers.find(t=>t.id==='direct.chest')?.actual??0)<8000)){
+        const reference=ordinary,attempts=[];
+        let best=null;
+        const direct=(w,m)=>w.audit.ledgers.find(t=>t.id==='direct.'+m)?.actual??0;
+        for(const [entry,exit] of [[10000,12000],[8000,10000]]){
+            const trial=structuredClone(compiled.contract);
+            const chest=trial.athleteDoseBounds.find(t=>t.id==='direct.chest');
+            if(!chest||chest.min<=0||chest.preferred<=0||exit>chest.max)continue;
+            const minimum=curve(Math.ceil(entry*1000/chest.min),Math.ceil(exit*1000/chest.min));
+            const preferred=curve(Math.round(Math.max(entry,12000)*1000/chest.preferred),
+                Math.round(Math.max(exit,14000)*1000/chest.preferred));
+            if([minimum,preferred].some(c=>c.exitPermille>2000))continue;
+            for(const p of trial.phases)if(p.phase==='hypertrophy_accumulation'){
+                p.targetMinimumCurves={...p.targetMinimumCurves,'direct.chest':p.weeks===1?curve(minimum.entryPermille):minimum};
+                p.targetCurves={...p.targetCurves,'direct.chest':p.weeks===1?curve(preferred.entryPermille):preferred};
+            }
+            const old=reference.proposal.weeks;
+            const productive=['hypertrophy_accumulation','strength_accumulation'];
+            const regions=['lats','upper_back'];
+            const total=(weeks,phase,m)=>weeks.filter(w=>w.phase===phase).reduce((n,w)=>n+direct(w,m),0);
+            const evaluate=(contract,strategy)=>{
+                const candidate=run({...compiled,contract}),review=reviewProductiveChestCandidate(reference,candidate,input);
+                const next=candidate.proposal?.weeks??[];
+                const regionalDose=next.length===old.length?productive.flatMap(phase=>regions.map(m=>({
+                    phase,muscle:m,reference:total(old,phase,m),candidate:total(next,phase,m)
+                }))):[];
+                const regionalRetention=review.accepted&&regionalDose.length===4&&
+                    regionalDose.every(t=>t.candidate*100>=t.reference*95);
+                const weeklyImprovement=review.accepted&&next.every((w,i)=>w.phase!=='hypertrophy_accumulation'||
+                    direct(w,'chest')>=direct(old[i],'chest'));
+                attempts.push({entry,exit,strategy,...review,regionalDose,regionalRetention,weeklyImprovement});
+                if(review.accepted&&regionalRetention&&weeklyImprovement&&(!best||review.candidateChest>best.review.candidateChest))
+                    best={candidate,review,entry,exit};
+                return {review,regionalDose,regionalRetention,weeklyImprovement};
+            };
+            const initial=evaluate(trial,'chest_curve');
+            // Preserve the original reviewed acceptance gate. If the
+            // actual candidate displaced regional back work, constrain
+            // only the measured losing region/phase on one fresh trial.
+            // Do not change reviewed athlete bounds or other targets.
+            if(initial.review.accepted&&initial.weeklyImprovement&&!initial.regionalRetention){
+                const protectedTrial=structuredClone(trial);
+                let changed=false,possible=true;
+                for(const loss of initial.regionalDose.filter(t=>t.candidate*100<t.reference*95)){
+                    const id='direct.'+loss.muscle;
+                    const bound=protectedTrial.athleteDoseBounds.find(t=>t.id===id);
+                    const phases=protectedTrial.phases.filter(p=>p.phase===loss.phase);
+                    const weeks=phases.reduce((n,p)=>n+p.weeks,0);
+                    if(!bound?.min||!weeks||(input.athlete.reviewedDoseBounds??[]).some(t=>t.id===id)){
+                        possible=false;break;
+                    }
+                    const required=Math.ceil(loss.reference*95/(100*weeks));
+                    const scale=Math.ceil(required*1000/bound.min);
+                    if(scale>2000||required>bound.max){possible=false;break;}
+                    for(const p of phases){
+                        const existing=p.targetMinimumCurves?.[id]??p.targetCurves?.[id]??p.doseCurve;
+                        p.targetMinimumCurves={...p.targetMinimumCurves,[id]:curve(
+                            Math.max(scale,existing.entryPermille),Math.max(scale,existing.exitPermille))};
+                        changed=true;
+                    }
+                }
+                if(possible&&changed)evaluate(protectedTrial,'regional_retention_floor');
+            }else if(initial.review.reason==='NEW_PEAK_EXERCISE'){
+                const taperTrial=structuredClone(trial);
+                for(const p of taperTrial.phases)if(p.phase==='peak')p.doseMatchedPeakRetry=true;
+                evaluate(taperTrial,'dose_matched_familiar_peak');
+            }
+        }
+        ordinary={...(best?.candidate??reference),assumptions:{...(best?.candidate??reference).assumptions,
+            extendedChestSelection:{policy:best?'reviewed_productive_chest_v1':'verified_reference',attempts}}};
+    }
     const unmet=ordinary.detail?.result?.evidence?.unmet;
     // Only retry a diagnosed failure of the once-weekly pull exposure.
     // Successful reference programs remain byte-for-byte unchanged. No
@@ -520,6 +608,126 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
             assumptions:{...candidate.assumptions,compactPullDosePolicy:'distinct_pull_patterns_v1'}};
         ordinary={...ordinary,compactPullDoseAttempt:{reason:candidate.reason,
             detail:candidate.detail}};
+        // Capacity evidence: the only pull day has no time or visit slots,
+        // but push has slack and the failed roster spends pull capacity on
+        // optional core isolation. Try a fresh cycle with core on push/legs.
+        // Never migrate an authored/issued/retained or explicitly selected slot.
+        const capacity=candidate.detail?.result?.evidence?.candidateCapacity;
+        const pullDay=input.days.find(d=>d.intent==='pull');
+        const pull=capacity?.days?.find(d=>d.dayId===pullDay.id);
+        const coreIds=new Set(input.catalog.filter(e=>!e.flags.compound&&e.muscles.core?.credit===1).map(e=>e.id));
+        const protectedCore=input.phases.some(p=>p.anchors.some(a=>a.dayId===pullDay.id&&coreIds.has(a.exerciseId))||
+            Object.keys(p.progressionContexts??{}).some(k=>k.startsWith(pullDay.id+':')&&coreIds.has(k.slice(pullDay.id.length+1)))||
+            (p.reviewedRestChoices??[]).some(a=>a.dayId===pullDay.id&&coreIds.has(a.exerciseId))||
+            (p.suspendedAmplifiers??[]).some(a=>a.dayId===pullDay.id&&coreIds.has(a.exerciseId)))||
+            Object.keys(input.progressionOverrides??{}).some(k=>k.startsWith(pullDay.id+':')&&coreIds.has(k.slice(pullDay.id.length+1)));
+        const pushSlack=capacity?.days?.some(d=>input.days.some(x=>x.id===d.dayId&&x.intent==='push')&&
+            d.remainingSeconds>=240&&d.remainingVisits>0);
+        if(pull&&pull.remainingSeconds<120&&pull.activeExercises.some(e=>coreIds.has(e.exerciseId))&&pushSlack&&
+            !protectedCore&&!input.predecessorWeek&&!input.retentionWeeks?.length&&!input.lockedWeeks?.length&&
+            !input.swapRetentionWeeks?.length){
+            const relocated=run(compileAutomaticIntent(input,{compactPullDoseFallback:true,compactRearDeltFallback:true,
+                compactCorePlacement:true,focusedChestPhaseExperiment}));
+            if(relocated.status==='cycle_constructed_for_review')return {...relocated,
+                assumptions:{...relocated.assumptions,compactPullDosePolicy:'core_isolation_on_push_v1'}};
+            ordinary={...ordinary,compactCorePlacementAttempt:{reason:relocated.reason,detail:relocated.detail}};
+            // Only reconsider provisional direct reference floors after a
+            // measured near miss. Keep preferred volume and fractional
+            // minima unchanged. A complete independently audited cycle is
+            // required; already successful strict programs never enter here.
+            const near=relocated.detail?.result?.evidence?.candidateCapacity?.deficits;
+            const reviewed=new Set((input.athlete.reviewedDoseBounds??[]).map(t=>t.id));
+            if(relocated.reason==='WEEK_CONSTRUCTION_REFUSED'&&near?.length&&
+                near.every(t=>t.id.startsWith('direct.')&&!reviewed.has(t.id)&&
+                    t.actual>0&&t.actual%1000===0&&t.minimum-t.actual>0&&t.minimum-t.actual<500)){
+                const targetIds=[...new Set(near.map(t=>t.id))].sort(order);
+                const trial=compileAutomaticIntent(input,{compactPullDoseFallback:true,
+                    compactRearDeltFallback:true,compactCorePlacement:true,focusedChestPhaseExperiment});
+                if(trial.status==='automatic_intent_compiled'){
+                    const quantization={kind:'nearest_whole_reference_v1',targetIds};
+                    const rounded=run({...trial,contract:{...trial.contract,provisionalDirectFloorQuantization:quantization}});
+                    if(rounded.status==='cycle_constructed_for_review')return {...rounded,
+                        assumptions:{...rounded.assumptions,compactPullDosePolicy:'core_isolation_on_push_v1',
+                            provisionalDirectFloorQuantization:quantization}};
+                    ordinary={...ordinary,provisionalDirectFloorAttempt:{targetIds,reason:rounded.reason,detail:rounded.detail}};
+                    // A measured shortage after core relocation may instead
+                    // be caused by shoulder isolation using a scarce pull visit.
+                    // Rebuild a fresh three-day cycle with those isolation
+                    // candidates on push only; every original dose floor and
+                    // lat requirement is retained in the first trial.
+                    const shoulderIds=new Set(input.catalog.filter(e=>!e.flags.compound&&
+                        (e.muscles.side_delts?.credit===1||e.muscles.rear_delts?.credit===1)).map(e=>e.id));
+                    const protectedShoulder=input.phases.some(p=>p.anchors.some(a=>a.dayId===pullDay.id&&shoulderIds.has(a.exerciseId))||
+                        Object.keys(p.progressionContexts??{}).some(k=>k.startsWith(pullDay.id+':')&&shoulderIds.has(k.slice(pullDay.id.length+1)))||
+                        (p.reviewedRestChoices??[]).some(a=>a.dayId===pullDay.id&&shoulderIds.has(a.exerciseId))||
+                        (p.suspendedAmplifiers??[]).some(a=>a.dayId===pullDay.id&&shoulderIds.has(a.exerciseId)))||
+                        Object.keys(input.progressionOverrides??{}).some(k=>k.startsWith(pullDay.id+':')&&shoulderIds.has(k.slice(pullDay.id.length+1)));
+                    const roundedCapacity=rounded.detail?.result?.evidence?.candidateCapacity;
+                    if(input.days.length===3&&!protectedShoulder&&roundedCapacity?.days?.find(d=>d.dayId===pullDay.id)?.activeExercises.some(e=>shoulderIds.has(e.exerciseId))){
+                        const placement=compileAutomaticIntent(input,{compactPullDoseFallback:true,compactRearDeltFallback:true,
+                            compactCorePlacement:true,compactShoulderOnPush:true,focusedChestPhaseExperiment});
+                        const strictPlacement=run(placement);
+                        if(strictPlacement.status==='cycle_constructed_for_review')return {...strictPlacement,
+                            assumptions:{...strictPlacement.assumptions,compactPullDosePolicy:'shoulder_isolation_on_push_v1'}};
+                        ordinary={...ordinary,compactShoulderPlacementAttempt:{reason:strictPlacement.reason,detail:strictPlacement.detail}};
+                        if(placement.status==='automatic_intent_compiled'){
+                            const roundedPlacement=run({...placement,contract:{...placement.contract,provisionalDirectFloorQuantization:quantization}});
+                            if(roundedPlacement.status==='cycle_constructed_for_review')return {...roundedPlacement,
+                                assumptions:{...roundedPlacement.assumptions,compactPullDosePolicy:'shoulder_isolation_on_push_v1',provisionalDirectFloorQuantization:quantization}};
+                            ordinary={...ordinary,compactRoundedShoulderPlacementAttempt:{reason:roundedPlacement.reason,detail:roundedPlacement.detail}};
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Fresh non-compact short-session requests with only numerical
+    // reference near misses can retry the exact observed week. This is
+    // deliberately not a global volume reduction; preferred targets,
+    // explicit curves, continuity and fractional credits remain intact.
+    if(!compactPull&&ordinary.reason==='WEEK_CONSTRUCTION_REFUSED'&&compiled.status==='automatic_intent_compiled'&&
+        input.days.every(d=>d.maximumSeconds>=3600&&d.maximumSeconds<=5400)&&
+        !input.predecessorWeek&&!input.retentionWeeks?.length&&!input.lockedWeeks?.length&&!input.swapRetentionWeeks?.length&&
+        !input.athlete.reviewedDoseBounds?.length&&!input.reviewedStrengthContinuity){
+        const entries=[],attempts=[];
+        let failed=ordinary;
+        for(let step=0;step<3;step++){
+            const detail=failed.detail;
+            const near=detail?.result?.evidence?.candidateCapacity?.deficits;
+            if(failed.reason!=='WEEK_CONSTRUCTION_REFUSED'||!Number.isInteger(detail?.absoluteWeek)||!near?.length||
+                near.some(t=>t.actual<=0||t.minimum<=t.actual||
+                    (t.id.startsWith('direct.')?(t.actual%1000!==0||t.minimum-t.actual>500):
+                    t.id.startsWith('fractional.')?t.minimum-t.actual>250:true)||
+                    entries.some(e=>e.absoluteWeek===detail.absoluteWeek&&e.id===t.id)))break;
+            entries.push(...near.map(t=>({absoluteWeek:detail.absoluteWeek,id:t.id,actual:t.actual,minimum:t.minimum})));
+            if(entries.length>24)break;
+            const review={kind:'observed_reference_near_miss_v1',entries:structuredClone(entries)};
+            const candidate=run({...compiled,contract:{...compiled.contract,provisionalNearMissReview:review}});
+            if(candidate.status==='cycle_constructed_for_review')return {...candidate,
+                assumptions:{...candidate.assumptions,provisionalNearMissReview:review}};
+            attempts.push({review,reason:candidate.reason,detail:candidate.detail});failed=candidate;
+        }
+        if(attempts.length)ordinary={...ordinary,provisionalNearMissAttempts:attempts};
+        // The failed roster may count a front raise and a Y-raise as
+        // mutually exclusive vertical presses, despite their distinct
+        // actions. Rebuild the actual candidate groups, without changing
+        // any muscle credit, timing, or strength anchor.
+        const finalCapacity=failed.detail?.result?.evidence?.candidateCapacity;
+        const shoulderMiss=finalCapacity?.deficits.some(t=>t.id==='fractional.front_delts'&&
+            t.candidates.some(c=>['front-raise','cable-front-raise'].includes(c.exerciseId)&&c.blockers.includes('EXCLUSIVE_GROUP')));
+        if(shoulderMiss){
+            const varied=compileAutomaticIntent(input,{distinctShoulderPatterns:true,focusedChestPhaseExperiment});
+            const exact=run(varied);
+            if(exact.status==='cycle_constructed_for_review')return {...exact,assumptions:{...exact.assumptions,shoulderPatternPolicy:'separate_shoulder_flexion_v1'}};
+            ordinary={...ordinary,distinctShoulderAttempt:{reason:exact.reason,detail:exact.detail}};
+            if(entries.length&&varied.status==='automatic_intent_compiled'){
+                const review={kind:'observed_reference_near_miss_v1',entries:structuredClone(entries)};
+                const candidate=run({...varied,contract:{...varied.contract,provisionalNearMissReview:review}});
+                if(candidate.status==='cycle_constructed_for_review')return {...candidate,assumptions:{...candidate.assumptions,
+                    shoulderPatternPolicy:'separate_shoulder_flexion_v1',provisionalNearMissReview:review}};
+                ordinary={...ordinary,distinctShoulderNearMissAttempt:{reason:candidate.reason,detail:candidate.detail}};
+            }
+        }
     }
     // Retry a diagnosed compact-PPL shoulder deficit, including when it
     // competes for the same pull-day capacity as direct upper-back work.
@@ -535,4 +743,16 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
         alternativeAttempt:{reason:alternative.reason,detail:alternative.detail}};
     return {...alternative,assumptions:{...alternative.assumptions,
         compactShoulderPlacement:'rear_delt_isolation_on_push_when_pull_floor_unresolved'}};
+}
+
+// Only callers that provide an exact pre-save approval review can opt in.
+// Keep all existing successful strict/near-miss outputs unchanged.
+export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstrainedReview=false}={}){
+    const strict=planStrictAutomaticCycle(input,{focusedChestPhaseExperiment});
+    if(!allowConstrainedReview||strict.status==='cycle_constructed_for_review'||
+        strict.reason!=='WEEK_CONSTRUCTION_REFUSED'||!input?.days?.every(d=>d.maximumSeconds<=5400))return strict;
+    const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment});
+    const candidate=reviewConstrainedSession(compiled,input);
+    if(candidate.status==='cycle_constructed_for_review')return candidate;
+    return {...strict,constrainedSessionAttempt:{reason:candidate.reason,detail:candidate.detail}};
 }

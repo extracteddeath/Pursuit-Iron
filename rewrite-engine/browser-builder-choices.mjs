@@ -91,15 +91,42 @@ export function describeBuilderConstructionFailure(result){
     if(!construction||construction.reason!=='WEEK_CONSTRUCTION_REFUSED')return null;
     const original=construction.detail;
     const alternative=construction.compactPullDoseAttempt?.detail;
-    const candidates=[original,alternative].filter(d=>Array.isArray(d?.result?.evidence?.unmet));
+    const candidates=[original,alternative,construction.compactCorePlacementAttempt?.detail,
+        construction.provisionalDirectFloorAttempt?.detail,construction.compactShoulderPlacementAttempt?.detail,
+        construction.compactRoundedShoulderPlacementAttempt?.detail].filter(d=>Array.isArray(d?.result?.evidence?.unmet));
     if(!candidates.length)return null;
-    const last=candidates.sort((a,b)=>(b.absoluteWeek??0)-(a.absoluteWeek??0)||
+    const constrained=construction.constrainedSessionAttempt?.detail;
+    const constrainedEvidence=constrained?.result?.evidence;
+    const usableConstrained=construction.constrainedSessionAttempt?.reason==='WEEK_CONSTRUCTION_REFUSED'&&
+        constrainedEvidence?.candidateCapacity&&Array.isArray(constrainedEvidence.unmet);
+    const last=usableConstrained?constrained:candidates.sort((a,b)=>(b.absoluteWeek??0)-(a.absoluteWeek??0)||
         a.result.evidence.unmet.reduce((n,t)=>n+t.minimum-t.actual,0)-
         b.result.evidence.unmet.reduce((n,t)=>n+t.minimum-t.actual,0))[0];
     const e=last.result.evidence;
     if(!['MINIMUM_DOSE_UNRESOLVED','MINIMUM_DAY_VISITS_UNRESOLVED','REQUIRED_VISIT_CONFLICT','SEARCH_LIMIT'].includes(last.result.reason))return null;
-    return {week:last.absoluteWeek??null,reason:last.result.reason,
-        deficits:e.unmet.filter(t=>typeof t.id==='string'&&Number.isFinite(t.actual)&&Number.isFinite(t.minimum)&&t.minimum>t.actual)
-            .map(t=>({id:t.id,achieved:t.actual/1000,required:t.minimum/1000})),
-        days:(e.unmetDays??[]).map(d=>({id:d.dayId,achieved:d.actual,required:d.minimum}))};
+    const capacity=e.candidateCapacity;
+    const nearest=capacity?.kind==='nearest_partial_allocation_not_feasibility_proof'&&
+        Array.isArray(capacity.deficits)&&Array.isArray(capacity.days);
+    const deficitSource=nearest?capacity.deficits:e.unmet;
+    const deficits=deficitSource.filter(t=>typeof t.id==='string'&&Number.isFinite(t.actual)&&Number.isFinite(t.minimum)&&t.minimum>t.actual)
+        .map(t=>({id:t.id,achieved:t.actual/1000,
+            // Direct credits are indivisible; a strict floor of 6.054
+            // requires seven executable sets. Do not round the hard bound
+            // downward or pretend the athlete performed a partial set.
+            required:t.id.startsWith('direct.')?Math.ceil(t.minimum/1000):t.minimum/1000,
+            ...(t.id.startsWith('direct.')?{calculatedMinimum:t.minimum/1000}:{}),
+            ...(nearest?{candidateCount:t.candidateCount,availableCount:t.availableCount,
+                blockedBy:{...t.blockedBy},dayIds:[...new Set((t.candidates??[]).map(c=>c.dayId))]}:{})}));
+    const sessionCapacity=nearest?capacity.days.map(d=>({id:d.dayId,usedMinutes:Math.round(d.seconds/60*10)/10,
+        maximumMinutes:d.maximumSeconds/60,remainingSeconds:d.remainingSeconds,visits:d.visits,maxVisits:d.maxVisits})):null;
+    const allBlocked=nearest&&deficits.length>0&&deficits.every(d=>d.availableCount===0);
+    const timeBlocked=allBlocked&&deficits.every(d=>d.candidateCount>0&&d.blockedBy.TIME_CAP===d.candidateCount);
+    const missingCandidates=nearest&&deficits.some(d=>d.candidateCount===0);
+    const displaced=usableConstrained?(e.jointCoverageAttempt??e.coverageReservationAttempt)?.evidence?.unmet??[]:[];
+    return {week:last.absoluteWeek??null,reason:last.result.reason,deficits,
+        ...(usableConstrained?{constrainedCoverage:true,competingCoverage:displaced.map(t=>({id:t.id,achieved:t.actual/1000,
+            required:t.id.startsWith('direct.')?Math.ceil(t.minimum/1000):t.minimum/1000}))}:{}),
+        days:(e.unmetDays??[]).map(d=>({id:d.dayId,achieved:d.actual,required:d.minimum})),
+        ...(nearest?{sessionCapacity,capacityClassification:missingCandidates?'no_eligible_candidates':
+            timeBlocked?'time_saturated_attempt':allBlocked?'capacity_blocked_attempt':'unresolved_search'}:{})};
 }

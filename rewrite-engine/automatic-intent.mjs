@@ -294,6 +294,11 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
         exact.set(row.id,row);anchorGroups.add(group);
     }
+    // An authored pair is an explicit exercise choice, not a ranked suggestion.
+    // Keep its members available before family pruning in every automatic
+    // phase/queued renewal, using the same eligibility and prescription compiler.
+    const pairedMembers=new Set(input.carryPairPredecessor===true?(input.predecessorWeek?.sessions??[]).flatMap(s=>
+        (s.executionGroups??[]).flatMap(g=>g.optionIds.map(id=>JSON.stringify([s.dayId,s.exercises.find(e=>e.slotId===id)?.exerciseId])))):[]);
     const optional=[];
     for(const day of days){
         const groups=new Map();
@@ -308,8 +313,9 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         for(const rows of groups.values()){
             rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
             // Keep reviewed candidates available even if catalog ranking would prune them.
-            const retained=rows.filter(r=>r.reviewedRestSeconds!==undefined);
-            optional.push(...retained,...rows.filter(r=>r.reviewedRestSeconds===undefined).slice(0,Math.max(0,3-retained.length)));
+            const keep=r=>r.reviewedRestSeconds!==undefined||pairedMembers.has(JSON.stringify([r.dayId,r.exerciseId]));
+            const retained=rows.filter(keep);
+            optional.push(...retained,...rows.filter(r=>!keep(r)).slice(0,Math.max(0,3-retained.length)));
         }
     }
     if(selectionFailure)return fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure);

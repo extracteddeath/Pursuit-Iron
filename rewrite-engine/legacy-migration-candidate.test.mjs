@@ -2285,6 +2285,7 @@ test('actual paired queued renewal preserves authored sequential group and sourc
     assert.ok(program);
     const queue=before.proposal.queuedRenewalReview;
     const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {EXERCISES:canonical}=await import('../modules/next-engine/exercise-db.js');
     const sourceCapture=await captureLegacyProgram({program,legacyExercises:EXERCISES,history:[]});
     assert.equal(sourceCapture.status,'legacy_capture_ready',JSON.stringify(sourceCapture.reason));
     const sourceWeek=sourceCapture.packet.weeks.find(w=>w.weekIndex===mapping.legacyWeekIndex)??sourceCapture.packet.weeks[mapping.legacyWeekIndex-1];
@@ -2300,9 +2301,9 @@ test('actual paired queued renewal preserves authored sequential group and sourc
         const slots=rows.map(e=>e.slotId);
         if(!day||!slots.every(id=>day.exercises.some(e=>e.slotId===id)))continue;
         day.executionGroups=[{id:s.dayId+':pair:'+i,kind:'ordered_sequence',dayId:s.dayId,optionIds:slots,schedule:null}];
-        const trial=planAutomaticCycle({...queue.construction.input,catalog:EXERCISES,predecessorWeek:predecessor,carryPairPredecessor:true},
+        const trial=planAutomaticCycle({...queue.construction.input,catalog:canonical,predecessorWeek:predecessor,carryPairPredecessor:true},
             {allowConstrainedReview:false});
-        if(trial.status!=='cycle_constructed_for_review'){rejected.push({members:rows.map(e=>[e.exerciseId,e.sets]),reason:trial.reason,detail:trial.detail?.reason??trial.detail?.reserved?.reason});continue;}
+        if(trial.status!=='cycle_constructed_for_review'){rejected.push({members:rows.map(e=>[e.exerciseId,e.sets]),reason:trial.reason,detail:trial.detail?.reason??trial.detail?.reserved??trial.detail});continue;}
         if(!trial.proposal.weeks.every(w=>w.sessions.find(d=>d.dayId===s.dayId)?.executionGroups?.some(g=>JSON.stringify(g.optionIds)===JSON.stringify(slots))))continue;
         selected={s,i,rows};break outer;
     }

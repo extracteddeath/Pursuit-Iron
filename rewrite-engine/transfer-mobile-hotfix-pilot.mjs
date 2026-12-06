@@ -188,7 +188,7 @@ try{
                 const change=(el,v)=>{const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(v));el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));};
                 const open=async()=>{const e=await wait(editor,'pair editor');if(!e.open)e.querySelector('summary').click();return e;};
                 const review=async(t)=>{(await wait(()=>button(t),t)).click();await wait(()=>host.querySelector('[data-pair-edit-review]'),'pair review');};
-                const apply=async()=>{(await wait(()=>button('Apply reviewed settings'),'apply')).click();await wait(()=>!host.querySelector('[data-settings-review]')&&button('Undo last settings change'),'pair commit');return store.read();};
+                const apply=async(undoLabel='Undo last settings change')=>{(await wait(()=>button('Apply reviewed settings'),'apply')).click();await wait(()=>!host.querySelector('[data-settings-review]')&&button(undoLabel),'pair commit');return store.read();};
                 try{
                     root.render(createElement(RewriteTrainingScreen,{session:ui}));
                     (await wait(()=>button('Program'),'Program')).click();await open();
@@ -197,6 +197,26 @@ try{
                     check(JSON.stringify(await store.read())===JSON.stringify(baseline),'preview must be read only');
                     let w=await apply(),g=w.plans[0].weeks[0].sessions[0].executionGroups[0];
                     check(g.kind==='ordered_sequence'&&w.plans[0].weeks.every(x=>x.sessions[0].executionGroups?.length===1),'create block group');
+                    const pairedSnapshot=JSON.stringify(w.plans[0].weeks.map(x=>x.sessions[0].exercises));
+                    (await wait(()=>button('Home'),'Home')).click();
+                    await review('Unpair exercises');
+                    check(JSON.stringify(await store.read())===JSON.stringify(w),'direct workout preview read only');
+                    (await wait(()=>button('Cancel review'),'cancel direct removal')).click();
+                    check(JSON.stringify(await store.read())===JSON.stringify(w),'direct cancellation unchanged');
+                    await review('Unpair exercises');
+                    w=await apply('Undo last plan change');
+                    check(!w.plans[0].weeks[0].sessions[0].executionGroups?.length&&w.plans[0].weeks[1].sessions[0].executionGroups?.length===1,'direct removal only current workout');
+                    check(JSON.stringify(w.plans[0].weeks.map(x=>x.sessions[0].exercises))===pairedSnapshot,'direct removal exact prescriptions');
+                    (await wait(()=>button('Undo last plan change'),'undo direct removal')).click();
+                    await wait(()=>!button('Undo last plan change'),'direct undo complete');
+                    w=await store.read();
+                    (await wait(()=>button('Plan'),'Plan')).click();
+                    await review('Unpair exercises');w=await apply('Undo last plan change');
+                    check(!w.plans[0].weeks[0].sessions[0].executionGroups?.length&&w.plans[0].weeks[1].sessions[0].executionGroups?.length===1,'Plan removal only selected workout');
+                    (await wait(()=>button('Undo last plan change'),'undo Plan removal')).click();
+                    await wait(()=>!button('Undo last plan change'),'Plan undo complete');
+                    w=await store.read();
+                    (await wait(()=>button('Program'),'Program')).click();
                     await open();change(field('Pair'),g.id);
                     await wait(()=>field('First exercise')?.value===slots[0],'loaded pair');
                     change(field('First exercise'),slots[1]);change(field('Second exercise'),slots[0]);
@@ -211,7 +231,7 @@ try{
                     await wait(()=>!button('Undo last settings change'),'undo complete');
                     w=await store.read();check(w.plans[0].weeks.every(x=>x.sessions[0].executionGroups[0].kind==='superset'),'undo restores group');
                     check(w.plans[0].weeks.every(x=>x.audit.workingSets===8),'unchanged working sets');
-                    return {created:true,reversed:true,converted:true,weekOnly:true,undo:true,sets:w.plans[0].weeks.map(x=>x.audit.workingSets)};
+                    return {created:true,reversed:true,converted:true,weekOnly:true,directHomeUnpair:true,directPlanUnpair:true,cancelUnchanged:true,exactPrescriptions:true,undo:true,sets:w.plans[0].weeks.map(x=>x.audit.workingSets)};
                 }finally{root.unmount();host.remove();store.close();await owner.release();}
             });
             console.log('MANUAL_PAIR_EDITOR_BROWSER',JSON.stringify(result));

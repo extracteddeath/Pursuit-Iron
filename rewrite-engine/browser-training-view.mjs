@@ -46,6 +46,21 @@ function sessionOutline(session){
     return h('ul',null,session.exercises.map(e=>h('li',{key:e.slotId},
         label(e.exerciseId)+' · '+e.sets+' sets')));
 }
+// Unpairing a planned workout uses the same revision-bound review as
+// the Program editor. The short action never edits or removes exercises.
+function PlannedPairActions({session,weekId,busy,editable,onReview}){
+    if(!session?.executionGroups?.length)return null;
+    return h('div',{'data-planned-pairs':session.dayId},session.executionGroups.map(g=>{
+        const names=g.optionIds.map(id=>{
+            const e=session.exercises.find(x=>x.slotId===id);
+            return e?(EXERCISES.find(x=>x.id===e.exerciseId)?.name??label(e.exerciseId)):label(id);
+        });
+        return h('div',{key:g.id,'data-planned-pair':g.id},
+            h('p',null,(g.kind==='ordered_sequence'?'Sequential pair · ':'Superset · ')+names.join(g.kind==='ordered_sequence'?' → ':' + ')),
+            editable&&action('Unpair exercises',()=>onReview({kind:'edit_exercise_pair',pairEdit:{action:'remove',weekId,scope:'week',dayId:session.dayId,groupId:g.id}}),
+                busy,'tonal',{'aria-label':'Unpair exercises: '+names.join(' and '),'data-unpair-workout':g.id}));
+    }));
+}
 // Comparison uses the controller's recomputed executable and replayed rows.
 // Regional back estimates are not extra direct sets, and unobserved weeks
 // are not plotted as zero. The metric selector keeps long cycles compact.
@@ -1306,7 +1321,7 @@ function BuilderForm({busy,onReview,failedReview}){
         toggle('Review live target adjustments','liveAdjustmentEnabled'),toggle('Review adaptive rest','adaptiveRestEnabled')),
         choose('Generate exercise pairs',q.automaticPairing,[{value:'none',label:'No automatic pairs'},
             {value:'ordered_sequence',label:'Sequential pairs · normal rest'},...(q.allowSupersets?[{value:'superset',label:'Alternating supersets · reviewed rest'}]:[])],v=>update('automaticPairing',v)),
-        q.automaticPairing!=='none'&&h('p',null,'Pairs link compatible adjacent accessories without changing sets or rep targets. Review the generated groups before applying. No suitable pair means the original workout is retained.')]),
+        q.automaticPairing!=='none'&&h('p',null,'Pairs link compatible adjacent accessories without changing sets or rep targets. Review the generated groups before applying. No suitable pair means the original workout is retained. Unpair a specific planned workout from Home or Plan without removing its exercises.')]),
         group('Muscle priorities',[
         h('p',{className:'wpb-rewrite-support'},'Set the priorities that guide exercise selection and volume. All choices are reviewed against available time.'),
         h('div',{className:'wpb-rewrite-field-grid'},BUILDER_MUSCLES.map(m=>choose(label(m),q.musclePriorities[m]??(['traps','forearms','adductors','abductors','neck','lower_back'].includes(m)?'maintenance':'normal'),
@@ -1796,7 +1811,9 @@ export function RewriteTrainingScreen({session}){
     const queuedReview=visibleSettings?.proposal.operation==='advance_legacy_queued_round';
     // Reviews can appear below a long cycle or builder. Move focus once
     // per proposal, after command completion, without changing plan state.
-    const visibleReviewId=page==='Program'?visibleSettings?.approvalFingerprint:null;
+    const pairEditReview=visibleSettings?.proposal.operation==='edit_exercise_pair';
+    const showSettingsReview=page==='Program'||pairEditReview&&['Home','Plan'].includes(page);
+    const visibleReviewId=showSettingsReview?visibleSettings?.approvalFingerprint:null;
     useEffect(()=>{
         if(!visibleReviewId||busy)return;
         const anchor=reviewAnchor.current,root=trainingRoot.current;
@@ -1860,6 +1877,7 @@ export function RewriteTrainingScreen({session}){
         v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
             h('div',null,next&&h('p',{'data-next-session':next.session.dayId},'Week '+next.absoluteWeek+' · '+label(next.session.dayId)),
                 next&&sessionOutline(next.session),
+                next&&h(PlannedPairActions,{session:next.session,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings}),
                 active?action('Resume workout',()=>changePage('Workout'),busy,'primary'):
                     v.canStart?action('Review workout',()=>reviewEquipment(),busy,'primary'):
                         h('p',null,next?'Not scheduled for today':'No remaining workouts'))),
@@ -1874,6 +1892,7 @@ export function RewriteTrainingScreen({session}){
             h('p',{className:'wpb-rewrite-support'},phasePurpose(week.phase)),
             week.sessions.map(day=>h('section',{key:day.dayId,'data-plan-session':day.dayId},
                 h('h4',null,label(day.dayId)),
+                h(PlannedPairActions,{session:day,weekId:week.id,busy:busy||!!visibleSettings,editable:!active&&week.status==='planned',onReview:reviewSettings}),
                 h('ul',null,day.exercises.map(e=>h('li',{key:e.slotId,'data-plan-slot':e.slotId},
                     label(e.exerciseId)+' · '+e.sets+' sets',
                     week.status==='planned'&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
@@ -1954,7 +1973,7 @@ export function RewriteTrainingScreen({session}){
                     if(result.status==='operation_review')setSettingsReview(result);
                     else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
                 });}})),
-        page==='Program'&&visibleSettings&&section(volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
+        showSettingsReview&&visibleSettings&&section(pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
             visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},
@@ -2059,7 +2078,7 @@ export function RewriteTrainingScreen({session}){
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
                 action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
-        ['Program','Plan'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
+        ['Program','Plan','Home'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart,onChange:()=>setPreview(null)},equipment.bindings.map(b=>{
                 const current=b.review.binding,exercise=v.nextSession.session.exercises.find(e=>e.slotId===b.slotId);

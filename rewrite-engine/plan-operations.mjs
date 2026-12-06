@@ -43,11 +43,11 @@ export async function fingerprint(v){
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 export function validateWorkspace(w){
@@ -299,6 +299,92 @@ export async function reviewPlanOperation(workspace,request){
     return retained;
 }
 
+
+// The only preference-changing append is an explicit archived Auto Coach
+// round transaction. It replays the complete materialization and completed
+// actuals; it cannot be used by ordinary plans, or to clear engine fences.
+function pendingLegacyQueue(workspace,source){
+    return workspace.legacyLibraryStage?.batch?.results?.find(r=>r.continuousRehearsal===true&&
+        r.newPlanId===source?.id&&r.candidate?.mode==='auto_coach'&&r.candidate.queuedPreferences!==null);
+}
+async function reviewLegacyQueuedRoundOperation(workspace,request,source){
+    if(workspace.activeWorkout||workspace.engineAuthority!==undefined||source.legacyQueuedRenewal!==undefined||
+        request.targetPolicyVersion!==source.policyVersion||!workspace.legacyLibraryMaterialization)
+        return fail('INACTIVE_MATERIALIZED_QUEUED_ROUND_REQUIRED');
+    const {verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    if(!await verifyLibraryMaterialization(workspace))return fail('VERIFIED_CONTINUOUS_REHEARSAL_REQUIRED');
+    const record=pendingLegacyQueue(workspace,source),candidate=record?.candidate,marker=source.legacyContinuousRehearsal;
+    if(!candidate||!marker||marker.activationBlocked!==true||marker.candidateFingerprint!==record.candidateFingerprint||
+        marker.sourceFingerprint!==candidate.sourceFingerprint||marker.rawFingerprint!==candidate.rawFingerprint)
+        return fail('EXACT_ARCHIVED_QUEUE_REQUIRED');
+    const {reviewQueuedRoundBoundary}=await import('./legacy-queued-renewal.mjs');
+    const reviewed=await reviewQueuedRoundBoundary({candidate,workspace,expectedWorkspaceRevision:workspace.revision,
+        asOf:request.asOf,userDirectedChanges:request.userDirectedChanges,includeExecutableCandidate:true});
+    if(reviewed.status!=='queued_completed_boundary_review')return fail(reviewed.reason,reviewed.detail);
+    const boundary=reviewed.proposal,programming=boundary.programming,executableCandidate=reviewed.executableCandidate;
+    if(boundary.protectedConflicts.length||programming.status!=='queued_programming_continuity_review'||
+        !programming.topologyReview.explicitlyReviewed||programming.predecessorAware.status!=='audited'||
+        !executableCandidate||await fingerprint(executableCandidate)!==programming.predecessorAware.fingerprint)
+        return fail('QUEUED_EXECUTABLE_CONTINUITY_REVIEW_REQUIRED',boundary);
+    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const queue=candidate.queuedRenewalReview,manifest=queue.preferenceManifest;
+    const baseline=source.weeks.findLast(w=>!['peak','recovery'].includes(w.phase)),exit=source.weeks.at(-1);
+    if(!baseline||await fingerprint(catalog)!==queue.catalogFingerprint||
+        source.preferences.reviewedDoseBounds?.length||source.preferences.reviewedStrengthContinuity!==undefined)
+        return fail('QUEUED_OWNED_PREFERENCE_REVIEW_REQUIRED');
+    const offset=planWeekHistory(source).length;
+    const appended=executableCandidate.weeks.map((w,i)=>({...structuredClone(w),absoluteWeek:offset+i+1,
+        id:source.id+':week:'+(offset+i+1),status:'planned',protectedSlotIds:[]}));
+    if(!appended.length||appended.some(w=>w.prescriptionStatus!=='prescribed_for_review'||w.audit?.status!=='pass'||!bySlot(w)))
+        return fail('QUEUED_EXECUTABLE_AUDIT_REQUIRED');
+    const transition=reviewContinuousTransition({configuration:source.continuous,previous:exit,weeks:appended,
+        userDirectedChanges:request.userDirectedChanges??[]});
+    if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
+    for(const w of appended){
+        const conflict=checkProtection(exit,w)||checkProtection(baseline,w);
+        if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
+        w.protectedSlotIds=[...new Set([...protectedSlots(exit),...protectedSlots(baseline)])].sort(order);
+        const selections=inheritedSwapSelections(w,baseline,exit);
+        if(selections.length)w.exerciseSwapSelections=selections;
+        // No new amplifier may evade the ordinary suspension/carryover owner.
+        if(w.sessions.some(s=>s.exercises.some(e=>e.prescription?.advancedTechnique)))
+            return fail('QUEUED_AMPLIFIER_CARRYOVER_REVIEW_REQUIRED');
+    }
+    const rolling=appendContinuousWeeks(source,appended);
+    if(rolling.status!=='history_ready')return fail('CONTINUOUS_HISTORY_UNRESOLVED',rolling);
+    const diffs=appended.map(w=>summarize(baseline,w,catalog));
+    if(diffs.some(d=>d.doseComparison?.status!=='dose_comparison_ready'))
+        return fail('QUEUED_EXECUTABLE_DOSE_REVIEW_REQUIRED');
+    const doseLossReview={baselineWeekId:baseline.id,baselineSets:baseline.audit.workingSets,
+        weeks:diffs.map((d,i)=>({weekId:appended[i].id,phase:appended[i].phase,workingSets:d.proposedSets,
+            losses:d.doseComparison.ledger.filter(x=>x.delta<0)}))};
+    const preferenceReview={before:structuredClone(source.preferences),queued:structuredClone(manifest),
+        sourceQueueFingerprint:queue.sourceQueueFingerprint};
+    const preferenceFingerprint=await fingerprint(preferenceReview),doseLossFingerprint=await fingerprint(doseLossReview);
+    const {schemaVersion:unused,sessionLimits,...fields}=structuredClone(manifest);
+    const preferences={...structuredClone(source.preferences),...fields,sessionLimits,
+        focus:Object.keys(manifest.musclePriorities).filter(m=>['high','specialization','primary'].includes(manifest.musclePriorities[m]))};
+    if(sessionLimits.every(d=>d.maximumSeconds===sessionLimits[0].maximumSeconds))preferences.minutes=sessionLimits[0].maximumSeconds/60;
+    else delete preferences.minutes;
+    if(sessionLimits.every(d=>d.maxBarbellVisits===sessionLimits[0].maxBarbellVisits))preferences.barbellCap=sessionLimits[0].maxBarbellVisits;
+    else delete preferences.barbellCap;
+    const next={...structuredClone(source),revision:source.revision+1,preferences,weeks:rolling.weeks,
+        ...(rolling.archivedBlocks.length?{archivedBlocks:rolling.archivedBlocks}:{}),
+        legacyQueuedRenewal:{schemaVersion:1,sourceRound:boundary.sourceRound,sourceQueueFingerprint:queue.sourceQueueFingerprint,
+            candidateFingerprint:record.candidateFingerprint,boundaryFingerprint:reviewed.reviewFingerprint,
+            executableFingerprint:programming.predecessorAware.fingerprint,preferenceFingerprint,doseLossFingerprint,
+            appendedWeekIds:appended.map(w=>w.id),activationBlocked:true}};
+    const calendar=extendCalendar(source,next);
+    if(calendar.status!=='calendar_ready')return fail('CONTINUOUS_CALENDAR_UNRESOLVED',calendar);
+    if(calendar.calendar!==undefined)next.calendar=calendar.calendar;
+    next.constructionRecipe=await captureConstructionRecipe(next,{kind:'automatic',input:{...queue.construction.input,catalog}});
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
+        return fail('INVALID_QUEUED_RESULT_WORKSPACE');
+    return envelopeReview(workspace,request,source,next,diffs,null,{queuedRoundRequest:structuredClone(request),
+        boundary,transition,preferenceReview,preferenceFingerprint,doseLossReview,doseLossFingerprint,
+        requiresSeparateDoseConsent:true,activationBlocked:true});
+}
+
 async function reviewPlanOperationOnce(workspace,request){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
@@ -309,6 +395,9 @@ async function reviewPlanOperationOnce(workspace,request){
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if(op==='advance_legacy_queued_round')return reviewLegacyQueuedRoundOperation(workspace,request,source);
+        if(op==='advance_continuous'&&pendingLegacyQueue(workspace,source)&&source.legacyQueuedRenewal===undefined)
+            return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED');
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');
         const id=isUpdate?source.id:request.newPlanId;
         if(!key(id)||(!isUpdate&&workspace.plans.some(p=>p.id===id)))return fail('PLAN_ID_CONFLICT');
@@ -1037,8 +1126,15 @@ export async function applyPlanOperation(workspace,review,approval){
         if(updates.has(p.operation)){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
-            if(!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
-            if(p.operation==='remove_planned_deload'){
+            if(p.operation!=='advance_legacy_queued_round'&&!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
+            if(p.operation==='advance_legacy_queued_round'){
+                if(approval.queuedPreferenceFingerprint!==p.transition?.preferenceFingerprint||
+                    approval.queuedDoseLossFingerprint!==p.transition?.doseLossFingerprint)
+                    return fail('EXACT_QUEUED_PREFERENCE_AND_DOSE_CONSENT_REQUIRED');
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.queuedRoundRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('QUEUED_ROUND_REVIEW_CHANGED');
+            }else if(p.operation==='remove_planned_deload'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.deloadRemovalRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                     return fail('DELOAD_REMOVAL_REVIEW_CHANGED');
@@ -1090,6 +1186,8 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(continuousUpdates.has(p.operation)){
                 if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
                 if(p.operation==='advance_continuous'){
+                    if(pendingLegacyQueue(workspace,current)&&current.legacyQueuedRenewal===undefined)
+                        return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED');
                     if(p.transition?.recoveryAmplifierSuspensionRequest){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition.recoveryAmplifierSuspensionRequest);
                         if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

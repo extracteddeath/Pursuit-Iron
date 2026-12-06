@@ -865,7 +865,9 @@ export async function runBrowserAutoCoachPilot(){
             const issued=await controller.start(start);check(issued.status==='training_ready',JSON.stringify(issued));
             check(same(issued.workspace.activeWorkout.rows,review.rows),'coach preview matches issuance');w=await store.read();
             if(i===0){
-                const locked=createTrainingScreenSession(controller,{today:()=>today});
+                const locked=createTrainingScreenSession(controller,{today:()=>today,
+                    clock:()=>({timebaseId:'locked-coach',wallMs:Date.parse(today+'T15:00Z'),elapsedMs:0}),
+                    newId:()=> 'locked-coach-'+(++ids)});
                 const active=await locked.read();
                 check(active.selectionLocked,'active coach selection locked');
                 for(const operation of ['optimize','refresh'])
@@ -901,6 +903,7 @@ export async function runBrowserAutoCoachPilot(){
         await perform(0,true);
         {
             const before=structuredClone(w),partial=createTrainingScreenSession(controller,{today:()=>dates[1],
+                clock:()=>({timebaseId:'partial-coach',wallMs:Date.parse(dates[1]+'T12:00Z'),elapsedMs:0}),
                 newId:()=> 'partial-coach-'+(++ids)});
             await partial.select('browser-coach');
             for(const operation of ['optimize','refresh']){

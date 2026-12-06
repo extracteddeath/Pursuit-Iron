@@ -234,6 +234,24 @@ async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedCh
                 detail:trial.detail?.absoluteWeek??trial.detail?.reason??null},
             requiresSeparateDoseReview:true,mayApply:false};
     }
+    // The new-round recipe is not authority to discard authored groups.
+    // Check the executable predecessor-aware candidate, not just the
+    // preliminary queue preview. Slot IDs can differ between rounds.
+    const pairConflicts=[];
+    for(const day of productive.sessions)for(const group of day.executionGroups??[]){
+        const members=group.optionIds.map(id=>day.exercises.find(e=>e.slotId===id)?.exerciseId);
+        for(const week of trial.proposal.weeks){
+            const next=week.sessions.find(s=>s.dayId===day.dayId);
+            const match=next?.executionGroups?.find(g=>g.kind===group.kind&&g.optionIds.length===2&&
+                g.optionIds.every((id,i)=>next.exercises.find(e=>e.slotId===id)?.exerciseId===members[i]));
+            if(!match||members.some(id=>!id)||group.kind==='ordered_sequence'&&match.schedule!=null||
+                group.kind==='superset'&&match.schedule?.transitionSeconds!==group.schedule?.transitionSeconds)
+                pairConflicts.push({week:week.absoluteWeek,dayId:day.dayId,groupId:group.id,kind:group.kind,exerciseIds:members});
+        }
+    }
+    if(pairConflicts.length)return {status:'queued_programming_continuity_review',sourceFingerprint,baseline,initial,freshComparison,topologyReview,
+        predecessorAware:{status:'unresolved',reason:'AUTHORED_PAIR_RENEWAL_REVIEW_REQUIRED',detail:pairConflicts},
+        requiresSeparateDoseReview:true,mayApply:false};
     const revised=measure(trial.proposal.weeks[0]);
     if(!revised)return unavailable('CONTINUITY_TRIAL_DOSE_AUDIT_REQUIRED');
     const revisedComparison=compare(revised);

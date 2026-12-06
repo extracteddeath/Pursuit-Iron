@@ -8,6 +8,7 @@ import {EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {markUserPrescriptionOverride,getNextShellCell,snapshotIssuedShellRoster} from '../modules/next-engine/shell-projection.js';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout} from './session-runtime.mjs';
+import {nextWorkoutFocusRow} from './pair-runtime.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
@@ -20,7 +21,7 @@ import {captureLegacyAppSource,verifyLegacyAppSource,reviewLegacyLibraryInventor
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity} from './legacy-library-stage.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
-import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore} from './workspace-backup.mjs';
+import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 
 export async function ordinaryFixture(seed=7010){
@@ -1658,7 +1659,7 @@ async function completeDetachedSourceRound(shadow,today,prefix,store=null){
         assert.equal(issued.status,'training_ready',JSON.stringify(issued.reason));shadow=issued.workspace;
         let guard=0;
         while(shadow.activeWorkout.rows.some(r=>r.status==='pending')){
-            const state=shadow.activeWorkout,row=state.rows.find(r=>r.status==='pending');
+            const state=shadow.activeWorkout,row=nextWorkoutFocusRow(state);
             assert.ok(++guard<=200,'bounded actual session rows');
             const event={id:state.workoutId+':'+(state.revision+1),workoutId:state.workoutId,type:'complete',
                 expectedRevision:state.revision,at:state.lastEventAt+1000,rowId:row.id,
@@ -2162,4 +2163,74 @@ test('a generated legacy program with an explicitly saved compatible pair retain
     assert.equal((await reviewLegacyContinuousTransfer(storage,{...options,pairMigrationMode:'invalid'})).reason,'EXACT_CONTINUOUS_TRANSFER_INTENT_REQUIRED');
     assert.equal(storage.getItem('wpb:v1'),raw);
     console.log('GUIDED_SEQUENTIAL_SOURCE_REVIEW',JSON.stringify({slots,sets,kind:group.kind,sourceUnchanged:true,activationBlocked:true,renewalBaseline:result.proposal.renewalConstraintReview.status}));
+    const {ownership:unusedOwner,baseCatalog:unusedCatalog,inventoryFingerprint:unusedFingerprint,...intent}=options;
+    const requests=[{...intent,disposition:'migrate_continuous_rehearsal',acceptInactiveSourceArchive:true}];
+    const empty={revision:0,plans:[],history:[],activeWorkout:null};
+    let stored=structuredClone(empty);
+    const db={read:async()=>structuredClone(stored),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==stored.revision||expected.fingerprint!==await fingerprint(stored))return false;
+        stored=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const stageOptions={ownership,inventory,baseCatalog:EXERCISES,requests};
+    const staged=await reviewLibraryStage(stored,storage,stageOptions);
+    assert.equal(staged.status,'library_stage_review',JSON.stringify({reason:staged.reason,detail:staged.detail}));
+    const committed=await commitLibraryStage(db,storage,{...stageOptions,review:staged,
+        approval:{accepted:true,fingerprint:staged.approvalFingerprint},operationId:'paired-guided-archive'});
+    assert.equal(committed.status,'library_stage_committed',JSON.stringify(committed.reason));
+    const {commitReviewedLibraryMaterialization,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const materialize={ownership,baseCatalog:EXERCISES,requests,today:'2026-12-01',
+        calendarChoices:[{planId:options.newPlanId,mode:'flexible'}]};
+    const cutover=await reviewLibraryCutoverContinuity(stored,storage,materialize);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify({reason:cutover.reason,detail:cutover.detail}));
+    const materialized=await commitReviewedLibraryMaterialization(db,storage,{...materialize,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'paired-guided-materialize'});
+    assert.equal(materialized.status,'library_materialized',JSON.stringify({reason:materialized.reason,detail:materialized.detail}));
+    assert.equal(await verifyLibraryMaterialization(stored),true);
+    const sourceWeeks=structuredClone(stored.plans[0].weeks);
+    const completed=await completeDetachedSourceRound(stored,'2026-12-01','paired-guided',db);
+    assert.deepEqual(completed.workspace,stored);
+    const snapshots=stored.finishedWorkouts.filter(s=>s.executionGroups?.some(g=>g.kind==='ordered_sequence'));
+    assert.ok(snapshots.length>0,'actual migrated group must issue');
+    for(const snapshot of snapshots){
+        const replay=restoreWorkout(JSON.parse(JSON.stringify(snapshot)));
+        assert.equal(replay.status,'session_ready');assert.deepEqual(replay.state,snapshot);
+        for(const g of snapshot.executionGroups){
+            const actual=snapshot.events.filter(e=>e.type==='complete'&&g.rowIds.includes(e.rowId)).map(e=>e.rowId);
+            assert.deepEqual(actual,g.rowIds);
+        }
+    }
+    const {EXERCISES:canonical}=await import('../modules/next-engine/exercise-db.js');
+    const controller=createBrowserTrainingController(db);
+    const receiptHash=await fingerprint(stored.coachingReceipts),snapshotHash=await fingerprint(stored.finishedWorkouts);
+    const renew=await controller.reviewLegacyContinuousRenewal({planId:options.newPlanId,expectedWorkspaceRevision:stored.revision,
+        asOf:completed.asOf,blockId:'paired-guided-restoration'},canonical);
+    assert.equal(renew.status,'renewal_review_ready',JSON.stringify({reason:renew.reason,detail:renew.detail}).slice(0,16000));
+    const reviewedWeek=renew.review.proposal.plan.weeks.at(-1),productive=sourceWeeks.at(-2);
+    assert.equal(reviewedWeek.audit.workingSets,productive.audit.workingSets);
+    assert.deepEqual(reviewedWeek.sessions.map(s=>s.executionGroups??[]),productive.sessions.map(s=>s.executionGroups??[]));
+    const accepted=await controller.acceptPlan(renew.review,{accepted:true,fingerprint:renew.review.approvalFingerprint},'paired-guided-renewal');
+    assert.equal(accepted.status,'transaction_committed',JSON.stringify({reason:accepted.reason,detail:accepted.detail}));
+    assert.equal(await fingerprint(stored.coachingReceipts),receiptHash);
+    assert.equal(await fingerprint(stored.finishedWorkouts),snapshotHash);
+    assert.equal(await verifyLibraryMaterialization(stored),true);
+    const password='paired guided local test passphrase',backup=await createEncryptedWorkspaceBackup(stored,password);
+    assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify({reason:backup.reason,detail:backup.detail}));
+    let restored=structuredClone(empty);
+    const restoreDb={read:async()=>structuredClone(restored),compareAndSwapRestore:async(expected,next)=>{
+        if(expected.revision!==restored.revision||expected.fingerprint!==await fingerprint(restored))return false;
+        restored=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const review=await reviewWorkspaceRestore(restored,backup.backup,password);
+    assert.equal(review.status,'workspace_restore_review',JSON.stringify({reason:review.reason,detail:review.detail}));
+    const safety=await createEncryptedWorkspaceBackup(restored,password);
+    const reopened=await restoreWorkspaceBackup(restoreDb,{backup:backup.backup,password,review,
+        approval:{accepted:true,fingerprint:review.approvalFingerprint},safetyPassword:password,safetyBackup:safety.backup});
+    assert.equal(reopened.status,'workspace_restored',JSON.stringify({reason:reopened.reason,detail:reopened.detail}));
+    assert.deepEqual(restored.plans,stored.plans);
+    assert.equal(await fingerprint(restored.finishedWorkouts),snapshotHash);
+    assert.equal(await fingerprint(restored.coachingReceipts),receiptHash);
+    assert.equal(await verifyLibraryMaterialization(restored),true);
+    assert.equal(storage.getItem('wpb:v1'),raw);
+    console.log('GUIDED_PAIRED_MATERIALIZED_RENEWAL_BACKUP',JSON.stringify({workouts:completed.sessionCount,pairedWorkouts:snapshots.length,
+        receipts:stored.coachingReceipts.length,restoredSets:reviewedWeek.audit.workingSets,sourceUnchanged:true,encryptedRestore:true,activationBlocked:true}));
 });

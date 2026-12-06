@@ -119,14 +119,14 @@ function ReviewedWeekRoster({week}){
     if(!week)return null;
     return h('details',{'data-reviewed-week':week.absoluteWeek},
         h('summary',null,label(week.phase)+' · View workouts'),
-        week.sessions.map(s=>h('div',{key:s.dayId},
+        week.sessions.map(s=>h('div',{key:s.dayId,'data-reviewed-day':s.dayId},
             h('h4',null,s.label??label(s.dayId)),
             h('ul',{'data-reviewed-prescriptions':true},s.exercises.map(e=>{
                 const p=e.prescription??{};
                 const band=Array.isArray(p.reps)?p.reps.join('–')+' reps':null;
-                return h('li',{key:e.slotId},
+                return h('li',{key:e.slotId,'data-reviewed-slot':e.slotId,'data-reviewed-exercise':e.exerciseId},
                     h('strong',null,EXERCISES.find(x=>x.id===e.exerciseId)?.name??label(e.exerciseId)),
-                    h('p',null,[e.sets+' working sets',band,Number.isFinite(p.rir)?p.rir+' RIR':null,
+                    h('p',{'data-reviewed-core':true},[e.sets+' working sets',band,Number.isFinite(p.rir)?p.rir+' RIR':null,
                         Number.isFinite(p.restSeconds)?p.restSeconds+'s rest':null,p.progressionMethod?label(p.progressionMethod):null].filter(Boolean).join(' · ')),
                     p.strengthScheme&&h('p',null,'Top/back-off scheme · '+p.strengthScheme.rows.map(r=>label(r.kind)+' '+r.reps.join('–')+' reps @ '+r.rir+' RIR').join(' · ')),
                     p.percentageProtocol&&h('p',null,'Reviewed percentage prescription · '+label(p.percentageProtocol.scheme)),

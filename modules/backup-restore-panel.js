@@ -173,11 +173,13 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         try{
             const intent={inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
                 const c=choices[sourceKey(s)]??{};
-                const {manualRirMode,effortProfileMode,techniqueMigrationMode,pairTransitionSeconds,...ordinary}=c;
+                const {manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,...ordinary}=c;
                 return {kind:s.kind,sourceId:s.id,...ordinary,...(c.disposition==='migrate_suffix'?{
                     ...(manualRirMode==='preserve_range'?{manualRirMode}:{}),
                     ...(effortProfileMode==='reviewed_profile'?{effortProfileMode}:{}),
                     ...(techniqueMigrationMode==='reviewed_replacement'?{techniqueMigrationMode}:{}),
+                    ...(advancedProgressionMode==='reviewed_preservation'?{advancedProgressionMode}:{}),
+                    ...(repRangeMigrationMode==='reviewed_preservation'?{repRangeMigrationMode}:{}),
                     ...(pairTransitionSeconds!==undefined&&pairTransitionSeconds!==''?{pairTransitionSeconds:Number(pairTransitionSeconds)}:{}),
                     includeWarmups:c.includeWarmups==='yes',...(c.currentWeekMode==='include_remaining'?{
                         currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}: {})
@@ -295,6 +297,8 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                                 _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.manualRirMode==='preserve_range',disabled:reviewLocked,onChange:e=>choose(s,'manualRirMode',e.target.checked?'preserve_range':undefined)}),' Preserve manually authored RIR ranges']}),
                                 _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.effortProfileMode==='reviewed_profile',disabled:reviewLocked,onChange:e=>choose(s,'effortProfileMode',e.target.checked?'reviewed_profile':undefined)}),' Review saved progressive RIR effort profiles']}),
                                 _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.techniqueMigrationMode==='reviewed_replacement',disabled:reviewLocked,onChange:e=>choose(s,'techniqueMigrationMode',e.target.checked?'reviewed_replacement':undefined)}),' Review supported replacement intensifier protocols']}),
+                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.advancedProgressionMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'advancedProgressionMode',e.target.checked?'reviewed_preservation':undefined)}),' Preserve exact saved wave / e1RM prescriptions; starting loads require review']}),
+                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.repRangeMigrationMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'repRangeMigrationMode',e.target.checked?'reviewed_preservation':undefined)}),' Preserve supported saved rep-range exceptions']}),
                                 _jsxs('label',{children:['Superset transition seconds (only for saved compatible pairs)',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:c.pairTransitionSeconds??'',disabled:reviewLocked,onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
                             ]})
                         ]})
@@ -310,7 +314,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         _jsxs('div',{children:[
                             _jsx('p',{children:s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
                             s.preservedRepresentations?.length>0&&_jsxs('details',{'data-preserved-advanced-representations':true,children:[
-                                _jsx('summary',{children:s.preservedRepresentations.length+' preserved authored or positional effort prescriptions'}),
+                                _jsx('summary',{children:s.preservedRepresentations.length+' preserved prescription representations'}),
                                 _jsx('ul',{children:s.preservedRepresentations.map((c,i)=>_jsx('li',{children:'Original week '+c.legacyWeek+' · '+c.slotId+' · '+c.field+': '+JSON.stringify(c.value)},i))})
                             ]}),
                             s.representationDetails?.length>0&&_jsxs('details',{children:[

@@ -211,6 +211,9 @@ try{
                     await wait(()=>!button('Undo last plan change'),'direct undo complete');
                     w=await store.read();
                     (await wait(()=>button('Plan'),'Plan')).click();
+                    // Wait for the actual Plan screen before clicking an action
+                    // with the same label on the previously rendered Home.
+                    await wait(()=>host.querySelector('[data-plan-session] [data-unpair-workout]:not([disabled])'),'Plan pair mounted');
                     await review('Unpair exercises');w=await apply('Undo last plan change');
                     check(!w.plans[0].weeks[0].sessions[0].executionGroups?.length&&w.plans[0].weeks[1].sessions[0].executionGroups?.length===1,'Plan removal only selected workout');
                     (await wait(()=>button('Undo last plan change'),'undo Plan removal')).click();

@@ -9,6 +9,8 @@ import {measureProgramming,measurePrescriptions} from './programming-quality.mjs
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {performance} from 'node:perf_hooks';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+const baseline=JSON.parse(readFileSync(new URL('./focused-prescription-baseline.json',import.meta.url),'utf8')).prescriptions;
 const [split,countText]=process.argv.slice(2),count=Number(countText);
 if(!BUILDER_SPLITS[split]?.includes(count))throw Error('Unsupported audit split/frequency');
 const durations=[40,60,90,120,150];
@@ -21,7 +23,7 @@ const anchors=[{dayId:upper[0].id,exerciseId:'barbell_bench',sets:3,role:'primar
     {dayId:lower[0].id,exerciseId:'back_squat',sets:3,role:'primary_strength'},
     ...(upper.length>1?[{dayId:upper[1].id,exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}]:[]),
     ...(lower.length>1?[{dayId:lower.at(-1).id,exerciseId:'back_squat',sets:3,role:'secondary_strength'}]:[])];
-let unresolved=0,violations=0,constrainedReviews=0;
+let unresolved=0,violations=0,constrainedReviews=0,baselineMatches=0,baselineRegressions=0;
 for(const minutes of durations){
     const choices={name:'Focused quality audit',operation:'create_cycle',split,count,minutes,experience:'advanced',volumeApproach:'high_volume',
         musclePriorities,equipment:[...BUILDER_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,
@@ -31,7 +33,9 @@ for(const minutes of durations){
     const start=performance.now();
     const r=normalized.status==='builder_ready'?planAutomaticCycle({...normalized.input,catalog:EXERCISES},{allowConstrainedReview:true}):normalized;
     const ms=Math.round(performance.now()-start);
+    const expected=baseline[`${split}:${count}:${minutes}`];
     if(r.status!=='cycle_constructed_for_review'){
+        if(expected)baselineRegressions++;
         unresolved++;
         console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:r.status,reason:r.reason,detail:r.detail,compactPullDoseAttempt:r.compactPullDoseAttempt,compactCorePlacementAttempt:r.compactCorePlacementAttempt,provisionalDirectFloorAttempt:r.provisionalDirectFloorAttempt,compactShoulderPlacementAttempt:r.compactShoulderPlacementAttempt,compactRoundedShoulderPlacementAttempt:r.compactRoundedShoulderPlacementAttempt,provisionalNearMissAttempts:r.provisionalNearMissAttempts,constrainedSessionAttempt:r.constrainedSessionAttempt,ms}));
         continue;
@@ -65,6 +69,7 @@ for(const minutes of durations){
     }
     violations+=issues.length;
     const prescriptionHash=createHash('sha256').update(JSON.stringify(r.proposal.weeks.map(w=>({phase:w.phase,sessions:w.sessions,constructionLimits:w.constructionLimits})))).digest('hex');
+    if(expected){if(!constrained&&expected===prescriptionHash)baselineMatches++;else baselineRegressions++;}
     console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:constrained?'constrained_review':'generated',ms,issues,prescriptionHash,constrainedSessionReview:constrained??null,
         weeks:q.weeks.map(w=>({week:w.week,phase:w.phase,sets:w.workingSets,
             direct:Object.fromEntries(focused.map(m=>[m,w.direct[m]])),creditedLats:w.fractional.lats,
@@ -103,5 +108,5 @@ if(split==='full_body'&&count===3){
             unmet:e?.unmet,joint:e?.jointCoverageAttempt?.evidence?.unmet,review}));
     }
 }
-console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations,constrainedReviews}));
-if(unresolved||violations||constrainedReviews)process.exitCode=1;
+console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations,constrainedReviews,baselineMatches,baselineRegressions}));
+if(unresolved||violations||constrainedReviews||baselineRegressions)process.exitCode=1;

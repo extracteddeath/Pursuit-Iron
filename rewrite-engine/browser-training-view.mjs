@@ -131,6 +131,15 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
         row.extensionResolution&&h('p',{'data-extension-resolution':true},'Amplifier: '+label(row.extensionResolution)),
         row.stopReason&&h('p',null,label(row.stopReason)),
         h('p',{'data-target':true,hidden:showLast&&row.kind==='working'},target(row.target)),
+        row.target.repBridge&&h('div',{'data-rep-bridge':row.target.repBridge.kind},
+            h('p',null,({
+                build_above_range:'Build extra reps before the next available load',
+                enter_below_range:'Enter the heavier load below the usual rep range',
+                rebuild_into_range:'Build reps back toward the usual range',
+                capacity_supported_increment:'Increase load within measured capacity'
+            })[row.target.repBridge.kind]??'Reviewed rep-range adjustment'),
+            h('p',null,'Temporary target: '+row.target.reps+' reps · Usual range: '+row.target.repBridge.nominalReps.join('–')+
+                ' · Keep '+row.target.rir+' RIR. Log actual performance.')),
         showLast&&row.kind==='working'&&h('p',{'data-last-performance':true},last?
             'Last · '+target(last.actual)+' · '+new Date(last.finishedAt).toLocaleDateString()+
                 (last.actual.pain?' · pain reported':''):'No verified matching previous set'+(lastLimited?' in reviewed history':'')),

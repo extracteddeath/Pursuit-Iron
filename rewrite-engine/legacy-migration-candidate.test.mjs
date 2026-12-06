@@ -1469,12 +1469,14 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.equal(continuity.baseline.workingSets,completed.plans[0].weeks.findLast(w=>!['peak','recovery'].includes(w.phase)).audit.workingSets);
     assert.equal(continuity.initial.workingSets,q.preview.weeks[0].audit.workingSets);
     assert.equal(continuity.mayApply,false);
+    assert.deepEqual(continuity.topologyReview,{splitChanged:true,frequencyChanged:true,explicitlyReviewed:true,mayApply:false});
+    assert.notEqual(continuity.predecessorAware.reason,'UNAUTHORIZED_BLOCK_SPLIT_CHANGE');
     if(continuity.freshComparison.doseLoss.length)assert.equal(continuity.requiresSeparateDoseReview,true);
     assert.equal(q.preferenceManifest.days,4);assert.equal(q.preferenceManifest.split,'upper_lower');
     assert.equal(q.preferenceManifest.sessionLimits.length,4);
     console.log('LEGACY_QUEUED_PROGRAMMING_CONTINUITY',JSON.stringify({baselineSets:continuity.baseline.workingSets,baselineMinutes:continuity.baseline.minutes,
         freshSets:continuity.initial.workingSets,freshMinutes:continuity.initial.minutes,delta:continuity.freshComparison.workingSetsDelta,
-        directLoss:continuity.freshComparison.doseLoss.filter(d=>d.id.startsWith('direct.')),trial:continuity.predecessorAware,
+        directLoss:continuity.freshComparison.doseLoss.filter(d=>d.id.startsWith('direct.')),topologyReview:continuity.topologyReview,trial:continuity.predecessorAware,
         separateReview:continuity.requiresSeparateDoseReview}));
     assert.equal(boundary.proposal.activationBlocked,true);assert.equal(boundary.mayApply,false);
     assert.equal(await fingerprint(completed),beforeBoundary);assert.equal(data.get('wpb:v1'),raw);

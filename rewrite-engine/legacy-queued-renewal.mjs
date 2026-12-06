@@ -164,7 +164,7 @@ export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWor
                 const retained=first.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(n=>n.slotId===e.slotId);
                 return JSON.stringify(retained)===JSON.stringify(e)?null:{dayId:s.dayId,slotId:e.slotId,exerciseId:e.exerciseId};
             }).filter(Boolean));
-        const programming=await reviewQueuedProgrammingContinuity(queue,protectedSource);
+        const programming=await reviewQueuedProgrammingContinuity(queue,protectedSource,userDirectedChanges);
         const proposal={schemaVersion:1,workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,
             sourceRound:candidate.boundary.round,sourceFingerprint:candidate.sourceFingerprint,rawFingerprint:candidate.rawFingerprint,
             sourceQueueFingerprint:queue.sourceQueueFingerprint,queuedProgrammingFingerprint:await fingerprint(queue.preview),
@@ -180,7 +180,7 @@ export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWor
 // predecessor-aware continuation. A user-requested shorter split can
 // reduce capacity; expose actual dose loss rather than equating a valid
 // independent cycle with continuity. No automatic override is authorized.
-async function reviewQueuedProgrammingContinuity(queue,productive){
+async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedChanges){
     const unavailable=(reason,detail=null)=>({status:'queued_programming_continuity_unresolved',reason,detail,mayApply:false});
     if(!productive||productive.audit?.status!=='pass'||await fingerprint(canonicalCatalog)!==queue.catalogFingerprint)
         return unavailable('EXACT_PRODUCTIVE_CATALOG_REQUIRED');
@@ -201,11 +201,21 @@ async function reviewQueuedProgrammingContinuity(queue,productive){
         minutesDelta:Math.round((next.minutes-baseline.minutes)*10)/10,
         doseLoss:ids.filter(id=>next.dose[id]<baseline.dose[id]).map(id=>({id,before:baseline.dose[id],after:next.dose[id],delta:next.dose[id]-baseline.dose[id]}))});
     const freshComparison=compare(initial);
-    const trial=planAutomaticCycle({...clone(queue.construction.input),catalog:canonicalCatalog,predecessorWeek:productive},
-        {allowConstrainedReview:false});
+    const input={...clone(queue.construction.input),catalog:canonicalCatalog,predecessorWeek:productive};
+    const topology=w=>JSON.stringify(w.sessions.map(s=>[s.dayId,s.intent??null]));
+    const splitChanged=topology(productive)!==topology(queue.preview.weeks[0]),frequencyChanged=productive.sessions.length!==queue.preview.weeks[0].sessions.length;
+    const topologyReview={splitChanged,frequencyChanged,
+        explicitlyReviewed:(!splitChanged||userDirectedChanges.includes('split'))&&(!frequencyChanged||userDirectedChanges.includes('frequency')),
+        mayApply:false};
+    // Use the existing reviewed first-block split-transition option only
+    // for the exact user-directed change. No later block gets permission
+    // and no minimum dose, time, equipment or strength anchor is relaxed.
+    if((splitChanged||frequencyChanged)&&topologyReview.explicitlyReviewed)
+        input.phases[0].allowSplitChangeFromPrevious=true;
+    const trial=planAutomaticCycle(input,{allowConstrainedReview:false});
     const sourceFingerprint=await fingerprint(productive);
     if(trial.status!=='cycle_constructed_for_review'){
-        return {status:'queued_programming_continuity_review',sourceFingerprint,baseline,initial,freshComparison,
+        return {status:'queued_programming_continuity_review',sourceFingerprint,baseline,initial,freshComparison,topologyReview,
             predecessorAware:{status:'unresolved',reason:trial.reason??'CONSTRUCTION_UNRESOLVED',
                 detail:trial.detail?.absoluteWeek??trial.detail?.reason??null},
             requiresSeparateDoseReview:true,mayApply:false};
@@ -213,7 +223,7 @@ async function reviewQueuedProgrammingContinuity(queue,productive){
     const revised=measure(trial.proposal.weeks[0]);
     if(!revised)return unavailable('CONTINUITY_TRIAL_DOSE_AUDIT_REQUIRED');
     const revisedComparison=compare(revised);
-    return {status:'queued_programming_continuity_review',sourceFingerprint,baseline,initial,freshComparison,
+    return {status:'queued_programming_continuity_review',sourceFingerprint,baseline,initial,freshComparison,topologyReview,
         predecessorAware:{status:'audited',fingerprint:await fingerprint(trial.proposal),initial:revised,comparison:revisedComparison,
             workingSets:trial.proposal.weeks.map(w=>w.audit.workingSets)},
         requiresSeparateDoseReview:freshComparison.doseLoss.length>0||freshComparison.workingSetsDelta<0||

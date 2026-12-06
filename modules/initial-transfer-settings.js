@@ -1,4 +1,4 @@
-import {createElement as h,useState,useRef} from 'react';
+import {createElement as h,useState,useRef,useEffect} from 'react';
 import {UiAction,UiField} from './ui-primitives.js';
 import {exactCanonicalExerciseId} from './next-engine/shell-projection.js';
 import {resolveLoadInventory,legacyStockCompatible} from '../rewrite-engine/load-inventory.mjs';
@@ -150,7 +150,7 @@ function exactMachineChoices(g,movements){
     return Object.fromEntries(matches.filter(m=>m.exerciseId&&movements.filter(x=>x.id===m.exerciseId).length===1&&
         matches.filter(x=>x.exerciseId===m.exerciseId).length===1).map(m=>[m.legacyId,{exerciseId:m.exerciseId}]));
 }
-export function InitialTransferSettingsPanel({review,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange}){
+export function InitialTransferSettingsPanel({review,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange,automaticReview=false}){
     const p=review.proposal,profile=p.profile;
     const [gyms,setGyms]=useState(()=>Object.fromEntries(p.gym.gyms.map(g=>[g.gymId,{id:g.gymId,label:g.label,equipment:g.equipment,
         stocks:structuredClone(g.stocks),
@@ -201,6 +201,10 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
         }catch(e){setError(String(e?.message??e));}
         finally{running.current=false;setBusy(false);onBusyChange?.(false);}
     };
+    // Automatically assemble only when the existing compiler can resolve every
+    // saved setting without asking the athlete for unknown physical equipment.
+    const attemptedAutomatic=useRef(false);
+    useEffect(()=>{if(!automaticReview||attemptedAutomatic.current)return;attemptedAutomatic.current=true;try{makeSettings();}catch{return;}void run(false);},[automaticReview]);
     return h('section',{'data-initial-transfer-settings':true},h('h3',null,'Review saved settings'),
         p.blockers.map(x=>h('p',{key:x,role:'alert'},reason(x))),
         h('h4',null,'Gyms and equipment'),

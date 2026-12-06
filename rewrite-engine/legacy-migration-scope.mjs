@@ -1,6 +1,7 @@
 import {verifyLegacyCapture,verifyLegacyCycleCapture} from './legacy-capture.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {nextSessionCursor} from '../modules/engine-api.js';
+import {completedHistorySets,historyNumber} from '../modules/next-engine/history-contract.js';
 
 const fail=(reason,detail=null)=>({status:'legacy_migration_scope_unresolved',reason,detail,proposal:null});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -40,7 +41,7 @@ function partialWeekBoundary(p,program,pointer,request){
     for(const r of relevant){
         const date=dateOf(r.date);
         if(!date||seen.has(r.dayId)||(!r.skipped&&(typeof r.id!=='string'||!r.id||r.id.length>120||!r.perf||
-            typeof r.perf!=='object'||!Object.values(r.perf).some(e=>Array.isArray(e?.sets)&&e.sets.some(s=>s.done===true&&!s.warm&&!s.sub)))))
+            typeof r.perf!=='object'||!Object.values(r.perf).some(e=>completedHistorySets(e).some(s=>historyNumber(s.w)!==null&&historyNumber(s.w)>=0)))))
             return fail('PARTIAL_WEEK_RECORDED_SESSION_REQUIRED');
         seen.add(r.dayId);
         resolutions.push({dayId:r.dayId,kind:r.skipped?'recorded_skip':'legacy_logged',

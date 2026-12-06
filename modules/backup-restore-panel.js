@@ -219,6 +219,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     const [entryError,setEntryError]=useState(null),[continuousReviews,setContinuousReviews]=useState({});
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
     const [sharedEffort,setSharedEffort]=useState('');
+    const [recommendedReview,setRecommendedReview]=useState(false);
     const [pairDiagnostics,setPairDiagnostics]=useState([]);
     const [archiveDrafts,setArchiveDrafts]=useState(false);
     const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
@@ -243,7 +244,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     ]});
     const preview=async(recommended=false)=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setProgramming(null);resetContinuity();
+        running.current=true;setBusy(true);setRecommendedReview(recommended===true);setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
             const intent={inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
@@ -584,7 +585,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                     ]:_jsx('p',{role:'alert',children:formatReason(continuity.reason)+(continuity.detail?.reason?' — '+formatReason(continuity.detail.reason):'')})})
                 ]}),
                 isolated&&settingsReview&&(settingsReview.status==='initial_transfer_settings_review'&&continuityIntent&&reviewAssembly&&saveAssembly?
-                    _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy},settingsReview.reviewFingerprint):
+                    _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy,automaticReview:recommendedReview},settingsReview.reviewFingerprint):
                     _jsx('p',{role:'alert',children:formatReason(settingsReview.reason)}))
             ]}),
             _jsx('p',{children:'The current engine remains active. A separate reviewed authority assignment is required to activate the replacement.'})

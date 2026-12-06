@@ -454,7 +454,7 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     // than inventing a finished workout or a new performance receipt.
     const logged=structuredClone(blob),day=program.days[0];
     logged.history=[{id:'legacy-day-one',programId:program.id,dayId:day.id,dayLabel:day.label,weekIndex:1,
-        date:Date.parse('2026-12-01T15:00Z'),unit:'lb',perf:{[day.exercises[0]]:{sets:[{w:40,r:10,done:true}]}}}];
+        date:Date.parse('2026-12-01T15:00Z'),unit:'lb',perf:{[day.exercises[0]]:{sets:[{w:40,r:10,workingSetIndex:0}]}}}];
     data.set('wpb:v1',JSON.stringify(logged));
     const loggedCapture=await captureLegacyAppSource(storage,selection);
     assert.equal(loggedCapture.status,'legacy_app_source_ready',JSON.stringify(loggedCapture.detail));
@@ -467,6 +467,13 @@ test('actual app store snapshot produces an isolated migrated week that issues, 
     assert.equal(loggedPlan.calendar.entries[0].legacyRecordId,'legacy-day-one');
     assert.equal(loggedPlan.calendar.entries[0].legacyReplayVerified,false);
     assert.equal(calendarToday(JSON.parse(JSON.stringify(loggedPlan)),'2026-12-02').next.dayId,program.days[1].id);
+    const unfinishedLog=structuredClone(logged);unfinishedLog.history[0].perf[day.exercises[0]].sets[0].done=false;
+    data.set('wpb:v1',JSON.stringify(unfinishedLog));
+    const unfinishedCapture=await captureLegacyAppSource(storage,selection);
+    const unfinishedScope=await deriveLegacyMigrationContract(unfinishedCapture.packet.capture,unfinishedCapture.packet.source.input,partialOptions);
+    assert.equal(unfinishedScope.status,'legacy_contract_unresolved');
+    assert.equal(unfinishedScope.detail.detail.reason,'PARTIAL_WEEK_RECORDED_SESSION_REQUIRED');
+    console.log('LEGACY_COMPLETED_ONLY_SCOPE',JSON.stringify({recordedSetWithoutDone:true,explicitUnfinishedRefused:true,sourceRecordId:loggedPlan.calendar.entries[0].legacyRecordId}));
     const outOfOrder=structuredClone(partial);outOfOrder.saved[0].skips[0].dayId=program.days[1].id;
     data.set('wpb:v1',JSON.stringify(outOfOrder));
     const bad=await captureLegacyAppSource(storage,selection);

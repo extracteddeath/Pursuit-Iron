@@ -119,6 +119,11 @@ try{
             },{timeout:20000});
             assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:v1')),beforeShared);
             console.log('TRANSFER_SHARED_EFFORT',JSON.stringify({prefilled:true,sourceUnchanged:true}));
+            await clickText('Review recommended upgrade');
+            await page.waitForFunction(()=>document.querySelector('[data-transfer-continuity-review]')?.textContent.includes('Next workout continuity verified'),{timeout:30000});
+            await visible('[data-initial-transfer-settings]');
+            assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:v1')),beforeShared);
+            console.log('RECOMMENDED_UPGRADE_BROWSER',JSON.stringify({programming:true,calendar:true,settings:true,sourceUnchanged:true}));
             for(const [width,height] of [[393,852],[360,640],[320,568]]){
                 await page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 const measured=await page.evaluate(()=>{

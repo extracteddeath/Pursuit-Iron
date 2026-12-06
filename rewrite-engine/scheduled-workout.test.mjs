@@ -1869,3 +1869,17 @@ test('straight strength equipment switch recomputes untouched warmup ramp withou
     const progressed=startScheduledWorkout(done,next);assert.equal(progressed.status,'training_ready',JSON.stringify(progressed));
     assert.ok(progressed.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.issuedTarget.load===52.5));
 });
+
+test('short-session regional focus uses the same direct credit as program construction',()=>{
+    const row=exercise('back:row','chest_supported_row');
+    const pull=exercise('back:pull','straight-pulldown');
+    const session={dayId:'back',exercises:[row,pull]};
+    const before=structuredClone(session);
+    // Two sets of either visit take 205 seconds; only one can fit.
+    const lats=reviewShortSession({session,catalog:EXERCISES,focus:['lats'],maximumMinutes:10,overheadSeconds:360});
+    const upper=reviewShortSession({session,catalog:EXERCISES,focus:['upper_back'],maximumMinutes:10,overheadSeconds:360});
+    assert.equal(lats.status,'short_session_review');
+    assert.deepEqual(lats.selections.map(r=>r.selectedSets),[0,2]);
+    assert.deepEqual(upper.selections.map(r=>r.selectedSets),[2,0]);
+    assert.deepEqual(session,before);
+});

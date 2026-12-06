@@ -1038,8 +1038,79 @@ export async function runBrowserAutoCoachPilot(){
                 same(pairedFinished.finishedWorkouts.slice(0,-1),coachFinished.finishedWorkouts),
                 'paired finish adds real receipts and preserves coach history');
         }finally{pairRoot?.unmount();pairHost.remove();}
+        // Independent straight-set progression with a deliberately coarse
+        // equipment inventory. Same slot, exact equipment and effort context.
+        w=await store.read();
+        const flexPrefs={focus:['biceps'],includeWarmups:false};
+        const flexInput=structuredClone(pairInput);
+        delete flexInput.allowSupersets;
+        flexInput.equipment=['dumbbell'];
+        flexInput.athleteDoseBounds=flexInput.athleteDoseBounds.filter(t=>t.id==='direct.biceps');
+        const flexPhase=flexInput.phases[0];
+        delete flexPhase.pairs;
+        flexPhase.id='flex-h';flexPhase.weeks=5;
+        flexPhase.visits=flexPhase.visits.filter(v=>v.exerciseId==='db_curl');
+        flexPhase.minimumWorkingSets=flexPhase.maximumWorkingSets=3;
+        flexPhase.minimumPreviousDoseRatios=flexPhase.minimumPreviousDoseRatios.filter(t=>t.id==='direct.biceps');
+        const flexReview=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:w.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-flex',preferences:flexPrefs,
+            construction:{kind:'explicit',preferences:flexPrefs,input:flexInput},calendar:{}});
+        check(flexReview.status==='operation_review',JSON.stringify(flexReview));
+        check((await controller.acceptPlan(flexReview,approved(flexReview),'browser-flex-create')).status==='transaction_committed','flex program committed');
+        const flexBaseline=await store.read();
+        for(const [i,date] of ['2027-01-05','2027-01-12'].entries()){
+            const wall=Date.parse(date+'T15:00Z');
+            let flexSample={timebaseId:'flex-'+i,wallMs:wall,elapsedMs:0};
+            const ui=createTrainingScreenSession(controller,{today:()=>date,clock:()=>flexSample,
+                newId:()=> 'flex-ui-'+(++ids)});
+            check((await ui.select('browser-flex')).status==='training_screen_ready','flex selected');
+            const before=await store.read(),plan=before.plans.find(p=>p.id==='browser-flex');
+            const next=calendarToday(plan,date).next;
+            const visit=plan.weeks[i].sessions[0].exercises[0];
+            const start={expectedWorkspaceRevision:before.revision,expectedPlanRevision:plan.revision,
+                planId:plan.id,sessionId:next.id,workoutId:'browser-flex-'+i,today:date,issuedAt:wall,
+                clockSample:flexSample,equipment:[{slotId:visit.slotId,gymId:'g',equipmentInstanceId:'coarse-db',
+                    attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[50,60]},...(i===0?{calibrationLoad:50}:{})}]};
+            const preview=await controller.reviewStart(start);
+            check(preview.status==='workout_start_review',JSON.stringify(preview));
+            if(i===1)check(preview.rows.every(r=>r.target.load===50&&r.target.repBridge?.kind==='build_above_range'&&
+                r.target.reps===visit.prescription.reps[1]+1),'coarse inventory earns a bounded above-range bridge '+JSON.stringify(preview.rows));
+            check((await controller.start(start)).status==='training_ready','flex workout issued');
+            const host=document.createElement('div');document.body.append(host);
+            const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=globalThis.performance.now()+8000;
+                while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}
+                throw Error(msg+' '+host.textContent);};
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                if(i===1)await wait(()=>host.querySelector('[data-rep-bridge="build_above_range"]'),'issued bridge visible in logger');
+                for(const row of preview.rows){
+                    const form=await wait(()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id&&e.dataset.rowStatus==='pending')?.querySelector('form button[type=submit]:not(:disabled)')?.form,'log next straight set');
+                    form.elements.reps.value=String(visit.prescription.reps[1]+i);
+                    form.elements.rir.value=String(visit.prescription.rir);
+                    flexSample={...flexSample,wallMs:flexSample.wallMs+180000,elapsedMs:flexSample.elapsedMs+180000};
+                    form.requestSubmit();
+                    await wait(()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id)?.dataset.rowStatus==='performed','actual saved');
+                }
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Finish workout'&&!b.disabled),'finish flex')).click();
+                const summary=await wait(()=>host.querySelector('[data-workout-completion]'),'flex completion summary');
+                check(i===0?!summary.querySelector('[data-workout-pr]'):
+                    !!summary.querySelector('[data-workout-pr]')&&summary.textContent.includes('Total reps'),
+                    'baseline versus earned PR distinction');
+            }finally{root.unmount();host.remove();}
+            w=await store.read();await reopen();
+        }
+        const flexPerformance=await controller.reviewPerformance();
+        const flexScope=JSON.stringify(['db_curl','g','coarse-db','none','lb']);
+        check(flexPerformance.status==='performance_review'&&flexPerformance.events.some(e=>e.scope===flexScope&&
+            e.workoutId==='browser-flex-1'&&e.metric==='totalReps')&&
+            !flexPerformance.events.some(e=>e.scope===flexScope&&e.metric==='heaviestLoad'),'real rep PR without a fabricated weight PR');
+        check(Object.entries(flexPerformance.plateaus).some(([id,p])=>JSON.parse(id)[0]==='browser-flex'&&p.status==='progressing'),
+            'real successive improvement is not a plateau');
+        check(same(w.finishedWorkouts.slice(0,-2),flexBaseline.finishedWorkouts)&&
+            same(w.plans.find(p=>p.id==='browser-coach'),coachFinished.plans[0]),'progression preserves prior workouts and plans');
         w=coachFinished;
-        return {coachJourney:true,pairedWorkoutJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,earnedPRJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

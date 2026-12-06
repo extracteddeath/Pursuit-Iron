@@ -2114,3 +2114,52 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     assert.equal((await reviewLegacyContinuousTransfer(storage,{...options,inventoryFingerprint:bad.inventoryFingerprint})).reason,
         'ENDLESS_RECOVERY_ROTATION_NOT_VERIFIED');
 });
+
+// Actual saved pair through continuous-source review, not a newly authored plan.
+test('a generated legacy program with an explicitly saved compatible pair retains reviewed sequential execution in continuous transfer',async()=>{
+    const {reviewLegacyContinuousTransfer,reviewInitialContinuousSource}=await import('./legacy-continuous-transfer.mjs');
+    const {continuousPreset}=await import('./continuous-policy.mjs');
+    let fixture=null;
+    for(let seed=7010;seed<7022&&!fixture;seed++){
+        const built=generateNextProgramForShell({legacyExercises:EXERCISES,seed,
+            config:{...config,goal:'hypertrophy',weeks:2,deload:true,endless:true,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+            makeId:ids('paired-guided-'+seed)});
+        const program=built.program,projected=structuredClone(program);projected.config.endless=false;
+        const before=await captureLegacyProgram({program:projected,legacyExercises:EXERCISES,history:[]});
+        assert.equal(before.status,'legacy_capture_ready',JSON.stringify(before.reason));
+        outer:for(const s of before.packet.weeks[0].sessions)for(let i=0;i<s.exercises.length-1;i++){
+            const rows=s.exercises.slice(i,i+2).map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets,
+                restSeconds:e.projectedPrescription.prescription.restSeconds,role:e.resolvedCell.role,
+                protected:e.protected,technique:e.resolvedCell.tech,effortProfile:e.resolvedCell.effortProfile,supersetGroup:s.dayId+':pair:'+i}));
+            if(reviewLegacyPairs({session:{dayId:s.dayId,rows},catalog:EXERCISE_MAP,transitionSeconds:10,authorized:true}).status!=='legacy_pairs_ready')continue;
+            program.config.noSupersets=false;program.nextEngine.request.restrictions.allowSupersets=true;
+            program.ss={[s.dayId+':'+i]:true};
+            const first=program.nextWeekPrescriptions?.[s.dayId+':0']?.[2];
+            if(first&&Object.hasOwn(first,'supersetLinks'))first.supersetLinks=[i];
+            fixture={program,dayId:s.dayId,slots:rows.map(e=>e.slotId),sets:rows.map(e=>e.sets)};break outer;
+        }
+    }
+    assert.ok(fixture,'guided source needs an adjacent saved pair');
+    const {program,dayId,slots,sets}=fixture;
+    const raw=JSON.stringify({v:STORE_VERSION,savedAt:1000,saved:[program],cycles:[],history:[],custom:[],drafts:{},pinnedId:program.id,unit:'lb'});
+    const storage={getItem:k=>k==='wpb:v1'?raw:null,setItem(){throw Error('Original source is read-only');}};
+    const ownership={require(){},writable:()=>true};
+    const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    const options={ownership,baseCatalog:EXERCISES,inventoryFingerprint:inventory.inventoryFingerprint,
+        kind:'program',sourceId:program.id,newPlanId:'paired-guided-reviewed',targetPolicyVersion:'rewrite-v1',
+        currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:true,
+        manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',techniqueMigrationMode:'reviewed_replacement',
+        configuration:continuousPreset('guided').configuration,pairMigrationMode:'reviewed_sequential'};
+    const result=await reviewLegacyContinuousTransfer(storage,options);
+    assert.equal(result.status,'legacy_continuous_transfer_review',JSON.stringify({reason:result.reason,detail:result.detail}));
+    const session=result.proposal.plan.weeks[0].sessions.find(s=>s.dayId===dayId);
+    const group=session.executionGroups.find(g=>g.optionIds.every((id,i)=>id===slots[i]));
+    assert.equal(group.kind,'ordered_sequence');assert.equal(group.schedule,null);
+    assert.deepEqual(slots.map(id=>session.exercises.find(e=>e.slotId===id).sets),sets);
+    const summary=await reviewInitialContinuousSource(storage,options);
+    assert.equal(summary.status,'initial_continuous_source_review',JSON.stringify({reason:summary.reason,detail:summary.detail}));
+    assert.equal(summary.mayWrite,false);assert.equal(summary.activationBlocked,true);
+    assert.equal((await reviewLegacyContinuousTransfer(storage,{...options,pairMigrationMode:'invalid'})).reason,'EXACT_CONTINUOUS_TRANSFER_INTENT_REQUIRED');
+    assert.equal(storage.getItem('wpb:v1'),raw);
+    console.log('GUIDED_SEQUENTIAL_SOURCE_REVIEW',JSON.stringify({slots,sets,kind:group.kind,sourceUnchanged:true,activationBlocked:true,renewalBaseline:result.proposal.renewalConstraintReview.status}));
+});

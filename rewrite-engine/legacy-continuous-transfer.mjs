@@ -46,11 +46,12 @@ async function reviewSourceQueue(cycle,baseCatalog){
 // before it can become a materialized workspace. Read-only rehearsal.
 export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCatalog,inventoryFingerprint,
     kind,sourceId,configuration,newPlanId,targetPolicyVersion,engineRirResolution,includeWarmups,
-    currentWeekMode,currentWeekTimeZone,manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,queuedRenewalChoices,includeQueuedTranslationOptions=false}={}){
+    currentWeekMode,currentWeekTimeZone,manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,pairMigrationMode,queuedRenewalChoices,includeQueuedTranslationOptions=false}={}){
     try{
         if(!owned(ownership)||!Array.isArray(baseCatalog)||!key(newPlanId)||!key(targetPolicyVersion)||
             !['program','cycle'].includes(kind)||!['lower','upper','exact_only'].includes(engineRirResolution)||
-            !['include_unstarted','include_remaining'].includes(currentWeekMode)||typeof includeWarmups!=='boolean')
+            !['include_unstarted','include_remaining'].includes(currentWeekMode)||typeof includeWarmups!=='boolean'||
+            (pairMigrationMode!==undefined&&pairMigrationMode!=='reviewed_sequential'))
             return fail('EXACT_CONTINUOUS_TRANSFER_INTENT_REQUIRED');
         ownership.require();
         const raw=rawOf(storage);
@@ -124,6 +125,7 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
             ...(currentWeekTimeZone!==undefined?{currentWeekTimeZone}:{}),newPlanId,targetPolicyVersion,engineRirResolution,
             ...(manualRirMode!==undefined?{manualRirMode}:{}),...(effortProfileMode!==undefined?{effortProfileMode}:{}),
             ...(techniqueMigrationMode!==undefined?{techniqueMigrationMode}:{}),...(advancedProgressionMode!==undefined?{advancedProgressionMode}:{}),...(repRangeMigrationMode!==undefined?{repRangeMigrationMode}:{}),...(pairTransitionSeconds!==undefined?{pairTransitionSeconds}:{}),
+            ...(pairMigrationMode!==undefined?{pairMigrationMode}:{}),
             preferences:{name:original.name??original.config?.name??sourceId,
                 ...(programs.every(p=>p.config.split===split)?{split}:{}),includeWarmups,
                 allowSupersets:programs.every(p=>p.nextEngine.request.restrictions.allowSupersets===true&&!p.config.noSupersets)}};
@@ -285,7 +287,7 @@ export async function reviewLegacyQueuedContinuousBoundary(storage,options,works
 // a replacement workspace, consumes a queue, or exposes raw archive bytes.
 export async function reviewInitialContinuousSource(storage,{ownership,baseCatalog,inventoryFingerprint,kind,sourceId,
     configuration,currentWeekMode,currentWeekTimeZone,engineRirResolution,includeWarmups,
-    manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,queuedRenewalChoices}={}){
+    manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,pairMigrationMode,queuedRenewalChoices}={}){
     try{
         const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
         if(inventory.status!=='legacy_library_inventory_ready')return inventory;
@@ -296,7 +298,7 @@ export async function reviewInitialContinuousSource(storage,{ownership,baseCatal
             return fail('EXACT_CONTINUOUS_SOURCE_REVIEW_REQUIRED');
         const reviewed=await reviewLegacyContinuousTransfer(storage,{ownership,baseCatalog,inventoryFingerprint,kind,sourceId,
             configuration,currentWeekMode,currentWeekTimeZone,engineRirResolution,includeWarmups,manualRirMode,effortProfileMode,
-            techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,queuedRenewalChoices,includeQueuedTranslationOptions:true,newPlanId:'review-'+(await fingerprint([kind,sourceId])).slice(0,24),
+            techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,pairMigrationMode,queuedRenewalChoices,includeQueuedTranslationOptions:true,newPlanId:'review-'+(await fingerprint([kind,sourceId])).slice(0,24),
             targetPolicyVersion:'rewrite-v1'});
         if(reviewed.status!=='legacy_continuous_transfer_review')return reviewed;
         const q=reviewed.proposal,baseline=q.renewalConstraintReview;

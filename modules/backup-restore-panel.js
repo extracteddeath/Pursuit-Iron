@@ -165,6 +165,8 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
                 ['advancedProgressionMode','reviewed_preservation','Preserve exact saved wave / e1RM intent'],
                 ['repRangeMigrationMode','reviewed_preservation','Review supported archived incline rep-range exceptions']]
                 .map(([k,v,label])=>_jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:intent[k]===v,disabled,onChange:e=>change(k,e.target.checked?v:undefined)}),' '+label]},k)),
+            select('Saved exercise pair execution','pairMigrationMode',[['keep_supersets','Keep compatible alternating supersets'],['reviewed_sequential','Convert saved pairs to sequential pairs (A then B)']]),
+            intent.pairMigrationMode==='reviewed_sequential'&&_jsx('p',{children:'Complete all sets of A before B. Preserve the saved dose and normal rest; no superset time savings. Longer sessions may require review.'}),
             _jsxs('label',{children:['Saved compatible pair transition seconds',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:intent.pairTransitionSeconds??'',disabled,onChange:e=>change('pairTransitionSeconds',e.target.value)})]})
         ]}),
         _jsx(UiAction,{variant:'tonal',disabled:disabled||!intent.currentWeekMode||!intent.engineRirResolution||!intent.includeWarmups,onClick:()=>{
@@ -172,6 +174,7 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
                 configuration:{schemaVersion:1,kind:'continuous',preset:mode,permissions:intent.permissions},
                 currentWeekMode:intent.currentWeekMode,engineRirResolution:intent.engineRirResolution,
                 includeWarmups:intent.includeWarmups==='yes',...Object.fromEntries(['manualRirMode','effortProfileMode','techniqueMigrationMode','advancedProgressionMode','repRangeMigrationMode'].filter(k=>intent[k]!==undefined).map(k=>[k,intent[k]])),
+                ...(intent.pairMigrationMode==='reviewed_sequential'?{pairMigrationMode:'reviewed_sequential'}:{}),
                 ...(intent.pairTransitionSeconds!==undefined&&intent.pairTransitionSeconds!==''?{pairTransitionSeconds:Number(intent.pairTransitionSeconds)}:{}),...(intent.currentWeekMode==='include_remaining'?{currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})});
         },children:'Preview continuous source'}),
         current&&_jsxs('div',{role:'status','data-continuous-source-result':true,children:current.status==='initial_continuous_source_review'?[

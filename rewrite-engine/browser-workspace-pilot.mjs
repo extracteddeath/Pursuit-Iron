@@ -797,8 +797,8 @@ export async function runBrowserWorkspacePilot(){
         const autoRoot=createRoot(autoHost);
         const autoButton=text=>[...autoHost.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
         const waitAuto=async(predicate,message)=>{
-            const until=performance.now()+30000;
-            while(performance.now()<until){const x=predicate();if(x)return x;await new Promise(r=>setTimeout(r,30));}
+            const until=globalThis.performance.now()+30000;
+            while(globalThis.performance.now()<until){const x=predicate();if(x)return x;await new Promise(r=>setTimeout(r,30));}
             throw Error(message+' '+autoHost.textContent.slice(0,3000));
         };
         let autoSwapEvidence;

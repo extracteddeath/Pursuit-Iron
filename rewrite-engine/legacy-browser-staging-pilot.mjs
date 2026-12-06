@@ -1557,6 +1557,16 @@ try{
                             let frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
                             try{
                                 check(!frame.contentDocument.querySelector('.wpb-storage-gate'),'verified fence uses replacement entry');
+                                const assertRetiredIncumbent=frame=>{
+                                    const doc=frame.contentDocument,win=frame.contentWindow;
+                                    const modules=win.performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname);
+                                    check(modules.some(p=>p.endsWith('/modules/main.js'))&&modules.some(p=>p.endsWith('/rewrite-engine/browser-training-entry.mjs')),
+                                        'actual canonical entry modules observed');
+                                    check(!modules.some(p=>p.endsWith('/modules/App.js'))&&!doc.querySelector('[data-view-frame]'),
+                                        'retired incumbent app/generator not loaded or mounted after authority handoff');
+                                };
+                                assertRetiredIncumbent(frame);
+                                authorityEvidence.canonicalIncumbentRetired=true;
                                 const competing=await boot(doc=>doc?.querySelector('[data-storage-busy="true"]'));
                                 competing.remove();
                                 check(localStorage.getItem('wpb:v1')===two,'canonical startup did not rewrite incumbent source');
@@ -1582,6 +1592,10 @@ try{
                                 frame=await boot(doc=>doc?.querySelector('[data-next-session]')?.getAttribute('data-next-session')===p.days[1].id);
                                 try{
                                     check(!!frame.contentWindow.navigator.serviceWorker.controller,'offline cold startup is controlled');
+                                    const offlineModules=frame.contentWindow.performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname);
+                                    check(offlineModules.some(p=>p.endsWith('/rewrite-engine/browser-training-entry.mjs'))&&
+                                        !offlineModules.some(p=>p.endsWith('/modules/App.js'))&&!frame.contentDocument.querySelector('[data-view-frame]'),
+                                        'offline cold authority never imports retired incumbent application');
                                     const doc=frame.contentDocument;
                                     const historyTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='History');
                                     check(historyTab&&!historyTab.disabled,'offline canonical History tab');

@@ -69,8 +69,18 @@ try{
             const fixed=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
                 config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
                 makeId:ids('fixed-current')}).program;
-            const raw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[fixed,...built.blocks],cycles:[built.cycle],
-                history:[],custom:[],drafts:{},pinnedId:fixed.id,unit:'lb',warmupCard:false});
+            // A third source is completed and must stay in the archive,
+            // not appear in Home/Plan or interfere with renewal authority.
+            const finished=api.generateNextCycleForShell({legacyExercises:api.EXERCISES,seed:7010,templateId:'custom',
+                blocks:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3}],
+                config:{...config,split:'ulppl',days:5,session:'s90',noSupersets:true},
+                adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('completed-cycle-archive-browser')});
+            const archivedCycle={...finished.cycle,done:true,activeBlock:finished.blocks.length-1,name:'Completed archive fixture'};
+            const archivedDay=finished.blocks[0].days[0];
+            const archivedRecord={id:'completed-archive-browser-session',programId:finished.blocks[0].id,dayId:archivedDay.id,weekIndex:1,date:1000,unit:'lb',
+                perf:{[archivedDay.exercises[0]]:{sets:[{done:true,w:40,r:10}]}}};
+            const raw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[fixed,...built.blocks,...finished.blocks],cycles:[built.cycle,archivedCycle],
+                history:[archivedRecord],custom:[],drafts:{},pinnedId:fixed.id,unit:'lb',warmupCard:false});
             localStorage.setItem('wpb:v1',raw);
             const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
             const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
@@ -92,13 +102,15 @@ try{
                 const queuedRenewalChoices={split:'ulppl',volumeApproach:'balanced',strengthStyle:'straight_curve',allowTricepsOnLower:true,phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
                 const translated=await reviewInitialContinuousSource(localStorage,{...args,...q,queuedRenewalChoices});
                 check(translated.status==='initial_continuous_source_review'&&translated.queuedRenewalReview?.status==='queued_renewal_review',JSON.stringify({status:translated.status,reason:translated.reason,detail:translated.detail,renewal:translated.queuedRenewalReview}).slice(0,4000));
+                check(inventory.sources.find(s=>s.id===archivedCycle.id)?.completedArchiveReady===true,'completed inactive source preselection');
                 const choices=[{kind:'program',sourceId:fixed.id,disposition:'migrate_suffix',...common},
-                    {...q,disposition:'migrate_continuous_rehearsal',acceptInactiveSourceArchive:true,queuedRenewalChoices}];
+                    {...q,disposition:'migrate_continuous_rehearsal',acceptInactiveSourceArchive:true,queuedRenewalChoices},
+                    {kind:'cycle',sourceId:archivedCycle.id,disposition:'archive_completed_cycle'}];
                 const intent={inventoryFingerprint:inventory.inventoryFingerprint,choices,baseCatalog:api.EXERCISES};
                 const programming=await reviewInitialTransferProgramming(localStorage,{...intent,ownership:owner});
                 check(programming.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0,JSON.stringify(concise(programming)));
                 const today='2026-12-01',calendarRequest={...intent,today,programmingFingerprint:programming.reviewFingerprint,
-                    sourceCalendars:choices.map(c=>({kind:c.kind,sourceId:c.sourceId,mode:'flexible'}))};
+                    sourceCalendars:choices.filter(c=>c.disposition!=='archive_completed_cycle').map(c=>({kind:c.kind,sourceId:c.sourceId,mode:'flexible'}))};
                 const continuity=await reviewInitialTransferContinuity(localStorage,{...calendarRequest,ownership:owner});
                 check(continuity.status==='initial_transfer_continuity_review',JSON.stringify(concise(continuity)));
                 const assemblyRequest={...calendarRequest,continuityFingerprint:continuity.reviewFingerprint,operationId:'unchanged-assembly',settings:{gym:null,injuries:false,profile:null}};
@@ -141,6 +153,17 @@ try{
                     const management=await wait(doc=>doc.querySelector('[data-rewrite-engine-management]'),'rewritten engine management');
                     check(management.textContent.includes('Rewritten engine active')&&management.textContent.includes('no separately verified candidate available'),'truthful active engine identity');
                     console.log('UNCHANGED_AUTO_COACH_RENDERED_ACTIVATION',JSON.stringify({automaticPreview:true,readOnly:true,cancelPreserved:true,explicitActivation:true,engineManagement:true}));
+                    const activatedHash=await fingerprint(await inspectExistingEngineWorkspace(indexedDB));
+                    await click('History','.wpb-rewrite-nav button');
+                    const archive=await wait(doc=>doc.querySelector('[data-completed-cycle-archive]'),'rendered completed cycle archive');
+                    const item=[...archive.querySelectorAll('[data-archived-cycle-id]')].find(e=>e.getAttribute('data-archived-cycle-id')===archivedCycle.id);
+                    check(item?.textContent.includes('Completed archive fixture')&&item.textContent.includes('2 saved blocks')&&
+                        item.textContent.includes('1 original workout records'),'completed cycle name, block and workout coverage');
+                    const record=await wait(doc=>doc.querySelector('[data-archived-history-ordinal="0"]'),'original archived workout');
+                    check(record.textContent.includes(archivedRecord.id),'original archived workout details');
+                    check(await fingerprint(await inspectExistingEngineWorkspace(indexedDB))===activatedHash&&localStorage.getItem('wpb:v1')===raw,
+                        'archive screen is read-only');
+                    console.log('UNCHANGED_AUTO_COACH_RENDERED_ARCHIVE',JSON.stringify({cycles:1,blocks:2,records:1,readOnly:true}));
                 }finally{
                     frame.remove();
                     const until=performance.now()+5000;

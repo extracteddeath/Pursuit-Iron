@@ -68,7 +68,7 @@ function GymReview({source,gym,required,movements,disabled,onChange}){
     };
     const mapped=new Set(Object.values(gym.machineChoices).map(m=>m.exerciseId).filter(Boolean));
     return h('details',{open:true,'data-transfer-gym':source.gymId},h('summary',null,source.label+' · '+source.equipment.join(', ')),
-        h('p',null,'Saved exact inventories are preserved. Add only loads you have verified at this gym.'),
+        h('p',null,'Saved exact inventories and matching movement IDs are preserved. Review any unresolved movement, physical stock or attachment. Add only loads you have verified at this gym.'),
         gym.stocks.map(s=>h(StockSummary,{key:s.id,stock:s})),
         h(NewStock,{disabled,onAdd:s=>update({stocks:[...gym.stocks,s]})}),
         source.issues.map(issue=>{
@@ -145,7 +145,12 @@ function compileGyms(p,drafts,defaultGymId){
 export function InitialTransferSettingsPanel({review,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange}){
     const p=review.proposal,profile=p.profile;
     const [gyms,setGyms]=useState(()=>Object.fromEntries(p.gym.gyms.map(g=>[g.gymId,{id:g.gymId,label:g.label,equipment:g.equipment,
-        stocks:structuredClone(g.stocks),machineChoices:{},resolutions:{},bindings:{}}])));
+        stocks:structuredClone(g.stocks),
+        // Stable canonical IDs are exact identities, not name matches.
+        // Physical inventories and attachments are independent decisions.
+        machineChoices:Object.fromEntries(g.machineVariants.filter(m=>p.movementChoices.filter(x=>x.id===m.exerciseId).length===1)
+            .map(m=>[m.exerciseId,{exerciseId:m.exerciseId}])),
+        resolutions:{},bindings:{}}])));
     const [defaultGym,setDefaultGym]=useState(p.gym.defaultGymId??'');
     // Preservation is the default, never a deletion choice. The exact
     // reviewed assembly and its explicit approval still own the write.

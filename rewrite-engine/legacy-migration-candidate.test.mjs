@@ -1030,6 +1030,13 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     const first=built.blocks[0];
     assert.equal(first.config.weeks,10);
     const originalRecords=completedHistory(first).filter(r=>r.weekIndex<10);
+    // The fixture records must follow the saved weekday rotation, not
+    // arbitrary array order. End each week immediately before Upper.
+    const scheduled=[...new Set(Array.from({length:7},(_,i)=>first.schedule?.[i]).filter(id=>first.days.some(d=>d.id===id)))];
+    const sequence=scheduled.length===first.days.length?scheduled:first.days.map(d=>d.id);
+    const start=sequence.indexOf(first.days[0].id),rotation=[...sequence.slice(start),...sequence.slice(0,start)];
+    for(const r of originalRecords){r.date=Date.UTC(2026,7,1)+(5*(r.weekIndex-1)+rotation.indexOf(r.dayId))*86400000;r.updatedAt=r.date;}
+    assert.match(first.days[0].label,/upper/i);
     assert.equal(originalRecords.length,45);
     const unknown=Array.from({length:39},(_,i)=>({...structuredClone(originalRecords[i]),id:'deleted-history-'+i,programId:'deleted-program'}));
     const night=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'custom',

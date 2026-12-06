@@ -214,12 +214,12 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
             for(const [key] of actualFlags){if(f.has(key))actual[key]=true;else delete actual[key];}
             onEvent(done?'edit_actual':'complete',row.id,actual);
         }},
-        h('label',null,'Load ('+row.target.unit+')',h(UiField,{name:'load',type:'number',min:0,step:'0.01',required:true,
+        h('div',{className:'wpb-rewrite-set-inputs'},h('label',null,'Load ('+row.target.unit+')',h(UiField,{name:'load',type:'number',min:0,step:'0.01',required:true,
             disabled:busy,readOnly:row.kind==='extension',defaultValue:(row.actual??row.target).load})),
         h('label',null,'Reps',h(UiField,{name:'reps',type:'number',min:1,max:100,step:1,required:true,
             disabled:busy,defaultValue:(row.actual??row.target).reps})),
         h('label',null,'RIR (optional)',h(UiField,{name:'rir',type:'number',min:0,max:10,step:1,
-            disabled:busy,defaultValue:(row.actual??row.target).rir??''})),
+            disabled:busy,defaultValue:(row.actual??row.target).rir??''}))),
         h('details',null,h('summary',null,'Set feedback'),
             actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
         action(done?'Save actual':'Complete set',undefined,busy,'primary',{type:'submit'})),
@@ -292,9 +292,9 @@ function PerformancePanel({dashboard,busy,onScope}){
                     (EXERCISES.find(e=>e.id===v.exerciseId)?.name??label(v.exerciseId))+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit)))),
             !d.scopes.length&&h('p',null,'Complete a workout to begin tracking performance.'))),
         s&&section('Best verified performances',h('div',null,
-            h('dl',null,Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>
+            h('dl',{className:'wpb-rewrite-record-grid'},Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>
                 h('div',{key:m,'data-performance-metric':m},h('dt',null,recordMetric(m,s.unit)),
-                    h('dd',null,recordValue(m,r.value,s.unit)+' · '+date(r.completedAt))))),
+                    h('dd',null,h('strong',null,recordValue(m,r.value,s.unit)),h('small',null,' · '+date(r.completedAt)))))),
             h('details',null,h('summary',null,'Rep-specific and load-specific records'),
                 h('dl',null,Object.entries(d.records).filter(([m])=>!Object.hasOwn(metricNames,m)).map(([m,r])=>
                     h('div',{key:m},h('dt',null,recordMetric(m,s.unit)),h('dd',null,recordValue(m,r.value,s.unit)))))))),
@@ -1199,33 +1199,45 @@ function BuilderForm({busy,onReview,failedReview}){
     });
     const phaseChange=(i,k,v)=>setQ(old=>({...old,phases:old.phases.map((p,j)=>i===j?{...p,[k]:v}:p)}));
     const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight&&!q.excludedExerciseIds.includes(e.id)).map(e=>({value:e.id,label:e.name??label(e.id)}));
-    return h('form',{onSubmit:e=>{
+    const group=(title,children)=>h('fieldset',{className:'wpb-rewrite-builder-group'},h('legend',null,title),...children);
+    const grid=(...children)=>h('div',{className:'wpb-rewrite-field-grid'},...children);
+    return h('form',{className:'wpb-rewrite-builder',onSubmit:e=>{
         e.preventDefault();const normalized=normalizeBuilderChoices(q);
         if(normalized.status!=='builder_ready'){setError(label(normalized.reason));return;}
         setError('');onReview(normalized);
     }},
+        group('Training direction',[
         h('label',null,'Plan name',h(UiField,{required:true,maxLength:80,value:q.name,disabled:busy,onChange:e=>update('name',e.target.value)})),
         choose('Training mode',q.operation,[{value:'create_program',label:'Program'},{value:'create_cycle',label:'Training cycle'},{value:'create_continuous',label:'Continuous training'}],setOperation),
-        q.operation==='create_continuous'&&choose('Coaching mode',q.preset,values(['guided','auto_coach']),v=>update('preset',v)),
+        h('p',{className:'wpb-rewrite-support'},q.operation==='create_continuous'?'Continuous training reviews the next block using completed training evidence.':q.operation==='create_cycle'?'Build a sequence of distinct training phases.':'Build a single structured training block.'),
+        q.operation==='create_continuous'&&h('div',{className:'wpb-rewrite-coach-choice'},
+            choose('Coaching mode',q.preset,values(['guided','auto_coach']),v=>update('preset',v)),
+            h('p',null,q.preset==='auto_coach'?'Auto Coach proposes evidence-based progression, recovery and future programming within your permissions. You review changes before applying.':'Guided keeps you in control of future blocks and reviews the available evidence before proposing continuation.')),
         q.operation==='create_continuous'&&choose('Training goal',q.goal,[{value:'manual',label:'Custom / maintain structure'},...values(coachPhaseOptions().map(x=>x.goal))],setGoal),
         rotation&&h('p',null,'Review this rotation and its phase lengths. Future progression requires completed training evidence and approval.'),
-        choose('Experience',q.experience,values(['novice','intermediate','advanced']),v=>update('experience',v)),
-        choose('Volume approach',q.volumeApproach,values(['minimalist','balanced','high_volume']),v=>update('volumeApproach',v)),
+        grid(choose('Experience',q.experience,values(['novice','intermediate','advanced']),v=>update('experience',v)),
+        choose('Volume approach',q.volumeApproach,values(['minimalist','balanced','high_volume']),v=>update('volumeApproach',v)))]),
+        group('Weekly schedule',[
+        grid(
         choose('Weekly split',q.split,values(Object.keys(BUILDER_SPLITS)),setSplit),
-        choose('Days per week',q.count,BUILDER_SPLITS[q.split].map(n=>({value:n,label:String(n)})),v=>setQ(old=>({...old,count:Number(v),anchors:[]}))),
-        h('p',null,days.map(d=>label(d.intent)).join(' → ')),
-        num('Maximum minutes per workout',q.minutes,40,240,v=>update('minutes',v)),
-        num('Maximum barbell exercises per day',q.barbellCap,0,12,v=>update('barbellCap',v)),
-        h('h3',null,'Available equipment'),
+        choose('Days per week',q.count,BUILDER_SPLITS[q.split].map(n=>({value:n,label:String(n)})),v=>setQ(old=>({...old,count:Number(v),anchors:[]})))),
+        h('div',{className:'wpb-rewrite-day-sequence','aria-label':'Weekly workout order'},days.map((d,i)=>h('div',{key:d.id},h('small',null,'Day '+(i+1)),h('strong',null,label(d.intent))))),
+        grid(num('Maximum minutes per workout',q.minutes,40,240,v=>update('minutes',v)),
+        num('Maximum barbell exercises per day',q.barbellCap,0,12,v=>update('barbellCap',v)))]),
+        group('Available equipment',[
+        h('p',{className:'wpb-rewrite-support'},q.equipment.length+' equipment types selected'),
+        h('div',{className:'wpb-rewrite-field-grid'},
         BUILDER_EQUIPMENT.map(id=>h('label',{key:id},h(UiField,{type:'checkbox',checked:q.equipment.includes(id),disabled:busy,
-            onChange:e=>update('equipment',e.target.checked?[...q.equipment,id]:q.equipment.filter(x=>x!==id))}),label(id))),
-        toggle('Allow bodyweight exercises','allowBodyweight'),toggle('Allow triceps on lower days','allowTricepsOnLower'),
+            onChange:e=>update('equipment',e.target.checked?[...q.equipment,id]:q.equipment.filter(x=>x!==id))}),label(id))))]),
+        group('Training preferences',[
+        h('div',{className:'wpb-rewrite-field-grid'},toggle('Allow bodyweight exercises','allowBodyweight'),toggle('Allow triceps on lower days','allowTricepsOnLower'),
         toggle('Allow supersets','allowSupersets'),toggle('Include warm-ups','includeWarmups'),
-        toggle('Review live target adjustments','liveAdjustmentEnabled'),toggle('Review adaptive rest','adaptiveRestEnabled'),
-        h('h3',null,'Muscle priorities'),
-        BUILDER_MUSCLES.map(m=>choose(label(m),q.musclePriorities[m]??(['traps','forearms','adductors','abductors','neck','lower_back'].includes(m)?'maintenance':'normal'),
-            values(['maintenance','normal','high','specialization','primary']),v=>update('musclePriorities',{...q.musclePriorities,[m]:v}))),
-        h('h3',null,'Excluded exercises'),
+        toggle('Review live target adjustments','liveAdjustmentEnabled'),toggle('Review adaptive rest','adaptiveRestEnabled'))]),
+        group('Muscle priorities',[
+        h('p',{className:'wpb-rewrite-support'},'Set the priorities that guide exercise selection and volume. All choices are reviewed against available time.'),
+        h('div',{className:'wpb-rewrite-field-grid'},BUILDER_MUSCLES.map(m=>choose(label(m),q.musclePriorities[m]??(['traps','forearms','adductors','abductors','neck','lower_back'].includes(m)?'maintenance':'normal'),
+            values(['maintenance','normal','high','specialization','primary']),v=>update('musclePriorities',{...q.musclePriorities,[m]:v}))))]),
+        group('Excluded exercises',[
         h('p',null,'Excluded movements cannot appear in any generated block. Not choosing a required strength lift is different from excluding it.'),
         h('label',null,'Find exercise to exclude',h(UiField,{type:'search',value:excludeQuery,disabled:busy,onChange:e=>setExcludeQuery(e.target.value)})),
         excludeQuery.trim().length>=2&&h('div',null,EXERCISES.filter(e=>!q.excludedExerciseIds.includes(e.id)&&
@@ -1233,8 +1245,8 @@ function BuilderForm({busy,onReview,failedReview}){
             action('Exclude '+(e.name??label(e.id)),()=>{update('excludedExerciseIds',[...q.excludedExerciseIds,e.id]);setExcludeQuery('');},
                 busy||q.anchors.some(a=>a.exerciseId===e.id),'tonal',{key:e.id}))),
         q.excludedExerciseIds.map(id=>h('div',{key:id},h('span',null,EXERCISES.find(e=>e.id===id)?.name??label(id)),
-            action('Remove exclusion',()=>update('excludedExerciseIds',q.excludedExerciseIds.filter(x=>x!==id)),busy))),
-        h('h3',null,'Required strength lifts'),
+            action('Remove exclusion',()=>update('excludedExerciseIds',q.excludedExerciseIds.filter(x=>x!==id)),busy)))]),
+        group('Required strength lifts',[
         h('p',null,'Choose exact lift exposures by training day. Unlisted lifts are not required anchors.'),
         choose('Strength style',q.strengthStyle,values(['straight_curve','top_backoff']),v=>update('strengthStyle',v)),
         choose('Training day',days.some(d=>d.id===lift.dayId)?lift.dayId:days[0]?.id,days.map(d=>({value:d.id,label:d.id+' · '+label(d.intent)})),v=>setLift(old=>({...old,dayId:v}))),
@@ -1246,14 +1258,16 @@ function BuilderForm({busy,onReview,failedReview}){
         q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'),
             choose('Move '+label(a.exerciseId)+' exposure',a.dayId,days.filter(d=>d.id===a.dayId||!q.anchors.some((b,j)=>j!==i&&b.dayId===d.id&&b.exerciseId===a.exerciseId)).map(d=>({value:d.id,label:d.id+' · '+label(d.intent)})),
                 v=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,dayId:v}:b))),
-            action('Remove exposure',()=>update('anchors',q.anchors.filter((_,j)=>i!==j)),busy))),
-        h('h3',null,'Training blocks'),
-        q.phases.map((p,i)=>h('div',{key:i},rotation?h('h4',null,label(p.phase)):choose('Phase '+(i+1),p.phase,values(BUILDER_PHASES),v=>phaseChange(i,'phase',v)),
+            action('Remove exposure',()=>update('anchors',q.anchors.filter((_,j)=>i!==j)),busy)))]),
+        group('Training blocks',[
+        q.phases.map((p,i)=>h('div',{key:i,className:'wpb-rewrite-builder-block'},rotation?h('h4',null,label(p.phase)):choose('Phase '+(i+1),p.phase,values(BUILDER_PHASES),v=>phaseChange(i,'phase',v)),
             num('Weeks',p.weeks,rotation?Math.max(p.phase==='peak'?2:1,strategy.phases[i].minWeeks):1,
                 rotation?strategy.phases[i].maxWeeks:104,v=>phaseChange(i,'weeks',v)),
             !rotation&&i>0&&action('Remove block',()=>update('phases',q.phases.filter((_,j)=>i!==j)),busy))),
-        !rotation&&q.operation!=='create_program'&&action('Add block',()=>update('phases',[...q.phases,{phase:'strength_accumulation',weeks:4}]),busy||q.phases.length>=8),
-        h('p',null,'New plans use flexible scheduling. Strict dates can be reviewed in Program settings.'),
+        !rotation&&q.operation!=='create_program'&&action('Add block',()=>update('phases',[...q.phases,{phase:'strength_accumulation',weeks:4}]),busy||q.phases.length>=8)]),
+        h('div',{className:'wpb-rewrite-review-overview','data-builder-summary':true},h('strong',null,'Review your training choices'),
+            h('p',null,q.count+' days/week · '+q.minutes+' min/workout · '+q.phases.length+' '+(q.phases.length===1?'block':'blocks')+' · '+label(q.volumeApproach)),
+            h('p',{className:'wpb-rewrite-support'},'New plans use flexible scheduling. Strict dates can be reviewed in Program settings. Nothing is saved until you approve the proposed training.')),
         failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
             h('h3',null,'Training constraints need review'),
             h('p',{role:'status'},'No plan was saved. The bounded search could not satisfy the requested constraints'+
@@ -2061,16 +2075,20 @@ export function RewriteTrainingScreen({session}){
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
-            action('Review injuries and recovery',()=>changePage('Recovery'),busy),
-            action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy),
-            h('div',{'data-workout-display-controls':true},
+            section('Workout progress',h('div',{className:'wpb-rewrite-workout-progress'},
+                h('strong',null,active.rows.filter(r=>r.kind==='working'&&r.status==='performed').length+' working sets completed'),
+                h('progress',{value:active.rows.filter(r=>r.kind==='working'&&r.status!=='pending').length,max:Math.max(1,active.rows.filter(r=>r.kind==='working').length),'aria-label':'Working sets resolved, including omissions'}),
+                h('p',{className:'wpb-rewrite-support'},active.rows.filter(r=>r.kind==='working'&&r.status==='pending').length+' working sets remaining · '+active.rows.filter(r=>r.kind==='working'&&r.status==='skipped').length+' skipped or omitted'))),
+            h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),
+            action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy)),
+            h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display'},
                 action(focusMode?'Show all exercises':'Focus mode',()=>setFocusMode(v=>!v),busy,'tonal',{'aria-pressed':focusMode}),
                 action(showLast?'Show targets':'Show last performance',()=>setShowLast(v=>!v),busy,'tonal',{'aria-pressed':showLast}),
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
             section('Rest timer',h('div',null,
-                h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?
+                h('p',{'data-rest-timer':true,className:'wpb-rewrite-rest-readout'},clock?.status==='workout_clock_ready'?
                     (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):
                     (clock?.reason?label(clock.reason):'Clock review required')),
                 typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',

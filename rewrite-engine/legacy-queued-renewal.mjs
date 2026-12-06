@@ -94,7 +94,7 @@ export async function reviewQueuedRenewalIntent({source,choices,catalog,sourceQu
 // next-round programming. This is evidence for a later explicit transition
 // transaction, not an append or materialization operation. In particular,
 // an unstarted or merely marked-complete round never qualifies.
-export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWorkspaceRevision,asOf,userDirectedChanges=[]}={}){
+export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWorkspaceRevision,asOf,userDirectedChanges=[],includeExecutableCandidate=false}={}){
     try{
         const queue=candidate?.queuedRenewalReview,source=candidate?.plan;
         if(candidate?.mode!=='auto_coach'||candidate.activationBlocked!==true||queue?.status!=='queued_renewal_review'||
@@ -164,15 +164,17 @@ export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWor
                 const retained=first.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(n=>n.slotId===e.slotId);
                 return JSON.stringify(retained)===JSON.stringify(e)?null:{dayId:s.dayId,slotId:e.slotId,exerciseId:e.exerciseId};
             }).filter(Boolean));
-        const programming=await reviewQueuedProgrammingContinuity(queue,protectedSource,userDirectedChanges);
+        const programming=await reviewQueuedProgrammingContinuity(queue,protectedSource,userDirectedChanges,includeExecutableCandidate);
+        const {executableCandidate,...programmingReview}=programming;
         const proposal={schemaVersion:1,workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,
             sourceRound:candidate.boundary.round,sourceFingerprint:candidate.sourceFingerprint,rawFingerprint:candidate.rawFingerprint,
             sourceQueueFingerprint:queue.sourceQueueFingerprint,queuedProgrammingFingerprint:await fingerprint(queue.preview),
             sourceBoundaryWeekId:exit.id,sourceRoundFingerprint:await fingerprint(source),asOf,completedEvidence:evidence,
-            assessment,transition,protectedConflicts,programming,userDirectedChanges:[...userDirectedChanges],
+            assessment,transition,protectedConflicts,programming:programmingReview,userDirectedChanges:[...userDirectedChanges],
             nextRoundSummary:next.map(w=>({absoluteWeek:w.absoluteWeek,phase:w.phase,workingSets:w.audit.workingSets})),
             activationBlocked:true,mayApply:false};
-        return {status:'queued_completed_boundary_review',proposal,reviewFingerprint:await fingerprint(proposal),mayApply:false};
+        return {status:'queued_completed_boundary_review',proposal,reviewFingerprint:await fingerprint(proposal),
+            ...(executableCandidate?{executableCandidate}:{}),mayApply:false};
     }catch(error){return fail(error?.message??'QUEUED_BOUNDARY_REVIEW_FAILED');}
 }
 
@@ -180,7 +182,7 @@ export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWor
 // predecessor-aware continuation. A user-requested shorter split can
 // reduce capacity; expose actual dose loss rather than equating a valid
 // independent cycle with continuity. No automatic override is authorized.
-async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedChanges){
+async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedChanges,includeExecutableCandidate=false){
     const unavailable=(reason,detail=null)=>({status:'queued_programming_continuity_unresolved',reason,detail,mayApply:false});
     if(!productive||productive.audit?.status!=='pass'||await fingerprint(canonicalCatalog)!==queue.catalogFingerprint)
         return unavailable('EXACT_PRODUCTIVE_CATALOG_REQUIRED');
@@ -230,7 +232,7 @@ async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedCh
     const targetIds=new Set(['direct.back','direct.lats','direct.upper_back','direct.rear_delts','direct.triceps',
         'fractional.back','fractional.rear_delts','fractional.triceps','region.lats','region.upper_back']);
     const deficits=revisedComparison.doseLoss.filter(d=>targetIds.has(d.id));
-    if(deficits.length&&topologyReview.explicitlyReviewed&&input.phases[0].phase==='hypertrophy_accumulation'&&
+    if(!includeExecutableCandidate&&deficits.length&&topologyReview.explicitlyReviewed&&input.phases[0].phase==='hypertrophy_accumulation'&&
         !(input.athlete.reviewedDoseBounds??[]).length){
         const reference=referenceAthleteBounds(input.athlete);
         if(reference.status==='bounds_ready'){
@@ -265,6 +267,7 @@ async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedCh
     return {status:'queued_programming_continuity_review',sourceFingerprint,baseline,initial,freshComparison,topologyReview,
         predecessorAware:{status:'audited',fingerprint:await fingerprint(trial.proposal),initial:revised,comparison:revisedComparison,
             workingSets:trial.proposal.weeks.map(w=>w.audit.workingSets),dosePreferenceTrial},
+        ...(includeExecutableCandidate?{executableCandidate:clone(trial.proposal)}:{}),
         requiresSeparateDoseReview:freshComparison.doseLoss.length>0||freshComparison.workingSetsDelta<0||
             revisedComparison.doseLoss.length>0||revisedComparison.workingSetsDelta<0,
         mayApply:false};

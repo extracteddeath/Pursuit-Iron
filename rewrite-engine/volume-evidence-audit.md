@@ -49,3 +49,36 @@ Actual matrix 47582845863: 45 standard, 24 constrained alternatives, 1 unresolve
 Advisory screen: for each productive week, report major muscle fractional ledgers below four credited sets as an approximate coaching screen. Do not count direct and fractional totals together; applying this literature reference to catalog fractional credits is a product heuristic, not an empirically validated conversion. Report direct focus shortfalls separately. This advisory must not become another generation rejection condition or certify the dose as optimal. A time-efficient plan may be useful without meeting all high-volume preferences. Keep review/consent and protect existing plans.
 
 The tested matrix explicitly disables supersets. Do not attribute time savings to them. Automatic suggestion and realization of noninterfering pairs when the athlete permits them must be separately verified before making capacity claims. No copied commercial program is used.
+
+## Constrained quality review at d988010 (matrix 47593038465)
+
+Read all 70 actual case records and independently aggregate the 24 constrained alternatives: all 24 have material direct-focus shortfalls in at least one hypertrophy week, 15 have at least one muscle below the rough four-credited-set reference in at least one hypertrophy week, five have flat peak dose with the reference taper unresolved, and none exceed the audited chosen session cap. The 45 standard fingerprints remain equal; this review is not a new baseline and does not establish measured recovery or equivalent hypertrophy. The table compares last hypertrophy week, first strength week, and actual three peak weeks; coverage and focus columns count affected hypertrophy weeks, not individual muscle deficits. Direct sets are chest/triceps/biceps/traps/forearms/lats/upper back, not fractional credits. Next standard is the smallest *tested* longer session cap with the same split/frequency that generated a standard plan, not a guarantee for a different athlete or inventory.
+
+| Split / days x minutes | Last H sets | Last H direct sets (ordered as above) | First S sets | Coverage below | Focus shortfall | Peak sets | Next standard minutes |
+| --- | ---: | --- | ---: | ---: | ---: | --- | ---: |
+| full_body 3 x 60 | 63 | 6 / 6 / 6 / 6 / 6 / 7 / 2 | 63 | 4/4 | 4/4 | 44 / 38 / 32 | 120 |
+| full_body 3 x 90 | 108 | 10 / 11 / 9 / 10 / 10 / 11 / 5 | 109 | 0/4 | 3/4 | 109 / 96 / 86 | 120 |
+| full_body 4 x 40 | 47 | 6 / 6 / 3 / 4 / 5 / 4 / 3 | 48 | 4/4 | 4/4 | 47 / 47 / 47 (unresolved) | 90 |
+| full_body 4 x 60 | 91 | 8 / 9 / 8 / 9 / 9 / 8 / 4 | 91 | 0/4 | 4/4 | 91 / 91 / 85 | 90 |
+| full_body 5 x 40 | 67 | 6 / 7 / 7 / 7 / 7 / 7 / 3 | 67 | 3/4 | 4/4 | 67 / 67 / 66 | 60 |
+| full_body 6 x 40 | 85 | 8 / 8 / 8 / 8 / 8 / 8 / 3 | 84 | 0/4 | 4/4 | 85 / 85 / 83 | 60 |
+| ppl 3 x 40 | 41 | 5 / 7 / 2 / 2 / 3 / 4 / 2 | 41 | 4/4 | 4/4 | 41 / 41 / 41 (unresolved) | 90 |
+| ppl 3 x 60 | 71 | 8 / 9 / 4 / 5 / 5 / 5 / 3 | 71 | 4/4 | 4/4 | 71 / 71 / 70 | 90 |
+| ppl 4 x 40 | 53 | 10 / 8 / 2 / 3 / 3 / 4 / 2 | 52 | 4/4 | 4/4 | 52 / 52 / 52 (unresolved) | 90 |
+| ppl 4 x 60 | 85 | 14 / 12 / 4 / 5 / 7 / 5 / 3 | 80 | 4/4 | 4/4 | 76 / 71 / 71 | 90 |
+| ppl 5 x 40 | 71 | 10 / 8 / 6 / 7 / 8 / 7 / 2 | 70 | 4/4 | 4/4 | 70 / 69 / 66 | 90 |
+| ppl 5 x 60 | 110 | 13 / 12 / 10 / 10 / 11 / 11 / 4 | 103 | 0/4 | 2/4 | 97 / 86 / 82 | 90 |
+| ppl 6 x 40 | 84 | 10 / 11 / 6 / 7 / 8 / 7 / 2 | 84 | 0/4 | 4/4 | 83 / 83 / 80 | 60 |
+| pplul 5 x 40 | 65 | 6 / 9 / 4 / 6 / 5 / 5 / 3 | 65 | 4/4 | 4/4 | 65 / 64 / 64 | 90 |
+| pplul 5 x 60 | 117 | 11 / 12 / 8 / 9 / 9 / 8 / 4 | 114 | 0/4 | 4/4 | 107 / 97 / 84 | 90 |
+| ulppl 5 x 40 | 65 | 9 / 9 / 4 / 5 / 5 / 5 / 3 | 65 | 4/4 | 4/4 | 45 / 39 / 33 | 90 |
+| ulppl 5 x 60 | 115 | 11 / 12 / 8 / 8 / 9 / 8 / 4 | 111 | 0/4 | 4/4 | 106 / 93 / 85 | 90 |
+| upper_lower 3 x 40 | 35 | 6 / 2 / 2 / 2 / 2 / 3 / 2 | 35 | 4/4 | 4/4 | 35 / 35 / 35 (unresolved) | 120 |
+| upper_lower 3 x 60 | 68 | 6 / 8 / 6 / 6 / 6 / 6 / 3 | 68 | 1/4 | 4/4 | 47 / 41 / 35 | 120 |
+| upper_lower 3 x 90 | 112 | 10 / 11 / 10 / 10 / 11 / 11 / 4 | 111 | 0/4 | 2/4 | 110 / 99 / 87 | 120 |
+| upper_lower 4 x 40 | 48 | 6 / 7 / 2 / 2 / 3 / 4 / 2 | 48 | 4/4 | 4/4 | 48 / 48 / 48 (unresolved) | 90 |
+| upper_lower 4 x 60 | 91 | 6 / 12 / 6 / 6 / 6 / 7 / 2 | 89 | 0/4 | 4/4 | 89 / 88 / 82 | 90 |
+| upper_lower 5 x 40 | 66 | 6 / 7 / 5 / 7 / 7 / 8 / 2 | 66 | 4/4 | 4/4 | 46 / 40 / 34 | 60 |
+| upper_lower 6 x 40 | 83 | 6 / 10 / 5 / 7 / 7 / 8 / 2 | 82 | 2/4 | 4/4 | 82 / 82 / 79 | 60 |
+
+Quality decision: prefer the smallest suitable longer standard configuration when the athlete wants all reference focus targets; otherwise present the actual constrained review and require consent, including flat taper disclosure. In particular, five-day ULPPL 40 versus 60 minutes gives 65 versus 115 last hypertrophy working sets, direct lats 5 versus 8, and both still have material focus shortfalls. These comparisons are deterministic outputs for the tested athlete intent, not generic optimal prescriptions. Do not force acceptance of the 3 x 40 Full Body refusal. A constrained plan's near-flat peak volume is not an assurance of peak readiness; preserve the published warning and revisit with athlete-approved time or lift priorities rather than relaxing coverage silently.

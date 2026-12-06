@@ -241,13 +241,24 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         label,_jsx(UiField,{as:'select',value:value??'',disabled:busy||settingsBusy,onChange:e=>onChange(e.target.value),
             children:[_jsx('option',{value:'',disabled:true,children:'Choose…'}),...options.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})
     ]});
-    const preview=async()=>{
+    const preview=async(recommended=false)=>{
         if(running.current)return;
         running.current=true;setBusy(true);setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
             const intent={inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
-                const c=choices[sourceKey(s)]??{};
+                const saved=choices[sourceKey(s)]??{};
+                // Only prepare a read-only proposal. The same exact source,
+                // prescription, authority and assembly checks still apply.
+                const c=recommended&&saved.disposition==='migrate_suffix'?{
+                    ...saved,engineRirResolution:saved.engineRirResolution||'upper',
+                    includeWarmups:saved.includeWarmups||s.savedWarmupChecklist||'yes',
+                    manualRirMode:saved.manualRirMode??'preserve_range',
+                    effortProfileMode:saved.effortProfileMode??'reviewed_profile',
+                    techniqueMigrationMode:saved.techniqueMigrationMode??'reviewed_replacement',
+                    advancedProgressionMode:saved.advancedProgressionMode??'reviewed_preservation',
+                    repRangeMigrationMode:saved.repRangeMigrationMode??'reviewed_preservation'
+                }:saved;
                 if(c.disposition==='migrate_continuous_rehearsal')return structuredClone(c);
                 const {manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,...ordinary}=c;
                 return {kind:s.kind,sourceId:s.id,...ordinary,...(c.disposition==='migrate_suffix'?{
@@ -263,7 +274,28 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             }).map(c=>archiveDrafts&&result.draftCount?{...c,archiveDraftIds:[...result.draftIds]}:c)};
             const r=await readProgramming(intent);
             if(request.current===id){setProgramming(r);setReviewedIntent(intent);
-                setPairDiagnostics(r?.status==='initial_transfer_programming_review'?r.sources.filter(s=>s.status==='source_unresolved'&&s.pairIssue):[]);}
+                setPairDiagnostics(r?.status==='initial_transfer_programming_review'?r.sources.filter(s=>s.status==='source_unresolved'&&s.pairIssue):[]);
+                if(recommended){
+                    setChoices(old=>Object.fromEntries(result.sources.map(s=>{
+                        const q=intent.choices.find(x=>x.kind===s.kind&&x.sourceId===s.id);
+                        return [sourceKey(s),q?.disposition==='migrate_suffix'?{...old[sourceKey(s)],...q,includeWarmups:q.includeWarmups?'yes':'no'}:old[sourceKey(s)]];
+                    })));
+                    if(r?.status==='initial_transfer_programming_review'&&r.unresolvedSources===0){
+                        const d=new Date(),today=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+                        const sourceCalendars=r.sources.filter(s=>s.status==='suffix_reviewed').map(s=>({kind:s.kind,sourceId:s.id,mode:'flexible'}));
+                        setCalendars(Object.fromEntries(sourceCalendars.map(s=>[sourceKey({kind:s.kind,id:s.sourceId}),{mode:s.mode}])));
+                        const input={...intent,programmingFingerprint:r.reviewFingerprint,today,sourceCalendars};
+                        const c=await readContinuity(input);
+                        if(request.current===id){
+                            setContinuity(c);
+                            if(c.status==='initial_transfer_continuity_review'){
+                                const next={...input,continuityFingerprint:c.reviewFingerprint};setContinuityIntent(next);
+                                if(isolated&&readSettings){const settings=await readSettings(next);if(request.current===id)setSettingsReview(settings);}
+                            }
+                        }
+                    }
+                }
+            }
         }catch{if(request.current===id)setProgramming({status:'unavailable',reason:'Programming review could not be read.'});}
         finally{if(request.current===id){running.current=false;setBusy(false);}}
     };
@@ -337,6 +369,13 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             c?.disposition==='archive_incompatible_inactive_cycle'&&s.inactiveArchiveReady===true||
             c?.disposition==='migrate_suffix'&&c.currentWeekMode&&c.engineRirResolution&&c.includeWarmups;
     });
+    const canRecommend=eligibleInventory&&(!result.draftCount||archiveDrafts)&&result.sources.length>0&&result.sources.every(s=>{
+        const c=choices[sourceKey(s)];
+        return c?.disposition==='migrate_suffix'&&c.currentWeekMode||
+            c?.disposition==='archive_completed_cycle'&&s.kind==='cycle'||
+            c?.disposition==='archive_incompatible_inactive_cycle'&&s.inactiveArchiveReady===true||
+            c?.disposition==='migrate_continuous_rehearsal'&&c.acceptInactiveSourceArchive===true;
+    });
     const calendarReady=programming?.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0&&reviewedIntent;
     const calendarSources=calendarReady?programming.sources.filter(s=>s.status==='suffix_reviewed'):[];
     const canReviewCalendar=calendarReady&&calendarSources.every(s=>{
@@ -407,6 +446,8 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         onInvalidate:()=>{setChoices(old=>({...old,[sourceKey(s)]:undefined}));setProgramming(null);resetContinuity();}}:{})},sourceKey(s)+result.inventoryFingerprint)),
             eligibleInventory&&result.sources.length>0&&_jsxs('div',{children:[
                 _jsx('h3',{children:'Review remaining programming'}),
+                _jsx('p',{children:'Recommended review preserves supported saved prescriptions, uses the more conservative end of unresolved engine RIR ranges, includes the saved warm-up preference (otherwise includes warm-ups), and uses flexible scheduling. It prepares programming, calendar and saved settings together without activating or changing training. Real conflicts still need review.'}),
+                _jsx(UiAction,{variant:'primary',disabled:reviewLocked||!canRecommend,onClick:()=>preview(true),children:'Review recommended upgrade'}),
                 result.draftCount>0&&_jsxs('section',{'data-draft-archive-choice':true,children:[
                     _jsx('h4',{children:'Keep your unsaved drafts'}),
                     _jsx('p',{children:'Preserve '+result.draftCount+' draft(s) in the original training archive and encrypted backup. Continue from the saved program, not the unsaved edits. Drafts remain readable but cannot issue workouts.'}),
@@ -475,13 +516,14 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                             onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
                     ]}):_jsx('p',{children:'This pair needs a compatible reviewed representation. No pair or working sets have been removed.'})
                 ]},sourceKey(s))),
-                _jsx(UiAction,{variant:'tonal',disabled:reviewLocked||!canPreview,onClick:preview,children:'Review candidate programming'}),
+                _jsx(UiAction,{variant:'tonal',disabled:reviewLocked||!canPreview,onClick:()=>preview(false),children:'Review candidate programming'}),
                 programming&&_jsxs('div',{'data-transfer-programming-review':true,children:programming.status==='initial_transfer_programming_review'?[
                     _jsx('strong',{children:programming.reviewedSources+' reviewed · '+programming.unresolvedSources+' unresolved'}),
                     ...programming.sources.map(s=>_jsxs('div',{children:[
                         _jsx('h4',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
                         s.status==='source_unresolved'?_jsxs('div',{role:'alert',children:[
-                            _jsx('p',{children:'Blocked: '+formatReason(s.reason)+(s.detailReason?' — '+formatReason(s.detailReason):'')}),
+                            _jsx('p',{children:'Blocked: '+[s.reason,...(s.scopeReasons?.length?s.scopeReasons:s.detailReason?[s.detailReason]:[])].map(formatReason).join(' — ')}),
+                            s.scopeReasons?.some(x=>x.startsWith('PARTIAL_WEEK_')||x.includes('WEEK_HAS_LEGACY_ACTIVITY'))&&_jsx('p',{children:'The saved workout history and next-workout position must agree. Your recorded sessions are protected; changing the effort or pair settings will not resolve a scope conflict. Copy the exact reason above when reporting the issue.'}),
 
                         ]}):
                         ['completed_cycle_archived','inactive_cycle_archived'].includes(s.status)?_jsx('p',{children:'Inactive cycle: preserved in archive only'}):

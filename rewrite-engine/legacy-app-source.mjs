@@ -493,6 +493,9 @@ export async function reviewInitialTransferProgramming(storage,options={}){
             if(r.status==='source_unresolved')return {...entry,reason:r.reason,
                 detailReason:typeof r.detail?.reason==='string'?r.detail.reason:
                     typeof r.detail?.paired?.reason==='string'?r.detail.paired.reason:null,
+                // Expose only controlled diagnostic codes, never raw archive
+                // contents or logged exercise data from nested scope errors.
+                scopeReasons:(()=>{const reasons=[];let d=r.detail;for(let i=0;i<5&&d&&typeof d==='object';i++,d=d.detail){if(typeof d.reason==='string'&&/^[A-Z][A-Z0-9_]+$/.test(d.reason))reasons.push(d.reason);}return reasons;})(),
                 ...(r.detail?.paired?{pairIssue:{week:r.detail.week,day:r.detail.day,reason:r.detail.paired.reason,
                     ...(typeof r.detail.paired.detail==='string'?{pairId:r.detail.paired.detail}:
                         r.detail.paired.detail?.pairId?{pairId:r.detail.paired.detail.pairId,

@@ -1457,43 +1457,50 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     assert.equal(r.proposal.renewalConstraintReview.completedBoundaryVerified,false);
     assert.equal(r.activationBlocked,true);
     assert.equal(data.get('wpb:v1'),raw);
-    // Exercise the real complete-library staging/consent path for this
-    // source. Explicitly permit restoration; default Guided remains locked.
+    // Keep the complete-library gate honest: this source remains unresolved
+    // at the inventory layer. A successful source candidate is not a
+    // materialization receipt and does not authorize a production transfer.
     const {ownership:unusedOwner,baseCatalog:unusedCatalog,inventoryFingerprint:unusedFingerprint,...intent}=options;
     const requests=[{...intent,disposition:'migrate_continuous_rehearsal',configuration:continuousPreset('guided',{
         volume:true,phase:true,exercises:true,deload:true}).configuration}];
-    let shadow={revision:0,plans:[],history:[],activeWorkout:null};
+    const empty={revision:0,plans:[],history:[],activeWorkout:null};
+    const stagedReview=await reviewLibraryStage(empty,storage,{ownership,inventory,baseCatalog:EXERCISES,requests});
+    assert.equal(stagedReview.reason,'COMPLETE_RESOLVED_LIBRARY_REQUIRED');
+    assert.equal(stagedReview.detail.unresolvedSources,0);
+    assert.ok(stagedReview.detail.blockers.some(b=>b.kind==='program'&&b.id===program.id&&b.reason==='LEGACY_SOURCE_REQUIRES_REVIEW'));
+    assert.deepEqual(empty,{revision:0,plans:[],history:[],activeWorkout:null});
+    // Separate algorithm test, exactly as the ordinary detached migration
+    // fixture above. This in-memory test fixture has NO library archive,
+    // materialization receipt, initial transfer or engine authority. It
+    // cannot be adopted as a real migrated workspace. Exercise the pure
+    // scheduled/renewal owners on the reviewed source programming only.
+    const candidate=await reviewLegacyContinuousTransfer(storage,{...options,configuration:requests[0].configuration});
+    assert.equal(candidate.status,'legacy_continuous_transfer_review');
+    const live=structuredClone(candidate.proposal.plan),today='2026-12-01';
+    live.calendar=initializeCalendar(live).calendar;
+    assert.deepEqual(live.weeks,r.proposal.plan.weeks);
+    let shadow={revision:0,plans:[live],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
     const db={read:async()=>structuredClone(shadow),compareAndSwap:async(expected,next)=>{
         if(expected.revision!==shadow.revision||expected.fingerprint!==await fingerprint(shadow))return false;
         shadow=JSON.parse(JSON.stringify(next));return true;
     }};
-    const args={ownership,inventory,baseCatalog:EXERCISES,requests};
-    const stagedReview=await reviewLibraryStage(shadow,storage,args);
-    assert.equal(stagedReview.status,'library_stage_review',JSON.stringify({reason:stagedReview.reason,detail:stagedReview.detail}));
-    assert.equal((await commitLibraryStage(db,storage,{...args,review:stagedReview,approval:{accepted:false,fingerprint:stagedReview.approvalFingerprint},operationId:'endless-stage'})).reason,'EXACT_LIBRARY_STAGE_APPROVAL_REQUIRED');
-    assert.equal(shadow.revision,0);
-    const staged=await commitLibraryStage(db,storage,{...args,review:stagedReview,approval:{accepted:true,fingerprint:stagedReview.approvalFingerprint},operationId:'endless-stage'});
-    assert.equal(staged.status,'library_stage_committed',JSON.stringify({reason:staged.reason,detail:staged.detail}));
-    const calendarChoices=[{planId:options.newPlanId,mode:'flexible'}],today='2026-12-01';
-    const cutover=await reviewLibraryCutoverContinuity(shadow,storage,{ownership,baseCatalog:EXERCISES,requests,today,calendarChoices});
-    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify({reason:cutover.reason,detail:cutover.detail}));
-    const {commitReviewedLibraryMaterialization,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
-    const materialized=await commitReviewedLibraryMaterialization(db,storage,{ownership,baseCatalog:EXERCISES,requests,today,calendarChoices,
-        review:cutover,approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'endless-materialize'});
-    assert.equal(materialized.status,'library_materialized',JSON.stringify({reason:materialized.reason,detail:materialized.detail}));
-    assert.equal(await verifyLibraryMaterialization(JSON.parse(JSON.stringify(shadow))),true);
-    const live=shadow.plans[0];assert.equal(live.continuous.preset,'guided');assert.equal(live.legacyContinuousRehearsal.activationBlocked,true);
-    assert.deepEqual(live.weeks,r.proposal.plan.weeks);
     const {reviewBrowserEngineHandoff}=await import('./browser-engine-authority.mjs');
-    assert.equal((await reviewBrowserEngineHandoff(shadow,storage,ownership,{operationId:'endless-handoff'})).reason,'LEGACY_CONTINUOUS_RENEWAL_AUTHORITY_REQUIRED');
+    assert.equal((await reviewBrowserEngineHandoff(shadow,storage,ownership,{operationId:'endless-handoff'})).reason,'INACTIVE_MATERIALIZED_LIBRARY_REQUIRED');
     const {EXERCISES:canonical}=await import('../modules/next-engine/exercise-db.js');
+    const baseline=candidate.proposal.renewalConstraintReview;
+    assert.equal(await fingerprint(canonical),baseline.catalogFingerprint);
+    const productive=live.weeks.find(w=>w.id===baseline.productiveWeekId);
+    const {deriveProductiveRenewalConstraints}=await import('./browser-renewal-inputs.mjs');
+    const bounds=productive.audit.ledgers.map(t=>({id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:1}));
+    const constraints=deriveProductiveRenewalConstraints(productive,canonical,bounds);
+    assert.equal(constraints.status,'productive_renewal_constraints_ready');
     const controller=createBrowserTrainingController(db);
-    const renew=()=>controller.reviewLegacyContinuousRenewal({planId:live.id,expectedWorkspaceRevision:shadow.revision,
-        asOf:Date.parse('2026-12-20T15:00Z'),blockId:'endless-restored'},canonical);
-    assert.equal((await renew()).reason,'EXACT_COMPLETED_CONTINUOUS_SOURCE_BOUNDARY_REQUIRED');
+    const renew=()=>controller.reviewRenewal({planId:live.id,expectedWorkspaceRevision:shadow.revision,expectedPlanRevision:shadow.plans[0].revision,
+        asOf:Date.parse('2026-12-20T15:00Z'),targetPolicyVersion:live.policyVersion,
+        restorationConstraints:{...constraints.common,blockId:'endless-restored',weeks:1}});
+    assert.equal((await renew()).reason,'TRAINING_BOUNDARY_NOT_COMPLETED');
     assert.equal(data.get('wpb:v1'),raw);
-    console.log('LEGACY_ENDLESS_MATERIALIZATION_ACCEPTANCE',JSON.stringify({source:program.id,weeks:live.weeks.length,
-        currentCursor:calendarToday(live,today).next.dayId,authorityBlocked:true,rawUnchanged:true}));
+    console.log('LEGACY_ENDLESS_LIBRARY_GATE',JSON.stringify({source:program.id,reason:stagedReview.reason,authorityBlocked:true,rawUnchanged:true}));
     // Execute the actual saved source wave, including its recovery week.
     // Every coaching receipt below originates from scheduled issuance,
     // actual set events and finish; no week or receipt is fabricated.
@@ -1541,9 +1548,9 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     assert.equal(restored.audit.workingSets,originalWeeks.at(-2).audit.workingSets);
     assert.deepEqual(after.weeks.slice(0,originalWeeks.length).map(w=>({...w,status:'planned'})),originalWeeks);
     assert.equal(await fingerprint(shadow.coachingReceipts),receiptsHash);assert.equal(await fingerprint(shadow.finishedWorkouts),snapshotsHash);
-    assert.equal(await verifyLibraryMaterialization(JSON.parse(JSON.stringify(shadow))),true);
+    assert.equal(shadow.legacyLibraryMaterialization,undefined);assert.equal(shadow.engineAuthority,undefined);
     assert.equal(data.get('wpb:v1'),raw);
-    console.log('LEGACY_ENDLESS_RENEWAL_ACCEPTANCE',JSON.stringify({sessions:sessionCount,receipts:shadow.coachingReceipts.length,
+    console.log('LEGACY_ENDLESS_DETACHED_RENEWAL_ACCEPTANCE',JSON.stringify({sessions:sessionCount,receipts:shadow.coachingReceipts.length,
         productiveSets:originalWeeks.at(-2).audit.workingSets,recoverySets:originalWeeks.at(-1).audit.workingSets,
         restoredSets:restored.audit.workingSets,coldReopen:true,consented:true,authorityBlocked:true}));
     // Any partial or ambiguous wave remains blocked, even if the current

@@ -2444,11 +2444,29 @@ try{
                         const completed=await store.read(),completedHash=await fingerprint(completed);
                         store.close();store=await open();training=bind();
                         check(await fingerprint(await store.read())===completedHash,'cold completed boundary');
-                        const renewal=await training.reviewLegacyContinuousRenewal({planId,expectedWorkspaceRevision:completed.revision,
-                            asOf:Date.parse('2026-12-20T15:00Z'),blockId:'browser-endless-restored'},EXERCISES);
-                        check(renewal.status==='renewal_review_ready',JSON.stringify(concise(renewal)));
-                        const applied=await training.acceptPlan(renewal.review,{accepted:true,fingerprint:renewal.review.approvalFingerprint},'browser-endless-renew');
-                        check(applied.status==='transaction_committed',JSON.stringify(concise(applied)));
+                        const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+                        const {RewriteTrainingScreen}=await import('/rewrite-engine/browser-training-view.mjs');
+                        const session=createTrainingScreenSession(training,{today:()=> '2026-12-20',
+                            clock:()=>({timebaseId:'browser-endless-clock',wallMs:Date.parse('2026-12-20T15:00Z'),elapsedMs:0}),
+                            newId:ids('browser-endless-renewal')});
+                        root.render(reviewElement(RewriteTrainingScreen,{session}));
+                        (await wait(()=>button('Program'))).click();
+                        (await wait(()=>button('Review next training block'))).click();
+                        await wait(()=>host.querySelector('[data-settings-review]'));
+                        check(await fingerprint(await store.read())===completedHash,'rendered renewal review is read-only');
+                        (await wait(()=>button('Cancel review'))).click();
+                        await wait(()=>!host.querySelector('[data-settings-review]'));
+                        check(await fingerprint(await store.read())===completedHash,'cancelled renewal leaves exact boundary');
+                        (await wait(()=>button('Review next training block'))).click();
+                        (await wait(()=>button('Apply reviewed plan'))).click();
+                        let applied=null;
+                        for(let attempt=0;attempt<200;attempt++){
+                            const next=await store.read();
+                            if(next.plans[0].weeks.length===initialWeeks.length+1){applied=next;break;}
+                            await new Promise(resolve=>setTimeout(resolve,20));
+                        }
+                        check(applied!==null,'actual screen consent commits renewal');
+                        await wait(()=>!host.querySelector('[data-settings-review]'));
                         const renewedHash=await fingerprint(await store.read());
                         store.close();store=await open();training=bind();
                         const reopened=await store.read(),weeks=reopened.plans[0].weeks;
@@ -2462,7 +2480,7 @@ try{
                             reopened.engineAuthority===undefined&&localStorage.getItem('wpb:v1')===endlessRaw,
                             'all actuals, source archive and authority fence preserved');
                         continuousColdRecovery={sessions,receipts:reopened.coachingReceipts.length,sets:weeks.map(w=>w.audit.workingSets),
-                            coldMaterialization:true,coldBoundary:true,coldRenewal:true,authorityBlocked:true};
+                            coldMaterialization:true,coldBoundary:true,coldRenewal:true,screenConsent:true,screenCancel:true,authorityBlocked:true};
                         // Reset only this isolated disposable fixture before
                         // the existing independent advanced-cycle journey.
                         store.close();store=undefined;

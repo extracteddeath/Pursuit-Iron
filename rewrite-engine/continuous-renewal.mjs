@@ -1,5 +1,5 @@
 import {validContinuous} from './continuous-policy.mjs';
-import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit,reviewPostRecoveryEvidenceWeek} from './coach-assessment.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {reviewExerciseEffectiveness} from './exercise-effectiveness.mjs';
 import {reviewPlanOperation} from './plan-operations.mjs';
@@ -8,7 +8,7 @@ import {reviewObservedVolume,reviewVolumeExperiment,reviewVolumeExperimentOutcom
 const hold=(reason,detail=null)=>({status:'renewal_waiting',reason,detail,review:null,mayAutoApply:false});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const actions=['review_recovery_week','review_volume_reduction','review_productive_restoration',
-    'review_next_phase','review_maintain_structure'];
+    'review_next_phase','review_maintain_structure','review_evidence_maintenance'];
 
 // Deterministic boundary orchestration, invoked by the application when
 // it evaluates a completed training boundary. Never schedules timers,
@@ -27,7 +27,12 @@ export async function reviewContinuousRenewal(workspace,request){
     if(active&&active.status!=='finished'&&(!active.planId||active.planId===plan.id))
         return hold('ACTIVE_WORKOUT_LOCK');
     const exit=plan.weeks.at(-1),context={plan,receipts:workspace.coachingReceipts,asOf:request.asOf,finishedWorkouts:workspace.finishedWorkouts};
-    const assessment=exit.phase==='recovery'?reviewRecoveryExit(context):assessContinuousCoaching(context);
+    let assessment=exit.phase==='recovery'?reviewRecoveryExit(context):assessContinuousCoaching(context);
+    if(assessment.state==='collecting_evidence'&&assessment.reason==='FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED'&&
+        request.templates?.review_evidence_maintenance){
+        const bridge=reviewPostRecoveryEvidenceWeek(context);
+        if(bridge.status==='coach_assessment_ready')assessment=bridge;
+    }
     const exerciseEffectiveness=reviewExerciseEffectiveness({workspace,planId:plan.id,asOf:request.asOf,
         productiveBeforeRecovery:exit.phase==='recovery'});
     if(assessment.status!=='coach_assessment_ready')return hold('COACH_ASSESSMENT_UNRESOLVED',assessment);
@@ -41,6 +46,8 @@ export async function reviewContinuousRenewal(workspace,request){
         action=assessment.recommendations.find(r=>r.authority==='coach'&&
             r.kind==='review_recovery_week')?.kind??
             assessment.recommendations.find(r=>r.authority==='coach'&&r.kind==='review_volume_reduction')?.kind??null;
+    }else if(assessment.state==='evidence_week_review'){
+        action='review_evidence_maintenance';
     }else if(assessment.state==='maintain'){
         phaseSelection=selectCoachPhase(context);
         if(phaseSelection.status==='phase_selection_ready')action='review_next_phase';
@@ -64,8 +71,8 @@ export async function reviewContinuousRenewal(workspace,request){
         return hold('AMPLIFIER_SELECTION_CONFLICTS_WITH_RENEWAL_ACTION',{action,exerciseEffectiveness});
 
     const catalog=(automaticRecovery?request.recoveryConstraints?.catalog:automaticRestoration?request.restorationConstraints?.catalog:template?.input?.catalog);
-    const volumeEvidence=Array.isArray(catalog)?reviewObservedVolume({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
-    const experimentOutcome=Array.isArray(catalog)?reviewVolumeExperimentOutcome({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
+    const volumeEvidence=action!=='review_evidence_maintenance'&&Array.isArray(catalog)?reviewObservedVolume({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
+    const experimentOutcome=action!=='review_evidence_maintenance'&&Array.isArray(catalog)?reviewVolumeExperimentOutcome({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
     const volumeExperiment=request.volumeExperiment!==undefined&&Array.isArray(catalog)?
         (assessment.state==='maintain'&&action==='review_maintain_structure'?
             (request.volumeExperiment.disposition==='reverse'?reviewVolumeExperimentReversal:reviewVolumeExperiment)({workspace,planId:plan.id,catalog,asOf:request.asOf,

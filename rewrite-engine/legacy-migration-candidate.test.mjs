@@ -1356,8 +1356,9 @@ test('read-only continuous source rehearsal preserves round, queued settings and
         config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',
             noSupersets:true,noBodyweight:true,progressionStyle:'double'},
         adaptTrainingSplit:false,makeId:ids('auto-coach-transfer')});
-    const cycle=structuredClone(built.cycle);
-    cycle.nextEngineCycle.pendingPreferences={goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true};
+    const {autoCoachNextRoundSettings,queueAutoCoachNextRoundSettings}=await import('../modules/engine-api.js');
+    const originalSettings=autoCoachNextRoundSettings(built.cycle);
+    const cycle=queueAutoCoachNextRoundSettings(built.cycle,{...originalSettings,goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true},EXERCISES);
     const blob={v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
         history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'};
     const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
@@ -1374,6 +1375,10 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.equal(r.proposal.plan.kind,'continuous');
     assert.deepEqual(r.proposal.plan.continuous,options.configuration);
     assert.deepEqual(r.proposal.queuedPreferences,cycle.nextEngineCycle.pendingPreferences);
+    assert.equal(r.proposal.queuedPreferenceReview.status,'source_queue_validated');
+    assert.equal(r.proposal.queuedPreferenceReview.effectiveBoundary,'next_round_only');
+    assert.equal(r.proposal.queuedPreferenceReview.sourceQueueFingerprint,await fingerprint(cycle.nextEngineCycle.pendingPreferences));
+    assert.equal(r.proposal.queuedPreferenceReview.mayApply,false);
     assert.equal(r.proposal.boundary.round,cycle.nextEngineCycle.autoCoach.round);
     assert.equal(r.proposal.boundary.splitPreference,cycle.nextEngineCycle.autoCoach.splitPreference);
     assert.ok(r.proposal.renewalRequirements.includes('QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED'));
@@ -1383,6 +1388,17 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.equal((await reviewLegacyContinuousTransfer(storage,{...options,configuration:continuousPreset('guided').configuration})).reason,
         'LEGACY_CONTINUOUS_MAPPING_REQUIRED');
     assert.equal(data.get('wpb:v1'),raw);
+    // A corrupted queued edit remains archived and fenced, never filled
+    // from the current round or treated as a valid translation.
+    const invalidCycle=structuredClone(cycle);delete invalidCycle.nextEngineCycle.pendingPreferences.focus;
+    const invalidRaw=JSON.stringify({...blob,cycles:[invalidCycle]});data.set('wpb:v1',invalidRaw);
+    const invalidInventory=await reviewLegacyLibraryInventory(storage,{ownership});
+    const invalid=await reviewLegacyContinuousTransfer(storage,{...options,inventoryFingerprint:invalidInventory.inventoryFingerprint});
+    assert.equal(invalid.status,'legacy_continuous_transfer_review',JSON.stringify({reason:invalid.reason,detail:invalid.detail}));
+    assert.deepEqual(invalid.proposal.queuedPreferences,invalidCycle.nextEngineCycle.pendingPreferences);
+    assert.equal(invalid.proposal.queuedPreferenceReview.status,'queued_preferences_unresolved');
+    assert.ok(invalid.proposal.renewalRequirements.includes('QUEUED_SOURCE_PREFERENCES_REVIEW_REQUIRED'));
+    assert.equal(invalid.activationBlocked,true);assert.equal(data.get('wpb:v1'),invalidRaw);
     data.set('wpb:v1',JSON.stringify({...blob,savedAt:1001}));
     assert.equal((await reviewLegacyContinuousTransfer(storage,options)).reason,'CONTINUOUS_TRANSFER_SOURCE_STALE');
 });

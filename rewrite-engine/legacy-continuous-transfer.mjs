@@ -1,4 +1,4 @@
-import {parseStoredData,nextSessionCursor,endlessWaveBoundary,captureShellVolumeSnapshot} from '../modules/engine-api.js';
+import {parseStoredData,nextSessionCursor,endlessWaveBoundary,captureShellVolumeSnapshot,queueAutoCoachNextRoundSettings} from '../modules/engine-api.js';
 import {reviewLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {captureLegacyProgram,captureLegacyCycle} from './legacy-capture.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
@@ -10,6 +10,28 @@ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
 const owned=o=>typeof o?.require==='function'&&typeof o?.writable==='function'&&o.writable();
 const key=x=>typeof x==='string'&&x.length>0&&x.length<=80;
+
+// Validate a queued edit with the actual source adapter. Preserve invalid
+// or noncanonical archived settings verbatim for review; they are not
+// permission to invent a replacement, even when the current round is sound.
+async function reviewSourceQueue(cycle,baseCatalog){
+    const pending=cycle.nextEngineCycle.pendingPreferences;
+    if(pending===undefined)return {status:'no_queued_preferences',mayApply:false};
+    try{
+        if(!pending||typeof pending!=='object'||Array.isArray(pending))throw Error('INVALID_QUEUED_PREFERENCES');
+        const before=await fingerprint(cycle);
+        const reviewed=queueAutoCoachNextRoundSettings(cycle,structuredClone(pending),baseCatalog);
+        if(await fingerprint(cycle)!==before)throw Error('SOURCE_QUEUE_CHANGED');
+        if(await fingerprint(reviewed.nextEngineCycle.pendingPreferences)!==await fingerprint(pending))
+            return {status:'queued_preferences_unresolved',reason:'SOURCE_QUEUE_NORMALIZATION_REQUIRES_REVIEW',mayApply:false};
+        const {pendingPreferences:oldQueue,...oldSnapshot}=cycle.nextEngineCycle;
+        const {pendingPreferences:newQueue,...newSnapshot}=reviewed.nextEngineCycle;
+        if(await fingerprint({...cycle,nextEngineCycle:oldSnapshot})!==await fingerprint({...reviewed,nextEngineCycle:newSnapshot}))
+            return {status:'queued_preferences_unresolved',reason:'SOURCE_QUEUE_CHANGED_CURRENT_ROUND',mayApply:false};
+        return {status:'source_queue_validated',sourceQueueFingerprint:await fingerprint(pending),
+            effectiveBoundary:'next_round_only',mayApply:false};
+    }catch(error){return {status:'queued_preferences_unresolved',reason:error?.code??'SOURCE_QUEUE_VALIDATION_FAILED',mayApply:false};}
+}
 
 // Deliberately independent from ordinary library staging: a continuous
 // candidate still requires verified renewal/queued-setting translation
@@ -35,7 +57,7 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
         // Custom definition overlays need the complete catalog adapter;
         // never discard them to make a continuous rehearsal pass.
         if((parsed.custom??[]).length)return fail('CONTINUOUS_CUSTOM_CATALOG_REVIEW_REQUIRED');
-        let original,active,input,capture,mode,boundary,queuedPreferences=null;
+        let original,active,input,capture,mode,boundary,queuedPreferences=null,queuedPreferenceReview={status:'no_queued_preferences',mayApply:false};
         const sourceHistory=parsed.history.filter(h=>source.programIds.includes(h.programId));
         if(kind==='cycle'){
             original=parsed.cycles.find(c=>c.id===sourceId);
@@ -51,6 +73,7 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
             input={cycle:original,programs,legacyExercises:baseCatalog,history:parsed.history,issuedSessions:[]};
             capture=await captureLegacyCycle(input);
             queuedPreferences=snap.pendingPreferences===undefined?null:structuredClone(snap.pendingPreferences);
+            queuedPreferenceReview=await reviewSourceQueue(original,baseCatalog);
             boundary={kind:'auto_coach_round',round:coach.round,goal:coach.goal,splitPreference:coach.splitPreference??null,
                 originalCycleId:original.id,continuedFrom:original.continuedFrom??null,activeBlock:original.activeBlock,
                 plannedBlocks:structuredClone(snap.plannedBlocks??[]),recoveryInsertions:snap.recoveryInsertions??0,
@@ -104,10 +127,11 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
         if(!validateWorkspace({revision:0,plans:[plan]}))return fail('CONTINUOUS_CANDIDATE_INVALID');
         const proposal={schemaVersion:1,sourceId,kind,mode,rawFingerprint:inventory.packet.rawFingerprint,inventoryFingerprint,
             sourceFingerprint:await fingerprint(original),historyFingerprint:await fingerprint(sourceHistory),archivedHistoryCount:sourceHistory.length,
-            boundary,queuedPreferences,cursor:{programId:active.id,weekIndex:cursor.weekIndex,dayId:active.days[cursor.dayIndex].id},
+            boundary,queuedPreferences,queuedPreferenceReview,cursor:{programId:active.id,weekIndex:cursor.weekIndex,dayId:active.days[cursor.dayIndex].id},
             reviewedCandidateFingerprint:candidate.approvalFingerprint,plan,mapping:candidate.proposal.mapping,
             representationChanges:candidate.proposal.representationChanges,
             renewalRequirements:['REVIEWED_CONTINUOUS_CONSTRUCTION_RECIPE_REQUIRED',
+                ...(queuedPreferenceReview.status==='queued_preferences_unresolved'?['QUEUED_SOURCE_PREFERENCES_REVIEW_REQUIRED']:[]),
                 ...(queuedPreferences!==null?['QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED']:[]),
                 'CONTINUOUS_RENEWAL_AND_COLD_START_ACCEPTANCE_REQUIRED'],
             activationBlocked:true,mayWrite:false};

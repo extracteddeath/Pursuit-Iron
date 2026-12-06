@@ -100,7 +100,7 @@ function GamePlan({view}){
 }
 function PrescriptionExplanation({exercise,review,rows=[]}){
     const working=rows.filter(r=>r.kind==='working'&&r.omissionReason!=='TIME_LIMIT');
-    const method=exercise.progressionContext?.method;
+    const method=exercise.legacyAdvancedIssuance?.context.method??exercise.progressionContext?.method;
     return h('details',{'data-prescription-explanation':exercise.identity.slotId},
         h('summary',null,'Why this prescription?'),
         h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
@@ -108,6 +108,7 @@ function PrescriptionExplanation({exercise,review,rows=[]}){
         review?.referenceId&&h('p',null,'The review references a recorded performance exposure.'),
         !review&&h('p',null,'These targets come from the saved workout issuance. The original load-review decision is not retained in this view.'),
         method&&h('p',null,'Progression: '+label(method)),
+        exercise.legacyAdvancedIssuance&&h('p',null,'Reviewed legacy progression. Calibration is an issued target, not a strength estimate or historical result.'),
         exercise.strengthScheme&&h('p',null,'Strength prescription: top set and back-off work as issued.'),
         exercise.percentageProtocol&&h('p',null,'Reviewed percentage-based prescription.'),
         exercise.temporaryLoad&&h('p',null,'Temporary load adjustment applies to this workout only.'),

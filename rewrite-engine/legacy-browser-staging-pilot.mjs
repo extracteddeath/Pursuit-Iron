@@ -75,6 +75,38 @@ try{
             await page.waitForFunction(title=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===title&&!b.disabled),{timeout:30000},title);
             await page.evaluate(title=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled).click(),title);
         };
+        // Measure the actual painted controls, not palette tokens in
+        // isolation. Limit this audit to the installed shell's navigation
+        // and program chooser; other controls retain separate acceptance.
+        const mobileControls=()=>page.evaluate(()=>{
+            const main=document.querySelector('.wpb-rewrite-training'),nav=main.querySelector('.wpb-rewrite-nav');
+            const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
+            const ctx=canvas.getContext('2d',{willReadFrequently:true});
+            const rgba=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
+                const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;return [r,g,b,a/255];};
+            const blend=(f,b)=>f.slice(0,3).map((v,i)=>v*f[3]+b[i]*(1-f[3]));
+            const lum=rgb=>rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;})
+                .reduce((v,c,i)=>v+c*[.2126,.7152,.0722][i],0);
+            const controls=[...main.querySelectorAll('.wpb-rewrite-nav button, [data-program-chooser] button, [data-program-chooser] input[type=search]')]
+                .filter(el=>!el.disabled&&el.getBoundingClientRect().height>0).map(el=>{
+                    const chain=[];for(let p=el;p;p=p.parentElement)chain.unshift(p);
+                    const bg=chain.reduce((b,p)=>blend(rgba(getComputedStyle(p).backgroundColor),b),[255,255,255]);
+                    const fg=blend(rgba(getComputedStyle(el).color),bg),a=lum(fg),b=lum(bg),rect=el.getBoundingClientRect();
+                    return {label:el.textContent.trim()||el.placeholder,width:rect.width,height:rect.height,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+                });
+            const selected=nav.querySelector('[aria-pressed=true]')?.getBoundingClientRect(),bounds=nav.getBoundingClientRect();
+            return {width:innerWidth,theme:document.documentElement.style.colorScheme,controls,
+                selectedVisible:!!selected&&selected.left>=bounds.left-1&&selected.right<=bounds.right+1,
+                fit:main.scrollWidth<=main.clientWidth+1};
+        });
+        const checkMobileControls=async()=>{
+            const sample=await mobileControls();
+            assert.ok(sample.controls.length>=11,'mobile controls measured');
+            assert.ok(sample.fit&&sample.selectedVisible,JSON.stringify(sample));
+            assert.ok(sample.controls.every(c=>c.width>=47.9&&c.height>=47.9),JSON.stringify(sample));
+            assert.ok(sample.controls.every(c=>c.contrast>=4.5),JSON.stringify(sample));
+            return sample;
+        };
         const probe=()=>page.evaluate(async()=>{
             const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
             return {workspace:await inspectExistingEngineWorkspace(indexedDB),
@@ -246,12 +278,14 @@ try{
             await page.waitForFunction(()=>document.querySelector('[data-program-chooser]')?.textContent.includes('No matching programs.'));
             await clickText('Clear search');
             await page.waitForFunction(()=>document.querySelectorAll('[data-program-chooser] .wpb-rewrite-program-option').length===2);
+            const mobileSamples=[];
             for(const width of [360,430]){
                 await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 const fit=await page.evaluate(()=>{const main=document.querySelector('.wpb-rewrite-training');
                     const chooser=main.querySelector('[data-program-chooser]');
                     return main.scrollWidth<=main.clientWidth+1&&chooser.scrollWidth<=chooser.clientWidth+1;});
                 assert.equal(fit,true,'program chooser fits '+width+'px mobile viewport');
+                mobileSamples.push(await checkMobileControls());
             }
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await clickText('Fresh install verification');
@@ -276,7 +310,24 @@ try{
                 await page.click('[data-rewrite-theme-option="graphite"]');
                 await page.waitForFunction(()=>document.documentElement.style.colorScheme==='dark',{timeout:30000});
                 assert.deepEqual(await probe(),selected);
+                mobileSamples.push(await checkMobileControls());
+                // A deep destination is automatically revealed. Use an
+                // actual touch tap on the last tab after scrolling the strip.
+                await page.evaluate(()=>{
+                    const main=document.querySelector('.wpb-rewrite-training');
+                    main.scrollTop=main.scrollHeight;
+                    const nav=main.querySelector('.wpb-rewrite-nav');nav.scrollLeft=nav.scrollWidth;
+                });
+                await page.tap('.wpb-rewrite-nav button:last-child');
+                await visible('[data-workspace-backup]');
+                await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-training').scrollTop<=1);
+                mobileSamples.push(await checkMobileControls());
                 await clickText('Home');
+                await visible('[data-next-session]');
+                await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-training').scrollTop<=1);
+                mobileSamples.push(await checkMobileControls());
+                assert.deepEqual(await probe(),selected);
+                console.log('REWRITE_MOBILE_CONTROL_ACCEPTANCE',JSON.stringify({samples:mobileSamples,touchNavigation:true,pageScrollReset:true,trainingUnchanged:true}));
             }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
             // A second origin (separate storage partition) must accept the
             // encrypted file through the real review and retain its own marker.

@@ -436,6 +436,7 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
                 (q.advancedProgressionMode!==undefined&&q.advancedProgressionMode!=='reviewed_preservation')||
                 (q.repRangeMigrationMode!==undefined&&q.repRangeMigrationMode!=='reviewed_preservation')||
                 (q.pairTransitionSeconds!==undefined&&(!Number.isSafeInteger(q.pairTransitionSeconds)||q.pairTransitionSeconds<5||q.pairTransitionSeconds>120))||
+                (q.pairMigrationMode!==undefined&&(continuous||q.pairMigrationMode!=='reviewed_sequential'))||
                 (q.currentWeekMode==='include_remaining'&&(typeof q.currentWeekTimeZone!=='string'||!q.currentWeekTimeZone)))
                 return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
             const programs=s.programIds.map(id=>parsed.saved.find(x=>x.id===id));
@@ -459,6 +460,7 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
                 ...(q.advancedProgressionMode!==undefined?{advancedProgressionMode:q.advancedProgressionMode}:{}),
                 ...(q.repRangeMigrationMode!==undefined?{repRangeMigrationMode:q.repRangeMigrationMode}:{}),
                 ...(q.pairTransitionSeconds!==undefined?{pairTransitionSeconds:q.pairTransitionSeconds}:{}),
+                ...(q.pairMigrationMode!==undefined?{pairMigrationMode:q.pairMigrationMode}:{}),
                 ...(s.kind==='cycle'&&programs.some(savedBlockSupersets)&&!programs.every(savedBlockSupersets)?{pairPolicyMode:'saved_blocks'}:{}),preferences:{
                     name:typeof saved?.name==='string'&&saved.name.trim()?saved.name:s.id,
                     ...(typeof split==='string'&&programs.every(x=>x.config?.split===split)?{split}:{}),

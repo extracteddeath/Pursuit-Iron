@@ -440,6 +440,8 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                                 _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.techniqueMigrationMode==='reviewed_replacement',disabled:reviewLocked,onChange:e=>choose(s,'techniqueMigrationMode',e.target.checked?'reviewed_replacement':undefined)}),' Review supported replacement intensifier protocols']}),
                                 _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.advancedProgressionMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'advancedProgressionMode',e.target.checked?'reviewed_preservation':undefined)}),' Preserve exact saved wave / e1RM prescriptions; starting loads require review']}),
                                 _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.repRangeMigrationMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'repRangeMigrationMode',e.target.checked?'reviewed_preservation':undefined)}),' Preserve supported saved rep-range exceptions']}),
+                                select('Saved exercise pair execution',c.pairMigrationMode??'keep_supersets',[['keep_supersets','Keep compatible alternating supersets'],['reviewed_sequential','Convert saved pairs to sequential pairs (A then B)']],v=>choose(s,'pairMigrationMode',v==='keep_supersets'?undefined:v)),
+                                c.pairMigrationMode==='reviewed_sequential'&&_jsx('p',{children:'Complete every working set of A before B. Keep each exercise’s saved sets, reps, effort and rest. No superset time savings; longer sessions may require further review. Only supported ordinary isolation pairs can be converted in this version.'}),
                                 _jsxs('label',{children:['Saved pair review: transition seconds for compatible supersets',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:c.pairTransitionSeconds??'',disabled:reviewLocked,onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
                             ]})
                         ]})
@@ -449,7 +451,9 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                     _jsx('h4',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
                     _jsx('p',{children:'Saved pair in original week '+s.pairIssue.week+' · '+s.pairIssue.day+(s.pairIssue.pairId?' · '+s.pairIssue.pairId:'')}),
                     _jsx('p',{children:programming?'Blocked: '+formatReason(s.pairIssue.reason):'Timing edited — review candidate programming again before continuing.'}),
-                    s.pairIssue.reason==='LEGACY_PAIR_REVIEW_REQUIRED'?_jsxs('div',{children:[
+                    select('Saved exercise pair execution',choices[sourceKey(s)]?.pairMigrationMode??'keep_supersets',[['keep_supersets','Keep compatible alternating supersets'],['reviewed_sequential','Convert saved pairs to sequential pairs (A then B)']],v=>choose(s,'pairMigrationMode',v==='keep_supersets'?undefined:v)),
+                    choices[sourceKey(s)]?.pairMigrationMode==='reviewed_sequential'&&_jsx('p',{children:'Complete all sets of A, then B. Full prescribed rest and dose remain; the new time estimate is reviewed before transfer.'}),
+                    s.pairIssue.reason==='LEGACY_PAIR_REVIEW_REQUIRED'&&choices[sourceKey(s)]?.pairMigrationMode!=='reviewed_sequential'?_jsxs('div',{children:[
                         _jsx('p',{children:'Enter your actual transition time. A prohibited or incompatible pair stays blocked.'}),
                         _jsxs('label',{children:['Transition seconds (5–120)',_jsx(UiField,{type:'number',min:5,max:120,step:1,
                             value:choices[sourceKey(s)]?.pairTransitionSeconds??'',disabled:reviewLocked,

@@ -38,6 +38,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             (request.advancedProgressionMode!==undefined&&request.advancedProgressionMode!=='reviewed_preservation')||
             (request.repRangeMigrationMode!==undefined&&request.repRangeMigrationMode!=='reviewed_preservation')||
             (request.percentageBindings!==undefined&&!Array.isArray(request.percentageBindings))||
+            (request.pairMigrationMode!==undefined&&request.pairMigrationMode!=='reviewed_sequential')||
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             typeof request.preferences.includeWarmups!=='boolean')
             return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
@@ -93,7 +94,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                 days.push({id:s.dayId,intent:s.intent,maximumSeconds,overheadSeconds:420,
                     maxVisits:s.rows.length,maxBarbellVisits:Math.min(cap,s.rows.length),equipmentOverride:structuredClone(dayEquipment)});
                 const paired=reviewLegacyPairs({session:s,catalog:defs,transitionSeconds:request.pairTransitionSeconds,
-                    authorized:legacyPairAuthorized(request,program)});
+                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 let seconds=420,techniqueLegacy=0,techniqueRewrite=0;
@@ -160,6 +161,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             ...(percentage?{percentageBindings:structuredClone(request.percentageBindings),percentageSuffixFingerprint:percentage.reviewFingerprint}:{}),
             ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
             ...(request.pairPolicyMode!==undefined?{pairPolicyMode:request.pairPolicyMode}:{}),
+            ...(request.pairMigrationMode!==undefined?{pairMigrationMode:request.pairMigrationMode}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};
         const evidence={schemaVersion:1,sourceFingerprint:p.sourceFingerprint,normalizationFingerprint:n.reviewFingerprint,
             contract,clock};

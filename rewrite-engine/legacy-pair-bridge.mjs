@@ -8,7 +8,8 @@ const authoredFinisher=(a,b,terminal)=>terminal&&a.exerciseId==='hammer'&&b.exer
     [a,b].every(e=>authoredDose(e)&&e.role==='hypertrophy_isolation'&&!e.technique&&!e.sourceTechnique&&!e.effortProfile&&
         Number.isSafeInteger(e.restSeconds)&&e.restSeconds>=0&&e.restSeconds<=900)&&
     Number.isSafeInteger(a.sets)&&a.sets>=2&&a.sets<=20&&a.sets===b.sets;
-export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized}={}){
+export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,migrationMode}={}){
+    if(migrationMode!==undefined&&migrationMode!=='reviewed_sequential')return fail('INVALID_PAIR_MIGRATION_MODE');
     const rows=session?.rows;
     if(!Array.isArray(rows))return fail('INVALID_LEGACY_PAIR_ROWS');
     const groups=new Map();
@@ -17,13 +18,32 @@ export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized}
         const g=groups.get(row.supersetGroup)??[];g.push({row,i});groups.set(row.supersetGroup,g);
     }
     if(!groups.size)return {status:'legacy_pairs_ready',pairs:[],executionGroups:[],legacySavings:0,rewriteSavings:0};
-    if(authorized!==true||!Number.isSafeInteger(transitionSeconds)||transitionSeconds<5||transitionSeconds>120)
+    if(migrationMode!=='reviewed_sequential'&&(authorized!==true||!Number.isSafeInteger(transitionSeconds)||transitionSeconds<5||transitionSeconds>120))
         return fail('LEGACY_PAIR_REVIEW_REQUIRED');
     const pairs=[],executionGroups=[],visits=[];
     let legacySavings=0,rewriteSavings=0;
     for(const [id,g] of groups){
         if(g.length!==2||g[1].i!==g[0].i+1)return fail('LEGACY_PAIR_NOT_CONTIGUOUS',id);
         const [a,b]=g.map(x=>x.row);
+        if(migrationMode==='reviewed_sequential'){
+            // Explicit source-level choice, not an automatic fallback from
+            // a failed superset. Preserve contiguous identities, each
+            // prescription and full serial clock. Existing advanced/strength
+            // issuance boundaries still require their own reviewed support.
+            if(![a,b].every(e=>catalog.get(e.exerciseId)&&e.role==='hypertrophy_isolation'&&
+                Number.isSafeInteger(e.sets)&&e.sets>=2&&e.sets<=20&&
+                Number.isSafeInteger(e.restSeconds)&&e.restSeconds>=0&&e.restSeconds<=900&&
+                !e.technique&&!e.sourceTechnique&&!e.effortProfile&&
+                !(e.ownership?.rir==='user'&&e.rirRange?.[0]!==e.rirRange?.[1])&&
+                !(e.blockers??[]).some(b=>['PROGRESSION_CONTEXT_REVIEW_REQUIRED','PERCENTAGE_CONTEXT_REVIEW_REQUIRED'].includes(b))))
+                return fail('LEGACY_SEQUENTIAL_PAIR_REQUIRES_SUPPORTED_ORDINARY_ROWS',id);
+            const pair={id,kind:'ordered_sequence',optionIds:[a.slotId,b.slotId]};
+            pairs.push(pair);
+            visits.push(...[a,b].map(e=>({id:e.slotId,exerciseId:e.exerciseId,role:e.role})));
+            executionGroups.push({...pair,dayId:session.dayId,schedule:null});
+            legacySavings+=Math.round(Math.min((a.sets-1)*a.restSeconds,(b.sets-1)*b.restSeconds)*.75);
+            continue;
+        }
         if(authoredFinisher(a,b,g[1].i===rows.length-1)){
             if(![a,b].every(e=>catalog.get(e.exerciseId)))return fail('LEGACY_FINISHER_CATALOG_UNRESOLVED',id);
             // Do not infer an automatic superset from shared muscle work.

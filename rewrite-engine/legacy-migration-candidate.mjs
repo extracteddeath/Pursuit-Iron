@@ -39,6 +39,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             (request.advancedProgressionMode!==undefined&&request.advancedProgressionMode!=='reviewed_preservation')||
             (request.repRangeMigrationMode!==undefined&&request.repRangeMigrationMode!=='reviewed_preservation')||
             (request.percentageBindings!==undefined&&!Array.isArray(request.percentageBindings))||
+            (request.pairMigrationMode!==undefined&&request.pairMigrationMode!=='reviewed_sequential')||
             !Array.isArray(request.catalog)||!Array.isArray(request.equipment)||
             !Array.isArray(request.excludedExerciseIds)||typeof request.allowBodyweight!=='boolean'||
             !Array.isArray(request.weekContracts))return fail('REVIEWED_MIGRATION_CONTRACT_REQUIRED');
@@ -87,7 +88,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     !int(day.maximumSeconds,1,14400)||day.maximumSeconds>prior.maximumMinutes*60)
                     return fail('LEGACY_SESSION_CAP_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId});
                 const paired=reviewLegacyPairs({session:s,catalog,transitionSeconds:request.pairTransitionSeconds,
-                    authorized:legacyPairAuthorized(request,program)});
+                    authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 if(paired.pairs.length)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,field:'supersetTiming',

@@ -524,6 +524,19 @@ test('saved equal-set noninterfering supersets preserve exact identities and exp
     assert.equal(reviewLegacyPairs({...args,session:advanced}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
     const cold=JSON.parse(JSON.stringify(finisher));
     assert.deepEqual(reviewLegacyPairs({...args,session:cold}),serial);
+    // An explicit sequential choice is not an alternating superset, even
+    // with unequal sets, overlapping muscles, or supersets disabled.
+    const custom=structuredClone(finisher);
+    custom.rows[1].sets=2;
+    custom.rows[1].restSeconds=120;
+    const original=structuredClone(custom);
+    const sequential=reviewLegacyPairs({session:custom,catalog:EXERCISE_MAP,authorized:false,migrationMode:'reviewed_sequential'});
+    assert.equal(sequential.status,'legacy_pairs_ready',JSON.stringify(sequential));
+    assert.equal(sequential.rewriteSavings,0);
+    assert.deepEqual(sequential.pairs,[{id:'d:pair:0',kind:'ordered_sequence',optionIds:['d:0','d:1']}]);
+    assert.deepEqual(custom,original);
+    const unsupported=structuredClone(custom);unsupported.rows[1].sourceTechnique={type:'myoreps'};
+    assert.equal(reviewLegacyPairs({session:unsupported,catalog:EXERCISE_MAP,migrationMode:'reviewed_sequential'}).reason,'LEGACY_SEQUENTIAL_PAIR_REQUIRES_SUPPORTED_ORDINARY_ROWS');
 });
 test('a generated legacy program with an explicitly saved compatible pair converts through the audited candidate',async()=>{
     let fixture=null;
@@ -564,6 +577,17 @@ test('a generated legacy program with an explicitly saved compatible pair conver
         capture.packet.weeks[1].sessions.find(s=>s.dayId===dayId).exercises.map(e=>[e.slotId,e.exerciseId,e.sets]));
     assert.equal(w.audit.days.find(d=>d.dayId===dayId).seconds,d.clock.find(d=>d.dayId===dayId).seconds);
     assert.equal((await deriveLegacyMigrationContract(capture,current,{...intent,preferences:{...intent.preferences,allowSupersets:false}})).reason,'LEGACY_PAIR_CONTRACT_UNRESOLVED');
+    const sequential=await deriveLegacyMigrationContract(capture,current,{...intent,pairTransitionSeconds:undefined,pairMigrationMode:'reviewed_sequential'});
+    assert.equal(sequential.status,'legacy_contract_ready',JSON.stringify(sequential.detail));
+    const sequenceCandidate=await reviewLegacyMigrationCandidate(capture,current,sequential.contract);
+    assert.equal(sequenceCandidate.status,'legacy_candidate_review',JSON.stringify(sequenceCandidate.detail));
+    const serialSession=sequenceCandidate.proposal.plan.weeks[0].sessions.find(s=>s.dayId===dayId);
+    assert.deepEqual(serialSession.exercises,session.exercises);
+    assert.equal(serialSession.executionGroups[0].kind,'ordered_sequence');
+    assert.equal(serialSession.executionGroups[0].schedule,null);
+    assert.equal(sequenceCandidate.proposal.plan.weeks[0].audit.workingSets,w.audit.workingSets);
+    assert.equal(sequenceCandidate.proposal.plan.weeks[0].audit.days.find(x=>x.dayId===dayId).seconds,
+        w.audit.days.find(x=>x.dayId===dayId).seconds+expected.rewriteSavings);
     const altered=structuredClone(d.contract);
     altered.weekContracts[0].rows.find(x=>x.slotId===session.executionGroups[0].optionIds[0]).activeSeconds=1;
     assert.equal((await reviewLegacyMigrationCandidate(capture,current,altered)).reason,'LEGACY_PAIR_ACTIVE_CLOCK_MISMATCH');

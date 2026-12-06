@@ -120,7 +120,20 @@ function ReviewedWeekRoster({week}){
     return h('details',{'data-reviewed-week':week.absoluteWeek},
         h('summary',null,label(week.phase)+' · View workouts'),
         week.sessions.map(s=>h('div',{key:s.dayId},
-            h('h4',null,s.label??label(s.dayId)),sessionOutline(s))));
+            h('h4',null,s.label??label(s.dayId)),
+            h('ul',{'data-reviewed-prescriptions':true},s.exercises.map(e=>{
+                const p=e.prescription??{};
+                const band=Array.isArray(p.reps)?p.reps.join('–')+' reps':null;
+                return h('li',{key:e.slotId},
+                    h('strong',null,EXERCISES.find(x=>x.id===e.exerciseId)?.name??label(e.exerciseId)),
+                    h('p',null,[e.sets+' working sets',band,Number.isFinite(p.rir)?p.rir+' RIR':null,
+                        Number.isFinite(p.restSeconds)?p.restSeconds+'s rest':null,p.progressionMethod?label(p.progressionMethod):null].filter(Boolean).join(' · ')),
+                    p.strengthScheme&&h('p',null,'Top/back-off scheme · '+p.strengthScheme.rows.map(r=>label(r.kind)+' '+r.reps.join('–')+' reps @ '+r.rir+' RIR').join(' · ')),
+                    p.percentageProtocol&&h('p',null,'Reviewed percentage prescription · '+label(p.percentageProtocol.scheme)),
+                    p.advancedTechnique&&h('p',null,'Optional '+label(p.advancedTechnique.type)+' after the eligible final actual working set.'),
+                    p.repFlex&&h('p',null,'Temporary rep bridges permitted within '+p.repFlex.min+'–'+p.repFlex.max+' reps when verified equipment and capacity support them.'));
+            })),
+            s.executionGroups?.length>0&&h('p',null,'Fixed execution groups: '+s.executionGroups.map(g=>label(g.kind)+' ('+g.optionIds.map(label).join(' + ')+')').join(' · ')))));
 }
 function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null}){
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;

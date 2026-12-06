@@ -1,0 +1,108 @@
+name: Isolated rehearsal packages 299c2cef
+on:
+  push:
+    branches: [rehearsal/package-299c2cef]
+    paths: [.github/workflows/isolated-rehearsal-package.yml]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d86b10ddefd9dc2328ec651ea363dec2e3c87bc9
+          path: incumbent
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 299c2cef67ccffd6e9c05c05237ad6a12ff28d42
+          path: rewrite
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Verify pinned source and finalize unchanged rehearsal identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C incumbent rev-parse HEAD)" = d86b10ddefd9dc2328ec651ea363dec2e3c87bc9
+          test "$(git -C rewrite rev-parse HEAD)" = 299c2cef67ccffd6e9c05c05237ad6a12ff28d42
+          test "$(git -C rewrite rev-parse 'HEAD^{tree}')" = aa7cc185e817d5c30fdbd2f1cf8b30850b4b03b8
+          (cd rewrite && node scripts/finalize-release.mjs)
+      - name: Verify and copy only certified static files
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, hashlib, json, re, subprocess, shutil
+          from pathlib import Path
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          def read(p): return json.loads(p.read_text())
+          def require(condition, message):
+              if not condition: raise RuntimeError(message)
+          for phase, engine, revision in [('incumbent','0.65.26','0a129c210259d858'),('rewrite','0.65.27','a0a8e4ca122c068d')]:
+              root=Path(phase).resolve()
+              dest=Path('packages')/phase
+              site=dest/'site'
+              site.mkdir(parents=True)
+              m=read(root/'RELEASE_MANIFEST.json')
+              profile=read(root/'BUILD_PROFILE.json')
+              sw=(root/'sw.js').read_text()
+              require(m['build']==1096 and m['engineVersion']==engine, 'build/engine identity')
+              require(m['cache']=='pursuit-iron-production-v4-0-0-m234-candidate-selection-b1096-r'+revision, 'exact CI cache')
+              require(profile['cache']==m['cache'] and ('const CACHE="'+m['cache']+'"') in sw, 'cache mismatch')
+              raw=json.loads(re.search(r'const SHELL=(\[[\s\S]*?\]);',sw).group(1))
+              require(len(raw)==len(set(raw)) and all(p.startswith('./') for p in raw), 'invalid shell')
+              shell=[p[2:] for p in raw]
+              def data(p):
+                  rel=Path(p)
+                  require(not rel.is_absolute() and all(v not in ('..','.git') for v in rel.parts) and re.fullmatch(r'[A-Za-z0-9._/-]+',p) is not None,'unsafe path '+p)
+                  f=root/rel
+                  require(f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(root),'invalid file '+p)
+                  return f.read_bytes()
+              runtime=m['runtimeFiles']
+              ui=m['uiFiles']
+              for p,h in list(runtime.items())+list(ui.items()):
+                  require(sha(data(p))==h,'certified hash mismatch '+p)
+              require(set(runtime).issubset(shell),'runtime omitted from cache')
+              aggregate=sha(''.join(p+':'+runtime[p]+'\n' for p in sorted(runtime)).encode())
+              require(aggregate==m['runtimeAggregate'],'runtime aggregate mismatch')
+              require(sha(''.join(p+':'+sha(data(p[2:]))+'\n' for p in sorted(raw)).encode())[:16]==revision,'shell revision mismatch')
+              if phase=='incumbent':
+                  require(aggregate=='73e37c573a484a1486adb576eb81999f5ccdb340e3c37294072c7aec09b17b89','incumbent aggregate')
+              else:
+                  require(len(runtime)==273 and len(raw)==285 and len(ui)==9 and sum(p.startswith('rewrite-engine/') for p in runtime)==117,'rewrite inventory mismatch')
+              hashes={}
+              for p in sorted(set(shell)|set(runtime)|set(ui)|{'RELEASE_MANIFEST.json','BUILD_PROFILE.json','sw.js','index.html','manifest.webmanifest'}):
+                  b=data(p)
+                  target=site/p
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  target.write_bytes(b)
+                  hashes[p]=sha(b)
+                  require(sha(target.read_bytes())==hashes[p],'copied byte mismatch')
+              receipt={'phase':phase,'sourceCommit':subprocess.check_output(['git','-C',phase,'rev-parse','HEAD'],text=True).strip(),'sourceTree':subprocess.check_output(['git','-C',phase,'rev-parse','HEAD^{tree}'],text=True).strip(),'build':m['build'],'engine':engine,'cache':m['cache'],'aggregate':aggregate,'runtimeFiles':len(runtime),'offlineEntries':len(raw),'hashes':hashes}
+              (dest/'receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
+              print('REHEARSAL_PACKAGE',json.dumps({k:v for k,v in receipt.items() if k!='hashes'}), 'files',len(hashes))
+          receipts={p:read(Path('packages')/p/'receipt.json') for p in ['incumbent','rewrite']}
+          (Path('packages')/'package-receipts.json').write_text(json.dumps(receipts,indent=2)+'\n')
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: pursuit-iron-rehearsal-incumbent-1096
+          path: packages/incumbent/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: pursuit-iron-rehearsal-rewrite-299c2cef
+          path: packages/rewrite/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: pursuit-iron-rehearsal-receipts
+          path: packages/package-receipts.json
+          if-no-files-found: error
+          retention-days: 14

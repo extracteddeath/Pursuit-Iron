@@ -212,6 +212,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     const [result,setResult]=useState(null),[busy,setBusy]=useState(false);
     const [entryError,setEntryError]=useState(null),[continuousReviews,setContinuousReviews]=useState({});
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
+    const [sharedEffort,setSharedEffort]=useState('');
     const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
     const [reviewedIntent,setReviewedIntent]=useState(null);
     const [continuityIntent,setContinuityIntent]=useState(null),[settingsReview,setSettingsReview]=useState(null);
@@ -297,7 +298,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     };
     const review=async()=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setProgramming(null);resetContinuity();
+        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setSharedEffort('');setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
             const r=await readInventory();
@@ -331,6 +332,21 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         return c?.mode==='flexible'||c?.mode==='strict'&&c.anchorDate;
     });
     const reviewLocked=busy||settingsBusy;
+    const compatibleSources=ready?result.sources.filter(s=>!s.issues.length&&choices[sourceKey(s)]?.disposition==='migrate_suffix'):[];
+    const fillEffort=value=>{
+        setSharedEffort(value);
+        // The athlete selects the common translation; do not overwrite
+        // individual explicit decisions or apply it to unresolved sources.
+        setChoices(old=>{
+            const next={...old};
+            for(const s of compatibleSources){
+                const k=sourceKey(s),c=next[k];
+                if(c&&!c.engineRirResolution)next[k]={...c,engineRirResolution:value};
+            }
+            return next;
+        });
+        setProgramming(null);resetContinuity();
+    };
     return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
         _jsx('strong',{children:isolated?'Review your upgrade':'Training engine'}),
         _jsx('p',{children:isolated?'Check your saved training and any choices that need your attention. Nothing changes until you approve.':'A newer training engine is available. Review what will carry over before you switch.'}),
@@ -380,6 +396,11 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             eligibleInventory&&result.sources.length>0&&_jsxs('div',{children:[
                 _jsx('h3',{children:'Review remaining programming'}),
                 _jsx('p',{children:'Your active program is listed first. Known training positions and saved warm-up preferences are preselected for every compatible program. Review effort and warm-up options before previewing. No data will be transferred yet.'}),
+                compatibleSources.length>0&&_jsxs('section',{'data-shared-transfer-effort':true,children:[
+                    _jsx('h4',{children:'Use one effort setting for compatible plans'}),
+                    _jsx('p',{children:'Choose how to translate effort ranges that need a single target. Existing individual choices are kept, and you can override each plan below.'}),
+                    select('Default effort for unreviewed plans',sharedEffort,[['upper','More reserve (upper RIR)'],['lower','Less reserve (lower RIR)'],['exact_only','Require exact RIR']],fillEffort)
+                ]}),
                 ...result.sources.map(s=>{
                     const c=choices[sourceKey(s)]??{};
                     if(supportedContinuous(s))return _jsxs('fieldset',{children:[_jsx('legend',{children:s.name}),_jsx('p',{children:c.disposition==='migrate_continuous_rehearsal'?'Inactive archive selected. Activation remains blocked.':'Review the continuous source above and explicitly choose its inactive archive.'})]},sourceKey(s));

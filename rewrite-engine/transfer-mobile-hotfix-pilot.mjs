@@ -111,6 +111,14 @@ try{
             assert.equal(hints.disposition,'migrate_suffix');assert.equal(hints.week,'include_unstarted');
             assert.equal(hints.rir,'');assert.equal(hints.warmup,typeof during.raw.warmupCard==='boolean'?(during.raw.warmupCard?'yes':'no'):'');
             console.log('TRANSFER_ACTIVE_CURSOR_HINTS',JSON.stringify(hints));
+            const beforeShared=await page.evaluate(()=>localStorage.getItem('wpb:v1'));
+            await page.select('[data-shared-transfer-effort] select','upper');
+            await page.waitForFunction(()=>{
+                const field=[...document.querySelectorAll('fieldset')].find(f=>f.querySelector('legend')?.textContent.includes('Active'));
+                return [...field.querySelectorAll('label')].find(l=>l.textContent.startsWith('Engine effort ranges'))?.querySelector('select')?.value==='upper';
+            },{timeout:20000});
+            assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:v1')),beforeShared);
+            console.log('TRANSFER_SHARED_EFFORT',JSON.stringify({prefilled:true,sourceUnchanged:true}));
             for(const [width,height] of [[393,852],[360,640],[320,568]]){
                 await page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 const measured=await page.evaluate(()=>{

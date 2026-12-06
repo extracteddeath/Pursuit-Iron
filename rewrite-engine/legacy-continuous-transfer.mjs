@@ -11,6 +11,8 @@ import {executablePredecessor} from './catalog-contract.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewAutoCoachQueuedRequest} from '../modules/next-engine/cycle-runtime-adapter.js';
 import {reviewQueuedRenewalIntent,reviewQueuedRoundBoundary} from './legacy-queued-renewal.mjs';
+import {BUILDER_SPLITS} from './browser-builder-choices.mjs';
+import {coachPhaseOptions} from './coach-phase.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_continuous_transfer_unresolved',reason,detail,activationBlocked:true,mayWrite:false});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
@@ -44,7 +46,7 @@ async function reviewSourceQueue(cycle,baseCatalog){
 // before it can become a materialized workspace. Read-only rehearsal.
 export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCatalog,inventoryFingerprint,
     kind,sourceId,configuration,newPlanId,targetPolicyVersion,engineRirResolution,includeWarmups,
-    currentWeekMode,currentWeekTimeZone,manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,queuedRenewalChoices}={}){
+    currentWeekMode,currentWeekTimeZone,manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,queuedRenewalChoices,includeQueuedTranslationOptions=false}={}){
     try{
         if(!owned(ownership)||!Array.isArray(baseCatalog)||!key(newPlanId)||!key(targetPolicyVersion)||
             !['program','cycle'].includes(kind)||!['lower','upper','exact_only'].includes(engineRirResolution)||
@@ -173,8 +175,26 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
                 'CONTINUOUS_RENEWAL_AND_COLD_START_ACCEPTANCE_REQUIRED'],
             activationBlocked:true,mayWrite:false};
         const reviewFingerprint=await fingerprint(proposal);
+        // Presentation-only choices from the same source adapter and reviewed
+        // catalog. They do not enter the candidate fingerprint or grant authority.
+        let queuedTranslationOptions;
+        if(includeQueuedTranslationOptions&&mode==='auto_coach'&&queuedPreferenceReview.status==='source_queue_validated'){
+            const source=reviewAutoCoachQueuedRequest(original,baseCatalog),r=source.request;
+            if(!equal(source.settings,queuedPreferences))return fail('CONTINUOUS_QUEUE_TRANSLATION_SOURCE_MISMATCH');
+            const goal={both:'powerbuilding',strength:'strength',hypertrophy:'hypertrophy'}[source.settings.goal];
+            const excluded=new Set(r.preferences.avoidedExercises??[]);
+            queuedTranslationOptions={goal,days:source.settings.days,sourceSplit:source.settings.split,
+                splits:Object.entries(BUILDER_SPLITS).filter(([id,counts])=>counts.includes(source.settings.days)&&
+                    (source.settings.split==='auto'||id===source.settings.split)).map(([id])=>id),
+                phases:(coachPhaseOptions().find(p=>p.goal===goal)?.phases??[]).map(p=>({...p,minWeeks:p.phase==='peak'?Math.max(2,p.minWeeks):p.minWeeks})),
+                lifts:Object.entries(r.goal.liftPriorities??{}).filter(([,v])=>v!=='maintenance').map(([lift])=>({
+                    lift,frequency:r.goal.liftFrequency?.[lift]??null,variant:r.preferences.preferredStrengthVariants?.[lift]??null,
+                    exercises:derived.contract.catalog.filter(e=>!excluded.has(e.id)&&e.liftSpecificity?.[lift]>.45).map(e=>({id:e.id,name:e.name??e.id}))
+                }))};
+        }
         if(!owned(ownership)||!equal(raw,rawOf(storage)))return fail('CONTINUOUS_TRANSFER_SOURCE_STALE');
-        return {status:'legacy_continuous_transfer_review',proposal,reviewFingerprint,activationBlocked:true,mayWrite:false};
+        return {status:'legacy_continuous_transfer_review',proposal,reviewFingerprint,activationBlocked:true,mayWrite:false,
+            ...(queuedTranslationOptions?{queuedTranslationOptions}:{})};
     }catch(error){return fail('CONTINUOUS_TRANSFER_REVIEW_FAILED',String(error?.message??error));}
 }
 
@@ -253,7 +273,7 @@ export async function reviewInitialContinuousSource(storage,{ownership,baseCatal
             return fail('EXACT_CONTINUOUS_SOURCE_REVIEW_REQUIRED');
         const reviewed=await reviewLegacyContinuousTransfer(storage,{ownership,baseCatalog,inventoryFingerprint,kind,sourceId,
             configuration,currentWeekMode,currentWeekTimeZone,engineRirResolution,includeWarmups,manualRirMode,effortProfileMode,
-            techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,queuedRenewalChoices,newPlanId:'review-'+(await fingerprint([kind,sourceId])).slice(0,24),
+            techniqueMigrationMode,advancedProgressionMode,repRangeMigrationMode,pairTransitionSeconds,queuedRenewalChoices,includeQueuedTranslationOptions:true,newPlanId:'review-'+(await fingerprint([kind,sourceId])).slice(0,24),
             targetPolicyVersion:'rewrite-v1'});
         if(reviewed.status!=='legacy_continuous_transfer_review')return reviewed;
         const q=reviewed.proposal,baseline=q.renewalConstraintReview;
@@ -266,6 +286,7 @@ export async function reviewInitialContinuousSource(storage,{ownership,baseCatal
             productiveBaseline:{status:baseline.status,workingSets:baseline.workingSets??null,phase:baseline.phase??null,reason:baseline.reason??null},
             queuedPreferenceReview:structuredClone(q.queuedPreferenceReview),
             queuedPreferences:q.queuedPreferences===null?null:structuredClone(q.queuedPreferences),
+            queuedTranslationOptions:reviewed.queuedTranslationOptions??null,
             queuedRenewalReview:q.queuedRenewalReview?{status:q.queuedRenewalReview.status,reason:q.queuedRenewalReview.reason??null,
                 ...(q.queuedRenewalReview.status==='queued_renewal_review'?{preferenceManifest:structuredClone(q.queuedRenewalReview.preferenceManifest),
                     sourceFrequencies:structuredClone(q.queuedRenewalReview.sourceFrequencies),sourceVariants:structuredClone(q.queuedRenewalReview.sourceVariants),

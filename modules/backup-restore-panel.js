@@ -80,11 +80,68 @@ function RestorePreview({ preview, unit, csvUnit, onUnit }) {
 // Read-only continuous review is deliberately separate from the
 // complete-library programming/activation actions. No approval or save
 // callback is available to this panel.
+// Explicit translation choices for a validated saved next-round edit.
+ // Only a preview callback is available; neither the current source nor the
+ // future queue is changed here. The engine revalidates all constraints.
+function QueuedTranslationFields({options,choices,onChange,disabled,onPreview,review}){
+    const fmt=s=>String(s).replaceAll('_',' ');
+    const select=(label,value,items,change)=>_jsxs('label',{children:[label,
+        _jsx(UiField,{as:'select',value,disabled,onChange:e=>change(e.target.value),children:[
+            _jsx('option',{value:'',disabled:true,children:'Choose…'}),
+            ...items.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})]});
+    const set=(key,value)=>onChange({...choices,[key]:value});
+    const anchors=choices.anchors??[],phaseWeeks=choices.phaseWeeks??{};
+    const setAnchor=(index,key,value)=>set('anchors',anchors.map((a,i)=>i===index?{...a,[key]:value,...(key==='lift'?{exerciseId:''}:{})}:a));
+    const dayOptions=Array.from({length:options.days},(_,i)=>['d'+(i+1),'Day '+(i+1)]);
+    const valid=options.splits.includes(choices.split)&&choices.volumeApproach&&choices.strengthStyle&&
+        typeof choices.allowTricepsOnLower==='boolean'&&options.phases.length>0&&
+        options.phases.every(p=>Number.isSafeInteger(phaseWeeks[p.phase])&&phaseWeeks[p.phase]>=p.minWeeks&&phaseWeeks[p.phase]<=p.maxWeeks)&&
+        anchors.every(a=>a.lift&&a.dayId&&a.exerciseId&&a.role&&Number.isSafeInteger(a.sets)&&a.sets>=1&&a.sets<=8)&&
+        options.lifts.every(l=>{const rows=anchors.filter(a=>a.lift===l.lift);return rows.length>0&&
+            (l.frequency===null||rows.length===l.frequency)&&new Set(rows.map(a=>a.dayId)).size===rows.length&&
+            rows.some(a=>a.role==='primary_strength')&&(!l.variant||rows.some(a=>a.exerciseId===l.variant));});
+    return _jsxs('fieldset',{'data-initial-queued-translation':true,children:[
+        _jsx('legend',{children:'Translate saved next round'}),
+        _jsx('p',{children:fmt(options.goal)+' · '+options.days+' days per week · saved split '+fmt(options.sourceSplit)+'. Current training and the queue remain unchanged.'}),
+        select('Next-round split',choices.split??'',options.splits.map(id=>[id,fmt(id)]),v=>set('split',v)),
+        select('Volume approach',choices.volumeApproach??'',[['minimalist','Minimalist'],['balanced','Balanced'],['high_volume','High volume']],v=>set('volumeApproach',v)),
+        select('Strength style',choices.strengthStyle??'',[['straight_curve','Straight sets'],['top_backoff','Top set and backoffs']],v=>set('strengthStyle',v)),
+        select('Triceps on lower days',choices.allowTricepsOnLower===undefined?'':String(choices.allowTricepsOnLower),[['true','Allow'],['false','Do not allow']],v=>set('allowTricepsOnLower',v==='true')),
+        ...options.phases.map(p=>_jsx('div',{children:select(fmt(p.phase)+' weeks',String(phaseWeeks[p.phase]??''),
+            Array.from({length:p.maxWeeks-p.minWeeks+1},(_,i)=>[String(p.minWeeks+i),String(p.minWeeks+i)]),
+            v=>set('phaseWeeks',{...phaseWeeks,[p.phase]:Number(v)}))},p.phase)),
+        ...options.lifts.map(l=>_jsx('p',{children:fmt(l.lift)+': '+(l.frequency??'reviewed')+' exposures'+(l.variant?' · required variant '+(l.exercises.find(e=>e.id===l.variant)?.name??fmt(l.variant)):'')},l.lift)),
+        ...anchors.map((a,i)=>_jsxs('fieldset',{children:[
+            _jsx('legend',{children:'Strength exposure '+(i+1)}),
+            select('Lift',a.lift,options.lifts.map(l=>[l.lift,fmt(l.lift)]),v=>setAnchor(i,'lift',v)),
+            select('Training day',a.dayId,dayOptions,v=>setAnchor(i,'dayId',v)),
+            select('Exercise',a.exerciseId,(options.lifts.find(l=>l.lift===a.lift)?.exercises??[]).map(e=>[e.id,e.name]),v=>setAnchor(i,'exerciseId',v)),
+            select('Role',a.role,[['primary_strength','Primary'],['secondary_strength','Secondary']],v=>setAnchor(i,'role',v)),
+            select('Working sets',String(a.sets??''),Array.from({length:8},(_,j)=>[String(j+1),String(j+1)]),v=>setAnchor(i,'sets',Number(v))),
+            _jsx(UiAction,{variant:'tonal',disabled,onClick:()=>set('anchors',anchors.filter((_,j)=>j!==i)),children:'Remove exposure'})
+        ]},i)),
+        options.lifts.length>0&&_jsx(UiAction,{variant:'tonal',disabled:disabled||anchors.length>=options.days*options.lifts.length,
+            onClick:()=>set('anchors',[...anchors,{lift:'',dayId:'',exerciseId:'',role:'',sets:null}]),children:'Add strength exposure'}),
+        _jsx(UiAction,{variant:'tonal',disabled:disabled||!valid,onClick:()=>onPreview({
+            split:choices.split,volumeApproach:choices.volumeApproach,strengthStyle:choices.strengthStyle,
+            allowTricepsOnLower:choices.allowTricepsOnLower,anchors,phases:options.phases.map(p=>({phase:p.phase,weeks:phaseWeeks[p.phase]}))
+        }),children:'Preview saved next-round translation'}),
+        review&&_jsxs('div',{role:'status','data-initial-queued-translation-result':true,children:review.status==='queued_renewal_review'?[
+            _jsx('strong',{children:'Audited next-round preview · '+review.weeks.length+' weeks'}),
+            _jsx('p',{children:fmt(review.preferenceManifest.goal)+' · '+fmt(review.preferenceManifest.split)+' · '+review.preferenceManifest.days+' days per week'}),
+            _jsx('ul',{children:review.weeks.map((w,i)=>_jsx('li',{children:'Week '+(i+1)+' · '+fmt(w.phase)+' · '+w.workingSets+' working sets'},i))}),
+            _jsx('p',{children:'Preview only. The completed round, independent preference and dose consent, and separate authority review are still required.'})
+        ]:_jsx('p',{children:'Translation unresolved: '+fmt(review.reason??'review required')})})
+    ]});
+}
+
 function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,review,onArchive,onInvalidate,archived}){
     const [intent,setIntent]=useState({currentWeekMode:'',engineRirResolution:'',includeWarmups:'',permissions:{volume:false,deload:false,exercises:false,split:false,phase:false,frequency:false}});
     const [seen,setSeen]=useState(false);
+    const [queuedChoices,setQueuedChoices]=useState({});
+    const [queuedDirty,setQueuedDirty]=useState(true);
     const mode=source.kind==='cycle'?'auto_coach':'guided';
-    const change=(key,value)=>{setSeen(false);onInvalidate?.();setIntent(old=>({...old,[key]:value}));};
+    const change=(key,value)=>{setSeen(false);setQueuedChoices({});setQueuedDirty(true);onInvalidate?.();setIntent(old=>({...old,[key]:value}));};
     const select=(title,key,options)=>_jsxs('label',{children:[title,_jsx(UiField,{as:'select',value:intent[key],disabled,onChange:e=>change(key,e.target.value),children:[_jsx('option',{value:'',disabled:true,children:'Choose…'}),...options.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})]});
     const current=seen?review:null;
     return _jsxs('details',{'data-continuous-source-review':source.id,children:[
@@ -107,7 +164,7 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
             _jsxs('label',{children:['Saved compatible pair transition seconds',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:intent.pairTransitionSeconds??'',disabled,onChange:e=>change('pairTransitionSeconds',e.target.value)})]})
         ]}),
         _jsx(UiAction,{variant:'tonal',disabled:disabled||!intent.currentWeekMode||!intent.engineRirResolution||!intent.includeWarmups,onClick:()=>{
-            setSeen(true);onReview({kind:source.kind,sourceId:source.id,inventoryFingerprint,
+            setSeen(true);setQueuedDirty(true);onReview({kind:source.kind,sourceId:source.id,inventoryFingerprint,
                 configuration:{schemaVersion:1,kind:'continuous',preset:mode,permissions:intent.permissions},
                 currentWeekMode:intent.currentWeekMode,engineRirResolution:intent.engineRirResolution,
                 includeWarmups:intent.includeWarmups==='yes',...Object.fromEntries(['manualRirMode','effortProfileMode','techniqueMigrationMode','advancedProgressionMode','repRangeMigrationMode'].filter(k=>intent[k]!==undefined).map(k=>[k,intent[k]])),
@@ -118,6 +175,9 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
             _jsx('p',{children:'Productive baseline: '+(current.productiveBaseline.workingSets??'Unresolved')+' working sets'}),
             _jsx('ul',{children:current.weeks.map(w=>_jsx('li',{children:'Week '+w.absoluteWeek+' · '+w.phase.replaceAll('_',' ')+' · '+w.workingSets+' sets · '+w.sessions+' sessions · '+w.minutes+' min'},w.absoluteWeek))}),
             _jsx('p',{children:'Queued settings: '+current.queuedPreferenceReview.status.replaceAll('_',' ')}),
+            current.queuedTranslationOptions&&_jsx(QueuedTranslationFields,{options:current.queuedTranslationOptions,choices:queuedChoices,disabled,
+                onChange:v=>{setQueuedChoices(v);setQueuedDirty(true);},review:queuedDirty?null:current.queuedRenewalReview,
+                onPreview:queuedRenewalChoices=>{setQueuedDirty(false);onReview({...current.reviewedIntent,queuedRenewalChoices});}}),
             _jsx('ul',{children:current.renewalRequirements.map(r=>_jsx('li',{children:r.replaceAll('_',' ').toLowerCase()},r))}),
             _jsx('p',{children:'Transfer remains blocked. No training or history has been changed.'}),
             onArchive&&current.mode==='endless'&&current.productiveBaseline.status==='renewal_baseline_review'&&current.queuedPreferenceReview.status==='no_queued_preferences'&&

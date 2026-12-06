@@ -871,6 +871,8 @@ async function reviewPlanOperationOnce(workspace,request){
                         {recoveryConstraints:structuredClone(request.recoveryConstraints)})};
             }
             transition.archive={archivedThisAppend:rolling.archivedThisAppend,totalWeeks:rolling.totalWeeks};
+            if(preferences.allowSupersets===true&&constructionInput.allowSupersets===true)
+                transition.supersetAdvisory=reviewSupersetOpportunities(appended,constructionInput.catalog,{allowSupersets:true});
             const next={...structuredClone(source),
                 revision:source.revision+1,policyVersion:request.targetPolicyVersion,
                 weeks:rolling.weeks,...(rolling.archivedBlocks.length?{archivedBlocks:rolling.archivedBlocks}:{})};
@@ -1001,7 +1003,7 @@ async function reviewPlanOperationOnce(workspace,request){
         return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?
             {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:
             {constructionRequest:structuredClone(request),
-                ...(!source&&constructionInput.allowSupersets===true?{supersetAdvisory:reviewSupersetOpportunities(weeks,constructionInput.catalog,{allowSupersets:true})}:{}),
+                ...(preferences.allowSupersets===true&&constructionInput.allowSupersets===true?{supersetAdvisory:reviewSupersetOpportunities(proposed.filter(w=>w.status==='planned'&&(!scope||scope.has(w.id))),constructionInput.catalog,{allowSupersets:true})}:{}),
                 ...(result.assumptions?.constrainedSessionReview?{constrainedSessionReview:structuredClone(result.assumptions.constrainedSessionReview)}:{}),
                 ...(result.assumptions?.provisionalNearMissReview?{provisionalNearMissReview:structuredClone(result.assumptions.provisionalNearMissReview)}:{}),
                 ...(result.assumptions?.provisionalDirectFloorQuantization?{provisionalDirectFloorQuantization:structuredClone(result.assumptions.provisionalDirectFloorQuantization)}:{})});

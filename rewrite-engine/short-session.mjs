@@ -1,3 +1,5 @@
+import {catalogDirectCredit} from './catalog-contract.mjs';
+
 // Short session review: retain the original planned prescription and
 // resolve omitted positions explicitly as time-limited, not performed.
 const fail=(reason,detail=null)=>({status:'short_session_unresolved',reason,detail});
@@ -18,12 +20,12 @@ export function reviewShortSession({session,protectedSlotIds=[],catalog,focus=[]
     for(const [i,e] of session.exercises.entries()){
         const ex=defs.get(e.exerciseId),p=e.prescription;
         if(!ex||!key(e.slotId)||ids.has(e.slotId)||!int(e.sets,1,20)||
-            !int(e.setupSeconds,0,7200)||!int(e.activeSeconds,1,600)||!int(p?.restSeconds,0,900)||
+            !int(e.setupSeconds,0,7200)||!int(e.activeSeconds,1,600)||!int(p?.restSeconds,0,900)||!key(p?.role)||
             !int(p.advancedTechnique?.extraSeconds??0,0,900))return fail('INVALID_SHORT_SESSION_VISIT',e.slotId);
         ids.add(e.slotId);
         const fixed=protectedSlotIds.includes(e.slotId)||owned(e)||groupIds.has(e.slotId)||
             p.role.endsWith('_strength')||!!p.advancedTechnique||p.percentageProtocol||p.progressionMethod==='wave';
-        const focused=focus.some(m=>(ex.muscles?.[m]?.credit??0)===1);
+        const focused=focus.some(m=>catalogDirectCredit(ex,m)===1000);
         rows.push({e,index:i,fixed:!!fixed,focused,sets:fixed?e.sets:0,
             floor:Math.min(2,e.sets),priority:focused?2:p.role==='hypertrophy_compound'?1:0});
     }

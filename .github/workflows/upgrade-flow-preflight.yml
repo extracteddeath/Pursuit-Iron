@@ -23,3 +23,29 @@ jobs:
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
       - run: node --test --test-name-pattern='a completed saved cycle is explicitly archived' rewrite-engine/legacy-migration-candidate.test.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/unchanged-auto-coach-upgrade-pilot.mjs
+      - name: Build isolated engine rehearsal package
+        id: rehearsal
+        run: node scripts/engine-rehearsal-package.mjs create "$RUNNER_TEMP/pursuit-engine-rehearsal"
+      - name: Verify exact package and reject tampered executable
+        env:
+          PACKAGE_DIGEST: ${{ steps.rehearsal.outputs.digest }}
+          PACKAGE_REVISION: ${{ steps.rehearsal.outputs.revision }}
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/pursuit-engine-rehearsal"
+          node scripts/engine-rehearsal-package.mjs verify "$package" "$PACKAGE_DIGEST" "$PACKAGE_REVISION"
+          cp "$package/site/modules/main.js" "$RUNNER_TEMP/rehearsal-main-original.js"
+          printf '\n// intentional integrity probe\n' >> "$package/site/modules/main.js"
+          if node scripts/engine-rehearsal-package.mjs verify "$package" "$PACKAGE_DIGEST" "$PACKAGE_REVISION"; then
+            echo "Tampered rehearsal executable accepted"
+            exit 1
+          fi
+          mv "$RUNNER_TEMP/rehearsal-main-original.js" "$package/site/modules/main.js"
+          node scripts/engine-rehearsal-package.mjs verify "$package" "$PACKAGE_DIGEST" "$PACKAGE_REVISION"
+      - name: Retain verified rehearsal package (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-engine-rehearsal-${{ github.sha }}
+          path: ${{ runner.temp }}/pursuit-engine-rehearsal/
+          if-no-files-found: error
+          retention-days: 7

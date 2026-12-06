@@ -22,7 +22,6 @@ jobs:
       - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/transfer-mobile-hotfix-pilot.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
       - run: node --test --test-name-pattern='a completed saved cycle is explicitly archived' rewrite-engine/legacy-migration-candidate.test.mjs
-      - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/unchanged-auto-coach-upgrade-pilot.mjs
       - name: Build isolated engine rehearsal package
         id: rehearsal
         run: node scripts/engine-rehearsal-package.mjs create "$RUNNER_TEMP/pursuit-engine-rehearsal"
@@ -42,6 +41,18 @@ jobs:
           fi
           mv "$RUNNER_TEMP/rehearsal-main-original.js" "$package/site/modules/main.js"
           node scripts/engine-rehearsal-package.mjs verify "$package" "$PACKAGE_DIGEST" "$PACKAGE_REVISION"
+      - name: Run actual mixed-library migration and renewal from verified package over isolated HTTPS
+        env:
+          PACKAGE_DIGEST: ${{ steps.rehearsal.outputs.digest }}
+          PACKAGE_REVISION: ${{ steps.rehearsal.outputs.revision }}
+          CHROME_BIN: /usr/bin/google-chrome
+        run: |
+          set -euo pipefail
+          export ENGINE_REHEARSAL_DIR="$RUNNER_TEMP/pursuit-engine-rehearsal"
+          export REHEARSAL_TLS_KEY="$RUNNER_TEMP/pursuit-rehearsal-key.pem"
+          export REHEARSAL_TLS_CERT="$RUNNER_TEMP/pursuit-rehearsal-cert.pem"
+          openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$REHEARSAL_TLS_KEY" -out "$REHEARSAL_TLS_CERT"
+          node rewrite-engine/unchanged-auto-coach-upgrade-pilot.mjs
       - name: Retain verified rehearsal package (not a release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

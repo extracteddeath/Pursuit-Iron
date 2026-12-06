@@ -1,13 +1,28 @@
 import assert from 'node:assert/strict';
-import {createServer} from 'node:http';
+import {createServer as createHttpServer} from 'node:http';
+import {createServer as createHttpsServer} from 'node:https';
+import {execFileSync} from 'node:child_process';
+import {createHash,X509Certificate} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
+const packageDir=process.env.ENGINE_REHEARSAL_DIR;
+const packaged=typeof packageDir==='string'&&packageDir.length>0;
+let site=root,tls,certificatePin;
+if(packaged){
+    // Reverify before serving any executable bytes. The package digest and
+    // revision arrive from the separately authenticated CI step, not site/.
+    execFileSync(process.execPath,['scripts/engine-rehearsal-package.mjs','verify',packageDir,
+        process.env.PACKAGE_DIGEST??'',process.env.PACKAGE_REVISION??''],{stdio:'inherit'});
+    site=resolve(packageDir,'site');
+    tls={key:await readFile(process.env.REHEARSAL_TLS_KEY),cert:await readFile(process.env.REHEARSAL_TLS_CERT)};
+    certificatePin=createHash('sha256').update(new X509Certificate(tls.cert).publicKey.export({type:'spki',format:'der'})).digest('base64');
+}
 const verifyStartup=true;
 let startupNetworkBlocked=false;
-const server=createServer(async(req,res)=>{
+const handler=async(req,res)=>{
     try{
         const url=new URL(req.url,'http://127.0.0.1'),pathname=url.pathname;
         if(verifyStartup&&req.method==='POST'&&pathname==='/__startup-network'){
@@ -27,8 +42,11 @@ const server=createServer(async(req,res)=>{
             res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Isolated migration browser acceptance</title><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom/client":"/vendor/react-dom-client.js","lucide-react":"/vendor/lucide-react.js"}}</script>');
             return;
         }
-        const file=resolve(root,'.'+decodeURIComponent(path));
-        if(!file.startsWith(root+sep))throw Error('path');
+        // In package mode all application and engine bytes are from the
+        // verified archive. The single test fixture is not an app module.
+        const base=path==='/verification/m265-generation-fixture.mjs'&&!startup?root:site;
+        const file=resolve(base,'.'+decodeURIComponent(path));
+        if(!file.startsWith(base+sep))throw Error('path');
         const body=await readFile(file);
         const types={'.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8',
             '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png',
@@ -36,16 +54,26 @@ const server=createServer(async(req,res)=>{
         res.writeHead(200,{'Content-Type':types[extname(file)]??'application/json','Cache-Control':'no-store'});
         res.end(body);
     }catch{res.writeHead(404);res.end();}
-});
+};
+const server=packaged?createHttpsServer(tls,handler):createHttpServer(handler);
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
-        headless:true,protocolTimeout:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+        headless:true,protocolTimeout:600000,args:['--no-sandbox','--disable-dev-shm-usage',
+            ...(certificatePin?['--ignore-certificate-errors-spki-list='+certificatePin]:[])]});
     const context=await browser.createBrowserContext(),page=await context.newPage();
     try{
         await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
-        await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        const origin=(packaged?'https':'http')+'://127.0.0.1:'+server.address().port;
+        await page.goto(origin+'/',{waitUntil:'load'});
+        if(packaged){
+            const boundary=await page.evaluate(async()=>({origin:location.origin,secure:isSecureContext,
+                sourceEmpty:localStorage.getItem('wpb:v1')===null,authorityEmpty:localStorage.getItem('wpb:engine-authority-v1')===null,
+                databases:(await indexedDB.databases()).length}));
+            assert.deepEqual(boundary,{origin,secure:true,sourceEmpty:true,authorityEmpty:true,databases:0});
+            console.log('ENGINE_HTTPS_REHEARSAL_BOUNDARY',JSON.stringify({...boundary,packageDigest:process.env.PACKAGE_DIGEST,revision:process.env.PACKAGE_REVISION}));
+        }
         page.on('console',m=>{if(m.text().startsWith('UNCHANGED_AUTO_COACH'))console.log(m.text());});
         const evidence=await page.evaluate(async()=>{
             const api=await import('/modules/engine-api.js');
@@ -236,5 +264,10 @@ try{
         });
         console.log('UNCHANGED_AUTO_COACH_RENEWAL',JSON.stringify(evidence));
         assert.ok(evidence.sessions>0&&evidence.appended>0&&evidence.plans===2&&evidence.coldAuthority);
+        if(packaged){
+            execFileSync(process.execPath,['scripts/engine-rehearsal-package.mjs','verify',packageDir,
+                process.env.PACKAGE_DIGEST,process.env.PACKAGE_REVISION],{stdio:'inherit'});
+            console.log('ENGINE_HTTPS_REHEARSAL_PASSED',JSON.stringify({origin,packageDigest:process.env.PACKAGE_DIGEST,...evidence,packageUnchanged:true}));
+        }
     }finally{await context.close();}
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -203,7 +203,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewNextBlock:({workspaceRevision}={})=>exclusive(async()=>{
+        reviewNextBlock:({workspaceRevision,userDirectedChanges=[]}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -212,6 +212,22 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const p=screen.view.plan;
             if(!p.continuous)return refuse('CONTINUOUS_PLAN_REQUIRED');
             if(p.weeks.some(w=>w.status!=='completed'))return refuse('TRAINING_BOUNDARY_NOT_COMPLETED');
+            if(p.legacyContinuousRehearsal&&!p.legacyQueuedRenewal){
+                if(p.continuous.preset==='auto_coach'){
+                    const review=await controller.reviewPlan({operation:'advance_legacy_queued_round',sourcePlanId:p.id,
+                        expectedWorkspaceRevision:workspaceRevision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                        asOf:clock().wallMs,userDirectedChanges:structuredClone(userDirectedChanges)});
+                    if(review.status==='operation_review'){
+                        planReview={review:structuredClone(review),id:newId()};
+                        return {status:'renewal_review_ready',action:'review_queued_round',review,mayAutoApply:false};
+                    }
+                    return review;
+                }
+                const result=await controller.reviewLegacyContinuousRenewal({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                    asOf:clock().wallMs,blockId:'renewal-'+newId()},EXERCISES);
+                if(result.status==='renewal_review_ready')planReview={review:structuredClone(result.review),id:newId()};
+                return result;
+            }
             const inputs=await deriveBrowserRenewalInputs(p,EXERCISES,'renewal-'+newId());
             if(inputs.status!=='renewal_inputs_ready')return inputs;
             const result=await controller.reviewRenewal({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
@@ -221,11 +237,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='renewal_review_ready')planReview={review:structuredClone(result.review),id:newId()};
             return result;
         }),
-        acceptPlanSettings:({fingerprint,accepted}={})=>exclusive(async()=>{
+        acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint}={})=>exclusive(async()=>{
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
             const {review,id}=planReview;
-            const result=await controller.acceptPlan(review,{accepted:true,fingerprint},id,{selectPlan:true});
+            const queued=review.proposal.operation==='advance_legacy_queued_round';
+            if(queued&&(queuedPreferenceFingerprint!==review.proposal.transition.preferenceFingerprint||
+                queuedDoseLossFingerprint!==review.proposal.transition.doseLossFingerprint))
+                return refuse('EXACT_QUEUED_PREFERENCE_AND_DOSE_CONSENT_REQUIRED');
+            const result=await controller.acceptPlan(review,{accepted:true,fingerprint,
+                ...(queued?{queuedPreferenceFingerprint,queuedDoseLossFingerprint}:{})},id,{selectPlan:true});
             if(['transaction_committed','transaction_already_applied'].includes(result.status)){
                 lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
                 selected=result.receipt.planId;

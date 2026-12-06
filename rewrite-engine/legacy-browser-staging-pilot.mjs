@@ -2649,8 +2649,12 @@ try{
                             clock:()=>({timebaseId:'browser-queued-clock',wallMs:Date.parse(queueDate+'T15:00Z'),elapsedMs:0}),
                             newId:ids('browser-queued-consent')});
                         root.render(reviewElement(RewriteTrainingScreen,{key:'queued-screen',session:queuedScreen}));
-                        (await wait(()=>button('Program'))).click();
-                        const topology=await wait(()=>host.querySelector('[data-queued-topology-review]'));
+                        // React root.render is asynchronous. Do not click the
+                        // old Endless screen's still-mounted Program tab.
+                        await wait(()=>host.querySelector('main[aria-busy="false"]')&&
+                            host.textContent.includes('10 weeks')&&host.textContent.includes('No remaining workouts'),'queued screen mounted');
+                        (await wait(()=>button('Program'),'queued Program tab')).click();
+                        const topology=await wait(()=>host.querySelector('[data-queued-topology-review]'),'queued topology panel');
                         for(const checkbox of topology.querySelectorAll('input[type=checkbox]'))checkbox.click();
                         (await wait(()=>button('Review saved next round'))).click();
                         let consent=await wait(()=>host.querySelector('[data-queued-round-consent]'),'first queued consent review',120000);

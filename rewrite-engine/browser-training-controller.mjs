@@ -460,12 +460,19 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             // Build an exact read-only start preview for each source-bound
             // advanced row. Only accepting the complete preview may start.
             // The scheduled owner recompiles each review at commit time.
-            const reviewedAdvanced=new Set();
-            while(r.reason==='EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED'&&reviewedAdvanced.size<request.equipment.length){
-                const {slotId,reviewed}=r.detail??{};
+            const reviewedAdvanced=new Set(),reviewedRestoration=new Set();
+            while(reviewedAdvanced.size+reviewedRestoration.size<request.equipment.length*2){
+                const {slotId,reviewed,restoration}=r.detail??{};
                 const binding=request.equipment.find(e=>e.slotId===slotId);
-                if(!binding||reviewedAdvanced.has(slotId)||reviewed?.status!=='legacy_advanced_issuance_review'||binding.legacyAdvancedApproval!==undefined)break;
-                reviewedAdvanced.add(slotId);binding.legacyAdvancedApproval={accepted:true,review:clone(reviewed)};
+                if(!binding)break;
+                if(r.reason==='EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED'){
+                    if(reviewedAdvanced.has(slotId)||reviewed?.status!=='legacy_advanced_issuance_review'||binding.legacyAdvancedApproval!==undefined)break;
+                    reviewedAdvanced.add(slotId);binding.legacyAdvancedApproval={accepted:true,review:clone(reviewed)};
+                }else if(r.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
+                    if(reviewedRestoration.has(slotId)||binding.restoration!==undefined||restoration?.approved!==true||
+                        reviewed?.status!=='progression_review'||reviewed.referenceId!==restoration.productiveReceiptId)break;
+                    reviewedRestoration.add(slotId);binding.restoration=clone(restoration);
+                }else break;
                 r=project();
             }
             // Obtain the short-session review from the actual issuance

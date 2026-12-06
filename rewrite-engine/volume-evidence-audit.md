@@ -82,3 +82,16 @@ Read all 70 actual case records and independently aggregate the 24 constrained a
 | upper_lower 6 x 40 | 83 | 6 / 10 / 5 / 7 / 7 / 8 / 2 | 82 | 2/4 | 4/4 | 82 / 82 / 79 | 60 |
 
 Quality decision: prefer the smallest suitable longer standard configuration when the athlete wants all reference focus targets; otherwise present the actual constrained review and require consent, including flat taper disclosure. In particular, five-day ULPPL 40 versus 60 minutes gives 65 versus 115 last hypertrophy working sets, direct lats 5 versus 8, and both still have material focus shortfalls. These comparisons are deterministic outputs for the tested athlete intent, not generic optimal prescriptions. Do not force acceptance of the 3 x 40 Full Body refusal. A constrained plan's near-flat peak volume is not an assurance of peak readiness; preserve the published warning and revisit with athlete-approved time or lift priorities rather than relaxing coverage silently.
+
+## Paired incumbent comparison at 151cfdb (47594334902)
+
+Actual paired benchmark jobs 145907691370 (90 min) and 145907691449 (120 min), ten cold and ten warm samples per engine, deterministic executable output, all 18 weeks and five days, expected phases, no estimated over-cap days or unknown/excluded movements. Volume policies remain incumbent standard vs rewrite balanced, with different anchor prescriptions, time estimators, soft duration minimum and legacy projection vs executable output. Do not infer high-volume equivalence or measured physiological superiority from this comparison.
+
+| Cap | Engine | Warm median generation ms | Cold median generation ms | Last hypertrophy / first strength / last strength / peak weekly sets | Total single-set exercise visits | Mean hypertrophy direct chest / triceps / biceps / traps / forearms |
+| --- | --- | ---: | ---: | --- | ---: | --- |
+| 90 | incumbent | 1499.09 | 1886.59 | 120 / 127 / 110 / 78,74,70 | 28 | 14.7 / 9.8 / 7.4 / 6.6 / 5.9 |
+| 90 | rewrite | 97.40 | 211.38 | 132 / 102 / 114 / 81,73,65 | 0 | 11.5 / 10.5 / 9.3 / 9.3 / 11.5 |
+| 120 | incumbent | 519.09 | 771.35 | 123 / 128 / 111 / 83,78,73 | 44 | 15.7 / 8.9 / 7.9 / 7.5 / 6.9 |
+| 120 | rewrite | 78.12 | 172.61 | 132 / 102 / 114 / 81,73,65 | 0 | 11.5 / 10.5 / 9.3 / 9.3 / 11.5 |
+
+Decision: comparative engineering advantages include no single-set visits in these rewrite cycles, higher mean direct allocation for arms/traps/forearms, and faster generation in the measured CI environment. Chest direct dose and total productive volume can be lower in the balanced fixture; do not use this comparison to override the protected high-volume baseline or claim superiority for every athlete. The distinct isolated high-volume benchmark yields 154 to 124 first strength to 140 last strength to 103/91/80 peak at 90 min, and 159 to 125 to 142 to 103/91/80 at 120 min. Actual prescribed work and explicit review are the authority, not a benchmark's labels. Preserve all 45 standard fingerprints; no repeated tuning of constrained refusal.

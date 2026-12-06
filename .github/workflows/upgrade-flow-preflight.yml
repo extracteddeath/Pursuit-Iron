@@ -49,6 +49,8 @@ jobs:
         run: |
           set -euo pipefail
           export ENGINE_REHEARSAL_DIR="$RUNNER_TEMP/pursuit-engine-rehearsal"
+          export INCUMBENT_REHEARSAL_DIR="$RUNNER_TEMP/pursuit-incumbent-1098"
+          git worktree add --detach "$INCUMBENT_REHEARSAL_DIR" 3683606017934aa792079d7cbe7c39689f2fc7d5
           export REHEARSAL_TLS_KEY="$RUNNER_TEMP/pursuit-rehearsal-key.pem"
           export REHEARSAL_TLS_CERT="$RUNNER_TEMP/pursuit-rehearsal-cert.pem"
           openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' -keyout "$REHEARSAL_TLS_KEY" -out "$REHEARSAL_TLS_CERT"

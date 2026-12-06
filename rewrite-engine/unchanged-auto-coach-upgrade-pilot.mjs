@@ -3,14 +3,16 @@ import {createServer as createHttpServer} from 'node:http';
 import {createServer as createHttpsServer} from 'node:https';
 import {execFileSync} from 'node:child_process';
 import {createHash,X509Certificate} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
 const packageDir=process.env.ENGINE_REHEARSAL_DIR;
 const packaged=typeof packageDir==='string'&&packageDir.length>0;
-let site=root,tls,certificatePin;
+let site=root,tls,certificatePin,incumbentSite;
+const incumbentRevision='3683606017934aa792079d7cbe7c39689f2fc7d5';
 if(packaged){
     // Reverify before serving any executable bytes. The package digest and
     // revision arrive from the separately authenticated CI step, not site/.
@@ -19,6 +21,16 @@ if(packaged){
     site=resolve(packageDir,'site');
     tls={key:await readFile(process.env.REHEARSAL_TLS_KEY),cert:await readFile(process.env.REHEARSAL_TLS_CERT)};
     certificatePin=createHash('sha256').update(new X509Certificate(tls.cert).publicKey.export({type:'spki',format:'der'})).digest('base64');
+    if(process.env.INCUMBENT_REHEARSAL_DIR){
+        incumbentSite=resolve(process.env.INCUMBENT_REHEARSAL_DIR);
+        assert.equal(execFileSync('git',['-C',incumbentSite,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),incumbentRevision);
+        const manifest=JSON.parse(await readFile(resolve(incumbentSite,'RELEASE_MANIFEST.json'),'utf8'));
+        assert.equal(manifest.build,1098);
+        for(const [file,digest] of [...Object.entries(manifest.runtimeFiles),...Object.entries(manifest.uiFiles)]){
+            const actual=createHash('sha256').update(await readFile(resolve(incumbentSite,file))).digest('hex');
+            assert.equal(actual,digest,'incumbent manifest: '+file);
+        }
+    }
 }
 const verifyStartup=true;
 let startupNetworkBlocked=false;
@@ -36,7 +48,9 @@ const handler=async(req,res)=>{
         if(startup&&startupNetworkBlocked){
             res.writeHead(503,{'Cache-Control':'no-store'});res.end('Startup network disabled for cold-cache verification');return;
         }
-        const path=startup?pathname.slice('/startup'.length):pathname;
+        const incumbent=pathname.startsWith('/incumbent/');
+        if(incumbent&&!incumbentSite)throw Error('INCUMBENT_REHEARSAL_NOT_CONFIGURED');
+        const path=startup?pathname.slice('/startup'.length):incumbent?pathname.slice('/incumbent'.length):pathname;
         if(path==='/'){
             res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
             res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Isolated migration browser acceptance</title><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom/client":"/vendor/react-dom-client.js","lucide-react":"/vendor/lucide-react.js"}}</script>');
@@ -44,7 +58,7 @@ const handler=async(req,res)=>{
         }
         // In package mode all application and engine bytes are from the
         // verified archive. The single test fixture is not an app module.
-        const base=path==='/verification/m265-generation-fixture.mjs'&&!startup?root:site;
+        const base=incumbent?incumbentSite:path==='/verification/m265-generation-fixture.mjs'&&!startup?root:site;
         const file=resolve(base,'.'+decodeURIComponent(path));
         if(!file.startsWith(base+sep))throw Error('path');
         const body=await readFile(file);
@@ -60,6 +74,81 @@ const handler=async(req,res)=>{
 };
 const server=packaged?createHttpsServer(tls,handler):createHttpServer(handler);
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+// Real incumbent export/restore uses separate browser contexts. Both app
+// builds are served on the same isolated HTTPS origin under distinct SW
+// scopes. The restored source is never rewritten by the verification code.
+async function verifyIncumbentBackupRestore(browser,origin,fixtureRaw){
+    const donor=await browser.createBrowserContext(),target=await browser.createBrowserContext();
+    const temp=await mkdtemp(resolve(tmpdir(),'pursuit-incumbent-restore-'));
+    try{
+        const source=JSON.parse(fixtureRaw),fixed=source.saved.find(p=>p.id===source.pinnedId);
+        assert.ok(fixed);
+        const makePage=async(context,raw)=>{
+            const p=await context.newPage();
+            await p.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+            await p.goto(origin+'/',{waitUntil:'load'});
+            await p.evaluate(value=>localStorage.setItem('wpb:v1',JSON.stringify(value)),{
+                ...raw,unitChosen:true,experience:'advanced',seenIntro:999,seenIntroV:999,seenWhatsNew:999
+            });
+            await p.goto(origin+'/incumbent/index.html',{waitUntil:'load'});
+            await p.waitForSelector('[data-tab="profile"]',{visible:true,timeout:30000});
+            return p;
+        };
+        const click=async(p,label)=>{
+            await p.waitForFunction(label=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===label&&!b.disabled),{timeout:30000},label);
+            await p.evaluate(label=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===label&&!b.disabled).click(),label);
+        };
+        const openBackup=async(p)=>{
+            await p.click('[data-tab="profile"]');
+            await p.waitForFunction(()=>[...document.querySelectorAll('.wpb-you-settings-row')].some(b=>b.textContent.includes('Data & backup')),{timeout:30000});
+            await p.evaluate(()=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.textContent.includes('Data & backup')).click());
+            await p.waitForSelector('[aria-label="Backup and restore"]',{visible:true,timeout:30000});
+        };
+        const donorPage=await makePage(donor,source);
+        const restoredPage=await makePage(target,{...source,saved:[fixed],cycles:[],history:[],pinnedId:fixed.id});
+        await openBackup(donorPage);await click(donorPage,'Save backup');
+        const exportField='textarea[aria-label="Backup or CSV text to copy"]';
+        await donorPage.waitForSelector(exportField,{visible:true,timeout:30000});
+        const backup=await donorPage.$eval(exportField,e=>e.value),original=JSON.parse(backup);
+        assert.equal(original.saved.length,source.saved.length,'incumbent export retained all fixture plans');
+        assert.equal(original.cycles.length,source.cycles.length,'incumbent export retained both fixture cycles');
+        assert.deepEqual(original.history.map(r=>r.id),source.history.map(r=>r.id),'incumbent export retained original record IDs');
+        const file=resolve(temp,'incumbent-backup.json');await writeFile(file,backup);
+        await openBackup(restoredPage);await click(restoredPage,'Restore backup');
+        const picker=await restoredPage.waitForSelector('input[aria-label="Choose a backup file or a Strong or Hevy CSV export"]',{timeout:30000});
+        await picker.uploadFile(file);await click(restoredPage,'Confirm restore');
+        await restoredPage.waitForSelector('.wpb-backup-import-status[data-ok="true"]',{visible:true,timeout:30000});
+        await restoredPage.waitForFunction(ids=>{
+            const s=JSON.parse(localStorage.getItem('wpb:v1'));
+            return ids.saved.every(id=>s.saved.some(p=>p.id===id))&&ids.cycles.every(id=>s.cycles.some(c=>c.id===id))&&
+                ids.history.every(id=>s.history.some(r=>r.id===id));
+        },{timeout:30000},{saved:original.saved.map(p=>p.id),cycles:original.cycles.map(c=>c.id),history:original.history.map(r=>r.id)});
+        // Wait for the actual persisted result, not just the React preview.
+        const raw=await restoredPage.evaluate(()=>localStorage.getItem('wpb:v1'));
+        const saved=JSON.parse(raw),ordered=xs=>xs.map(x=>x.id).sort();
+        assert.deepEqual(ordered(saved.saved),ordered(original.saved));
+        assert.deepEqual(ordered(saved.cycles),ordered(original.cycles));
+        assert.deepEqual(ordered(saved.history),ordered(original.history));
+        assert.equal(await restoredPage.evaluate(()=>localStorage.getItem('wpb:engine-authority-v1')),null);
+        console.log('INCUMBENT_1098_BACKUP_RESTORED',JSON.stringify({build:1098,revision:incumbentRevision,
+            saved: saved.saved.length,cycles:saved.cycles.length,history:saved.history.length,fixtureBackup:true}));
+        // Open the actual candidate exclusive inventory on the restored
+        // origin. No storage reseeding, authority clearing or fake restore.
+        await restoredPage.goto(origin+'/startup/index.html#engine-transfer-review',{waitUntil:'load'});
+        await restoredPage.waitForSelector('[data-exclusive-transfer-review]',{visible:true,timeout:30000});
+        await click(restoredPage,'Review saved training');
+        await restoredPage.waitForFunction(()=>document.body.textContent.includes('3 saved training sources · 1 history records'),{timeout:30000});
+        const review=await restoredPage.evaluate(()=>({raw:localStorage.getItem('wpb:v1'),fence:localStorage.getItem('wpb:engine-authority-v1'),
+            active:document.querySelector('[data-transfer-active-source]')?.textContent??null}));
+        assert.equal(review.raw,raw,'restored source is unchanged by candidate inventory');
+        assert.equal(review.fence,null);
+        assert.ok(review.active,'active program is identified');
+        console.log('INCUMBENT_1098_RESTORED_UPGRADE_INVENTORY',JSON.stringify({sources:3,history:1,sourceUnchanged:true,
+            activeIdentified:true,authorityUnchanged:true,packageDigest:process.env.PACKAGE_DIGEST}));
+    }finally{
+        await donor.close();await target.close();await rm(temp,{recursive:true,force:true});
+    }
+}
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
@@ -262,15 +351,17 @@ try{
                 check((await resolveBrowserEngineAuthority(cold,localStorage,owner)).status==='rewrite_authority_ready'&&localStorage.getItem('wpb:v1')===raw,'cold renewed authority');
                 check(await fingerprint(cold.finishedWorkouts)===await fingerprint(before.finishedWorkouts)&&await fingerprint(cold.coachingReceipts)===await fingerprint(before.coachingReceipts),'actuals preserved');
                 check(renewed.legacyQueuedRenewal&&renewed.preferences.split==='ulppl'&&renewed.preferences.days===5,'exact unchanged split and frequency');
-                return {sessions,receipts:cold.coachingReceipts.length,appended:renewed.weeks.length-active.weeks.length,plans:cold.plans.length,sourceUnchanged:true,coldAuthority:true};
+                return {sessions,receipts:cold.coachingReceipts.length,appended:renewed.weeks.length-active.weeks.length,plans:cold.plans.length,sourceUnchanged:true,coldAuthority:true,fixtureRaw:raw};
             }finally{store?.close();await owner.release();}
         });
-        console.log('UNCHANGED_AUTO_COACH_RENEWAL',JSON.stringify(evidence));
+        const {fixtureRaw,...metrics}=evidence;
+        console.log('UNCHANGED_AUTO_COACH_RENEWAL',JSON.stringify(metrics));
         assert.ok(evidence.sessions>0&&evidence.appended>0&&evidence.plans===2&&evidence.coldAuthority);
         if(packaged){
             execFileSync(process.execPath,['scripts/engine-rehearsal-package.mjs','verify',packageDir,
                 process.env.PACKAGE_DIGEST,process.env.PACKAGE_REVISION],{stdio:'inherit'});
-            console.log('ENGINE_HTTPS_REHEARSAL_PASSED',JSON.stringify({origin,packageDigest:process.env.PACKAGE_DIGEST,...evidence,packageUnchanged:true}));
+            console.log('ENGINE_HTTPS_REHEARSAL_PASSED',JSON.stringify({origin,packageDigest:process.env.PACKAGE_DIGEST,...metrics,packageUnchanged:true}));
+            if(incumbentSite)await verifyIncumbentBackupRestore(browser,origin,fixtureRaw);
         }
     }finally{await context.close();}
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

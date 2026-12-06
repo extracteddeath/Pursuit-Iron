@@ -1573,7 +1573,7 @@ export function RewriteTrainingScreen({session}){
         setSettingsReview(null);
         return run(()=>session.reviewNextBlock({workspaceRevision:screen.workspaceRevision,userDirectedChanges}),result=>{
             if(result.status==='renewal_review_ready'){
-                setSettingsReview(result.review);setMessage('Review '+label(result.action.replace(/^review_/,''))+' before continuing.');
+                setSettingsReview(result.review);setMessage(result.action==='review_evidence_maintenance'?'Review one unchanged productive week to collect the second comparable week of training. No adaptive increase is authorized.':'Review '+label(result.action.replace(/^review_/,''))+' before continuing.');
             }else setMessage(label(result.detail?.review?.reason??result.reason??'Renewal requires review'));
         });
     };
@@ -1814,6 +1814,7 @@ export function RewriteTrainingScreen({session}){
                         h('ul',null,visibleSettings.proposal.diff.map((d,i)=>h('li',{key:i},
                             label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
                             (d.availability?' · '+label(d.availability):'')))))),
+            visibleSettings.proposal.transition?.adaptation?.action==='review_evidence_maintenance'&&h('p',{'data-evidence-maintenance-review':true},'This is a maintenance week with the same productive prescriptions. Two completed comparable productive weeks are still required before adaptive coaching. Review and approve this week to continue.'),
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
                 action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),

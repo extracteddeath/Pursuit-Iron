@@ -413,3 +413,9 @@ The latest approved-feature crosswalk in WEB-RELEASE-ACCEPTANCE.md records suppo
 
 - ff5a6d0 matrix 47678024164 passed all 14 jobs and four comparison jobs in 47678024168 passed. d50701a browser 146169905933 passed rendered Optimize/Refresh; kernel 146169905920 cancelled during test execution, not green. Exact ff5a6d0 kernel/browser pending.
 - Settings shows current appearance and a compact permissions summary. Re-selecting the current coaching preset now preserves edited custom permissions instead of resetting them; choosing another preset retains the explicit preset-default behavior. An unassessed program now states when assessment is available rather than presenting a fabricated evidence state. Settings and schedule controls lock while a reviewed proposal is open. Existing browser journeys now assert these interactions, builder groups/summary/no overflow, three-field logging and exact progress/PR projections without additional training loops. No engine behavior changed. Exact-head verification pending; production frozen.
+
+
+## Final rendered volume acceptance path (2026-12-06)
+
+- Exact 6f0f45d matrix 47678739049 passed 14/14, four comparison jobs in 47678738987 passed. ff5a6d0 kernel test step passed, full kernel/browser and newer exact-head jobs remain in progress at inspection.
+- Extracted the existing eight-actual-workout dose experiment fixture into a test-only pilot shared by kernel and browser. The remaining rendered journey now uses real IndexedDB CAS, explicit feedback, consent revocation, exact increase review, cold outcome read, retention preview/cancel, reversal commit and cold confirmation. Existing kernel still checks committed retention and history correction. No additional programming matrix or feature expansion; test-only module excluded from runtime graph. Exact-head results pending. Production frozen.

@@ -64,6 +64,17 @@ try{
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
+    // Reuse the actual kernel dose fixture in a separate real IndexedDB origin
+    // context. DOM review/consent/cancellation and cold persistence are the
+    // remaining acceptance gap, not another independent programming matrix.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        const result=await page.evaluate(async()=>{const {runVolumeExperimentBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runVolumeExperimentBrowserPilot();});
+        assert.equal(result.actualWorkouts,8);assert.equal(result.receipts,16);assert.equal(result.coldReopen,true);
+        console.log('REWRITE_VOLUME_EXPERIMENT_BROWSER',JSON.stringify(result));await context.close();
+    }
     // The real installed shell must create its own rewrite workspace on a
     // pristine origin, not initialize the incumbent store. Then create a
     // plan through the real first-run UI and cold reopen from the worker.

@@ -383,6 +383,32 @@ function startWorkout(workspace,request,shadow){
             history:workspace.coachingReceipts??[],asOf:request.issuedAt});
         if(returnHistory.status==='temporary_load_unresolved')return fail('TEMPORARY_RETURN_UNRESOLVED',{slotId:e.slotId,review:returnHistory});
         const history=returnHistory.history;
+        // A consented restored week still needs the exact productive and
+        // recovery exposure on this stock. Offer that pair in the read-only
+        // start preview; do not grant arbitrary or cross-plan restoration.
+        const decision=week.coachRecoveryDecision;
+        if(b.restoration===undefined&&decision?.action==='review_productive_restoration'&&
+            returnHistory.status==='ordinary_history'&&!accessoryBoundary&&!returning&&!temporaryRequest&&!request.shortSession){
+            const matching=history.filter(r=>r.unit===inventory.unit&&
+                ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity?.[k]===identity[k]))
+                .sort((a,b)=>b.completedAt-a.completedAt);
+            const recovery=matching[0],productive=matching.find(r=>(r.strengthScheme?.phase??r.progressionContext?.phase)!=='recovery');
+            if(recovery?.progressionContext?.phase==='recovery'&&productive&&
+                recovery.planId===plan.id&&productive.planId===plan.id&&
+                recovery.weekId===decision.sourceWeekId&&recovery.weekId===decision.evidenceWeekIds?.[1]&&
+                productive.weekId===decision.evidenceWeekIds?.[0]&&
+                recovery.completedAt>productive.completedAt&&recovery.completedAt<=decision.asOf&&
+                matching[1]?.completedAt!==recovery.completedAt&&
+                [recovery,productive].every(r=>workspace.finishedWorkouts?.some(w=>w.workoutId===r.workoutId)&&
+                    !checkKnownEvidence(identity,inventory.unit,r.receiptId))){
+                const restoration={approved:true,recoveryReceiptId:recovery.receiptId,productiveReceiptId:productive.receiptId};
+                const reviewed=reviewBoundaryLoads({identity,context:progressionContext,scheme:p.strengthScheme,
+                    inventory:b.inventory,history,asOf:request.issuedAt,restoration,
+                    loadingMode:p.loadingMode??'external_load',role:p.role});
+                if(reviewed.status==='progression_review')
+                    return fail('EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
+            }
+        }
         const legacyExit=!accessoryBoundary&&!p.strengthScheme&&!curve&&returnHistory.status==='ordinary_history'?reviewLegacyAdvancedExit({workspace,plan,week,exercise:e,identity,inventory:b.inventory,
             issuedAt:request.issuedAt,calibrationLoad:b.calibrationLoad,verifyReceipt:id=>checkKnownEvidence(identity,inventory.unit,id)}):null;
         let reviewed=accessoryBoundary??legacyExit??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,

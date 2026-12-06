@@ -2695,7 +2695,7 @@ try{
                             reset.onsuccess=resolve;reset.onerror=()=>reject(reset.error);reset.onblocked=()=>reject(Error('queued fixture reset blocked'));
                         });
                         localStorage.setItem('wpb:v1',queuedRaw);
-                        const queuedAssemblyRequest={...renderedQueueCalendar,operationId:'queued-initial-assembly',
+                        const queuedAssemblyRequest={...renderedQueueCalendar,baseCatalog:api.EXERCISES,operationId:'queued-initial-assembly',
                             settings:{gym:null,injuries:false,profile:null}};
                         const queuedAssembly=await reviewInitialTransferAssembly(localStorage,{...queuedAssemblyRequest,ownership:owner,baseCatalog:api.EXERCISES});
                         check(queuedAssembly.status==='initial_transfer_assembly_review',JSON.stringify(concise(queuedAssembly)));

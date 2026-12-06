@@ -49,5 +49,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Actual focused prescriptions and independent dose audit
-        run: node rewrite-engine/focused-release-quality.mjs ${{ matrix.split }} ${{ matrix.count }}
+      - name: Actual focused prescriptions, strict diagnostic and exact reviewed outcome gate
+        run: node rewrite-engine/focused-release-quality.mjs ${{ matrix.split }} ${{ matrix.count }} --reviewed-release

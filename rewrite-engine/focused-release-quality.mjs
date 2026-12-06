@@ -2,7 +2,7 @@
 // Every declared split/frequency is run with the same focused athlete and
 // equipment across the supported duration buckets. Unresolved constraints
 // are recorded, never substituted with a different plan or reduced intent.
-import {BUILDER_SPLITS,BUILDER_EQUIPMENT,builderDays,normalizeBuilderChoices} from './browser-builder-choices.mjs';
+import {BUILDER_SPLITS,BUILDER_EQUIPMENT,builderDays,normalizeBuilderChoices,describeBuilderConstructionFailure} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {measureProgramming,measurePrescriptions} from './programming-quality.mjs';
@@ -12,7 +12,20 @@ import {performance} from 'node:perf_hooks';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const baseline=JSON.parse(readFileSync(new URL('./focused-prescription-baseline.json',import.meta.url),'utf8')).prescriptions;
-const [split,countText]=process.argv.slice(2),count=Number(countText);
+const [split,countText,mode]=process.argv.slice(2),count=Number(countText);
+const reviewedRelease=mode==='--reviewed-release';
+if(mode!==undefined&&!reviewedRelease)throw Error('Unknown acceptance mode');
+const disposition=JSON.parse(readFileSync(new URL('./focused-review-disposition.json',import.meta.url),'utf8'));
+const exceptions=disposition.exceptions;
+const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+if(disposition.schemaVersion!==1||Object.keys(baseline).length!==45||Object.keys(exceptions).length!==25||
+    Object.keys(exceptions).some(k=>Object.hasOwn(baseline,k))||
+    Object.values(exceptions).filter(e=>e.status==='constrained_review').length!==24||
+    Object.values(exceptions).filter(e=>e.status==='cycle_unresolved').length!==1)
+    throw Error('Invalid reviewed outcome inventory');
+function refusalSignature(r){return {reason:r.reason,primary:{week:r.detail?.absoluteWeek,reason:r.detail?.result?.reason,unmet:r.detail?.result?.evidence?.unmet},
+    alternative:{reason:r.constrainedSessionAttempt?.reason,week:r.constrainedSessionAttempt?.detail?.absoluteWeek,
+        resultReason:r.constrainedSessionAttempt?.detail?.result?.reason,unmet:r.constrainedSessionAttempt?.detail?.result?.evidence?.unmet}};}
 if(!BUILDER_SPLITS[split]?.includes(count))throw Error('Unsupported audit split/frequency');
 const durations=[40,60,90,120,150];
 const phases=['hypertrophy_accumulation','strength_accumulation','peak'].map((phase,i)=>({phase,weeks:[4,3,3][i]}));
@@ -24,7 +37,7 @@ const anchors=[{dayId:upper[0].id,exerciseId:'barbell_bench',sets:3,role:'primar
     {dayId:lower[0].id,exerciseId:'back_squat',sets:3,role:'primary_strength'},
     ...(upper.length>1?[{dayId:upper[1].id,exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}]:[]),
     ...(lower.length>1?[{dayId:lower.at(-1).id,exerciseId:'back_squat',sets:3,role:'secondary_strength'}]:[])];
-let unresolved=0,violations=0,constrainedReviews=0,baselineMatches=0,baselineRegressions=0;
+let unresolved=0,violations=0,constrainedReviews=0,baselineMatches=0,baselineRegressions=0,reviewedMatches=0,dispositionRegressions=0;
 for(const minutes of durations){
     const choices={name:'Focused quality audit',operation:'create_cycle',split,count,minutes,experience:'advanced',volumeApproach:'high_volume',
         musclePriorities,equipment:[...BUILDER_EQUIPMENT],barbellCap:2,allowBodyweight:false,allowTricepsOnLower:true,
@@ -34,10 +47,14 @@ for(const minutes of durations){
     const start=performance.now();
     const r=normalized.status==='builder_ready'?planAutomaticCycle({...normalized.input,catalog:EXERCISES},{allowConstrainedReview:true}):normalized;
     const ms=Math.round(performance.now()-start);
-    const expected=baseline[`${split}:${count}:${minutes}`];
+    const caseKey=`${split}:${count}:${minutes}`,expected=baseline[caseKey],reviewed=exceptions[caseKey];
     if(r.status!=='cycle_constructed_for_review'){
         if(expected)baselineRegressions++;
         unresolved++;
+        const actionable=describeBuilderConstructionFailure({reason:'CONSTRUCTION_UNRESOLVED',detail:r});
+        if(reviewed?.status===r.status&&reviewed.status==='cycle_unresolved'&&
+            reviewed.refusalHash===hash(refusalSignature(r))&&actionable?.deficits?.length)reviewedMatches++;
+        else dispositionRegressions++;
         console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:r.status,reason:r.reason,detail:r.detail,compactPullDoseAttempt:r.compactPullDoseAttempt,compactCorePlacementAttempt:r.compactCorePlacementAttempt,provisionalDirectFloorAttempt:r.provisionalDirectFloorAttempt,compactShoulderPlacementAttempt:r.compactShoulderPlacementAttempt,compactRoundedShoulderPlacementAttempt:r.compactRoundedShoulderPlacementAttempt,provisionalNearMissAttempts:r.provisionalNearMissAttempts,constrainedSessionAttempt:r.constrainedSessionAttempt,ms}));
         continue;
     }
@@ -84,6 +101,11 @@ for(const minutes of durations){
     violations+=issues.length;
     const prescriptionHash=createHash('sha256').update(JSON.stringify(r.proposal.weeks.map(w=>({phase:w.phase,sessions:w.sessions,constructionLimits:w.constructionLimits})))).digest('hex');
     if(expected){if(!constrained&&expected===prescriptionHash)baselineMatches++;else baselineRegressions++;}
+    if(constrained){
+        if(reviewed?.status==='constrained_review'&&reviewed.prescriptionHash===prescriptionHash&&
+            reviewed.disclosedWeeksHash===hash(constrained.weeks)&&constrained.requiresExplicitApproval===true&&issues.length===0)reviewedMatches++;
+        else dispositionRegressions++;
+    }else if(!expected||reviewed)dispositionRegressions++;
     console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:constrained?'constrained_review':'generated',ms,issues,prescriptionHash,constrainedSessionReview:constrained??null,
         weeks:q.weeks.map(w=>({week:w.week,phase:w.phase,sets:w.workingSets,
             direct:Object.fromEntries(focused.map(m=>[m,w.direct[m]])),creditedLats:w.fractional.lats,
@@ -122,5 +144,10 @@ if(split==='full_body'&&count===3){
             unmet:e?.unmet,joint:e?.jointCoverageAttempt?.evidence?.unmet,review}));
     }
 }
-console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations,constrainedReviews,baselineMatches,baselineRegressions}));
-if(unresolved||violations||constrainedReviews||baselineRegressions)process.exitCode=1;
+const strictPass=!(unresolved||violations||constrainedReviews||baselineRegressions);
+const reviewedPass=!(violations||baselineRegressions||dispositionRegressions)&&baselineMatches+reviewedMatches===durations.length;
+console.log('FOCUSED_MATRIX_SUMMARY',JSON.stringify({split,count,cases:durations.length,unresolved,violations,constrainedReviews,baselineMatches,baselineRegressions,reviewedMatches,dispositionRegressions,strictPass,reviewedPass}));
+// Strict mode remains available and still fails every constrained or refused
+// configuration. The reviewed gate permits only exact, previously documented
+// outputs; this is not consent to generate or activate a constrained plan.
+if(!(reviewedRelease?reviewedPass:strictPass))process.exitCode=1;

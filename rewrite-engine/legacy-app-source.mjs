@@ -323,13 +323,32 @@ export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
         if(await fingerprint(original)!==inventory.packet.rawFingerprint||
             !ownership.writable()||!sameRaw(original,readRaw(storage)))
             return fail('LEGACY_LIBRARY_INVENTORY_STALE');
-        const parsed=JSON.parse(original.store),p=inventory.packet;
+        const parsed=JSON.parse(original.store),normalized=parseStoredData(original.store),p=inventory.packet;
         const sources=p.sources.map(s=>{
             const saved=(s.kind==='cycle'?parsed.cycles:parsed.saved)?.find(x=>x?.id===s.id);
             const name=typeof saved?.name==='string'&&saved.name.trim()?saved.name.trim():
                 typeof saved?.config?.name==='string'&&saved.config.name.trim()?saved.config.name.trim():s.id;
+            // Presentation hints only. Never change the fingerprinted inventory or
+            // authorize a write based on these hints. The candidate review still
+            // independently re-reads and verifies the exact saved cursor.
+            let nextWorkout=null;
+            try{
+                const cycle=s.kind==='cycle'?normalized.cycles.find(c=>c.id===s.id):null;
+                const activeId=cycle?cycle.blockIds[cycle.activeBlock??0]:s.id;
+                const active=normalized.saved.find(x=>x.id===activeId);
+                if(active?.days?.length&&!cycle?.done){
+                    const cursor=nextSessionCursor(active,normalized.history);
+                    if(Number.isSafeInteger(cursor.weekIndex)&&cursor.weekIndex>0&&Number.isSafeInteger(cursor.dayIndex)&&active.days[cursor.dayIndex])
+                        nextWorkout={week:cursor.weekIndex,day:active.days[cursor.dayIndex].label??active.days[cursor.dayIndex].id,
+                            currentWeekMode:cursor.dayIndex===0?'include_unstarted':'include_remaining'};
+                }
+            }catch{/* unresolved cursor remains a manual review, never a guessed week */}
+            const autoCoach=s.kind==='cycle'&&s.issues.includes('AUTO_COACH_CONTINUATION_REQUIRES_REVIEW');
+            const unchangedAutoCoach=autoCoach&&saved?.nextEngineCycle?.autoCoach?.version===1&&
+                saved.nextEngineCycle.pendingPreferences===undefined;
             return {kind:s.kind,id:s.id,name,programCount:s.programIds.length,historyRows:s.historyRows,
-                current:p.activeSource?.kind===s.kind&&p.activeSource?.id===s.id,issues:[...s.issues]};
+                current:p.activeSource?.kind===s.kind&&p.activeSource?.id===s.id,issues:[...s.issues],nextWorkout,
+                ...(unchangedAutoCoach?{activationLimitation:'UNCHANGED_AUTO_COACH_ROUND_NOT_SUPPORTED'}:{})};
         });
         return {status:'initial_transfer_inventory_ready',sources,history:structuredClone(p.history),
             draftCount:p.drafts.length,customExerciseCount:p.customExerciseCount,gymCount:p.gymCount,

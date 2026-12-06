@@ -101,6 +101,16 @@ try{
             assert.equal(await page.evaluate(()=>!!document.querySelector('[data-view-frame]')),false);
             await clickText('Review saved training');
             await page.waitForFunction(()=>document.body.textContent.includes('1 saved training sources · 0 history records'),{timeout:20000});
+            const hints=await page.evaluate(()=>{
+                const active=document.querySelector('[data-transfer-active-source]');
+                const field=[...document.querySelectorAll('fieldset')].find(f=>f.querySelector('legend')?.textContent.includes('Active'));
+                const get=(name)=>[...field.querySelectorAll('label')].find(l=>l.textContent.startsWith(name))?.querySelector('select')?.value;
+                return {active:active?.textContent,disposition:get('Source disposition'),week:get('Current week'),rir:get('Engine effort ranges'),warmup:get('Warm-up checklist')};
+            });
+            assert.ok(hints.active?.includes('Next: Week 1'),JSON.stringify(hints));
+            assert.equal(hints.disposition,'migrate_suffix');assert.equal(hints.week,'include_unstarted');
+            assert.equal(hints.rir,'');assert.equal(hints.warmup,'');
+            console.log('TRANSFER_ACTIVE_CURSOR_HINTS',JSON.stringify(hints));
             for(const [width,height] of [[393,852],[360,640],[320,568]]){
                 await page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 const measured=await page.evaluate(()=>{

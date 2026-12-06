@@ -136,7 +136,7 @@ function QueuedTranslationFields({options,choices,onChange,disabled,onPreview,re
 }
 
 function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,review,onArchive,onInvalidate,archived}){
-    const [intent,setIntent]=useState({currentWeekMode:'',engineRirResolution:'',includeWarmups:'',permissions:{volume:false,deload:false,exercises:false,split:false,phase:false,frequency:false}});
+    const [intent,setIntent]=useState({currentWeekMode:source.nextWorkout?.currentWeekMode==='include_remaining'&&source.kind==='program'?'':source.nextWorkout?.currentWeekMode??'',engineRirResolution:'',includeWarmups:'',permissions:{volume:false,deload:false,exercises:false,split:false,phase:false,frequency:false}});
     const [seen,setSeen]=useState(false);
     const [queuedChoices,setQueuedChoices]=useState({});
     const [queuedDirty,setQueuedDirty]=useState(true);
@@ -145,7 +145,8 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
     const select=(title,key,options)=>_jsxs('label',{children:[title,_jsx(UiField,{as:'select',value:intent[key],disabled,onChange:e=>change(key,e.target.value),children:[_jsx('option',{value:'',disabled:true,children:'Choose…'}),...options.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})]});
     const current=seen?review:null;
     return _jsxs('details',{'data-continuous-source-review':source.id,children:[
-        _jsx('summary',{children:'Review continuous source · '+source.name}),
+        _jsx('summary',{children:'Review continuous source · '+source.name+(source.current?' · Active':'')}),
+        source.nextWorkout&&_jsx('p',{children:'Saved next workout: Week '+source.nextWorkout.week+' · '+source.nextWorkout.day+'. The review uses the saved training position.'}),
         _jsx('p',{children:'Preview only. Your current round, queued settings, saved history and current engine remain unchanged. A successful preview does not resolve the complete-library transfer.'}),
         _jsx('p',{children:mode==='guided'?'Endless maps to Guided continuous training.':'Saved Auto Coach maps to Auto Coach continuous training.'}),
         select('Current week','currentWeekMode',[['include_unstarted','Entire week is unstarted'],...(mode==='auto_coach'?[['include_remaining','Review remaining days']]:[])]),
@@ -300,7 +301,15 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         const id=++request.current;
         try{
             const r=await readInventory();
-            if(request.current===id)setResult(r);
+            if(request.current===id){
+                if(r?.status==='initial_transfer_inventory_ready'){
+                    const sources=[...r.sources].sort((a,b)=>Number(b.current)-Number(a.current));
+                    setChoices(Object.fromEntries(sources.filter(s=>s.current&&!s.issues.length&&s.nextWorkout).map(s=>[sourceKey(s),{
+                        disposition:'migrate_suffix',currentWeekMode:s.nextWorkout.currentWeekMode
+                    }])));
+                    setResult({...r,sources});
+                }else setResult(r);
+            }
         }catch{
             if(request.current===id)setResult({status:'unavailable',reason:'Inventory could not be read.'});
         }finally{if(request.current===id){running.current=false;setBusy(false);}}
@@ -345,6 +354,17 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         result&&_jsxs('div',{role:'status',className:'wpb-backup-review',children:ready?[
             _jsx('strong',{children:result.sources.length+' saved training sources · '+result.history.total+' history records'}),
             _jsx('p',{children:result.gymCount+' gyms · '+result.customExerciseCount+' custom exercises · '+result.draftCount+' drafts'}),
+            result.sources.find(s=>s.current)&&_jsxs('section',{'data-transfer-active-source':true,children:[
+                _jsx('h3',{children:'Your active training'}),
+                _jsx('strong',{children:result.sources.find(s=>s.current).name}),
+                result.sources.find(s=>s.current).nextWorkout&&_jsx('p',{children:'Next: Week '+result.sources.find(s=>s.current).nextWorkout.week+' · '+result.sources.find(s=>s.current).nextWorkout.day}),
+                _jsx('p',{children:'Your saved workouts and current position will be checked before any transfer.'})
+            ]}),
+            result.sources.some(s=>s.activationLimitation==='UNCHANGED_AUTO_COACH_ROUND_NOT_SUPPORTED')&&_jsxs('section',{'data-transfer-activation-blocker':true,role:'alert',children:[
+                _jsx('h3',{children:'Upgrade cannot be completed yet'}),
+                _jsx('p',{children:'These saved Auto Coach cycles have no queued next-round changes: '+result.sources.filter(s=>s.activationLimitation==='UNCHANGED_AUTO_COACH_ROUND_NOT_SUPPORTED').map(s=>s.name).join(', ')+'. This version cannot activate their unchanged renewal settings. You do not need to invent queued changes or delete any saved training.'}),
+                _jsx('p',{children:'You can inspect the preview, but keep training on the current engine until this limitation is resolved.'})
+            ]}),
             _jsx('ul',{children:result.sources.map(s=>_jsxs('li',{children:[
                 s.name+' · '+s.kind+(s.current?' · Current':''),
                 ' · '+s.programCount+' program'+(s.programCount===1?'':'s'),
@@ -359,12 +379,13 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         onInvalidate:()=>{setChoices(old=>({...old,[sourceKey(s)]:undefined}));setProgramming(null);resetContinuity();}}:{})},sourceKey(s)+result.inventoryFingerprint)),
             eligibleInventory&&result.sources.length>0&&_jsxs('div',{children:[
                 _jsx('h3',{children:'Review remaining programming'}),
-                _jsx('p',{children:'Choose how each saved source should be reviewed. A partial week uses this device’s local time zone. Unsupported prescriptions remain blocked; no data will be transferred.'}),
+                _jsx('p',{children:'Your active program is listed first. Where known, its saved training position is preselected. Review effort and warm-up options before previewing. No data will be transferred yet.'}),
                 ...result.sources.map(s=>{
                     const c=choices[sourceKey(s)]??{};
                     if(supportedContinuous(s))return _jsxs('fieldset',{children:[_jsx('legend',{children:s.name}),_jsx('p',{children:c.disposition==='migrate_continuous_rehearsal'?'Inactive archive selected. Activation remains blocked.':'Review the continuous source above and explicitly choose its inactive archive.'})]},sourceKey(s));
                     return _jsxs('fieldset',{children:[
-                        _jsx('legend',{children:s.name}),
+                        _jsx('legend',{children:s.name+(s.current?' · Active':'')}),
+                        s.nextWorkout&&_jsx('p',{children:'Saved next workout: Week '+s.nextWorkout.week+' · '+s.nextWorkout.day}),
                         select('Source disposition',c.disposition,[['migrate_suffix','Preserve remaining training'],...(s.kind==='cycle'?[['archive_completed_cycle','Archive completed inactive cycle']]:[])],v=>choose(s,'disposition',v)),
                         c.disposition==='migrate_suffix'&&_jsxs(_Fragment,{children:[
                             select('Current week',c.currentWeekMode,[['include_unstarted','Entire week is unstarted'],['include_remaining','Keep recorded sessions; review remaining days']],v=>choose(s,'currentWeekMode',v)),

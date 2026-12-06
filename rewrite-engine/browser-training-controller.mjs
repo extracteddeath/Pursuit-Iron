@@ -453,6 +453,17 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             const project=()=>request?.clockSample!==undefined?
                 applyClockedScheduledTraining(w,request,'start'):startScheduledWorkout(w,request);
             let r=project();
+            // Build an exact read-only start preview for each source-bound
+            // advanced row. Only accepting the complete preview may start.
+            // The scheduled owner recompiles each review at commit time.
+            const reviewedAdvanced=new Set();
+            while(r.reason==='EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED'&&reviewedAdvanced.size<request.equipment.length){
+                const {slotId,reviewed}=r.detail??{};
+                const binding=request.equipment.find(e=>e.slotId===slotId);
+                if(!binding||reviewedAdvanced.has(slotId)||reviewed?.status!=='legacy_advanced_issuance_review'||binding.legacyAdvancedApproval!==undefined)break;
+                reviewedAdvanced.add(slotId);binding.legacyAdvancedApproval={accepted:true,review:clone(reviewed)};
+                r=project();
+            }
             // Obtain the short-session review from the actual issuance
             // inputs, including warmups and protected work. Nothing is
             // committed here: the screen still requires explicit approval

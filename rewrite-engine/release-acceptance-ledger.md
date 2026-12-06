@@ -53,3 +53,9 @@ Do not merge, publish, or change production authority until the remaining accept
 - Latest migration-browser job 145892232817 passed at fbfbd7a (fresh install, durable plan selection, explicit constrained approval, offline reopen, migrated offline history/volume/strength/progress and recovery). Kernel workflow 47589488825: both paired benchmarks, both incumbent pilots and migration-browser passed; kernel job success at the time of review. These results do not cover later commits.
 - Temporary shortened workout selection now covers distinct directly focused muscles before allocating duplicate visits, retaining existing protected lifts, source programming, time caps, two-set accessory visits, and consent. The isolated change has a focused regression case; exact-head kernel and browser execution are pending. No standard construction targets were modified.
 - Next acceptance priority: test representative retained/locked Optimize and Refresh plus Auto Coach transitions, then actual progression, PR/plateau and extension/timer journeys (including interruption and offline cold reopen); audit constrained taper and dose disclosures separately. No release authorization.
+
+## Pair advisory operation parity follow-up
+
+- Extended advisory-only pairing to reviewed Optimize, Refresh, Restart, and continuous renewal outputs using the persisted authorization and construction permission. Edited operations only consider planned weeks in the review scope; continuous renewal only considers appended weeks. No historical prescriptions or audited time credits are changed.
+- Manual ownership and protected exercise markers exclude a row from optional pair suggestions. The advice is not an applied execution schedule or a guarantee of realized time savings.
+- Added targeted operation-level and continuous-renewal cases. Exact-head execution is required before certifying these changes. Production remains frozen.

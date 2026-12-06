@@ -761,13 +761,14 @@ async function reviewPlanOperationOnce(workspace,request){
         delete constructionInput.retentionWeeks;delete constructionInput.lockedWeeks;
         delete constructionInput.retainProtectedPredecessor;
         delete constructionInput.swapRetentionWeeks;
-        // A renewed block may retain an earlier reviewed effort target
-        // instead of the default for that week index. Reconstruct the
-        // exact consented row, not a regenerated phase-default row.
-        // Only recorded selections qualify; other rows still undergo
-        // the ordinary independent construction and exact roster audit.
-        if(swapEvidence&&request.exerciseSwap.replaceRecordedExerciseId!==undefined&&
-            request.exerciseSwap.prescriptionMode===undefined){
+        // A compatible exact swap changes the movement, not the existing
+        // prescription metadata (including its rep-range provenance).
+        // Reserve the reviewed replacement before independent construction,
+        // for both first-time and recorded swaps. Eligibility, time/stock,
+        // protected rows, unrelated rows and all ledger constraints remain
+        // subject to the same final exact audit. Catalog-adapted swaps use
+        // their existing separately reviewed prescription path.
+        if(swapEvidence&&request.exerciseSwap.prescriptionMode===undefined){
             const q=request.exerciseSwap,scope=new Set(request.scopeWeekIds);
             constructionInput.swapRetentionWeeks=source.weeks.map(old=>{
                 if(!scope.has(old.id))return null;

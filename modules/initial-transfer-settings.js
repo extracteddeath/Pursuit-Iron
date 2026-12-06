@@ -217,7 +217,7 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
         !assembly&&action('Review complete transfer',()=>run(false),busy||p.blockers.length>0,'primary'),
         assembly&&h('div',{'data-initial-assembly-review':true},h('h4',null,'Complete transfer ready for review'),
             h('p',null,assembly.proposal.planCount+' plans · '+assembly.proposal.archivedHistoryCount+' archived history records'),
-            h('p',null,'This saves the reviewed inactive candidate only. The original data stays intact; activation is a separate decision.'),
-            action('Save reviewed inactive transfer',()=>run(true),busy,'primary'),
+            h('p',null,'Your reviewed training will be saved without switching engines. Next, confirm the active program and next workout to activate. The original data stays intact.'),
+            action('Save and review activation',()=>run(true),busy,'primary'),
             action('Cancel complete review',clear,busy)));
 }

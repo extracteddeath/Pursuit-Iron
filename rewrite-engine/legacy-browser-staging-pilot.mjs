@@ -1138,7 +1138,7 @@ try{
                             await waitFrame(doc=>!doc.querySelector('[data-initial-assembly-review]'),'cancel complete review');
                             check(await probeInitial(indexedDB)===null,'cancelled review never initializes storage');
                             await click('Review complete transfer');
-                            await click('Save reviewed inactive transfer');
+                            await click('Save and review activation');
                             await waitFrame(doc=>doc.querySelector('[data-saved-initial-transfer-recovery]'),'saved candidate opens cold recovery');
                             const assembled=await probeInitial(indexedDB);
                             check(assembled?.initialTransferAssembly&&assembled.plans.length===2&&assembled.engineAuthority===undefined&&
@@ -1156,8 +1156,7 @@ try{
                                 assembled.injuryEvents.length===1,'rendered transfer retains exact gym identities, units and injury history');
                             check(!frame.contentDocument.querySelector('[data-view-frame]'),'saved candidate never mounts incumbent');
                             const {ENGINE_AUTHORITY_FENCE_KEY,ENGINE_WORKSPACE_DB}=await import('/modules/app-storage-ownership.js');
-                            await click('Review engine activation');
-                            const activation=await waitFrame(doc=>doc.querySelector('[data-initial-activation-review]'),'actual activation review');
+                            const activation=await waitFrame(doc=>doc.querySelector('[data-initial-activation-review]'),'automatic read-only activation review after save');
                             check(activation.textContent.includes('Current plan:')&&activation.textContent.includes('Next workout:')&&
                                 activation.textContent.includes('2 training plans · '+historyCount+' archived history records'),'review shows exact current plan and next workout');
                             check(localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&

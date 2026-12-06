@@ -119,9 +119,18 @@ function SavedTransferRecovery({transfer}){
         }
         finally{running.current=false;setBusy(false);}
     };
+    // Preparing the activation summary is read-only. The user has
+    // already chosen to save the candidate, not to switch writers.
+    // Prepare once on cold recovery; cancel/refresh remain intentional.
+    const preparedOnOpen=React.useRef(false);
+    React.useEffect(()=>{
+        if(preparedOnOpen.current)return;
+        preparedOnOpen.current=true;
+        if(ready&&review.proposal.sourceMatches)void run('review_activation');
+    },[]);
     return _jsxs("section",{className:"wpb-backup-review","data-saved-initial-transfer-recovery":true,children:[
-        _jsx("h2",{children:"Saved engine transfer"}),
-        _jsx("p",{children:"An approved replacement workspace was saved but has not been activated. Training is paused to preserve the original data."}),
+        _jsx("h2",{children:"Ready to switch engines"}),
+        _jsx("p",{children:"Your reviewed training has been saved safely. The current engine is unchanged until you confirm activation."}),
         ready?_jsxs("div",{children:[
             _jsx("p",{children:review.proposal.planCount+" training plans · "+review.proposal.archivedHistoryCount+" archived history records"}),
             _jsx("p",{children:review.proposal.sourceMatches?"The original saved data still matches the approved transfer.":"The original data has changed. This inactive transfer must be discarded and reviewed again."}),
@@ -133,13 +142,14 @@ function SavedTransferRecovery({transfer}){
                 !activation.proposal.hasGymRegistry&&_jsx('p',{children:'Equipment setup is required before starting a workout.'}),
                 _jsx('p',{children:'This switches training to the replacement engine on this device. The original archive is preserved, but the old engine will no longer open. If activation is interrupted, reopen the app to recover the reviewed transfer.'}),
                 _jsx(UiAction,{variant:'primary',disabled:busy,onClick:()=>run('activate'),children:'Activate reviewed engine'}),
-                _jsx(UiAction,{disabled:busy,onClick:resetActivation,children:'Cancel activation review'})
+                _jsx(UiAction,{disabled:busy,onClick:resetActivation,children:'Cancel activation review'}),
+                _jsx(UiAction,{variant:'text',disabled:busy,onClick:()=>{resetActivation();setConfirm(true);},children:'Review discard'})
             ]}):confirm?_jsxs("div",{children:[
                 _jsx("p",{children:"Discarding removes only this inactive replacement candidate. Your original training data is kept."}),
                 _jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>run('discard'),children:"Confirm discard and return to training"}),
                 _jsx(UiAction,{disabled:busy,onClick:()=>setConfirm(false),children:"Keep saved transfer"})
             ]}):_jsxs("div",{children:[
-                review.proposal.sourceMatches&&_jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>run('review_activation'),children:"Review engine activation"}),
+                review.proposal.sourceMatches&&_jsx(UiAction,{variant:"primary",disabled:busy,onClick:()=>run('review_activation'),children:busy?"Checking saved upgrade…":"Review engine activation"}),
                 _jsx(UiAction,{variant:"tonal",disabled:busy,onClick:()=>setConfirm(true),children:"Review discard"})
             ]})
         ]}):_jsx("p",{role:"alert",children:"The saved transfer could not be verified. Do not clear site data. "+(review?.reason??"")}),

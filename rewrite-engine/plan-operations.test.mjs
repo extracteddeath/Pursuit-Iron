@@ -360,3 +360,35 @@ test('approved generation cannot persist a rehashed stale or contracted executab
     altered.approvalFingerprint=await fingerprint(altered.proposal);
     assert.equal((await accept(empty,altered)).reason,'CONSTRUCTION_REVIEW_CHANGED');
 });
+
+
+test('authorized pair suggestions follow Optimize, Refresh and Restart without pairing protected or historical work',async()=>{
+    const w=workspace(),c=construction();
+    c.preferences={...preferences,allowSupersets:true};c.input.allowSupersets=true;
+    c.input.equipment.push('dumbbell');
+    c.input.athleteDoseBounds.push({id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3});
+    const phase=c.input.phases[0];
+    phase.visits.push({...phase.visits[0],id:'upper:curl',exerciseId:'db_curl'});
+    phase.minimumWorkingSets=phase.maximumWorkingSets=6;
+    const create=await reviewPlanOperation(w,request(w,'create_program',{preferences:c.preferences,construction:c}));
+    assert.equal(create.status,'operation_review',JSON.stringify(create));
+    assert.equal(create.proposal.transition.supersetAdvisory.weeks[0].sessions[0].pairs.length,1);
+    const applied=await accept(w,create);
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    const existing=applied.workspace;existing.plans[0].weeks[0].status='completed';
+    const before=structuredClone(existing),scope=[existing.plans[0].weeks[1].id];
+    for(const operation of ['optimize','refresh']){
+        const r=await reviewPlanOperation(existing,edit(existing,{operation,scopeWeekIds:scope,targetPolicyVersion:'rewrite-v2',construction:c}));
+        assert.equal(r.status,'operation_review',JSON.stringify(r));
+        assert.deepEqual(r.proposal.plan.weeks[0],existing.plans[0].weeks[0]);
+        const advisory=r.proposal.transition.supersetAdvisory;
+        assert.equal(advisory.auditedTimeCreditSeconds,0);
+        assert.deepEqual(advisory.weeks.map(x=>x.absoluteWeek),[2]);
+        assert.equal(advisory.weeks[0].sessions[0].pairs.length,1);
+        assert.equal((await accept(existing,r)).status,'operation_applied_for_persistence');
+    }
+    const restart=await reviewPlanOperation(existing,request(existing,'restart',{sourcePlanId:'p1',expectedPlanRevision:1,newPlanId:'p2',construction:c}));
+    assert.equal(restart.status,'operation_review',JSON.stringify(restart));
+    assert.equal(restart.proposal.transition.supersetAdvisory.weeks[0].sessions[0].pairs.length,1);
+    assert.deepEqual(existing,before);
+});

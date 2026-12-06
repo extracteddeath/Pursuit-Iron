@@ -29,6 +29,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
             (request.techniqueMigrationMode!==undefined&&request.techniqueMigrationMode!=='reviewed_replacement')||
             (request.advancedProgressionMode!==undefined&&request.advancedProgressionMode!=='reviewed_preservation')||
+            (request.repRangeMigrationMode!==undefined&&request.repRangeMigrationMode!=='reviewed_preservation')||
             (request.percentageBindings!==undefined&&!Array.isArray(request.percentageBindings))||
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             typeof request.preferences.includeWarmups!=='boolean')
@@ -145,6 +146,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             ...(request.effortProfileMode!==undefined?{effortProfileMode:request.effortProfileMode}:{}),
             ...(request.techniqueMigrationMode!==undefined?{techniqueMigrationMode:request.techniqueMigrationMode}:{}),
             ...(request.advancedProgressionMode!==undefined?{advancedProgressionMode:request.advancedProgressionMode}:{}),
+            ...(request.repRangeMigrationMode!==undefined?{repRangeMigrationMode:request.repRangeMigrationMode}:{}),
             ...(percentage?{percentageBindings:structuredClone(request.percentageBindings),percentageSuffixFingerprint:percentage.reviewFingerprint}:{}),
             ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};

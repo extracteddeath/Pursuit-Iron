@@ -216,6 +216,7 @@ function startWorkout(workspace,request,shadow){
     };
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
+        if(p?.legacyRepRangeException!==undefined)return fail('LEGACY_REP_RANGE_ISSUER_REVIEW_REQUIRED',{slotId:e.slotId,range:p.reps});
         if(p?.legacyAdvancedProgression!==undefined)return fail('LEGACY_ADVANCED_PROGRESSION_ISSUER_REQUIRED',{slotId:e.slotId,method:p.progressionMethod});
         if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
             return fail('PRESCRIPTION_REQUIRES_DEDICATED_ISSUER',e.slotId);

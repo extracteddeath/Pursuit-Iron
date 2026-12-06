@@ -44,7 +44,7 @@ export async function freshAuthorityFence(workspace){
 // issuer exists. Inspect the immutable staged candidate as well as live
 // plans: deletion or Optimize cannot manufacture authority for it.
 const hasPendingAdvanced=w=>[...(w?.plans??[]),...(w?.legacyLibraryStage?.batch?.results??[]).map(r=>r.candidate?.plan).filter(Boolean)]
-    .some(p=>p.weeks.some(week=>week.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyAdvancedProgression!==undefined))));
+    .some(p=>p.weeks.some(week=>week.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyAdvancedProgression!==undefined||e.prescription?.legacyRepRangeException!==undefined))));
 
 // Verify original migration provenance independently of the local origin
 // fence. A portable archive keeps its original migration receipt, but

@@ -2346,7 +2346,7 @@ try{
                     const requests=[{kind:'cycle',sourceId:built.cycle.id,newPlanId:planId,
                         currentWeekMode:'include_unstarted',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
                         techniqueMigrationMode:'reviewed_replacement',effortProfileMode:'reviewed_profile',manualRirMode:'preserve_range',
-                        advancedProgressionMode:'reviewed_preservation',preferences:{includeWarmups:false,split:'ulppl'}}];
+                        advancedProgressionMode:'reviewed_preservation',repRangeMigrationMode:'reviewed_preservation',preferences:{includeWarmups:false,split:'ulppl'}}];
                     const stage=await controller.reviewLegacyLibraryStage({inventory,requests});
                     check(stage.status==='library_stage_review',JSON.stringify(concise(stage)));
                     const staged=await controller.acceptLegacyLibraryStage({inventory,requests,review:stage,

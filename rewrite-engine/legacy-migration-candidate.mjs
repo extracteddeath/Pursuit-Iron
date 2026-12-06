@@ -36,6 +36,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
             (request.techniqueMigrationMode!==undefined&&request.techniqueMigrationMode!=='reviewed_replacement')||
             (request.advancedProgressionMode!==undefined&&request.advancedProgressionMode!=='reviewed_preservation')||
+            (request.repRangeMigrationMode!==undefined&&request.repRangeMigrationMode!=='reviewed_preservation')||
             (request.percentageBindings!==undefined&&!Array.isArray(request.percentageBindings))||
             !Array.isArray(request.catalog)||!Array.isArray(request.equipment)||
             !Array.isArray(request.excludedExerciseIds)||typeof request.allowBodyweight!=='boolean'||
@@ -130,11 +131,26 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         return fail('LEGACY_PAIR_ACTIVE_CLOCK_MISMATCH',{week:w.absoluteWeek,slot:row.slotId});
                     const loadingMode=t.loadingConvention==='bodyweight'?'bodyweight':'external_load';
                     const context={phase:w.phase,method:row.progressionStyle,sets:row.sets,reps:row.reps,rir};
+                    // Retain a specifically reviewed archival strength range
+                    // outside the preferred catalog window by one lower rep.
+                    // This is not a new-generation eligibility change or load
+                    // authorization. Both source and destination definitions
+                    // must agree on the same practical range.
+                    const outside=row.reps[0]<ex.practicalReps?.[0]||row.reps[1]>ex.practicalReps?.[1];
+                    const rangeException=outside&&request.repRangeMigrationMode==='reviewed_preservation'&&
+                        ex.flags?.compound&&old.flags?.compound&&equal(old.practicalReps,ex.practicalReps)&&
+                        ['primary_strength','secondary_strength'].includes(row.role)&&
+                        ['strength_accumulation','intensification','peak'].includes(w.phase)&&loadingMode==='external_load'&&
+                        !row.protected&&!pct&&!effort.profile&&!technique.protocol&&!row.supersetGroup&&
+                        row.reps[0]===ex.practicalReps[0]-1&&row.reps[1]>=ex.practicalReps[0]&&row.reps[1]<=ex.practicalReps[1];
                     if((!pct&&!advanced.context&&!validProgressionContext(context))||(loadingMode==='bodyweight'&&context.method!=='ladder')||
-                        row.reps[0]<ex.practicalReps?.[0]||row.reps[1]>ex.practicalReps?.[1])
+                        (outside&&!rangeException))
                         return fail('LEGACY_CONTEXT_NOT_REPRESENTABLE',{week:w.absoluteWeek,slot:row.slotId,exerciseId:row.exerciseId,
                             role:row.role,context,loadingMode,practicalReps:ex.practicalReps,advanced:advanced.context??null,
-                            contextValid:validProgressionContext(context)});
+                            contextValid:validProgressionContext(context),
+                            allRangeConflicts:requestedWeeks.flatMap(v=>v.sessions.flatMap(s=>s.rows.filter(r=>{
+                                const e=catalog.get(r.exerciseId);return e&&(r.reps[0]<e.practicalReps?.[0]||r.reps[1]>e.practicalReps?.[1]);
+                            }).map(r=>({week:v.absoluteWeek,phase:v.phase,slot:r.slotId,exerciseId:r.exerciseId,role:r.role,method:r.progressionStyle,reps:r.reps,practicalReps:catalog.get(r.exerciseId).practicalReps}))))});
                     const prescription={role:row.role,reps:structuredClone(row.reps),rir,restSeconds:row.restSeconds,
                         progressionMethod:row.progressionStyle,loadingMode,ownership:structuredClone(row.ownership),
                         legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',
@@ -143,8 +159,12 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         ...(technique.protocol?{advancedTechnique:technique.protocol,techniqueContext:{source:'authored',phase:w.phase,
                             experience:program.nextEngine.request.athlete.experience}}: {}),
                         ...(pct?{legacyPercentageReference:structuredClone(pct)}:{}),
-                        ...(advanced.context?{legacyAdvancedProgression:advanced.context}:{})};
-                    if(row.protected||effort.profile||technique.protocol||pct||advanced.context)protectedSlotIds.push(row.slotId);
+                        ...(advanced.context?{legacyAdvancedProgression:advanced.context}:{}),
+                        ...(rangeException?{legacyRepRangeException:{schemaVersion:1,phase:w.phase,exerciseId:row.exerciseId,slotId:row.slotId,
+                            savedRange:[...row.reps],catalogRange:[...ex.practicalReps],issuanceBlocked:true,mayAuthorizeLoad:false}}:{})};
+                    if(row.protected||effort.profile||technique.protocol||pct||advanced.context||rangeException)protectedSlotIds.push(row.slotId);
+                    if(rangeException)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId,field:'legacyRepRangeException',
+                        before:[...row.reps],after:structuredClone(prescription.legacyRepRangeException),issuanceBlocked:true});
                     if(advanced.context)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId,field:'advancedProgression',
                         before:row.progressionStyle,after:structuredClone(advanced.context),issuanceBlocked:true});
                     if(pct)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'percentageReference',

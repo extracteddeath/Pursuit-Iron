@@ -5,7 +5,7 @@ import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
-const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
+const verifyStartup=true;
 let startupNetworkBlocked=false;
 const server=createServer(async(req,res)=>{
     try{
@@ -51,13 +51,13 @@ try{
             const api=await import('/modules/engine-api.js');
             const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
             const {reviewAutoCoachUnchangedRequest}=await import('/modules/next-engine/cycle-runtime-adapter.js');
-            const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
+            const {createAppStorageOwnership,inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
             const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
             const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
             const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
             const {reviewInitialContinuousSource}=await import('/rewrite-engine/legacy-continuous-transfer.mjs');
             const {reviewInitialTransferContinuity,reviewInitialTransferAssembly}=await import('/rewrite-engine/legacy-library-stage.mjs');
-            const {reviewBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
+            const {resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
             const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
             const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
             const {calendarToday}=await import('/rewrite-engine/training-calendar.mjs');
@@ -107,13 +107,49 @@ try{
                 store=await open();
                 const saved=await store.initializeReviewedTransfer({storage:localStorage,request:assemblyRequest,review:assembly,approval:{accepted:true,fingerprint:assembly.approvalFingerprint}});
                 check(saved.status==='initial_transfer_saved',JSON.stringify(concise(saved)));
-                store.close();store=await open();
-                const initial=await store.read(),handoff=await reviewBrowserEngineHandoff(initial,localStorage,owner,{operationId:'unchanged-handoff'});
-                check(handoff.status==='engine_handoff_review',JSON.stringify(concise(handoff)));
+                const initial=await store.read(),initialHash=await fingerprint(initial);
                 check(initial.plans.length===2&&initial.legacyLibraryMaterialization.selectedPlanId===assembly.proposal.selectedPlanId,'both sources and selected fixed plan retained');
-                const result=await commitBrowserEngineHandoff(store,localStorage,owner,{operationId:'unchanged-handoff',review:handoff,approval:{accepted:true,fingerprint:handoff.approvalFingerprint}});
-                check(result.status==='engine_handoff_committed',JSON.stringify(concise(result)));
-                store.close();store=await open();
+                store.close();store=null;await owner.release();
+                // Use the actual production startup and rendered confirmation,
+                // rather than directly calling the handoff transaction.
+                const frame=document.createElement('iframe');
+                frame.style.cssText='width:393px;height:852px;border:0';
+                frame.src='/startup/index.html#engine-transfer-review';document.body.append(frame);
+                try{
+                    const wait=async(fn,description)=>{
+                        const until=performance.now()+45000;
+                        while(performance.now()<until){
+                            const doc=frame.contentDocument,value=doc&&fn(doc);
+                            if(value)return value;
+                            await new Promise(r=>setTimeout(r,30));
+                        }
+                        throw Error(description+': '+frame.contentDocument?.body?.textContent?.slice(-2500));
+                    };
+                    const button=(doc,title,scope='button')=>[...doc.querySelectorAll(scope)].find(b=>b.textContent.trim()===title&&!b.disabled);
+                    const click=async(title,scope)=>(await wait(doc=>button(doc,title,scope),title)).click();
+                    const review=await wait(doc=>doc.querySelector('[data-initial-activation-review]'),'automatic activation preview');
+                    check(review.textContent.includes('Current plan:')&&review.textContent.includes('Next workout:')&&review.textContent.includes('2 training plans'),'named summary and exact library count');
+                    check(localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&localStorage.getItem('wpb:v1')===raw&&
+                        await fingerprint(await inspectExistingEngineWorkspace(indexedDB))===initialHash,'automatic activation review is read-only');
+                    await click('Cancel activation review');
+                    await wait(doc=>!doc.querySelector('[data-initial-activation-review]'),'cancel activation');
+                    check(localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&
+                        await fingerprint(await inspectExistingEngineWorkspace(indexedDB))===initialHash,'canceled review preserves candidate');
+                    await click('Review engine activation');await click('Activate reviewed engine');
+                    await wait(doc=>doc.querySelector('[data-next-session]'),'actual rewritten Home');
+                    await click('Profile','.wpb-rewrite-nav button');
+                    const management=await wait(doc=>doc.querySelector('[data-rewrite-engine-management]'),'rewritten engine management');
+                    check(management.textContent.includes('Rewritten engine active')&&management.textContent.includes('no separately verified candidate available'),'truthful active engine identity');
+                    console.log('UNCHANGED_AUTO_COACH_RENDERED_ACTIVATION',JSON.stringify({automaticPreview:true,readOnly:true,cancelPreserved:true,explicitActivation:true,engineManagement:true}));
+                }finally{
+                    frame.remove();
+                    const until=performance.now()+5000;
+                    while(true){try{await owner.acquire();break;}catch(error){
+                        if(error.code!=='APP_STORAGE_BUSY'||performance.now()>until)throw error;
+                        await new Promise(r=>setTimeout(r,30));
+                    }}
+                }
+                store=await open();
                 let current=await store.read();
                 check((await resolveBrowserEngineAuthority(current,localStorage,owner)).status==='rewrite_authority_ready'&&localStorage.getItem('wpb:v1')===raw,'cold authority and original raw storage');
                 console.log('UNCHANGED_AUTO_COACH_AUTHORITY',JSON.stringify({plans:current.plans.length,selected:current.legacyLibraryMaterialization.selectedPlanId,noQueue:true,sourceRequestFingerprint:await fingerprint(source.request)}));

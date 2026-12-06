@@ -352,7 +352,9 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
         if(inventory.inventoryFingerprint!==inventoryFingerprint||
             await fingerprint(original)!==p.rawFingerprint||!ownership.writable())
             return fail('LEGACY_LIBRARY_INVENTORY_STALE');
-        if(p.blockers.length)return fail('LEGACY_LIBRARY_BLOCKERS_REQUIRE_RESOLUTION');
+        // Only exact, explicitly accepted continuous dispositions may resolve source blockers.
+        // Global blockers still refuse before construction.
+        if(p.blockers.some(b=>b.reason!=='LEGACY_SOURCE_REQUIRES_REVIEW'))return fail('LEGACY_LIBRARY_BLOCKERS_REQUIRE_RESOLUTION');
         const identity=x=>JSON.stringify([x.kind,x.sourceId??x.id]);
         if(!Array.isArray(choices)||!choices.length||choices.length!==p.sources.length||
             new Set(choices.map(identity)).size!==choices.length||
@@ -365,7 +367,9 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
                 if(s.kind!=='cycle')return fail('COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE');
                 requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition});continue;
             }
-            if(q.disposition!=='migrate_suffix'||!['include_unstarted','include_remaining'].includes(q.currentWeekMode)||
+            const continuous=q.disposition==='migrate_continuous_rehearsal';
+            if(continuous&&q.acceptInactiveSourceArchive!==true)return fail('EXPLICIT_INACTIVE_CONTINUOUS_ARCHIVE_CONSENT_REQUIRED');
+            if((!continuous&&q.disposition!=='migrate_suffix')||!['include_unstarted','include_remaining'].includes(q.currentWeekMode)||
                 !['lower','upper','exact_only'].includes(q.engineRirResolution)||typeof q.includeWarmups!=='boolean'||
                 (q.manualRirMode!==undefined&&q.manualRirMode!=='preserve_range')||
                 (q.effortProfileMode!==undefined&&q.effortProfileMode!=='reviewed_profile')||
@@ -379,6 +383,13 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
             const saved= s.kind==='cycle'?parsed.cycles.find(c=>c.id===s.id):programs[0];
             const split=programs[0]?.config?.split;
             const planId='legacy:'+s.kind+':'+(await fingerprint([s.kind,s.id])).slice(0,40);
+            if(continuous){
+                requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition,newPlanId:planId,
+                    targetPolicyVersion:'rewrite-v1',acceptInactiveSourceArchive:true,configuration:structuredClone(q.configuration),
+                    currentWeekMode:q.currentWeekMode,engineRirResolution:q.engineRirResolution,includeWarmups:q.includeWarmups,
+                    ...Object.fromEntries(['currentWeekTimeZone','manualRirMode','effortProfileMode','techniqueMigrationMode','advancedProgressionMode','repRangeMigrationMode','pairTransitionSeconds','queuedRenewalChoices'].filter(k=>q[k]!==undefined).map(k=>[k,structuredClone(q[k])]))});
+                continue;
+            }
             requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition,newPlanId:planId,
                 targetPolicyVersion:'rewrite-v1',currentWeekMode:q.currentWeekMode,
                 ...(q.currentWeekMode==='include_remaining'?{currentWeekTimeZone:q.currentWeekTimeZone}:{}),
@@ -396,6 +407,10 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
         }
         const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
         if(batch.status!=='legacy_library_candidates_reviewed')return batch;
+        if(p.blockers.length){
+            const {unresolvedStageBlockers}=await import('./legacy-library-stage.mjs');
+            if(unresolvedStageBlockers(p,batch.packet).length)return fail('LEGACY_LIBRARY_BLOCKERS_REQUIRE_RESOLUTION');
+        }
         if(!ownership.writable()||!sameRaw(original,readRaw(storage)))return fail('LEGACY_LIBRARY_INVENTORY_STALE');
         return {status:'initial_transfer_prepared',inventory,requests,batch};
     }catch(error){return fail('LEGACY_LIBRARY_CANDIDATE_REVIEW_FAILED',String(error?.message??error));}
@@ -411,7 +426,8 @@ export async function reviewInitialTransferProgramming(storage,options={}){
             if(r.status==='source_unresolved')return {...entry,reason:r.reason,
                 detailReason:typeof r.detail?.reason==='string'?r.detail.reason:null};
             if(r.status==='completed_cycle_archived')return {...entry,historyRows:r.evidence.historyRows};
-            return {...entry,protectedThrough:r.protectedThrough,
+            return {...entry,protectedThrough:r.protectedThrough??null,
+                ...(r.continuousRehearsal?{continuousRehearsal:true,mode:r.candidate.mode,renewalRequirements:structuredClone(r.candidate.renewalRequirements)}:{}),
                 weeks:r.candidate.plan.weeks.map((w,i)=>({legacyWeek:r.candidate.mapping[i].legacyAbsoluteWeek,
                     phase:w.phase,workingSets:w.audit.workingSets,
                     sessions:w.sessions.map(s=>({dayId:s.dayId,workingSets:s.exercises.reduce((n,e)=>n+e.sets,0)}))})),

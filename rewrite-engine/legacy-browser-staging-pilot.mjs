@@ -92,7 +92,12 @@ try{
                     const chain=[];for(let p=el;p;p=p.parentElement)chain.unshift(p);
                     const bg=chain.reduce((b,p)=>blend(rgba(getComputedStyle(p).backgroundColor),b),[255,255,255]);
                     const fg=blend(rgba(getComputedStyle(el).color),bg),a=lum(fg),b=lum(bg),rect=el.getBoundingClientRect();
-                    return {label:el.textContent.trim()||el.placeholder,width:rect.width,height:rect.height,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+                    const style=getComputedStyle(el);
+                    return {label:el.textContent.trim()||el.placeholder,width:rect.width,height:rect.height,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),
+                        ink:style.color,fill:style.backgroundColor,fg,bg,transition:style.transitionProperty,
+                        running:el.getAnimations().map(a=>({type:a.constructor.name,property:a.transitionProperty,state:a.playState})),
+                        roles:Object.fromEntries(['--pi-color-control','--pi-color-on-control','--pi-color-active','--pi-color-on-active','--wpb-theme-text','--wpb-theme-card-high'].map(k=>[k,style.getPropertyValue(k)])),
+                        ancestors:chain.map(p=>({tag:p.tagName,fill:getComputedStyle(p).backgroundColor,opacity:getComputedStyle(p).opacity}))};
                 });
             const selected=nav.querySelector('[aria-pressed=true]')?.getBoundingClientRect(),bounds=nav.getBoundingClientRect();
             return {width:innerWidth,theme:document.documentElement.style.colorScheme,controls,
@@ -310,6 +315,12 @@ try{
                 await page.click('[data-rewrite-theme-option="graphite"]');
                 await page.waitForFunction(()=>document.documentElement.style.colorScheme==='dark',{timeout:30000});
                 assert.deepEqual(await probe(),selected);
+                const immediate=await mobileControls();
+                console.log('REWRITE_DARK_CONTRAST_IMMEDIATE',JSON.stringify(immediate));
+                // Capture settled paint as well, without hiding an immediate failure.
+                await page.evaluate(async()=>{await Promise.all(document.getAnimations().filter(a=>a.constructor.name==='CSSTransition').map(a=>a.finished.catch(()=>{})));});
+                console.log('REWRITE_DARK_CONTRAST_SETTLED',JSON.stringify(await mobileControls()));
+                assert.ok(immediate.controls.every(c=>c.contrast>=4.5),JSON.stringify(immediate));
                 mobileSamples.push(await checkMobileControls());
                 // A deep destination is automatically revealed. Use an
                 // actual touch tap on the last tab after scrolling the strip.

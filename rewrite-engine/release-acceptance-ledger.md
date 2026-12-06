@@ -27,8 +27,8 @@ These results apply to that tested checkpoint. Latest changes require exact-head
 
 | Area | Remaining evidence required |
 | --- | --- |
-| Constrained quality | Review all 24 alternatives against actual volume, direct regional work, focus balance, phase continuity and prescription quality; final 40-minute Full Body conflict remains. |
-| Standard quality | Final 45-output regression plus actual full exercise, set, rep, effort and progression comparison. |
+| Constrained quality | Review all 24 alternatives against actual volume, direct regional work, focus balance, phase continuity and prescription quality; extreme 40-minute Full Body request has an actionable refusal; do not reopen repeated search tuning absent new evidence. |
+| Standard quality | Final-head 45-output fingerprint comparison against focused-prescription-baseline.json; also verify comparative programming quality. |
 | Creation / Optimize / Refresh / Auto Coach | Equivalent program quality for comparable intent, complete migration and retention scenarios, no destructive refresh, no unapproved phase or split drift. |
 | Progression / PR / plateau | Actual-load, rep, volume and e1RM records, flexible rep progression and no plateau on genuine improvement; verify UI and persisted history. |
 | Live coaching / rest / amplifiers | Complete timing, recovery and offline interruption journeys, explicit rest and technique rules, last-working-set amplifier basis; no automatic unsafe or unapproved alterations. |
@@ -38,3 +38,11 @@ These results apply to that tested checkpoint. Latest changes require exact-head
 | Native | Kotlin parity remains a later milestone; do not certify native from web results. |
 
 Do not merge, publish, or change production authority until the remaining acceptance is complete and explicitly approved.
+
+## 2026-12-05 follow-up: short-session stopping decision and broader features
+
+- At ca2697a, exact-head kernel 47583404889 passed all six jobs. Matrix 47583404895 reports 45 standard outputs, 24 constrained review alternatives and one unresolved request, zero recorded prescription violations. Both SHORT_PLACEMENT_COMPARISON variants failed despite retaining the four lift exposures and set counts. Treat the specific 3 x 40-minute Full Body request as an actionable construction refusal, not a general impossibility result. Recommend extra time or a reviewed change in priorities/required exposures. Do not keep modifying physiological estimates to force this case to pass.
+- focused-prescription-baseline.json captures all 45 SHA-256 fingerprints of actual standard sessions, phase and construction limits from ca2697a. Matrix 47589079350 confirms 45 matches, zero baseline regressions and zero recorded prescription violations. Any intentional future standard prescription change requires documented quality comparison and explicit baseline revision; no automatic baseline updates.
+- Authorized superset comparisons in 47589079350 (3-day PPL 60 min and 5-day ULPPL 60 min): same actual sessions and audits as disabled cases. Hypothetical accessory-pair savings are approximately 25–27 and 44–45 minutes per hypertrophy week respectively. Advisory only, no audited time credit, no automatic pairing or additional sets. Existing pair runtime supports explicit fixed schedules; automatic selection/application and observed recovery need separate acceptance. All six jobs in kernel 47589079353 passed.
+- Follow-up commits add comparable positional working-set improvement evidence (excluding mere permutations of identical work), and use canonical direct regional credit when selecting temporary shortened workouts. Latest exact-head test and browser verification still required. The opt-in pairing panel is now covered by an additional browser journey; verify the result before certification.
+- Keep reviewing actual progression, refresh/optimize/restart and Auto Coach continuity; no evidence of feature absence should be assumed merely from a pending test. Do not mark premium mobile, full approved parity or final release readiness complete until end-to-end evidence is collected.

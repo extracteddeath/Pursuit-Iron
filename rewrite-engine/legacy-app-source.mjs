@@ -370,6 +370,8 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
                 (q.manualRirMode!==undefined&&q.manualRirMode!=='preserve_range')||
                 (q.effortProfileMode!==undefined&&q.effortProfileMode!=='reviewed_profile')||
                 (q.techniqueMigrationMode!==undefined&&q.techniqueMigrationMode!=='reviewed_replacement')||
+                (q.advancedProgressionMode!==undefined&&q.advancedProgressionMode!=='reviewed_preservation')||
+                (q.repRangeMigrationMode!==undefined&&q.repRangeMigrationMode!=='reviewed_preservation')||
                 (q.pairTransitionSeconds!==undefined&&(!Number.isSafeInteger(q.pairTransitionSeconds)||q.pairTransitionSeconds<5||q.pairTransitionSeconds>120))||
                 (q.currentWeekMode==='include_remaining'&&(typeof q.currentWeekTimeZone!=='string'||!q.currentWeekTimeZone)))
                 return fail('REVIEWED_MIGRATION_INTENT_REQUIRED');
@@ -384,6 +386,8 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
                 ...(q.manualRirMode!==undefined?{manualRirMode:q.manualRirMode}:{}),
                 ...(q.effortProfileMode!==undefined?{effortProfileMode:q.effortProfileMode}:{}),
                 ...(q.techniqueMigrationMode!==undefined?{techniqueMigrationMode:q.techniqueMigrationMode}:{}),
+                ...(q.advancedProgressionMode!==undefined?{advancedProgressionMode:q.advancedProgressionMode}:{}),
+                ...(q.repRangeMigrationMode!==undefined?{repRangeMigrationMode:q.repRangeMigrationMode}:{}),
                 ...(q.pairTransitionSeconds!==undefined?{pairTransitionSeconds:q.pairTransitionSeconds}:{}),preferences:{
                     name:typeof saved?.name==='string'&&saved.name.trim()?saved.name:s.id,
                     ...(typeof split==='string'&&programs.every(x=>x.config?.split===split)?{split}:{}),
@@ -415,7 +419,9 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                 preservedRepresentations:r.candidate.plan.weeks.flatMap((w,i)=>w.sessions.flatMap(s=>s.exercises.flatMap(e=>{
                     const p=e.prescription,where={legacyWeek:r.candidate.mapping[i].legacyAbsoluteWeek,dayId:s.dayId,slotId:e.slotId};
                     return [...(p.manualRirRange?[{...where,field:'manual RIR range',value:p.manualRirRange}]:[]),
-                        ...(p.legacyEffortProfile?[{...where,field:'progressive RIR profile',value:p.legacyEffortProfile.ranges}]:[])];
+                        ...(p.legacyEffortProfile?[{...where,field:'progressive RIR profile',value:p.legacyEffortProfile.ranges}]:[]),
+                        ...(p.legacyAdvancedProgression?[{...where,field:'saved '+p.legacyAdvancedProgression.method+' progression',value:{reps:p.reps,rirRange:p.legacyAdvancedProgression.rirRange,sets:e.sets,loadingConvention:p.legacyAdvancedProgression.loadingConvention,requiresReviewedIssuance:true}}]:[]),
+                        ...(p.legacyRepRangeException?[{...where,field:'saved rep-range exception',value:{savedRange:p.legacyRepRangeException.savedRange,catalogRange:p.legacyRepRangeException.catalogRange,requiresReviewedIssuance:true}}]:[])];
                 }))),
                 representationDetails:r.candidate.representationChanges.map(c=>({
                     legacyWeek:c.absoluteWeek,dayId:c.dayId??null,slotId:c.slotId??null,field:c.field,

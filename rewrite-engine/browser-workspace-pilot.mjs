@@ -939,7 +939,100 @@ export async function runBrowserAutoCoachPilot(){
         check(w.finishedWorkouts.length===4&&w.coachingReceipts.length===8,'exactly four actual sessions and eight receipts');
         check(same(w.plans[0].weeks.map(v=>v.audit.workingSets),[8,8,4,8]),'complete dose sequence');
         check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'legacy untouched');
-        return {coachJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        // A separately reviewed fixed pair exercises the real runtime,
+        // persisted clock, screen focus and completion controls. This is
+        // not automatic application of the advisory-only pair suggestions.
+        const coachFinished=structuredClone(w);
+        const pairPrefs={...preferences,allowSupersets:true};
+        const pairInput=structuredClone(input);
+        pairInput.allowSupersets=true;
+        const pairPhase=pairInput.phases[0];
+        pairPhase.id='paired-h';pairPhase.weeks=1;
+        pairPhase.visits=pairPhase.visits.map(v=>({...v,requiredSets:3,minimumVisitSets:3,maximumSets:3}));
+        pairPhase.minimumWorkingSets=pairPhase.maximumWorkingSets=6;
+        pairPhase.pairs=[{id:'browser-arms',kind:'superset',optionIds:pairPhase.visits.map(v=>v.id),transitionSeconds:10}];
+        const pairReview=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:w.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-pair',preferences:pairPrefs,
+            construction:{kind:'explicit',preferences:pairPrefs,input:pairInput},calendar:{}});
+        check(pairReview.status==='operation_review',JSON.stringify(pairReview));
+        check((await controller.acceptPlan(pairReview,approved(pairReview),'browser-pair-create')).status==='transaction_committed','paired plan committed');
+        const pairDay='2026-12-29',pairWall=Date.parse(pairDay+'T15:00Z');
+        let pairSample={timebaseId:'paired-a',wallMs:pairWall,elapsedMs:0};
+        const pairUI=()=>createTrainingScreenSession(controller,{today:()=>pairDay,clock:()=>pairSample,
+            newId:()=> 'paired-ui-'+(++ids)});
+        let pairedUI=pairUI();
+        const chosen=await pairedUI.select('browser-pair');
+        check(chosen.status==='training_screen_ready'&&chosen.selectedPlanId==='browser-pair','paired plan selected');
+        const pairWorkspace=await store.read(),pairPlan=pairWorkspace.plans.find(p=>p.id==='browser-pair');
+        const pairNext=calendarToday(pairPlan,pairDay).next,pairSession=pairPlan.weeks[0].sessions[0];
+        check(pairSession.executionGroups?.length===1,'actual constructed pair schedule');
+        const pairStart={expectedWorkspaceRevision:pairWorkspace.revision,expectedPlanRevision:pairPlan.revision,planId:pairPlan.id,
+            sessionId:pairNext.id,workoutId:'browser-paired-workout',today:pairDay,issuedAt:pairWall,clockSample:pairSample,
+            equipment:pairSession.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:'pair-'+e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))};
+        const pairPreview=await controller.reviewStart(pairStart);
+        check(pairPreview.status==='workout_start_review',JSON.stringify(pairPreview));
+        check((await controller.start(pairStart)).status==='training_ready','paired issuance');
+        const pairIssued=await store.read(),pairOrder=pairIssued.activeWorkout.executionGroups[0].rowIds;
+        check(pairOrder.length===6&&same(pairPreview.rows,pairIssued.activeWorkout.rows),'exact paired issuance');
+        const pairHost=document.createElement('div');document.body.append(pairHost);
+        let pairRoot=createRoot(pairHost);
+        const pairButton=title=>[...pairHost.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+        const pairRow=id=>[...pairHost.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
+        const pairWait=async(predicate,message)=>{
+            const until=globalThis.performance.now()+8000;
+            while(globalThis.performance.now()<until){const v=predicate();if(v)return v;await new Promise(r=>setTimeout(r,20));}
+            throw Error(message+' '+pairHost.textContent);
+        };
+        const tick=ms=>{pairSample={...pairSample,wallMs:pairSample.wallMs+ms,elapsedMs:pairSample.elapsedMs+ms};};
+        const submit=async id=>{
+            const form=await pairWait(()=>pairRow(id)?.querySelector('form'),'next executable pair member');
+            form.requestSubmit();
+            await pairWait(()=>pairRow(id)?.dataset.rowStatus==='performed'||!pairRow(id),'paired row resolved');
+            const saved=await store.read();
+            check(saved.activeWorkout.rows.find(r=>r.id===id).status==='performed','actual paired row persisted');
+            return saved;
+        };
+        try{
+            pairRoot.render(createElement(RewriteTrainingScreen,{session:pairedUI}));
+            await pairWait(()=>pairRow(pairOrder[0])?.querySelector('form'),'paired workout rendered');
+            check(!pairRow(pairOrder[1])?.querySelector('form')&&pairRow(pairOrder[1])?.querySelector('[data-group-order-blocked]'),
+                'out of sequence member blocked before first set');
+            (await pairWait(()=>pairButton('Focus mode'),'paired focus')).click();
+            await pairWait(()=>pairButton('Show all exercises'),'focus enabled');
+            tick(35000);
+            const firstPair=await submit(pairOrder[0]);
+            await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'focus alternates to second exercise');
+            check(firstPair.activeWorkout.timer.nextRowId===pairOrder[1]&&!pairRow(pairOrder[2]),
+                'focus and structured timer agree on next member');
+            pairRoot.unmount();pairRoot=null;
+            store.close();store=await open();controller=createBrowserTrainingController(store);
+            check(same(firstPair,await store.read()),'paired rows and rest survive cold reopen');
+            pairSample={timebaseId:'paired-b',wallMs:pairSample.wallMs+600000,elapsedMs:0};
+            pairedUI=pairUI();pairRoot=createRoot(pairHost);
+            pairRoot.render(createElement(RewriteTrainingScreen,{session:pairedUI}));
+            const recoveryButton=await pairWait(()=>pairButton('Restart remaining rest'),'structured rest recovery rendered');
+            check(!pairButton('Dismiss countdown'),'cannot dismiss unknown structured rest');
+            recoveryButton.click();
+            await pairWait(()=>!pairButton('Restart remaining rest')&&pairHost.querySelector('[data-rest-timer]')?.textContent.includes('seconds remaining'),
+                'structured timer recovered');
+            const recoveredPair=await store.read();
+            check(same(recoveredPair.activeWorkout.rows,firstPair.activeWorkout.rows)&&
+                recoveredPair.activeWorkout.timer.nextRowId===pairOrder[1],'recovery retains exact pair order and actuals');
+            (await pairWait(()=>pairButton('Focus mode'),'focus on reopened workout')).click();
+            await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'reopened focus selects second member');
+            for(const id of pairOrder.slice(1)){tick(180000);await submit(id);}
+            (await pairWait(()=>pairButton('Finish workout'),'all paired sets complete')).click();
+            await pairWait(()=>pairButton('Home')&&!pairHost.querySelector('[data-row-id]'),'paired finish');
+            const pairedFinished=await store.read();
+            check(!pairedFinished.activeWorkout&&pairedFinished.finishedWorkouts.length===coachFinished.finishedWorkouts.length+1&&
+                pairedFinished.coachingReceipts.length===coachFinished.coachingReceipts.length+2&&
+                same(pairedFinished.plans.find(p=>p.id==='browser-coach'),coachFinished.plans[0])&&
+                same(pairedFinished.finishedWorkouts.slice(0,-1),coachFinished.finishedWorkouts),
+                'paired finish adds real receipts and preserves coach history');
+        }finally{pairRoot?.unmount();pairHost.remove();}
+        w=coachFinished;
+        return {coachJourney:true,pairedWorkoutJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

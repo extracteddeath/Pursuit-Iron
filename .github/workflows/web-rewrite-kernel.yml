@@ -17,7 +17,9 @@ permissions:
 jobs:
   kernel:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The actual 491-test suite, benchmark and disposable package verifier
+    # all finished in the previous run, but cleanup crossed the 5m job cap.
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

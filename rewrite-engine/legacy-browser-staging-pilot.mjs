@@ -2751,25 +2751,40 @@ try{
                         const topology=await wait(()=>host.querySelector('[data-queued-topology-review]'),'queued topology panel');
                         for(const checkbox of topology.querySelectorAll('input[type=checkbox]'))checkbox.click();
                         (await wait(()=>button('Review saved next round'))).click();
-                        let consent=await wait(()=>host.querySelector('[data-queued-round-consent]'),'first queued consent review',120000);
+                        // The review renders before the command's final durable
+                        // screen read settles. A visible disabled checkbox is
+                        // not a completed interaction: wait for both controls.
+                        const readyConsent=()=>{
+                            const panel=host.querySelector('[data-queued-round-consent]');
+                            const boxes=panel?[...panel.querySelectorAll('input[type=checkbox]')]:[];
+                            return boxes.length===2&&boxes.every(b=>!b.disabled)?panel:null;
+                        };
+                        let consent=await wait(readyConsent,'first interactive queued consent review',120000);
                         check(consent.textContent.includes('4 days per week')&&consent.textContent.toLowerCase().includes('direct lats'),'exact queued preference and dose visible');
                         check(!button('Apply consented next round'),'both consents required');
                         consent.querySelectorAll('input[type=checkbox]')[0].click();
+                        await wait(()=>consent.querySelectorAll('input[type=checkbox]')[0].checked,'preference consent visibly selected');
                         check(!button('Apply consented next round'),'preference consent alone cannot apply');
-                        (await wait(()=>button('Cancel review'))).click();
-                        await wait(()=>!host.querySelector('[data-queued-round-consent]'));
+                        (await wait(()=>button('Cancel review'),'interactive queued cancel')).click();
+                        await wait(()=>!host.querySelector('[data-queued-round-consent]'),'queued cancellation closes review');
                         check(await fingerprint(await queuedStore.read())===queueHash,'cancelled queue does not mutate');
                         (await wait(()=>button('Review saved next round'))).click();
-                        consent=await wait(()=>host.querySelector('[data-queued-round-consent]'),'second queued consent review',120000);
-                        for(const checkbox of consent.querySelectorAll('input[type=checkbox]'))checkbox.click();
-                        (await wait(()=>button('Apply consented next round'))).click();
+                        consent=await wait(readyConsent,'second interactive queued consent review',120000);
+                        const queueConsentBoxes=[...consent.querySelectorAll('input[type=checkbox]')];
+                        check(queueConsentBoxes.every(b=>!b.checked),'cancelled consent is not inherited');
+                        for(const checkbox of queueConsentBoxes){
+                            checkbox.click();
+                            await wait(()=>checkbox.checked,'individual queued consent visibly selected');
+                        }
+                        console.log('REWRITE_LIFECYCLE_QUEUED_BOTH_CONSENTS_SELECTED');
+                        (await wait(()=>button('Apply consented next round'),'queued apply enabled')).click();
                         for(let attempt=0;attempt<400;attempt++){
                             queuedWorkspace=await queuedStore.read();
                             if(queuedWorkspace.plans[0].legacyQueuedRenewal)break;
                             await new Promise(resolve=>setTimeout(resolve,100));
                         }
                         check(!!queuedWorkspace.plans[0].legacyQueuedRenewal&&queuedWorkspace.plans[0].weeks.length===queueBefore.plans[0].weeks.length+9,
-                            'rendered separate consent commits actual queued round');
+                            'rendered separate consent commits actual queued round: '+host.textContent.slice(0,1200));
                         check(await fingerprint(queuedWorkspace.coachingReceipts)===await fingerprint(queueBefore.coachingReceipts)&&
                             await fingerprint(queuedWorkspace.finishedWorkouts)===await fingerprint(queueBefore.finishedWorkouts)&&
                             await fingerprint(queuedWorkspace.legacyLibraryStage)===await fingerprint(queueBefore.legacyLibraryStage)&&

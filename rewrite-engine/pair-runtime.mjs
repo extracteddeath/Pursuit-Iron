@@ -18,7 +18,7 @@ export function compileRuntimeGroups(input,rows){
             return bad('INVALID_EXECUTION_GROUP');
         const [a,b]=g.optionIds.map(s=>exercises.get(s));
         const [ar,br]=g.optionIds.map(s=>rows.filter(r=>r.identity.slotId===s));
-        if(a.technique!==undefined||b.technique!==undefined)
+        if(g.kind==='superset'&&(a.technique!==undefined||b.technique!==undefined))
             return bad('GROUP_REQUIRES_WORKING_ROWS_ONLY');
         if(g.kind==='superset'&&[ar,br].some(rs=>rs.length<2||rs.some(r=>r.kind!=='working')))
             return bad('GROUP_REQUIRES_WORKING_ROWS_ONLY');
@@ -93,7 +93,15 @@ export function groupRestTimer(state,group,at){
     // when a skip/undo changes the next required member.
     const recovery=state.events?.findLast(e=>e.type==='recover_clock');
     const restReference=r=>Math.max(r.completedAt,recovery?.at??0);
-    let deadline=restReference(source)+source.target.restSeconds*1000;
+    let seconds=source.target.restSeconds;
+    // A serial extension is part of its own exercise, not an extra
+    // superset round. Charge intra-extension rest until that protocol
+    // resolves, then resume the base set's ordinary rest before B.
+    if(group.kind==='ordered_sequence'){
+        if(pending?.kind==='extension')seconds=pending.restBeforeSeconds;
+        else if(source.kind==='extension')seconds=state.rows.find(r=>r.id===source.baseRowId).target.restSeconds;
+    }
+    let deadline=restReference(source)+seconds*1000;
     if(group.kind==='superset'&&pending){
         const same=performed.filter(r=>r.identity.slotId===pending.identity.slotId).at(-1);
         deadline=restReference(source)+group.schedule.transitionSeconds*1000;

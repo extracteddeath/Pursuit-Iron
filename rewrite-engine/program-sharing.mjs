@@ -118,7 +118,7 @@ function validatePayload(payload,catalog,context=null){
                 // Sequential groups have ordinary independent working rows, including
                 // a deliberately authored single set or strength visit. Only alternating
                 // supersets impose the isolation/equal-round timing restrictions.
-                g.indices.some(i=>day.exercises[i].technique||day.exercises[i].percentage||
+                g.indices.some(i=>day.exercises[i].percentage||g.kind==='superset'&&day.exercises[i].technique||
                     (g.kind==='superset'&&(day.exercises[i].sets<2||day.exercises[i].role.endsWith('_strength'))))||
                 (g.kind==='superset'?!int(g.transitionSeconds,5,120):g.transitionSeconds!==undefined))
                 return fail('SHARED_GROUP_REVIEW_REQUIRED',di+1);

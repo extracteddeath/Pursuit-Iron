@@ -128,3 +128,43 @@ test('skip after clock recovery does not count unknown time toward a different s
     assert.equal(restRemainingSeconds(s,q.at+1000),89);
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
 });
+
+import {compileTechnique} from './technique-policy.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+for(const type of ['myo_reps','drop_set','lengthened_partials'])test('sequential pairing completes '+type+' before exercise B with exact clocks and independent receipts',()=>{
+    const input=fixture('ordered_sequence'),a=input.exercises[0];
+    a.identity.exerciseId='overhead_cable_triceps';
+    a.technique={protocol:compileTechnique(EXERCISES.find(e=>e.id===a.identity.exerciseId),'hypertrophy_isolation','hypertrophy_accumulation','advanced',type).proposal,
+        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}};
+    const issued=issueWorkout(input);assert.equal(issued.status,'session_ready',JSON.stringify(issued));
+    let s=issued.state;
+    const first=s.rows.slice(0,3).map(r=>r.id),second=s.rows.slice(3,6).map(r=>r.id);
+    for(const id of first)s=apply(s,'complete',{rowId:id,actual:{...actual,load:id===first[2]?45:50,rir:1}});
+    const derived=s.rows.filter(r=>r.kind==='extension');assert.equal(derived.length,a.technique.protocol.stages.length);
+    assert.deepEqual(s.executionGroups[0].rowIds,[...first,...derived.map(r=>r.id),...second]);
+    assert.equal(nextWorkoutFocusRow(s).id,derived[0].id);
+    assert.equal(restRemainingSeconds(s,s.lastEventAt),derived[0].restBeforeSeconds);
+    assert.equal(reduceWorkout(s,event(s,'complete',{rowId:second[0],actual})).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+    const undone=apply(s,'undo',{rowId:first[2]});
+    assert.deepEqual(undone.executionGroups[0].rowIds,[...first,...second]);
+    assert.equal(undone.rows.filter(r=>r.kind==='extension').length,0);
+    assert.deepEqual(restoreWorkout(undone).state,undone);
+    const stopped=apply(s,'stop_extensions',{rowId:derived[0].id});
+    assert.equal(nextWorkoutFocusRow(stopped).id,second[0]);
+    assert.equal(restRemainingSeconds(stopped,stopped.lastEventAt),89);
+    assert.deepEqual(restoreWorkout(stopped).state,stopped);
+    for(const row of derived){
+        s=apply(s,'complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:0,unit:'lb'}});
+        assert.equal(restRemainingSeconds(s,s.lastEventAt),row.target.restSeconds);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+    }
+    assert.equal(nextWorkoutFocusRow(s).id,second[0]);
+    for(const id of second)s=apply(s,'complete',{rowId:id,actual});
+    for(const row of s.rows.filter(r=>r.status==='pending'))s=apply(s,'skip',{rowId:row.id});
+    s=apply(s,'finish');const receipts=workoutReceipts(s);
+    assert.deepEqual(receipts.receipts.slice(0,2).map(r=>r.plannedWorkingSets),[3,3]);
+    assert.equal(receipts.extensionReceipts.length,derived.length);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+    console.log('SEQUENTIAL_AMPLIFIER_RUNTIME',JSON.stringify({type,workingSets:[3,3],extensions:derived.length,normalRest:true,undo:true,stop:true,replay:true}));
+});

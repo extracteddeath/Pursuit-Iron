@@ -308,6 +308,7 @@ export function reduceWorkout(state,event){
                 if(extension.rows.length){
                     const index=next.rows.indexOf(row);
                     next.rows.splice(index+1,0,...extension.rows);
+                    if(group?.kind==='ordered_sequence')group.rowIds.splice(group.rowIds.indexOf(row.id)+1,0,...extension.rows.map(r=>r.id));
                     seconds=extension.rows[0].restBeforeSeconds;
                 }
                 if(extension.reason!=='NOT_PLANNED'&&extension.reason!=='NOT_FINAL_SET')
@@ -337,6 +338,10 @@ export function reduceWorkout(state,event){
             if(row.kind==='extension')return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             if(next.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'))return refuse('RESOLVED_EXTENSION_PROTECTS_BASE');
             if(row.kind==='working'&&next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id))return refuse('EXTENSION_EXPOSURE_PROTECTS_WORK');
+            if(group?.kind==='ordered_sequence'){
+                const derived=new Set(next.rows.filter(r=>r.baseRowId===row.id).map(r=>r.id));
+                group.rowIds=group.rowIds.filter(id=>!derived.has(id));
+            }
             next.rows=next.rows.filter(r=>r.baseRowId!==row.id);
             delete row.extensionResolution;
             row.status='pending';row.actual=null;row.completedAt=null;
@@ -370,11 +375,12 @@ export function reduceWorkout(state,event){
         case 'stop_extensions':{
             if(!row||row.kind!=='extension'||row.status!=='pending')return refuse('INVALID_EXTENSION_STOP');
             const pending=next.rows.filter(r=>r.baseRowId===row.baseRowId&&r.status==='pending');
-            if(pending[0]?.id!==row.id)return refuse('INVALID_EXTENSION_STOP_ORDER');
+            if(pending[0]?.id!==row.id||!groupAllowsResolve(next,row))return refuse('INVALID_EXTENSION_STOP_ORDER');
             for(const tail of pending){tail.status='skipped';tail.completedAt=event.at;tail.stopReason='ATHLETE_STOP';}
             const base=next.rows.find(r=>r.id===row.baseRowId);
             const source=next.rows.filter(r=>r.baseRowId===row.baseRowId&&r.status==='performed').at(-1)??base;
-            if(!next.timer||next.timer.sourceRowId===source.id){
+            if(group?.kind==='ordered_sequence')next.timer=groupRestTimer(next,group,event.at);
+            else if(!next.timer||next.timer.sourceRowId===source.id){
                 const recoveryAt=next.events.findLast(e=>e.type==='recover_clock')?.at??0;
                 const reference=Math.max(source.completedAt,recoveryAt);
                 next.timer=base.target.restSeconds?{sourceRowId:source.id,startedAt:reference,

@@ -1554,6 +1554,40 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     assert.equal(stagedReview.detail.unresolvedSources,0);
     assert.ok(stagedReview.detail.blockers.some(b=>b.kind==='program'&&b.id===program.id&&b.reason==='LEGACY_SOURCE_REQUIRES_REVIEW'));
     assert.deepEqual(empty,{revision:0,plans:[],history:[],activeWorkout:null});
+    // Explicit inactive archive disposition resolves only this exact
+    // source's continuation issues, without clearing the raw inventory.
+    const acceptedRequests=requests.map(q=>({...q,acceptInactiveSourceArchive:true}));
+    const archiveOptions={ownership,inventory,baseCatalog:EXERCISES,requests:acceptedRequests};
+    let archived=structuredClone(empty);
+    const archiveDb={read:async()=>structuredClone(archived),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==archived.revision||expected.fingerprint!==await fingerprint(archived))return false;
+        archived=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const archiveReview=await reviewLibraryStage(archived,storage,archiveOptions);
+    assert.equal(archiveReview.status,'library_stage_review',JSON.stringify({reason:archiveReview.reason,detail:archiveReview.detail}));
+    assert.deepEqual(archiveReview.proposal.inventory.blockers,inventory.packet.blockers);
+    assert.deepEqual(archiveReview.proposal.batch.inventoryBlockers,inventory.packet.blockers);
+    const staged=await commitLibraryStage(archiveDb,storage,{...archiveOptions,review:archiveReview,
+        approval:{accepted:true,fingerprint:archiveReview.approvalFingerprint},operationId:'endless-source-archive'});
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify({reason:staged.reason,detail:staged.detail}));
+    assert.equal(await verifyLibraryStageArchive(JSON.parse(JSON.stringify(archived))),true);
+    const {commitReviewedLibraryMaterialization,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const materializeOptions={ownership,baseCatalog:EXERCISES,requests:acceptedRequests,today:'2026-12-01',
+        calendarChoices:[{planId:options.newPlanId,mode:'flexible'}]};
+    const cutover=await reviewLibraryCutoverContinuity(archived,storage,materializeOptions);
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify({reason:cutover.reason,detail:cutover.detail}));
+    const materialized=await commitReviewedLibraryMaterialization(archiveDb,storage,{...materializeOptions,review:cutover,
+        approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'endless-inactive-materialization'});
+    assert.equal(materialized.status,'library_materialized',JSON.stringify({reason:materialized.reason,detail:materialized.detail}));
+    assert.equal(await verifyLibraryMaterialization(JSON.parse(JSON.stringify(archived))),true);
+    assert.equal(archived.plans[0].legacyContinuousRehearsal.activationBlocked,true);
+    assert.equal(archived.legacyLibraryMaterialization.productionActivation,false);
+    assert.equal(archived.engineAuthority,undefined);
+    assert.deepEqual(archived.legacyLibraryStage.inventory.blockers,inventory.packet.blockers);
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('LEGACY_ENDLESS_INACTIVE_ARCHIVE',JSON.stringify({staged:true,materialized:true,
+        rawBlockers:archived.legacyLibraryStage.inventory.blockers.length,authorityBlocked:true,
+        serializedVerification:true,rawUnchanged:true}));
     // Separate algorithm test, exactly as the ordinary detached migration
     // fixture above. This in-memory test fixture has NO library archive,
     // materialization receipt, initial transfer or engine authority. It

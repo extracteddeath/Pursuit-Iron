@@ -1830,17 +1830,30 @@ try{
                                     check(JSON.stringify(await probe())===JSON.stringify(restored),'offline cycle preview preserves existing plan');
                                     const previews=[...doc.querySelectorAll('[data-reviewed-week]')].map(details=>({
                                         week:Number(details.dataset.reviewedWeek),phase:details.querySelector('summary').textContent,
-                                        rows:[...details.querySelectorAll('li')].map(li=>li.textContent)
+                                        rows:[...details.querySelectorAll('[data-reviewed-slot]')].map(li=>({
+                                            day:li.closest('[data-reviewed-day]').dataset.reviewedDay,
+                                            slot:li.dataset.reviewedSlot,exercise:li.dataset.reviewedExercise,
+                                            name:li.querySelector('strong').textContent,
+                                            prescription:li.querySelector('[data-reviewed-core]').textContent
+                                        }))
                                     }));
                                     buttonNamed('Apply reviewed plan').click();
                                     await waitReady(()=>!doc.querySelector('[data-settings-review]'));
                                     const created=await probe(),cycle=created.plans.find(p=>p.preferences.name==='Offline taper verification');
                                     check(cycle?.kind==='cycle'&&created.plans.length===restored.plans.length+1,'reviewed cycle saved separately');
                                     check(previews.length===cycle.weeks.length,'all reviewed weeks are shown');
+                                    const {EXERCISES:reviewCatalog}=await import('/modules/next-engine/exercise-db.js');
+                                    const reviewLabel=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
                                     for(const [i,w] of cycle.weeks.entries()){
                                         const preview=previews[i];
-                                        const savedRows=w.sessions.flatMap(day=>day.exercises.map(e=>
-                                            e.exerciseId.replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase())+' · '+e.sets+' sets'));
+                                        const savedRows=w.sessions.flatMap(day=>day.exercises.map(e=>{
+                                            const p=e.prescription??{};
+                                            return {day:day.dayId,slot:e.slotId,exercise:e.exerciseId,
+                                                name:reviewCatalog.find(x=>x.id===e.exerciseId)?.name??reviewLabel(e.exerciseId),
+                                                prescription:[e.sets+' working sets',Array.isArray(p.reps)?p.reps.join('–')+' reps':null,
+                                                    Number.isFinite(p.rir)?p.rir+' RIR':null,Number.isFinite(p.restSeconds)?p.restSeconds+'s rest':null,
+                                                    p.progressionMethod?reviewLabel(p.progressionMethod):null].filter(Boolean).join(' · ')};
+                                        }));
                                         check(preview.week===w.absoluteWeek&&preview.phase.toLowerCase().startsWith(w.phase.replaceAll('_',' '))&&
                                             JSON.stringify(preview.rows)===JSON.stringify(savedRows),'reviewed phase and rows match saved week '+w.absoluteWeek);
                                     }

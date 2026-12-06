@@ -93,7 +93,9 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     const loadingConvention=e.displayLoadingMode??
                         (EXERCISE_MAP.has(e.exerciseId)?resolveLoadingMode(e.exerciseId,dayEquipment,r.equipment.loading):null);
                     if(!modes.has(loadingConvention))
-                        return fail('LEGACY_LOADING_CONVENTION_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId});
+                        return fail('LEGACY_LOADING_CONVENTION_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,
+                            exerciseId:e.exerciseId,legacyExerciseId:e.legacyExerciseId,displayLoadingMode:e.displayLoadingMode,
+                            resolvedLoadingConvention:loadingConvention,dayEquipment,canonicalCatalog:EXERCISE_MAP.has(e.exerciseId)});
                     const effort=reviewLegacyEffortRow(e,request.effortProfileMode);
                     if(effort.status!=='legacy_effort_ready')
                         return fail('LEGACY_EFFORT_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,effort});

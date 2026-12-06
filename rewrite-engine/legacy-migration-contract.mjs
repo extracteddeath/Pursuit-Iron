@@ -95,7 +95,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     maxVisits:s.rows.length,maxBarbellVisits:Math.min(cap,s.rows.length),equipmentOverride:structuredClone(dayEquipment)});
                 const paired=reviewLegacyPairs({session:s,catalog:defs,transitionSeconds:request.pairTransitionSeconds,
                     authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode,techniqueMigrationMode:request.techniqueMigrationMode,
-                    manualRirMode:request.manualRirMode,effortProfileMode:request.effortProfileMode});
+                    manualRirMode:request.manualRirMode,effortProfileMode:request.effortProfileMode,advancedProgressionMode:request.advancedProgressionMode});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 let seconds=420,techniqueLegacy=0,techniqueRewrite=0;
@@ -121,7 +121,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,technique});
                     if(technique.protocol){techniqueLegacy+=technique.legacySeconds;techniqueRewrite+=technique.rewriteSeconds;}
                     const pct=percentageRows.get(JSON.stringify([w.absoluteWeek,s.dayId,e.slotId]));
-                    const advanced=reviewLegacyAdvancedProgression(e,{mode:request.advancedProgressionMode,phase:w.phase,exercise:defs.get(e.exerciseId),loadingConvention,percentage:!!pct});
+                    const advanced=reviewLegacyAdvancedProgression(e,{mode:request.advancedProgressionMode,phase:w.phase,exercise:defs.get(e.exerciseId),loadingConvention,percentage:!!pct,pairMigrationMode:request.pairMigrationMode});
                     if(advanced.status==='advanced_progression_unresolved'&&request.advancedProgressionMode!==undefined)
                         return fail(advanced.reason,{week:w.absoluteWeek,slot:e.slotId,exerciseId:e.exerciseId,detail:advanced.detail});
                     if(pct&&pct.reference.equipment.loadingMode!==loadingConvention)

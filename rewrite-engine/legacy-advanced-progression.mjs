@@ -11,14 +11,14 @@ const methods=new Set(['wave','e1rm']);
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const range=(r,a,b)=>Array.isArray(r)&&r.length===2&&int(r[0],a,b)&&int(r[1],r[0],b);
 const fail=(reason,detail=null)=>({status:'advanced_progression_unresolved',reason,detail});
-export function reviewLegacyAdvancedProgression(row,{mode,phase,exercise,loadingConvention,percentage=false}={}){
+export function reviewLegacyAdvancedProgression(row,{mode,phase,exercise,loadingConvention,percentage=false,pairMigrationMode}={}){
     if(!methods.has(row?.progressionStyle)||percentage)return {status:'advanced_progression_ready',context:null};
     if(mode!=='reviewed_preservation')return fail('EXACT_ADVANCED_PROGRESSION_PRESERVATION_REQUIRED');
     if(!exercise||exercise.id!==row.exerciseId||!exercise.flags?.compound||!['primary_strength','secondary_strength'].includes(row.role)||
         !['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance','recovery'].includes(phase)||
         !['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','external_load'].includes(loadingConvention)||
         !int(row.sets,1,20)||!range(row.reps,1,100)||!range(row.rirRange,0,10)||!int(row.restSeconds,0,900)||
-        row.effortProfile||row.technique||row.sourceTechnique||row.supersetGroup)
+        row.effortProfile||row.technique||row.sourceTechnique||(row.supersetGroup&&pairMigrationMode!=='reviewed_sequential'))
         return fail('LEGACY_ADVANCED_PROGRESSION_CONTEXT_REQUIRES_REVIEW',{method:row.progressionStyle,role:row.role,phase});
     return {status:'advanced_progression_ready',context:{schemaVersion:1,method:row.progressionStyle,
         phase,role:row.role,exerciseId:row.exerciseId,slotId:row.slotId,sets:row.sets,reps:[...row.reps],rirRange:[...row.rirRange],
@@ -60,7 +60,7 @@ export function reviewLegacyAdvancedIssuance({workspace,plan,week,session,exerci
     const context=legacyAdvancedContext(week,exercise),stock=resolveLoadInventory(inventory);
     if(!context||stock.status!=='inventory_ready'||!sameIdentity(identity,{...identity,exerciseId:exercise.exerciseId,slotId:exercise.slotId})||
         !fields.every(k=>typeof identity[k]==='string'&&identity[k])||!int(issuedAt,1,Number.MAX_SAFE_INTEGER)||
-        (session.executionGroups??[]).some(g=>g.optionIds.includes(exercise.slotId)))
+        (session.executionGroups??[]).some(g=>g.kind!=='ordered_sequence'&&g.optionIds.includes(exercise.slotId)))
         return fail('LEGACY_ADVANCED_ISSUANCE_CONTEXT_REQUIRED');
     // Range exceptions are review-only calibration/hold. No load increase
     // is earned from an out-of-catalog target or high-rep e1RM estimate.

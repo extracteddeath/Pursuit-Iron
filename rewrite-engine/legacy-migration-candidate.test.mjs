@@ -536,6 +536,14 @@ test('saved equal-set noninterfering supersets preserve exact identities and exp
     assert.equal(sequential.rewriteSavings,0);
     assert.deepEqual(sequential.pairs,[{id:'d:pair:0',kind:'ordered_sequence',optionIds:['d:0','d:1']}]);
     assert.deepEqual(custom,original);
+    const progression=structuredClone(custom);
+    progression.rows[0].blockers=['PROGRESSION_CONTEXT_REVIEW_REQUIRED'];
+    progression.rows[0].progressionStyle='wave';
+    const pending=reviewLegacyPairs({session:progression,catalog:EXERCISE_MAP,migrationMode:'reviewed_sequential'});
+    assert.ok(pending.detail.rows[0].reasons.includes('PAIRED_ADVANCED_PROGRESSION_REVIEW_REQUIRED'));
+    assert.deepEqual(reviewLegacyPairs({session:progression,catalog:EXERCISE_MAP,migrationMode:'reviewed_sequential',advancedProgressionMode:'reviewed_preservation'}).pairs,sequential.pairs);
+    const percentage=structuredClone(custom);percentage.rows[0].blockers=['PERCENTAGE_CONTEXT_REVIEW_REQUIRED'];
+    assert.ok(reviewLegacyPairs({session:percentage,catalog:EXERCISE_MAP,migrationMode:'reviewed_sequential',advancedProgressionMode:'reviewed_preservation'}).detail.rows[0].reasons.includes('PAIRED_PERCENTAGE_CONTEXT_REVIEW_REQUIRED'));
     const unsupported=structuredClone(custom);unsupported.rows[1].sourceTechnique={type:'myoreps'};
     assert.equal(reviewLegacyPairs({session:unsupported,catalog:EXERCISE_MAP,migrationMode:'reviewed_sequential'}).reason,'LEGACY_SEQUENTIAL_PAIR_REQUIRES_SUPPORTED_ORDINARY_ROWS');
 

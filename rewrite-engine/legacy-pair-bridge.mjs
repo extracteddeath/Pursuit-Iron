@@ -9,7 +9,7 @@ const authoredFinisher=(a,b,terminal)=>terminal&&a.exerciseId==='hammer'&&b.exer
     [a,b].every(e=>authoredDose(e)&&e.role==='hypertrophy_isolation'&&!e.technique&&!e.sourceTechnique&&!e.effortProfile&&
         Number.isSafeInteger(e.restSeconds)&&e.restSeconds>=0&&e.restSeconds<=900)&&
     Number.isSafeInteger(a.sets)&&a.sets>=2&&a.sets<=20&&a.sets===b.sets;
-export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,migrationMode,techniqueMigrationMode,manualRirMode,effortProfileMode}={}){
+export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,migrationMode,techniqueMigrationMode,manualRirMode,effortProfileMode,advancedProgressionMode}={}){
     if(migrationMode!==undefined&&migrationMode!=='reviewed_sequential')return fail('INVALID_PAIR_MIGRATION_MODE');
     const rows=session?.rows;
     if(!Array.isArray(rows))return fail('INVALID_LEGACY_PAIR_ROWS');
@@ -51,7 +51,10 @@ export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,
                 }
                 if(e.ownership?.rir==='user'&&e.rirRange?.[0]!==e.rirRange?.[1]&&manualRirMode!=='preserve_range')
                     reasons.push('PRESERVE_MANUAL_RIR_RANGE');
-                if((e.blockers??[]).includes('PROGRESSION_CONTEXT_REVIEW_REQUIRED'))reasons.push('PAIRED_ADVANCED_PROGRESSION_REVIEW_REQUIRED');
+                // The enclosing contract and candidate independently validate the exact
+                // advanced source context. A serial group adds no alternate load policy.
+                if((e.blockers??[]).includes('PROGRESSION_CONTEXT_REVIEW_REQUIRED')&&advancedProgressionMode!=='reviewed_preservation')
+                    reasons.push('PAIRED_ADVANCED_PROGRESSION_REVIEW_REQUIRED');
                 if((e.blockers??[]).includes('PERCENTAGE_CONTEXT_REVIEW_REQUIRED'))reasons.push('PAIRED_PERCENTAGE_CONTEXT_REVIEW_REQUIRED');
                 return {slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets,rirRange:e.rirRange??null,
                     progressionStyle:e.progressionStyle??null,effortProfile:e.effortProfile??null,

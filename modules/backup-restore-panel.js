@@ -463,6 +463,8 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                             onClick:()=>choose(s,'manualRirMode','preserve_range'),children:'Preserve saved manual RIR range'}),
                         row.reasons.includes('REVIEW_SAVED_EFFORT_PROFILE')&&_jsx(UiAction,{variant:'tonal',disabled:reviewLocked,
                             onClick:()=>choose(s,'effortProfileMode','reviewed_profile'),children:'Review saved progressive RIR'}),
+                        row.reasons.includes('PAIRED_ADVANCED_PROGRESSION_REVIEW_REQUIRED')&&_jsx(UiAction,{variant:'tonal',disabled:reviewLocked,
+                            onClick:()=>choose(s,'advancedProgressionMode','reviewed_preservation'),children:'Review saved advanced progression'}),
                         row.reasons.includes('REVIEW_SAVED_INTENSIFIER')&&_jsx(UiAction,{variant:'tonal',disabled:reviewLocked,
                             onClick:()=>choose(s,'techniqueMigrationMode','reviewed_replacement'),children:'Review saved intensifier'})
                     ]},row.slotId)),

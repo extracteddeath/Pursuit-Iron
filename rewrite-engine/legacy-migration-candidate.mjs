@@ -89,7 +89,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     return fail('LEGACY_SESSION_CAP_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId});
                 const paired=reviewLegacyPairs({session:s,catalog,transitionSeconds:request.pairTransitionSeconds,
                     authorized:legacyPairAuthorized(request,program),migrationMode:request.pairMigrationMode,techniqueMigrationMode:request.techniqueMigrationMode,
-                    manualRirMode:request.manualRirMode,effortProfileMode:request.effortProfileMode});
+                    manualRirMode:request.manualRirMode,effortProfileMode:request.effortProfileMode,advancedProgressionMode:request.advancedProgressionMode});
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 if(paired.pairs.length)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,field:'supersetTiming',
@@ -110,7 +110,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         rir:request.engineRirResolution==='upper'?row.rirRange[1]:row.rirRange[0]});
                     if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,slot:row.slotId,technique});
                     const pct=percentageRows.get(JSON.stringify([w.absoluteWeek,s.dayId,row.slotId]));
-                    const advanced=reviewLegacyAdvancedProgression(row,{mode:request.advancedProgressionMode,phase:w.phase,exercise:ex,loadingConvention:t.loadingConvention,percentage:!!pct});
+                    const advanced=reviewLegacyAdvancedProgression(row,{mode:request.advancedProgressionMode,phase:w.phase,exercise:ex,loadingConvention:t.loadingConvention,percentage:!!pct,pairMigrationMode:request.pairMigrationMode});
                     if(advanced.status==='advanced_progression_unresolved'&&request.advancedProgressionMode!==undefined)
                         return fail(advanced.reason,{week:w.absoluteWeek,slot:row.slotId,exerciseId:row.exerciseId,detail:advanced.detail});
                     if(pct&&pct.reference.equipment.loadingMode!==t.loadingConvention)
@@ -156,7 +156,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         ex.flags?.compound&&old.flags?.compound&&equal(old.practicalReps,ex.practicalReps)&&
                         ['primary_strength','secondary_strength'].includes(row.role)&&
                         ['strength_accumulation','intensification','peak'].includes(w.phase)&&loadingMode==='external_load'&&
-                        !row.protected&&!pct&&!effort.profile&&!technique.protocol&&!row.supersetGroup&&
+                        !row.protected&&!pct&&!effort.profile&&!technique.protocol&&(!row.supersetGroup||request.pairMigrationMode==='reviewed_sequential')&&
                         (row.reps[0]===ex.practicalReps[0]-1&&row.reps[1]>=ex.practicalReps[0]&&row.reps[1]<=ex.practicalReps[1]||
                         // Observed archived incline dumbbell strength/peak rows.
                         // Preserve only these exact source ranges for rehearsal;

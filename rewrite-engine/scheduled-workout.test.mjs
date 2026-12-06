@@ -1907,7 +1907,7 @@ test('short-session floor covers distinct focused muscles before duplicate focus
 test('reviewed source wave and e1RM issue, complete and replay actual work without changing the saved method',async()=>{
     // Use the actual reviewed source representation of both methods; the
     // ordinary scheduled controller still owns all calendar and history writes.
-    for(const method of ['wave','e1rm','dynamic']){
+    for(const paired of [false,true])for(const method of ['wave','e1rm','dynamic']){
         let w=setup();const p=w.plans[0];p.preferences.includeWarmups=false;
         for(const wk of p.weeks){
             wk.phase='strength_accumulation';
@@ -1921,12 +1921,17 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
                     savedRange:[...reps],catalogRange:[5,20],issuanceBlocked:true,mayAuthorizeLoad:false};
             }else{
                 const reviewed=reviewLegacyAdvancedProgression({exerciseId:id,slotId:e.slotId,sets:e.sets,role:e.prescription.role,
-                    progressionStyle:method,reps,rirRange:[1,2],restSeconds:180,ownership},{mode:'reviewed_preservation',
+                    progressionStyle:method,reps,rirRange:[1,2],restSeconds:180,ownership,...(paired?{supersetGroup:'strength-pair'}:{})},{mode:'reviewed_preservation',pairMigrationMode:paired?'reviewed_sequential':undefined,
                     phase:wk.phase,exercise:EXERCISES.find(x=>x.id===id),loadingConvention:'barbell_total'});
                 assert.equal(reviewed.status,'advanced_progression_ready');
                 e.prescription.legacyAdvancedProgression=reviewed.context;
             }
             wk.protectedSlotIds=[e.slotId];wk.sessions=wk.sessions.slice(0,1);
+            if(paired){
+                const b=exercise('upper:paired-curl','db_curl');b.sets=2;
+                wk.sessions[0].exercises.push(b);
+                wk.sessions[0].executionGroups=[{id:'strength-pair',kind:'ordered_sequence',optionIds:[e.slotId,b.slotId],schedule:null}];
+            }
         }
         delete p.calendar;
         const initialized=initializeCalendar(p);assert.equal(initialized.status,'calendar_ready',JSON.stringify(initialized));
@@ -1945,14 +1950,21 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         const tamper=structuredClone(review.request);tamper.equipment[0].legacyAdvancedApproval.review.targets[0].load+=5;
         assert.equal(startScheduledWorkout(w,tamper).reason,'EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED');
         const start=await controller.start(review.request);assert.equal(start.status,'training_ready',JSON.stringify(start));
+        if(paired){
+            const group=w.activeWorkout.executionGroups[0];
+            assert.deepEqual(group.rowIds.map(id=>w.activeWorkout.rows.find(r=>r.id===id).identity.slotId),['upper:strength','upper:strength','upper:strength','upper:paired-curl','upper:paired-curl']);
+            const b=w.activeWorkout.rows.find(r=>r.identity.slotId==='upper:paired-curl');
+            const refused=await controller.event(event(w,'complete',{rowId:b.id,actual:{load:40,reps:12,rir:2,unit:'lb'}}));
+            assert.equal(refused.reason,'EXECUTION_GROUP_ORDER_REQUIRED');
+        }
         for(const row of w.activeWorkout.rows){
-            const actual={load:row.issuedTarget.load,reps:5,rir:2,unit:'lb'};
+            const actual={load:row.issuedTarget.load,reps:row.identity.slotId==='upper:paired-curl'?12:5,rir:2,unit:'lb'};
             const r=await controller.event(event(w,'complete',{rowId:row.id,actual}));
             assert.equal(r.status,'training_ready',JSON.stringify(r));
         }
         const finish=await controller.event(event(w,'finish'));assert.equal(finish.status,'training_ready',JSON.stringify(finish));
-        assert.equal(w.coachingReceipts.length,1);
-        const receipt=w.coachingReceipts[0];
+        assert.equal(w.coachingReceipts.length,paired?2:1);
+        const receipt=w.coachingReceipts.find(r=>r.identity.slotId==='upper:strength');
         assert.equal(receipt.legacyAdvancedIssuance.context.method,method);
         assert.equal(receipt.progressionContext,undefined);
         const replay=restoreWorkout(w.finishedWorkouts[0]);assert.equal(replay.status,'session_ready');
@@ -1963,9 +1975,14 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         assert.equal(renewed.issuance.exercises[0].legacyAdvancedIssuance.referenceId,receipt.receiptId);
         const expected=method==='dynamic'?50:52.5;
         assert.equal(renewed.rows[0].issuedTarget.load,expected);
+        if(paired){
+            const independent=w.coachingReceipts.find(r=>r.identity.slotId==='upper:paired-curl');
+            assert.ok(independent&&!independent.legacyAdvancedIssuance);
+            assert.ok(renewed.rows.filter(r=>r.identity.slotId==='upper:paired-curl').every(r=>r.issuedTarget.load===42.5));
+        }
         const invalid=structuredClone(w);invalid.coachingReceipts[0].sets[0].load=100;
         assert.equal(startScheduledWorkout(invalid,next).reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
-        console.log('LEGACY_ADVANCED_ISSUANCE_ACCEPTANCE',JSON.stringify({method,calibration:50,nextLoad:expected,
+        console.log('LEGACY_ADVANCED_ISSUANCE_ACCEPTANCE',JSON.stringify({method,paired,calibration:50,nextLoad:expected,
             actualReceipt:receipt.receiptId,replayed:true,sourceMethodPreserved:true}));
     }
 });

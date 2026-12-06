@@ -863,7 +863,7 @@ function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,revie
             !matches.length&&h('p',null,'No matching compatible exercise. Existing prescription stays unchanged.'),
             h('details',null,h('summary',null,'Why other exercises were excluded'),
                 d.rejected.map(r=>h('p',{key:r.exerciseId},name(r.exerciseId)+' · '+label(r.reason)))),
-            h('p',null,d.replacementScope?'Replacement requires an audited whole-block review and explicit approval.':'This plan requires additional construction mapping before a swap can be applied. No automatic replacement.'),
+            h('p',null,d.replacementScope?'Replacement requires an audited review of the eligible unissued weeks and explicit approval.':'This plan requires additional construction mapping before a swap can be applied. No automatic replacement.'),
             review&&h('div',{'data-swap-review':true},
                 h('p',null,'Replacement: '+name(review.proposal.transition.swapRequest.exerciseSwap.exerciseId)+' · '+review.proposal.scopeWeekIds.length+' unissued weeks'),
                 h('p',null,'All other rows and recorded workouts remain unchanged. The selected exercise becomes protected.'),

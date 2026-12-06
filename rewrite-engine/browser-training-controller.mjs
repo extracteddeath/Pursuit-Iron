@@ -383,25 +383,26 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             return {...review,gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),
                 gymId:gym?.id??null,registeredCandidateIds:bindings.map(b=>b.exerciseId),
                 sourceWorkingSets:row.sets,prescription:clone(row.prescription),
-                replacementScope:saved.construction.kind==='explicit'&&
-                    p.weeks.filter(x=>x.blockId===week.blockId).every(x=>x.status==='planned'&&
+                replacementScope:(saved.construction.kind==='automatic'?
+                    p.weeks.filter(x=>x.blockId===week.blockId&&x.status==='planned'):
+                    p.weeks.filter(x=>x.blockId===week.blockId)).every(x=>x.status==='planned'&&
                         x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId))?
-                    'entire_unissued_explicit_block':null};
+                    (saved.construction.kind==='automatic'?'unissued_automatic_block':'entire_unissued_explicit_block'):null};
         },
         async reviewSavedExerciseSwap({workspaceRevision,planId,weekId,dayId,slotId,exerciseId,catalog,asOf,gymId=null}={}){
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);
             if(w.revision!==workspaceRevision||!p||w.activeWorkout)return refused('SWAP_VIEW_STALE_OR_ACTIVE');
             const saved=await restoreSavedConstruction(p,catalog);
             if(saved.status!=='saved_construction_ready')return saved;
-            if(saved.construction.kind!=='explicit')return refused('AUTOMATIC_RECIPE_SWAP_CONSTRUCTION_REVIEW_REQUIRED');
             const week=p.weeks.find(x=>x.id===weekId),row=week?.sessions.find(x=>x.dayId===dayId)?.exercises.find(x=>x.slotId===slotId);
             if(!row||week.status!=='planned')return refused('PLANNED_EXERCISE_REQUIRED');
-            const weeks=p.weeks.filter(x=>x.blockId===week.blockId);
+            const automatic=saved.construction.kind==='automatic';
+            const weeks=p.weeks.filter(x=>x.blockId===week.blockId&&(!automatic||x.status==='planned'));
             if(!weeks.length||weeks.some(x=>x.status!=='planned'||!x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId)))
-                return refused('ENTIRE_UNISSUED_EXPLICIT_BLOCK_REQUIRED');
+                return refused('UNISSUED_BLOCK_SWAP_REQUIRED');
             const construction=clone(saved.construction);
-            const phase=construction.input.phases.find(x=>x.id===week.blockId),visit=phase?.visits.find(v=>v.id===slotId&&v.dayId===dayId);
-            if(!visit||visit.exerciseId!==row.exerciseId||phase.weeks!==weeks.length)return refused('SAVED_SWAP_VISIT_REQUIRED');
+            const phase=construction.input.phases.find(x=>x.id===week.blockId),visit=phase?.visits?.find(v=>v.id===slotId&&v.dayId===dayId);
+            if(!automatic&&(!visit||visit.exerciseId!==row.exerciseId||phase.weeks!==weeks.length))return refused('SAVED_SWAP_VISIT_REQUIRED');
             const registry=readGymRegistry(w);
             if(registry.status!=='gym_registry_ready')return registry;
             const gym=registry.registry.gyms.find(g=>g.active&&g.id===(gymId??registry.registry.defaultGymId));
@@ -412,7 +413,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
                     attachmentId:v.defaultAttachmentId,unit:stock.inventory.unit}]:[];
             }):[];
             const recorded=weeks.every(x=>canReplaceRecordedSwap(x.sessions.find(s=>s.dayId===dayId)?.exercises.find(e=>e.slotId===slotId),x,row.exerciseId));
-            visit.exerciseId=exerciseId;
+            if(!automatic)visit.exerciseId=exerciseId;
             const weekIds=weeks.map(x=>x.id);
             return reviewPlanOperation(w,{operation:'swap_exercise',sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:weekIds,

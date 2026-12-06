@@ -18,7 +18,8 @@ import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from 
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
-import {executablePredecessor} from './catalog-contract.mjs';
+import {executablePredecessor,catalogWeekContract} from './catalog-contract.mjs';
+import {auditConstructedWeek} from './construct-week.mjs';
 import {reviewSupersetOpportunities} from './pair-policy.mjs';
 
 // Review/apply boundary, independent of UI and persistence. Canonical
@@ -428,6 +429,98 @@ async function reviewLegacyQueuedRoundOperation(workspace,request,source){
         requiresSeparateDoseConsent:true,activationBlocked:true});
 }
 
+// Audit the exact executable roster against the original persisted contract.
+// Reconstruct every option from the catalog, not from the previous audit's
+// actual totals. Boundaries, time, stock, fatigue, groups and ledger limits
+// are the same; only the selected compatible exercise may change.
+function auditFixedSwapWeek(week,catalog){
+    const limits=week.constructionLimits,policy=limits?.swapPolicy;
+    if(limits?.schemaVersion!==1||!policy||week.audit?.status!=='pass'||
+        !Array.isArray(limits.days)||!Array.isArray(policy.dayEquipment)||!Array.isArray(week.audit.ledgers))return null;
+    const days=limits.days.map(d=>({id:d.dayId,maximumSeconds:d.maximumSeconds,
+        overheadSeconds:d.overheadSeconds,minVisits:d.minVisits,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
+        equipmentOverride:policy.dayEquipment.find(x=>x.dayId===d.dayId)?.equipment}));
+    if(days.some(d=>!Array.isArray(d.equipmentOverride))||!same(days.map(d=>d.id),week.sessions.map(s=>s.dayId)))return null;
+    const visits=week.sessions.flatMap(s=>s.exercises.map(e=>({
+        id:e.slotId,dayId:s.dayId,exerciseId:e.exerciseId,role:e.prescription.role,
+        requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
+        activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:e.prescription.restSeconds,
+        ...(e.prescription.advancedTechnique?{techniqueType:e.prescription.advancedTechnique.type,
+            techniquePhase:e.prescription.techniqueContext?.phase,techniqueExperience:e.prescription.techniqueContext?.experience}: {})
+    })));
+    // Original source already passed exclusive-family allocation. The
+    // exact same-family replacement cannot introduce a new family, and
+    // eligibility separately rejects a duplicate exercise in the session.
+    const targets=week.audit.ledgers.filter(t=>!t.id.startsWith('fatigue.')&&!t.id.startsWith('window.'))
+        .map(({id,min,preferred,max})=>({id,min,preferred,max,weight:1}));
+    const compiled=catalogWeekContract({catalog,days,visits,targets,equipment:policy.equipment,
+        excludedExerciseIds:policy.excludedExerciseIds,allowBodyweight:policy.allowBodyweight,
+        allowSupersets:policy.allowSupersets,pairs:policy.pairs,recoveryBudgets:policy.recoveryBudgets,
+        muscleWindowBudgets:policy.muscleWindowBudgets});
+    if(compiled.status!=='ready_for_construction')return null;
+    return auditConstructedWeek(compiled.contract,visits.map(v=>({optionId:v.id,sets:v.requiredSets})));
+}
+async function reviewAutomaticRecipeSwap(workspace,request,source){
+    const q=request.exerciseSwap,ids=q?.weekIds??[q?.weekId],construction=request.construction;
+    if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||request.recordConstructionRecipe!==true||
+        request.retentionMode!==undefined||request.coachAction!==undefined||!q||!key(q.exerciseId)||
+        q.prescriptionMode!==undefined||q.reviewedTiming!==undefined||q.reviewedRestSeconds!==undefined||
+        !Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||!same(ids,request.scopeWeekIds)||
+        (q.weekIds!==undefined&&q.weekId!==undefined)||source.archivedBlocks?.length)
+        return fail('INVALID_AUTOMATIC_SWAP_SCOPE');
+    const prior=await restoreSavedConstruction(source,construction.input.catalog);
+    if(prior.status!=='saved_construction_ready'||prior.construction.kind!=='automatic'||
+        !same(prior.construction,construction))return fail('EXACT_AUTOMATIC_SWAP_RECIPE_REQUIRED');
+    const block=source.weeks.find(w=>w.id===ids[0])?.blockId;
+    const weeks=source.weeks.filter(w=>w.blockId===block&&w.status==='planned');
+    if(!weeks.length||!same(weeks.map(w=>w.id),ids))return fail('UNISSUED_AUTOMATIC_BLOCK_SCOPE_REQUIRED');
+    const catalog=construction.input.catalog,defs=new Map(catalog.map(e=>[e.id,e])),reviews=[],diff=[];
+    const next=structuredClone(source);
+    for(const old of weeks){
+        const selected=bySlot(old)?.get(q.slotId),row=selected?.exercise,day=construction.input.days.find(d=>d.id===q.dayId);
+        if(!row||selected.dayId!==q.dayId||!day||old.audit?.status!=='pass'||
+            (reviews.length&&reviews[0].sourceExerciseId!==row.exerciseId)||
+            (q.replaceRecordedExerciseId!==undefined&&!canReplaceRecordedSwap(row,old,q.replaceRecordedExerciseId)))
+            return fail('EXACT_AUTOMATIC_SWAP_SOURCE_REQUIRED',old.id);
+        const review=reviewExerciseAlternatives({workspace,planId:source.id,weekId:old.id,dayId:q.dayId,slotId:q.slotId,
+            catalog,equipment:day.equipmentOverride??construction.input.equipment,allowBodyweight:construction.input.allowBodyweight,
+            excludedExerciseIds:construction.input.excludedExerciseIds??[],asOf:q.asOf,bindings:q.bindings??[],
+            replaceRecordedExerciseId:q.replaceRecordedExerciseId});
+        const candidate=review.candidates?.find(c=>c.exerciseId===q.exerciseId);
+        if(review.status!=='swap_review_ready'||!candidate||candidate.history.status==='discomfort_review')
+            return fail('ELIGIBLE_SWAP_REVIEW_REQUIRED',review);
+        if(defs.get(q.exerciseId)?.setupCost>defs.get(row.exerciseId)?.setupCost)
+            return fail('SWAP_SETUP_ALLOWANCE_REVIEW_REQUIRED',old.id);
+        const before=auditFixedSwapWeek(old,catalog);
+        // Recompute source evidence too; stale/incomplete audit provenance
+        // cannot authorize a new movement. Sort ledgers by stable identity.
+        const auditBytes=x=>x?{...x,ledgers:[...x.ledgers].sort((a,b)=>order(a.id,b.id))}:null;
+        if(!before||before.status!=='pass'||!same(auditBytes(before),auditBytes(old.audit)))
+            return fail('AUTOMATIC_SWAP_SOURCE_AUDIT_MISMATCH',{week:old.id,before});
+        const w=next.weeks.find(x=>x.id===old.id),changed=bySlot(w).get(q.slotId).exercise;
+        changed.exerciseId=q.exerciseId;
+        const after=auditFixedSwapWeek(w,catalog);
+        if(!after||after.status!=='pass')return fail('AUTOMATIC_SWAP_AUDIT_UNRESOLVED',{week:old.id,after});
+        const priorLedger=new Map(before.ledgers.map(t=>[t.id,t.actual]));
+        if(after.workingSets!==before.workingSets||after.ledgers.some(t=>!t.id.startsWith('fatigue.')&&t.actual!==priorLedger.get(t.id))||
+            contraction(old,w,defs,true))return fail('AUTOMATIC_SWAP_DOSE_CHANGE_REQUIRES_REVIEW',old.id);
+        const evidence={status:'swap_review_ready',reviews:[review]};
+        const conflict=checkProtection(old,w,q,evidence);
+        if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:old.id,conflict});
+        w.audit=after;
+        w.protectedSlotIds=[...new Set([...protectedSlots(old),q.slotId])].sort(order);
+        w.exerciseSwapSelections=[...(old.exerciseSwapSelections??[]).filter(x=>x.slotId!==q.slotId),
+            {policyVersion:'exercise-swap-selection-v1',slotId:q.slotId,exerciseId:q.exerciseId}];
+        reviews.push(review);diff.push(summarize(old,w,catalog));
+    }
+    next.revision++;
+    // Keep the actual automatic intent and bind its new executable hash.
+    // Future reconstruction derives protected rows from the durable plan,
+    // never from a second manually edited template.
+    next.constructionRecipe=await captureConstructionRecipe(next,construction);
+    return envelopeReview(workspace,request,source,next,diff,ids,
+        {exerciseSwap:{status:'swap_review_ready',weekIds:ids,reviews},swapRequest:structuredClone(request),automaticRecipeSwap:true});
+}
 async function reviewPlanOperationOnce(workspace,request){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
@@ -439,6 +532,7 @@ async function reviewPlanOperationOnce(workspace,request){
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
         if(op==='advance_legacy_queued_round')return reviewLegacyQueuedRoundOperation(workspace,request,source);
+        if(op==='swap_exercise'&&request.construction?.kind==='automatic')return reviewAutomaticRecipeSwap(workspace,request,source);
         if(op==='advance_continuous'&&pendingLegacyQueue(workspace,source)&&source.legacyQueuedRenewal===undefined)
             return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED');
         if((isEdit||isCopy)&&source.archivedBlocks?.length)return fail('ARCHIVED_HISTORY_OPERATION_REVIEW_REQUIRED');

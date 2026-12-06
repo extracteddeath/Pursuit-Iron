@@ -2,7 +2,10 @@ import {builderDays} from './browser-builder-choices.mjs';
 import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {fingerprint} from './plan-operations.mjs';
-import {validContinuous} from './continuous-policy.mjs';
+import {validContinuous,reviewContinuousTransition,COACH_PERMISSIONS} from './continuous-policy.mjs';
+import {validateCalendar} from './training-calendar.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 const fail=(reason,detail=null)=>({status:'queued_renewal_unresolved',reason,detail,mayApply:false});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&s.length>0;
@@ -76,4 +79,89 @@ export async function reviewQueuedRenewalIntent({source,choices,catalog,sourceQu
             configuration:clone(configuration),construction:{kind:'automatic',input:recipeInput},preview:constructed.proposal,
             effectiveBoundary:'next_round_only',completedBoundaryVerified:false,mayApply:false};
     }catch(error){return fail(error?.message??'QUEUED_RENEWAL_TRANSLATION_FAILED');}
+}
+
+// Review a completed source round against the already reviewed prospective
+// next-round programming. This is evidence for a later explicit transition
+// transaction, not an append or materialization operation. In particular,
+// an unstarted or merely marked-complete round never qualifies.
+export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWorkspaceRevision,asOf,userDirectedChanges=[]}={}){
+    try{
+        const queue=candidate?.queuedRenewalReview,source=candidate?.plan;
+        if(candidate?.mode!=='auto_coach'||candidate.activationBlocked!==true||queue?.status!=='queued_renewal_review'||
+            queue.effectiveBoundary!=='next_round_only'||queue.mayApply!==false||
+            !source||await fingerprint(candidate.queuedPreferences)!==queue.sourceQueueFingerprint||
+            workspace?.revision!==expectedWorkspaceRevision||workspace.activeWorkout||
+            !int(asOf,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(userDirectedChanges)||
+            new Set(userDirectedChanges).size!==userDirectedChanges.length||userDirectedChanges.some(k=>!COACH_PERMISSIONS.includes(k)))
+            return fail('EXACT_QUEUED_ROUND_BOUNDARY_INTENT_REQUIRED');
+        const plan=workspace.plans?.find(p=>p.id===source.id);
+        if(!plan||plan.archivedBlocks?.length||!validateCalendar(plan)||
+            JSON.stringify(plan.preferences)!==JSON.stringify(source.preferences)||
+            JSON.stringify(plan.continuous)!==JSON.stringify(source.continuous)||
+            plan.policyVersion!==source.policyVersion||plan.weeks.length!==source.weeks.length||
+            plan.weeks.some((w,i)=>w.status!=='completed'||
+                JSON.stringify({...w,status:'planned'})!==JSON.stringify({...source.weeks[i],status:'planned'})))
+            return fail('EXACT_COMPLETED_SOURCE_ROUND_REQUIRED');
+        const snapshots=workspace.finishedWorkouts??[],receipts=workspace.coachingReceipts??[];
+        if(!Array.isArray(snapshots)||!Array.isArray(receipts)||
+            new Set(snapshots.map(w=>w.workoutId)).size!==snapshots.length||
+            new Set(receipts.map(r=>r.receiptId)).size!==receipts.length)
+            return fail('QUEUED_BOUNDARY_HISTORY_AMBIGUOUS');
+        const byId=new Map(snapshots.map(w=>[w.workoutId,w])),receiptGroups=new Map();
+        for(const r of receipts){const rows=receiptGroups.get(r.workoutId)??[];rows.push(r);receiptGroups.set(r.workoutId,rows);}
+        const evidence=[];let last=0;
+        for(const week of plan.weeks)for(const session of week.sessions){
+            const entry=plan.calendar.entries.find(e=>e.weekId===week.id&&e.dayId===session.dayId);
+            const snapshot=byId.get(entry?.workoutId);
+            if(entry?.status!=='completed'||!snapshot||!int(snapshot.finishedAt,last+1,asOf))
+                return fail('QUEUED_BOUNDARY_EXACT_COMPLETION_REQUIRED',entry?.id??null);
+            const replay=restoreWorkout(snapshot);
+            if(replay.status!=='session_ready'||replay.state.status!=='finished'||
+                JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
+                snapshot.issuance.planId!==plan.id||snapshot.issuance.weekId!==week.id||
+                snapshot.issuance.dayId!==session.dayId||snapshot.issuance.shortSession||
+                snapshot.issuance.temporarySession||snapshot.issuance.interruptionReturn)
+                return fail('QUEUED_BOUNDARY_REPLAY_REQUIRED',snapshot.workoutId);
+            const projected=workoutReceipts(replay.state),stored=receiptGroups.get(snapshot.workoutId)??[];
+            if(projected.status!=='receipts_ready'||projected.receipts.length!==session.exercises.length||
+                stored.length!==projected.receipts.length||projected.receipts.some(r=>
+                    !stored.some(s=>JSON.stringify(s)===JSON.stringify(r))||
+                    !session.exercises.some(e=>e.slotId===r.identity.slotId&&e.exerciseId===r.identity.exerciseId&&e.sets===r.plannedWorkingSets)||
+                    r.sets.some(s=>s.status!=='performed'||s.pain||s.interrupted||s.techniqueBreakdown||s.nonComparable||s.rir===null)))
+                return fail('QUEUED_BOUNDARY_COMPARABLE_RECEIPTS_REQUIRED',snapshot.workoutId);
+            last=snapshot.finishedAt;evidence.push({workoutId:snapshot.workoutId,weekId:week.id,dayId:session.dayId,
+                finishedAt:last,receiptIds:projected.receipts.map(r=>r.receiptId),fingerprint:await fingerprint(snapshot)});
+        }
+        if(snapshots.filter(w=>w.issuance?.planId===plan.id).length!==evidence.length||
+            receipts.filter(r=>r.planId===plan.id).length!==evidence.reduce((n,e)=>n+e.receiptIds.length,0))
+            return fail('QUEUED_BOUNDARY_HISTORY_COVERAGE_MISMATCH');
+        const exit=plan.weeks.at(-1),assessment=(exit.phase==='recovery'?reviewRecoveryExit:assessContinuousCoaching)({
+            plan,receipts,finishedWorkouts:snapshots,asOf});
+        if(assessment.status!=='coach_assessment_ready'||!['maintain','return_review'].includes(assessment.state))
+            return fail('QUEUED_BOUNDARY_RECOVERY_OR_ATHLETE_REVIEW_REQUIRED',assessment);
+        const weeks=queue.preview?.weeks;
+        if(!Array.isArray(weeks)||!weeks.length||weeks.some(w=>w.audit?.status!=='pass'))return fail('QUEUED_BOUNDARY_AUDITED_PROGRAM_REQUIRED');
+        const next=weeks.map((w,i)=>({...w,absoluteWeek:plan.weeks.length+i+1}));
+        const transition=reviewContinuousTransition({configuration:plan.continuous,previous:exit,weeks:next,userDirectedChanges});
+        if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
+        // A queued request must not silently discard an individually
+        // protected prescription. List the exact protected slots requiring
+        // a separate athlete review before any future transaction.
+        const protectedSource=plan.weeks.findLast(w=>!['peak','recovery'].includes(w.phase))??exit;
+        const first=next[0],protectedConflicts=protectedSource.sessions.flatMap(s=>s.exercises.filter(e=>
+            protectedSource.protectedSlotIds.includes(e.slotId)||e.userOwned||e.protected||e.prescription?.owner==='manual'||
+            Object.values(e.prescription?.ownership??{}).includes('user')).map(e=>{
+                const retained=first.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(n=>n.slotId===e.slotId);
+                return JSON.stringify(retained)===JSON.stringify(e)?null:{dayId:s.dayId,slotId:e.slotId,exerciseId:e.exerciseId};
+            }).filter(Boolean));
+        const proposal={schemaVersion:1,workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,
+            sourceRound:candidate.boundary.round,sourceFingerprint:candidate.sourceFingerprint,rawFingerprint:candidate.rawFingerprint,
+            sourceQueueFingerprint:queue.sourceQueueFingerprint,queuedProgrammingFingerprint:await fingerprint(queue.preview),
+            sourceBoundaryWeekId:exit.id,sourceRoundFingerprint:await fingerprint(source),asOf,completedEvidence:evidence,
+            assessment,transition,protectedConflicts,userDirectedChanges:[...userDirectedChanges],
+            nextRoundSummary:next.map(w=>({absoluteWeek:w.absoluteWeek,phase:w.phase,workingSets:w.audit.workingSets})),
+            activationBlocked:true,mayApply:false};
+        return {status:'queued_completed_boundary_review',proposal,reviewFingerprint:await fingerprint(proposal),mayApply:false};
+    }catch(error){return fail(error?.message??'QUEUED_BOUNDARY_REVIEW_FAILED');}
 }

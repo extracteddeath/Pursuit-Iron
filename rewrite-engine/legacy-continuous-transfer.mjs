@@ -9,7 +9,7 @@ import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewAutoCoachQueuedRequest} from '../modules/next-engine/cycle-runtime-adapter.js';
-import {reviewQueuedRenewalIntent} from './legacy-queued-renewal.mjs';
+import {reviewQueuedRenewalIntent,reviewQueuedRoundBoundary} from './legacy-queued-renewal.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_continuous_transfer_unresolved',reason,detail,activationBlocked:true,mayWrite:false});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
@@ -209,4 +209,12 @@ export async function reviewMaterializedLegacyContinuousRenewal(workspace,{planI
         if(renewal.status!=='renewal_review_ready')return renewal;
         return {...renewal,legacySourceRehearsal:true,activationBlocked:true,mayAutoApply:false};
     }catch(error){return fail('CONTINUOUS_REHEARSAL_RENEWAL_FAILED',String(error?.message??error));}
+}
+
+// Rebuild the original source and queue on every review. The completed
+// boundary preview never writes either store or grants transfer authority.
+export async function reviewLegacyQueuedContinuousBoundary(storage,options,workspace,request){
+    const candidate=await reviewLegacyContinuousTransfer(storage,options);
+    if(candidate.status!=='legacy_continuous_transfer_review')return candidate;
+    return reviewQueuedRoundBoundary({candidate:candidate.proposal,workspace,...request});
 }

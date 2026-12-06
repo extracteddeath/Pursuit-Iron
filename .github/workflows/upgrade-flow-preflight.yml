@@ -18,7 +18,7 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node scripts/finalize-release.mjs --next-build
-      - run: PURSUIT_RELEASE_BASE=1547cef48f8a11f9abfc06e2c42ffc4a12b48120 node scripts/verify-release.mjs
+      - run: PURSUIT_RELEASE_BASE=88165d415c412cda3ecef716c9e5dc061896d9b4 node scripts/verify-release.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/transfer-mobile-hotfix-pilot.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
       - run: SCREENSHOT_ARCHIVE_FIXTURE="$RUNNER_TEMP/screenshot-archive.json" node --test --test-name-pattern='a completed saved cycle is explicitly archived|screenshot-shaped inactive incompatible cycle' rewrite-engine/legacy-migration-candidate.test.mjs

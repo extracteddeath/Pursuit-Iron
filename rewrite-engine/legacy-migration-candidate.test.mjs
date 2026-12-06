@@ -1026,6 +1026,17 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
         blocks:[{phase:'hypertrophy_accumulation',weeks:10},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
         config:{...config,split:'ulppl',days:5,session:'s120',noSupersets:true,noBodyweight:true,deload:false,progressionStyle:'double'},
         adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('screenshot-active')});
+    // Match the reported second blocker: actual saved blocks have
+    // different eligibility rules, even though the retained roster is valid.
+    const strength=built.blocks[1],peak=built.blocks[2];
+    strength.nextEngine.request.equipment.bodyweight='allow';
+    strength.config.noBodyweight=false;
+    const {captureShellVolumeSnapshot}=await import('../modules/next-engine/volume-repair.js');
+    const peakUsed=new Set(Array.from({length:peak.config.weeks+(peak.config.deload?1:0)},(_,i)=>
+        captureShellVolumeSnapshot(peak,i+1,EXERCISES).sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))).flat());
+    const excluded=[...EXERCISE_MAP.keys()].find(id=>!peakUsed.has(id)&&!peak.nextEngine.request.preferences.avoidedExercises.includes(id));
+    assert.ok(excluded);
+    peak.nextEngine.request.preferences.avoidedExercises.push(excluded);
     const active={...built.cycle,name:'SekuFit fixture',done:false,activeBlock:0};
     const first=built.blocks[0];
     assert.equal(first.config.weeks,10);
@@ -1079,6 +1090,22 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     assert.equal(programming.status,'initial_transfer_programming_review',JSON.stringify(programming));
     assert.equal(programming.unresolvedSources,0,JSON.stringify(programming));
     assert.equal(programming.sources.find(s=>s.id===incompatible.id).status,'inactive_cycle_archived');
+    const prepared=await prepareInitialTransferProgramming(legacy,intent);
+    assert.equal(prepared.status,'initial_transfer_prepared',JSON.stringify(prepared.reason));
+    const migrated=prepared.batch.packet.results.find(r=>r.sourceId===active.id).candidate;
+    for(const [i,w] of migrated.plan.weeks.entries()){
+        const saved=built.blocks.find(b=>b.id===migrated.mapping[i].legacyProgramId).nextEngine.request;
+        assert.equal(w.constructionLimits.swapPolicy.allowBodyweight,saved.equipment.bodyweight==='allow');
+        assert.deepEqual(w.constructionLimits.swapPolicy.excludedExerciseIds,[...new Set(saved.preferences.avoidedExercises)].sort());
+    }
+    const captured=await captureLegacyAppSource(legacy,{kind:'cycle',sourceId:active.id,baseCatalog,archiveDraftIds:[first.id]});
+    assert.equal(captured.status,'legacy_app_source_ready',JSON.stringify(captured.reason));
+    const req=prepared.requests.find(q=>q.sourceId===active.id);
+    const derived=await deriveLegacyMigrationContract(captured.packet.capture,captured.packet.source.input,{...req,currentWeekIndex:captured.packet.cursor.weekIndex});
+    assert.equal(derived.status,'legacy_contract_ready',JSON.stringify(derived.reason));
+    const forged=structuredClone(derived.contract);
+    forged.weekContracts.find(w=>w.eligibility.allowBodyweight===false).eligibility.allowBodyweight=true;
+    assert.equal((await reviewLegacyMigrationCandidate(captured.packet.capture,captured.packet.source.input,forged)).reason,'EXACT_BLOCK_ELIGIBILITY_CONTRACT_REQUIRED');
     const today=new Date().toISOString().slice(0,10),calRequest={...intent,programmingFingerprint:programming.reviewFingerprint,today,
         sourceCalendars:[{kind:'cycle',sourceId:active.id,mode:'flexible'}]};
     const continuity=await reviewInitialTransferContinuity(legacy,calRequest);
@@ -1131,12 +1158,13 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     assert.equal((await readArchivedLegacyHistory(recovered,{limit:100})).total,84);
     assert.equal(recovered.gymRegistry.gyms.length,2);
     assert.equal(data.get('wpb:v1'),raw);
-    console.log('SCREENSHOT_ARCHIVE_ASSEMBLY_RECOVERY',JSON.stringify({activeWeek:10,activeDay:first.days[0].id,records:84,unknown:39,gyms:2,drafts:1,inactiveCycles:1,byteExact:true}));
+    console.log('SCREENSHOT_ARCHIVE_ASSEMBLY_RECOVERY',JSON.stringify({activeWeek:10,activeDay:first.days[0].id,records:84,unknown:39,gyms:2,drafts:1,inactiveCycles:1,byteExact:true,blockEligibilityPreserved:true,forgedEligibilityRejected:true}));
     if(process.env.SCREENSHOT_ARCHIVE_FIXTURE){
         const {writeFile}=await import('node:fs/promises');
         await writeFile(process.env.SCREENSHOT_ARCHIVE_FIXTURE,JSON.stringify({raw,choices,
             settings:{gym:{gyms,defaultGymId:p.gym.defaultGymId,mappings:[],resolutions:[]},injuries:false,profile:null},
-            nextDay:first.days[0].id,activeId:active.id,inactiveId:incompatible.id,draftId:first.id}));
+            nextDay:first.days[0].id,activeId:active.id,inactiveId:incompatible.id,draftId:first.id,
+            eligibility:migrated.plan.weeks.map(w=>({allowBodyweight:w.constructionLimits.swapPolicy.allowBodyweight,excludedExerciseIds:w.constructionLimits.swapPolicy.excludedExerciseIds}))}));
     }
 });
 

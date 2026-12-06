@@ -14,6 +14,9 @@ const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const modes=new Set(['barbell_total','dumbbell_per_hand','machine_stack','smith_total','cable_stack','bodyweight','external_load']);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const sorted=a=>[...new Set(a)].sort();
+export function legacyBlockEligibility(r){
+    return {allowBodyweight:r.equipment.bodyweight==='allow',excludedExerciseIds:sorted(r.preferences.avoidedExercises)};
+}
 
 // Reproduce the incumbent's ordinary clock exactly from its documented
 // estimator, rather than inventing a faster session during migration.
@@ -46,11 +49,10 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             return fail('SAVED_LEGACY_CONSTRAINTS_REQUIRED');
         const allowBodyweight=requests[0].equipment.bodyweight==='allow',
             excludedExerciseIds=sorted(requests[0].preferences.avoidedExercises);
-        // Different block-local exclusions/bodyweight choices need a
-        // per-block eligibility contract; do not flatten them silently.
-        if(requests.some(r=>(r.equipment.bodyweight==='allow')!==allowBodyweight||
-            !same(sorted(r.preferences.avoidedExercises),excludedExerciseIds)))
-            return fail('LEGACY_BLOCK_ELIGIBILITY_CONFLICT');
+        // A migrated cycle may have different authored restrictions per
+        // block. Bind each retained week to its own exact source policy.
+        // Keep the historical uniform contract representation unchanged.
+        const mixedEligibility=requests.some(r=>!same(legacyBlockEligibility(r),{allowBodyweight,excludedExerciseIds}));
         const equipment=sorted(requests.flatMap(r=>r.equipment.available)),defs=new Map();
         for(const r of requests){
             for(const [id,def] of createExerciseMap(r.customExercises)){
@@ -134,7 +136,8 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     ...(paired.pairs.length?{legacySeconds,pairClockDifferenceSeconds:paired.legacySavings-paired.rewriteSavings}:{}),
                     ...(techniqueLegacy?{legacySeconds,techniqueClockDifferenceSeconds:techniqueRewrite-techniqueLegacy}:{})});
             }
-            weekContracts.push({absoluteWeek:w.absoluteWeek,days,rows,...(pairs.length?{pairs}:{})});
+            weekContracts.push({absoluteWeek:w.absoluteWeek,days,rows,
+                ...(mixedEligibility?{eligibility:legacyBlockEligibility(r)}:{}),...(pairs.length?{pairs}:{})});
         }
         const contract={currentWeekIndex:request.currentWeekIndex,
             ...(request.currentWeekMode!==undefined?{currentWeekMode:request.currentWeekMode}:{}),

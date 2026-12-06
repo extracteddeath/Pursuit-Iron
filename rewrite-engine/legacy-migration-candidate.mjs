@@ -13,6 +13,7 @@ import {reviewLegacyAdvancedProgression} from './legacy-advanced-progression.mjs
 import {reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 import {createExerciseMap,EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
+import {legacyBlockEligibility} from './legacy-migration-contract.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
@@ -58,12 +59,19 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             return fail('LEGACY_PERCENTAGE_SUFFIX_FINGERPRINT_MISMATCH');
         const percentageRows=new Map((percentage?.proposal.occurrences??[]).map(o=>[
             JSON.stringify([o.reference.source.absoluteWeek,o.reference.source.dayId,o.reference.source.slotId]),o]));
+        const savedPrograms=cycle?source.programs:[source.program],used=new Set(requestedWeeks.map(w=>w.programId));
+        const savedPolicies=savedPrograms.filter(p=>used.has(p.id)).map(p=>legacyBlockEligibility(p.nextEngine.request));
+        const mixedEligibility=savedPolicies.some(p=>!equal(p,savedPolicies[0]));
         const weeks=[],mapping=[],changes=[];
         let previousBlock=null,weekInBlock=0,blockOrdinal=0;
         for(const [i,w] of requestedWeeks.entries()){
             const original=p.weeks[w.absoluteWeek-1],contract=request.weekContracts[i];
             const program=cycle?source.programs.find(x=>x.id===w.programId):source.program;
             const oldCatalog=createExerciseMap(program.nextEngine.request.customExercises);
+            const localEligibility=legacyBlockEligibility(program.nextEngine.request);
+            if(mixedEligibility?!equal(contract.eligibility,localEligibility):contract.eligibility!==undefined)
+                return fail('EXACT_BLOCK_ELIGIBILITY_CONTRACT_REQUIRED',w.absoluteWeek);
+            const eligibility=mixedEligibility?localEligibility:request;
             if(!Array.isArray(contract.days)||!Array.isArray(contract.rows)||
                 !equal(contract.days.map(d=>[d.id,d.intent??null]),w.sessions.map(s=>[s.dayId,s.intent??null]))||
                 contract.rows.length!==w.sessions.flatMap(s=>s.rows).length||
@@ -210,7 +218,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             }
             const targets=baseline.predecessor.ledger.map(t=>({id:t.id,min:t.actual,preferred:t.actual,max:t.actual,weight:1}));
             const adapted=catalogWeekContract({catalog:request.catalog,equipment:request.equipment,
-                excludedExerciseIds:request.excludedExerciseIds,allowBodyweight:request.allowBodyweight,
+                excludedExerciseIds:eligibility.excludedExerciseIds,allowBodyweight:eligibility.allowBodyweight,
                 days:contract.days,visits,targets,allowSupersets:request.preferences.allowSupersets===true,pairs,
                 recoveryBudgets:contract.recoveryBudgets,muscleWindowBudgets:contract.muscleWindowBudgets});
             if(adapted.status!=='ready_for_construction')return fail('LEGACY_BASELINE_CONTRACT_REFUSED',{week:w.absoluteWeek,adapted});
@@ -230,8 +238,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     dayId:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
                     maxVisits:d.maxVisits,minVisits:d.minVisits??0,maxBarbellVisits:d.maxBarbellVisits
                 })),swapPolicy:{equipment:[...new Set(request.equipment)].sort(),
-                    excludedExerciseIds:[...new Set(request.excludedExerciseIds)].sort(),
-                    allowBodyweight:request.allowBodyweight,
+                    excludedExerciseIds:[...new Set(eligibility.excludedExerciseIds)].sort(),
+                    allowBodyweight:eligibility.allowBodyweight,
                     dayEquipment:contract.days.map(d=>({dayId:d.id,
                         equipment:[...new Set(d.equipmentOverride??request.equipment)].sort()})),
                     recoveryBudgets:structuredClone(contract.recoveryBudgets??[]),

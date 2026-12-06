@@ -358,9 +358,10 @@ async function verifyScreenshotArchive(browser,origin){
                 plans:w.plans.length,records:a.total,unknown:a.records.filter(r=>r.record.programId==='deleted-program').length,
                 exactHistory:JSON.stringify(a.records.map(r=>r.record))===JSON.stringify(raw.history),gyms:w.gymRegistry.gyms.length,
                 draftExact:JSON.stringify(a.drafts?.[0]?.draft)===JSON.stringify(raw.drafts[f.draftId]),
-                inactive:a.inactiveCycles?.[0]?.id===f.inactiveId,verified:await verifyLibraryMaterialization(w)};
+                inactive:a.inactiveCycles?.[0]?.id===f.inactiveId,verified:await verifyLibraryMaterialization(w),
+                blockEligibility:JSON.stringify(w.plans[0].weeks.map(w=>({allowBodyweight:w.constructionLimits.swapPolicy.allowBodyweight,excludedExerciseIds:w.constructionLimits.swapPolicy.excludedExerciseIds})))===JSON.stringify(f.eligibility)};
         },fixture,result.selected);
-        const expected={sourceUnchanged:true,authority:true,selected:true,plans:1,records:84,unknown:39,exactHistory:true,gyms:2,draftExact:true,inactive:true,verified:true};
+        const expected={sourceUnchanged:true,authority:true,selected:true,plans:1,records:84,unknown:39,exactHistory:true,gyms:2,draftExact:true,inactive:true,verified:true,blockEligibility:true};
         assert.deepEqual(await check(),expected);
         await page.reload({waitUntil:'load'});await page.waitForSelector('[data-next-session]',{visible:true,timeout:45000});
         assert.equal(await page.$eval('[data-next-session]',e=>e.getAttribute('data-next-session')),next);

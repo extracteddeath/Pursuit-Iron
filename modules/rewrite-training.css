@@ -39,6 +39,8 @@
      those pairs produces unreadable intermediate colors. Spatial motion is
      still owned by the existing expressive controller. */
   transition:none!important;
+  /* Keep the navigation hit surface 48px even during a touch press. */
+  scale:1!important;
 }
 #root .wpb-rewrite-training .wpb-rewrite-nav>button.wpb-ui-choice[data-choice-kind="tab"][aria-pressed="true"] {
   background:var(--pi-color-active);color:var(--pi-color-on-active);border-color:var(--pi-color-active);

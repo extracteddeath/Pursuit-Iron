@@ -175,9 +175,16 @@ test('renewal blocks unfinished or active training and selects restoration after
     assert.equal(d.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
 });
 
-for(const mode of [false,true,'amplifier'])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(mode===true?' with reviewed rest and timer replay':mode==='amplifier'?' with adverse amplifier suspension':''),async()=>{
-    const reviewedRest=mode===true,adverseAmplifier=mode==='amplifier';
+for(const mode of [false,true,'amplifier','sequential'])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(mode===true?' with reviewed rest and timer replay':mode==='amplifier'?' with adverse amplifier suspension':mode==='sequential'?' with unequal sequential pair':''),async()=>{
+    const reviewedRest=mode===true,adverseAmplifier=mode==='amplifier',sequential=mode==='sequential';
     const raw=construction(),initial={revision:0,plans:[]};
+    const pair={id:'authored-sequence',kind:'ordered_sequence',optionIds:['upper:db_curl','upper:overhead_cable_triceps']};
+    if(sequential){
+        const phase=raw.input.phases[0];phase.pairs=[pair];
+        Object.assign(phase.visits[1],{requiredSets:3,maximumSets:3});
+        phase.minimumWorkingSets=7;phase.maximumWorkingSets=7;
+        raw.input.athleteDoseBounds[1].preferred=3000;
+    }
     if(adverseAmplifier)Object.assign(raw.input.phases[0].visits[1],{techniqueType:'lengthened_partials',
         techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'automatic'});
     if(reviewedRest)Object.assign(raw.input.phases[0].visits[0],{restSeconds:120,reviewedRestSeconds:120});
@@ -207,10 +214,23 @@ for(const mode of [false,true,'amplifier'])test('automatic recovery derives rost
             assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;
         }
         const rows=w.activeWorkout.rows;
+        if(sequential){
+            const group=w.activeWorkout.executionGroups[0];
+            assert.equal(group.kind,'ordered_sequence');assert.equal(group.schedule,null);
+            assert.deepEqual(group.rowIds,rows.map(r=>r.id));
+            assert.deepEqual(group.optionIds,pair.optionIds);
+        }
         if(reviewedRest)assert.ok(rows.filter(r=>r.identity.slotId==='upper:db_curl').every(r=>r.target.restSeconds===120));
         for(const [index,row] of rows.entries()){
             apply('complete',{rowId:row.id,actual:{
                 load:row.target.load,reps:miss?6:row.target.reps,rir:miss?0:row.target.rir,unit:'lb'}});
+            if(sequential){
+                const timer=w.activeWorkout.timer;
+                assert.equal(timer.deadline-timer.startedAt,row.target.restSeconds*1000);
+                if(index+1<rows.length)assert.equal(timer.nextRowId,rows[index+1].id);
+                const recovered=restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout)));
+                assert.equal(recovered.status,'session_ready');assert.deepEqual(recovered.state,w.activeWorkout);
+            }
             if(reviewedRest&&index===0){
                 const timer=w.activeWorkout.timer;
                 assert.equal(timer.deadline-timer.startedAt,120000);
@@ -250,7 +270,8 @@ for(const mode of [false,true,'amplifier'])test('automatic recovery derives rost
     const recovery=finish(2,false);
     assert.equal(recovery.length,4);assert.ok(recovery.every(v=>v<=second[0]*.8));
     assert.equal(w.plans[0].weeks.at(-1).status,'completed');
-    if(reviewedRest||adverseAmplifier){
+    if(reviewedRest||adverseAmplifier||sequential){
+        if(sequential)assert.deepEqual(rec.sessions[0].executionGroups,[{...pair,dayId:'upper',schedule:null}]);
         if(reviewedRest)assert.equal(rec.sessions[0].exercises[0].prescription.restSeconds,120);
         const restoration=await reviewContinuousRenewal(w,{planId:'p1',expectedWorkspaceRevision:w.revision,
             expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',
@@ -259,7 +280,11 @@ for(const mode of [false,true,'amplifier'])test('automatic recovery derives rost
         assert.equal(restoration.status,'renewal_review_ready',JSON.stringify(restoration));
         assert.equal(restoration.action,'review_productive_restoration');
         const restored=restoration.review.proposal.plan.weeks.at(-1);
-        assert.equal(restored.audit.workingSets,8);
+        assert.equal(restored.audit.workingSets,sequential?7:8);
+        if(sequential){
+            assert.deepEqual(restored.sessions[0].executionGroups,rec.sessions[0].executionGroups);
+            assert.deepEqual(pair.optionIds.map(id=>restored.sessions[0].exercises.find(e=>e.slotId===id).sets),[4,3]);
+        }
         if(reviewedRest)assert.equal(restored.sessions[0].exercises[0].prescription.restSeconds,120);
         if(adverseAmplifier){
             const hold=restored.recoveryAmplifierSuspensions[0];
@@ -272,8 +297,9 @@ for(const mode of [false,true,'amplifier'])test('automatic recovery derives rost
         assert.equal(appliedRestore.status,'operation_applied_for_persistence',JSON.stringify(appliedRestore));
         w=appliedRestore.workspace;finish(3,false);
         assert.equal(w.plans[0].weeks.at(-1).status,'completed');
+        if(sequential)console.log('SEQUENTIAL_COACH_RECOVERY_RESTORATION',JSON.stringify({sets:w.plans[0].weeks.map(w=>w.audit.workingSets),sessions:w.finishedWorkouts.length,receipts:w.coachingReceipts.length,group:restored.sessions[0].executionGroups[0]}));
     }
-    console.log('AUTOMATIC_RECOVERY_CONSTRUCTION_JOURNEY',JSON.stringify({sets:[8,8,4],first,second,recovery}));
+    console.log('AUTOMATIC_RECOVERY_CONSTRUCTION_JOURNEY',JSON.stringify({sets:sequential?[7,7,4]:[8,8,4],first,second,recovery}));
 });
 
 for(const reviewed of [false,true])test('five-day 120-set ULPPL recovery retains all thirty visits, direct muscle dose and bounded duration'+(reviewed?' with saved reviewed targets':''),async()=>{

@@ -3,11 +3,13 @@ import {assessContinuousCoaching,reviewRecoveryExit,reviewPostRecoveryEvidenceWe
 import {visitPrescription,validReviewedRest,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {compileTechnique} from './technique-policy.mjs';
+import {normalizePairs} from './pair-policy.mjs';
 
 const fail=(reason,detail=null)=>({status:'adaptation_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
 const order=(a,b)=>a<b?-1:a>b?1:0;
+const eqPair=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const protectedRow=(e,week)=>week.protectedSlotIds?.includes(e.slotId)||e.userOwned===true||
     e.protected===true||e.prescription?.owner==='manual'||
     e.prescription?.progressionSelection?.source==='manual'||
@@ -124,8 +126,29 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     if(JSON.stringify(phase.days.map(d=>[d.id,d.intent??null]))!==
         JSON.stringify(exit.sessions.map(d=>[d.dayId,d.intent??null])))
         return fail('ADAPTATION_SPLIT_MISMATCH');
-    if(exit.sessions.some(s=>s.executionGroups?.length)||phase.pairs?.length)
-        return fail('PAIRED_ADAPTATION_REQUIRES_REVIEW');
+    // Derive grouping from the completed executable source, not a new
+    // caller-authored pairing. A sequential group's ordinary visit dose
+    // can change under the same reviewed rules as unpaired rows. An
+    // alternating group's schedule remains fixed until separately audited
+    // joint-dose adaptation is supported.
+    const sourceGroups=exit.sessions.flatMap(s=>(s.executionGroups??[]).map(g=>({s,g})));
+    const pairs=sourceGroups.map(({g})=>({id:g.id,kind:g.kind,optionIds:[...g.optionIds],
+        ...(g.kind==='superset'?{transitionSeconds:g.schedule?.transitionSeconds}:{})}));
+    const pairOptions=exit.sessions.flatMap(s=>s.exercises.map(e=>({id:e.slotId,dayId:s.dayId,
+        requiredSets:e.sets,maximumSets:e.sets,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds})));
+    const checked=normalizePairs(pairs,pairOptions);
+    if(checked.status!=='pairs_ready'||sourceGroups.some(({s,g},i)=>{
+        const compiled=checked.pairs[i],a=s.exercises.findIndex(e=>e.slotId===g.optionIds[0]);
+        return !compiled||compiled.dayId!==s.dayId||a<0||s.exercises[a+1]?.slotId!==g.optionIds[1]||
+            !eqPair(compiled.schedule,g.schedule??null);
+    })||(phase.pairs!==undefined&&!eqPair(phase.pairs,pairs)))
+        return fail('PAIRED_ADAPTATION_SOURCE_MISMATCH');
+    const alternating=new Set(pairs.filter(p=>p.kind==='superset').flatMap(p=>p.optionIds));
+    const allowSupersets=exit.constructionLimits?.swapPolicy?.allowSupersets===true;
+    if(alternating.size&&(!allowSupersets||recovery))
+        return fail('PAIRED_ALTERNATING_RECOVERY_REQUIRES_REVIEW');
+    if(experiment&&alternating.has(volumeExperiment.selectedSlotId))
+        return fail('PAIRED_ALTERNATING_VOLUME_REQUIRES_JOINT_REVIEW');
     const catalog=new Map(template.catalog.map(e=>[e.id,e]));
     const source=exit.sessions.flatMap(s=>s.exercises.map(e=>({dayId:s.dayId,e})));
     const visits=new Map(phase.visits.map(v=>[v.id,v]));
@@ -221,7 +244,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         // remove an exercise or create a new one-set accessory.
         const target=Math.max(1,Math.ceil(original*.10)),limit=Math.floor(original*.20);
         if(target>limit)return fail('INSUFFICIENT_VOLUME_RESOLUTION');
-        const candidates=rows.filter(r=>!r.locked&&!r.strength&&r.signal>0&&r.sets>r.floor)
+        const candidates=rows.filter(r=>!r.locked&&!r.strength&&!alternating.has(r.e.slotId)&&r.signal>0&&r.sets>r.floor)
             .sort((a,b)=>b.signal-a.signal||b.sets-a.sets||order(a.v.id,b.v.id));
         // Work from independently recomputed exit dose. Each removal
         // respects reviewed minima AND explicit predecessor continuity.
@@ -291,9 +314,11 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         return copy;
     });
     const input={...structuredClone(template),policyVersion:'explicit-phase-curves-v1',
+        ...(pairs.length?{allowSupersets}:{}),
         athleteDoseBounds:bounds.map(t=>({...t,min:recovery?Math.ceil(t.min*.5):t.min,
             preferred:dose.get(t.id)})),
         phases:[{...structuredClone(phase),phase:targetPhase,visits:nextVisits,
+            ...(pairs.length?{pairs}:{}),
             doseCurve:{entryPermille:1000,exitPermille:1000},targetCurves:{},
             minimumWorkingSets:proposedSets,maximumWorkingSets:proposedSets,
             minimumPreviousSetRatioPermille:reverse?Math.floor(proposedSets*1000/original):restoring||maintaining?1000:recovery?500:800,

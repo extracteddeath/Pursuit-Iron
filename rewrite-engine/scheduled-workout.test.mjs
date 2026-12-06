@@ -1928,7 +1928,9 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
             }
             wk.protectedSlotIds=[e.slotId];wk.sessions=wk.sessions.slice(0,1);
         }
-        p.calendar=initializeCalendar(p).calendar;
+        delete p.calendar;
+        const initialized=initializeCalendar(p);assert.equal(initialized.status,'calendar_ready',JSON.stringify(initialized));
+        p.calendar=initialized.calendar;
         const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
             if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;w=structuredClone(next);return true;
         }});

@@ -6,6 +6,7 @@ import {calendarToday} from './training-calendar.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentOutcome} from './observed-volume.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {deriveProductiveRenewalConstraints,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import test from 'node:test';
@@ -697,6 +698,24 @@ test('one-set dose experiment appends an audited executable week after four actu
     const before=structuredClone(w),r=await reviewPlanOperation(w,request);
     assert.equal(r.status,'operation_review',JSON.stringify(r));
     assert.equal(r.mayAutoApply,false);
+    // Build the candidate capacity from the same saved productive limits;
+    // reuse actual stalled exposures rather than generating another fixture.
+    const evidence=reviewVolumeExperiment({workspace:w,planId:'p1',catalog:EXERCISES,asOf:request.asOf,
+        target:request.volumeExperiment.target,feedback:request.volumeExperiment.feedback});
+    assert.equal(evidence.status,'volume_experiment_review',JSON.stringify(evidence));
+    const original=deriveProductiveRenewalConstraints(w.plans[0].weeks.at(-1),EXERCISES,c.input.athleteDoseBounds);
+    assert.equal(original.status,'productive_renewal_constraints_ready',JSON.stringify(original));
+    const template=structuredClone(next);template.input.phases[0].visits=original.visits;
+    template.input.phases[0].days=original.common.days;
+    template.input.athleteDoseBounds=original.common.athleteDoseBounds;
+    const browserInputs={status:'renewal_inputs_ready',templates:{review_maintain_structure:template}};
+    const alternative=deriveVolumeExperimentTemplate(browserInputs,evidence.candidates.find(x=>x.slotId==='upper:db_curl'));
+    assert.equal(alternative.status,'volume_experiment_template_ready',JSON.stringify(alternative));
+    assert.deepEqual(alternative.template.input.phases[0].visits.map(v=>v.maximumSets),[5,4]);
+    assert.deepEqual(alternative.template.input.athleteDoseBounds,template.input.athleteDoseBounds);
+    const browserReview=await reviewPlanOperation(w,{...request,construction:alternative.template});
+    assert.equal(browserReview.status,'operation_review',JSON.stringify(browserReview));
+    assert.deepEqual(browserReview.proposal.plan.weeks.at(-1).sessions,r.proposal.plan.weeks.at(-1).sessions);
     const proposed=r.proposal.plan.weeks.at(-1);
     assert.equal(proposed.audit.workingSets,9);
     assert.deepEqual(proposed.sessions[0].exercises.map(e=>e.sets),[5,4]);

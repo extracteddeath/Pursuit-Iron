@@ -86,6 +86,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 current.selectionLocked)return refuse('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');
             return controller.readVolumeExperiment({workspaceRevision,planId:current.selectedPlanId,catalog:EXERCISES,asOf:clock().wallMs});
         }),
+        reviewVolumeChange:({workspaceRevision,selection}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||
+                current.selectionLocked)return refuse('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');
+            const review=await controller.reviewVolumeChange({workspaceRevision,planId:current.selectedPlanId,
+                catalog:EXERCISES,asOf:clock().wallMs,blockId:'volume-'+newId(),selection:structuredClone(selection)});
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
         // One construction acceptance boundary for all newly created plans
         // and saved-recipe operations. The catalog is bound here; the view
         // may supply normalized choices but not a replacement solver/catalog.

@@ -1016,12 +1016,20 @@ function CoachSettings({mode,busy,onReview}){
             onChange:e=>setPermissions(old=>({...old,[p.id]:e.target.checked}))}),p.label)),
         action('Review coaching permissions',undefined,busy,'primary',{type:'submit'}));
 }
-function VolumeExperimentPanel({report,busy,onRead,onReview}){
+function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,candidateReport,weekId,canExperiment}){
     const [tolerated,setTolerated]=useState(false),[noDiscomfort,setNoDiscomfort]=useState(false);
+    const [availableTime,setAvailableTime]=useState(false),[muscle,setMuscle]=useState('biceps');
+    const [consent,setConsent]=useState(false);
     const outcome=report?.outcome;
     const measured=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome?.outcome);
     const inconclusive=['phase_changed','insufficient_comparable_followup','dose_changed','programming_changed'].includes(outcome?.outcome);
     const resolved=!!report?.decision||report?.reversalPendingOrRecorded===true;
+    const reverse=canExperiment&&!resolved&&['no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome?.outcome);
+    const start=canExperiment&&(!outcome||resolved);
+    const selectIncrease=()=>onChange({disposition:'increase',target:'direct.'+muscle,feedback:{
+        target:'direct.'+muscle,weekId,recovery:'adequate',discomfort:'none',availableTime:true,wantsDoseExperiment:true}});
+    const selectReverse=()=>onChange({disposition:'reverse',target:outcome.target,feedback:{
+        target:outcome.target,weekId,reviewedExperimentWeekId:outcome.experimentWeekId,wantsDoseReversal:true}});
     const submit=disposition=>onReview({kind:'resolve_volume_experiment',decision:{
         experimentWeekId:outcome.experimentWeekId,disposition,confirmed:true,
         ...(disposition==='retain_current_dose'?{weekId:report.currentWeekId,recovery:'adequate',discomfort:'none'}:{})}});
@@ -1041,7 +1049,26 @@ function VolumeExperimentPanel({report,busy,onRead,onReview}){
                     h('label',null,h(UiField,{type:'checkbox',checked:noDiscomfort,disabled:busy,onChange:e=>setNoDiscomfort(e.target.checked)}),' No discomfort from this dose'),
                     action('Review retaining current dose',()=>submit('retain_current_dose'),busy||!tolerated||!noDiscomfort,'primary')):
                 inconclusive?action('Review closure without conclusion',()=>submit('close_without_conclusion'),busy,'tonal'):
-                    h('p',null,'Continue collecting comparable training evidence. No dose decision is available yet.')));
+                    h('p',null,'Continue collecting comparable training evidence. No dose decision is available yet.')),
+        start&&h('details',null,h('summary',null,'Review a one-set experiment'),
+            h('p',null,'Requires four stable comparable completed weeks, stalled performance, an eligible isolation exercise and room inside the original time and volume limits.'),
+            h('label',null,'Muscle',h(UiField,{as:'select',value:muscle,disabled:busy,onChange:e=>setMuscle(e.target.value)},
+                [...BUILDER_MUSCLES,'lats','upper_back'].map(m=>h('option',{key:m,value:m},label(m))))),
+            !outcome&&h('div',null,
+                h('label',null,h(UiField,{type:'checkbox',checked:tolerated,disabled:busy,onChange:e=>setTolerated(e.target.checked)}),' Recovery is adequate'),
+                h('label',null,h(UiField,{type:'checkbox',checked:noDiscomfort,disabled:busy,onChange:e=>setNoDiscomfort(e.target.checked)}),' No discomfort')),
+            outcome&&resolved&&h('div',null,
+                h('label',null,h(UiField,{type:'checkbox',checked:tolerated,disabled:busy,onChange:e=>setTolerated(e.target.checked)}),' Recovery is adequate'),
+                h('label',null,h(UiField,{type:'checkbox',checked:noDiscomfort,disabled:busy,onChange:e=>setNoDiscomfort(e.target.checked)}),' No discomfort')),
+            h('label',null,h(UiField,{type:'checkbox',checked:availableTime,disabled:busy,onChange:e=>setAvailableTime(e.target.checked)}),' Time for an extra set is available'),
+            h('label',null,h(UiField,{type:'checkbox',checked:consent,disabled:busy,onChange:e=>setConsent(e.target.checked)}),' I want to review a one-set experiment'),
+            action('Find eligible exercises',selectIncrease,busy||!tolerated||!noDiscomfort||!availableTime||!consent,'tonal')),
+        reverse&&action('Review removal of the experimental set',selectReverse,busy,'tonal'),
+        candidateReport?.status==='volume_candidates_ready'&&h('div',{'data-volume-experiment-candidates':true},
+            h('h3',null,'Eligible exercise options'),
+            h('p',null,'Select one exercise to review its exact audited next week. Nothing has been applied.'),
+            candidateReport.candidates.map(c=>action((EXERCISES.find(e=>e.id===c.exerciseId)?.name??label(c.exerciseId))+' · '+c.before+' → '+c.after+' sets',
+                ()=>onChange({...candidateReport.selection,selectedSlotId:c.slotId}),busy,'tonal',{key:c.slotId}))));
 }
 function ScheduleSettings({view,busy,onReview}){
     const calendar=view.calendar,plan=view.plan;
@@ -1266,7 +1293,7 @@ export function RewriteTrainingScreen({session}){
         [busy,setBusy]=useState(false),[message,setMessage]=useState(''),
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
-        [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),
+        [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),[volumeCandidates,setVolumeCandidates]=useState(null),
         [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
@@ -1328,7 +1355,7 @@ export function RewriteTrainingScreen({session}){
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
-        setComparison(null);setSettingsReview(null);setVolumeReport(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');
+        setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
@@ -1761,14 +1788,24 @@ export function RewriteTrainingScreen({session}){
                     action('Review next training block',()=>reviewNextBlock(),busy,'primary'))),
         v&&page==='Program'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active,onReview:reviewSettings})),
-        v&&page==='Program'&&v.plan.continuous&&!active&&[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment)&&
+        v&&page==='Program'&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
             section('Volume experiment',h(VolumeExperimentPanel,{key:v.plan.id+':'+v.plan.revision,
                 report:volumeReport?.revision===screen.workspaceRevision&&volumeReport.planId===v.plan.id?volumeReport.result:null,
                 busy:busy||!!visibleSettings,onRead:()=>run(()=>session.readVolumeExperiment({workspaceRevision:screen.workspaceRevision}),result=>
-                    setVolumeReport({revision:screen.workspaceRevision,planId:v.plan.id,result})),onReview:reviewSettings})),
+                    setVolumeReport({revision:screen.workspaceRevision,planId:v.plan.id,result})),onReview:reviewSettings,
+                weekId:v.plan.weeks.at(-1).id,canExperiment:v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume===true,
+                candidateReport:volumeCandidates?.revision===screen.workspaceRevision&&volumeCandidates.planId===v.plan.id?volumeCandidates.result:null,
+                onChange:selection=>{setVolumeCandidates(null);setSettingsReview(null);return run(()=>session.reviewVolumeChange({workspaceRevision:screen.workspaceRevision,selection}),result=>{
+                    if(result.status==='operation_review')setSettingsReview(result);
+                    else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
+                });}})),
         page==='Program'&&visibleSettings&&section(volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+            visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},
+                h('h3',null,visibleSettings.proposal.transition.adaptation.volumeExperiment.disposition==='reverse'?'Remove the experimental set':'Add one experimental set'),
+                h('p',null,'All unrelated prescriptions are retained. This changes only the reviewed future week; completed training is unchanged.'),
+                h('p',null,visibleSettings.proposal.transition.adaptation.originalSets+' → '+visibleSettings.proposal.transition.adaptation.proposedSets+' weekly working sets')),
             volumeDecisionReview&&h('div',{'data-volume-decision-review':true},
                 h('h3',null,label(visibleSettings.proposal.diff[0].record.disposition)),
                 h('p',null,'Observed outcome: '+label(visibleSettings.proposal.diff[0].record.outcome.outcome)),

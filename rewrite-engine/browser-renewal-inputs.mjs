@@ -83,3 +83,20 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedL
             recoveryConstraints:{...common,blockId},restorationConstraints:{...common,blockId,weeks:1}};
     }catch(error){return fail(error?.message??'RENEWAL_INPUTS_INVALID');}
 }
+
+// Only widen the selected visit's provisional candidate capacity by one.
+// The adaptation compiler still enforces the original audited dose, time,
+// equipment and recovery budgets; no other row or bound is relaxed.
+export function deriveVolumeExperimentTemplate(inputs,candidate){
+    if(inputs?.status!=='renewal_inputs_ready'||!candidate||
+        !Number.isSafeInteger(candidate.before)||candidate.before<2||candidate.before>6||
+        ![candidate.before-1,candidate.before+1].includes(candidate.after)||candidate.after<2||candidate.after>6)
+        return fail('VOLUME_EXPERIMENT_CANDIDATE_REQUIRED');
+    const template=clone(inputs.templates.review_maintain_structure);
+    const visits=template.input.phases[0].visits;
+    const selected=visits.find(v=>v.id===candidate.slotId&&v.dayId===candidate.dayId&&v.exerciseId===candidate.exerciseId);
+    if(!selected||selected.role!=='hypertrophy_isolation'||selected.requiredSets!==candidate.before||
+        selected.maximumSets!==candidate.before)return fail('VOLUME_EXPERIMENT_TEMPLATE_MISMATCH');
+    selected.maximumSets=Math.max(candidate.before,candidate.after);
+    return {status:'volume_experiment_template_ready',template};
+}

@@ -25,7 +25,8 @@ import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './sta
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
-import {reviewVolumeExperimentOutcome} from './observed-volume.mjs';
+import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
+import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
@@ -436,6 +437,36 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             return {status:'volume_experiment_view_ready',workspaceRevision:w.revision,planId,planRevision:p.revision,
                 outcome,decision:decision?clone(decision):null,reversalPendingOrRecorded:!!reversal,
                 currentWeekId:planWeekHistory(p).at(-1)?.id??null};
+        },
+        async reviewVolumeChange({workspaceRevision,planId,catalog,asOf,blockId,selection}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId);
+            if(w.revision!==workspaceRevision||!p?.continuous||w.activeWorkout)return refused('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');
+            if(p.legacyContinuousRehearsal&&!p.legacyQueuedRenewal)return refused('REVIEWED_RENEWAL_CONSTRAINTS_REQUIRED');
+            const q=clone(selection);
+            if(!q||!['increase','reverse'].includes(q.disposition))return refused('VOLUME_EXPERIMENT_SELECTION_REQUIRED');
+            const evidence=(q.disposition==='reverse'?reviewVolumeExperimentReversal:reviewVolumeExperiment)({
+                workspace:w,planId,catalog,asOf,target:q.target,feedback:q.feedback});
+            if(evidence.status!=='volume_experiment_review')return evidence;
+            const inputs=await deriveBrowserRenewalInputs(p,catalog,blockId);
+            if(inputs.status!=='renewal_inputs_ready')return inputs;
+            if(q.selectedSlotId===undefined){
+                // This first step is a candidate list, not a plan approval.
+                return {status:'volume_candidates_ready',workspaceRevision:w.revision,planId,
+                    candidates:evidence.candidates,selection:q};
+            }
+            const candidate=evidence.candidates.find(c=>c.slotId===q.selectedSlotId);
+            const derived=deriveVolumeExperimentTemplate(inputs,candidate);
+            if(derived.status!=='volume_experiment_template_ready')return derived;
+            const result=await reviewContinuousRenewal(w,{planId,expectedWorkspaceRevision:w.revision,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,asOf,
+                templates:{...inputs.templates,review_volume_experiment:derived.template},
+                recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints,
+                volumeExperiment:q});
+            if(result.status!=='renewal_review_ready')return result;
+            if(result.experimentReview?.status==='operation_review')return result.experimentReview;
+            // Never silently substitute a maintenance or recovery proposal
+            // when the user requested an experimental alternative.
+            return result.experimentReview??result.volumeExperiment??refused('VOLUME_EXPERIMENT_ALTERNATIVE_UNAVAILABLE');
         },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
         async reviewMigratedPlan(request,catalog){

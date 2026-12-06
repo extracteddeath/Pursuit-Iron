@@ -147,6 +147,51 @@ export async function runBrowserWorkspacePilot(){
                 await waitFor(()=>!button('Undo last settings change')&&button('Create plan'),'builder undo');
                 w=await store.read();p=w.plans[0];
                 check(w.plans.length===1&&same(w.plans[0],baseline.plans[0]),'builder undo restores original library');
+                // Reuse the existing unissued explicit cable block and UI
+                // mount; no extra training or independent storage fixture.
+                const beforeSwap=structuredClone(w),beforePlan=beforeSwap.plans[0];
+                (await waitFor(()=>button('Plan'),'open original planned block')).click();
+                (await waitFor(()=>button('Find alternatives'),'open compatible exercise search')).click();
+                const alternatives=await waitFor(()=>host.querySelector('[data-exercise-alternatives]')&&
+                    host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                    host.querySelector('[data-exercise-alternatives]'),'ready alternative ranking');
+                const candidates=await controller.readExerciseAlternatives({workspaceRevision:w.revision,planId:p.id,
+                    weekId:p.weeks[0].id,dayId:'upper',slotId:'upper:triceps',catalog:EXERCISES,asOf:Date.parse(today+'T12:00Z')});
+                check(candidates.status==='swap_review_ready'&&candidates.replacementScope==='entire_unissued_explicit_block'&&
+                    candidates.candidates.length>0&&same([...alternatives.querySelectorAll('[data-alternative-id]')].map(e=>e.dataset.alternativeId),
+                    candidates.candidates.map(c=>c.exerciseId)),'rendered ranking equals canonical ordered alternatives');
+                const search=field('Search compatible exercises');
+                check(search,'compatible search control');
+                change(search,'not-a-real-exercise');
+                await waitFor(()=>alternatives.textContent.includes('No matching compatible exercise'),'search empty state');
+                check(!alternatives.querySelector('[data-alternative-id]'),'no fabricated search result');
+                change(search,'Rope Pushdown');
+                const chosen=await waitFor(()=>alternatives.querySelector('[data-alternative-id="rope-pushdown"]'),'exact compatible cable alternative');
+                const swapButton=()=>[...chosen.querySelectorAll('button')].find(b=>b.textContent==='Review replacement for unissued block'&&!b.disabled);
+                (await waitFor(swapButton,'review exact compatible replacement')).click();
+                await waitFor(()=>button('Cancel replacement'),'interactive replacement approval');
+                check(same(beforeSwap,await store.read()),'replacement preview read only');
+                (await waitFor(()=>button('Cancel replacement'),'cancel exact replacement')).click();
+                await waitFor(()=>!host.querySelector('[data-swap-review]'),'replacement review cancelled');
+                check(same(beforeSwap,await store.read()),'cancellation does not change programming');
+                (await waitFor(swapButton,'reopen exact replacement review')).click();
+                (await waitFor(()=>button('Apply reviewed replacement'),'consent to exact replacement')).click();
+                await waitFor(()=>button('Undo last plan change'),'replacement committed');
+                const swapped=await store.read(),swappedPlan=swapped.plans[0];
+                check(swapped.revision===beforeSwap.revision+1&&swappedPlan.weeks.length===beforePlan.weeks.length&&
+                    swappedPlan.weeks.every((week,i)=>{
+                        const old=beforePlan.weeks[i],row=week.sessions[0].exercises[0],prior=old.sessions[0].exercises[0];
+                        return same(row,{...prior,exerciseId:'rope-pushdown'})&&week.audit.status==='pass'&&
+                            same(week.audit.ledgers.map(x=>[x.id,x.actual]),old.audit.ledgers.map(x=>[x.id,x.actual]))&&
+                            week.protectedSlotIds.includes(row.slotId)&&week.exerciseSwapSelections?.some(e=>e.slotId===row.slotId&&e.exerciseId===row.exerciseId);
+                    })&&same(swapped.finishedWorkouts??[],beforeSwap.finishedWorkouts??[]),'actual swap retains exact dose, prescriptions and history');
+                (await waitFor(()=>button('Undo last plan change'),'undo actual replacement')).click();
+                await waitFor(()=>!button('Undo last plan change')&&button('Find alternatives'),'replacement undo');
+                w=await store.read();p=w.plans[0];
+                check(w.revision===swapped.revision+1&&same({...p,revision:beforePlan.revision},beforePlan),
+                    'replacement undo restores original plan at monotonic revision');
+                console.log('REWRITE_BROWSER_EXERCISE_SWAP',{ranked:true,search:true,cancelUnchanged:true,consented:true,protected:true,undo:true});
+
             }finally{root.unmount();host.remove();}
         }
         const gym={id:'g',label:'Browser gym',active:true,equipment:['cable'],

@@ -1016,6 +1016,33 @@ function CoachSettings({mode,busy,onReview}){
             onChange:e=>setPermissions(old=>({...old,[p.id]:e.target.checked}))}),p.label)),
         action('Review coaching permissions',undefined,busy,'primary',{type:'submit'}));
 }
+function VolumeExperimentPanel({report,busy,onRead,onReview}){
+    const [tolerated,setTolerated]=useState(false),[noDiscomfort,setNoDiscomfort]=useState(false);
+    const outcome=report?.outcome;
+    const measured=['matched_performance_improved','no_sustained_matched_improvement','mixed_or_declining_performance'].includes(outcome?.outcome);
+    const inconclusive=['phase_changed','insufficient_comparable_followup','dose_changed','programming_changed'].includes(outcome?.outcome);
+    const resolved=!!report?.decision||report?.reversalPendingOrRecorded===true;
+    const submit=disposition=>onReview({kind:'resolve_volume_experiment',decision:{
+        experimentWeekId:outcome.experimentWeekId,disposition,confirmed:true,
+        ...(disposition==='retain_current_dose'?{weekId:report.currentWeekId,recovery:'adequate',discomfort:'none'}:{})}});
+    return h('div',{'data-volume-experiment-panel':true},
+        h('p',{className:'wpb-rewrite-support'},'Review actual completed training. A change in performance does not establish that the extra set caused it.'),
+        action('Review volume experiment',onRead,busy,'tonal'),
+        report&&report.status!=='volume_experiment_view_ready'&&h('p',{role:'status'},label(report.reason??report.status)),
+        outcome&&h('div',{'data-volume-experiment-outcome':outcome.outcome},
+            h('h3',null,label(outcome.target.replace(/^direct\./,''))+' · '+label(outcome.outcome)),
+            h('p',null,(outcome.baselineMilliSets/1000)+' → '+(outcome.proposedMilliSets/1000)+' direct sets/week'),
+            h('p',null,outcome.completedFollowupWeeks+' of '+outcome.requiredFollowupWeeks+' completed follow-up weeks'),
+            outcome.reason&&h('p',null,label(outcome.reason)),
+            resolved?h('p',null,report.decision?'Recorded decision: '+label(report.decision.disposition):'A reviewed reversal is already recorded.'):
+                measured?h('div',null,
+                    h('p',null,'Record a decision only if you currently tolerate this dose. This does not change any prescribed sets.'),
+                    h('label',null,h(UiField,{type:'checkbox',checked:tolerated,disabled:busy,onChange:e=>setTolerated(e.target.checked)}),' Recovery is adequate'),
+                    h('label',null,h(UiField,{type:'checkbox',checked:noDiscomfort,disabled:busy,onChange:e=>setNoDiscomfort(e.target.checked)}),' No discomfort from this dose'),
+                    action('Review retaining current dose',()=>submit('retain_current_dose'),busy||!tolerated||!noDiscomfort,'primary')):
+                inconclusive?action('Review closure without conclusion',()=>submit('close_without_conclusion'),busy,'tonal'):
+                    h('p',null,'Continue collecting comparable training evidence. No dose decision is available yet.')));
+}
 function ScheduleSettings({view,busy,onReview}){
     const calendar=view.calendar,plan=view.plan;
     const dayIds=[...new Set(plan.calendar.entries.filter(e=>e.status==='planned').map(e=>e.dayId))];
@@ -1239,7 +1266,7 @@ export function RewriteTrainingScreen({session}){
         [busy,setBusy]=useState(false),[message,setMessage]=useState(''),
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
-        [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),
+        [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),
         [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
@@ -1301,7 +1328,7 @@ export function RewriteTrainingScreen({session}){
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
-        setComparison(null);setSettingsReview(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');
+        setComparison(null);setSettingsReview(null);setVolumeReport(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
@@ -1610,6 +1637,7 @@ export function RewriteTrainingScreen({session}){
         (settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId||settingsReview?.proposal.sourcePlanId===null)?settingsReview:null;
     const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','restart_archived','create_program','create_cycle','create_continuous','advance_continuous','advance_legacy_queued_round'].includes(visibleSettings.proposal.operation);
     const removalReview=visibleSettings?.proposal.operation==='remove_planned_deload';
+    const volumeDecisionReview=visibleSettings?.proposal.operation==='resolve_volume_experiment';
     const queuedReview=visibleSettings?.proposal.operation==='advance_legacy_queued_round';
     const lastPlanWeek=v?.plan.weeks.at(-1);
     const finalRecovery=lastPlanWeek?.phase==='recovery'&&v.plan.weeks.some(w=>w.blockId!==lastPlanWeek.blockId)&&
@@ -1733,9 +1761,18 @@ export function RewriteTrainingScreen({session}){
                     action('Review next training block',()=>reviewNextBlock(),busy,'primary'))),
         v&&page==='Program'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active,onReview:reviewSettings})),
-        page==='Program'&&visibleSettings&&section(removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
+        v&&page==='Program'&&v.plan.continuous&&!active&&[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment)&&
+            section('Volume experiment',h(VolumeExperimentPanel,{key:v.plan.id+':'+v.plan.revision,
+                report:volumeReport?.revision===screen.workspaceRevision&&volumeReport.planId===v.plan.id?volumeReport.result:null,
+                busy:busy||!!visibleSettings,onRead:()=>run(()=>session.readVolumeExperiment({workspaceRevision:screen.workspaceRevision}),result=>
+                    setVolumeReport({revision:screen.workspaceRevision,planId:v.plan.id,result})),onReview:reviewSettings})),
+        page==='Program'&&visibleSettings&&section(volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+            volumeDecisionReview&&h('div',{'data-volume-decision-review':true},
+                h('h3',null,label(visibleSettings.proposal.diff[0].record.disposition)),
+                h('p',null,'Observed outcome: '+label(visibleSettings.proposal.diff[0].record.outcome.outcome)),
+                h('p',null,'This records your acknowledgement only. It changes no prescribed work or historical actuals.')),
             visibleSettings.proposal.transition?.supersetAdvisory?.weeks.some(w=>w.sessions.length>0)&&h('details',{'data-superset-advisory':true},
                 h('summary',null,'Optional time-saving exercise pairs'),
                 h('p',null,'These are suggestions only. Your planned sets, prescribed recovery and audited workout time remain unchanged. Use a pair only if both stations are available and the stated recovery is practical.'),

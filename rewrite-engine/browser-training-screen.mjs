@@ -48,7 +48,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision}={})=>exclusive(async()=>{
             planReview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -70,10 +70,21 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(typeof deload?.blockId!=='string'||typeof deload?.reason!=='string'||!deload.reason.trim())
                     return refuse('EXPLICIT_DELOAD_REMOVAL_REQUIRED');
                 request={...request,operation:'remove_planned_deload',deload:structuredClone(deload)};
+            }else if(kind==='resolve_volume_experiment'){
+                if(decision?.confirmed!==true||!['retain_current_dose','close_without_conclusion'].includes(decision.disposition))
+                    return refuse('EXPLICIT_CURRENT_EXPERIMENT_DECISION_REQUIRED');
+                request={...request,operation:'resolve_volume_experiment',catalog:EXERCISES,asOf:clock().wallMs,
+                    decision:structuredClone(decision)};
             }else return refuse('INVALID_PLAN_SETTINGS_KIND');
             const review=await controller.reviewPlan(request);
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
+        }),
+        readVolumeExperiment:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||
+                current.selectionLocked)return refuse('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');
+            return controller.readVolumeExperiment({workspaceRevision,planId:current.selectedPlanId,catalog:EXERCISES,asOf:clock().wallMs});
         }),
         // One construction acceptance boundary for all newly created plans
         // and saved-recipe operations. The catalog is bound here; the view

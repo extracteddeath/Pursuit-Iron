@@ -25,6 +25,8 @@ import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './sta
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
+import {reviewVolumeExperimentOutcome} from './observed-volume.mjs';
+import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
@@ -420,6 +422,20 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
                 construction,recordConstructionRecipe:true,
                 exerciseSwap:{weekIds,dayId,slotId,exerciseId,asOf,bindings,
                     ...(recorded?{replaceRecordedExerciseId:row.exerciseId}:{})}});
+        },
+        // Explicit on-demand replay; do not scan months of receipts during
+        // ordinary screen navigation or each workout set.
+        async readVolumeExperiment({workspaceRevision,planId,catalog,asOf}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId);
+            if(w.revision!==workspaceRevision||!p?.continuous||w.activeWorkout)return refused('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');
+            const outcome=reviewVolumeExperimentOutcome({workspace:w,planId,catalog,asOf});
+            if(outcome.status!=='volume_experiment_review')return outcome;
+            const decision=(p.volumeExperimentDecisions??[]).find(d=>d.experimentWeekId===outcome.experimentWeekId&&
+                JSON.stringify(d.outcome)===JSON.stringify(outcome));
+            const reversal=planWeekHistory(p).find(x=>x.volumeExperimentResolution?.experimentWeekId===outcome.experimentWeekId);
+            return {status:'volume_experiment_view_ready',workspaceRevision:w.revision,planId,planRevision:p.revision,
+                outcome,decision:decision?clone(decision):null,reversalPendingOrRecorded:!!reversal,
+                currentWeekId:planWeekHistory(p).at(-1)?.id??null};
         },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
         async reviewMigratedPlan(request,catalog){

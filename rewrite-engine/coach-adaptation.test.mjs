@@ -4,6 +4,8 @@ import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentOutcome} from './observed-volume.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import test from 'node:test';
@@ -799,7 +801,19 @@ test('one-set dose experiment appends an audited executable week after four actu
                 targetPolicyVersion:'rewrite-v1',catalog:EXERCISES,asOf,decision:{
                     experimentWeekId:experimentWeek.id,disposition:'retain_current_dose',confirmed:true,
                     weekId:experiment.plans[0].weeks.at(-1).id,recovery:'adequate',discomfort:'none'}};
-            const decision=await reviewPlanOperation(experiment,decisionRequest);
+            // Reuse the eight actual workout weeks: verify the same real
+            // outcome and exact approval through the browser screen adapter.
+            const controller=createBrowserTrainingController({read:async()=>structuredClone(experiment),
+                compareAndSwap:async()=>{throw Error('Read/review must not write');}});
+            const ui=createTrainingScreenSession(controller,{today:()=>today,clock:()=>({wallMs:asOf}),newId:()=> 'volume-decision-ui'});
+            const screen=await ui.read();
+            assert.equal(screen.status,'training_screen_ready',JSON.stringify(screen));
+            const report=await ui.readVolumeExperiment({workspaceRevision:experiment.revision});
+            assert.equal(report.status,'volume_experiment_view_ready',JSON.stringify(report));
+            assert.deepEqual(report.outcome,outcome);
+            assert.equal(report.decision,null);
+            const decision=await ui.reviewPlanSettings({workspaceRevision:experiment.revision,
+                kind:'resolve_volume_experiment',decision:decisionRequest.decision});
             assert.equal(decision.status,'operation_review',JSON.stringify(decision));
             assert.equal(decision.mayAutoApply,false);
             const retained=await accept(experiment,decision);

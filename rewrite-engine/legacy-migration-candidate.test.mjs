@@ -2150,7 +2150,7 @@ test('a generated legacy program with an explicitly saved compatible pair retain
         kind:'program',sourceId:program.id,newPlanId:'paired-guided-reviewed',targetPolicyVersion:'rewrite-v1',
         currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:true,
         manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',techniqueMigrationMode:'reviewed_replacement',
-        configuration:continuousPreset('guided').configuration,pairMigrationMode:'reviewed_sequential'};
+        configuration:continuousPreset('guided',{volume:true,phase:true,exercises:true,deload:true}).configuration,pairMigrationMode:'reviewed_sequential'};
     const result=await reviewLegacyContinuousTransfer(storage,options);
     assert.equal(result.status,'legacy_continuous_transfer_review',JSON.stringify({reason:result.reason,detail:result.detail}));
     const session=result.proposal.plan.weeks[0].sessions.find(s=>s.dayId===dayId);

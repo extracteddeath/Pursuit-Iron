@@ -1,0 +1,82 @@
+name: Finalize verified transfer hotfix and rollback
+on:
+  push:
+    branches: [rehearsal/package-299c2cef]
+    paths: [.github/workflows/prepare-transfer-mobile-release.yml]
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: db8e6e5ed4eb033ff2bc953b222e3a4e80da986c
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Finalize only accepted transfer UI and verify release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = db8e6e5ed4eb033ff2bc953b222e3a4e80da986c
+          test "$(git rev-parse HEAD^)" = 208a7ff8991da744ce13c3c99ba068a618df706b
+          node scripts/finalize-release.mjs --next-build
+          PURSUIT_RELEASE_BASE=208a7ff8991da744ce13c3c99ba068a618df706b node scripts/verify-release.mjs
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const m=JSON.parse(fs.readFileSync('RELEASE_MANIFEST.json','utf8'));
+          const prev=JSON.parse(execFileSync('git',['show','208a7ff8991da744ce13c3c99ba068a618df706b:RELEASE_MANIFEST.json'],{encoding:'utf8'}));
+          assert.equal(m.build,1098);
+          assert.equal(m.engineVersion,'0.65.27');
+          assert.deepEqual(Object.keys(m.runtimeFiles).sort(),Object.keys(prev.runtimeFiles).sort());
+          const changed=Object.keys(m.runtimeFiles).filter(p=>m.runtimeFiles[p]!==prev.runtimeFiles[p]);
+          assert.deepEqual(changed,['modules/main.js']);
+          console.log('HOTFIX_RUNTIME_DELTA',JSON.stringify(changed));
+          NODE
+          test -z "$(git diff --name-only | grep -vE '^(BUILD_PROFILE\.json|RELEASE_MANIFEST\.json|index\.html|sw\.js|modules/App\.js)$' || true)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add BUILD_PROFILE.json RELEASE_MANIFEST.json index.html sw.js modules/App.js
+          git commit -m "Finalize build 1098 verified transfer review mobile hotfix"
+          echo "HOTFIX_RELEASE=$(git rev-parse HEAD)"
+      - name: Preserve monotonic incumbent rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin dad4fd80519be6bcdc4a6a0e74d99b742de47ddb
+          scratch="$RUNNER_TEMP/rollback"
+          git worktree add --detach "$scratch" dad4fd80519be6bcdc4a6a0e74d99b742de47ddb
+          (
+            cd "$scratch"
+            node scripts/finalize-release.mjs --next-build
+            PURSUIT_RELEASE_BASE=dad4fd80519be6bcdc4a6a0e74d99b742de47ddb node scripts/verify-release.mjs
+            node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const m=JSON.parse(fs.readFileSync('RELEASE_MANIFEST.json','utf8'));
+          assert.equal(m.build,1099);assert.equal(m.engineVersion,'0.65.26');
+          assert.equal(m.runtimeAggregate,'73e37c573a484a1486adb576eb81999f5ccdb340e3c37294072c7aec09b17b89');
+          NODE
+            test -z "$(git diff --name-only | grep -vE '^(BUILD_PROFILE\.json|RELEASE_MANIFEST\.json|index\.html|sw\.js|modules/App\.js)$' || true)"
+            git add BUILD_PROFILE.json RELEASE_MANIFEST.json index.html sw.js modules/App.js
+            git write-tree > "$RUNNER_TEMP/rollback-tree"
+          )
+          commit=$(git commit-tree "$(cat "$RUNNER_TEMP/rollback-tree")" -p "$(git rev-parse HEAD)" -m "Rollback build 1099 to preserved incumbent engine 0.65.26")
+          echo "HOTFIX_ROLLBACK=$commit"
+          git branch rollback/prepared-1099 "$commit"
+          git worktree remove --force "$scratch"
+      - name: Publish only release and rollback preparation refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push --atomic origin HEAD:refs/heads/release/transfer-mobile-1098 refs/heads/rollback/prepared-1099:refs/heads/rollback/prepared-1099

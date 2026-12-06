@@ -84,7 +84,8 @@ export async function reviewLibraryStage(workspace,storage,{ownership,inventory,
         const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
         if(batch.status!=='legacy_library_candidates_reviewed')return batch;
         if(batch.packet.unresolvedSources||batch.packet.inventoryBlockers.length)
-            return fail('COMPLETE_RESOLVED_LIBRARY_REQUIRED',{unresolvedSources:batch.packet.unresolvedSources,blockers:batch.packet.inventoryBlockers});
+            return fail('COMPLETE_RESOLVED_LIBRARY_REQUIRED',{unresolvedSources:batch.packet.unresolvedSources,blockers:batch.packet.inventoryBlockers,
+                sources:batch.packet.results.filter(r=>r.status==='source_unresolved').map(({kind,sourceId,reason,detail})=>({kind,sourceId,reason,detail}))});
         const archive=rawOf(storage);
         if(await fingerprint(archive)!==inventory.packet.rawFingerprint||!ownerReady(ownership))
             return fail('LEGACY_LIBRARY_INVENTORY_STALE');

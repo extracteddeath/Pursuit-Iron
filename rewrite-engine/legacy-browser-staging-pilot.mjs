@@ -2378,30 +2378,46 @@ try{
                 // advanced row per method exercises the same real transfer,
                 // reconstruction and cold authority path as ordinary rows.
                 const {captureLegacyProgram}=await import('/rewrite-engine/legacy-capture.mjs');
-                const pairedMethods=new Set();
+                const pairedMethods=new Set(),pairDiagnostics=[];
                 for(const program of built.blocks){
                     const captured=await captureLegacyProgram({program,legacyExercises:api.EXERCISES,history:[]});
                     check(captured.status==='legacy_capture_ready','capture actual advanced pair source');
                     for(const week of captured.packet.weeks)for(const s of week.sessions){
-                        // Use the actual block-local week position (capture stores
-                        // absoluteWeek on a standalone program).
-                        const local=program.nextWeekPrescriptions?.[s.dayId+':0']?.[captured.packet.weeks.indexOf(week)+1];
-                        if(!local||!Array.isArray(local.supersetLinks)||local.supersetLinks.length)continue;
+                        const local=program.nextWeekPrescriptions?.[s.dayId+':0']?.[week.weekIndex];
                         for(let i=0;i<s.exercises.length-1;i++){
-                            const [a,b]=s.exercises.slice(i,i+2);
-                            const method=a.resolvedCell.progressionStyle;
-                            if(!['wave','e1rm'].includes(method)||pairedMethods.has(method)||
-                                !['primary_strength','secondary_strength'].includes(a.resolvedCell.role)||
-                                [a,b].some(e=>e.protected||e.resolvedCell.tech||e.resolvedCell.effortProfile)||
-                                !['double','dynamic','linear','ladder'].includes(b.resolvedCell.progressionStyle))continue;
+                            const [a,b]=s.exercises.slice(i,i+2),method=a.resolvedCell.progressionStyle;
+                            if(!['wave','e1rm'].includes(method)||pairedMethods.has(method))continue;
+                            const reasons=[];
+                            if(!local)reasons.push('missing first cell');
+                            if(local?.supersetLinks?.length)reasons.push('already paired');
+                            if(!['primary_strength','secondary_strength'].includes(a.resolvedCell.role))reasons.push('advanced role');
+                            if([a,b].some(e=>e.protected||e.resolvedCell.tech||e.resolvedCell.effortProfile))reasons.push('protected or advanced effort');
+                            if(!['double','dynamic','linear','ladder'].includes(b.resolvedCell.progressionStyle))reasons.push('second progression');
+                            const cells=s.exercises.map((e,j)=>program.nextWeekPrescriptions?.[s.dayId+':'+j]?.[week.weekIndex]);
+                            if(cells.some(c=>!c))reasons.push('missing saved roster cell');
+                            pairDiagnostics.push({method,week:week.weekIndex,day:s.dayId,ids:[a.exerciseId,b.exerciseId],reasons});
+                            if(reasons.length)continue;
+                            // Explicit identities are the incumbent's supported
+                            // week-local roster format. Older uniform saves
+                            // have no supersetLinks array until an edit.
+                            for(const [j,e] of s.exercises.entries()){
+                                const c=cells[j];
+                                if(c.rosterIdentity)check(c.rosterIdentity.legacyId===e.legacyExerciseId&&c.rosterIdentity.exerciseId===e.exerciseId,'existing identity matches captured row');
+                                else c.rosterIdentity={schemaVersion:1,legacyId:e.legacyExerciseId,exerciseId:e.exerciseId};
+                            }
+                            local.rosterLength=s.exercises.length;
                             local.supersetLinks=[i];pairedMethods.add(method);
                             program.config.noSupersets=false;
                             program.nextEngine.request.restrictions.allowSupersets=true;
                             break;
                         }
                     }
+                    const after=await captureLegacyProgram({program,legacyExercises:api.EXERCISES,history:[]});
+                    check(after.status==='legacy_capture_ready',JSON.stringify(concise(after)));
+                    check(JSON.stringify(after.packet.weeks.map(w=>w.workingSets))===JSON.stringify(captured.packet.weeks.map(w=>w.workingSets)),'fixture adds no dose');
                 }
-                check(pairedMethods.size===2,'actual saved wave and e1RM pair fixtures');
+                console.log('REWRITE_LIFECYCLE_ADVANCED_PAIR_FIXTURE',JSON.stringify({methods:[...pairedMethods],diagnostics:pairDiagnostics}));
+                check(pairedMethods.size===2,'actual saved wave and e1RM pair fixtures '+JSON.stringify(pairDiagnostics));
                 // A deliberately separate archived workout leaves all 18 source
                 // weeks unstarted. These are synthetic test actuals, not a
                 // comparable receipt for the advanced cycle or a load basis.

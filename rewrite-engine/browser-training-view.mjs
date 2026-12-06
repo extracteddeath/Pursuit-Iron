@@ -1557,8 +1557,9 @@ export function RewriteTrainingScreen({session}){
     }):[];
     const selectedBlock=blocks.find(b=>b.id===week?.blockId);
     const libraryExpanded=libraryOpen||!selectedPlan;
-    const listedPlans=(screen?.library??[]).filter(p=>!libraryQuery.trim()||
-        p.name.toLowerCase().includes(libraryQuery.trim().toLowerCase()));
+    const libraryTerms=libraryQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const listedPlans=(screen?.library??[]).filter(p=>libraryTerms.every(term=>
+        [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
     return h('main',{className:'wpb wpb-rewrite-training','aria-busy':busy},
         h('div',{className:'wpb-rewrite-chrome'},
             h('header',null,h('h1',{className:'wpb-screen-title'},page),name&&h('p',{className:'wpb-rewrite-header-context'},name+
@@ -1580,7 +1581,11 @@ export function RewriteTrainingScreen({session}){
                     screen.library.length>1&&action(libraryOpen?'Close programs':'Switch program',()=>{setLibraryOpen(!libraryOpen);setLibraryQuery('');},
                         busy||screen.selectionLocked,'tonal',{'aria-expanded':libraryOpen})),
                 libraryExpanded&&h('div',{'data-program-chooser':true,className:'wpb-rewrite-program-chooser'},
-                    screen.library.length>5&&h('label',null,'Find a program',h(UiField,{type:'search',value:libraryQuery,disabled:busy,onChange:e=>setLibraryQuery(e.target.value)})),
+                    screen.library.length>1&&h('div',null,
+                        h('label',null,'Find a program',h(UiField,{type:'search',value:libraryQuery,disabled:busy,
+                            placeholder:'Name, split or duration',onChange:e=>setLibraryQuery(e.target.value)})),
+                        libraryQuery&&action('Clear search',()=>setLibraryQuery(''),busy,'tonal'),
+                        h('p',{role:'status',className:'wpb-rewrite-support'},listedPlans.length+' of '+screen.library.length+' programs')),
                     listedPlans.map(p=>h(UiChoice,{key:p.id,selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                         className:'wpb-rewrite-program-option',onClick:()=>select(p.id)},p.name)),
                     !listedPlans.length&&h('p',null,'No matching programs.')))),

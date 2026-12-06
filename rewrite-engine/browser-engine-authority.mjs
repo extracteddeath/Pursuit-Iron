@@ -52,6 +52,16 @@ const hasPendingAdvanced=w=>[...(w?.plans??[]),...(w?.legacyLibraryStage?.batch?
 // The capability is derived from immutable source prescriptions, not
 // rehearsed actuals, a caller's boolean or a fabricated training max.
 // Every advanced occurrence must be handled by the dedicated issuer.
+// Keep the source-bound serial membership in the advanced capability proof.
+// Alternating groups still have a separate issuance policy and cannot pass.
+function advancedPairContext(session,slotId){
+    const groups=(session.executionGroups??[]).filter(g=>g.optionIds.includes(slotId));
+    if(!groups.length)return {valid:true};
+    const g=groups[0],i=session.exercises.findIndex(e=>e.slotId===g.optionIds[0]);
+    if(groups.length!==1||g.kind!=='ordered_sequence'||g.optionIds.length!==2||
+        g.schedule!==null||i<0||session.exercises[i+1]?.slotId!==g.optionIds[1])return {valid:false};
+    return {valid:true,pair:{id:g.id,kind:g.kind,optionIds:[...g.optionIds]}};
+}
 async function advancedSourceCapability(workspace,{checkInitial=false}={}){
     const stage=workspace?.legacyLibraryStage,materialization=workspace?.legacyLibraryMaterialization;
     if(!stage||!materialization||!Array.isArray(stage.batch?.results))return null;
@@ -61,11 +71,10 @@ async function advancedSourceCapability(workspace,{checkInitial=false}={}){
         if(!plan)continue;
         for(const week of plan.weeks)for(const session of week.sessions)for(const exercise of session.exercises){
             if(exercise.prescription?.legacyAdvancedProgression===undefined&&exercise.prescription?.legacyRepRangeException===undefined)continue;
-            const context=legacyAdvancedContext(week,exercise);
-            if(record.status!=='suffix_reviewed'||record.continuousRehearsal||!context||context.phase==='recovery'||
-                (session.executionGroups??[]).some(g=>g.optionIds.includes(exercise.slotId)))return null;
+            const context=legacyAdvancedContext(week,exercise),group=advancedPairContext(session,exercise.slotId);
+            if(record.status!=='suffix_reviewed'||record.continuousRehearsal||!context||context.phase==='recovery'||!group.valid)return null;
             occurrences.push({planId:record.newPlanId,weekId:week.id,dayId:session.dayId,slotId:exercise.slotId,
-                exerciseId:exercise.exerciseId,context,candidateFingerprint:record.candidateFingerprint});
+                exerciseId:exercise.exerciseId,context,...(group.pair?{pair:group.pair}:{}),candidateFingerprint:record.candidateFingerprint});
         }
     }
     if(!occurrences.length)return null;
@@ -75,9 +84,9 @@ async function advancedSourceCapability(workspace,{checkInitial=false}={}){
         const live=[];
         for(const plan of workspace.plans)for(const week of plan.weeks)for(const session of week.sessions)for(const exercise of session.exercises){
             if(exercise.prescription?.legacyAdvancedProgression===undefined&&exercise.prescription?.legacyRepRangeException===undefined)continue;
-            const context=legacyAdvancedContext(week,exercise);
-            if(!context)return null;
-            live.push({planId:plan.id,weekId:week.id,dayId:session.dayId,slotId:exercise.slotId,exerciseId:exercise.exerciseId,context});
+            const context=legacyAdvancedContext(week,exercise),group=advancedPairContext(session,exercise.slotId);
+            if(!context||!group.valid)return null;
+            live.push({planId:plan.id,weekId:week.id,dayId:session.dayId,slotId:exercise.slotId,exerciseId:exercise.exerciseId,context,...(group.pair?{pair:group.pair}:{})});
         }
         if((checkInitial&&live.length!==occurrences.length)||new Set(live.map(identity)).size!==live.length||live.some(row=>{
             const archived=occurrences.find(x=>identity(x)===identity(row));

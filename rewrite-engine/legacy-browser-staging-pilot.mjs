@@ -890,7 +890,7 @@ try{
                         check(fields().length===2,'each source has distinct migration choices');
                         for(let i=0;i<2;i++){
                             change(fields()[i].querySelector('select'),'migrate_suffix');
-                            await waitInventory(()=>fields()[i].querySelectorAll('select').length===4,'migration choices rendered');
+                            await waitInventory(()=>[...fields()[i].querySelectorAll('select')].filter(el=>!el.closest('details')).length===4,'migration choices rendered');
                             for(const [j,value] of [[1,'include_unstarted'],[2,'upper'],[3,'no']])
                                 change(fields()[i].querySelectorAll('select')[j],value);
                         }
@@ -1056,7 +1056,7 @@ try{
                                 const field=await waitFrame(doc=>doc.querySelectorAll('[data-engine-transfer-inventory] fieldset')[i],'source choice');
                                 changeField(field.querySelector('select'),'migrate_suffix');
                                 const expanded=await waitFrame(doc=>{const f=doc.querySelectorAll('[data-engine-transfer-inventory] fieldset')[i];
-                                    return f?.querySelectorAll('select').length===4?f:null;},'source detail choices');
+                                    return f&&[...f.querySelectorAll('select')].filter(el=>!el.closest('details')).length===4?f:null;},'source detail choices');
                                 for(const [j,value] of [[1,'include_unstarted'],[2,'upper'],[3,'no']])changeField(expanded.querySelectorAll('select')[j],value);
                             }
                             await click('Review candidate programming');
@@ -2373,6 +2373,35 @@ try{
                 const built=api.generateNextCycleForShell({legacyExercises:api.EXERCISES,
                     config:f.config,banned:f.banned,seed:f.seed,templateId:'custom',blocks:f.blocks,
                     adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:()=> 'high-migrated-'+(++seq)});
+                // Use the actual saved per-week links, not a fabricated destination pair.
+                // Preserve the 18-week source and its existing dose. One adjacent
+                // advanced row per method exercises the same real transfer,
+                // reconstruction and cold authority path as ordinary rows.
+                const {captureLegacyProgram}=await import('/rewrite-engine/legacy-capture.mjs');
+                const pairedMethods=new Set();
+                for(const program of built.blocks){
+                    const captured=await captureLegacyProgram({program,legacyExercises:api.EXERCISES,history:[]});
+                    check(captured.status==='legacy_capture_ready','capture actual advanced pair source');
+                    for(const week of captured.packet.weeks)for(const s of week.sessions){
+                        // Use the actual block-local week position (capture stores
+                        // absoluteWeek on a standalone program).
+                        const local=program.nextWeekPrescriptions?.[s.dayId+':0']?.[captured.packet.weeks.indexOf(week)+1];
+                        if(!local||!Array.isArray(local.supersetLinks)||local.supersetLinks.length)continue;
+                        for(let i=0;i<s.exercises.length-1;i++){
+                            const [a,b]=s.exercises.slice(i,i+2);
+                            const method=a.resolvedCell.progressionStyle;
+                            if(!['wave','e1rm'].includes(method)||pairedMethods.has(method)||
+                                !['primary_strength','secondary_strength'].includes(a.resolvedCell.role)||
+                                [a,b].some(e=>e.protected||e.resolvedCell.tech||e.resolvedCell.effortProfile)||
+                                !['double','dynamic','linear','ladder'].includes(b.resolvedCell.progressionStyle))continue;
+                            local.supersetLinks=[i];pairedMethods.add(method);
+                            program.config.noSupersets=false;
+                            program.nextEngine.request.restrictions.allowSupersets=true;
+                            break;
+                        }
+                    }
+                }
+                check(pairedMethods.size===2,'actual saved wave and e1RM pair fixtures');
                 // A deliberately separate archived workout leaves all 18 source
                 // weeks unstarted. These are synthetic test actuals, not a
                 // comparable receipt for the advanced cycle or a load basis.
@@ -2863,7 +2892,7 @@ try{
                     const requests=[{kind:'cycle',sourceId:built.cycle.id,newPlanId:planId,
                         currentWeekMode:'include_unstarted',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
                         techniqueMigrationMode:'reviewed_replacement',effortProfileMode:'reviewed_profile',manualRirMode:'preserve_range',
-                        advancedProgressionMode:'reviewed_preservation',repRangeMigrationMode:'reviewed_preservation',preferences:{includeWarmups:false,split:'ulppl'}}];
+                        advancedProgressionMode:'reviewed_preservation',repRangeMigrationMode:'reviewed_preservation',pairMigrationMode:'reviewed_sequential',preferences:{includeWarmups:false,split:'ulppl'}}];
                     const stage=await controller.reviewLegacyLibraryStage({inventory,requests});
                     check(stage.status==='library_stage_review',JSON.stringify(concise(stage)));
                     const staged=await controller.acceptLegacyLibraryStage({inventory,requests,review:stage,
@@ -2879,6 +2908,9 @@ try{
                     check(source?.weeks.length===18,'full migrated cycle has all 18 weeks');
                     const advancedRows=source.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.legacyAdvancedProgression).map(e=>({weekId:w.id,slotId:e.slotId,method:e.prescription.progressionMethod,source:e.prescription.legacyAdvancedProgression,protected:w.protectedSlotIds.includes(e.slotId)}))));
                     check(advancedRows.length===39&&advancedRows.filter(e=>e.method==='wave').length===8&&advancedRows.filter(e=>e.method==='e1rm').length===31&&advancedRows.every(e=>e.protected&&e.method===e.source.method),'all 39 advanced prescriptions preserved and protected');
+                    const pairedAdvanced=source.weeks.flatMap(w=>w.sessions.flatMap(s=>(s.executionGroups??[]).flatMap(g=>g.optionIds.map(id=>s.exercises.find(e=>e.slotId===id)).filter(e=>e?.prescription.legacyAdvancedProgression).map(e=>({method:e.prescription.progressionMethod,group:g}))));
+                    check(pairedAdvanced.length===2&&pairedAdvanced.every(x=>x.group.kind==='ordered_sequence'&&x.group.schedule===null)&&new Set(pairedAdvanced.map(x=>x.method)).size===2,'exact saved advanced pairs migrated');
+                    console.log('REWRITE_LIFECYCLE_ADVANCED_PAIRED_MIGRATION',JSON.stringify(pairedAdvanced));
                     const {reviewBrowserEngineHandoff}=await import('/rewrite-engine/browser-engine-authority.mjs');
                     const handoff=await reviewBrowserEngineHandoff(before,localStorage,owner,{operationId:'high-volume-handoff-refusal'});
                     check(handoff.reason==='LEGACY_ADVANCED_PROGRESSION_ISSUER_REQUIRED','unready advanced issuer blocks authority handoff');
@@ -2967,6 +2999,8 @@ try{
                             if(!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyRepRangeException)continue;
                             const nextWeek=plan.weeks.find(x=>x.id===w.id),next=nextWeek?.sessions.find(x=>x.dayId===day.dayId)?.exercises.find(x=>x.slotId===e.slotId);
                             check(nextWeek?.protectedSlotIds.includes(e.slotId)&&await fingerprint(next)===await fingerprint(e),'advanced archived prescription changed '+w.id+' '+e.slotId);
+                            const group=(day.executionGroups??[]).find(g=>g.optionIds.includes(e.slotId));
+                            if(group)check(await fingerprint(nextWeek.sessions.find(s=>s.dayId===day.dayId).executionGroups.find(g=>g.id===group.id))===await fingerprint(group),'advanced authored pair changed '+w.id+' '+e.slotId);
                         }
                     };
                     await verifyArchive(before);
@@ -3027,7 +3061,7 @@ try{
                         choices:[{kind:'cycle',sourceId:built.cycle.id,disposition:'migrate_suffix',currentWeekMode:'include_unstarted',
                             engineRirResolution:'upper',includeWarmups:false,techniqueMigrationMode:'reviewed_replacement',
                             effortProfileMode:'reviewed_profile',manualRirMode:'preserve_range',advancedProgressionMode:'reviewed_preservation',
-                            repRangeMigrationMode:'reviewed_preservation'}]};
+                            repRangeMigrationMode:'reviewed_preservation',pairMigrationMode:'reviewed_sequential'}]};
                     const programming=await reviewInitialTransferProgramming(localStorage,initialRequest);
                     check(programming.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0,JSON.stringify(concise(programming)));
                     const calendarRequest={...initialRequest,programmingFingerprint:programming.reviewFingerprint,today,

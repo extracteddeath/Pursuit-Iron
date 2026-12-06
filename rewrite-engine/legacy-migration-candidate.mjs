@@ -132,7 +132,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     const loadingMode=t.loadingConvention==='bodyweight'?'bodyweight':'external_load';
                     const context={phase:w.phase,method:row.progressionStyle,sets:row.sets,reps:row.reps,rir};
                     // Retain a specifically reviewed archival strength range
-                    // outside the preferred catalog window by one lower rep.
+                    // outside the preferred catalog window; see the bounded cases below.
                     // This is not a new-generation eligibility change or load
                     // authorization. Both source and destination definitions
                     // must agree on the same practical range.
@@ -142,7 +142,13 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         ['primary_strength','secondary_strength'].includes(row.role)&&
                         ['strength_accumulation','intensification','peak'].includes(w.phase)&&loadingMode==='external_load'&&
                         !row.protected&&!pct&&!effort.profile&&!technique.protocol&&!row.supersetGroup&&
-                        row.reps[0]===ex.practicalReps[0]-1&&row.reps[1]>=ex.practicalReps[0]&&row.reps[1]<=ex.practicalReps[1];
+                        (row.reps[0]===ex.practicalReps[0]-1&&row.reps[1]>=ex.practicalReps[0]&&row.reps[1]<=ex.practicalReps[1]||
+                        // Observed archived incline dumbbell strength/peak rows.
+                        // Preserve only these exact source ranges for rehearsal;
+                        // ordinary catalog validation and issuance remain fenced.
+                        row.exerciseId==='incline_db_press'&&row.role==='secondary_strength'&&
+                        equal(ex.practicalReps,[5,20])&&['strength_accumulation','peak'].includes(w.phase)&&
+                        [[3,4],[4,4]].some(r=>equal(r,row.reps)));
                     if((!pct&&!advanced.context&&!validProgressionContext(context))||(loadingMode==='bodyweight'&&context.method!=='ladder')||
                         (outside&&!rangeException))
                         return fail('LEGACY_CONTEXT_NOT_REPRESENTABLE',{week:w.absoluteWeek,slot:row.slotId,exerciseId:row.exerciseId,

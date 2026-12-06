@@ -37,12 +37,14 @@ export async function reviewQueuedRenewalIntent({source,choices,catalog,sourceQu
         });
         const excluded=[...new Set(r.preferences.avoidedExercises??[])].sort(),defs=new Map(catalog.map(e=>[e.id,e]));
         const selected=Object.entries(r.goal.liftPriorities??{}).filter(([,v])=>v!=='maintenance');
-        const anchors=choices.anchors.map(a=>{
+        const anchors=[];
+        for(const a of choices.anchors){
             if(!a||!key(a.lift)||!selected.some(([id])=>id===a.lift)||!days.some(d=>d.id===a.dayId)||
                 !key(a.exerciseId)||excluded.includes(a.exerciseId)||!(defs.get(a.exerciseId)?.liftSpecificity?.[a.lift]>.45)||
-                !['primary_strength','secondary_strength'].includes(a.role)||!int(a.sets,1,8))throw Error('QUEUED_STRENGTH_ANCHOR_MISMATCH');
-            return {lift:a.lift,dayId:a.dayId,exerciseId:a.exerciseId,sets:a.sets,role:a.role};
-        });
+                !['primary_strength','secondary_strength'].includes(a.role)||!int(a.sets,1,8))return fail('QUEUED_STRENGTH_ANCHOR_MISMATCH',{
+                    anchor:a,selected,available:defs.has(a?.exerciseId),excluded:excluded.includes(a?.exerciseId),specificity:defs.get(a?.exerciseId)?.liftSpecificity??null});
+            anchors.push({lift:a.lift,dayId:a.dayId,exerciseId:a.exerciseId,sets:a.sets,role:a.role});
+        }
         if(new Set(anchors.map(a=>a.dayId+':'+a.exerciseId)).size!==anchors.length)return fail('QUEUED_DUPLICATE_ANCHOR');
         for(const [lift] of selected){
             const exposures=anchors.filter(a=>a.lift===lift),frequency=r.goal.liftFrequency?.[lift],variant=r.preferences.preferredStrengthVariants?.[lift];

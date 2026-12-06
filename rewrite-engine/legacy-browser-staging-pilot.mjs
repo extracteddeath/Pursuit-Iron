@@ -2480,7 +2480,7 @@ try{
                     }
                     check(JSON.stringify(reviews[0].weeks)===JSON.stringify(reviews[1].weeks),'equivalent same-intent reconstruction dose');
                     return {accepted:true,sourceVolumePolicy:f.normalized.preferences.volumeApproach,requestedVolumeApproach:q.volumeApproach,
-                        baseline,reviews,advancedRows,authorityBlocked:true,sourceUnchanged:true,archivedActualPreserved:true};
+                        baseline,reviews,advancedRows,sourceIssuance,authorityBlocked:true,sourceUnchanged:true,archivedActualPreserved:true};
                 }finally{store?.close();owner.release();}
             });
             console.log('REWRITE_MIGRATED_HIGH_VOLUME_REVIEW',JSON.stringify(evidence));

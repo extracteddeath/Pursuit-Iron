@@ -1353,7 +1353,7 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
     const {continuousPreset}=await import('./continuous-policy.mjs');
     const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'auto_coach',
-        config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',
+        config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',equipment:[...config.equipment,'inclinebench'],
             noSupersets:true,noBodyweight:true,progressionStyle:'double'},
         adaptTrainingSplit:false,makeId:ids('auto-coach-transfer')});
     const {autoCoachNextRoundSettings,queueAutoCoachNextRoundSettings}=await import('../modules/engine-api.js');

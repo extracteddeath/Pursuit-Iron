@@ -5,6 +5,7 @@ import {continuousPreset} from './continuous-policy.mjs';
 import {restoreSavedConstruction} from './plan-operations.mjs';
 import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
+import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
@@ -645,7 +646,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
-        reviewStart:({workspaceRevision,calibrations,selections=[],equipmentContext,maximumMinutes=null}={})=>exclusive(async()=>{
+        reviewStart:({workspaceRevision,calibrations,selections=[],equipmentContext,maximumMinutes=null,manualTargets=[]}={})=>exclusive(async()=>{
             preview=null;legacyReview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision||
@@ -658,12 +659,21 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
             if(ids.size!==calibrations.length||calibrations.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||
                 typeof c.load!=='number'||!Number.isFinite(c.load)||c.load<0))return refuse('INVALID_CALIBRATION_REVIEW');
+            const requiredManual=exercises.filter(e=>requiresManualPrescriptionReview(e.prescription));
+            if(!Array.isArray(manualTargets)||manualTargets.length!==requiredManual.length||
+                new Set(manualTargets.map(m=>m?.slotId)).size!==manualTargets.length||
+                manualTargets.some(m=>!requiredManual.some(e=>e.slotId===m?.slotId&&e.sets===m.targets?.length)||
+                    !Array.isArray(m.targets)||m.targets.some((t,i)=>!t||t.position!==i+1||
+                        !Number.isFinite(t.load)||t.load<0||!Number.isSafeInteger(t.reps)||!Number.isSafeInteger(t.rir))))
+                return refuse('EXACT_MANUAL_TARGET_INPUT_REQUIRED');
             const equipment=[];
             for(const e of exercises){
                 const bound=await controller.reviewGymBinding(bindingRequest(e,selections));
                 if(bound.status!=='gym_binding_ready')return refuse('GYM_BINDING_REVIEW_REQUIRED',{slotId:e.slotId,review:bound});
-                const c=calibrations.find(c=>c.slotId===e.slotId);
-                equipment.push({...bound.binding,...(c?{calibrationLoad:c.load}:{})});
+                const c=calibrations.find(c=>c.slotId===e.slotId),manual=manualTargets.find(m=>m.slotId===e.slotId);
+                equipment.push({...bound.binding,...(c?{calibrationLoad:c.load}:{}),
+                    ...(manual?{manualPrescription:{accepted:false,targets:manual.targets.map(t=>({
+                        position:t.position,load:t.load,reps:t.reps,rir:t.rir,unit:bound.binding.inventory.unit}))}}:{})});
             }
             const sample=clock(),date=today();
             const request={expectedWorkspaceRevision:screen.workspaceRevision,expectedPlanRevision:screen.view.planRevision,

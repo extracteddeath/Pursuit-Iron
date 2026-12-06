@@ -8,6 +8,7 @@ import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLIT
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
+import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -22,6 +23,22 @@ const phasePurpose=phase=>({
     peak:'Reduce fatigue and maintain practiced movements for stronger performance.',
     recovery:'Reduce training stress before returning to productive work.'
 }[phase]??'Review the actual prescribed sessions for this training block.');
+const manualField=(slot,position,field)=>JSON.stringify(['manual-target',slot,position,field]);
+function ManualTargetFields({exercise,unit,busy}){
+    const p=exercise.prescription,bodyweight=p.loadingMode==='bodyweight';
+    return h('fieldset',{'data-manual-targets':exercise.slotId},
+        h('legend',null,'Review saved working sets'),
+        h('p',null,'Use the starting load above for all sets, or enter individual loads here. Rep and effort targets stay within your saved prescription. Nothing starts until you confirm the workout.'),
+        Array.from({length:exercise.sets},(_,i)=>{
+            const band=p.legacyEffortProfile?.ranges[i]??p.manualRirRange??[p.rir,p.rir],position=i+1;
+            const number=(field,title,props)=>h('label',null,title,h(UiField,{name:manualField(exercise.slotId,position,field),type:'number',disabled:busy,...props}));
+            return h('div',{key:position,'data-manual-target-position':position},
+                h('strong',null,'Set '+position),
+                bodyweight?h('p',null,'Bodyweight'):number('load','Load override ('+unit+')',{min:0,step:'0.01',placeholder:'Starting load'}),
+                number('reps','Reps',{min:p.reps[0],max:p.reps[1],step:1,required:true,defaultValue:p.reps[0]}),
+                number('rir','RIR',{min:band[0],max:band[1],step:1,required:true,defaultValue:band[1]}));
+        }));
+}
 const target=t=>t?`${t.load} ${t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
 const section=(title,children)=>h(UiCard,{as:'section',className:'wpb-rewrite-card'},
     h(UiSectionTitle,null,title),children);
@@ -1669,13 +1686,26 @@ export function RewriteTrainingScreen({session}){
             const v=data.get(b.slotId);
             return v===null||v===''?[]:[{slotId:b.slotId,load:Number(v)}];
         });
+        const manualTargets=v.nextSession.session.exercises.filter(e=>requiresManualPrescriptionReview(e.prescription)).map(e=>({
+            slotId:e.slotId,targets:Array.from({length:e.sets},(_,i)=>{
+                const position=i+1,field=name=>data.get(manualField(e.slotId,position,name));
+                const load=field('load'),common=calibrations.find(c=>c.slotId===e.slotId)?.load;
+                return {position,load:e.prescription.loadingMode==='bodyweight'?0:load===null||load===''?common??null:Number(load),
+                    reps:field('reps')===null||field('reps')===''?null:Number(field('reps')),
+                    rir:field('rir')===null||field('rir')===''?null:Number(field('rir'))};
+            })}));
+        if(manualTargets.some(m=>m.targets.some(t=>!Number.isFinite(t.load)||!Number.isSafeInteger(t.reps)||!Number.isSafeInteger(t.rir)))){
+            setMessage('Enter a starting load or individual set loads for every saved manual prescription.');return;
+        }
         const duration=data.get('sessionDuration');
         const maximumMinutes=duration===null||duration===''?null:Number(duration);
-        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,maximumMinutes,
+        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,maximumMinutes,manualTargets,
             equipmentContext:{planId:equipment.planId,sessionId:equipment.sessionId,today:equipment.today},
             selections:equipment.bindings.map(b=>b.request)}),
             result=>{
                 setPreview(result.status==='workout_start_review'?result:null);
+                if(result.reason==='EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED')
+                    setMessage(label(result.detail?.slotId??'Saved prescription')+' · '+label(result.detail?.reviewed?.reason??result.reason));
                 if(result.reason==='EXACT_SHORT_SESSION_REVIEW_REQUIRED'){
                     const d=result.detail;
                     setMessage(label(d?.reason??result.reason)+(d?.detail?.requiredSeconds!==undefined?
@@ -2031,8 +2061,8 @@ export function RewriteTrainingScreen({session}){
             action('Cancel review',()=>setSettingsReview(null),busy))),
         ['Program','Plan'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
-            h('form',{onSubmit:reviewStart},equipment.bindings.map(b=>{
-                const current=b.review.binding;
+            h('form',{onSubmit:reviewStart,onChange:()=>setPreview(null)},equipment.bindings.map(b=>{
+                const current=b.review.binding,exercise=v.nextSession.session.exercises.find(e=>e.slotId===b.slotId);
                 const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
                 const variant=gym?.variants.find(v=>v.id===(b.request.equipmentInstanceId??current?.equipmentInstanceId));
                 const selectField=(title,value,choices,onChange)=>h('label',null,title,
@@ -2059,6 +2089,7 @@ export function RewriteTrainingScreen({session}){
                             h('label',null,'Optional reviewed starting load ('+current.inventory.unit+')',
                                 h(UiField,{key:JSON.stringify([current,archivedLoads[b.slotId]?.fingerprint??null]),name:b.slotId,type:'number',
                                     min:0,step:'0.01',disabled:busy,defaultValue:archivedLoads[b.slotId]?.load??''})),
+                            requiresManualPrescriptionReview(exercise?.prescription)&&h(ManualTargetFields,{key:JSON.stringify([b.slotId,current.inventory,exercise.prescription]),exercise,unit:current.inventory.unit,busy}),
                             screen.hasArchivedLoadReference&&action('Review archived starting load',()=>reviewArchived(b),busy),
                             archivedReview?.proposal.slotId===b.slotId&&h('div',{'data-archived-load-review':true},
                                 h('p',null,'Recorded comparable load: '+archivedReview.proposal.binding.calibrationLoad+' '+current.inventory.unit),

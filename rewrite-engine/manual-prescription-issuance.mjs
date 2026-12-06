@@ -8,6 +8,11 @@ const methods=new Set(['double','dynamic','linear','ladder']);
 const keys=['position','load','unit','reps','rir'];
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 
+// Presentation and the scheduled owner must distinguish manually reviewed
+// ordinary targets from the dedicated advanced/percentage issuers.
+export const requiresManualPrescriptionReview=p=>!!p&&!p.legacyAdvancedProgression&&!p.legacyRepRangeException&&!p.legacyPercentageReference&&
+    (p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.legacyEffortProfile!==undefined);
+
 // Ordinary owned prescription: explicit set targets, no automated load
 // recommendation, no bypass of the saved set count or rep/RIR contract.
 // Advanced schemes, pairs and temporary/recovery adjustments are separate.

@@ -508,14 +508,23 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
             // Build an exact read-only start preview for each source-bound
             // advanced row. Only accepting the complete preview may start.
             // The scheduled owner recompiles each review at commit time.
-            const reviewedAdvanced=new Set(),reviewedRestoration=new Set();
-            while(reviewedAdvanced.size+reviewedRestoration.size<request.equipment.length*2){
+            const reviewedAdvanced=new Set(),reviewedRestoration=new Set(),reviewedManual=new Set();
+            while(reviewedAdvanced.size+reviewedRestoration.size+reviewedManual.size<request.equipment.length*3){
                 const {slotId,reviewed,restoration}=r.detail??{};
                 const binding=request.equipment.find(e=>e.slotId===slotId);
                 if(!binding)break;
                 if(r.reason==='EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED'){
                     if(reviewedAdvanced.has(slotId)||reviewed?.status!=='legacy_advanced_issuance_review'||binding.legacyAdvancedApproval!==undefined)break;
                     reviewedAdvanced.add(slotId);binding.legacyAdvancedApproval={accepted:true,review:clone(reviewed)};
+                }else if(r.reason==='EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED'){
+                    // Only explicit target input can enter the read-only
+                    // preview. The scheduled owner validates inventory,
+                    // effort bands, position, prescription and exact consent.
+                    const manual=binding.manualPrescription;
+                    if(reviewedManual.has(slotId)||reviewed?.status!=='manual_issuance_review'||
+                        manual?.accepted!==false||manual.review!==undefined||!Array.isArray(manual.targets))break;
+                    reviewedManual.add(slotId);
+                    binding.manualPrescription={accepted:true,targets:clone(manual.targets),review:clone(reviewed)};
                 }else if(r.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
                     if(reviewedRestoration.has(slotId)||binding.restoration!==undefined||restoration?.approved!==true||
                         reviewed?.status!=='progression_review'||reviewed.referenceId!==restoration.productiveReceiptId)break;

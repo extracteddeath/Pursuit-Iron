@@ -774,7 +774,20 @@ for(const mode of ['scalar','range','mixed','paired-mixed'])test('migrated user-
     assert.equal(startScheduledWorkout(w,invalid).reason,'EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED');
     const stale=structuredClone(start);stale.equipment[0].manualPrescription.review.workspaceRevision=99;
     assert.equal(startScheduledWorkout(w,stale).reason,'EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED');
-    const issued=startScheduledWorkout(w,start);
+    let issued;
+    if(paired){
+        const db=storage(w),controller=createBrowserTrainingController(db),draft=structuredClone(start);
+        draft.equipment[0].manualPrescription={accepted:false,targets};
+        assert.equal(startScheduledWorkout(w,draft).reason,'EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED');
+        const preview=await controller.reviewStart(draft);
+        assert.equal(preview.status,'workout_start_review',JSON.stringify(preview));
+        assert.equal(preview.mayAutoApply,false);
+        assert.deepEqual(await db.read(),w);
+        assert.deepEqual(preview.request.equipment[0].manualPrescription,{accepted:true,targets,review});
+        issued=startScheduledWorkout(w,preview.request);
+        assert.deepEqual(issued.workspace.activeWorkout.rows,preview.rows);
+        console.log('BROWSER_MANUAL_PAIR_PREVIEW',JSON.stringify({sets:targets.length,exactReview:true,readOnly:true}));
+    }else issued=startScheduledWorkout(w,start);
     assert.equal(issued.status,'training_ready',JSON.stringify(issued));
     let state=issued.workspace;
     const manual=state.activeWorkout.rows.filter(row=>row.identity.slotId===slot);
@@ -870,7 +883,18 @@ for(const paired of [false,true])test('saved engine-owned progressive effort pro
     assert.equal(reviewManualPrescriptionIssuance({...args,targets:bad}).reason,'LEGACY_POSITIONAL_EFFORT_TARGET_REQUIRED');
     assert.equal(startScheduledWorkout(workspace,start).reason,'EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED');
     b.manualPrescription={accepted:true,targets,review};
-    const issued=startScheduledWorkout(workspace,start);
+    let issued;
+    if(paired){
+        const db=storage(workspace),controller=createBrowserTrainingController(db),draft=structuredClone(start);
+        draft.equipment.find(x=>x.slotId===e.slotId).manualPrescription={accepted:false,targets};
+        const preview=await controller.reviewStart(draft);
+        assert.equal(preview.status,'workout_start_review',JSON.stringify(preview));
+        assert.deepEqual(await db.read(),workspace);
+        assert.deepEqual(preview.request.equipment.find(x=>x.slotId===e.slotId).manualPrescription,{accepted:true,targets,review});
+        issued=startScheduledWorkout(workspace,preview.request);
+        assert.deepEqual(issued.workspace.activeWorkout.rows,preview.rows);
+        console.log('BROWSER_EFFORT_PAIR_PREVIEW',JSON.stringify({sets:targets.length,exactReview:true,readOnly:true}));
+    }else issued=startScheduledWorkout(workspace,start);
     assert.equal(issued.status,'training_ready',JSON.stringify(issued));
     assert.deepEqual(issued.workspace.activeWorkout.rows.filter(x=>x.identity.slotId===e.slotId).map(x=>x.issuedTarget.rir),targets.map(t=>t.rir));
     if(paired){

@@ -159,7 +159,8 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
 }
 const metricNames={heaviestLoad:'Heaviest load',estimated1RM:'Estimated 1RM',totalLoadVolume:'Total load volume',
-    highestSetVolume:'Highest set volume',totalReps:'Total reps',workingSets:'Working sets'};
+    highestSetVolume:'Highest set volume',totalReps:'Total reps',workingSets:'Working sets',
+    matchedSetPerformance:'Comparable individual-set performance',matchedEffort:'Comparable effort at the same load and reps'};
 function recordMetric(metric,unit){
     const [kind,key]=metric.split(':');
     if(kind==='repsAtLoad')return 'Most reps at '+Number(key)/100+' '+unit;

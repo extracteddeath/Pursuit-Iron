@@ -44,20 +44,21 @@ export function deriveProductiveRenewalConstraints(productive,catalog,originalBo
     }catch(error){return fail(error?.message??'RENEWAL_INPUTS_INVALID');}
 }
 
-export async function deriveBrowserRenewalInputs(plan,catalog,blockId){
+export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedLegacyProductiveBounds=null}={}){
     try{
         const recipe=plan?.constructionRecipe,history=planWeekHistory(plan),exit=history.at(-1);
-        if(!plan.continuous||!recipe||recipe.schemaVersion!==1||
+        if(!plan.continuous||(!verifiedLegacyProductiveBounds&&(!recipe||recipe.schemaVersion!==1||
             !['automatic','explicit'].includes(recipe.kind)||!recipe.input||
             recipe.policyVersion!==plan.policyVersion||
             recipe.catalogFingerprint!==await fingerprint(catalog)||
             recipe.preferencesFingerprint!==await fingerprint(plan.preferences)||
-            recipe.inputFingerprint!==await fingerprint(recipe.input))
+            recipe.inputFingerprint!==await fingerprint(recipe.input))))
             return fail('REVIEWED_RENEWAL_CONSTRAINTS_REQUIRED');
         if(!exit||history.some(w=>w.status!=='completed')||!blockId||history.some(w=>w.blockId===blockId))
             return fail('TRAINING_BOUNDARY_NOT_COMPLETED');
         const productive=exit.phase==='recovery'?history.at(-2):exit;
-        const original=recipe.kind==='automatic'?referenceAthleteBounds(recipe.input.athlete):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
+        const original=verifiedLegacyProductiveBounds?{status:'bounds_ready',bounds:verifiedLegacyProductiveBounds}:
+            recipe.kind==='automatic'?referenceAthleteBounds(recipe.input.athlete):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
         if(original.status!=='bounds_ready')return fail('PRODUCTIVE_DOSE_BOUNDS_REQUIRED');
         const derived=deriveProductiveRenewalConstraints(productive,catalog,original.bounds);
         if(derived.status!=='productive_renewal_constraints_ready')return derived;
@@ -69,8 +70,8 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId){
                 doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:0,maximumWorkingSets:3600,
                 minimumPreviousSetRatioPermille:800,maximumPreviousSetRatioPermille:1000,
                 recoveryBudgets:common.recoveryBudgets,muscleWindowBudgets:common.muscleWindowBudgets}]}};
-        const templates={review_maintain_structure:template,review_volume_reduction:template};
-        if(recipe.kind==='automatic'&&same(recipe.input.days.map(d=>[d.id,d.intent??null]),days.map(d=>[d.id,d.intent??null]))){
+        const templates={review_maintain_structure:template,review_volume_reduction:template,review_evidence_maintenance:template};
+        if(recipe?.kind==='automatic'&&same(recipe.input.days.map(d=>[d.id,d.intent??null]),days.map(d=>[d.id,d.intent??null]))){
             const sourcePhase=recipe.input.phases.find(p=>p.phase===productive.phase)??recipe.input.phases.at(-1);
             if(sourcePhase)templates.review_next_phase={kind:'automatic',preferences:clone(plan.preferences),input:{
                 ...clone(recipe.input),catalog:common.catalog,equipment:common.equipment,

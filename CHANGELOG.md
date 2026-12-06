@@ -1,3 +1,10 @@
+## Build 1103 — Unified exercise pairing and stable engine upgrade
+
+- Complete sequential exercise pairs independently of alternating supersets, with normal rest, independent progression and preserved authored finishers.
+- Retain pairs across manual programming, generated cycles, Guided and Auto Coach renewal, Optimize, Refresh, copies and supported legacy migration.
+- Review the stable engine upgrade in Settings > Training engine. Retain the original source, history, active program and next workout; do not activate without explicit confirmation.
+- Verified exact-head pairing, renewal, reconstruction and isolated HTTPS backup-restore rehearsal. Physical Android acceptance and personal backup migration remain unverified.
+
 ## Build 1096 — Strength capacity continuity and readable block comparisons
 
 - Keep phase names and working-week labels intact in a bounded, horizontally scrollable comparison table.

@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1101-r4ee5139ef47a8970",
-  "uiMilestone": "Build 1101 · Reviewed cycle refresh, block comparison and UX polish"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1103-reba931ebca9c5fcf",
+  "uiMilestone": "Build 1103 · Unified exercise pairing and reviewed stable engine upgrade"
 }

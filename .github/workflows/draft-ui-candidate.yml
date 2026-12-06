@@ -2,7 +2,7 @@ name: Draft UI candidate verification
 
 on:
   pull_request:
-    branches: [main, rewrite/web-app-integration]
+    branches: [main]
     types: [opened, synchronize, reopened]
 
 concurrency:
@@ -19,10 +19,6 @@ jobs:
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        partition: ${{ fromJSON(github.event.pull_request.number == 1279 && '["optimize","refresh","remaining"]' || '["all"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,10 +27,8 @@ jobs:
         with:
           node-version: '22'
       - name: Syntax-check browser verification files before starting Chromium
-        if: ${{ matrix.partition == 'all' || matrix.partition == 'remaining' }}
         run: find verification -name '*-browser-test.mjs' -print0 | xargs -0 -n 1 node --check
       - name: Syntax-check app module before any browser work
-        if: ${{ matrix.partition == 'all' || matrix.partition == 'remaining' }}
         run: node --check modules/App.js
       - name: Verify Machine A/B shell in a disposable draft checkout
         if: ${{ github.event.pull_request.number == 649 }}
@@ -49,17 +43,19 @@ jobs:
           node scripts/finalize-release.mjs --next-build
           node scripts/verify-release.mjs
       - name: Verify all UI integration source contracts
-        run: node scripts/verify-engine-contracts.mjs integration --partition=${{ matrix.partition }}
+        run: node scripts/verify-engine-contracts.mjs integration
       - name: Verify refresh candidate measured history and automatic coaching rollover
         if: ${{ github.event.pull_request.number == 1215 }}
         run: |
           node verification/m225-history-provenance-test.mjs
           node verification/r18-auto-coach-preference-rollover-test.mjs
+      - name: Validate web exercise variant facets and complete-picker pagination
+        run: node verification/b1012-exercise-variant-browse-test.mjs
 
   # Programming changes need the existing full audit groups before release
   # finalization, not merely the faster UI integration contracts.
   draft-programming-audits:
-    if: ${{ github.event.pull_request.draft && (github.event.pull_request.base.ref == 'rewrite/web-app-integration' || github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220 || github.event.pull_request.number == 1222 || github.event.pull_request.number == 1225 || github.event.pull_request.number == 1227 || github.event.pull_request.number == 1229 || github.event.pull_request.number == 1231 || github.event.pull_request.number == 1232 || github.event.pull_request.number == 1234 || github.event.pull_request.number == 1235 || github.event.pull_request.number == 1237 || github.event.pull_request.number == 1238 || github.event.pull_request.number == 1242 || github.event.pull_request.number == 1246 || github.event.pull_request.number == 1250 || github.event.pull_request.number == 1257 || github.event.pull_request.number == 1259 || github.event.pull_request.number == 1263 || github.event.pull_request.number == 1265 || github.event.pull_request.number == 1267 || github.event.pull_request.number == 1270 || github.event.pull_request.number == 1272 || github.event.pull_request.number == 1276 || github.event.pull_request.number == 1279) }}
+    if: ${{ github.event.pull_request.draft && (github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220 || github.event.pull_request.number == 1222 || github.event.pull_request.number == 1225 || github.event.pull_request.number == 1227 || github.event.pull_request.number == 1229 || github.event.pull_request.number == 1231 || github.event.pull_request.number == 1232 || github.event.pull_request.number == 1234 || github.event.pull_request.number == 1235 || github.event.pull_request.number == 1237 || github.event.pull_request.number == 1238 || github.event.pull_request.number == 1242 || github.event.pull_request.number == 1246 || github.event.pull_request.number == 1250 || github.event.pull_request.number == 1257 || github.event.pull_request.number == 1259 || github.event.pull_request.number == 1263 || github.event.pull_request.number == 1265 || github.event.pull_request.number == 1267 || github.event.pull_request.number == 1270 || github.event.pull_request.number == 1272 || github.event.pull_request.number == 1276) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -80,13 +76,6 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           path: .baseline-generation
           persist-credentials: false
-      - name: Check out pre-pruning strength-rebalance authority
-        if: ${{ matrix.group == 'adaptation' && github.event.pull_request.number == 1279 }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: 38f7c0dcb9bc751e3fca946acd7b6f1a23e6d58c
-          path: .baseline-rebalance
-          persist-credentials: false
       - name: Run existing programming audit group
         shell: bash
         env:
@@ -95,10 +84,6 @@ jobs:
           if [[ "$AUDIT_GROUP" == adaptation ]]; then
             export ENGINE_COMPARE_BASE="$RUNNER_TEMP/pursuit-base-generation"
             mv .baseline-generation "$ENGINE_COMPARE_BASE"
-            if [[ -d .baseline-rebalance ]]; then
-              export REBALANCE_COMPARE_BASE="$RUNNER_TEMP/pursuit-base-rebalance"
-              mv .baseline-rebalance "$REBALANCE_COMPARE_BASE"
-            fi
           fi
           node scripts/verify-engine-contracts.mjs "$AUDIT_GROUP"
 
@@ -154,49 +139,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Keep controlled measurements sequential inside their own runner, but
-  # independent of browser journeys and source test partitions.
-  worker-comparison:
-    if: ${{ github.event.pull_request.draft && github.event.pull_request.number == 1279 }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Check out exact worker-performance baseline
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: .baseline-worker-performance
-          persist-credentials: false
-      - name: Compare production workers on identical requests
-        env:
-          CHROME_BIN: /usr/bin/google-chrome
-        run: |
-          export ENGINE_COMPARE_BASE="$RUNNER_TEMP/pursuit-worker-performance-base"
-          mv .baseline-worker-performance "$ENGINE_COMPARE_BASE"
-          node --check verification/b1077-worker-performance-comparison.mjs
-          node --no-warnings --experimental-loader ./verification/import-loader.mjs verification/b1077-worker-performance-comparison.mjs
-      - name: Preserve complete comparison evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: worker-comparison-${{ github.event.pull_request.number }}
-          path: verification/worker-performance-comparison.json
-          if-no-files-found: warn
-          retention-days: 7
-
   stage-monotonic-build:
     # A single release identity is generated ONLY after all seven Chromium
     # shards and the full integration source group pass on the same PR head.
-    needs: [source-contracts, ui-browser, draft-programming-audits, worker-comparison]
-    if: ${{ always() && !cancelled() && github.event.pull_request.base.ref == 'main' && needs.source-contracts.result == 'success' && needs.ui-browser.result == 'success' && (github.event.pull_request.number != 1279 || needs.worker-comparison.result == 'success') && ((github.event.pull_request.number != 1215 && github.event.pull_request.number != 1217 && github.event.pull_request.number != 1218 && github.event.pull_request.number != 1220 && github.event.pull_request.number != 1222 && github.event.pull_request.number != 1225 && github.event.pull_request.number != 1227 && github.event.pull_request.number != 1229 && github.event.pull_request.number != 1231 && github.event.pull_request.number != 1232 && github.event.pull_request.number != 1234 && github.event.pull_request.number != 1235 && github.event.pull_request.number != 1237 && github.event.pull_request.number != 1238 && github.event.pull_request.number != 1242 && github.event.pull_request.number != 1246 && github.event.pull_request.number != 1250 && github.event.pull_request.number != 1257 && github.event.pull_request.number != 1259 && github.event.pull_request.number != 1263 && github.event.pull_request.number != 1265 && github.event.pull_request.number != 1267 && github.event.pull_request.number != 1270 && github.event.pull_request.number != 1272) || needs.draft-programming-audits.result == 'success') && github.event.pull_request.draft && (github.event.pull_request.number == 414 || github.event.pull_request.number == 416 || github.event.pull_request.number == 420 || github.event.pull_request.number == 421 || github.event.pull_request.number == 422 || github.event.pull_request.number == 427 || github.event.pull_request.number == 430 || github.event.pull_request.number == 433 || github.event.pull_request.number == 434 || github.event.pull_request.number == 435 || github.event.pull_request.number == 438 || github.event.pull_request.number == 440 || github.event.pull_request.number == 669 || github.event.pull_request.number == 649 || github.event.pull_request.number == 679 || github.event.pull_request.number == 1169 || github.event.pull_request.number == 1189 || github.event.pull_request.number == 1194 || github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220 || github.event.pull_request.number == 1222 || github.event.pull_request.number == 1225 || github.event.pull_request.number == 1227 || github.event.pull_request.number == 1229 || github.event.pull_request.number == 1231 || github.event.pull_request.number == 1232 || github.event.pull_request.number == 1234 || github.event.pull_request.number == 1235 || github.event.pull_request.number == 1237 || (github.event.pull_request.number == 1238 || github.event.pull_request.number == 1240 || github.event.pull_request.number == 1242 || github.event.pull_request.number == 1246 || github.event.pull_request.number == 1250 || github.event.pull_request.number == 1255 || github.event.pull_request.number == 1257 || github.event.pull_request.number == 1259 || github.event.pull_request.number == 1263 || github.event.pull_request.number == 1265 || github.event.pull_request.number == 1267 || github.event.pull_request.number == 1270 || github.event.pull_request.number == 1272)) && github.event.pull_request.head.repo.full_name == github.repository }}
+    needs: [source-contracts, ui-browser, draft-programming-audits]
+    if: ${{ always() && !cancelled() && needs.source-contracts.result == 'success' && needs.ui-browser.result == 'success' && ((github.event.pull_request.number != 1215 && github.event.pull_request.number != 1217 && github.event.pull_request.number != 1218 && github.event.pull_request.number != 1220 && github.event.pull_request.number != 1222 && github.event.pull_request.number != 1225 && github.event.pull_request.number != 1227 && github.event.pull_request.number != 1229 && github.event.pull_request.number != 1231 && github.event.pull_request.number != 1232 && github.event.pull_request.number != 1234 && github.event.pull_request.number != 1235 && github.event.pull_request.number != 1237 && github.event.pull_request.number != 1238 && github.event.pull_request.number != 1242 && github.event.pull_request.number != 1246 && github.event.pull_request.number != 1250 && github.event.pull_request.number != 1257 && github.event.pull_request.number != 1259 && github.event.pull_request.number != 1263 && github.event.pull_request.number != 1265 && github.event.pull_request.number != 1267 && github.event.pull_request.number != 1270 && github.event.pull_request.number != 1272) || needs.draft-programming-audits.result == 'success') && github.event.pull_request.draft && (github.event.pull_request.number == 414 || github.event.pull_request.number == 416 || github.event.pull_request.number == 420 || github.event.pull_request.number == 421 || github.event.pull_request.number == 422 || github.event.pull_request.number == 427 || github.event.pull_request.number == 430 || github.event.pull_request.number == 433 || github.event.pull_request.number == 434 || github.event.pull_request.number == 435 || github.event.pull_request.number == 438 || github.event.pull_request.number == 440 || github.event.pull_request.number == 669 || github.event.pull_request.number == 649 || github.event.pull_request.number == 679 || github.event.pull_request.number == 1169 || github.event.pull_request.number == 1189 || github.event.pull_request.number == 1194 || github.event.pull_request.number == 1215 || github.event.pull_request.number == 1217 || github.event.pull_request.number == 1218 || github.event.pull_request.number == 1220 || github.event.pull_request.number == 1222 || github.event.pull_request.number == 1225 || github.event.pull_request.number == 1227 || github.event.pull_request.number == 1229 || github.event.pull_request.number == 1231 || github.event.pull_request.number == 1232 || github.event.pull_request.number == 1234 || github.event.pull_request.number == 1235 || github.event.pull_request.number == 1237 || (github.event.pull_request.number == 1238 || github.event.pull_request.number == 1240 || github.event.pull_request.number == 1242 || github.event.pull_request.number == 1246 || github.event.pull_request.number == 1250 || github.event.pull_request.number == 1255 || github.event.pull_request.number == 1257 || github.event.pull_request.number == 1259 || github.event.pull_request.number == 1263 || github.event.pull_request.number == 1265 || github.event.pull_request.number == 1267 || github.event.pull_request.number == 1270 || github.event.pull_request.number == 1272)) && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

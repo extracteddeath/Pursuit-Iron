@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { availableLoadAtOrBelow, nextAvailableLoad, normalizeLoadingInventory, loadingInventoryInUnit, loadingInventoryWithExerciseSteps, defaultLoadingInventoryFor } from '../modules/next-engine/loading.js';
-import { estimate1RM, bestEstimated1RM } from '../modules/next-engine/history.js';
-import { deriveMuscleLedger } from '../modules/next-engine/ledgers.js';
 import { readLoadingNumber, plateLoadPreview, repMaxPreview, prepareGymLoadDraft, withGymLoadingUnit, withGymBarUnit,
     normalizeGyms, setAvailPlates, availPlatesFor, setGymBarWeights } from '../modules/engine-api.js';
 
@@ -54,50 +51,3 @@ for(const unit of ['lb','kg'])for(const reps of [1,5,8,12]){
 }
 setGymBarWeights(null);setAvailPlates(null);
 console.log('PASS M396 loading tools: strict whole values, bounded plate outcomes, canonical estimates, atomic unit conversion, edit clocks and immutable drafts.');
-
-
-// S1 loading rule ledger L01–L09/C01/D02: independent small-inventory
-// exhaustive enumeration, not the implementation's incremental search.
-const physical={unit:'lb',barbell:{barWeight:35,platePairs:[{weight:2.5,pairs:2},{weight:10,pairs:1},{weight:25,pairs:1}]},
- dumbbells:{availablePerHand:[25,30,40]},machine:{minimum:10,increment:5,maximum:35},
- cable:{minimum:10,increment:5,maximum:30},smith:{minimum:0,increment:5,maximum:40},
- exerciseOverrides:{cable_triceps:{mode:'cable_stack',availableLoads:[12.5,22.5,35]}}};
-const stockBefore=JSON.stringify(physical);
-const achievable=[...new Set(Array.from({length:3},(_,a)=>[0,1].flatMap(b=>[0,1].map(c=>35+5*a+20*b+50*c))).flat())].sort((a,b)=>a-b);
-let loadingChecks=0;
-for(let desired=1;desired<=125;desired++){
- assert.equal(availableLoadAtOrBelow('barbell_bench',desired,physical,['barbell','bench']),achievable.filter(x=>x<=desired).at(-1)??null);
- assert.equal(nextAvailableLoad('barbell_bench',desired,physical,['barbell','bench']),achievable.find(x=>x>desired)??null);
- loadingChecks+=2;
-}
-for(const [id,equipment,loads] of [
- ['db_curl',['dumbbell'],[25,30,40]],
- ['cable_triceps',['cable'],[12.5,22.5,35]]
-])for(let target=1;target<=50;target++){
- assert.equal(availableLoadAtOrBelow(id,target,physical,equipment),loads.filter(x=>x<=target).at(-1)??null);
- assert.equal(nextAvailableLoad(id,target,physical,equipment),loads.find(x=>x>target)??null);
- loadingChecks+=2;
-}
-assert.equal(JSON.stringify(physical),stockBefore,'Loading decisions never mutate inventory');
-assert.equal(normalizeLoadingInventory({...physical,barbell:{barWeight:35,platePairs:[]}}).barbell.platePairs.length,0);
-assert.equal(nextAvailableLoad('barbell_bench',35,{...physical,barbell:{barWeight:35,platePairs:[]}},['barbell','bench']),null);
-const foreign=defaultLoadingInventoryFor('kg');foreign.dumbbells.availablePerHand=[12,17];
-const converted=loadingInventoryInUnit(foreign,'lb');
-assert.equal(converted.machine.increment,5,'Factory families keep native grid even if another family is customized');
-assert.deepEqual(converted.dumbbells.availablePerHand,[26.46,37.48]);
-const stepped=loadingInventoryWithExerciseSteps(physical,'lb',{cable_triceps:{v:5,unit:'lb'}});
-assert.deepEqual(stepped.exerciseOverrides.cable_triceps.availableLoads,[12.5,22.5,35]);
-assert.equal(nextAvailableLoad('cable_triceps',12.5,stepped,['cable']),22.5);
-for(const [load,reps,rir,expected] of [
- [100,8,2,133.3],[100,15,0,150],[100,15,1,null],[100,8,null,126.7],
- [0,8,2,null],[100,0,2,null],[100,8,-1,null],[Infinity,8,0,null]
-])assert.equal(estimate1RM(load,reps,rir),expected);
-assert.equal(bestEstimated1RM([{load:100,reps:8,rir:2},{load:100,reps:14,rir:2},{load:110,reps:5,rir:1}]),133.3);
-const ledger=deriveMuscleLedger([
- {muscles:{biceps:1,triceps:.25}},{muscles:{biceps:.5,triceps:1}},
- {muscles:{biceps:1,triceps:.25}}
-]);
-assert.deepEqual(ledger.biceps,{fractionalSets:2.5,directSets:2});
-assert.deepEqual(ledger.triceps,{fractionalSets:1.5,directSets:1});
-assert.deepEqual(ledger.chest,{fractionalSets:0,directSets:0});
-console.log('PASS S1 loading and ledger: '+loadingChecks+' independent physical-inventory queries, unit/ownership, e1RM boundaries and direct/fractional credits.');

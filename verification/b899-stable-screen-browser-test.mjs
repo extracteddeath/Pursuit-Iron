@@ -264,30 +264,7 @@ try{
    // or the menu press lands on content still moving under the pointer.
    await page.evaluate(()=>new Promise(resolve=>{let last=-1,still=0;const tick=()=>{const s=[...document.querySelectorAll('.wpb-program .wpb-scroll')].reduce((n,e)=>n+e.scrollTop,0);still=s===last?still+1:0;last=s;still>=6?resolve():requestAnimationFrame(tick);};requestAnimationFrame(tick);setTimeout(resolve,3000);}));
    const menu=await page.$(`[aria-label="More options for ${expectedPreview.day}"]`);
-   assert.ok(menu,'The selected cycle day must expose its options button');
-   // Wait for the real pointer target, not just the existence of the
-   // button. Nested scrolling may still be animating after scrollIntoView.
-   await menu.evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
-   try{
-    await page.waitForFunction(n=>{
-     const r=n.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
-     return r.width>0&&r.height>0&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight&&n.contains(document.elementFromPoint(x,y));
-    },{timeout:5000},menu);
-    await menu.click();
-    await click('Delete day');
-   }catch(error){
-    const diagnostic=await page.evaluate(n=>{
-     const r=n.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-     return {connected:n.isConnected,disabled:n.disabled,rect:r.toJSON(),hit:hit?.outerHTML.slice(0,400),
-      buttons:[...document.querySelectorAll('button')].filter(b=>b.getBoundingClientRect().width>0).map(b=>({text:b.textContent.trim(),label:b.getAttribute('aria-label'),disabled:b.disabled})).slice(0,100),
-      overlays:[...document.querySelectorAll('.wpb-backdrop,.wpb-dialog')].map(b=>b.textContent.slice(0,300))};
-    },menu).catch(e=>({diagnosticError:String(e)}));
-    console.error('B899_DAY_MENU_FAILURE '+JSON.stringify({width,theme,cycle,expectedPreview,diagnostic,errors}));
-    await page.screenshot({path:'verification/b899-cycle-day-menu-failure.png'}).catch(()=>{});
-    throw error;
-   }
-   // Confirm inside the dialog: the day menu's own "Delete day" item can still be in the DOM
-   // while its sheet closes, and a page-wide text match would press it instead of the confirm.
+   await menu.evaluate(n=>n.scrollIntoView({block:'center'}));await menu.click();await click('Delete day');
    // Confirm inside the dialog: the day menu's own "Delete day" item can still be in the DOM
    // while its sheet closes, and a page-wide text match would press it instead of the confirm.
    await page.waitForSelector('.wpb-confirm-dialog');

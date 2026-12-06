@@ -95,18 +95,3 @@ export function requestWithMinimumMinutes(request, minimumMinutes) {
         }
     };
 }
-
-// A capacity fallback is a generation result, not a new athlete preference.
-// Only recover the original soft lower edge when the saved hard time policy
-// still matches. Never expand a hard limit, change a weekday, or copy gym data.
-export function requestedSoftMinimumForDay(effective, authored, day) {
-    const current = effective?.schedule?.days?.find(d => d.day === day);
-    if (!current) return 0;
-    const rows = authored?.schedule?.days ?? [];
-    const matching = rows.find(d => d.day === day);
-    const uniform = rows.length && rows.every(d => d.minMinutes === rows[0].minMinutes && d.maxMinutes === rows[0].maxMinutes) ? rows[0] : null;
-    const original = matching ?? uniform;
-    const minimum = Number(current.minMinutes) || 0;
-    if (!original || original.maxMinutes !== current.maxMinutes || !Number.isFinite(original.minMinutes) || original.minMinutes > current.maxMinutes) return minimum;
-    return Math.max(minimum, original.minMinutes);
-}

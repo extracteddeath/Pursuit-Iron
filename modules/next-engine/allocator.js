@@ -290,40 +290,6 @@ export function allocateTraining(request, muscles, strengthClaims, phase, option
                 reason:p.muscle+' receives direct priority work within the combined dose and time budget.'});
         }
     }
-    // Construction-first shadow authority: reserve useful predecessor dose
-    // immediately after required anchors and ordinary floors, before optional
-    // marginal bidding and before accessory identities are selected. This is
-    // explicitly opt-in and never affects ordinary generation. The existing
-    // final time, equipment and recovery audits remain authoritative.
-    const construction=phase==='strength_accumulation'?options.strengthConstruction:null;
-    if(construction){
-        const intended=new Map(construction.prescriptions.map(p=>[p.muscle,p]));
-        const targets=muscles.map(p=>{
-            const prior=intended.get(p.muscle);
-            return {p,target:Math.min(p.upper,Math.max(p.preferred,prior?.target??0)),
-                direct:Math.min(p.upper,Math.max(directTarget(p),prior?.directTarget??0))};
-        }).filter(({p})=>p.priority!=='maintenance'&&p.preferred>0&&
-            !(p.muscle==='front_delts'&&p.priority==='normal'));
-        // Every reservation consumes the same budget as ordinary allocation.
-        // The priority-weighted largest remaining shortfall wins; recalculate
-        // after each award. No fabricated physical-set count from credits.
-        for(;;){
-            const bids=targets.map(t=>{
-                const {p}=t;
-                const directGap=SMALL.includes(p.muscle)?Math.max(0,t.direct-state.direct[p.muscle]):0;
-                const fractionalGap=Math.max(0,t.target-state.dose[p.muscle]);
-                return {...t,directGap,fractionalGap,score:PRIORITY_UTILITY[p.priority]*(fractionalGap+2*directGap)};
-            }).filter(t=>t.score>.001&&state.dose[t.p.muscle]+1<=t.p.upper+.001&&
-                state.estimatedMinutesUsed+MINUTES_PER_SET[t.p.muscle]<=state.weeklyMinuteBudget)
-                .sort((a,b)=>b.score-a.score||a.p.muscle.localeCompare(b.p.muscle));
-            if(!bids.length)break;
-            const best=bids[0],p=best.p;
-            addDose(state,p,best.directGap>.001||shouldCountAllocatedSetAsDirect(p,state));
-            decisionLog.push({iteration:iteration++,target:p.muscle,action:'floor',
-                reason:p.muscle+' construction-first predecessor dose reserved before optional bidding.'});
-        }
-        decisions.push('Construction-first shadow: reserve feasible predecessor muscle dose before optional bidding.');
-    }
     // Capacity-aware productive reservation. M50 restored the minimum→preferred part of the old time-
     // bucket contract. Longer buckets reserve additional time for prioritized muscle work,
     // not an automatic surplus above preferred for every ordinary muscle. The same target

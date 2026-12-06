@@ -26,22 +26,10 @@ export function needsMixedStrengthPractice(program, request, exerciseMap) {
         && ex.prescription.restSeconds >= 180 && exerciseMap.get(ex.exerciseId)?.flags.compound
         && lifts.some(lift => (exerciseMap.get(ex.exerciseId)?.liftSpecificity?.[lift] ?? 0) > .45)));
 }
-// Request and phase are immutable inside a single candidate-search transaction.
-// Reuse only static inputs; the actual sessions, findings, ledgers, recovery
-// and result are evaluated afresh on every call. Never cache across requests.
-export function createProgramAuditor(request,phase) {
-    const exerciseMap=createExerciseMap(request.customExercises);
-    const prescriptions=createMusclePrescriptions(request,phase);
-    return (program,options)=>program.phase===phase
-        ? auditWithInputs(program,request,options,exerciseMap,prescriptions)
-        : auditProgram(program,request,options);
-}
 export function auditProgram(program, request, options) {
-    return auditWithInputs(program,request,options,createExerciseMap(request.customExercises),
-        createMusclePrescriptions(request,program.phase));
-}
-function auditWithInputs(program,request,options,exerciseMap,prescriptions) {
     const findings = [];
+    const exerciseMap = createExerciseMap(request.customExercises);
+    const prescriptions = createMusclePrescriptions(request, program.phase);
     if (request.preferences.lockedSplit && program.split.family !== request.preferences.lockedSplit) {
         findings.push({
             code: 'LOCKED_SPLIT_MISMATCH',

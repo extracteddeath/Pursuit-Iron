@@ -24,7 +24,6 @@ export const contractGroups = Object.freeze({
         'm326-cycle-refresh-test.mjs',
         'm313-edited-cycle-boundary-test.mjs',
         'm317-weekly-projection-performance-test.mjs',
-        'worker-benchmark-evidence-test.mjs',
         'm319-catalog-performance-test.mjs',
         'm321-all-week-strength-quality-test.mjs',
         'm344-powerbuilding-strength-practice-test.mjs',
@@ -41,8 +40,6 @@ export const contractGroups = Object.freeze({
         'r18-auto-coach-preference-rollover-test.mjs',
         'r19-auto-coach-chronology-test.mjs',
         'm235-engine-verification-test.mjs',
-        'focused-taper-differential-test.mjs',
-        'focused-rebalance-equivalence-test.mjs',
         'm234-candidate-optimization-test.mjs',
         'm233-semantic-exercise-graph-test.mjs',
         'm232-live-autoregulation-test.mjs',
@@ -373,23 +370,3 @@ export function verifyContractRegistry(root = process.cwd()) {
     });
 }
 
-
-// The two most expensive integration files measured ~45s each on the
-// 162s ec790f1 source run. Keep them in separate runner checkouts; all
-// remaining contracts run together. Partitioning does not skip a gate.
-export const integrationPartitions=Object.freeze(['optimize','refresh','remaining']);
-export function contractPartition(group,partition='all'){
-    const files=contractGroups[group];
-    if(!files)throw new Error('Unknown contract group: '+group);
-    if(partition==='all')return files;
-    if(group!=='integration'||!integrationPartitions.includes(partition))
-        throw new Error('Unknown contract partition: '+group+'/'+partition);
-    const heavy={
-        optimize:'b1078-optimize-dead-ends-test.mjs',
-        refresh:'program-refresh-review-test.mjs'
-    };
-    for(const file of Object.values(heavy))
-        if(!files.includes(file))throw new Error('Missing heavy integration contract: '+file);
-    if(partition==='remaining')return files.filter(file=>!Object.values(heavy).includes(file));
-    return [heavy[partition]];
-}

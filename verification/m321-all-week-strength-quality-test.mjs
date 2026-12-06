@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { summarizeStrengthWorkWeeks, findStrengthVolumeCliff, strengthEntryMinimumSets, unexplainedStrengthExerciseCollapse, selectRealizedStrengthCandidate } from '../modules/next-engine/cycle-runtime-adapter.js';
+import { summarizeStrengthWorkWeeks, findStrengthVolumeCliff, strengthEntryMinimumSets, unexplainedStrengthExerciseCollapse } from '../modules/next-engine/cycle-runtime-adapter.js';
 
 // M321: the first/final sessions alone cannot protect the actual middle of a
 // strength accumulation block. Fabricate a deliberately uneven five-week
@@ -65,20 +65,8 @@ assert.equal(strengthEntryMinimumSets(112),56,
     'A verified 112-set source may enter a capacity-limited 56-set strength week');
 const longStrength = { schedule: { days: Array.from({length:5},()=>({maxMinutes:90})) },
     preferences: { volumeApproach:'balanced' } };
-assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:92},{week:2,weeklySets:72}],longStrength)?.week,2);
-assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:92},{week:2,weeklySets:92}],longStrength),null);
-// Reported 151 -> 72 case, when 151 is the verified preceding work week.
-assert.equal(strengthEntryMinimumSets(151,longStrength),91);
-assert.equal(findStrengthVolumeCliff(151,[{week:1,weeklySets:72}],longStrength)?.week,1);
-const {requestedSoftMinimumForDay}=await import('../modules/next-engine/capacity-policy.js');
-const capacity=days=>({schedule:{days}});
-const effective=capacity([{day:'monday',minMinutes:40,maxMinutes:90}]);
-const original=capacity([{day:'monday',minMinutes:60,maxMinutes:90}]);
-assert.equal(requestedSoftMinimumForDay(effective,original,'monday'),60);
-assert.equal(requestedSoftMinimumForDay(effective,capacity([{day:'tuesday',minMinutes:60,maxMinutes:90}]),'monday'),60);
-assert.equal(requestedSoftMinimumForDay(effective,capacity([{day:'monday',minMinutes:90,maxMinutes:120}]),'monday'),40);
-assert.equal(requestedSoftMinimumForDay(effective,capacity([{day:'monday',minMinutes:120,maxMinutes:90}]),'monday'),40);
-assert.equal(requestedSoftMinimumForDay(effective,null,'monday'),40);
+assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:86},{week:2,weeklySets:72}],longStrength)?.week,2);
+assert.equal(findStrengthVolumeCliff(152,[{week:1,weeklySets:86},{week:2,weeklySets:84}],longStrength),null);
 assert.equal(strengthEntryMinimumSets(152,{...longStrength,preferences:{volumeApproach:'minimalist'}}),76);
 assert.equal(findStrengthVolumeCliff(82,[{week:2,weeklySets:48}]),null);
 assert.equal(strengthEntryMinimumSets(15),0,'Small sessions skip aggregate floor');
@@ -131,21 +119,3 @@ assert.equal(JSON.stringify(hypertrophy.sessions[0]),JSON.stringify(upper(8)),
     'Exercise continuity diagnostics cannot mutate the saved previous phase');
 
 console.log('PASS M321: middle-week strength-practice and muscle-dose shortfalls cannot be hidden by successful endpoints; immutable and stable scoring.');
-
-// Shared finalist ranking is independent of the generation entry point.
-// Reject attractive aggregate improvements that sacrifice priority practice.
-{
- const item=(name,score,bench,squat)=>({name,realized:{score,executableLiftFrequencies:{bench_press:bench,back_squat:squat}}});
- const canonical=item('canonical',100,3,2);
- const sparse=item('sparse',150,2,2);
- const useful=item('useful',105,3,2);
- const tied=item('tie',105,3,2);
- const candidates=[canonical,sparse,useful,tied];
- const before=JSON.stringify(candidates);
- assert.equal(selectRealizedStrengthCandidate(candidates,canonical,['bench_press','back_squat']),useful);
- assert.equal(selectRealizedStrengthCandidate(candidates,null,[]),sparse);
- assert.equal(selectRealizedStrengthCandidate([canonical,tied,useful],canonical,['bench_press']),tied);
- assert.equal(selectRealizedStrengthCandidate([],null,[]),null);
- assert.equal(JSON.stringify(candidates),before,'Ranking cannot mutate prescriptions or candidate scores');
-}
-console.log('PASS shared realized candidate ranking: deterministic, nonmutating, priority-aware.');

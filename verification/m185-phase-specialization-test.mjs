@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import { generateProgram } from '../modules/next-engine/generate.js';
-import { auditProgram, createProgramAuditor } from '../modules/next-engine/arbiter.js';
-import { createTrainingSetEvents } from '../modules/next-engine/events.js';
-import { deriveMuscleLedger } from '../modules/next-engine/ledgers.js';
 import { normalizeRequest, createMusclePrescriptions } from '../modules/next-engine/prescription.js';
 
 const equipment=['barbell','rack','bench','dumbbell','cable','machine','smith','leg_press','pullup_bar','bodyweight'];
@@ -27,19 +24,6 @@ function avg(values){ return values.length ? values.reduce((a,b)=>a+b,0)/values.
 function summarize(phase){
   const {program}=generateProgram(request,{phase});
   assert.equal(program.audit.result,'pass',`${phase} must pass the engine audit`);
-  const prepared=createProgramAuditor(normalized,phase);
-  const original=JSON.stringify(program);
-  // Same request, different candidate sessions: findings must be recalculated
-  // rather than cached, including deliberately over-capacity proposals.
-  const sessions=program.sessions.map((day,index)=>index===0?{...day,estimatedMinutes:day.maxMinutes+1,
-      exercises:day.exercises.map((e,i)=>i===0?{...e,sets:e.sets+1}:e)}:day);
-  const events=createTrainingSetEvents(sessions,normalized.customExercises);
-  const changed={...program,sessions,events,muscleLedger:deriveMuscleLedger(events)};
-  for(const candidate of [program,changed,program])
-      for(const options of [undefined,{skipRecoveryRealization:true}])
-          assert.deepEqual(prepared(candidate,options),auditProgram(candidate,normalized,options),
-              'Request-local audit reuse must preserve the complete decision');
-  assert.equal(JSON.stringify(program),original,'Prepared audits must not mutate a candidate');
   const exercises=program.sessions.flatMap(s=>s.exercises);
   const strength=exercises.filter(ex=>ex.role==='primary_strength'||ex.role==='secondary_strength');
   const accessories=exercises.filter(ex=>ex.role==='hypertrophy_compound'||ex.role==='hypertrophy_isolation'||ex.role==='specialization');

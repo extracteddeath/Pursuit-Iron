@@ -1,7 +1,7 @@
-export const ENGINE_VERSION = '0.65.27';
+export const ENGINE_VERSION = '0.65.26';
 // Current release plus all retained preceding prescription engines. Older plans stay readable;
 // phone diagnostics must inspect current saved plans rather than silently skipping them.
-export const ENGINE_COMPATIBLE_VERSIONS = Object.freeze(['0.65.5', '0.65.6', '0.65.7', '0.65.8', '0.65.9', '0.65.10', '0.65.11', '0.65.12', '0.65.13', '0.65.14', '0.65.17', '0.65.18', '0.65.19', '0.65.20', '0.65.21', '0.65.22', '0.65.23', '0.65.24', '0.65.25', '0.65.26', ENGINE_VERSION]);
+export const ENGINE_COMPATIBLE_VERSIONS = Object.freeze(['0.65.5', '0.65.6', '0.65.7', '0.65.8', '0.65.9', '0.65.10', '0.65.11', '0.65.12', '0.65.13', '0.65.14', '0.65.17', '0.65.18', '0.65.19', '0.65.20', '0.65.21', '0.65.22', '0.65.23', '0.65.24', '0.65.25', ENGINE_VERSION]);
 export const MUSCLE_DOSE_PRIOR = {
     novice: { minimum: 4, preferred: 6, upper: 10 },
     intermediate: { minimum: 6, preferred: 9, upper: 14 },

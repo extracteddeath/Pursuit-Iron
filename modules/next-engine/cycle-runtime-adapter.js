@@ -1,7 +1,7 @@
 import { ENGINE_VERSION } from './config.js';
 import { loadingInventoryInUnit } from './loading.js';
 import { sequenceSessionExercises } from './realizer-sequence.js';
-import { auditProgram, createProgramAuditor } from './arbiter.js';
+import { auditProgram } from './arbiter.js';
 import { SUPPORTED_SPLIT_FAMILIES, splitSupportsTrainingDays } from './topology.js';
 import { createExerciseMap } from './exercise-db.js';
 import { createInitialCycleState, startPhase } from './cycles.js';
@@ -20,10 +20,8 @@ import { requestWithAthleteResponse } from './athlete-response.js';
 import { effectiveRefreshRequest, shellConfigToNextRequest, nextProgramToShellProgram, NextShellAdapterError, muscleId } from './app-shell-adapter.js';
 import { getNextShellCell, hasExplicitWeekRoster } from './shell-projection.js';
 import { shellVolumeTargets } from './volume-repair.js';
-import { createStrengthConstructionContract } from './strength-construction-contract.js';
-import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, projectSingleSetCountChange, projectSetCountChanges, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
+import { repairShellVolume, reconcileLockedCycleWeekOverflows, finalizeGeneratedShellVolume, finalizeFreshGeneratedProgram, captureShellBaseProgram, captureShellVolumeSnapshot, rebalanceFocusedStrengthEntry, preserveStrengthWeekContinuity, strengthEntryMinimumSets, phaseSessionUnderfill, repairProductivePhaseCoverage } from './volume-repair.js';
 import { firstPassingCapacityProgram } from './capacity-generation.js';
-import { requestedSoftMinimumForDay } from './capacity-policy.js';
 import { makePlanned } from './realizer-prescriptions.js';
 import { avoidableExerciseOverlap } from './exercise-economy.js';
 import { assessWeeklyRecovery } from './weekly-recovery.js';
@@ -73,22 +71,9 @@ function retargetStatic(previous, request, target, blockWeeks = 6, forecastPeak=
             // NOT the separate Peak taper. Ordinary strength-only program
             // generation keeps its established audited phase policy.
             const ratio = sourceScale > 0 ? targetScale / sourceScale : 1;
-            const ordinaryRatio = previous.phase === 'hypertrophy_accumulation' &&
+            const retainedRatio = previous.phase === 'hypertrophy_accumulation' &&
                 target === 'strength_accumulation' ? Math.max(.9, ratio) :
                 forecastPeak && target==='peak' && !strength ? Math.max(.8,ratio) : ratio;
-            // The predecessor is already an executable exit, not an
-            // untapered base. Preserve its accessory allocation here and
-            // apply the progressive peak projection once. The existing
-            // entry cap, complete audit and recovery-limited policy
-            // remain authoritative.
-            const retainedRatio = forecastPeak && target==='peak' && !strength &&
-                // Long-session continuity does not replace the established
-                // compact-session peak dose. Keep its original taper ratio.
-                normalized.schedule.days.every(d=>d.maxMinutes>=90) &&
-                normalized.preferences.volumeApproach!=='minimalist' &&
-                (normalized.preferences.responseCapacityScale??1)>=.9 &&
-                Object.keys(def.muscles).every(m=>(normalized.preferences.athleteResponse?.muscles?.[m]?.doseScale??1)>=1)
-                ? 1 : ordinaryRatio;
             const prescription = {
                 reps: repsForPhase(def, ex.role, targetPolicy),
                 rir: rirForPhase(ex.role, targetPolicy),
@@ -125,30 +110,19 @@ function retargetStatic(previous, request, target, blockWeeks = 6, forecastPeak=
     const events = createTrainingSetEvents(sessions, normalized.customExercises);
     const muscleLedger = deriveMuscleLedger(events);
     const base = { ...previous, phase: target, sessions, events, muscleLedger, rationale: [...previous.rationale, `Next Cycle structure lock: preserved the exercise skeleton while applying the ${phaseLabel(target).toLowerCase()} prescription.`] };
-    const evaluateAudit=createProgramAuditor(normalized,target);
     const transaction = createTransactionalEvaluator(candidateSessions => {
         const events = createTrainingSetEvents(candidateSessions, normalized.customExercises);
         const muscleLedger = deriveMuscleLedger(events);
         const prepared = { ...base, sessions: candidateSessions, events, muscleLedger };
         const { audit: _audit, ...auditable } = prepared;
         void _audit;
-        return { ...prepared, audit: evaluateAudit(auditable) };
+        return { ...prepared, audit: auditProgram(auditable, normalized) };
     });
     const reaudited = (candidate) => {
         const checked = transaction.evaluate(candidate.sessions);
         return { ...candidate, events: checked.events, muscleLedger: checked.muscleLedger, audit: checked.audit };
     };
     let repaired = reaudited(base);
-    // This search changes only positive set counts and derived session time.
-    // A hard identity, equipment, topology, or lift-exposure conflict cannot
-    // be resolved by any of its legal moves. Refuse before the quadratic
-    // trade search, leaving roster-changing alternatives to their owner.
-    if(repaired.audit.findings.some(f=>f.severity==='critical'&&
-        ['LOCKED_SPLIT_MISMATCH','BARBELL_LIMIT','FULL_BODY_INCOMPLETE',
-            'UNKNOWN_EXERCISE','UNAVAILABLE_EQUIPMENT','BODYWEIGHT_EXCLUDED',
-            'MISSING_PROGRESSION','LIFT_EXPOSURE_MISSING','STRENGTH_VARIANT_MISSING',
-            'PRESSING_PREFERENCE_MISSING','PRESSING_REPLACEMENT_CONFLICT'].includes(f.code)))
-        throw new NextShellAdapterError('NEXT_CYCLE_STATIC_REJECTED', `The locked exercise skeleton could not safely support ${phaseLabel(target)}.`, repaired.audit);
     // Structure-locked cycles may need a small dose top-up when a low-volume Foundation skeleton
     // enters Hypertrophy. Repair dose only; never change exercise identity. Every proposed set is
     // independently re-audited, so time/recovery/volume ceilings can veto the top-up.
@@ -437,13 +411,10 @@ export function reviewConvertedStrengthExerciseCoverage(sourceSnapshot, generate
     }
     return null;
 }
-function protectStrengthEntry(previous, next, spec, request, priorSnapshot=null, compareRetarget=true) {
+function protectStrengthEntry(previous, next, spec, request) {
     if (previous?.phase !== 'hypertrophy_accumulation' || spec.phase !== 'strength_accumulation')
         return next;
-    // Base metadata can differ from the last executable accumulation week.
-    // Use the same verified exit that the final continuity gate will review.
-    const evidence=priorSnapshot&&!priorSnapshot.missing?priorSnapshot:null;
-    const before = totalSets(evidence??previous), floor = strengthEntryMinimumSets(before, normalizeRequest(request));
+    const before = totalSets(previous), floor = strengthEntryMinimumSets(before);
     const lostVariety = unexplainedStrengthExerciseCollapse(previous, next, spec, request);
     if (lostVariety) {
         // Restore compatible predecessor work before falling back to a
@@ -451,16 +422,16 @@ function protectStrengthEntry(previous, next, spec, request, priorSnapshot=null,
         // sacrifice an established leg/upper-body movement pattern.
         const normalized=normalizeRequest(request);
         const events=createTrainingSetEvents(previous.sessions,normalized.customExercises);
-        const source=evidence??{sessions:previous.sessions,muscleLedger:deriveMuscleLedger(events),
+        const source={sessions:previous.sessions,muscleLedger:deriveMuscleLedger(events),
             regions:publicMevLedger(previous.sessions,createExerciseMap(normalized.customExercises))};
         const restored=repairAuthoredStrengthCoverage(next,normalized,spec,previous,source,[],true);
-        if(restored.audit.result==='pass'&&(!compareRetarget||totalSets(restored)>=floor)&&
+        if(restored.audit.result==='pass'&&totalSets(restored)>=floor&&
             !unexplainedStrengthExerciseCollapse(previous,restored,spec,normalized))
             return restored;
         // Prefer a source-preserving, fully-audited retarget when athlete
         // constraints can fit it. Do not silently force eight lifts in a
         // shorter or heavier session: when this fails, give a typed refusal.
-        if (compareRetarget && canRetargetStrengthEntryRoster(previous, request, spec)) {
+        if (canRetargetStrengthEntryRoster(previous, request, spec)) {
             try {
                 const preserved = retargetStatic(previous, request, spec.phase, spec.weeks);
                 if (preserved.audit.result === 'pass'
@@ -472,12 +443,10 @@ function protectStrengthEntry(previous, next, spec, request, priorSnapshot=null,
         throw new NextShellAdapterError('NEXT_CYCLE_STRENGTH_EXERCISE_COLLAPSE',
             `Strength ${lostVariety.day} would drop from ${lostVariety.previousExercises} distinct exercises to ${lostVariety.strengthExercises}, despite the same weekly split. Working-set totals alone cannot justify abandoning that much movement coverage. Keep more useful accessory work, increase allowed session time, or choose another split; deliberate volume tapering belongs in Peak.`);
     }
-    // Explicit alternatives must retain their own roster until executable-week
-    // repair and scoring. The final volume gate remains mandatory.
-    if (!compareRetarget || before < 16 || totalSets(next) >= floor) return next;
+    if (before < 16 || totalSets(next) >= floor) return next;
     // A converted custom roster can be more faithful than a newly generated strength skeleton.
     // Try the audited same-roster prescription before refusing an extreme volume cliff.
-    if (compareRetarget && canRetargetStrengthEntryRoster(previous, request, spec)) {
+    if (canRetargetStrengthEntryRoster(previous, request, spec)) {
         try {
             const locked = retargetStatic(previous, request, spec.phase, spec.weeks);
             if (locked.audit.result === 'pass' && totalSets(locked) >= floor)
@@ -657,12 +626,6 @@ function cycleProgramScore(program, request, phase, previous, startingSplit) {
 // focus rebalancing. Keep both views, so a high base score is not presented as
 // proof that every saved workout has that same coverage or practice frequency.
 export function describeRealizedCycleQuality(program, legacyExercises = [], selected = null) {
-    return describeRealizedQuality(program,legacyExercises,selected);
-}
-
-// Internal callers may reuse the exact immutable snapshots already audited
-// in this transaction. Public callers always capture current saved cells.
-function describeRealizedQuality(program,legacyExercises,selected,reviewedViews=null) {
     if (!program?.nextEngine?.program || !program.nextEngine.request) return null;
     const request = normalizeRequest(program.nextEngine.request);
     const phase = program.nextEngine.program.phase;
@@ -673,14 +636,10 @@ function describeRealizedQuality(program,legacyExercises,selected,reviewedViews=
     const snapshotContext = { request, exerciseMap: catalog,
         legacyMap: new Map(legacyExercises.map(ex => [ex.id, ex])) };
     const weeks = Math.max(1, Math.round(Number(program.config?.weeks ?? program.weeks) || 1));
-    if(reviewedViews!==null&&reviewedViews.length!==weeks)
-        throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_WEEKS_MISSING','The audited candidate week count does not match the saved block.');
     const round = value => Math.round(value * 10) / 10;
     const rows = [];
     for (let week = 1; week <= weeks; week++) {
-        const snapshot = reviewedViews===null
-            ? captureShellVolumeSnapshot(program, week, legacyExercises, null, snapshotContext)
-            : reviewedViews[week-1];
+        const snapshot = captureShellVolumeSnapshot(program, week, legacyExercises, null, snapshotContext);
         if (!snapshot || snapshot.missing)
             throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_WEEK_MISSING',
                 `The saved cycle has incomplete executable prescriptions in week ${week}.`);
@@ -777,7 +736,7 @@ export function describeRegionalWorkingWeekChange(previousProgram, currentProgra
         weeklyPercentChange: percentChange(previousWeeklySets, currentWeeklySets), regions,
         focusedVolumeReductions };
 }
-function finalizeStrengthContinuity(previous, program, legacyExercises, priorSnapshot = null, diagnostics=null) {
+function finalizeStrengthContinuity(previous, program, legacyExercises, priorSnapshot = null) {
     if (program?.nextEngine?.program?.phase !== 'strength_accumulation'
         || (!priorSnapshot && previous?.nextEngine?.program?.phase !== 'hypertrophy_accumulation')) return program;
     const before = priorSnapshot ?? captureShellVolumeSnapshot(previous,
@@ -785,42 +744,12 @@ function finalizeStrengthContinuity(previous, program, legacyExercises, priorSna
     if (!before || before.missing) throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_PRIOR_MISSING',
         'The preceding block has incomplete executable prescriptions.');
     const previousSets = before.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
-    const started=diagnostics?performance.now():0;
     const repaired = preserveStrengthWeekContinuity(previous, program, legacyExercises, before);
-    if(diagnostics)diagnostics.weekContinuityMs=Math.round(performance.now()-started);
-    const verifyStarted=diagnostics?performance.now():0;
     const actual = describeRealizedCycleQuality(repaired, legacyExercises);
-    if(diagnostics)diagnostics.continuityReadbackMs=Math.round(performance.now()-verifyStarted);
     const cliff = findStrengthVolumeCliff(previousSets, actual.weeks, normalizeRequest(repaired.nextEngine.request));
-    if (cliff) {
-        const request=normalizeRequest(repaired.nextEngine.request);
-        const view=captureShellVolumeSnapshot(repaired,cliff.week,legacyExercises);
-        const targets=createMusclePrescriptions(request,'strength_accumulation');
-        const dose=Object.fromEntries(targets.map(p=>[p.muscle,{previous:before.muscleLedger?.[p.muscle]??null,
-            actual:view?.muscleLedger?.[p.muscle]??null,preferred:p.preferred,directPreferred:p.directPreferred,upper:p.upper}]));
-        throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
-            `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`,
-            {previousSets,floor:strengthEntryMinimumSets(previousSets,request),week:cliff.week,weeklySets:actual.weeks.map(w=>w.weeklySets),
-                dose,regions:shellVolumeTargets(repaired,request).map(t=>({region:t.region,prior:before.regions[t.region],actual:view?.regions[t.region],mev:t.mev,mav:t.mav,mrv:t.mrv})),days:view?.sessions.map(day=>({intent:day.intent,minutes:day.estimatedMinutes,maxMinutes:day.maxMinutes,
-                    rows:day.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,cap:e.workingSetCap??null}))}))??[]});
-    }
+    if (cliff) throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
+        `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
     return repaired;
-}
-// The finalizer owns executable volume realization for all ordinary cycle
-// paths. A locked roster and an issued predecessor are explicit inputs, not
-// reasons to duplicate or change the repair sequence.
-function finalizeCycleBlockVolume(program, legacyExercises, canReviewRoster, previous = null, priorSnapshot = null, diagnostics=null) {
-    let started=diagnostics?performance.now():0;
-    const mark=name=>{if(diagnostics){const end=performance.now();diagnostics[name]=Math.round(end-started);started=end;}};
-    let current = canReviewRoster
-        ? finalizeFreshGeneratedProgram(program, legacyExercises, diagnostics)
-        : finalizeGeneratedShellVolume(program, legacyExercises);
-    mark('freshFinalizeMs');
-    if (previous) current = rebalanceFocusedStrengthEntry(previous, current, legacyExercises, priorSnapshot);
-    mark('focusedRebalanceMs');
-    if (previous || priorSnapshot) current = finalizeStrengthContinuity(previous, current, legacyExercises, priorSnapshot,diagnostics);
-    mark('strengthContinuityMs');
-    return current;
 }
 function attachWorkingWeekTransition(previousProgram, currentProgram, decision, legacyExercises) {
     if (previousProgram?.nextEngine?.program?.phase !== 'hypertrophy_accumulation'
@@ -869,25 +798,19 @@ export function findStrengthVolumeCliff(previousSets, weeks, request = null) {
         ? weeks.find(week => week.weeklySets < floor) ?? null
         : null;
 }
-export function scoreRealizedStrengthFinalist(candidate, previousShell, config, legacyExercises = [], priorSnapshot = null, baseRequest = candidate.request) {
+export function scoreRealizedStrengthFinalist(candidate, previousShell, config, legacyExercises = [], priorSnapshot = null) {
     const { next, request, spec, quality } = candidate;
     const cfg = legacyBlockConfig(blockConfigForSpec(config, spec),
         next.phase, spec.weeks, 'Candidate strength block');
     const shell = nextProgramToShellProgram(next, cfg, legacyExercises, () => 'm316-evaluation-only');
-    // Evaluate with the same original athlete intent and volume realization
-    // as the saved winner, rather than treating relaxed capacity as intent.
-    attachBlockContext(shell, next, request, baseRequest, { phase: next.phase, weeks: spec.weeks, label: spec.label });
-    const finished = finalizeCycleBlockVolume(shell, legacyExercises, candidate.rosterReviewed === true, previousShell, priorSnapshot);
+    attachBlockContext(shell, next, request, request, { phase: next.phase, weeks: spec.weeks, label: spec.label });
+    const finalized = candidate.rosterReviewed === true
+        ? finalizeFreshGeneratedProgram(shell, legacyExercises)
+        : finalizeGeneratedShellVolume(shell, legacyExercises);
+    const finished = preserveStrengthWeekContinuity(previousShell,
+        rebalanceFocusedStrengthEntry(previousShell, finalized, legacyExercises, priorSnapshot), legacyExercises, priorSnapshot);
     if(candidate.rosterReviewed===true)assertRebuildableCycleWeeks(finished,legacyExercises);
-    return scoreFinalizedStrengthCandidate(finished, previousShell, config, legacyExercises, priorSnapshot, quality);
-}
-
-// Score exactly the executable candidate that is eligible for persistence.
-// Forecast review and fresh cycle selection must not invent separate scoring
-// formulas or materialize a second, potentially different set prescription.
-function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacyExercises, priorSnapshot, quality, reviewedViews=null) {
-    const {program:next, request} = finished.nextEngine;
-    const realized = describeRealizedQuality(finished, legacyExercises, quality, reviewedViews);
+    const realized = describeRealizedCycleQuality(finished, legacyExercises, quality);
     if (!realized?.weeks?.length || realized.weeks.some(w => w.overCapacityDays.length))
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_CAPACITY',
             'The candidate has an incomplete or over-capacity executable week.');
@@ -909,9 +832,8 @@ function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacy
     if (cliff)
         throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_VOLUME_CLIFF',
             `Finalized strength week ${cliff.week} would fall from ${previousSets} to ${cliff.weeklySets} weekly sets.`);
-    const prescriptions=createMusclePrescriptions(normalized,next.phase);
     const carryovers = realized.weeks.map(week=>({week:week.week,...scoreRegionalCarryover(preceding.regions, week.regionalSets,
-        normalized.goal.musclePriorities, prescriptions)}));
+        normalized.goal.musclePriorities, createMusclePrescriptions(normalized, next.phase))}));
     const carryover = carryovers.reduce((a,b)=>b.percent<a.percent?b:a);
     const weakestFocused = Math.min(...carryovers.map(c=>c.weakestFocusedPercent));
     const weakestSupporting = Math.min(...carryovers.map(c=>c.weakestSupportingPercent));
@@ -921,6 +843,7 @@ function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacy
     // real predecessor work and the phase ceiling. This is a ranking signal,
     // never a required set target. Recovery-limited and minimalist athletes
     // must not be pressured toward the ordinary high-volume preference.
+    const prescriptions=createMusclePrescriptions(normalized,next.phase);
     const preserveProductiveDose=normalized.preferences.volumeApproach!=='minimalist'&&
         (normalized.preferences.responseCapacityScale??1)>=.9;
     const continuityTargets=Object.fromEntries(PUBLIC_MEV_REGIONS.map(region=>{
@@ -956,37 +879,20 @@ function scoreFinalizedStrengthCandidate(finished, previousShell, config, legacy
         executableUnderfilledSlots:worstUnderfill,
         firstWeekSets: first.weeklySets, lastWeekSets: last.weeklySets };
 }
-// The reference is the best initial lawful candidate when it survived
-// realization. Optional improvements cannot sacrifice its prioritized lift
-// exposures. Stable ordering resolves exact score ties.
-export function selectRealizedStrengthCandidate(evaluated, reference, priorityLifts) {
-    if (!evaluated.length) return null;
-    const eligible = reference ? evaluated.filter(item => priorityLifts.every(lift =>
-        item.realized.executableLiftFrequencies[lift] >= reference.realized.executableLiftFrequencies[lift])) : evaluated;
-    let best = eligible[0];
-    for (const item of eligible.slice(1))
-        if (item.realized.score > best.realized.score + .0001) best = item;
-    return best;
-}
 function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realizedContext = null) {
     const candidates = cycleSplitCandidates(spec, config, enabled);
     let winner = null, firstError = null, passing = 0;
     const ranked = [];
     for (const candidateSpec of candidates) {
         try {
-            // A fixed topology may still have more than one lawful roster.
-            // Treat each generated alternative as a candidate under the same
-            // selection authority, without widening the permitted split.
-            const outputs = [buildCandidate(candidateSpec)].flat();
-            for(const output of outputs){
-                if (output.next?.audit?.result !== 'pass') continue;
-                passing++;
-                const score = cycleProgramScore(output.next, output.request, spec.phase, output.previous, config.split);
-                const value = { ...output, spec: candidateSpec, quality: score };
-                ranked.push(value);
-                if (!winner || value.quality.score > winner.quality.score + .0001)
-                    winner = value;
-            }
+            const output = buildCandidate(candidateSpec);
+            if (output.next?.audit?.result !== 'pass') continue;
+            passing++;
+            const score = cycleProgramScore(output.next, output.request, spec.phase, output.previous, config.split);
+            const value = { ...output, spec: candidateSpec, quality: score };
+            ranked.push(value);
+            if (!winner || value.quality.score > winner.quality.score + .0001)
+                winner = value;
         } catch (error) {
             firstError ||= error;
         }
@@ -996,45 +902,37 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
             'No safe weekly structure was found for this block. Try more time, fewer lift exposures or another split.');
     const automatic = enabled && !spec.split;
     let realizedSelection = null;
-    if ((automatic || ranked.length>1) && spec.phase === 'strength_accumulation'
+    if (automatic && spec.phase === 'strength_accumulation'
         && (realizedContext?.previousVolumeSnapshot || realizedContext?.previousShell?.nextEngine?.program?.phase === 'hypertrophy_accumulation')) {
         // Stable tie ordering follows the original candidate order. Bounded to
         // two finalists to avoid multiplying already-expensive phase generation.
         const finalists = ranked.map((candidate, index) => ({ candidate, index }))
             .sort((a, b) => b.candidate.quality.score - a.candidate.quality.score || a.index - b.index)
-            .slice(0, automatic ? 2 : ranked.length);
+            .slice(0, 2);
         const baseWinner = winner;
         const evaluated = [];
         let firstFinalError = null;
-        const rejectedFinalists=[];
-        // The predecessor is immutable throughout this candidate search.
-        // Capture the actual exit once and give every finalist the same evidence.
-        const preceding=realizedContext.previousVolumeSnapshot??captureShellVolumeSnapshot(realizedContext.previousShell,
-            Math.max(1,Number(realizedContext.previousShell.config?.weeks??realizedContext.previousShell.weeks)||1),realizedContext.legacyExercises);
         for (const { candidate } of finalists) {
             try {
                 // Materialize the same roster the actual winner will save.
                 // Previously post-selection repair could alter the winning
                 // score, weakest week, sets and exercise distribution.
+                const preceding=realizedContext.previousVolumeSnapshot??captureShellVolumeSnapshot(realizedContext.previousShell,
+                    Math.max(1,Number(realizedContext.previousShell.config?.weeks??realizedContext.previousShell.weeks)||1),realizedContext.legacyExercises);
                 const reviewedNext=reviewRebuildableCycleBlock(candidate.next,candidate.request,
-                    candidate.previous??realizedContext.previousShell?.nextEngine?.program,spec.weeks,preceding,!candidate.explicitRosterAlternatives);
+                    candidate.previous??realizedContext.previousShell?.nextEngine?.program,spec.weeks,preceding);
                 if(reviewedNext.audit.result!=='pass')continue;
                 const reviewedCandidate={...candidate,next:reviewedNext,rosterReviewed:true};
                 const realized = scoreRealizedStrengthFinalist(reviewedCandidate,
-                    realizedContext.previousShell, config, realizedContext.legacyExercises, preceding, realizedContext.baseRequest);
+                    realizedContext.previousShell, config, realizedContext.legacyExercises, preceding);
                 evaluated.push({ candidate, reviewedCandidate, realized });
             } catch (error) {
                 firstFinalError ||= error;
-                rejectedFinalists.push({split:candidate.next.split.family,baseSets:totalSets(candidate.next),
-                    code:error.code??error.name,message:error.message,detail:error.recovery??null});
             }
         }
-        if (!evaluated.length) {
-            if(firstFinalError instanceof NextShellAdapterError)firstFinalError.recovery={
-                ...(firstFinalError.recovery??{}),rejectedFinalists};
-            throw firstFinalError || new NextShellAdapterError('NEXT_CYCLE_REALIZED_SEARCH_REJECTED',
-                'No finalist produced a safe executable strength week.',{rejectedFinalists});
-        }
+        if (!evaluated.length) throw firstFinalError ||
+            new NextShellAdapterError('NEXT_CYCLE_REALIZED_SEARCH_REJECTED',
+                'No finalist produced a safe executable strength week.');
         // Do not buy a small dose gain by undoing the original audited winner's
         // high-priority strength practice. Compare the *actual* first/final
         // executable weeks, not engine-base exposure labels. If the base winner
@@ -1043,7 +941,12 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
         const priorityLifts = Object.entries(normalizeRequest(baseWinner.request).goal.liftPriorities)
             .filter(([, priority]) => ['primary','specialization','high'].includes(priority))
             .map(([lift]) => lift);
-        const best = selectRealizedStrengthCandidate(evaluated, baseRealized, priorityLifts);
+        const eligible = baseRealized ? evaluated.filter(item => priorityLifts.every(lift =>
+            item.realized.executableLiftFrequencies[lift]
+                >= baseRealized.realized.executableLiftFrequencies[lift])) : evaluated;
+        let best = eligible[0];
+        for (const item of eligible.slice(1))
+            if (item.realized.score > best.realized.score + .0001) best = item;
         // Selection above deliberately uses the original ranked score and
         // the audited executable finalist. Report base metrics for the actual
         // reviewed roster, not the now-obsolete pre-repair candidate.
@@ -1063,7 +966,7 @@ function chooseOptimizedCycleBlock(spec, config, enabled, buildCandidate, realiz
         ...(realizedSelection ? { realizedSelection } : {}),
         reason: automatic
             ? realizedSelection
-                ? `Compared ${candidates.length} compatible weekly structures for ${phaseLabel(spec.phase).toLowerCase()}, retained ${passing} audited plans, then compared ${realizedSelection.evaluatedFinalists} finalists using the weakest executable work week. Prioritized strength-lift practice, muscle coverage, regional continuity, training time and the applicable strength-entry weekly set-volume floor were protected.`
+                ? `Compared ${candidates.length} compatible weekly structures for ${phaseLabel(spec.phase).toLowerCase()}, retained ${passing} audited plans, then compared ${realizedSelection.evaluatedFinalists} finalists using the weakest executable work week. Prioritized strength-lift practice, muscle coverage, regional continuity, training time and the strength-entry 70% weekly set-volume floor were protected.`
                 : `Compared ${candidates.length} compatible weekly structures for ${phaseLabel(spec.phase).toLowerCase()}, retained ${passing} audited plans, and ranked their initial muscle coverage, relevant lift practice and training capacity. Planned prescriptions can still change at the block transition.`
             : 'Kept the selected weekly structure and verified it against the training constraints.'
     };
@@ -1218,15 +1121,6 @@ function autoCoachEditedRequest(cycle, input, legacyExercises) {
     normalizeRequest(request);
     return {settings,config,request};
 }
-// Read-only migration adapter: the exact existing next-round authority
-// owns normalization, equipment, exclusions and queued preference intent.
-export function reviewAutoCoachQueuedRequest(cycle,legacyExercises) {
-    if(cycle?.nextEngineCycle?.autoCoach?.version!==1||cycle.done||cycle.onComplete!=='loop'||
-        cycle.nextEngineCycle.pendingPreferences===undefined)
-        throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS','An active reviewed queued edit is required.');
-    const reviewed=autoCoachEditedRequest(cycle,cycle.nextEngineCycle.pendingPreferences,legacyExercises);
-    return clone({...reviewed,request:normalizeRequest(reviewed.request)});
-}
 export function queueAutoCoachNextRoundSettings(cycle,input,legacyExercises) {
     if(cycle?.nextEngineCycle?.autoCoach?.version!==1 || cycle.done || cycle.onComplete!=='loop')
         throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS','Only a running Auto Coach round can be edited.');
@@ -1257,14 +1151,14 @@ function autoCoachPlan(config, round) {
 // A one-set accessory in the base plan can become two sets in a later
 // executable week. Sequence fresh or explicitly rebuildable cycle blocks before assigning shell
 // slot identities, then audit the actual saved weeks after all dose repairs.
-function reviewRebuildableCycleBlock(program, request, previous=null, weeks=1, snapshot=null, compareRetarget=true) {
+function reviewRebuildableCycleBlock(program, request, previous=null, weeks=1, snapshot=null) {
     const normalized = normalizeRequest(request);
     program=repairProductivePhaseCoverage(program,normalized,weeks,previous,snapshot);
     // Optimize already demonstrated that a complete, compatible predecessor
     // skeleton can outperform a freshly contracted forecast. Consider that
     // same retargeted candidate for any rebuildable cycle transition, retaining
     // the measured generator's exact strength rows and explicit avoidances.
-    if(compareRetarget&&previous&&phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&
+    if(previous&&phaseSessionUnderfill(program.sessions,normalized,program.phase)>0&&
         ['mixed_accumulation','hypertrophy_accumulation','strength_accumulation','intensification','peak'].includes(previous.phase)){
         const priorSessions=snapshot?.sessions??previous.sessions;
         const targets=createMusclePrescriptions(normalized,program.phase);
@@ -1386,7 +1280,7 @@ export function forecastPeakCoverageDeficit(snapshot,sessions,request){
         return n+(s.maxMinutes>=60&&old>=5?Math.max(0,4-count(s)):0);
     },0);
 }
-function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false,authoredRequest=request){
+function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapshot,sourceDays,strictForecast=false){
     const peak=spec.phase==='peak';
     const normalized=normalizeRequest(request),context=createEngineContext(normalized);
     const policy={...phasePolicyFor(spec.phase),blockWeeks:spec.weeks,requestedProgressionStyle:normalized.preferences.progressionStyle};
@@ -1396,7 +1290,7 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         const count=s=>new Set(s.exercises.filter(e=>e.sets>0).map(e=>e.exerciseId)).size;
         const weekly=Math.max(0,Math.ceil(sourceSnapshot.sessions.reduce((n,s)=>n+count(s),0)/2)-p.sessions.reduce((n,s)=>n+count(s),0));
         const days=p.sessions.reduce((n,s,i)=>{
-            const before=matchingForecastDay(sourceSnapshot.sessions,p.sessions,i);
+            const before=prior.sessions[i];
             return n+(before?.intent===s.intent&&count(before)>=6?Math.max(0,Math.ceil(count(before)/2)-count(s)):0);
         },0);
         return weekly+days;
@@ -1411,12 +1305,8 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         return s.sessions.reduce((total, day, index) => {
             const previous = matchingForecastDay(sourceSnapshot.sessions, s.sessions, index);
             const limit = normalized.schedule.days.find(row => row.day === day.day);
-            if (!previous || !limit || requestedSoftMinimumForDay(normalized,authoredRequest,day.day) < 60) return total;
-            // A capacity fallback must not become a new exercise-coverage preference.
-            // Restore the authored soft hint only with the same hard time limit.
-            const authored=authoredRequest.schedule?.days?.find(row=>row.day===day.day);
-            const originalTarget=authored?.maxMinutes===limit.maxMinutes ? authored.targetExercises??0 : 0;
-            const target = Math.min(previous.exercises.length, Math.max(limit.targetExercises??0,originalTarget));
+            if (!previous || !limit || limit.minMinutes < 60) return total;
+            const target = Math.min(previous.exercises.length, limit.targetExercises ?? 0);
             return total + Math.max(0, target - day.exercises.length);
         }, 0);
     };
@@ -1427,9 +1317,9 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
         const baseDeficit=scoreDeficit(current),recovery=assessWeeklyRecovery(current.sessions,normalized);
         let best=null;
         for(const [i,session] of current.sessions.entries()){
-            // All roster repair paths must use the reviewed executable exit,
-            // not the engine-base exercise list that may predate retention edits.
-            const previous=matchingForecastDay(sourceSnapshot.sessions,current.sessions,i);
+            const sameIntent=prior.sessions.filter(s=>s.intent===session.intent);
+            const ordinal=current.sessions.slice(0,i).filter(s=>s.intent===session.intent).length;
+            const previous=(strictForecast||peak)?matchingForecastDay(sourceSnapshot.sessions,current.sessions,i):sameIntent[ordinal];
             if(!previous)continue;
             for(const old of previous.exercises){
                 const def=context.exerciseMap.get(old.exerciseId);
@@ -1467,33 +1357,23 @@ function repairAuthoredStrengthCoverage(program,request,spec,prior,sourceSnapsho
 // program must still pass all phase-specific muscle, time and lift audits.
 // A longer peak must not become an entire premature final-week taper.
 export function assertForecastPredecessorContinuity(previous,forecast,legacyExercises=[]){
-    return reviewForecastExecutableWeeks(previous,forecast,legacyExercises)?.volumes;
-}
-
-// Read and validate each executable week once. Generation and protected
-// staging use the same evidence; no second pass can reinterpret the dose.
-function reviewForecastExecutableWeeks(previous,forecast,legacyExercises,priorSnapshot=null){
     const phase=forecast?.nextEngine?.program?.phase;
     const priorPhase=previous?.nextEngine?.program?.phase;
     if(!['strength_accumulation','intensification','peak'].includes(phase))return;
     if(!previous||previous.cycleId!==forecast.cycleId||previous.cycleIndex!==forecast.cycleIndex-1)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged forecast predecessor identity is unverified.');
-    const prior=priorSnapshot??captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
+    const prior=captureShellVolumeSnapshot(previous,Math.max(1,Number(previous.config?.weeks??previous.weeks)||1),legacyExercises);
     const request=normalizeRequest(forecast.nextEngine.request);
-    const projectionContext={request,exerciseMap:createExerciseMap(request.customExercises),
-        legacyMap:new Map(legacyExercises.map(ex=>[ex.id,ex]))};
-    const evaluateAudit=createProgramAuditor(request,phase);
     const weeks=Number(forecast.config?.weeks??forecast.weeks);
     if(!prior||prior.missing||!Number.isSafeInteger(weeks)||weeks<1)
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The preceding work week cannot be verified.');
     const count=sessions=>sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
-    const priorSets=count(prior.sessions), volumes=[], views=[];
+    const priorSets=count(prior.sessions), volumes=[];
     for(let week=1;week<=weeks;week++){
-        const view=captureShellVolumeSnapshot(forecast,week,legacyExercises,null,projectionContext);
+        const view=captureShellVolumeSnapshot(forecast,week,legacyExercises);
         if(!view||view.missing||view.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
-            evaluateAudit({...forecast.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},{skipRecoveryRealization:true}).result!=='pass')
+            auditProgram({...forecast.nextEngine.program,sessions:view.sessions,events:view.events,muscleLedger:view.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass')
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged '+phaseLabel(phase)+' week '+week+' cannot pass the executable training audit.');
-        views.push(view);
         volumes.push(count(view.sessions));
         if(phase==='peak'&&['strength_accumulation','intensification'].includes(priorPhase)&&forecastPeakCoverageDeficit(prior,view.sessions,request)>0)
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The staged peak week '+week+' loses useful exercise coverage on an established longer session.');
@@ -1513,7 +1393,7 @@ function reviewForecastExecutableWeeks(previous,forecast,legacyExercises,priorSn
         if(workIncreases||volumes.at(-1)>=volumes[0])
             throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The peak does not reduce working sets from the preceding strength block through its final week.');
     }
-    return {volumes,views,prior,request};
+    return volumes;
 }
 
 // Forecast optimization uses the saved phase request and the actual reviewed
@@ -1682,8 +1562,6 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
         (request.preferences.responseCapacityScale??1)<.9||hasExplicitWeekRoster(source))return candidate;
     const context=createEngineContext(request),prescriptions=createMusclePrescriptions(request,'peak');
     const targets=shellVolumeTargets(candidate,request);
-    const projectionContext={request,exerciseMap:context.exerciseMap,legacyMap:new Map(legacyExercises.map(e=>[e.id,e]))};
-    const evaluateAudit=createProgramAuditor(request,'peak');
     const custom=new Set(request.customExercises.map(e=>e.id));
     const retained=new Set([...(source.optimizedCopyOf?.retainedExerciseKeys??[]),...retainedExerciseKeys]);
     const positional=['pairs','rounds','slotBias','autoBias','weekOff','progStyle'];
@@ -1691,13 +1569,13 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     const ordinary=e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)&&!e.advancedTechnique;
     const count=v=>v.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
     const singles=v=>v.sessions.reduce((n,s)=>n+s.exercises.filter(e=>ordinary(e)&&e.sets===1).length,0);
-    const snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises,null,p===source?null:projectionContext);
+    const snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises);
     const anchors=v=>JSON.stringify(v.sessions.map(s=>[s.day,s.exercises.filter(e=>['primary_strength','secondary_strength','strength_support'].includes(e.role)).map(e=>[e.exerciseId,e.role,e.sets,e.prescription,e.progressionStyle])]));
     const equivalent=(a,b)=>Object.keys({...a.muscles,...b.muscles}).every(m=>(a.muscles[m]?.credit??0)===(b.muscles[m]?.credit??0));
     const primary=d=>Object.entries(d.muscles).filter(([,v])=>v.credit>=1).map(([m])=>m);
     const focused=new Set(prescriptions.filter(p=>['primary','specialization','high'].includes(p.priority)).map(p=>p.muscle));
     let current=candidate;
-    const changes=[],redistributions=[];
+    const changes=[];
     for(let week=2;week<=weeks;week++){
         let before=snapshot(current,week);
         const old=snapshot(source,week);
@@ -1742,7 +1620,6 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
             }
             pairs.sort((a,b)=>b.score-a.score);
             let accepted=null;
-            const recoveryBefore=assessWeeklyRecovery(before.sessions,request);
             for(const {a,b} of pairs.slice(0,24)){
                 const cells={...current.nextWeekPrescriptions};
                 const remaining=a.s.exercises.filter(e=>e!==a.e);
@@ -1785,78 +1662,19 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
                         y.directSets+.001<(focused?x.directSets:Math.min(x.directSets,p.directMinimum))||
                         y.fractionalSets>Math.max(x.fractionalSets,p.upper)+.001;
                 }))continue;
-                if(evaluateAudit({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},{skipRecoveryRealization:true}).result!=='pass'||
-                    assessWeeklyRecovery(after.sessions,request).hardCollisions>recoveryBefore.hardCollisions)continue;
+                if(auditProgram({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},request,{skipRecoveryRealization:true}).result!=='pass'||
+                    assessWeeklyRecovery(after.sessions,request).hardCollisions>assessWeeklyRecovery(before.sessions,request).hardCollisions)continue;
                 accepted={proposed,after,change:{week,removed:a.e.exerciseId,removedDay:a.s.shellDayId,receiver:b.e.exerciseId,receiverDay:b.s.shellDayId,before:singles(before),after:singles(after),weeklySetsBefore:count(before),weeklySetsAfter:count(after)}};
                 break;
             }
             if(!accepted)break;
             current=accepted.proposed;before=accepted.after;changes.push(accepted.change);
         }
-        // If a focused single cannot be retired lawfully (saved pairing,
-        // explicit retention, roster floor, or a capped receiver), first
-        // try a dose-neutral 3+1 -> 2+2 redistribution. This is not a
-        // license to reduce weekly dose, break a pair, or change a roster.
-        // Work only with exact-credit, low-fatigue isolation equivalents
-        // in the same session and preserve every original set owner.
-        for(let pass=0;pass<6;pass++){
-            let accepted=null;
-            const recoveryBefore=assessWeeklyRecovery(before.sessions,request);
-            outer:for(const session of before.sessions){
-                if(session.maxMinutes<60||!safeDay(session))continue;
-                const rows=session.exercises.map(e=>({e,def:context.exerciseMap.get(e.exerciseId)}))
-                    .filter(x=>x.def&&x.e.role==='hypertrophy_isolation'&&ordinary(x.e)&&
-                        !custom.has(x.e.exerciseId)&&!x.def.flags.barbell&&
-                        x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1);
-                for(const a of rows.filter(x=>x.e.sets===1&&primary(x.def).some(m=>focused.has(m)))){
-                    for(const b of rows.filter(x=>x.e.sets>=3&&equivalent(a.def,x.def))){
-                        if((a.e.workingSetCap??3)<2)continue;
-                        const proposal=projectSetCountChanges(current,week,legacyExercises,[
-                            {dayId:session.shellDayId,slot:a.e.shellSlot,sets:2},
-                            {dayId:session.shellDayId,slot:b.e.shellSlot,sets:b.e.sets-1}
-                        ],before,projectionContext);
-                        if(!proposal)continue;
-                        const {candidate:proposed,after}=proposal;
-                        if(!after||after.missing||count(after)!==count(before)||singles(after)>=singles(before)||
-                            anchors(after)!==anchors(before)||after.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
-                            forecastPeakCoverageDeficit(predecessor,after.sessions,request)>0)continue;
-                        const next=after.sessions.find(d=>d.shellDayId===session.shellDayId);
-                        if(!next||next.exercises.length!==session.exercises.length||
-                            next.exercises.some((e,i)=>e.exerciseId!==session.exercises[i].exerciseId||
-                                e.shellId!==session.exercises[i].shellId||e.supersetGroup!==session.exercises[i].supersetGroup))continue;
-                        const validPair=x=>{
-                            if(!x.e.supersetGroup)return true;
-                            const pair=session.exercises.filter(e=>e.supersetGroup===x.e.supersetGroup);
-                            const shellDay=current.days.find(d=>d.id===session.shellDayId);
-                            const updated=next.exercises.filter(e=>e.supersetGroup===x.e.supersetGroup);
-                            return pair.length===2&&updated.length===2&&pair.every(e=>ordinary(e)&&
-                                getNextShellCell(current,shellDay,e.shellSlot,week)?.ownership?.sets==='engine')&&
-                                Math.abs(updated[0].sets-updated[1].sets)<=Math.max(1,Math.abs(pair[0].sets-pair[1].sets));
-                        };
-                        if(!validPair(a)||!validPair(b))continue;
-                        // Exact direct/fractional and regional equality rather
-                        // than a tolerance-based preference. No dose is lost.
-                        if(JSON.stringify(after.muscleLedger)!==JSON.stringify(before.muscleLedger)||
-                            JSON.stringify(after.regions)!==JSON.stringify(before.regions))continue;
-                        if(evaluateAudit({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},{skipRecoveryRealization:true}).result!=='pass'||
-                            assessWeeklyRecovery(after.sessions,request).hardCollisions>recoveryBefore.hardCollisions)continue;
-                        accepted={proposed,after,change:{week,day:session.shellDayId,
-                            receiver:a.e.exerciseId,donor:b.e.exerciseId,receiverBefore:1,receiverAfter:2,
-                            donorBefore:b.e.sets,donorAfter:b.e.sets-1,weeklySetsBefore:count(before),weeklySetsAfter:count(after)}};
-                        break outer;
-                    }
-                }
-            }
-            if(!accepted)break;
-            current=accepted.proposed;before=accepted.after;redistributions.push(accepted.change);
-        }
     }
-    if(!changes.length&&!redistributions.length)return candidate;
-    return {...current,nextEngine:{...current.nextEngine,
-        ...(changes.length?{executablePeakAccessoryConsolidation:changes}:{}),
-        ...(redistributions.length?{executablePeakAccessoryRedistribution:redistributions}:{})}};
+    if(!changes.length)return candidate;
+    return {...current,nextEngine:{...current.nextEngine,executablePeakAccessoryConsolidation:changes}};
 }
-export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[],equipment=null,includeReviewDiagnostics=false}){
+export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[],equipment=null}){
     const phase=source?.nextEngine?.program?.phase;
     if(!source?.cycleId||source.nextEngine?.cycleTemplate?.preview!==true||
         previous?.cycleId!==source.cycleId||previous.cycleIndex!==source.cycleIndex-1||
@@ -1879,147 +1697,45 @@ export function generateForecastRefreshForShell({refreshSource:source,forecastPr
         preferredExercises:[...new Set([...(requested.preferences?.preferredExercises??[]),...snapshot.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))])]},
         schedule:{...requested.schedule,days:requested.schedule.days.map(d=>{
             const original=authored.schedule.days.find(a=>a.day===d.day);
-            return {...d,minMinutes:requestedSoftMinimumForDay(requested,authored,d.day),
-                targetExercises:Math.max(d.targetExercises??0,original?.targetExercises??0)||undefined};
+            return {...d,targetExercises:Math.max(d.targetExercises??0,original?.targetExercises??0)||undefined};
         })}};
     const spec={phase,weeks:Number(config.weeks??source.weeks)};
-    const context={source,previous,prior,snapshot,request,config,spec,savedSplit,legacyExercises,makeId,retainedExerciseKeys,includeReviewDiagnostics};
-    // Fixed split is a constraint on the same phase generator and executable
-    // quality evaluator used by fresh cycles. Authored-roster construction
-    // remains a competing candidate until legacy parity is established.
-    if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation')
-        return selectStrengthForecast(context);
-    return selectLatePhaseForecast(context);
-}
-
-// The phase generator receives only planned continuity, not invented
-// completed workouts or measured athlete-response observations.
-function generateCanonicalForecast(context) {
-    const {prior,snapshot,request,spec,savedSplit,config}=context;
-    // Use the reviewed executable exit for planned continuity. Keep measured
-    // success empty: a forecast is not a completed training block.
-    const plannedPrior={...prior,sessions:snapshot.sessions,events:snapshot.events,muscleLedger:snapshot.muscleLedger};
-    return buildCyclePhaseTransition(plannedPrior,request,{...spec,split:savedSplit},config,true,{
-        successfulExerciseIds:[],
-        plannedContinuityExerciseIds:plannedPrior.sessions.flatMap(day=>day.exercises.map(ex=>ex.exerciseId)),
-        protectedExerciseIds:plannedPrior.sessions.flatMap(day=>day.exercises
-            .filter(ex=>['primary_strength','secondary_strength'].includes(ex.role)).map(ex=>ex.exerciseId))
-    });
-}
-
-// An existing compatible roster is a candidate, not the only lawful
-// solution. Retarget from actual preceding sessions on the saved calendar.
-function generateRetargetedForecast(context) {
-    const {source,prior,snapshot,request,spec,config}=context;
-    const program=retargetMatchedPhase(source.nextEngine.program,prior,snapshot.sessions,request,spec.phase,spec.weeks);
-    if(program)return {program,request};
-    const attempt=firstPassingCapacityProgram(request,config,{phase:spec.phase,blockWeeks:spec.weeks,
-        progressionStyle:request.preferences.progressionStyle});
-    return {program:attempt.result.program,request:attempt.request};
-}
-
-// Opening volume already reflects the entry cap. Later weeks may have
-// rounded back above a useful taper envelope. Reduce only surplus, engine-
-// owned accessory work, with the same executable audit as forecast staging.
-// This is an upper preference, never a reason to force an unsafe cut.
-function trimForecastPeakWeekOverhang(candidate,source,predecessor,legacyExercises,entryCap){
-    const request=normalizeRequest(candidate.nextEngine.request),weeks=Number(candidate.config.weeks??candidate.weeks);
-    if(weeks<2||source.nextEngine?.cycleTemplate?.preview!==true||source.config?.deload||
-        source.config?.percentScheme||source.config?.progression==='manual'||hasExplicitWeekRoster(source)||
-        request.preferences.volumeApproach==='minimalist'||(request.preferences.responseCapacityScale??1)<.9||
-        request.schedule.days.some(d=>d.maxMinutes<60))return candidate;
-    const prescriptions=createMusclePrescriptions(request,'peak'),targets=shellVolumeTargets(candidate,request);
-    const exerciseMap=createExerciseMap(request.customExercises);
-    const focused=new Set(prescriptions.filter(p=>['primary','specialization','high'].includes(p.priority)).map(p=>p.muscle));
-    // Reuse request-local static inputs and unchanged day projections.
-    // Each proposal still rebuilds the full weekly ledger and audit.
-    const projectionContext={request,exerciseMap,legacyMap:new Map(legacyExercises.map(e=>[e.id,e]))};
-    const evaluateAudit=createProgramAuditor(request,'peak');
-    const count=v=>totalSets(v),snapshot=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises,null,projectionContext);
-    let current=candidate;
-    const changes=[];
-    const opening=snapshot(current,1);
-    if(!opening||opening.missing)return candidate;
-    // The entry cap is a limit, not an issued prescription. A candidate
-    // starting below it must taper relative to its own executable opening.
-    const realizedEntry=Math.min(entryCap,count(opening));
-    for(let week=2;week<=weeks;week++){
-        let before=snapshot(current,week);
-        const priorWeek=snapshot(current,week-1);
-        if(!before||before.missing||!priorWeek||priorWeek.missing)continue;
-        const ceiling=Math.min(count(priorWeek),Math.floor(realizedEntry*(1-.18*(week-1)/(weeks-1))+.0001));
-        const limit=Math.max(0,count(before)-ceiling);
-        for(let step=0;step<limit;step++){
-            const recovery=assessWeeklyRecovery(before.sessions,request);
-            let best=null;
-            const rows=before.sessions.flatMap(day=>day.exercises.map(e=>({day,e})))
-                .filter(({day,e})=>{
-                    if(!['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)||e.sets<=1||e.advancedTechnique)return false;
-                    const shellDay=current.days.find(d=>d.id===day.shellDayId);
-                    const owned=row=>getNextShellCell(current,shellDay,row.shellSlot,week)?.ownership?.sets==='engine';
-                    if(!owned(e))return false;
-                    // If every ordinary trim is exhausted, a genuine later
-                    // peak can intentionally taper a non-focused accessory
-                    // to one set. Do not fragment focused direct work or
-                    // an existing pair. The dose and recovery audits below
-                    // still veto a cut that loses useful minimum stimulus.
-                    if(e.sets===2){
-                        const def=exerciseMap.get(e.exerciseId);
-                        return !e.supersetGroup&&!!def&&Object.keys(def.muscles).every(m=>!focused.has(m)||(def.muscles[m]?.credit??0)<1);
-                    }
-                    if(!e.supersetGroup)return true;
-                    // An already generated pair remains intact when removing
-                    // surplus work from its longer member (or equal rounds).
-                    // Never alter a manual partner or create an unbalanced pair.
-                    const pair=day.exercises.filter(row=>row.supersetGroup===e.supersetGroup);
-                    const partner=pair.find(row=>row!==e);
-                    return pair.length===2&&partner&&!partner.advancedTechnique&&owned(partner)&&
-                        Math.abs(e.sets-1-partner.sets)<=1;
-                })
-                .sort((a,b)=>b.e.sets-a.e.sets||a.e.shellKey.localeCompare(b.e.shellKey));
-            for(const {day,e} of rows){
-                const cell=current.nextWeekPrescriptions?.[e.shellKey]?.[week];
-                if(!cell||!Number.isFinite(cell.sets))continue;
-                const proposal=projectSingleSetCountChange(current,week,legacyExercises,day.shellDayId,e.shellSlot,cell.sets-1,before,projectionContext);
-                if(!proposal)continue;
-                const {candidate:proposed,after}=proposal;
-                if(!after||after.missing||count(after)!==count(before)-1||after.sessions.some(d=>d.estimatedMinutes>d.maxMinutes)||
-                    forecastPeakCoverageDeficit(predecessor,after.sessions,request)>0||
-                    targets.some(t=>after.regions[t.region]+.001<Math.min(before.regions[t.region],t.mev)))continue;
-                if(prescriptions.some(p=>{
-                    const x=before.muscleLedger[p.muscle],y=after.muscleLedger[p.muscle],focused=['primary','specialization','high'].includes(p.priority);
-                    return y.fractionalSets+.001<Math.min(x.fractionalSets,focused?p.preferred:p.minimum)||
-                        y.directSets+.001<Math.min(x.directSets,focused?p.directPreferred:p.directMinimum);
-                }))continue;
-                if(evaluateAudit({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},{skipRecoveryRealization:true}).result!=='pass'||
-                    assessWeeklyRecovery(after.sessions,request).hardCollisions>recovery.hardCollisions)continue;
-                const loss=prescriptions.reduce((n,p)=>{
-                    const a=before.muscleLedger[p.muscle],b=after.muscleLedger[p.muscle],w=['primary','specialization','high'].includes(p.priority)?3:1;
-                    return n+w*(Math.min(a.fractionalSets,p.preferred)-Math.min(b.fractionalSets,p.preferred)+Math.min(a.directSets,p.directPreferred)-Math.min(b.directSets,p.directPreferred));
-                },0);
-                const fragmentation=e.sets===2?1:0;
-                if(!best||fragmentation<best.fragmentation||
-                    (fragmentation===best.fragmentation&&loss<best.loss-.001))best={proposed,after,loss,key:e.shellKey,fragmentation};
-            }
-            if(!best)break;
-            changes.push({week,key:best.key,delta:-1,reason:best.fragmentation?'intentional_nonfocused_peak_taper':'surplus_peak_accessory_dose'});
-            current=best.proposed;before=best.after;
+    let program,effectiveRequest=request;
+    if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
+        const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior,true);
+        program=protectStrengthEntry(prior,attempt.result.program,spec,attempt.request);
+        effectiveRequest=attempt.request;
+    }else{
+        // For a compatible roster, a single intentional peak retarget
+        // keeps useful movements and allows the existing weekly taper.
+        // Otherwise use normal phase generation; no invented performance
+        // or readiness observations enter a forecast.
+        // Same movement-day identities can survive a weekday rotation. Use
+        // the forecast's own schedule and topology, not the prior phase's
+        // weekday positions. Retarget only when every target day has a real
+        // predecessor counterpart; otherwise the normal generator owns it.
+        program=retargetMatchedPhase(source.nextEngine.program,prior,snapshot.sessions,request,phase,spec.weeks);
+        if(!program){
+            const attempt=firstPassingCapacityProgram(request,config,{phase,blockWeeks:spec.weeks,
+                progressionStyle:request.preferences.progressionStyle});
+            program=attempt.result.program;effectiveRequest=attempt.request;
         }
     }
-    return changes.length?{...current,nextEngine:{...current.nextEngine,forecastPeakTaperRepair:changes}}:candidate;
-}
-
-function realizeLatePhaseForecast(context,transition,allocateId) {
-    const {source,previous,prior,snapshot,spec,legacyExercises,retainedExerciseKeys}=context;
-    const phase=spec.phase,effectiveRequest=transition.request;
-    let program=transition.program;
     if(phase==='peak'&&['strength_accumulation','intensification'].includes(prior.phase)&&program.audit.result==='pass')
         program=repairAuthoredStrengthCoverage(program,effectiveRequest,spec,prior,snapshot,previous.days,true);
     program=repairProductivePhaseCoverage(program,effectiveRequest,spec.weeks,prior,snapshot);
     if(program.audit.result!=='pass')
         throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor-aware phase could not pass the training audit.');
     checkRequestedPractice(program,spec,effectiveRequest);
-    const buildCandidate=next=>materializeForecastCandidate(context,next,effectiveRequest,allocateId);
+    const buildCandidate=next=>{
+        if(next.split?.family!==savedSplit)
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast would change the saved training split.');
+        let built=nextProgramToShellProgram(next,config,legacyExercises,makeId);
+        built.nextEngine={...built.nextEngine,program:clone(next),request:clone(effectiveRequest),
+            baseRequest:clone(source.nextEngine.baseRequest??requested),cycleTemplate:clone(source.nextEngine.cycleTemplate),
+             ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})};
+        return finalizeFreshGeneratedProgram(built,legacyExercises);
+    };
     let candidate=buildCandidate(program);
     if(phase==='peak'&&['strength_accumulation','intensification'].includes(prior.phase)){
         const weekSets=(p,w)=>captureShellVolumeSnapshot(p,w,legacyExercises)?.sessions?.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0)??0;
@@ -2035,166 +1751,29 @@ function realizeLatePhaseForecast(context,transition,allocateId) {
             program=trimmed;candidate=buildCandidate(program);
         }
         ({program,candidate}=consolidateForecastPeakPairs(program,candidate,source,snapshot,effectiveRequest,spec.weeks,cap,legacyExercises,buildCandidate));
-        candidate=trimForecastPeakWeekOverhang(candidate,source,snapshot,legacyExercises,cap);
         candidate=consolidateExecutablePeakAccessories(candidate,source,snapshot,legacyExercises,retainedExerciseKeys);
     }
-    const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);
-    for(const actual of reviewed.views)
-        checkRequestedPractice({sessions:actual.sessions},spec,reviewed.request);
-    return {candidate,reviewed};
-}
-
-// Evaluate the phase's own goal score on actual executable work, not on
-// its pre-projection base. A tapered week is still subject to the independent
-// taper audit; no strength-entry volume floor is applied to peak.
-function scoreLatePhaseForecast(candidate,reviewed,context) {
-    const {program:next,request}=candidate.nextEngine;
-    const quality=describeRealizedQuality(candidate,context.legacyExercises,null,reviewed.views);
-    const scores=reviewed.views.map(view=>cycleProgramScore({...next,sessions:view.sessions,
-        muscleLedger:view.muscleLedger},request,next.phase,context.prior,context.savedSplit).score);
-    return {score:Math.min(...scores),...summarizeStrengthWorkWeeks(quality.weeks)};
-}
-
-function selectLatePhaseForecast(context) {
-    // Preserve the currently supported retarget as the reference until
-    // executable parity is established, and compare the shared generator.
-    return selectForecastCandidates(context,[generateRetargetedForecast,generateCanonicalForecast],
-        (transition,index)=>{
-            const {candidate,reviewed}=realizeLatePhaseForecast(context,transition,()=>`forecast-evaluation-${index}`);
-            // Late phases must compare the same audited work-week evidence
-            // as strength. A composite score cannot hide a focused dose loss
-            // against the lawful predecessor-retaining taper.
-            return {candidate,realized:scoreLatePhaseForecast(candidate,reviewed,context),
-                reviewedViews:reviewed.views};
-        });
-}
-
-// One forecast materializer owns phase identity, original athlete intent,
-// effective generation settings and the executable volume finalizer.
-function materializeForecastCandidate(context,next,effectiveRequest,allocateId,diagnostics=null) {
-    const {source,previous,prior,snapshot,request,config,savedSplit,legacyExercises}=context;
-    if(next.audit.result!=='pass'||next.split?.family!==savedSplit)
-        throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast cannot meet the saved training constraints.');
-    const started=diagnostics?performance.now():0;
-    const shell=nextProgramToShellProgram(next,config,legacyExercises,allocateId);
-    const built={...shell,cycleId:source.cycleId,cycleIndex:source.cycleIndex,
-        nextEngine:{...shell.nextEngine,program:clone(next),request:clone(effectiveRequest),
-            baseRequest:clone(source.nextEngine.baseRequest??source.nextEngine.request??request),
-            cycleTemplate:clone(source.nextEngine.cycleTemplate),
-            ...(source.nextEngine.cycleState?{cycleState:clone(source.nextEngine.cycleState)}:{})}};
-    if(diagnostics)diagnostics.shellConversionMs=Math.round(performance.now()-started);
-    return next.phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'
-        ? finalizeCycleBlockVolume(built,legacyExercises,true,previous,snapshot,diagnostics)
-        : finalizeCycleBlockVolume(built,legacyExercises,true,null,null,diagnostics);
-}
-
-// Candidate generation is separate from review/commit. Both candidates are
-// projected once with identical saved topology and predecessor constraints;
-// only the selected, already-audited prescription receives a persistent ID.
-function selectStrengthForecast(context) {
-    const {previous,prior,snapshot,request,config,spec,savedSplit,legacyExercises}=context;
-    // Transaction-local only: equivalent post-repair programs with the
-    // same effective request have exactly the same executable authority.
-    // Include the entire program/request, not a lossy roster fingerprint.
-    const realizedByInput=new Map();
-    const result=selectForecastCandidates(context,[
-        () => {
-            const attempt=authoredStrengthCapacityAttempt(request,config,spec,snapshot,previous.days,prior,true);
-            return {program:attempt.result.program,request:attempt.request};
-        },
-        generateCanonicalForecast,
-        () => {
-            // The same compatible-roster authority used by late forecasts
-            // is a lawful strength candidate too, not a second dose repair.
-            const program=retargetMatchedPhase(context.source.nextEngine.program,prior,snapshot.sessions,request,spec.phase,spec.weeks);
-            if(!program)throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The predecessor roster cannot be retargeted to the saved strength topology.');
-            return {program,request};
-        }
-    ],(transition,index)=>{
-        const effectiveRequest=transition.request;
-        const now=()=>globalThis.performance?.now?.()??Date.now();
-        let started=context.includeReviewDiagnostics?now():0;
-        const stages={};
-        const mark=name=>{if(context.includeReviewDiagnostics){const end=now();stages[name]=Math.round(end-started);started=end;}};
-        let next=protectStrengthEntry(prior,transition.program,spec,effectiveRequest,snapshot,false);
-        mark('protectEntryMs');
-        // The roster-preserving retarget is an explicit peer candidate.
-        // Do not silently replace the authored/canonical candidate inside
-        // coverage repair before all lawful realized options can be ranked.
-        next=repairProductivePhaseCoverage(next,effectiveRequest,spec.weeks,prior,snapshot);
-        checkRequestedPractice(next,spec,effectiveRequest);
-        mark('productiveCoverageMs');
-        const key=JSON.stringify([next,effectiveRequest]);
-        mark('fingerprintMs');
-        if(realizedByInput.has(key))return {...realizedByInput.get(key),stageTimings:{...stages,reused:true}};
-        const candidate=materializeForecastCandidate(context,next,effectiveRequest,()=>`forecast-evaluation-${index}`,context.includeReviewDiagnostics?stages:null);
-        mark('materializeMs');
-        const reviewed=reviewForecastExecutableWeeks(previous,candidate,legacyExercises,snapshot);
-        for(const actual of reviewed.views){
-            if(forecastStrengthCoverageDeficit(reviewed.prior,actual.sessions,reviewed.request)||
-                reviewConvertedStrengthExerciseCoverage(reviewed.prior,{sessions:actual.sessions},previous.days))
+    const normalized=normalizeRequest(candidate.nextEngine.request);
+    if(phase==='strength_accumulation'&&prior.phase==='hypertrophy_accumulation'){
+        candidate=rebalanceFocusedStrengthEntry(previous,candidate,legacyExercises,snapshot);
+        candidate=finalizeStrengthContinuity(previous,candidate,legacyExercises,snapshot);
+        for(let week=1;week<=spec.weeks;week++){
+            const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
+            if(!actual||actual.missing||forecastStrengthCoverageDeficit(snapshot,actual.sessions,normalized)||reviewConvertedStrengthExerciseCoverage(snapshot,{sessions:actual.sessions},previous.days))
                 throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed strength week loses too much established exercise coverage.');
-            checkRequestedPractice({sessions:actual.sessions},spec,reviewed.request);
-        }
-        mark('executableReviewMs');
-        const quality=cycleProgramScore(next,effectiveRequest,spec.phase,prior,savedSplit);
-        const evaluated={candidate,realized:scoreFinalizedStrengthCandidate(candidate,previous,config,legacyExercises,reviewed.prior,quality,reviewed.views),
-            reviewedViews:reviewed.views};
-        mark('scoreMs');
-        realizedByInput.set(key,evaluated);
-        return {...evaluated,stageTimings:stages};
-    });
-    return result;
-}
-
-// Compare explicit focused targets against the same original athlete
-// request. A higher composite score must not hide loss of productive direct
-// or fractional work that another equally lawful candidate already delivers.
-function preservesFocusedForecastDose(candidate,reference,request,phase){
-    if(!reference?.reviewedViews||!candidate.reviewedViews)return true;
-    const targets=createMusclePrescriptions(normalizeRequest(request),phase)
-        .filter(p=>['primary','specialization','high'].includes(p.priority));
-    return candidate.reviewedViews.every((view,index)=>targets.every(p=>{
-        const before=reference.reviewedViews[index]?.muscleLedger[p.muscle],after=view.muscleLedger[p.muscle];
-        return !!before&&!!after&&after.directSets+.001>=Math.min(before.directSets,p.directPreferred)&&
-            after.fractionalSets+.001>=Math.min(before.fractionalSets,p.preferred);
-    }));
-}
-
-function selectForecastCandidates(context,builds,evaluate) {
-    const {request,makeId}=context;
-    const evaluated=[], rejected=[], timings=[];
-    let firstError=null;
-    for(const [index,build] of builds.entries()){
-        const now=()=>globalThis.performance?.now?.()??Date.now();
-        const started=context.includeReviewDiagnostics?now():0;
-        let builtAt=started;
-        try{
-            const transition=build(context);
-            builtAt=context.includeReviewDiagnostics?now():0;
-            evaluated.push({index,...evaluate(transition,index)});
-        }catch(error){
-            if(!(error instanceof NextShellAdapterError))throw error;
-            firstError??=error;
-            if(context.includeReviewDiagnostics)rejected.push({index,code:error.code,message:error.message,detail:error.recovery??null});
-        }finally{
-            if(context.includeReviewDiagnostics)timings.push({index,buildMs:Math.round(builtAt-started),reviewMs:Math.round(now()-builtAt)});
         }
     }
-    const priorityLifts=Object.entries(normalizeRequest(request).goal.liftPriorities)
-        .filter(([,priority])=>['primary','specialization','high'].includes(priority)).map(([lift])=>lift);
-    const reference=evaluated.find(item=>item.index===0);
-    const eligible=evaluated.filter(item=>preservesFocusedForecastDose(item,reference,request,context.spec.phase));
-    const best=selectRealizedStrengthCandidate(eligible,reference,priorityLifts);
-    if(!best)throw firstError??new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','No executable phase candidate satisfies the saved constraints.');
-    const candidate={...best.candidate,id:makeId?makeId():`next-${Math.random().toString(36).slice(2,10)}`};
-    return {program:candidate,nextProgram:candidate.nextEngine.program,request:candidate.nextEngine.request,
-        ...(context.includeReviewDiagnostics?{reviewDiagnostics:{selectedIndex:best.index,rejected,timings,
-            candidates:evaluated.map(item=>({index:item.index,eligible:eligible.includes(item),realized:item.realized,
-                ...(item.stageTimings?{stageTimings:item.stageTimings}:{}),
-                weeklySets:item.reviewedViews?.map(view=>totalSets(view)),
-                finalMuscleLedger:item.reviewedViews?.at(-1)?.muscleLedger??null,
-                peakRows:context.spec.phase==='peak'?item.reviewedViews?.map(v=>v.sessions.map(d=>({intent:d.intent,minutes:d.estimatedMinutes,rows:d.exercises.map(e=>({id:e.exerciseId,sets:e.sets,role:e.role,pair:e.supersetGroup??null}))}))):undefined}))}}:{})};
+    // Every projected week is independently checked after continuity repair.
+    for(let week=1;week<=spec.weeks;week++){
+        const actual=captureShellVolumeSnapshot(candidate,week,legacyExercises);
+        if(!actual||actual.missing||actual.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
+            auditProgram({...candidate.nextEngine.program,sessions:actual.sessions,events:actual.events,muscleLedger:actual.muscleLedger},normalized,{skipRecoveryRealization:true}).result!=='pass')
+            throw new NextShellAdapterError('NEXT_REFRESH_REVIEW_UNAVAILABLE','The refreshed forecast cannot pass the executable week '+week+' audit.');
+        checkRequestedPractice({sessions:actual.sessions},spec,normalized);
+    }
+    candidate={...candidate,cycleId:source.cycleId,cycleIndex:source.cycleIndex};
+    assertForecastPredecessorContinuity(previous,candidate,legacyExercises);
+    return {program:candidate,nextProgram:candidate.nextEngine.program,request:effectiveRequest};
 }
 
 function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sourceDays,priorProgram=null,strictForecast=false){
@@ -2213,12 +1792,7 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
         ] }
     } : request;
     const priorSets = sourceContinuity ? totalSets({sessions:sourceSnapshot.sessions}) : 0;
-    const normalizedSourceRequest=normalizeRequest(sourcedRequest);
-    // Establish dose intent before creating any candidate. Capacity layout
-    // uses the same floor classification as the final executable review.
-    const construction=spec.phase==='strength_accumulation'&&sourceContinuity
-        ?createStrengthConstructionContract(normalizedSourceRequest,sourceSnapshot):null;
-    if (construction?.largeCarryover??(strengthEntryMinimumSets(priorSets,normalizedSourceRequest)>strengthEntryMinimumSets(priorSets))) {
+    if (strengthEntryMinimumSets(priorSets,normalizeRequest(sourcedRequest))>strengthEntryMinimumSets(priorSets)) {
         // Consider one additional exercise per session inside the original
         // time ceiling. The capacity generator and complete audits still
         // decide which layout is feasible.
@@ -2237,7 +1811,7 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
     // candidate must satisfy the full audit, equipment and recovery rules.
     const coveragePrior = priorProgram ?? (sourceSnapshot?.sessions.some(day=>day.intent) ? sourceSnapshot : null);
     if(coveragePrior&&attempt.result.program.audit?.result==='pass'){
-        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,coveragePrior,sourceSnapshot,sourceDays,strictForecast,sourcedRequest);
+        const repaired=repairAuthoredStrengthCoverage(attempt.result.program,attempt.request,spec,coveragePrior,sourceSnapshot,sourceDays,strictForecast);
         attempt={...attempt,result:{...attempt.result,program:repaired}};
     }
     checkRequestedPractice(attempt.result.program, spec, attempt.request);
@@ -2252,24 +1826,6 @@ function authoredStrengthCapacityAttempt(request,config,spec,sourceSnapshot,sour
     }
 
     return attempt;
-}
-
-// Shared phase transition for fresh, converted and measured cycles. Only
-// observations and explicit permission to rebuild the roster vary by caller.
-function buildCyclePhaseTransition(previous, request, spec, config, adapt, evidence = null, phase = spec.phase, weeks = spec.weeks) {
-    const normalized = normalizeRequest(request);
-    if (!requiresExerciseRebuild(previous, spec, adapt, config))
-        return { program: retargetStatic(previous, request, phase, weeks), request };
-    const observations = evidence ?? {
-        successfulExerciseIds: previous.sessions.flatMap(session => session.exercises.map(ex => ex.exerciseId)),
-        protectedExerciseIds: previous.sessions.flatMap(session => session.exercises
-            .filter(ex => ex.role === 'primary_strength' || ex.role === 'secondary_strength').map(ex => ex.exerciseId))
-    };
-    return transitionProgramPhase(previous, normalized, phase, {
-        ...observations,
-        nextBlockWeeks: weeks,
-        capacityConfig: blockConfigForSpec(config, spec)
-    });
 }
 
 function generateCycleCore(options, continuation = null) {
@@ -2368,16 +1924,25 @@ function generateCycleCore(options, continuation = null) {
     for (let i = 0; i < specs.length; i++) {
         const spec = specs[i];
         const chosen = i === 0 ? entrySelection : chooseOptimizedCycleBlock(spec, options.config, !!options.adaptTrainingSplit, candidateSpec => {
-            const requested = requestForBlock(baseRequest, options.config, candidateSpec, options.legacyExercises);
-            const transition = buildCyclePhaseTransition(previous, requested, candidateSpec, options.config, !!options.adaptBetweenBlocks);
-            const request = transition.request;
-            let next = transition.program;
+            const request = requestForBlock(baseRequest, options.config, candidateSpec, options.legacyExercises);
+            const normalized = normalizeRequest(request);
+            let next;
+            if (requiresExerciseRebuild(previous, candidateSpec, !!options.adaptBetweenBlocks, options.config)) {
+                const ids = previous.sessions.flatMap(session => session.exercises.map(ex => ex.exerciseId));
+                const protectedIds = previous.sessions.flatMap(session => session.exercises
+                    .filter(ex => ex.role === 'primary_strength' || ex.role === 'secondary_strength').map(ex => ex.exerciseId));
+                next = transitionProgramPhase(previous, normalized, candidateSpec.phase, {
+                    successfulExerciseIds: ids, protectedExerciseIds: protectedIds,
+                    nextBlockWeeks: candidateSpec.weeks,
+                    capacityConfig: blockConfigForSpec(options.config, candidateSpec)
+                }).program;
+            } else next = retargetStatic(previous, request, candidateSpec.phase, candidateSpec.weeks);
             next = protectStrengthEntry(previous, next, candidateSpec, request);
             checkRequestedPractice(next, candidateSpec, request);
             return { next, request, previous };
         }, options.adaptBetweenBlocks ? { previousShell: i === 1 && options.replaceEntryWithPreviousShell ? options.previousShell : blocks[i - 1],
             previousVolumeSnapshot: i === 1 && options.replaceEntryWithPreviousShell ? options.previousVolumeSnapshot : null,
-            legacyExercises: options.legacyExercises, baseRequest } : null);
+            legacyExercises: options.legacyExercises } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
         const canReviewRoster=i===0||requiresExerciseRebuild(previous,selectedSpec,!!options.adaptBetweenBlocks,options.config);
         if(canReviewRoster && !chosen.rosterReviewed && !(i===0 && adaptedEntry))next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,i>0?captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises):null);
@@ -2420,10 +1985,14 @@ function generateCycleCore(options, continuation = null) {
                 afterOver: []
             };
         }
+        legacy = canReviewRoster
+            ? finalizeFreshGeneratedProgram(legacy, options.legacyExercises)
+            : finalizeGeneratedShellVolume(legacy, options.legacyExercises);
         const usesAuthoredExit = i === 0 || i === 1 && options.replaceEntryWithPreviousShell;
         const precedingShell = usesAuthoredExit ? options.previousShell : blocks[i - 1];
         const precedingSnapshot = usesAuthoredExit ? options.previousVolumeSnapshot : null;
-        legacy = finalizeCycleBlockVolume(legacy, options.legacyExercises, canReviewRoster, precedingShell, precedingSnapshot);
+        if (precedingShell) legacy = rebalanceFocusedStrengthEntry(precedingShell, legacy, options.legacyExercises, precedingSnapshot);
+        if (precedingShell || precedingSnapshot) legacy = finalizeStrengthContinuity(precedingShell, legacy, options.legacyExercises, precedingSnapshot);
         if (i > 0) attachWorkingWeekTransition(blocks[i - 1], legacy, decision, options.legacyExercises);
         attachRealizedCycleQuality(legacy, decision, options.legacyExercises);
         if(canReviewRoster)assertRebuildableCycleWeeks(legacy,options.legacyExercises);
@@ -2550,58 +2119,32 @@ export function convertProgramToNextCycleForShell(options) {
                 requiresExerciseRebuild(previous,candidateSpec,!!options.adaptBetweenBlocks,baseConfig)){
                 const snapshot=captureShellVolumeSnapshot(current,currentWeeks,options.legacyExercises);
                 if(!snapshot||snapshot.missing)throw new NextShellAdapterError('NEXT_CYCLE_REALIZED_PRIOR_MISSING','The freshly reviewed custom entry is missing executable prescriptions.');
-                const generators=[
-                    () => {const attempt=authoredStrengthCapacityAttempt(request,baseConfig,candidateSpec,snapshot,current.days,previous);
-                        return {program:attempt.result.program,request:attempt.request};},
-                    () => buildCyclePhaseTransition(previous,request,candidateSpec,baseConfig,true)
-                ];
-                const alternatives=[];
-                let firstError, matchedCalendar=null;
-                for(const generate of generators){
-                    try{
-                        const transition=generate();
-                        // The matched-roster candidate needs a calendar, not a
-                        // previously accepted candidate. Keep it independently
-                        // eligible even if the preliminary guard rejects both.
-                        if(transition.program.audit.result==='pass')matchedCalendar??=transition.program;
-                        const next=protectStrengthEntry(previous,transition.program,candidateSpec,transition.request,snapshot,false);
-                        checkRequestedPractice(next,candidateSpec,transition.request);
-                        if(next.audit.result==='pass')alternatives.push({next,request:transition.request,previous,explicitRosterAlternatives:true});
-                    }catch(error){
-                        if(!(error instanceof NextShellAdapterError))throw error;
-                        firstError??=error;
-                    }
-                }
-                // Retarget the actual reviewed custom exit onto a compatible
-                // generated calendar; retain original topology/time constraints.
-                // All alternatives must pass the same executable finalist audit.
-                if(matchedCalendar){
-                    try{
-                        const matched=retargetMatchedPhase(matchedCalendar,previous,snapshot.sessions,request,candidateSpec.phase,candidateSpec.weeks);
-                        if(matched){
-                            const next=protectStrengthEntry(previous,matched,candidateSpec,request,snapshot,false);
-                            checkRequestedPractice(next,candidateSpec,request);
-                            if(next.audit.result==='pass')alternatives.push({next,request,previous,explicitRosterAlternatives:true});
-                        }
-                    }catch(error){
-                        if(!(error instanceof NextShellAdapterError))throw error;
-                        firstError??=error;
-                    }
-                }
-                if(!alternatives.length)throw firstError??new NextShellAdapterError('NEXT_CYCLE_BLOCK_REJECTED','No legal strength transition for the retained cycle split.');
-                return alternatives;
+                const attempt=authoredStrengthCapacityAttempt(request,baseConfig,candidateSpec,snapshot,current.days,previous);
+                const next=protectStrengthEntry(previous,attempt.result.program,candidateSpec,attempt.request);
+                checkRequestedPractice(next,candidateSpec,attempt.request);
+                return {next,request:attempt.request,previous};
             }
-            const transition = buildCyclePhaseTransition(previous, request, candidateSpec, baseConfig, !!options.adaptBetweenBlocks);
-            request = transition.request;
-            let next = transition.program;
+            const normalized = normalizeRequest(request);
+            let next;
+            if (requiresExerciseRebuild(previous, candidateSpec, !!options.adaptBetweenBlocks, baseConfig)) {
+                const ids = previous.sessions.flatMap(session => session.exercises.map(ex => ex.exerciseId));
+                const protectedIds = previous.sessions.flatMap(session => session.exercises
+                    .filter(ex => ex.role === 'primary_strength' || ex.role === 'secondary_strength')
+                    .map(ex => ex.exerciseId));
+                next = transitionProgramPhase(previous, normalized, candidateSpec.phase, {
+                    successfulExerciseIds: ids, protectedExerciseIds: protectedIds,
+                    nextBlockWeeks: candidateSpec.weeks,
+                    capacityConfig: blockConfigForSpec(baseConfig, candidateSpec)
+                }).program;
+            } else next = retargetStatic(previous, request, candidateSpec.phase, candidateSpec.weeks);
             next = protectStrengthEntry(previous, next, candidateSpec, request);
             checkRequestedPractice(next, candidateSpec, request);
             return { next, request, previous };
         }, options.adaptBetweenBlocks ? { previousShell: blocks[i - 1],
-            legacyExercises: options.legacyExercises, baseRequest } : null);
+            legacyExercises: options.legacyExercises } : null);
         let { next, request: targetRequest, spec: selectedSpec, decision } = chosen;
         const canReviewRoster=requiresExerciseRebuild(previous,selectedSpec,!!options.adaptBetweenBlocks,baseConfig);
-        if(canReviewRoster&&!chosen.rosterReviewed)next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises),!chosen.explicitRosterAlternatives);
+        if(canReviewRoster&&!chosen.rosterReviewed)next=reviewRebuildableCycleBlock(next,targetRequest,previous,spec.weeks,captureShellVolumeSnapshot(blocks[i-1],Math.max(1,Number(blocks[i-1].config?.weeks??blocks[i-1].weeks)||1),options.legacyExercises));
         selectedSpecs.push(selectedSpec);
         splitDecisions.push(decision);
         if (next.audit.result !== 'pass')
@@ -2621,7 +2164,11 @@ export function convertProgramToNextCycleForShell(options) {
             splitDecision: decision,
             convertedFromStandalone: true
         });
-        legacy = finalizeCycleBlockVolume(legacy, options.legacyExercises, canReviewRoster, blocks[i - 1]);
+        legacy = canReviewRoster
+            ? finalizeFreshGeneratedProgram(legacy, options.legacyExercises)
+            : finalizeGeneratedShellVolume(legacy, options.legacyExercises);
+        if (i > 0) legacy = rebalanceFocusedStrengthEntry(blocks[i - 1], legacy, options.legacyExercises);
+        if (i > 0) legacy = finalizeStrengthContinuity(blocks[i - 1], legacy, options.legacyExercises);
         if (i > 0) attachWorkingWeekTransition(blocks[i - 1], legacy, decision, options.legacyExercises);
         attachRealizedCycleQuality(legacy, decision, options.legacyExercises);
         if(canReviewRoster)assertRebuildableCycleWeeks(legacy,options.legacyExercises);
@@ -2703,22 +2250,25 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
         let request = requestForAdvance(cycle, current, target, weeks, analysis, candidateSpec);
         if(cycle?.nextEngineCycle?.convertedFromProgramId && !requiresExerciseRebuild(source,candidateSpec,!!cycle?.nextEngineCycle?.adaptBetweenBlocks,baseCfg))
             request=requestForLockedConversion(request,cycle.nextEngineCycle.baseRequest,source,candidateSpec);
-        const transition = buildCyclePhaseTransition(source, request, candidateSpec, baseCfg,
-            !!cycle?.nextEngineCycle?.adaptBetweenBlocks, {
+        const normalized = normalizeRequest(request);
+        let next;
+        if (requiresExerciseRebuild(source, candidateSpec, !!cycle?.nextEngineCycle?.adaptBetweenBlocks, baseCfg)) {
+            next = transitionProgramPhase(source, normalized, target, {
                 successfulExerciseIds: analysis.successfulExerciseIds,
                 protectedExerciseIds: analysis.protectedExerciseIds,
                 replaceExerciseIds: analysis.replaceExerciseIds,
                 techniqueLimitedExerciseIds: analysis.techniqueLimitedExerciseIds,
                 fatigueLimitedExerciseIds: analysis.fatigueLimitedExerciseIds,
-                progressionEvidenceByExercise: analysis.progressionEvidenceByExercise
-            }, target, weeks);
-        request = transition.request;
-        let next = transition.program;
+                progressionEvidenceByExercise: analysis.progressionEvidenceByExercise,
+                nextBlockWeeks: weeks,
+                capacityConfig: blockConfigForSpec(baseCfg, candidateSpec)
+            }).program;
+        } else next = retargetStatic(source, request, target, weeks);
         if (target !== 'recovery' && spec) next = protectStrengthEntry(source, next, candidateSpec, request);
         checkRequestedPractice(next, candidateSpec, request);
         return { next, request, previous: source };
     }, cycle?.nextEngineCycle?.adaptBetweenBlocks
-        ? { previousShell: current, legacyExercises, baseRequest: cycle.nextEngineCycle.baseRequest } : null);
+        ? { previousShell: current, legacyExercises } : null);
     let { request, next, spec: selectedSpec, decision } = chosen;
     const canReviewRoster=requiresExerciseRebuild(source,selectedSpec,!!cycle?.nextEngineCycle?.adaptBetweenBlocks,baseCfg);
     if(canReviewRoster&&!chosen.rosterReviewed)next=reviewRebuildableCycleBlock(next,request,source,weeks,captureShellVolumeSnapshot(current,Math.max(1,Number(current.config?.weeks??current.weeks)||1),legacyExercises));
@@ -2732,7 +2282,11 @@ function buildAdaptedBlock(current, cycle, target, weeks, label, analysis, legac
     attachBlockContext(legacy, next, request, cycle.nextEngineCycle.baseRequest, { templateId: cycle.templateId, plannedIndex, blockIndex: cycle.activeBlock + 1, label, weeks, phase: target, preview: false, adaptBetweenBlocks: !!cycle.adaptExercises, splitDecision: decision, adaptedFrom: current.id });
     legacy.nextEngine.priorBlock = { programId: current.id, phase: source.phase, workouts: analysis.workoutCount, classification: analysis.classification, recovery: analysis.recovery.status };
     legacy.nextEngine.historySummary = { positive: analysis.positiveDecisionCount, negative: analysis.negativeDecisionCount, successfulExercises: analysis.successfulExerciseIds.length, ignoredLegacyExerciseIds: analysis.ignoredLegacyExerciseIds };
-    const finalized = finalizeCycleBlockVolume(legacy, legacyExercises, canReviewRoster, current);
+    const finalizedVolume = canReviewRoster
+        ? finalizeFreshGeneratedProgram(legacy, legacyExercises)
+        : finalizeGeneratedShellVolume(legacy, legacyExercises);
+    let finalized = rebalanceFocusedStrengthEntry(current, finalizedVolume, legacyExercises);
+    finalized = finalizeStrengthContinuity(current, finalized, legacyExercises);
     attachWorkingWeekTransition(current, finalized, decision, legacyExercises);
     attachRealizedCycleQuality(finalized, decision, legacyExercises);
     if(canReviewRoster)assertRebuildableCycleWeeks(finalized,legacyExercises);

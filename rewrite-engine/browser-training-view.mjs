@@ -176,6 +176,25 @@ function recordValue(metric,value,unit){
     return (count?value:value/100).toLocaleString(undefined,{maximumFractionDigits:2})+
         (count?'':metric.endsWith('Volume')?' '+unit+' × reps':' '+unit);
 }
+function WorkoutCompletionSummary({performance,onDismiss}){
+    const notices=performance?.prNotifications;
+    const groups=notices?.status==='pr_notifications_ready'?notices.notifications:[];
+    const withheld=notices?.withheldEventIds?.length??0;
+    return h(UiCard,{className:'wpb-rewrite-card','data-workout-completion':true},
+        h(UiSectionTitle,null,'Workout saved'),
+        groups.length>0&&h('h3',null,'New verified personal records'),
+        groups.map(g=>{
+            const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(g.scope);
+            return h('div',{key:g.id,'data-workout-pr':true},
+                h('h4',null,EXERCISES.find(e=>e.id===exerciseId)?.name??label(exerciseId)),
+                h('p',null,[gymId,equipmentInstanceId,attachmentId].join(' / ')),
+                h('ul',null,g.metrics.map(m=>h('li',{key:m.eventId},recordMetric(m.metric,unit)+': '+
+                    recordValue(m.metric,m.previous,unit)+' → '+recordValue(m.metric,m.value,unit)))));
+        }),
+        withheld>0&&h('p',null,'Improvements were recorded, but incomplete earlier history prevents a verified personal-record claim. See Progress for replayed records.'),
+        performance?.status!=='performance_review'&&h('p',null,'Your workout was saved. Performance records could not be verified yet.'),
+        action('Dismiss summary',onDismiss,false,'tonal'));
+}
 function StrengthEvidenceChart({points,unit}){
     if(!points.length)return h('p',null,'No eligible strength estimates yet.');
     const values=points.map(p=>p.estimated1RM/100);
@@ -1155,6 +1174,7 @@ export function RewriteTrainingScreen({session}){
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const [restVibration,setRestVibration]=useState(false);
+    const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
     const focusRow=nextWorkoutFocusRow(active);
@@ -1193,7 +1213,7 @@ export function RewriteTrainingScreen({session}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
         setComparison(null);setSettingsReview(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);lastVibration.current=null;
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -1425,7 +1445,10 @@ export function RewriteTrainingScreen({session}){
     };
     const event=(type,rowId,actual)=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,type,rowId,actual}),result=>{
-        if(type==='finish'&&result.status==='training_ready'){setPage('Home');setPreview(null);setEquipment(null);}
+        if(type==='finish'&&result.status==='training_ready'){
+            if(result.reason==='WORKOUT_COMPLETED')setWorkoutCompletion({performance:result.performance??null});
+            setPage('Home');setPreview(null);setEquipment(null);
+        }
     });
     const loadWorkoutAdvice=slotId=>run(()=>session.reviewWorkoutAdvice({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,slotId}),result=>{
@@ -1520,6 +1543,7 @@ export function RewriteTrainingScreen({session}){
             h('nav',{'aria-label':'Training screens',className:'wpb-rewrite-nav'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery','Data'].map(n=>
                 h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n)))),
         message&&h('p',{role:'status'},message),
+        workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),
         dueRestAlert&&h(UiCard,{className:'wpb-rewrite-card','data-rest-alert':true},
             h('p',{role:'status'},'Rest complete · '+(active.rows.find(r=>r.id===dueRestAlert.nextRowId)?.identity.exerciseId?
                 'Next: '+label(active.rows.find(r=>r.id===dueRestAlert.nextRowId).identity.exerciseId):'Ready for your next set')),
@@ -1747,7 +1771,7 @@ export function RewriteTrainingScreen({session}){
             preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},
                 label(row.identity.exerciseId)+' · '+target(row.target)+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''))),
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
-                setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready')setPage('Workout');
+                setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
             }),busy,'primary'))),
         page==='Recovery'&&(injuries&&injuries.workspaceRevision===screen?.workspaceRevision?
             h(InjuryDashboard,{key:injuries.workspaceRevision,dashboard:injuries,busy,onReview:reviewInjuryChange,

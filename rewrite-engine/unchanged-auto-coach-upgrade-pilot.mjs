@@ -270,6 +270,104 @@ async function verifyIncumbentBackupRestore(browser,origin,fixtureRaw){
         await donor.close();await target.close();await rm(temp,{recursive:true,force:true});
     }
 }
+// Use the same independently verified synthetic screenshot fixture.
+// Exercise the real rendered choices, then submit the exact reviewed
+// physical fixture inventory via the exclusive API, not fabricated UI
+// shortcuts or a prepopulated replacement database.
+async function verifyScreenshotArchive(browser,origin){
+    const fixture=JSON.parse(await readFile(process.env.SCREENSHOT_ARCHIVE_FIXTURE,'utf8'));
+    const context=await browser.createBrowserContext(),page=await context.newPage();
+    try{
+        await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+        await page.goto(origin+'/',{waitUntil:'load'});
+        await page.evaluate(raw=>localStorage.setItem('wpb:v1',raw),fixture.raw);
+        await page.goto(origin+'/startup/index.html#engine-transfer-review',{waitUntil:'load'});
+        const click=async label=>{
+            await page.waitForFunction(label=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===label&&!b.disabled),{timeout:45000},label);
+            await page.evaluate(label=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===label&&!b.disabled).click(),label);
+        };
+        await click('Review saved training');
+        await page.waitForFunction(()=>document.body.textContent.includes('2 saved training sources · 84 history records'),{timeout:45000});
+        assert.match(await page.$eval('[data-transfer-active-source]',e=>e.textContent),/Week 10.*Upper/i);
+        const consent='[data-draft-archive-choice] input[type="checkbox"]';
+        await page.waitForSelector(consent,{visible:true,timeout:30000});
+        assert.equal(await page.$eval(consent,e=>e.checked),false);
+        await page.select('[data-shared-transfer-effort] select','upper');
+        const snapshot=()=>page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review candidate programming')?.disabled);
+        assert.equal(await snapshot(),true);
+        await page.click(consent);
+        assert.equal(await snapshot(),true,'archive choice must also be explicit');
+        const inactive=await page.evaluate(()=>[...document.querySelectorAll('fieldset')].find(e=>e.querySelector('legend')?.textContent==='Night Shift fixture')?.querySelector('input[type="checkbox"]')?.checked);
+        assert.equal(inactive,false);
+        await page.evaluate(()=>[...document.querySelectorAll('fieldset')].find(e=>e.querySelector('legend')?.textContent==='Night Shift fixture').querySelector('input[type="checkbox"]').click());
+        await page.evaluate(()=>{const f=[...document.querySelectorAll('fieldset')].find(e=>e.querySelector('legend')?.textContent.includes('SekuFit fixture'));
+            for(const box of f.querySelectorAll('details input[type="checkbox"]'))if(!box.checked)box.click();});
+        await click('Review candidate programming');
+        await page.waitForFunction(()=>document.querySelector('[data-transfer-programming-review]')?.textContent.includes('2 reviewed · 0 unresolved'),{timeout:45000});
+        await click('Use flexible scheduling for remaining unreviewed plans');
+        await click('Review calendar continuity');
+        await page.waitForFunction(()=>document.querySelector('[data-transfer-continuity-review]')?.textContent.includes('Next workout continuity verified'),{timeout:45000});
+        assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:v1')),fixture.raw);
+        assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:engine-authority-v1')),null);
+        console.log('SCREENSHOT_ARCHIVE_RENDERED_CONSENT',JSON.stringify({draftExplicit:true,inactiveExplicit:true,programmingReviewed:2,week:10,sourceUnchanged:true}));
+        // Reopen under the exclusive review owner and complete the actual
+        // save using the independently reviewed fixture settings. The UI
+        // above proves the user's choices are reachable and valid.
+        await page.goto(origin+'/',{waitUntil:'load'});
+        const result=await page.evaluate(async f=>{
+            const api=await import('/modules/engine-api.js');
+            const {openExclusiveTransferReview}=await import('/rewrite-engine/browser-training-bootstrap.mjs');
+            const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+            const check=(ok,label,r)=>{if(!ok)throw Error(label+': '+JSON.stringify({status:r?.status,reason:r?.reason,detail:r?.detail}));};
+            const transfer=await openExclusiveTransferReview({storage:localStorage,indexedDB,locks:navigator.locks,baseCatalog:api.EXERCISES});
+            check(transfer.status==='exclusive_transfer_review_ready','exclusive review',transfer);
+            try{
+                const inventory=await transfer.readInventory(),intent={inventoryFingerprint:inventory.inventoryFingerprint,choices:f.choices};
+                const programming=await transfer.readProgramming(intent);
+                check(programming.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0,'programming',programming);
+                const today=new Date().toISOString().slice(0,10),calendarRequest={...intent,today,programmingFingerprint:programming.reviewFingerprint,
+                    sourceCalendars:[{kind:'cycle',sourceId:f.activeId,mode:'flexible'}]};
+                const continuity=await transfer.readContinuity(calendarRequest);
+                check(continuity.status==='initial_transfer_continuity_review','continuity',continuity);
+                const c=continuity.sources.find(s=>s.sourceId===f.activeId);
+                check(c.next.weekIndex===10&&c.next.dayId===f.nextDay,'exact active cursor');
+                const request={...calendarRequest,continuityFingerprint:continuity.reviewFingerprint};
+                const settings=await transfer.readSettings(request);
+                check(settings.status==='initial_transfer_settings_review','settings',settings);
+                const input={...request,settingsFingerprint:settings.reviewFingerprint,operationId:'screenshot-browser-archive',settings:f.settings};
+                const assembly=await transfer.reviewAssembly(input);
+                check(assembly.status==='initial_transfer_assembly_review'&&assembly.proposal.archivedHistoryCount===84&&assembly.proposal.planCount===1,'assembly',assembly);
+                check((await inspectExistingEngineWorkspace(indexedDB))===null,'no database before save');
+                const saved=await transfer.saveAssembly({request:input,review:assembly,approval:{accepted:true,fingerprint:assembly.approvalFingerprint}});
+                check(saved.status==='initial_transfer_saved','save',saved);
+                return {selected:assembly.proposal.selectedPlanId};
+            }finally{await transfer.close();}
+        },fixture);
+        await page.goto(origin+'/startup/index.html#engine-transfer-review',{waitUntil:'load'});
+        await page.waitForSelector('[data-initial-activation-review]',{visible:true,timeout:45000});
+        assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:engine-authority-v1')),null);
+        await click('Activate reviewed engine');
+        await page.waitForSelector('[data-next-session]',{visible:true,timeout:45000});
+        const next=await page.$eval('[data-next-session]',e=>e.getAttribute('data-next-session'));
+        assert.equal(next,fixture.nextDay);
+        const check=()=>page.evaluate(async(f,selected)=>{
+            const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+            const {verifyLibraryMaterialization,readArchivedLegacyHistory}=await import('/rewrite-engine/legacy-library-stage.mjs');
+            const w=await inspectExistingEngineWorkspace(indexedDB),a=await readArchivedLegacyHistory(w,{limit:100}),raw=JSON.parse(f.raw);
+            return {sourceUnchanged:localStorage.getItem('wpb:v1')===f.raw,authority:!!w?.engineAuthority,selected:w.legacyLibraryMaterialization.selectedPlanId===selected,
+                plans:w.plans.length,records:a.total,unknown:a.records.filter(r=>r.record.programId==='deleted-program').length,
+                exactHistory:JSON.stringify(a.records.map(r=>r.record))===JSON.stringify(raw.history),gyms:w.gymRegistry.gyms.length,
+                draftExact:JSON.stringify(a.drafts?.[0]?.draft)===JSON.stringify(raw.drafts[f.draftId]),
+                inactive:a.inactiveCycles?.[0]?.id===f.inactiveId,verified:await verifyLibraryMaterialization(w)};
+        },fixture,result.selected);
+        const expected={sourceUnchanged:true,authority:true,selected:true,plans:1,records:84,unknown:39,exactHistory:true,gyms:2,draftExact:true,inactive:true,verified:true};
+        assert.deepEqual(await check(),expected);
+        await page.reload({waitUntil:'load'});await page.waitForSelector('[data-next-session]',{visible:true,timeout:45000});
+        assert.equal(await page.$eval('[data-next-session]',e=>e.getAttribute('data-next-session')),next);
+        assert.deepEqual(await check(),expected);
+        console.log('SCREENSHOT_ARCHIVE_RENDERED_ACTIVATION',JSON.stringify({...expected,week:10,next,coldReopen:true}));
+    }finally{await context.close();}
+}
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
@@ -287,6 +385,7 @@ try{
             assert.deepEqual(boundary,{origin,secure:true,sourceEmpty:true,authorityEmpty:true,databases:0});
             console.log('ENGINE_HTTPS_REHEARSAL_BOUNDARY',JSON.stringify({...boundary,packageDigest:process.env.PACKAGE_DIGEST,revision:process.env.PACKAGE_REVISION}));
         }
+        if(packaged&&process.env.SCREENSHOT_ARCHIVE_FIXTURE)await verifyScreenshotArchive(browser,origin);
         page.on('console',m=>{if(m.text().startsWith('UNCHANGED_AUTO_COACH'))console.log(m.text());});
         const evidence=await page.evaluate(async()=>{
             const api=await import('/modules/engine-api.js');

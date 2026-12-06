@@ -21,7 +21,7 @@ jobs:
       - run: PURSUIT_RELEASE_BASE=1547cef48f8a11f9abfc06e2c42ffc4a12b48120 node scripts/verify-release.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/transfer-mobile-hotfix-pilot.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
-      - run: node --test --test-name-pattern='a completed saved cycle is explicitly archived|screenshot-shaped inactive incompatible cycle' rewrite-engine/legacy-migration-candidate.test.mjs
+      - run: SCREENSHOT_ARCHIVE_FIXTURE="$RUNNER_TEMP/screenshot-archive.json" node --test --test-name-pattern='a completed saved cycle is explicitly archived|screenshot-shaped inactive incompatible cycle' rewrite-engine/legacy-migration-candidate.test.mjs
       - name: Build isolated engine rehearsal package
         id: rehearsal
         run: node scripts/engine-rehearsal-package.mjs create "$RUNNER_TEMP/pursuit-engine-rehearsal"
@@ -48,6 +48,7 @@ jobs:
           CHROME_BIN: /usr/bin/google-chrome
         run: |
           set -euo pipefail
+          export SCREENSHOT_ARCHIVE_FIXTURE="$RUNNER_TEMP/screenshot-archive.json"
           export ENGINE_REHEARSAL_DIR="$RUNNER_TEMP/pursuit-engine-rehearsal"
           export INCUMBENT_REHEARSAL_DIR="$RUNNER_TEMP/pursuit-incumbent-1098"
           git worktree add --detach "$INCUMBENT_REHEARSAL_DIR" 3683606017934aa792079d7cbe7c39689f2fc7d5

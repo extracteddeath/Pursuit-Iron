@@ -1043,7 +1043,8 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
         blocks:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
         config:{...config,split:'ulppl',days:5,session:'s90',noSupersets:true,noBodyweight:true,deload:false,progressionStyle:'double'},
         adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:ids('screenshot-night')});
-    const incompatible={...night.cycle,name:'Night Shift fixture',engineSource:'legacy',done:false};
+    const incompatible={...night.cycle,name:'Night Shift fixture',engineSource:'legacy',done:false,
+        blockIds:[...night.cycle.blockIds,night.cycle.blockIds.at(-1)]};
     const draft={...structuredClone(first),name:'Unsaved fixture edits'};
     const gym=id=>({id,name:id,equipment:[...config.equipment],limitUnit:'lb',limits:{},inventory:{dumbbell:[5,10,15,20,25,30,35,40,45,50,60,70,80,90,100]},
         barWeights:{unit:'lb',barbell:45,smith:25},platePairs:{lb:{'2.5':2,'5':2,'10':2,'25':2,'45':4}},machineVariants:{}});
@@ -1062,6 +1063,8 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     assert.equal(hint.sources.find(s=>s.current).id,active.id);
     assert.equal(hint.sources.find(s=>s.current).nextWorkout.week,10);
     assert.equal(hint.sources.find(s=>s.id===incompatible.id).inactiveArchiveReady,true);
+    assert.deepEqual(hint.sources.find(s=>s.id===incompatible.id).issues,
+        ['CYCLE_TOPOLOGY_REQUIRES_REVIEW','CYCLE_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW']);
     assert.equal(hint.history.total,84);assert.equal(hint.history.deletedOrUnknownSource,39);assert.equal(hint.gymCount,2);
     const choices=[{kind:'cycle',sourceId:active.id,disposition:'migrate_suffix',currentWeekMode:'include_unstarted',
         engineRirResolution:'upper',includeWarmups:false,manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',
@@ -1129,6 +1132,12 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     assert.equal(recovered.gymRegistry.gyms.length,2);
     assert.equal(data.get('wpb:v1'),raw);
     console.log('SCREENSHOT_ARCHIVE_ASSEMBLY_RECOVERY',JSON.stringify({activeWeek:10,activeDay:first.days[0].id,records:84,unknown:39,gyms:2,drafts:1,inactiveCycles:1,byteExact:true}));
+    if(process.env.SCREENSHOT_ARCHIVE_FIXTURE){
+        const {writeFile}=await import('node:fs/promises');
+        await writeFile(process.env.SCREENSHOT_ARCHIVE_FIXTURE,JSON.stringify({raw,choices,
+            settings:{gym:{gyms,defaultGymId:p.gym.defaultGymId,mappings:[],resolutions:[]},injuries:false,profile:null},
+            nextDay:first.days[0].id,activeId:active.id,inactiveId:incompatible.id,draftId:first.id}));
+    }
 });
 
 test('staged legacy load review uses exact saved source and physical inventory, not synthetic receipts',async()=>{

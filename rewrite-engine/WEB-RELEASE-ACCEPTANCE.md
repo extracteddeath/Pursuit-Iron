@@ -174,3 +174,11 @@ The earlier F04 residual entries for original queued assembly, authorized render
 | F22 | Exact package verifier at dc913c0 confirms 273 runtime hashes, 117 rewrite modules, 285 precache entries, 267 production JS parses and nine UI hashes, with actual guarded entry. Mobile/offline lifecycle confirmed; physical Android and actual personal backup remain open. |
 
 Prior 14/14 reviewed quality gate remains intact. Preserve explicit feasibility consent/refusal and original strict diagnostic. The automatic swap gap, incumbent route disposition, actual physical-device acceptance and the remaining targeted feature paths prevent declaring complete. No production merge or deployment.
+
+## December 6 additional swap and startup evidence
+
+F03/F13: first-time explicit block swap fully verified in browser 145998664335. Automatic recipe replacement now commits in actual IndexedDB with independent time/dose/recovery/ownership audit and recorded retention. Browser 146003089781 verified machine-crunch -> cable-reverse-crunch across two weeks, preserved completed history and original recipe, reviewed Optimize and Refresh without contraction, undid and cold reopened. Actual reconstruction commits are pending at 5dfdab3. Supported scope is compatible ordinary accessory rows with exact source audit and unchanged dose; other manually owned/advanced/incompatible combinations stay refused. Global explicit progression selection and partly trained automatic block coverage remain open; no blanket swap parity claim.
+
+F04: kernel 145998352106 verified 491/491, recurring 86-workout/531-receipt hypertrophy return and separate bench-lock/method-change negatives. Prior authorized 50+1 browser acceptance remains green; later reruns are not substitutes for evidence of unfinished features.
+
+F20/F22: incumbent App was unconditionally preloaded even when a fence authorized replacement. 5dfdab3 removes incumbent-only startup preload hints while preserving complete offline inventory; exact online/offline canonical resource check and finalized packaging pending. The current unfenced legacy compatibility route still has the distinct b1078 issue; no hidden fallback after approved authority. Physical Android and actual backup review remain separate release blockers. No production publication.

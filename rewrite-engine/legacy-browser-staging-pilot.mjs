@@ -2345,6 +2345,7 @@ try{
                     const planId='advanced-migrated-cycle',today='2026-12-05';
                     const requests=[{kind:'cycle',sourceId:built.cycle.id,newPlanId:planId,
                         currentWeekMode:'include_unstarted',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
+                        techniqueMigrationMode:'reviewed_replacement',effortProfileMode:'reviewed_profile',manualRirMode:'preserve_range',
                         preferences:{includeWarmups:false,split:'ulppl'}}];
                     const stage=await controller.reviewLegacyLibraryStage({inventory,requests});
                     check(stage.status==='library_stage_review',JSON.stringify(concise(stage)));

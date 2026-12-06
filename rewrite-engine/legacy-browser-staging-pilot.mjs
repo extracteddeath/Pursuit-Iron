@@ -459,6 +459,9 @@ try{
             await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-you-settings-row')].some(b=>b.textContent.includes('Data & backup')),{timeout:20000});
             await page.evaluate(()=>[...document.querySelectorAll('.wpb-you-settings-row')].find(b=>b.textContent.includes('Data & backup')).click());
             await visible('[data-settings-page="data"]');
+            await visible('[data-engine-compatibility-boundary]');
+            assert.ok(await page.evaluate(()=>document.querySelector('[data-engine-compatibility-boundary]').textContent.includes('Legacy compatibility mode')&&
+                document.querySelector('[data-engine-compatibility-boundary]').textContent.includes('peak-week taper')),'incumbent compatibility and known limitation disclosed');
             // Inject a saved live-workout marker without changing the
             // current component state. The exact storage boundary must
             // still refuse navigation, and must not clear the marker.
@@ -473,6 +476,8 @@ try{
             await new Promise(r=>setTimeout(r,50));
             await clickText('Open exclusive transfer review');
             await visible('[data-exclusive-transfer-review]');
+            await visible('[data-engine-compatibility-boundary]');
+            assert.ok(await page.evaluate(()=>document.querySelector('[data-engine-compatibility-boundary]').textContent.includes('Transfer review — training paused')));
             const during=await page.evaluate(()=>({raw:JSON.parse(localStorage.getItem('wpb:v1')),live:localStorage.getItem('wpb:live')}));
             assert.ok(during.raw.savedAt>before.savedAt,'latest save committed before review navigation');
             assert.deepEqual(during.raw.saved,before.saved,'saved programs preserved');
@@ -1597,9 +1602,13 @@ try{
                             }finally{await releaseFrame(frame);}
                             localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,'broken');
                             frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&!doc.querySelector('[data-next-session]'));
+                            const blockedIncumbent=frame=>!frame.contentDocument.querySelector('[data-view-frame]')&&
+                                !frame.contentWindow.performance.getEntriesByType('resource').some(e=>new URL(e.name).pathname.endsWith('/modules/App.js'));
+                            check(blockedIncumbent(frame),'corrupt fence cannot load incumbent compatibility route');
                             await releaseFrame(frame);
                             localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
                             frame=await boot(doc=>doc?.querySelector('.wpb-storage-gate')&&doc.body.textContent.includes('ENGINE_AUTHORITY_FENCE_MISSING'));
+                            check(blockedIncumbent(frame),'missing fence with verified workspace cannot load incumbent compatibility route');
                             await releaseFrame(frame);
                             localStorage.setItem(ENGINE_AUTHORITY_FENCE_KEY,fenced);
                             // Make every network request for the installed

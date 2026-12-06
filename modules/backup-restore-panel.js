@@ -325,6 +325,11 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
         _jsx('strong',{children:'Engine transfer readiness'}),
         _jsx('p',{children:'Review the saved training on this device. This does not transfer anything or change the current engine.'}),
+        _jsxs('div',{'data-engine-compatibility-boundary':true,children:[
+            _jsx('strong',{children:isolated?'Transfer review — training paused':'Legacy compatibility mode'}),
+            _jsx('p',{children:'The replacement engine is not active on this device. The existing engine remains available until a supported transfer is reviewed and approved; its known programming limitations, including peak-week taper and accessory distribution, still apply.'}),
+            _jsx('p',{children:'Keep a separate backup of your original training before activation. Unsupported data stays in the original workspace. After activation, the original engine cannot resume writing training data; recovery uses the reviewed replacement workspace.'})
+        ]}),
         !isolated&&onOpenTransferReview&&_jsx(UiAction,{variant:'tonal',disabled:busy,onClick:async()=>{
             if(running.current)return;
             running.current=true;setBusy(true);setEntryError(null);

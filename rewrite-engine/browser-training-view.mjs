@@ -2,6 +2,7 @@ import {createElement as h,useEffect,useRef,useState} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag} from '../modules/ui-primitives.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
+import {nextWorkoutFocusRow,groupAllowsResolve} from './pair-runtime.mjs';
 import {addCalendarDays} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -121,8 +122,8 @@ function ReviewedWeekRoster({week}){
         week.sessions.map(s=>h('div',{key:s.dayId},
             h('h4',null,s.label??label(s.dayId)),sessionOutline(s))));
 }
-function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false}){
-    const done=row.status==='performed',editable=row.status==='pending'||done&&row.kind!=='extension';
+function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false}){
+    const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked||done&&row.kind!=='extension';
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
     return h(UiCard,{as:'section','data-row-id':row.id,'data-row-status':row.status,className:'wpb-rewrite-card'},
         h('h3',null,label(row.identity.exerciseId)+' · '+(row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.position??row.kind)),
@@ -136,6 +137,7 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
         previous&&h('p',{'data-previous-set-rir':true},'Previous set RIR: '+(previous.actual.rir??'Not recorded')),
         h(UiTag,null,label(row.status)),
         done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
+        groupBlocked&&h('p',{'data-group-order-blocked':true},'Complete or skip the next set in the exercise sequence first.'),
         editable&&h('form',{key:JSON.stringify([row.status,row.actual??row.target]),onSubmit:event=>{
             event.preventDefault();
             const f=new FormData(event.currentTarget),load=f.get('load'),reps=f.get('reps'),rir=f.get('rir');
@@ -154,7 +156,7 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
         h('details',null,h('summary',null,'Set feedback'),
             actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
         action(done?'Save actual':'Complete set',undefined,busy,'primary',{type:'submit'})),
-        row.status==='pending'&&action(row.kind==='extension'?'Stop extensions':'Skip set',
+        row.status==='pending'&&!groupBlocked&&action(row.kind==='extension'?'Stop extensions':'Skip set',
             ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
 }
@@ -1153,7 +1155,7 @@ export function RewriteTrainingScreen({session}){
     const [restVibration,setRestVibration]=useState(false);
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
-    const focusRow=active?.rows.find(r=>r.kind==='extension'&&r.status==='pending')??active?.rows.find(r=>r.status==='pending');
+    const focusRow=nextWorkoutFocusRow(active);
     const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
     function run(command,after,resultIsScreen=false){
         if(pending.current)return pending.current.promise;
@@ -1830,7 +1832,9 @@ export function RewriteTrainingScreen({session}){
                 clock?.status==='workout_clock_unresolved'&&h('div',null,
                     h('p',null,label(clock.reason)),
                     action('Restart remaining rest',()=>recover('restart_remaining'),busy),
-                    action('Dismiss countdown',()=>recover('dismiss_countdown'),busy)))),
+                    active.rows.some(r=>r.kind==='extension'&&r.status==='pending')||active.timer?.executionGroupId&&active.timer.nextRowId?
+                        h('p',null,'Restart remaining rest to preserve the active exercise sequence.'):
+                        action('Dismiss countdown',()=>recover('dismiss_countdown'),busy)))),
             screen.view.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
             visibleRows.map((row,index)=>{
                 const id=row.identity.exerciseId,first=visibleRows.findIndex(r=>r.identity.exerciseId===id)===index;
@@ -1857,6 +1861,7 @@ export function RewriteTrainingScreen({session}){
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
                     h(WorkoutRow,{row,busy,onEvent:event,previous,showLast,
+                        groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true}));
             }),

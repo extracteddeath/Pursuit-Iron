@@ -2618,12 +2618,16 @@ try{
                         // Initial translation is a read-only UI over the exact
                         // same queue and choices used by the real transaction.
                         // No separate programming fixture or invented settings.
-                        let renderedQueueChoices=null;
+                        let renderedQueueChoices=null,renderedQueueCalendar=null;
                         const incumbentBeforeQueuePreview=localStorage.getItem('wpb:v1');
                         root.render(reviewElement(EngineTransferInventory,{key:'initial-queued-translation',isolated:true,
                             readInventory:()=>reviewInitialLegacyTransfer(queuedStorage,{ownership:owner}),
                             readProgramming:request=>reviewInitialTransferProgramming(queuedStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES}),
-                            readContinuity:request=>reviewInitialTransferContinuity(queuedStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES}),
+                            readContinuity:async request=>{
+                                const reviewed=await reviewInitialTransferContinuity(queuedStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES});
+                                if(reviewed.status==='initial_transfer_continuity_review')renderedQueueCalendar={...structuredClone(request),continuityFingerprint:reviewed.reviewFingerprint};
+                                return reviewed;
+                            },
                             readContinuousSource:async request=>{
                                 const result=await reviewInitialContinuousSource(queuedStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES});
                                 if(request.queuedRenewalChoices)renderedQueueChoices=structuredClone(request.queuedRenewalChoices);
@@ -2635,6 +2639,7 @@ try{
                         const initialQueueFields=initialQueueForm.querySelectorAll('select');
                         select(initialQueueFields[0],'include_unstarted');select(initialQueueFields[1],'upper');select(initialQueueFields[2],'no');
                         for(const label of initialQueueForm.querySelectorAll('label')){
+                            if(['volume','deload','exercises','phase'].includes(label.textContent.trim()))label.querySelector('input[type=checkbox]')?.click();
                             if(/Preserve manually authored RIR ranges|Review saved progressive RIR profiles|Review supported replacement intensifier protocols/.test(label.textContent))
                                 label.querySelector('input[type=checkbox]')?.click();
                         }
@@ -2679,36 +2684,61 @@ try{
                             queuedStorage.getItem('wpb:v1')===queuedRaw&&localStorage.getItem('wpb:v1')===incumbentBeforeQueuePreview,
                             'exact initial queued calendar without authority or source writes');
                         console.log('REWRITE_LIFECYCLE_INITIAL_QUEUED_ARCHIVE_REVIEW');
-                        let queuedWorkspace={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
-                        const queuedStore={read:async()=>structuredClone(queuedWorkspace),compareAndSwap:async(expected,next)=>{
-                            if(expected.revision!==queuedWorkspace.revision||expected.fingerprint!==await fingerprint(queuedWorkspace))return false;
-                            queuedWorkspace=JSON.parse(JSON.stringify(next));return true;
-                        }};
-                        const queuedController=createBrowserTrainingController(queuedStore,{legacyMigration:{storage:queuedStorage,ownership:owner,baseCatalog:api.EXERCISES}});
-                        const queuedInventory=await queuedController.inspectLegacyLibrary(),queuedPlanId='browser-auto-coach-queue';
-                        const queuedRequests=[{kind:'cycle',sourceId:queuedCycle.id,newPlanId:queuedPlanId,disposition:'migrate_continuous_rehearsal',
-                            acceptInactiveSourceArchive:true,targetPolicyVersion:'rewrite-v1',currentWeekMode:'include_unstarted',engineRirResolution:'upper',
-                            includeWarmups:false,manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',techniqueMigrationMode:'reviewed_replacement',
-                            configuration:continuousPreset('auto_coach',{split:false,frequency:false}).configuration,queuedRenewalChoices:queuedChoices}];
-                        const queuedStage=await queuedController.reviewLegacyLibraryStage({inventory:queuedInventory,requests:queuedRequests});
-                        check(queuedStage.status==='library_stage_review',JSON.stringify(concise(queuedStage)));
-                        const queuedStaged=await queuedController.acceptLegacyLibraryStage({inventory:queuedInventory,requests:queuedRequests,review:queuedStage,
-                            approval:{accepted:true,fingerprint:queuedStage.approvalFingerprint},operationId:'browser-queued-stage'});
-                        check(queuedStaged.status==='library_stage_committed',JSON.stringify(concise(queuedStaged)));
-                        const queuedCalendar=[{planId:queuedPlanId,mode:'flexible'}],queuedCutover=await queuedController.reviewLegacyCutover({requests:queuedRequests,today,calendarChoices:queuedCalendar});
-                        check(queuedCutover.status==='library_cutover_continuity_review',JSON.stringify(concise(queuedCutover)));
-                        const queuedMaterialized=await queuedController.materializeReviewedLegacyLibrary({requests:queuedRequests,today,calendarChoices:queuedCalendar,
-                            review:queuedCutover,approval:{accepted:true,fingerprint:queuedCutover.reviewFingerprint},operationId:'browser-queued-materialize'});
-                        check(queuedMaterialized.status==='library_materialized',JSON.stringify(concise(queuedMaterialized)));
-                        console.log('REWRITE_LIFECYCLE_QUEUED_MATERIALIZED');
-                        const queuedSessions=queuedWorkspace.plans[0].weeks.reduce((n,w)=>n+w.sessions.length,0);
+                        // Reuse the exact rendered calendar intent to save a
+                        // separate original, untrained assembly in IndexedDB.
+                        // The inactive transaction is already covered by the
+                        // kernel; do not repeat its 50-workout journey here.
+                        check(renderedQueueCalendar!==null,'exact rendered queued calendar intent');
+                        store.close();store=undefined;
+                        await new Promise((resolve,reject)=>{
+                            const reset=indexedDB.deleteDatabase(ENGINE_WORKSPACE_DB);
+                            reset.onsuccess=resolve;reset.onerror=()=>reject(reset.error);reset.onblocked=()=>reject(Error('queued fixture reset blocked'));
+                        });
+                        localStorage.setItem('wpb:v1',queuedRaw);
+                        const queuedAssemblyRequest={...renderedQueueCalendar,operationId:'queued-initial-assembly',
+                            settings:{gym:null,injuries:false,profile:null}};
+                        const queuedAssembly=await reviewInitialTransferAssembly(localStorage,{...queuedAssemblyRequest,ownership:owner,baseCatalog:api.EXERCISES});
+                        check(queuedAssembly.status==='initial_transfer_assembly_review',JSON.stringify(concise(queuedAssembly)));
+                        store=await open();
+                        const queueSaveCommand={storage:localStorage,request:queuedAssemblyRequest,review:queuedAssembly,
+                            approval:{accepted:true,fingerprint:queuedAssembly.approvalFingerprint}};
+                        check((await store.initializeReviewedTransfer({...queueSaveCommand,approval:{accepted:false,fingerprint:queuedAssembly.approvalFingerprint}})).reason===
+                            'EXACT_INITIAL_TRANSFER_APPROVAL_REQUIRED','queued inactive assembly needs approval');
+                        const savedQueue=await store.initializeReviewedTransfer(queueSaveCommand);
+                        check(savedQueue.status==='initial_transfer_saved',JSON.stringify(concise(savedQueue)));
+                        store.close();store=await open();
+                        const coldQueue=await store.read(),savedQueueReview=await store.reviewSavedTransfer(localStorage);
+                        check(await fingerprint(coldQueue)===await fingerprint(savedQueue.workspace)&&
+                            await verifyInitialTransferAssemblyReceipt(coldQueue)&&savedQueueReview.status==='saved_initial_transfer_review'&&
+                            coldQueue.engineAuthority===undefined&&!(coldQueue.finishedWorkouts??[]).length&&!(coldQueue.coachingReceipts??[]).length,
+                            'cold original untrained queued assembly');
+                        console.log('REWRITE_LIFECYCLE_INITIAL_QUEUED_COLD_SAVE');
+                        const queuedHandoff=await reviewGuidedHandoff(coldQueue,localStorage,owner,{operationId:'queued-authority-handoff'});
+                        check(queuedHandoff.status==='engine_handoff_review'&&queuedHandoff.proposal.continuousCapability?.sources[0]?.sourceQueueFingerprint,
+                            JSON.stringify(concise(queuedHandoff)));
+                        const queuedDenied=await commitGuidedHandoff(store,localStorage,owner,{operationId:'queued-authority-handoff',review:queuedHandoff,
+                            approval:{accepted:false,fingerprint:queuedHandoff.approvalFingerprint}});
+                        check(queuedDenied.status==='engine_authority_unresolved'&&await fingerprint(await store.read())===await fingerprint(coldQueue),
+                            'separate queued handoff approval required');
+                        const queuedAuthorized=await commitGuidedHandoff(store,localStorage,owner,{operationId:'queued-authority-handoff',review:queuedHandoff,
+                            approval:{accepted:true,fingerprint:queuedHandoff.approvalFingerprint}});
+                        check(queuedAuthorized.status==='engine_handoff_committed',JSON.stringify(concise(queuedAuthorized)));
+                        store.close();store=await open();
+                        let queuedStore=store,queuedController=bind(),queuedWorkspace=await queuedStore.read();
+                        check((await resolveGuidedAuthority(queuedWorkspace,localStorage,owner)).status==='rewrite_authority_ready'&&
+                            !(queuedWorkspace.finishedWorkouts??[]).length&&!(queuedWorkspace.coachingReceipts??[]).length,
+                            'cold untrained queued source authority');
+                        console.log('REWRITE_LIFECYCLE_QUEUED_COLD_AUTHORITY');
+                        const queuedPlanId=queuedWorkspace.plans[0].id,queuedSessions=queuedWorkspace.plans[0].weeks.reduce((n,w)=>n+w.sessions.length,0);
                         check(queuedSessions===50,'same actual source-round fixture');
-                        await trainRound({current:await queuedStore.read(),training:queuedController,planId:queuedPlanId,today,
-                            sessions:queuedSessions,prefix:'browser-queued-actual-'});
+                        const queuedToday=renderedQueueCalendar.today;
+                        check(typeof queuedToday==='string','exact reviewed queued calendar date');
+                        queuedWorkspace=await trainRound({current:queuedWorkspace,training:queuedController,planId:queuedPlanId,today:queuedToday,
+                            sessions:queuedSessions,prefix:'browser-authorized-queued-actual-'});
                         const queueBefore=await queuedStore.read(),queueHash=await fingerprint(queueBefore);
                         console.log('REWRITE_LIFECYCLE_QUEUED_ACTUALS',JSON.stringify({sessions:queuedSessions,receipts:queueBefore.coachingReceipts.length}));
                         check(queueBefore.coachingReceipts.length===290,'same 290 actual receipts');
-                        const queueDate=new Date(Date.parse(today+'T15:00Z')+queuedSessions*86400000).toISOString().slice(0,10);
+                        const queueDate=new Date(Date.parse(queuedToday+'T15:00Z')+queuedSessions*86400000).toISOString().slice(0,10);
                         const queuedScreen=createTrainingScreenSession(queuedController,{today:()=>queueDate,
                             clock:()=>({timebaseId:'browser-queued-clock',wallMs:Date.parse(queueDate+'T15:00Z'),elapsedMs:0}),
                             newId:ids('browser-queued-consent')});
@@ -2733,15 +2763,32 @@ try{
                         consent=await wait(()=>host.querySelector('[data-queued-round-consent]'),'second queued consent review',120000);
                         for(const checkbox of consent.querySelectorAll('input[type=checkbox]'))checkbox.click();
                         (await wait(()=>button('Apply consented next round'))).click();
-                        await wait(()=>queuedWorkspace.plans[0].legacyQueuedRenewal,'queued transaction persistence',120000);
+                        for(let attempt=0;attempt<400;attempt++){
+                            queuedWorkspace=await queuedStore.read();
+                            if(queuedWorkspace.plans[0].legacyQueuedRenewal)break;
+                            await new Promise(resolve=>setTimeout(resolve,100));
+                        }
                         check(!!queuedWorkspace.plans[0].legacyQueuedRenewal&&queuedWorkspace.plans[0].weeks.length===queueBefore.plans[0].weeks.length+9,
                             'rendered separate consent commits actual queued round');
                         check(await fingerprint(queuedWorkspace.coachingReceipts)===await fingerprint(queueBefore.coachingReceipts)&&
                             await fingerprint(queuedWorkspace.finishedWorkouts)===await fingerprint(queueBefore.finishedWorkouts)&&
                             await fingerprint(queuedWorkspace.legacyLibraryStage)===await fingerprint(queueBefore.legacyLibraryStage)&&
-                            queuedWorkspace.engineAuthority===undefined,'rendered transition preserves all actuals and inactive archive');
+                            await fingerprint(queuedWorkspace.engineAuthority)===await fingerprint(queueBefore.engineAuthority),'rendered transition preserves all actuals and authority');
                         console.log('REWRITE_QUEUED_RENDERED_CONSENT',JSON.stringify({sessions:queuedSessions,receipts:290,
-                            appendedWeeks:9,topologyConsent:true,preferenceConsent:true,doseConsent:true,cancelUnchanged:true,authorityBlocked:true}));
+                            appendedWeeks:9,topologyConsent:true,preferenceConsent:true,doseConsent:true,cancelUnchanged:true,authorized:true}));
+                        const queuedRenewedHash=await fingerprint(queuedWorkspace);
+                        store.close();store=await open();queuedStore=store;queuedController=bind();queuedWorkspace=await queuedStore.read();
+                        check(await fingerprint(queuedWorkspace)===queuedRenewedHash&&
+                            (await resolveGuidedAuthority(queuedWorkspace,localStorage,owner)).status==='rewrite_authority_ready'&&
+                            localStorage.getItem('wpb:v1')===queuedRaw,'cold authorized queue renewal');
+                        console.log('REWRITE_LIFECYCLE_QUEUED_AUTHORIZED_RENEWAL');
+                        queuedWorkspace=await trainRound({current:queuedWorkspace,training:queuedController,planId:queuedPlanId,today:queueDate,
+                            sessions:1,prefix:'browser-authorized-next-round-'});
+                        check(queuedWorkspace.finishedWorkouts.length===51&&queuedWorkspace.coachingReceipts.length>290&&
+                            (await resolveGuidedAuthority(queuedWorkspace,localStorage,owner)).status==='rewrite_authority_ready'&&
+                            localStorage.getItem('wpb:v1')===queuedRaw,'first actual authorized next-round workout');
+                        console.log('REWRITE_LIFECYCLE_QUEUED_NEXT_ROUND_ACTUAL');
+                        localStorage.removeItem(ENGINE_AUTHORITY_FENCE_KEY);
                         // Reset only this isolated disposable fixture before
                         // the existing independent advanced-cycle journey.
                         store.close();store=undefined;

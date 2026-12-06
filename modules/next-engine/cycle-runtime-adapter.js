@@ -1220,6 +1220,15 @@ function autoCoachEditedRequest(cycle, input, legacyExercises) {
 }
 // Read-only migration adapter: the exact existing next-round authority
 // owns normalization, equipment, exclusions and queued preference intent.
+// The incumbent uses baseRequest unchanged when no edit is queued.
+// Expose that exact authority without synthesizing a pending edit.
+export function reviewAutoCoachUnchangedRequest(cycle) {
+    const snap=cycle?.nextEngineCycle;
+    if(snap?.autoCoach?.version!==1||cycle.done||cycle.onComplete!=='loop'||
+        snap.pendingPreferences!==undefined||!snap.baseRequest||!snap.baseConfig)
+        throw new NextShellAdapterError('NEXT_AUTO_COACH_SETTINGS','An unchanged active round is required.');
+    return clone({settings:autoCoachNextRoundSettings(cycle),request:normalizeRequest(snap.baseRequest)});
+}
 export function reviewAutoCoachQueuedRequest(cycle,legacyExercises) {
     if(cycle?.nextEngineCycle?.autoCoach?.version!==1||cycle.done||cycle.onComplete!=='loop'||
         cycle.nextEngineCycle.pendingPreferences===undefined)

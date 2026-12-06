@@ -101,7 +101,7 @@ function QueuedTranslationFields({options,choices,onChange,disabled,onPreview,re
             (l.frequency===null||rows.length===l.frequency)&&new Set(rows.map(a=>a.dayId)).size===rows.length&&
             rows.some(a=>a.role==='primary_strength')&&(!l.variant||rows.some(a=>a.exerciseId===l.variant));});
     return _jsxs('fieldset',{'data-initial-queued-translation':true,children:[
-        _jsx('legend',{children:'Translate saved next round'}),
+        _jsx('legend',{children:options.unchanged?'Review saved Auto Coach continuation':'Translate saved next round'}),
         _jsx('p',{children:fmt(options.goal)+' · '+options.days+' days per week · saved split '+fmt(options.sourceSplit)+'. Current training and the queue remain unchanged.'}),
         select('Next-round split',choices.split??'',options.splits.map(id=>[id,fmt(id)]),v=>set('split',v)),
         select('Volume approach',choices.volumeApproach??'',[['minimalist','Minimalist'],['balanced','Balanced'],['high_volume','High volume']],v=>set('volumeApproach',v)),
@@ -183,7 +183,7 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
             _jsx('p',{children:'Transfer remains blocked. No training or history has been changed.'}),
             onArchive&&current.productiveBaseline.status==='renewal_baseline_review'&&(
                 current.mode==='endless'&&current.queuedPreferenceReview.status==='no_queued_preferences'||
-                current.mode==='auto_coach'&&!queuedDirty&&current.queuedPreferenceReview.status==='source_queue_validated'&&
+                current.mode==='auto_coach'&&!queuedDirty&&(current.unchangedRenewal||current.queuedPreferenceReview.status==='source_queue_validated')&&
                     current.queuedRenewalReview?.status==='queued_renewal_review'&&current.reviewedIntent?.queuedRenewalChoices!==undefined)&&
                 _jsx(UiAction,{variant:'tonal',disabled:disabled||archived,onClick:()=>onArchive(current.reviewedIntent),children:archived?'Inactive archive selected':'Choose inactive archive for review'})
         ]:_jsx('p',{children:'Review unavailable: '+String(current.reason??'source requires review').replaceAll('_',' ').toLowerCase()})})
@@ -360,10 +360,10 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                 result.sources.find(s=>s.current).nextWorkout&&_jsx('p',{children:'Next: Week '+result.sources.find(s=>s.current).nextWorkout.week+' · '+result.sources.find(s=>s.current).nextWorkout.day}),
                 _jsx('p',{children:'Your saved workouts and current position will be checked before any transfer.'})
             ]}),
-            result.sources.some(s=>s.activationLimitation==='UNCHANGED_AUTO_COACH_ROUND_NOT_SUPPORTED')&&_jsxs('section',{'data-transfer-activation-blocker':true,role:'alert',children:[
-                _jsx('h3',{children:'Upgrade cannot be completed yet'}),
-                _jsx('p',{children:'These saved Auto Coach cycles have no queued next-round changes: '+result.sources.filter(s=>s.activationLimitation==='UNCHANGED_AUTO_COACH_ROUND_NOT_SUPPORTED').map(s=>s.name).join(', ')+'. This version cannot activate their unchanged renewal settings. You do not need to invent queued changes or delete any saved training.'}),
-                _jsx('p',{children:'You can inspect the preview, but keep training on the current engine until this limitation is resolved.'})
+            result.sources.some(s=>s.renewalKind==='unchanged_auto_coach')&&_jsxs('section',{'data-transfer-activation-blocker':true,role:'alert',children:[
+                _jsx('h3',{children:'Saved Auto Coach continuation'}),
+                _jsx('p',{children:'These cycles use their existing next-round preferences: '+result.sources.filter(s=>s.renewalKind==='unchanged_auto_coach').map(s=>s.name).join(', ')+'. Review the saved continuation without inventing a queued edit.'}),
+                _jsx('p',{children:'The existing round and original training remain protected until the full upgrade is approved.'})
             ]}),
             _jsx('ul',{children:result.sources.map(s=>_jsxs('li',{children:[
                 s.name+' · '+s.kind+(s.current?' · Current':''),

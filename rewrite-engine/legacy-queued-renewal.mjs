@@ -99,7 +99,10 @@ export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWor
         const queue=candidate?.queuedRenewalReview,source=candidate?.plan;
         if(candidate?.mode!=='auto_coach'||candidate.activationBlocked!==true||queue?.status!=='queued_renewal_review'||
             queue.effectiveBoundary!=='next_round_only'||queue.mayApply!==false||
-            !source||await fingerprint(candidate.queuedPreferences)!==queue.sourceQueueFingerprint||
+            !source||await fingerprint(candidate.unchangedRenewal?.settings??candidate.queuedPreferences)!==queue.sourceQueueFingerprint||
+            (candidate.unchangedRenewal&&(candidate.queuedPreferences!==null||candidate.queuedPreferenceReview?.status!=='no_queued_preferences'||
+                candidate.unchangedRenewal.sourceFingerprint!==queue.sourceQueueFingerprint||
+                candidate.unchangedRenewal.requestFingerprint!==queue.sourceRequestFingerprint))||
             workspace?.revision!==expectedWorkspaceRevision||workspace.activeWorkout||
             !int(asOf,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(userDirectedChanges)||
             new Set(userDirectedChanges).size!==userDirectedChanges.length||userDirectedChanges.some(k=>!COACH_PERMISSIONS.includes(k)))

@@ -29,7 +29,7 @@ export function unresolvedStageBlockers(inventory,batch){
             result.candidate?.rawFingerprint!==inventory.rawFingerprint||
             result.candidate?.inventoryFingerprint!==batch.inventoryFingerprint||
             result.candidate?.renewalConstraintReview?.status!=='renewal_baseline_review'||
-            result.candidate?.queuedPreferences!==null&&result.candidate?.queuedRenewalReview?.status!=='queued_renewal_review')
+            result.candidate?.mode==='auto_coach'&&result.candidate?.queuedRenewalReview?.status!=='queued_renewal_review')
             return true;
         const supported=b.kind==='cycle'&&result.candidate.mode==='auto_coach'?
             ['AUTO_COACH_CONTINUATION_REQUIRES_REVIEW']:
@@ -88,7 +88,7 @@ export async function verifyLibraryStageArchive(w){
                     r.candidate?.rawFingerprint!==a.inventory.rawFingerprint||r.candidate?.inventoryFingerprint!==a.batch.inventoryFingerprint||
                     r.candidate?.sourceFingerprint!==r.sourceFingerprint||!r.candidate?.plan?.continuous||
                     r.candidate.renewalConstraintReview?.status!=='renewal_baseline_review'||
-                    r.candidate.queuedPreferences!==null&&r.candidate.queuedRenewalReview?.status!=='queued_renewal_review')return false;
+                    r.candidate.mode==='auto_coach'&&r.candidate.queuedRenewalReview?.status!=='queued_renewal_review')return false;
                 if(!verifiedContinuousArchives.has(integrityFingerprint)){
                     const {EXERCISES}=await import('../modules/engine-api.js');
                     const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');

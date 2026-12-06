@@ -317,7 +317,7 @@ export async function reviewPlanOperation(workspace,request){
 // actuals; it cannot be used by ordinary plans, or to clear engine fences.
 function pendingLegacyQueue(workspace,source){
     return workspace.legacyLibraryStage?.batch?.results?.find(r=>r.continuousRehearsal===true&&
-        r.newPlanId===source?.id&&r.candidate?.mode==='auto_coach'&&r.candidate.queuedPreferences!==null);
+        r.newPlanId===source?.id&&r.candidate?.mode==='auto_coach'&&(r.candidate.queuedPreferences!==null||r.candidate.unchangedRenewal));
 }
 // Bind the method-only distinction to the exact consumed queued recipe,
 // not to a user-supplied boolean or an arbitrary manual progression row.

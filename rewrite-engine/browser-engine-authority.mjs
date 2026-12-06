@@ -134,12 +134,14 @@ async function continuousSourceCapability(workspace,{checkInitial=false}={}){
             return null;
         if(queued&&(
             q.boundary?.kind!=='auto_coach_round'||!Number.isSafeInteger(q.boundary.round)||q.boundary.round<1||
-            q.queuedPreferenceReview?.status!=='source_queue_validated'||!q.queuedPreferences||
+            (!q.unchangedRenewal&&(q.queuedPreferenceReview?.status!=='source_queue_validated'||!q.queuedPreferences))||
+            (q.unchangedRenewal&&(q.queuedPreferences!==null||q.queuedPreferenceReview?.status!=='no_queued_preferences'||
+                q.unchangedRenewal.requestFingerprint!==queue?.sourceRequestFingerprint))||
             queue?.status!=='queued_renewal_review'||queue.effectiveBoundary!=='next_round_only'||
             queue.mayApply!==false||queue.completedBoundaryVerified!==false||
             queue.catalogFingerprint!==catalogFingerprint||!same(queue.configuration,p.continuous)||
-            await fingerprint(q.queuedPreferences)!==queue.sourceQueueFingerprint||
-            q.queuedPreferenceReview.sourceQueueFingerprint!==queue.sourceQueueFingerprint||
+            await fingerprint(q.unchangedRenewal?.settings??q.queuedPreferences)!==queue.sourceQueueFingerprint||
+            (q.unchangedRenewal?.sourceFingerprint??q.queuedPreferenceReview.sourceQueueFingerprint)!==queue.sourceQueueFingerprint||
             !same(queue.choices,r.continuousRequest.queuedRenewalChoices)||
             !Array.isArray(queue.preview?.weeks)||!queue.preview.weeks.length||
             queue.preview.weeks.some(w=>w.audit?.status!=='pass')))return null;

@@ -9,7 +9,7 @@ import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {reviewAutoCoachQueuedRequest} from '../modules/next-engine/cycle-runtime-adapter.js';
+import {reviewAutoCoachQueuedRequest,reviewAutoCoachUnchangedRequest} from '../modules/next-engine/cycle-runtime-adapter.js';
 import {reviewQueuedRenewalIntent,reviewQueuedRoundBoundary} from './legacy-queued-renewal.mjs';
 import {BUILDER_SPLITS} from './browser-builder-choices.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
@@ -156,34 +156,38 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
             }else renewalConstraintReview={status:'renewal_baseline_unresolved',reason:constraints.reason??actual.reason??'PRODUCTIVE_DOSE_AUDIT_MISMATCH',mayApply:false};
         }
         let queuedRenewalReview=null;
+        const unchangedSource=mode==='auto_coach'&&queuedPreferences===null?reviewAutoCoachUnchangedRequest(original):null;
+        const unchangedRenewal=unchangedSource?{settings:structuredClone(unchangedSource.settings),
+            sourceFingerprint:await fingerprint(unchangedSource.settings),requestFingerprint:await fingerprint(unchangedSource.request)}:null;
+        const renewalSource=unchangedSource??(queuedPreferenceReview.status==='source_queue_validated'?reviewAutoCoachQueuedRequest(original,baseCatalog):null);
+        const renewalSourceFingerprint=unchangedRenewal?.sourceFingerprint??queuedPreferenceReview.sourceQueueFingerprint;
         if(queuedRenewalChoices!==undefined){
-            if(mode!=='auto_coach'||queuedPreferenceReview.status!=='source_queue_validated')return fail('VALIDATED_SOURCE_QUEUE_REQUIRED');
-            const source=reviewAutoCoachQueuedRequest(original,baseCatalog);
-            if(!equal(source.settings,queuedPreferences))return fail('CONTINUOUS_QUEUE_TRANSLATION_SOURCE_MISMATCH');
-            queuedRenewalReview=await reviewQueuedRenewalIntent({source,choices:queuedRenewalChoices,catalog:derived.contract.catalog,
-                sourceQueueFingerprint:queuedPreferenceReview.sourceQueueFingerprint,configuration:mapping.configuration});
+            if(mode!=='auto_coach'||!renewalSource)return fail('VALIDATED_SOURCE_QUEUE_REQUIRED');
+            if(!equal(renewalSource.settings,unchangedRenewal?.settings??queuedPreferences))return fail('CONTINUOUS_QUEUE_TRANSLATION_SOURCE_MISMATCH');
+            queuedRenewalReview=await reviewQueuedRenewalIntent({source:renewalSource,choices:queuedRenewalChoices,catalog:derived.contract.catalog,
+                sourceQueueFingerprint:renewalSourceFingerprint,configuration:mapping.configuration});
         }
         const proposal={schemaVersion:1,sourceId,kind,mode,rawFingerprint:inventory.packet.rawFingerprint,inventoryFingerprint,
             sourceFingerprint:await fingerprint(original),historyFingerprint:await fingerprint(sourceHistory),archivedHistoryCount:sourceHistory.length,
-            boundary,queuedPreferences,queuedPreferenceReview,renewalConstraintReview,...(queuedRenewalReview?{queuedRenewalReview}:{}),cursor:{programId:active.id,weekIndex:cursor.weekIndex,dayId:active.days[cursor.dayIndex].id},
+            boundary,queuedPreferences,queuedPreferenceReview,renewalConstraintReview,...(unchangedRenewal?{unchangedRenewal}:{}),...(queuedRenewalReview?{queuedRenewalReview}:{}),cursor:{programId:active.id,weekIndex:cursor.weekIndex,dayId:active.days[cursor.dayIndex].id},
             reviewedCandidateFingerprint:candidate.approvalFingerprint,plan,mapping:candidate.proposal.mapping,
             representationChanges:candidate.proposal.representationChanges,
             renewalRequirements:['REVIEWED_CONTINUOUS_CONSTRUCTION_RECIPE_REQUIRED',
                 ...(renewalConstraintReview.status!=='renewal_baseline_review'?['PRODUCTIVE_SOURCE_CONSTRAINT_REVIEW_REQUIRED']:[]),
                 ...(queuedPreferenceReview.status==='queued_preferences_unresolved'?['QUEUED_SOURCE_PREFERENCES_REVIEW_REQUIRED']:[]),
-                ...(queuedPreferences!==null?(queuedRenewalReview?.status==='queued_renewal_review'?['QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED']:['QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED']):[]),
+                ...(mode==='auto_coach'?(queuedRenewalReview?.status==='queued_renewal_review'?['QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED']:['QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED']):[]),
                 'CONTINUOUS_RENEWAL_AND_COLD_START_ACCEPTANCE_REQUIRED'],
             activationBlocked:true,mayWrite:false};
         const reviewFingerprint=await fingerprint(proposal);
         // Presentation-only choices from the same source adapter and reviewed
         // catalog. They do not enter the candidate fingerprint or grant authority.
         let queuedTranslationOptions;
-        if(includeQueuedTranslationOptions&&mode==='auto_coach'&&queuedPreferenceReview.status==='source_queue_validated'){
-            const source=reviewAutoCoachQueuedRequest(original,baseCatalog),r=source.request;
-            if(!equal(source.settings,queuedPreferences))return fail('CONTINUOUS_QUEUE_TRANSLATION_SOURCE_MISMATCH');
+        if(includeQueuedTranslationOptions&&mode==='auto_coach'&&renewalSource){
+            const source=renewalSource,r=source.request;
+            if(!equal(source.settings,unchangedRenewal?.settings??queuedPreferences))return fail('CONTINUOUS_QUEUE_TRANSLATION_SOURCE_MISMATCH');
             const goal={both:'powerbuilding',strength:'strength',hypertrophy:'hypertrophy'}[source.settings.goal];
             const excluded=new Set(r.preferences.avoidedExercises??[]);
-            queuedTranslationOptions={goal,days:source.settings.days,sourceSplit:source.settings.split,
+            queuedTranslationOptions={...(unchangedRenewal?{unchanged:true}:{}),goal,days:source.settings.days,sourceSplit:source.settings.split,
                 splits:Object.entries(BUILDER_SPLITS).filter(([id,counts])=>counts.includes(source.settings.days)&&
                     (source.settings.split==='auto'||id===source.settings.split)).map(([id])=>id),
                 phases:(coachPhaseOptions().find(p=>p.goal===goal)?.phases??[]).map(p=>({...p,minWeeks:p.phase==='peak'?Math.max(2,p.minWeeks):p.minWeeks})),
@@ -285,7 +289,7 @@ export async function reviewInitialContinuousSource(storage,{ownership,baseCatal
                 sessions:w.sessions.length,minutes:Math.round(w.audit.days.reduce((n,d)=>n+d.seconds,0)/60)})),
             productiveBaseline:{status:baseline.status,workingSets:baseline.workingSets??null,phase:baseline.phase??null,reason:baseline.reason??null},
             queuedPreferenceReview:structuredClone(q.queuedPreferenceReview),
-            queuedPreferences:q.queuedPreferences===null?null:structuredClone(q.queuedPreferences),
+            queuedPreferences:q.queuedPreferences===null?null:structuredClone(q.queuedPreferences),...(q.unchangedRenewal?{unchangedRenewal:true}:{}),
             queuedTranslationOptions:reviewed.queuedTranslationOptions??null,
             queuedRenewalReview:q.queuedRenewalReview?{status:q.queuedRenewalReview.status,reason:q.queuedRenewalReview.reason??null,
                 ...(q.queuedRenewalReview.status==='queued_renewal_review'?{preferenceManifest:structuredClone(q.queuedRenewalReview.preferenceManifest),

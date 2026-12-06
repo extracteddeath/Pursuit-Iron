@@ -261,7 +261,7 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
                 if(continuous.status!=='legacy_continuous_transfer_review'||continuous.proposal.renewalConstraintReview.status!=='renewal_baseline_review'){
                     results.push({...result,status:'source_unresolved',reason:continuous.reason??'CONTINUOUS_RENEWAL_BASELINE_REQUIRED',detail:continuous.detail??null});continue;
                 }
-                if(continuous.proposal.queuedPreferences!==null&&continuous.proposal.queuedRenewalReview?.status!=='queued_renewal_review'){
+                if(continuous.proposal.mode==='auto_coach'&&continuous.proposal.queuedRenewalReview?.status!=='queued_renewal_review'){
                     results.push({...result,status:'source_unresolved',reason:'CONTINUOUS_QUEUED_TRANSLATION_REQUIRED',detail:continuous.proposal.queuedRenewalReview??null});continue;
                 }
                 results.push({...result,status:'suffix_reviewed',continuousRehearsal:true,continuousRequest:structuredClone(q),
@@ -348,7 +348,7 @@ export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
                 saved.nextEngineCycle.pendingPreferences===undefined;
             return {kind:s.kind,id:s.id,name,programCount:s.programIds.length,historyRows:s.historyRows,
                 current:p.activeSource?.kind===s.kind&&p.activeSource?.id===s.id,issues:[...s.issues],nextWorkout,
-                ...(unchangedAutoCoach?{activationLimitation:'UNCHANGED_AUTO_COACH_ROUND_NOT_SUPPORTED'}:{})};
+                ...(unchangedAutoCoach?{renewalKind:'unchanged_auto_coach'}:{})};
         });
         return {status:'initial_transfer_inventory_ready',sources,history:structuredClone(p.history),
             draftCount:p.drafts.length,customExerciseCount:p.customExerciseCount,gymCount:p.gymCount,

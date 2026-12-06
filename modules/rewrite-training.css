@@ -114,3 +114,40 @@
 .wpb-rewrite-permission-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,156px),1fr));gap:var(--pi-space-1)}
 .wpb-rewrite-coach-summary{padding:var(--pi-space-3);background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px);margin-block:var(--pi-space-2)}
 .wpb-rewrite-coach-summary p{margin-block:var(--pi-space-1)}
+
+/* Standalone transfer route cannot rely on App.js mounting its theme or
+   layout. Keep one scroll owner; the exit remains reachable at all sizes. */
+#root .wpb-transfer-review{
+  box-sizing:border-box;display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;
+  overflow:hidden;background:var(--wpb-theme-bg,var(--boot-bg,#0b0b0c));
+  color:var(--wpb-theme-text,var(--boot-fg,#f0f0f1));
+  --pi-color-control:var(--wpb-theme-card-high);--pi-color-on-control:var(--wpb-theme-text);
+  --pi-color-on-muted:var(--wpb-theme-muted);--pi-color-divider:var(--wpb-theme-border);
+  --pi-color-active:var(--wpb-theme-accent);--pi-color-on-active:var(--wpb-theme-on-accent);
+  --pi-ui-primary-fill:var(--wpb-theme-accent);--pi-ui-primary-ink:var(--wpb-theme-on-accent);
+}
+#root .wpb-transfer-header,#root .wpb-transfer-footer{
+  flex:0 0 auto;box-sizing:border-box;width:100%;max-width:760px;margin-inline:auto;
+  padding:12px var(--pi-page-inset,16px);background:var(--wpb-theme-bg);
+}
+#root .wpb-transfer-header{padding-top:calc(env(safe-area-inset-top) + 12px);border-bottom:1px solid var(--wpb-theme-border)}
+#root .wpb-transfer-header p{margin:4px 0 0;font-size:var(--pi-type-support);color:var(--wpb-theme-muted)}
+#root .wpb-transfer-footer{padding-bottom:calc(env(safe-area-inset-bottom) + 12px);border-top:1px solid var(--wpb-theme-border)}
+#root .wpb-transfer-content{
+  flex:1 1 0;min-height:0;min-width:0;box-sizing:border-box;width:100%;max-width:760px;margin-inline:auto;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;
+  padding:16px var(--pi-page-inset,16px) 32px;line-height:1.5;overflow-wrap:anywhere;
+}
+#root .wpb-transfer-content :is(div,section,fieldset,details,label,select,input){min-width:0;max-width:100%;box-sizing:border-box}
+#root .wpb-transfer-content .wpb-backup-device-note{margin:0;padding:16px;background:var(--wpb-theme-card);border-radius:20px}
+#root .wpb-transfer-content :is(fieldset,details){margin:12px 0;padding:12px;border:1px solid var(--wpb-theme-border);border-radius:12px}
+#root .wpb-transfer-content legend{max-width:100%;overflow-wrap:anywhere}
+#root .wpb-transfer-content label{display:block;margin-block:10px}
+#root .wpb-transfer-content :is(select,input:not([type=checkbox]):not([type=radio])){display:block;width:100%;min-height:48px;margin-block:6px;font:inherit;color:var(--wpb-theme-text);background:var(--wpb-theme-card-high);border:1px solid var(--wpb-theme-border);border-radius:12px;padding:8px}
+#root .wpb-transfer-content :is(input[type=checkbox],input[type=radio]){width:24px;height:24px;vertical-align:middle;margin:8px 8px 8px 0;accent-color:var(--wpb-theme-accent)}
+#root .wpb-transfer-content summary{min-height:48px;align-content:center;cursor:pointer}
+#root .wpb-transfer-review button.wpb-ui-action{box-sizing:border-box;min-height:48px;min-width:48px;max-width:100%;white-space:normal;overflow-wrap:anywhere;font-size:var(--pi-type-body)}
+#root .wpb-transfer-content button.wpb-ui-action{margin-block:6px;width:100%}
+#root .wpb-transfer-footer button.wpb-ui-action{width:100%}
+#root .wpb-transfer-content [role=alert]{color:var(--wpb-theme-danger)}
+@media(max-height:440px){#root .wpb-transfer-header{padding-block:6px}#root .wpb-transfer-header p{display:none}#root .wpb-transfer-footer{padding-block:4px}}

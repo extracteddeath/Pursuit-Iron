@@ -9,6 +9,7 @@ import { appStorageOwnership, reviewIncumbentStartup, ENGINE_AUTHORITY_FENCE_KEY
 import { installAppMotion } from "./ui-motion.js";
 import { installNoticeLayout } from "./ui-layout.js";
 import { UiAction } from "./ui-primitives.js";
+import {readPresentationTheme,applyPresentationTheme} from "./presentation-theme.js";
 /* Startup is not complete when createRoot().render() RETURNS — React/Preact may commit later.
    M44 marked __pursuitMounted too early, which could suppress the pre-mount fallback while the
    first render was still capable of failing. This sentinel runs only after a real commit. */
@@ -51,7 +52,7 @@ function AuthorityRecovery({reason,onRetry}) {
         }catch(error){setReview(null);setNotice(error?.code??error?.message??"ENGINE_HANDOFF_RECOVERY_FAILED");}
         finally{inFlight.current=false;setWorking(false);}
     }
-    return _jsxs("section", { className: "wpb-storage-gate",
+    return _jsxs("section", { className: "wpb wpb-storage-gate",
         "data-storage-busy": busy, "aria-labelledby":"storage-gate-title",
         children: [_jsx("h1", { id:"storage-gate-title", children: busy?"Already open elsewhere":pending?"Engine transfer interrupted":"Training workspace unavailable" }),
             _jsx("p", { role: "status", children: busy?"Pursuit Iron is already open in another tab or app window. Use that window, or close it and try again here.":"The app could not establish exclusive access to your training data." }),
@@ -148,14 +149,14 @@ function SavedTransferRecovery({transfer}){
 }
 function TransferReviewPage({Inventory,transfer}){
     const [working,setWorking]=React.useState(false);
-    return _jsxs("main",{className:"wpb-page-shell wpb-settings","data-exclusive-transfer-review":true,children:[
-        _jsx("header",{className:"wpb-backup-heading",children:_jsx("h1",{children:"Engine transfer review"})}),
-        _jsxs("div",{className:"wpb-scroll wpb-page-scroll",children:[
+    return _jsxs("main",{className:"wpb wpb-transfer-review","data-exclusive-transfer-review":true,children:[
+        _jsxs("header",{className:"wpb-transfer-header",children:[_jsx("h1",{className:"wpb-screen-title",children:"Upgrade training engine"}),_jsx("p",{children:"Review → save transfer → activate"})]}),
+        _jsxs("div",{className:"wpb-scroll wpb-transfer-content wpb-backup",tabIndex:0,"aria-label":"Engine transfer steps",children:[
             _jsx("p",{children:"Training is paused in this window while you review the saved data. The current engine has not been replaced."}),
             transfer.savedTransfer?_jsx(SavedTransferRecovery,{transfer}):
                 _jsx(Inventory,{isolated:true,readInventory:transfer.readInventory,readContinuousSource:transfer.readContinuousSource,readProgramming:transfer.readProgramming,readContinuity:transfer.readContinuity,readSettings:transfer.readSettings,reviewAssembly:transfer.reviewAssembly,saveAssembly:transfer.saveAssembly,onSaved:()=>globalThis.location.reload(),onBusyChange:setWorking})
         ]}),
-        !transfer.savedTransfer&&_jsx(UiAction,{variant:"tonal",disabled:working,onClick:leaveTransferReview,children:"Return to current training"})
+        !transfer.savedTransfer&&_jsx("footer",{className:"wpb-transfer-footer",children:_jsx(UiAction,{variant:"tonal",disabled:working,onClick:leaveTransferReview,children:"Return to current training"})})
     ]});
 }
 const root=createRoot(rootEl);
@@ -217,6 +218,7 @@ async function boot(){
         }
     }catch(error){reason=error?.code??error?.message??"ENGINE_STARTUP_UNRESOLVED";}
     if(!RootApp)await appStorageOwnership.release();
+    if(!RootApp&&!replacement)applyPresentationTheme(readPresentationTheme());
     if(!TransferInventory)await transfer?.close();
     else globalThis.addEventListener("pagehide",()=>{void transfer.close();},{once:true});
     if(replacement)globalThis.addEventListener("pagehide",()=>{void replacement.close();},{once:true});

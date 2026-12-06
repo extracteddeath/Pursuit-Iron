@@ -7,6 +7,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {measureProgramming,measurePrescriptions} from './programming-quality.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {reviewSupersetOpportunities} from './pair-policy.mjs';
 import {performance} from 'node:perf_hooks';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -61,6 +62,19 @@ for(const minutes of durations){
         }
         if(i&&w.phase==='peak'&&w.audit.workingSets>r.proposal.weeks[i-1].audit.workingSets)
             issues.push({kind:'peakIncreasesWork',week:i+1});
+    }
+    // Separate real opt-in construction comparison for two representative
+    // time-limited requests. No speculative pair savings in the matrix.
+    if(minutes===60&&((split==='ppl'&&count===3)||(split==='ulppl'&&count===5))){
+        const enabled=normalizeBuilderChoices({...choices,allowSupersets:true});
+        const paired=planAutomaticCycle({...enabled.input,catalog:EXERCISES},{allowConstrainedReview:true});
+        const advisory=paired.status==='cycle_constructed_for_review'?reviewSupersetOpportunities(paired.proposal.weeks,EXERCISES,{allowSupersets:true}):null;
+        const sameSessions=advisory&&JSON.stringify(paired.proposal.weeks.map(w=>w.sessions))===JSON.stringify(r.proposal.weeks.map(w=>w.sessions));
+        const sameAudit=advisory&&JSON.stringify(paired.proposal.weeks.map(w=>w.audit))===JSON.stringify(r.proposal.weeks.map(w=>w.audit));
+        console.log('AUTHORIZED_PAIR_COMPARISON',JSON.stringify({split,count,minutes,status:paired.status,sameSessions,sameAudit,
+            auditedTimeCreditSeconds:advisory?.auditedTimeCreditSeconds,
+            weeks:advisory?.weeks.map(w=>({week:w.absoluteWeek,pairs:w.sessions.reduce((n,s)=>n+s.pairs.length,0),potentialSeconds:w.sessions.reduce((n,s)=>n+s.potentialSavedSeconds,0)}))}));
+        if(!sameSessions||!sameAudit||advisory.auditedTimeCreditSeconds!==0)issues.push({kind:'advisoryChangedExecutableProgramming'});
     }
     const constrained=r.assumptions?.constrainedSessionReview;
     if(constrained){

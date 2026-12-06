@@ -190,3 +190,16 @@ test('directional evidence separates single decline, repeated regression, mixed 
     assert.equal(mixed.trend,'mixed_performance');
     assert.equal(plateau(review(...[1,2,3,4].map(n=>receipt(n,a)))).trend,'stable_plateau');
 });
+
+test('flat aggregate metrics with real later-set gains are mixed performance, not a plateau',()=>{
+    const before=[[205,10],[205,8],[205,6],[205,6]];
+    const after=[[205,10],[205,7],[205,7],[205,6]];
+    const r=review(receipt(1,before),receipt(2,before),receipt(3,before),receipt(4,after));
+    assert.equal(plateau(r).status,'progressing');
+    assert.equal(plateau(r).trend,'mixed_performance');
+    assert.ok(plateau(r).gains.includes('matchedSetPerformance'));
+    assert.ok(plateau(r).declines.includes('matchedSetPerformance'));
+    assert.equal(r.events.length,0);
+    const permuted=[before[0],before[2],before[1],before[3]];
+    assert.equal(plateau(review(receipt(1,before),receipt(2,before),receipt(3,before),receipt(4,permuted))).status,'plateau_candidate');
+});

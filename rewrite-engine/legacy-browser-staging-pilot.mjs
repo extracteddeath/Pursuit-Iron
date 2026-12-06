@@ -2331,8 +2331,14 @@ try{
                 const built=api.generateNextCycleForShell({legacyExercises:api.EXERCISES,
                     config:f.config,banned:f.banned,seed:f.seed,templateId:'custom',blocks:f.blocks,
                     adaptBetweenBlocks:false,adaptTrainingSplit:false,makeId:()=> 'high-migrated-'+(++seq)});
+                // A deliberately separate archived workout leaves all 18 source
+                // weeks unstarted. These are synthetic test actuals, not a
+                // comparable receipt for the advanced cycle or a load basis.
+                const archivedActual={id:'advanced-prior-log',programId:'deleted-advanced-prior',dayId:'prior-day',weekIndex:1,
+                    date:Date.parse('2026-10-01T12:00Z'),unit:'lb',gymId:'prior-gym',perf:{'barbell-bench':{sets:[
+                        {done:true,w:185,r:8,rir:2,rirReported:true,workingSetIndex:0},{done:true,w:185,r:8,rir:2,rirReported:true,workingSetIndex:1}]}}};
                 const raw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[built.cycle],
-                    history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb',warmupCard:false});
+                    history:[archivedActual],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb',warmupCard:false});
                 localStorage.setItem('wpb:v1',raw);
                 const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
                 let store;
@@ -2378,9 +2384,27 @@ try{
                     const snapshot=weeks=>weeks.map(w=>({id:w.id,phase:w.phase,sets:w.audit.workingSets,dose:dose(w),
                         daySeconds:w.audit.days.map(d=>d.seconds)}));
                     const baseline=snapshot(source.weeks),reviews=[];
+                    const originalPlan=await fingerprint({...source,revision:0});
+                    const archiveHash=await fingerprint(before.legacyLibraryStage);
+                    const historicalHash=await fingerprint({history:before.history,receipts:before.coachingReceipts,finished:before.finishedWorkouts});
+                    const verifyArchive=async current=>{
+                        check(await fingerprint(current.legacyLibraryStage)===archiveHash&&localStorage.getItem('wpb:v1')===raw,'archived source bytes unchanged');
+                        check(await fingerprint({history:current.history,receipts:current.coachingReceipts,finished:current.finishedWorkouts})===historicalHash,'no history or receipt mutation');
+                        const archived=await controller.readArchivedHistory({programId:archivedActual.programId});
+                        check(archived.records?.length===1&&await fingerprint(archived.records[0].record)===await fingerprint(archivedActual),'exact archived working actuals remain readable');
+                    };
+                    const retainedAdvanced=async plan=>{
+                        for(const w of source.weeks)for(const day of w.sessions)for(const e of day.exercises){
+                            if(!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyRepRangeException)continue;
+                            const nextWeek=plan.weeks.find(x=>x.id===w.id),next=nextWeek?.sessions.find(x=>x.dayId===day.dayId)?.exercises.find(x=>x.slotId===e.slotId);
+                            check(nextWeek?.protectedSlotIds.includes(e.slotId)&&await fingerprint(next)===await fingerprint(e),'advanced archived prescription changed '+w.id+' '+e.slotId);
+                        }
+                    };
+                    await verifyArchive(before);
                     check(Math.max(...baseline.map(w=>w.sets))>=100,'nontrivial advanced source volume');
                     for(const operation of ['optimize','refresh']){
-                        const r=await controller.reviewMigratedPlan({...q,operation},EXERCISES);
+                        const current=await store.read(),currentHash=await fingerprint(current);
+                        const r=await controller.reviewMigratedPlan({...q,expectedWorkspaceRevision:current.revision,operation},EXERCISES);
                         if(!['operation_review','operation_unchanged'].includes(r.status)){
                             // Emit a real blocker before failing acceptance, never
                             // substitute a fresh generated plan for the migrated one.
@@ -2397,12 +2421,29 @@ try{
                             check(next.weeks[i].audit.status==='pass'&&w.daySeconds.every((sec,j)=>sec<=next.weeks[i].constructionLimits.days[j].maximumSeconds),
                                 'actual time and audit preserved '+operation+' week '+(i+1));
                         }
-                        check(await fingerprint(await store.read())===beforeHash&&localStorage.getItem('wpb:v1')===raw,'read-only reconstruction leaves source intact');
-                        reviews.push({operation,status:r.status,weeks:actual});
+                        check(await fingerprint(await store.read())===currentHash,'read-only reconstruction leaves source intact');
+                        await retainedAdvanced(next);
+                        let committed=false,undone=false;
+                        if(r.status==='operation_review'){
+                            const id='high-volume-'+operation;
+                            const rejected=await controller.acceptPlan(r,{accepted:false,fingerprint:r.approvalFingerprint},id);
+                            check(rejected.status==='transaction_unresolved'&&await fingerprint(await store.read())===currentHash,'no mutation without consent');
+                            const applied=await controller.acceptPlan(r,{accepted:true,fingerprint:r.approvalFingerprint},id);
+                            check(applied.status==='transaction_committed',JSON.stringify(concise(applied)));
+                            const saved=await store.read();
+                            check(await fingerprint(saved.plans.find(p=>p.id===planId))===await fingerprint(r.proposal.plan),'consented exact plan persisted');
+                            await retainedAdvanced(saved.plans.find(p=>p.id===planId));await verifyArchive(saved);committed=true;
+                            const undo=await controller.undoPlan({operationId:id,undoId:id+'-undo',accepted:true,expectedWorkspaceRevision:saved.revision});
+                            check(undo.status==='transaction_undone',JSON.stringify(concise(undo)));
+                            const restored=await store.read();
+                            check(await fingerprint({...restored.plans.find(p=>p.id===planId),revision:0})===originalPlan,'undo restores exact plan except monotonic revision');
+                            await verifyArchive(restored);undone=true;
+                        }
+                        reviews.push({operation,status:r.status,weeks:actual,committed,undone});
                     }
                     check(JSON.stringify(reviews[0].weeks)===JSON.stringify(reviews[1].weeks),'equivalent same-intent reconstruction dose');
                     return {accepted:true,sourceVolumePolicy:f.normalized.preferences.volumeApproach,requestedVolumeApproach:q.volumeApproach,
-                        baseline,reviews,advancedRows,authorityBlocked:true,sourceUnchanged:true};
+                        baseline,reviews,advancedRows,authorityBlocked:true,sourceUnchanged:true,archivedActualPreserved:true};
                 }finally{store?.close();owner.release();}
             });
             console.log('REWRITE_MIGRATED_HIGH_VOLUME_REVIEW',JSON.stringify(evidence));

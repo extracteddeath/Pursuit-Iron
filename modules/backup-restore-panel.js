@@ -304,7 +304,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             if(request.current===id){
                 if(r?.status==='initial_transfer_inventory_ready'){
                     const sources=[...r.sources].sort((a,b)=>Number(b.current)-Number(a.current));
-                    setChoices(Object.fromEntries(sources.filter(s=>s.current&&!s.issues.length&&s.nextWorkout).map(s=>[sourceKey(s),{
+                    setChoices(Object.fromEntries(sources.filter(s=>!s.issues.length&&s.nextWorkout).map(s=>[sourceKey(s),{
                         disposition:'migrate_suffix',currentWeekMode:s.nextWorkout.currentWeekMode,...(s.savedWarmupChecklist?{includeWarmups:s.savedWarmupChecklist}:{})
                     }])));
                     setResult({...r,sources});
@@ -332,14 +332,14 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     });
     const reviewLocked=busy||settingsBusy;
     return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
-        _jsx('strong',{children:'Engine transfer readiness'}),
-        _jsx('p',{children:'Review the saved training on this device. This does not transfer anything or change the current engine.'}),
+        _jsx('strong',{children:isolated?'Review your upgrade':'Training engine'}),
+        _jsx('p',{children:isolated?'Check your saved training and any choices that need your attention. Nothing changes until you approve.':'A newer training engine is available. Review what will carry over before you switch.'}),
         _jsxs('div',{'data-engine-compatibility-boundary':true,children:[
             _jsx('strong',{children:isolated?'Transfer review — training paused':'Legacy compatibility mode'}),
             _jsx('p',{children:'The replacement engine is not active on this device. The existing engine remains available until a supported transfer is reviewed and approved; its known programming limitations, including peak-week taper and accessory distribution, still apply.'}),
             _jsx('p',{children:'Keep a separate backup of your original training before activation. Unsupported data stays in the original workspace. After activation, the original engine cannot resume writing training data; recovery uses the reviewed replacement workspace.'})
         ]}),
-        !isolated&&onOpenTransferReview&&_jsx(UiAction,{variant:'tonal',disabled:busy,onClick:async()=>{
+        !isolated&&onOpenTransferReview&&_jsx(UiAction,{variant:'primary',disabled:busy,onClick:async()=>{
             if(running.current)return;
             running.current=true;setBusy(true);setEntryError(null);
             const id=++request.current;
@@ -350,7 +350,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             finally{if(request.current===id){running.current=false;setBusy(false);}}
         },children:'Open exclusive transfer review'}),
         entryError&&_jsx('p',{role:'alert',children:entryError}),
-        _jsx(UiAction,{variant:'tonal',disabled:reviewLocked,onClick:review,children:busy?'Reviewing saved training…':result?'Review again':'Review saved training'}),
+        (isolated||!onOpenTransferReview)&&_jsx(UiAction,{variant:'primary',disabled:reviewLocked,onClick:review,children:busy?'Reviewing saved training…':result?'Review again':'Review saved training'}),
         result&&_jsxs('div',{role:'status',className:'wpb-backup-review',children:ready?[
             _jsx('strong',{children:result.sources.length+' saved training sources · '+result.history.total+' history records'}),
             _jsx('p',{children:result.gymCount+' gyms · '+result.customExerciseCount+' custom exercises · '+result.draftCount+' drafts'}),
@@ -379,7 +379,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         onInvalidate:()=>{setChoices(old=>({...old,[sourceKey(s)]:undefined}));setProgramming(null);resetContinuity();}}:{})},sourceKey(s)+result.inventoryFingerprint)),
             eligibleInventory&&result.sources.length>0&&_jsxs('div',{children:[
                 _jsx('h3',{children:'Review remaining programming'}),
-                _jsx('p',{children:'Your active program is listed first. Where known, its saved training position is preselected. Review effort and warm-up options before previewing. No data will be transferred yet.'}),
+                _jsx('p',{children:'Your active program is listed first. Known training positions and saved warm-up preferences are preselected for every compatible program. Review effort and warm-up options before previewing. No data will be transferred yet.'}),
                 ...result.sources.map(s=>{
                     const c=choices[sourceKey(s)]??{};
                     if(supportedContinuous(s))return _jsxs('fieldset',{children:[_jsx('legend',{children:s.name}),_jsx('p',{children:c.disposition==='migrate_continuous_rehearsal'?'Inactive archive selected. Activation remains blocked.':'Review the continuous source above and explicitly choose its inactive archive.'})]},sourceKey(s));

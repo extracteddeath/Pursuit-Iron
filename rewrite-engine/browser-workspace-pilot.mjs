@@ -948,7 +948,9 @@ export async function runBrowserAutoCoachPilot(){
         pairInput.allowSupersets=true;
         const pairPhase=pairInput.phases[0];
         pairPhase.id='paired-h';pairPhase.weeks=1;
-        pairPhase.visits=pairPhase.visits.map(v=>({...v,requiredSets:3,minimumVisitSets:3,maximumSets:3}));
+        // Independent standard-rest pair fixture; do not carry the coach's
+        // explicitly reviewed 120s straight-set override into a fixed pair.
+        pairPhase.visits=pairPhase.visits.map(({reviewedRestSeconds,...v})=>({...v,restSeconds:90,requiredSets:3,minimumVisitSets:3,maximumSets:3}));
         pairPhase.minimumWorkingSets=pairPhase.maximumWorkingSets=6;
         pairPhase.pairs=[{id:'browser-arms',kind:'superset',optionIds:pairPhase.visits.map(v=>v.id),transitionSeconds:10}];
         const pairReview=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:w.revision,
@@ -986,7 +988,7 @@ export async function runBrowserAutoCoachPilot(){
         };
         const tick=ms=>{pairSample={...pairSample,wallMs:pairSample.wallMs+ms,elapsedMs:pairSample.elapsedMs+ms};};
         const submit=async id=>{
-            const form=await pairWait(()=>pairRow(id)?.querySelector('form'),'next executable pair member');
+            const form=await pairWait(()=>{const row=pairRow(id);return row?.dataset.rowStatus==='pending'&&row.querySelector('form button[type=submit]:not(:disabled)')&&row.querySelector('form');},'next executable pair member');
             form.requestSubmit();
             await pairWait(()=>pairRow(id)?.dataset.rowStatus==='performed'||!pairRow(id),'paired row resolved');
             const saved=await store.read();

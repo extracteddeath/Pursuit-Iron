@@ -1494,6 +1494,58 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     assert.equal(data.get('wpb:v1'),raw);
     console.log('LEGACY_ENDLESS_MATERIALIZATION_ACCEPTANCE',JSON.stringify({source:program.id,weeks:live.weeks.length,
         currentCursor:calendarToday(live,today).next.dayId,authorityBlocked:true,rawUnchanged:true}));
+    // Execute the actual saved source wave, including its recovery week.
+    // Every coaching receipt below originates from scheduled issuance,
+    // actual set events and finish; no week or receipt is fabricated.
+    const originalWeeks=structuredClone(live.weeks),sessionCount=live.weeks.reduce((n,w)=>n+w.sessions.length,0);
+    for(let i=0;i<sessionCount;i++){
+        const date=new Date(Date.parse(today+'T15:00Z')+i*86400000).toISOString().slice(0,10),issuedAt=Date.parse(date+'T15:00Z');
+        const plan=shadow.plans[0],next=calendarToday(plan,date),week=plan.weeks.find(w=>w.id===next.next.weekId),session=week.sessions.find(s=>s.dayId===next.next.dayId);
+        const equipment=session.exercises.map(e=>{
+            const instance='source-stock-'+e.exerciseId,prior=(shadow.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.identity.equipmentInstanceId===instance);
+            return {slotId:e.slotId,gymId:'endless-test-gym',equipmentInstanceId:instance,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},...(!prior?{calibrationLoad:40}:{})};
+        });
+        const req={expectedWorkspaceRevision:shadow.revision,expectedPlanRevision:plan.revision,planId:plan.id,sessionId:next.next.id,
+            today:date,issuedAt,workoutId:'endless-actual-'+i,equipment};
+        const review=await controller.reviewStart(req);
+        assert.equal(review.status,'workout_start_review',JSON.stringify({week:week.absoluteWeek,day:session.dayId,reason:review.reason,detail:review.detail}));
+        const issued=startScheduledWorkout(shadow,review.request);
+        assert.equal(issued.status,'training_ready',JSON.stringify(issued.reason));shadow=issued.workspace;
+        let guard=0;
+        while(shadow.activeWorkout.rows.some(r=>r.status==='pending')){
+            const state=shadow.activeWorkout,row=state.rows.find(r=>r.status==='pending');
+            assert.ok(++guard<=200,'bounded actual session rows');
+            const event={id:state.workoutId+':'+(state.revision+1),workoutId:state.workoutId,type:'complete',
+                expectedRevision:state.revision,at:state.lastEventAt+1000,rowId:row.id,
+                actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:Math.max(row.issuedTarget.rir??2,3),unit:'lb'}};
+            const completed=applyScheduledWorkoutEvent(shadow,{expectedWorkspaceRevision:shadow.revision,today:date,event});
+            assert.equal(completed.status,'training_ready',JSON.stringify({week:week.absoluteWeek,slot:row.identity.slotId,reason:completed.reason}));
+            shadow=completed.workspace;
+        }
+        const state=shadow.activeWorkout,finished=applyScheduledWorkoutEvent(shadow,{expectedWorkspaceRevision:shadow.revision,today:date,
+            event:{id:state.workoutId+':finish',workoutId:state.workoutId,type:'finish',expectedRevision:state.revision,at:state.lastEventAt+1000}});
+        assert.equal(finished.status,'training_ready',JSON.stringify(finished.reason));shadow=JSON.parse(JSON.stringify(finished.workspace));
+    }
+    assert.ok(shadow.plans[0].weeks.every(w=>w.status==='completed'));
+    assert.equal(shadow.finishedWorkouts.length,sessionCount);
+    const beforeRenewal=await fingerprint(shadow),receiptsHash=await fingerprint(shadow.coachingReceipts),snapshotsHash=await fingerprint(shadow.finishedWorkouts);
+    const renewal=await renew();
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify({reason:renewal.reason,detail:renewal.detail}).slice(0,10000));
+    assert.equal(renewal.action,'review_productive_restoration');
+    assert.equal(await fingerprint(shadow),beforeRenewal);
+    const renewed=await controller.acceptPlan(renewal.review,{accepted:true,fingerprint:renewal.review.approvalFingerprint},'endless-restore');
+    assert.equal(renewed.status,'transaction_committed',JSON.stringify({reason:renewed.reason,detail:renewed.detail}));
+    const after=shadow.plans[0],restored=after.weeks.at(-1);
+    assert.equal(restored.status,'planned');assert.equal(restored.phase,'hypertrophy_accumulation');
+    assert.equal(restored.audit.workingSets,originalWeeks.at(-2).audit.workingSets);
+    assert.deepEqual(after.weeks.slice(0,originalWeeks.length).map(w=>({...w,status:'planned'})),originalWeeks);
+    assert.equal(await fingerprint(shadow.coachingReceipts),receiptsHash);assert.equal(await fingerprint(shadow.finishedWorkouts),snapshotsHash);
+    assert.equal(await verifyLibraryMaterialization(JSON.parse(JSON.stringify(shadow))),true);
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('LEGACY_ENDLESS_RENEWAL_ACCEPTANCE',JSON.stringify({sessions:sessionCount,receipts:shadow.coachingReceipts.length,
+        productiveSets:originalWeeks.at(-2).audit.workingSets,recoverySets:originalWeeks.at(-1).audit.workingSets,
+        restoredSets:restored.audit.workingSets,coldReopen:true,consented:true,authorityBlocked:true}));
     // Any partial or ambiguous wave remains blocked, even if the current
     // repeated week number would be legal in a fixed-plan migration.
     const day=program.days[0];

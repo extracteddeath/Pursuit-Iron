@@ -176,11 +176,14 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
             _jsx('ul',{children:current.weeks.map(w=>_jsx('li',{children:'Week '+w.absoluteWeek+' · '+w.phase.replaceAll('_',' ')+' · '+w.workingSets+' sets · '+w.sessions+' sessions · '+w.minutes+' min'},w.absoluteWeek))}),
             _jsx('p',{children:'Queued settings: '+current.queuedPreferenceReview.status.replaceAll('_',' ')}),
             current.queuedTranslationOptions&&_jsx(QueuedTranslationFields,{options:current.queuedTranslationOptions,choices:queuedChoices,disabled,
-                onChange:v=>{setQueuedChoices(v);setQueuedDirty(true);},review:queuedDirty?null:current.queuedRenewalReview,
-                onPreview:queuedRenewalChoices=>{setQueuedDirty(false);onReview({...current.reviewedIntent,queuedRenewalChoices});}}),
+                onChange:v=>{setQueuedChoices(v);setQueuedDirty(true);onInvalidate?.();},review:queuedDirty?null:current.queuedRenewalReview,
+                onPreview:queuedRenewalChoices=>{setQueuedDirty(false);onInvalidate?.();onReview({...current.reviewedIntent,queuedRenewalChoices});}}),
             _jsx('ul',{children:current.renewalRequirements.map(r=>_jsx('li',{children:r.replaceAll('_',' ').toLowerCase()},r))}),
             _jsx('p',{children:'Transfer remains blocked. No training or history has been changed.'}),
-            onArchive&&current.mode==='endless'&&current.productiveBaseline.status==='renewal_baseline_review'&&current.queuedPreferenceReview.status==='no_queued_preferences'&&
+            onArchive&&current.productiveBaseline.status==='renewal_baseline_review'&&(
+                current.mode==='endless'&&current.queuedPreferenceReview.status==='no_queued_preferences'||
+                current.mode==='auto_coach'&&!queuedDirty&&current.queuedPreferenceReview.status==='source_queue_validated'&&
+                    current.queuedRenewalReview?.status==='queued_renewal_review'&&current.reviewedIntent?.queuedRenewalChoices!==undefined)&&
                 _jsx(UiAction,{variant:'tonal',disabled:disabled||archived,onClick:()=>onArchive(current.reviewedIntent),children:archived?'Inactive archive selected':'Choose inactive archive for review'})
         ]:_jsx('p',{children:'Review unavailable: '+String(current.reason??'source requires review').replaceAll('_',' ').toLowerCase()})})
     ]});
@@ -303,7 +306,8 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
         }finally{if(request.current===id){running.current=false;setBusy(false);}}
     };
     const ready=result?.status==='initial_transfer_inventory_ready';
-    const supportedContinuous=s=>s.issues.includes('ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW')&&s.kind==='program';
+    const supportedContinuous=s=>s.kind==='program'&&s.issues.includes('ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW')||
+        s.kind==='cycle'&&s.issues.length===1&&s.issues[0]==='AUTO_COACH_CONTINUATION_REQUIRES_REVIEW';
     const eligibleInventory=ready&&result.blockers.every(b=>b.reason==='LEGACY_SOURCE_REQUIRES_REVIEW'&&result.sources.some(s=>s.kind===b.kind&&s.id===b.id&&supportedContinuous(s)));
     const canPreview=eligibleInventory&&result.sources.length>0&&result.sources.every(s=>{
         const c=choices[sourceKey(s)];

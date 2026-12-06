@@ -2622,6 +2622,8 @@ try{
                         const incumbentBeforeQueuePreview=localStorage.getItem('wpb:v1');
                         root.render(reviewElement(EngineTransferInventory,{key:'initial-queued-translation',isolated:true,
                             readInventory:()=>reviewInitialLegacyTransfer(queuedStorage,{ownership:owner}),
+                            readProgramming:request=>reviewInitialTransferProgramming(queuedStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES}),
+                            readContinuity:request=>reviewInitialTransferContinuity(queuedStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES}),
                             readContinuousSource:async request=>{
                                 const result=await reviewInitialContinuousSource(queuedStorage,{...request,ownership:owner,baseCatalog:api.EXERCISES});
                                 if(request.queuedRenewalChoices)renderedQueueChoices=structuredClone(request.queuedRenewalChoices);
@@ -2664,6 +2666,19 @@ try{
                             ![...host.querySelectorAll('button')].some(b=>/Apply|Save transfer|Activate/.test(b.textContent)),
                             'exact choices and immutable source; no activation');
                         console.log('REWRITE_LIFECYCLE_INITIAL_QUEUED_TRANSLATION');
+                        (await wait(()=>button('Choose inactive archive for review'),'explicit queued archive disposition')).click();
+                        (await wait(()=>button('Review candidate programming'),'queued initial programming')).click();
+                        const initialQueuedProgramming=await wait(()=>host.querySelector('[data-transfer-programming-review]'),'queued programming review',120000);
+                        check(initialQueuedProgramming.textContent.includes('1 reviewed · 0 unresolved')&&initialQueuedProgramming.textContent.includes('Inactive continuous archive'),
+                            'exact queued archive review: '+initialQueuedProgramming.textContent);
+                        const initialQueuedCalendar=await wait(()=>host.querySelector('[data-transfer-calendar-choices]'),'queued initial calendar choices');
+                        select(initialQueuedCalendar.querySelector('select'),'flexible');
+                        (await wait(()=>button('Review calendar continuity'),'queued initial continuity')).click();
+                        const initialQueuedContinuity=await wait(()=>host.querySelector('[data-transfer-continuity-review]'),'queued initial continuity result',120000);
+                        check(initialQueuedContinuity.textContent.includes('Next workout continuity verified')&&
+                            queuedStorage.getItem('wpb:v1')===queuedRaw&&localStorage.getItem('wpb:v1')===incumbentBeforeQueuePreview,
+                            'exact initial queued calendar without authority or source writes');
+                        console.log('REWRITE_LIFECYCLE_INITIAL_QUEUED_ARCHIVE_REVIEW');
                         let queuedWorkspace={revision:0,plans:[],history:[],activeWorkout:null,coachingReceipts:[],finishedWorkouts:[]};
                         const queuedStore={read:async()=>structuredClone(queuedWorkspace),compareAndSwap:async(expected,next)=>{
                             if(expected.revision!==queuedWorkspace.revision||expected.fingerprint!==await fingerprint(queuedWorkspace))return false;

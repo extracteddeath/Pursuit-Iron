@@ -1109,8 +1109,134 @@ export async function runBrowserAutoCoachPilot(){
             'real successive improvement is not a plateau');
         check(same(w.finishedWorkouts.slice(0,-2),flexBaseline.finishedWorkouts)&&
             same(w.plans.find(p=>p.id==='browser-coach'),coachFinished.plans[0]),'progression preserves prior workouts and plans');
+        // Correct one recorded repetition in the later exposure through
+        // the actual history editor, not a synthetic receipt replacement.
+        const beforeCorrection=structuredClone(w),later=w.finishedWorkouts.find(x=>x.workoutId==='browser-flex-1');
+        const correctedRow=later.rows.find(r=>r.kind==='working');
+        const correctionUI=createTrainingScreenSession(controller,{today:()=> '2027-01-13',
+            clock:()=>({timebaseId:'history-review',wallMs:Date.parse('2027-01-13T15:00Z'),elapsedMs:0}),
+            newId:()=> 'history-flex-'+(++ids)});
+        {
+            const host=document.createElement('div');document.body.append(host);
+            const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=globalThis.performance.now()+8000;
+                while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}
+                throw Error(msg+' '+host.textContent);};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session:correctionUI}));
+                (await wait(()=>button('History'),'open actual history')).click();
+                const workout=await wait(()=>[...host.querySelectorAll('[data-history-workout]')].find(e=>e.dataset.historyWorkout===later.workoutId),'later workout');
+                const form=[...workout.querySelectorAll('[data-history-edit]')].find(e=>e.dataset.historyEdit===correctedRow.id);
+                check(form,'historical actual editor available');
+                for(let p=form.parentElement;p&&p!==workout;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
+                form.elements.reps.value=String(correctedRow.actual.reps-1);
+                form.requestSubmit();
+                await wait(()=>host.querySelector('[data-history-correction-review]'),'review actual correction');
+                check(same(beforeCorrection,await store.read()),'history preview read only');
+                (await wait(()=>button('Apply reviewed correction'),'approve historical correction')).click();
+                await wait(()=>!host.querySelector('[data-history-correction-review]')&&
+                    [...host.querySelectorAll('[data-history-workout]')].some(e=>e.dataset.historyWorkout===later.workoutId),'correction applied');
+                const after=await store.read(),changed=after.finishedWorkouts.find(x=>x.workoutId===later.workoutId);
+                check(changed.rows.find(r=>r.id===correctedRow.id).actual.reps===correctedRow.actual.reps-1&&
+                    changed.events.at(-1).type==='correct_finished_actual'&&same(changed.issuance,later.issuance)&&
+                    changed.finishedAt===later.finishedAt&&same(after.plans,beforeCorrection.plans)&&
+                    same(after.finishedWorkouts.filter(x=>x.workoutId!==later.workoutId),beforeCorrection.finishedWorkouts.filter(x=>x.workoutId!==later.workoutId)),
+                    'reviewed actual correction preserves issued work and unrelated history');
+                const reviewed=await controller.reviewPerformance();
+                check(reviewed.status==='performance_review'&&reviewed.events.some(e=>e.workoutId===later.workoutId&&
+                    e.metric==='totalReps'&&e.value===flexPerformance.events.find(x=>x.workoutId===later.workoutId&&x.metric==='totalReps').value-1),
+                    'corrected actual rebuilds genuine rep PR without rewriting issuance');
+                check(!host.querySelector('[data-workout-completion]'),'historical correction does not announce a new completion PR');
+                w=after;
+            }finally{root.unmount();host.remove();}
+        }
+        await reopen();
+        // A reviewed myo-rep prescription with a different final actual
+        // load from the first/top set and from the original issued target.
+        const ampBefore=structuredClone(w),ampPrefs={focus:['triceps'],includeWarmups:false};
+        const ampInput=structuredClone(pairInput);
+        delete ampInput.allowSupersets;
+        ampInput.equipment=['cable'];
+        ampInput.athleteDoseBounds=ampInput.athleteDoseBounds.filter(t=>t.id==='direct.triceps');
+        const ampPhase=ampInput.phases[0];
+        delete ampPhase.pairs;
+        ampPhase.id='amp-h';ampPhase.weeks=1;
+        ampPhase.visits=ampPhase.visits.filter(v=>v.exerciseId==='overhead_cable_triceps').map(v=>({...v,
+            techniqueType:'myo_reps',techniquePhase:'hypertrophy_accumulation',techniqueExperience:'advanced',techniqueSource:'authored'}));
+        ampPhase.minimumWorkingSets=ampPhase.maximumWorkingSets=3;
+        ampPhase.minimumPreviousDoseRatios=ampPhase.minimumPreviousDoseRatios.filter(t=>t.id==='direct.triceps');
+        const ampReview=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:w.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-amplifier',preferences:ampPrefs,
+            construction:{kind:'explicit',preferences:ampPrefs,input:ampInput},calendar:{}});
+        check(ampReview.status==='operation_review',JSON.stringify(ampReview));
+        check((await controller.acceptPlan(ampReview,approved(ampReview),'browser-amp-create')).status==='transaction_committed','amplifier plan committed');
+        const ampDate='2027-01-19',ampWall=Date.parse(ampDate+'T15:00Z');
+        let ampSample={timebaseId:'amp-a',wallMs:ampWall,elapsedMs:0};
+        const ampUI=()=>createTrainingScreenSession(controller,{today:()=>ampDate,clock:()=>ampSample,newId:()=> 'amp-ui-'+(++ids)});
+        let ampSession=ampUI();
+        check((await ampSession.select('browser-amplifier')).status==='training_screen_ready','amplifier plan selected');
+        const ampSaved=await store.read(),ampPlan=ampSaved.plans.find(p=>p.id==='browser-amplifier');
+        const ampVisit=ampPlan.weeks[0].sessions[0].exercises[0],ampNext=calendarToday(ampPlan,ampDate).next;
+        const ampStart={expectedWorkspaceRevision:ampSaved.revision,expectedPlanRevision:ampPlan.revision,
+            planId:ampPlan.id,sessionId:ampNext.id,workoutId:'browser-amplifier-workout',today:ampDate,issuedAt:ampWall,clockSample:ampSample,
+            equipment:[{slotId:ampVisit.slotId,gymId:'g',equipmentInstanceId:'amp-cable',attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}]};
+        const ampPreview=await controller.reviewStart(ampStart);
+        check(ampPreview.status==='workout_start_review'&&ampPreview.issuance.exercises[0].technique?.protocol.type==='myo_reps',
+            JSON.stringify(ampPreview));
+        check((await controller.start(ampStart)).status==='training_ready','amplifier workout issued');
+        const host=document.createElement('div');document.body.append(host);
+        let root=createRoot(host);
+        const wait=async(fn,msg)=>{const until=globalThis.performance.now()+8000;
+            while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}
+            throw Error(msg+' '+host.textContent);};
+        const rowEl=id=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
+        const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+        const advance=ms=>{ampSample={...ampSample,wallMs:ampSample.wallMs+ms,elapsedMs:ampSample.elapsedMs+ms};};
+        const log=async(row,load,reps,rir)=>{
+            const form=await wait(()=>rowEl(row.id)?.dataset.rowStatus==='pending'&&rowEl(row.id).querySelector('form button[type=submit]:not(:disabled)')?.form,'amplifier row ready');
+            if(load!==undefined)form.elements.load.value=String(load);
+            form.elements.reps.value=String(reps);form.elements.rir.value=String(rir);
+            advance(row.kind==='extension'?30000:180000);form.requestSubmit();
+            await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed','amplifier actual persisted');
+            return store.read();
+        };
+        try{
+            root.render(createElement(RewriteTrainingScreen,{session:ampSession}));
+            for(const [i,row] of ampPreview.rows.entries()){
+                w=await log(row,i===2?40:50,12,1);
+                if(i<2)check(!w.activeWorkout.rows.some(r=>r.kind==='extension'),'no early amplifier trigger');
+            }
+            const base=w.activeWorkout.rows.filter(r=>r.kind==='working').at(-1);
+            const extensions=w.activeWorkout.rows.filter(r=>r.kind==='extension');
+            check(base.actual.load===40&&base.issuedTarget.load===50&&extensions.length===3&&
+                extensions.every(r=>r.baseRowId===base.id&&r.issuedTarget.load===40),
+                'myo-reps use final actual working load rather than top or issued load');
+            await wait(()=>rowEl(extensions[0].id)?.querySelector('form'),'first extension controls');
+            check(!rowEl(extensions[1].id)?.querySelector('form')&&rowEl(extensions[1].id)?.querySelector('[data-extension-order-blocked]')&&
+                !rowEl(base.id)?.querySelector('form'),'later stages and base actual edits protected');
+            const ampClockSnapshot=structuredClone(w);
+            root.unmount();root=null;
+            await reopen();
+            ampSample={timebaseId:'amp-b',wallMs:ampSample.wallMs+600000,elapsedMs:0};
+            ampSession=ampUI();root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ampSession}));
+            (await wait(()=>button('Restart remaining rest'),'amplifier clock recovery')).click();
+            await wait(()=>!button('Restart remaining rest')&&host.querySelector('[data-rest-timer]')?.textContent.includes('seconds remaining'),'extension rest recovered');
+            w=await store.read();
+            check(same(w.activeWorkout.rows,ampClockSnapshot.activeWorkout.rows)&&
+                w.activeWorkout.timer.deadline-w.activeWorkout.lastEventAt===20000,'recovery preserves extension rows and remaining rest');
+            for(const r of extensions)w=await log(r,undefined,4,0);
+            (await wait(()=>button('Finish workout'),'finish amplifier workout')).click();
+            await wait(()=>host.querySelector('[data-workout-completion]'),'amplifier completion committed');
+            w=await store.read();
+            check(!w.activeWorkout&&!w.workoutClockAnchor&&w.extensionReceipts.filter(r=>r.workoutId==='browser-amplifier-workout').length===3&&
+                w.coachingReceipts.filter(r=>r.workoutId==='browser-amplifier-workout').length===1&&
+                same(w.finishedWorkouts.slice(0,-1),ampBefore.finishedWorkouts),'atomic extension receipts and preserved earlier actuals');
+        }finally{root?.unmount();host.remove();}
+        await reopen();
         w=coachFinished;
-        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,earnedPRJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

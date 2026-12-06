@@ -147,7 +147,9 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
     const [gyms,setGyms]=useState(()=>Object.fromEntries(p.gym.gyms.map(g=>[g.gymId,{id:g.gymId,label:g.label,equipment:g.equipment,
         stocks:structuredClone(g.stocks),machineChoices:{},resolutions:{},bindings:{}}])));
     const [defaultGym,setDefaultGym]=useState(p.gym.defaultGymId??'');
-    const [injuries,setInjuries]=useState(p.injuries.count===0?'none':''),[profileConsent,setProfileConsent]=useState(profile.present?'':'none');
+    // Preservation is the default, never a deletion choice. The exact
+    // reviewed assembly and its explicit approval still own the write.
+    const [injuries,setInjuries]=useState(p.injuries.count===0?'none':'yes'),[profileConsent,setProfileConsent]=useState(profile.present?'yes':'none');
     const [profileUnit,setProfileUnit]=useState(''),[birthMode,setBirthMode]=useState(''),[birth,setBirth]=useState('');
     const [weights,setWeights]=useState({}),[measurements,setMeasurements]=useState({});
     const [assembly,setAssembly]=useState(null),[intent,setIntent]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(null);
@@ -196,11 +198,11 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
                 movements:p.movementChoices,disabled:locked,onChange:next=>setGyms(old=>({...old,[g.gymId]:next}))})))
             :h('p',null,'No saved gyms. Equipment must be configured before issuing a replacement workout.'),
         h('h4',null,'Injury history'),
-        h('p',null,p.injuries.count+' saved injury records'),
+        h('p',null,p.injuries.count+' saved injury records'+(p.injuries.count?' · Keep all':'') ),
         p.injuries.count>0&&select('Preserve injury history',injuries,[['yes','Keep all saved injury records']],setInjuries,locked),
         h('h4',null,'Training profile'),
         profile.present?h('div',null,
-            h('p',null,profile.weightCount+' dated weigh-ins · '+profile.measurementCount+' measurements'),
+            h('p',null,profile.weightCount+' dated weigh-ins · '+profile.measurementCount+' measurements · Keep all reviewed records'),
             profile.currentWeight&&h('p',null,'Current saved bodyweight: '+profile.currentWeight.value+' '+(profile.currentWeight.unit??'(unit missing)')),
             profile.needsProfileUnit&&select('Current weight unit',profileUnit,[['lb','lb'],['kg','kg']],setProfileUnit,locked),
             profile.needsBirthReview&&h('div',null,h('p',null,'Saved age: '+profile.age+'; no exact birth date was saved.'),

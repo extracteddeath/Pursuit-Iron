@@ -459,7 +459,15 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                 ]:_jsx('p',{role:'alert',children:formatReason(programming.reason)})}),
                 calendarReady&&_jsxs('div',{'data-transfer-calendar-choices':true,children:[
                     _jsx('h3',{children:'Review next workouts'}),
-                    _jsx('p',{children:'Choose a flexible or saved weekday schedule for every remaining plan. Strict schedules require the first remaining week’s start date.'}),
+                    _jsx('p',{children:'Choose a flexible or saved weekday schedule. Strict schedules require the first remaining week’s start date. Existing individual choices remain unchanged.'}),
+                    calendarSources.some(s=>!calendars[sourceKey(s)]?.mode)&&_jsx(UiAction,{variant:'tonal',disabled:reviewLocked,onClick:()=>{
+                        setCalendars(old=>{
+                            const next={...old};
+                            for(const s of calendarSources){const k=sourceKey(s);if(!next[k]?.mode)next[k]={mode:'flexible'};}
+                            return next;
+                        });
+                        setContinuity(null);clearSettings();
+                    },children:'Use flexible scheduling for remaining unreviewed plans'}),
                     ...calendarSources.map(s=>{
                         const c=calendars[sourceKey(s)]??{};
                         return _jsxs('fieldset',{children:[

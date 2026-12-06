@@ -2,7 +2,7 @@ import {createElement as h,useEffect,useRef,useState} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag} from '../modules/ui-primitives.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
-import {nextWorkoutFocusRow,groupAllowsResolve} from './pair-runtime.mjs';
+import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {addCalendarDays} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -122,7 +122,7 @@ function ReviewedWeekRoster({week}){
         week.sessions.map(s=>h('div',{key:s.dayId},
             h('h4',null,s.label??label(s.dayId)),sessionOutline(s))));
 }
-function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false}){
+function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,undoBlocked=false}){
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked||done&&row.kind!=='extension';
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
     return h(UiCard,{as:'section','data-row-id':row.id,'data-row-status':row.status,className:'wpb-rewrite-card'},
@@ -158,7 +158,7 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
         action(done?'Save actual':'Complete set',undefined,busy,'primary',{type:'submit'})),
         row.status==='pending'&&!groupBlocked&&action(row.kind==='extension'?'Stop extensions':'Skip set',
             ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
-        row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy));
+        row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy||undoBlocked));
 }
 const metricNames={heaviestLoad:'Heaviest load',estimated1RM:'Estimated 1RM',totalLoadVolume:'Total load volume',
     highestSetVolume:'Highest set volume',totalReps:'Total reps',workingSets:'Working sets',
@@ -1156,6 +1156,7 @@ export function RewriteTrainingScreen({session}){
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
     const focusRow=nextWorkoutFocusRow(active);
+    const focusGroup=focusRow?groupFor(active,focusRow.id):null;
     const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
     function run(command,after,resultIsScreen=false){
         if(pending.current)return pending.current.promise;
@@ -1810,6 +1811,7 @@ export function RewriteTrainingScreen({session}){
                 action(focusMode?'Show all exercises':'Focus mode',()=>setFocusMode(v=>!v),busy,'tonal',{'aria-pressed':focusMode}),
                 action(showLast?'Show targets':'Show last performance',()=>setShowLast(v=>!v),busy,'tonal',{'aria-pressed':showLast}),
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
+                focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
             section('Rest timer',h('div',null,
                 h('p',{'data-rest-timer':true},clock?.status==='workout_clock_ready'?
@@ -1862,6 +1864,7 @@ export function RewriteTrainingScreen({session}){
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
                     h(WorkoutRow,{row,busy,onEvent:event,previous,showLast,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
+                        undoBlocked:!groupAllowsUndo(active,row),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true}));
             }),

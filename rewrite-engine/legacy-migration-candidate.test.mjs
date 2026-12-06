@@ -502,6 +502,28 @@ test('saved equal-set noninterfering supersets preserve exact identities and exp
     assert.equal(reviewLegacyPairs({...args,session:protectedPair}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
     const overlapping=structuredClone(session);overlapping.rows[1].exerciseId='db_curl';
     assert.equal(reviewLegacyPairs({...args,session:overlapping}).reason,'SUPERSET_MUSCLE_INTERFERENCE');
+    // Source-bound, explicitly owned terminal finisher, not an automatic
+    // same-muscle superset. No fictional time credit or changed row dose.
+    const finisher={dayId:'d',rows:[row('d:0','hammer'),row('d:1','reverse-curl')].map(e=>({
+        ...e,protected:true,ownership:{sets:'user'}}))};
+    const before=structuredClone(finisher);
+    const serial=reviewLegacyPairs({...args,session:finisher});
+    assert.equal(serial.status,'legacy_pairs_ready',JSON.stringify(serial));
+    assert.deepEqual(serial.pairs,[{id:'d:pair:0',kind:'ordered_sequence',optionIds:['d:0','d:1']}]);
+    assert.deepEqual(serial.executionGroups,[{...serial.pairs[0],dayId:'d',schedule:null}]);
+    assert.equal(serial.legacySavings,135);assert.equal(serial.rewriteSavings,0);
+    assert.deepEqual(finisher,before);
+    assert.equal(reviewLegacyPairs({...args,session:finisher,authorized:false}).reason,'LEGACY_PAIR_REVIEW_REQUIRED');
+    const methodOnly=structuredClone(finisher);methodOnly.rows[0].ownership={progressionStyle:'user'};
+    assert.equal(reviewLegacyPairs({...args,session:methodOnly}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const reversed=structuredClone(finisher);reversed.rows.reverse();
+    assert.equal(reviewLegacyPairs({...args,session:reversed}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const nonterminal=structuredClone(finisher);nonterminal.rows.push({...row('d:2','db_curl'),supersetGroup:null});
+    assert.equal(reviewLegacyPairs({...args,session:nonterminal}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const advanced=structuredClone(finisher);advanced.rows[1].sourceTechnique={type:'myoreps'};
+    assert.equal(reviewLegacyPairs({...args,session:advanced}).reason,'LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY');
+    const cold=JSON.parse(JSON.stringify(finisher));
+    assert.deepEqual(reviewLegacyPairs({...args,session:cold}),serial);
 });
 test('a generated legacy program with an explicitly saved compatible pair converts through the audited candidate',async()=>{
     let fixture=null;

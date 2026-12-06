@@ -1,7 +1,13 @@
 import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_pairs_unresolved',reason,detail});
-// Retain only representable, contiguous, equal-count saved supersets.
-// The old 75% clock overlap is evidence, not the new rest policy.
+// Retain representable saved supersets and the narrowly supported authored
+// hammer -> reverse EZ-bar finisher as a serial ordered sequence. The old
+// 75% clock overlap is evidence, not the new rest policy.
+const authoredDose=e=>e.protected===true&&['sets','reps','rir','rest'].some(k=>e.ownership?.[k]==='user');
+const authoredFinisher=(a,b,terminal)=>terminal&&a.exerciseId==='hammer'&&b.exerciseId==='reverse-curl'&&
+    [a,b].every(e=>authoredDose(e)&&e.role==='hypertrophy_isolation'&&!e.technique&&!e.sourceTechnique&&!e.effortProfile&&
+        Number.isSafeInteger(e.restSeconds)&&e.restSeconds>=0&&e.restSeconds<=900)&&
+    Number.isSafeInteger(a.sets)&&a.sets>=2&&a.sets<=20&&a.sets===b.sets;
 export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized}={}){
     const rows=session?.rows;
     if(!Array.isArray(rows))return fail('INVALID_LEGACY_PAIR_ROWS');
@@ -18,6 +24,18 @@ export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized}
     for(const [id,g] of groups){
         if(g.length!==2||g[1].i!==g[0].i+1)return fail('LEGACY_PAIR_NOT_CONTIGUOUS',id);
         const [a,b]=g.map(x=>x.row);
+        if(authoredFinisher(a,b,g[1].i===rows.length-1)){
+            if(![a,b].every(e=>catalog.get(e.exerciseId)))return fail('LEGACY_FINISHER_CATALOG_UNRESOLVED',id);
+            // Do not infer an automatic superset from shared muscle work.
+            // Charge the full serial clock, retain both saved prescriptions,
+            // and let the enclosing reviewed migration reject a tight cap.
+            const pair={id,kind:'ordered_sequence',optionIds:[a.slotId,b.slotId]};
+            pairs.push(pair);
+            visits.push(...[a,b].map(e=>({id:e.slotId,exerciseId:e.exerciseId,role:e.role})));
+            executionGroups.push({...pair,dayId:session.dayId,schedule:null});
+            legacySavings+=Math.round(Math.min((a.sets-1)*a.restSeconds,(b.sets-1)*b.restSeconds)*.75);
+            continue;
+        }
         if(a.sets!==b.sets||a.sets<2||[a,b].some(e=>e.protected||e.technique||e.effortProfile))
             return fail('LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY',id);
         const schedule=compilePairSchedule({activeSeconds:35,restSeconds:a.restSeconds},

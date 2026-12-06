@@ -80,7 +80,9 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                 if(paired.status!=='legacy_pairs_ready')return fail('LEGACY_PAIR_CANDIDATE_UNRESOLVED',{week:w.absoluteWeek,day:s.dayId,paired});
                 pairs.push(...paired.pairs);
                 if(paired.pairs.length)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,field:'supersetTiming',
-                    legacySavings:paired.legacySavings,rewriteSavings:paired.rewriteSavings,transitionSeconds:request.pairTransitionSeconds});
+                    legacySavings:paired.legacySavings,rewriteSavings:paired.rewriteSavings,transitionSeconds:request.pairTransitionSeconds,
+                    ...(paired.pairs.some(p=>p.kind==='ordered_sequence')?{orderedSequences:paired.pairs.filter(p=>p.kind==='ordered_sequence').map(p=>({
+                        slotIds:[...p.optionIds],before:'superset',after:'ordered_sequence',timeSavingsSeconds:0}))}:{})});
                 const exercises=[];
                 for(const row of s.rows){
                     const t=contract.rows.find(x=>x.slotId===row.slotId),old=oldCatalog.get(row.exerciseId),ex=catalog.get(row.exerciseId);

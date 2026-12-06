@@ -1,0 +1,82 @@
+name: Prepare reversible live rewrite build 1097
+on:
+  push:
+    branches: [rehearsal/package-299c2cef]
+    paths: [.github/workflows/prepare-live-rewrite.yml]
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: release/rewrite-live-1097
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Pin accepted tree and incumbent; finalize release metadata only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 299c2cef67ccffd6e9c05c05237ad6a12ff28d42
+          test "$(git rev-parse 'HEAD^{tree}')" = aa7cc185e817d5c30fdbd2f1cf8b30850b4b03b8
+          git fetch --depth=1 origin d86b10ddefd9dc2328ec651ea363dec2e3c87bc9
+          node scripts/finalize-release.mjs --next-build
+          PURSUIT_RELEASE_BASE=d86b10ddefd9dc2328ec651ea363dec2e3c87bc9 node scripts/verify-release.mjs
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const m=JSON.parse(fs.readFileSync('RELEASE_MANIFEST.json','utf8'));
+          assert.equal(m.build,1097);
+          assert.equal(m.engineVersion,'0.65.27');
+          assert.equal(Object.keys(m.runtimeFiles).length,273);
+          assert.equal(Object.keys(m.runtimeFiles).filter(p=>p.startsWith('rewrite-engine/')).length,117);
+          assert.equal(JSON.parse(fs.readFileSync('sw.js','utf8').match(/const SHELL=(\[[\s\S]*?\]);/)[1]).length,285);
+          NODE
+          git diff --name-only
+          test -z "$(git diff --name-only | grep -vE '^(BUILD_PROFILE\.json|RELEASE_MANIFEST\.json|index\.html|sw\.js|modules/App\.js)$' || true)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add BUILD_PROFILE.json RELEASE_MANIFEST.json index.html sw.js modules/App.js
+          git commit -m "Prepare build 1097 from accepted rewrite tree (no publication)"
+          git rev-parse HEAD
+      - name: Prepare monotonic rollback tree without changing main
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/rollback"
+          git worktree add --detach "$scratch" d86b10ddefd9dc2328ec651ea363dec2e3c87bc9
+          (
+            cd "$scratch"
+            node scripts/finalize-release.mjs --next-build
+            node scripts/finalize-release.mjs --next-build
+            PURSUIT_RELEASE_BASE=d86b10ddefd9dc2328ec651ea363dec2e3c87bc9 node scripts/verify-release.mjs
+            node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const m=JSON.parse(fs.readFileSync('RELEASE_MANIFEST.json','utf8'));
+          assert.equal(m.build,1098);
+          assert.equal(m.engineVersion,'0.65.26');
+          assert.equal(Object.keys(m.runtimeFiles).length,153);
+          NODE
+            test -z "$(git diff --name-only | grep -vE '^(BUILD_PROFILE\.json|RELEASE_MANIFEST\.json|index\.html|sw\.js|modules/App\.js)$' || true)"
+            git add BUILD_PROFILE.json RELEASE_MANIFEST.json index.html sw.js modules/App.js
+            git write-tree > "$RUNNER_TEMP/rollback-tree"
+          )
+          rollback=$(git commit-tree "$(cat "$RUNNER_TEMP/rollback-tree")" -p "$(git rev-parse HEAD)" -m "Rollback build 1098 to preserved incumbent engine 0.65.26")
+          echo "REHEARSAL_ROLLBACK_COMMIT=$rollback"
+          git branch rollback/prepared-1098 "$rollback"
+          git worktree remove --force "$scratch"
+      - name: Publish only prepared non-production refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin HEAD:refs/heads/release/rewrite-live-1097 refs/heads/rollback/prepared-1098:refs/heads/rollback/prepared-1098

@@ -348,6 +348,7 @@ export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
                 saved.nextEngineCycle.pendingPreferences===undefined;
             return {kind:s.kind,id:s.id,name,programCount:s.programIds.length,historyRows:s.historyRows,
                 current:p.activeSource?.kind===s.kind&&p.activeSource?.id===s.id,issues:[...s.issues],nextWorkout,
+                ...(typeof parsed.warmupCard==='boolean'?{savedWarmupChecklist:parsed.warmupCard?'yes':'no'}:{}),
                 ...(unchangedAutoCoach?{renewalKind:'unchanged_auto_coach'}:{})};
         });
         return {status:'initial_transfer_inventory_ready',sources,history:structuredClone(p.history),

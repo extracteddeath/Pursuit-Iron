@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {resolve,extname,sep} from 'node:path';
+import puppeteer from 'puppeteer-core';
+
+const root=resolve('.');
+const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
+let startupNetworkBlocked=false;
+const server=createServer(async(req,res)=>{
+    try{
+        const url=new URL(req.url,'http://127.0.0.1'),pathname=url.pathname;
+        if(verifyStartup&&req.method==='POST'&&pathname==='/__startup-network'){
+            startupNetworkBlocked=url.searchParams.get('blocked')==='1';
+            res.writeHead(204,{'Cache-Control':'no-store'});res.end();return;
+        }
+        // Scope the real installed shell to a subdirectory. The fixture
+        // document shares origin storage but is outside the worker scope,
+        // so registration cannot accidentally replace its test entry.
+        const startup=verifyStartup&&pathname.startsWith('/startup/');
+        if(startup&&startupNetworkBlocked){
+            res.writeHead(503,{'Cache-Control':'no-store'});res.end('Startup network disabled for cold-cache verification');return;
+        }
+        const path=startup?pathname.slice('/startup'.length):pathname;
+        if(path==='/'){
+            res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+            res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Isolated migration browser acceptance</title><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom/client":"/vendor/react-dom-client.js","lucide-react":"/vendor/lucide-react.js"}}</script>');
+            return;
+        }
+        const file=resolve(root,'.'+decodeURIComponent(path));
+        if(!file.startsWith(root+sep))throw Error('path');
+        const body=await readFile(file);
+        const types={'.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8',
+            '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png',
+            '.ico':'image/x-icon','.webmanifest':'application/manifest+json'};
+        res.writeHead(200,{'Content-Type':types[extname(file)]??'application/json','Cache-Control':'no-store'});
+        res.end(body);
+    }catch{res.writeHead(404);res.end();}
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+let browser;
+try{
+    browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
+        headless:true,protocolTimeout:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+    const context=await browser.createBrowserContext(),page=await context.newPage();
+    try{
+        await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+        await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        page.on('console',m=>{if(m.text().startsWith('UNCHANGED_AUTO_COACH'))console.log(m.text());});
+        const evidence=await page.evaluate(async()=>{
+            const api=await import('/modules/engine-api.js');
+            const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
+            const {reviewAutoCoachUnchangedRequest}=await import('/modules/next-engine/cycle-runtime-adapter.js');
+            const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
+            const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+            const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+            const {reviewInitialLegacyTransfer,reviewInitialTransferProgramming}=await import('/rewrite-engine/legacy-app-source.mjs');
+            const {reviewInitialContinuousSource}=await import('/rewrite-engine/legacy-continuous-transfer.mjs');
+            const {reviewInitialTransferContinuity,reviewInitialTransferAssembly}=await import('/rewrite-engine/legacy-library-stage.mjs');
+            const {reviewBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority}=await import('/rewrite-engine/browser-engine-authority.mjs');
+            const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
+            const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+            const {calendarToday}=await import('/rewrite-engine/training-calendar.mjs');
+            const check=(v,m)=>{if(!v)throw Error(m);};
+            const concise=r=>({status:r.status,reason:r.reason,detail:r.detail});
+            const built=api.generateNextCycleForShell({legacyExercises:api.EXERCISES,seed:7010,templateId:'auto_coach',
+                config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',equipment:[...config.equipment,'inclinebench'],noSupersets:true,noBodyweight:true,progressionStyle:'double'},
+                adaptTrainingSplit:false,makeId:ids('unchanged-coach')});
+            const fixed=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
+                config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+                makeId:ids('fixed-current')}).program;
+            const raw=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[fixed,...built.blocks],cycles:[built.cycle],
+                history:[],custom:[],drafts:{},pinnedId:fixed.id,unit:'lb',warmupCard:false});
+            localStorage.setItem('wpb:v1',raw);
+            const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+            const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+            let store;
+            try{
+                const source=reviewAutoCoachUnchangedRequest(built.cycle);
+                check(built.cycle.nextEngineCycle.pendingPreferences===undefined,'no synthetic queued edit');
+                const inventory=await reviewInitialLegacyTransfer(localStorage,{ownership:owner});
+                check(inventory.status==='initial_transfer_inventory_ready'&&inventory.sources.find(s=>s.current)?.id===fixed.id,JSON.stringify(concise(inventory)));
+                const common={currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:false,manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',techniqueMigrationMode:'reviewed_replacement'};
+                const q={kind:'cycle',sourceId:built.cycle.id,...common,configuration:continuousPreset('auto_coach',{volume:true,deload:true,exercises:true,phase:true,split:false,frequency:false}).configuration};
+                const args={ownership:owner,baseCatalog:api.EXERCISES,inventoryFingerprint:inventory.inventoryFingerprint};
+                const preview=await reviewInitialContinuousSource(localStorage,{...args,...q});
+                check(preview.status==='initial_continuous_source_review'&&preview.unchangedRenewal&&preview.queuedPreferences===null&&preview.queuedTranslationOptions?.unchanged,JSON.stringify(concise(preview)));
+                const queuedRenewalChoices={split:'ulppl',volumeApproach:'balanced',strengthStyle:'straight_curve',allowTricepsOnLower:true,phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
+                const translated=await reviewInitialContinuousSource(localStorage,{...args,...q,queuedRenewalChoices});
+                check(translated.status==='initial_continuous_source_review'&&translated.queuedRenewalReview?.status==='queued_renewal_review',JSON.stringify({status:translated.status,reason:translated.reason,detail:translated.detail,renewal:translated.queuedRenewalReview}).slice(0,4000));
+                const choices=[{kind:'program',sourceId:fixed.id,disposition:'migrate_suffix',...common},
+                    {...q,disposition:'migrate_continuous_rehearsal',acceptInactiveSourceArchive:true,queuedRenewalChoices}];
+                const intent={inventoryFingerprint:inventory.inventoryFingerprint,choices,baseCatalog:api.EXERCISES};
+                const programming=await reviewInitialTransferProgramming(localStorage,{...intent,ownership:owner});
+                check(programming.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0,JSON.stringify(concise(programming)));
+                const today='2026-12-01',calendarRequest={...intent,today,programmingFingerprint:programming.reviewFingerprint,
+                    sourceCalendars:choices.map(c=>({kind:c.kind,sourceId:c.sourceId,mode:'flexible'}))};
+                const continuity=await reviewInitialTransferContinuity(localStorage,{...calendarRequest,ownership:owner});
+                check(continuity.status==='initial_transfer_continuity_review',JSON.stringify(concise(continuity)));
+                const assemblyRequest={...calendarRequest,continuityFingerprint:continuity.reviewFingerprint,operationId:'unchanged-assembly',settings:{gym:null,injuries:false,profile:null}};
+                const assembly=await reviewInitialTransferAssembly(localStorage,{...assemblyRequest,ownership:owner});
+                check(assembly.status==='initial_transfer_assembly_review',JSON.stringify(concise(assembly)));
+                store=await open();
+                const saved=await store.initializeReviewedTransfer({storage:localStorage,request:assemblyRequest,review:assembly,approval:{accepted:true,fingerprint:assembly.approvalFingerprint}});
+                check(saved.status==='initial_transfer_saved',JSON.stringify(concise(saved)));
+                store.close();store=await open();
+                const initial=await store.read(),handoff=await reviewBrowserEngineHandoff(initial,localStorage,owner,{operationId:'unchanged-handoff'});
+                check(handoff.status==='engine_handoff_review',JSON.stringify(concise(handoff)));
+                check(initial.plans.length===2&&initial.legacyLibraryMaterialization.selectedPlanId===assembly.proposal.selectedPlanId,'both sources and selected fixed plan retained');
+                const result=await commitBrowserEngineHandoff(store,localStorage,owner,{operationId:'unchanged-handoff',review:handoff,approval:{accepted:true,fingerprint:handoff.approvalFingerprint}});
+                check(result.status==='engine_handoff_committed',JSON.stringify(concise(result)));
+                store.close();store=await open();
+                let current=await store.read();
+                check((await resolveBrowserEngineAuthority(current,localStorage,owner)).status==='rewrite_authority_ready'&&localStorage.getItem('wpb:v1')===raw,'cold authority and original raw storage');
+                console.log('UNCHANGED_AUTO_COACH_AUTHORITY',JSON.stringify({plans:current.plans.length,selected:current.legacyLibraryMaterialization.selectedPlanId,noQueue:true,sourceRequestFingerprint:await fingerprint(source.request)}));
+                const plan=current.plans.find(p=>p.continuous?.preset==='auto_coach'),planId=plan.id,sessions=plan.weeks.reduce((n,w)=>n+w.sessions.length,0);
+                const training=createBrowserTrainingController(store,{legacyMigration:{storage:localStorage,ownership:owner,baseCatalog:api.EXERCISES}});
+                const selection=await training.selectTrainingPlan({planId,expectedWorkspaceRevision:current.revision});
+                check(selection.status==='training_selection_ready',JSON.stringify(concise(selection)));current=await store.read();
+                const trainRound=async({current,training,planId,today,sessions,prefix})=>{
+                        for(let i=0;i<sessions;i++){
+                            const date=new Date(Date.parse(today+'T15:00Z')+i*86400000).toISOString().slice(0,10),issuedAt=Date.parse(date+'T15:00Z');
+                            const plan=current.plans.find(p=>p.id===planId),next=calendarToday(plan,date).next;
+                            const week=plan.weeks.find(w=>w.id===next.weekId),session=week.sessions.find(s=>s.dayId===next.dayId);
+                            const equipment=session.exercises.map(e=>{
+                                const instance='round-stock-'+e.exerciseId,prior=(current.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&
+                                    r.identity.exerciseId===e.exerciseId&&r.identity.equipmentInstanceId===instance);
+                                return {slotId:e.slotId,gymId:'browser-endless-test-gym',equipmentInstanceId:instance,attachmentId:'none',
+                                    inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5},...(!prior?{calibrationLoad:40}:{})};
+                            });
+                            const preview=await training.reviewStart({expectedWorkspaceRevision:current.revision,expectedPlanRevision:plan.revision,
+                                planId,sessionId:next.id,today:date,issuedAt,workoutId:prefix+i,equipment});
+                            check(preview.status==='workout_start_review',JSON.stringify(concise(preview)));
+                            const started=await training.start(preview.request);check(started.status==='training_ready',JSON.stringify(concise(started)));
+                            current=started.workspace;
+                            let guard=0;
+                            while(current.activeWorkout.rows.some(r=>r.status==='pending')){
+                                const state=current.activeWorkout,row=state.rows.find(r=>r.status==='pending');
+                                check(++guard<=200,'bounded browser session');
+                                const completed=await training.event({expectedWorkspaceRevision:current.revision,today:date,event:{
+                                    id:state.workoutId+':'+(state.revision+1),workoutId:state.workoutId,type:'complete',
+                                    expectedRevision:state.revision,at:state.lastEventAt+1000,rowId:row.id,
+                                    actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:Math.max(row.issuedTarget.rir??2,3),unit:'lb'}}});
+                                check(completed.status==='training_ready',JSON.stringify(concise(completed)));current=completed.workspace;
+                            }
+                            const state=current.activeWorkout,finished=await training.event({expectedWorkspaceRevision:current.revision,today:date,event:{
+                                id:state.workoutId+':finish',workoutId:state.workoutId,type:'finish',expectedRevision:state.revision,at:state.lastEventAt+1000}});
+                            check(finished.status==='training_ready',JSON.stringify(concise(finished)));current=finished.workspace;
+                        }
+                        return current;
+                        };
+                        
+                current=await trainRound({current,training,planId,today,sessions,prefix:'unchanged-actual-'});
+                const before=await store.read(),active=before.plans.find(p=>p.id===planId),asOf=Date.parse(today+'T15:00Z')+sessions*86400000;
+                const request={operation:'advance_legacy_queued_round',sourcePlanId:planId,expectedWorkspaceRevision:before.revision,expectedPlanRevision:active.revision,targetPolicyVersion:active.policyVersion,asOf,userDirectedChanges:[]};
+                const review=await training.reviewPlan(request);
+                check(review.status==='operation_review',JSON.stringify(concise(review)).slice(0,7000));
+                const t=review.proposal.transition,approved={accepted:true,fingerprint:review.approvalFingerprint,queuedPreferenceFingerprint:t.preferenceFingerprint,queuedDoseLossFingerprint:t.doseLossFingerprint};
+                const denied=await training.acceptPlan(review,{...approved,queuedDoseLossFingerprint:undefined},'unchanged-advance');
+                check(denied.status!=='transaction_committed'&&await fingerprint(await store.read())===await fingerprint(before),'no dose consent no write');
+                const applied=await training.acceptPlan(review,approved,'unchanged-advance');
+                check(applied.status==='transaction_committed',JSON.stringify(concise(applied)));
+                store.close();store=await open();
+                const cold=await store.read(),renewed=cold.plans.find(p=>p.id===planId);
+                check((await resolveBrowserEngineAuthority(cold,localStorage,owner)).status==='rewrite_authority_ready'&&localStorage.getItem('wpb:v1')===raw,'cold renewed authority');
+                check(await fingerprint(cold.finishedWorkouts)===await fingerprint(before.finishedWorkouts)&&await fingerprint(cold.coachingReceipts)===await fingerprint(before.coachingReceipts),'actuals preserved');
+                check(renewed.legacyQueuedRenewal&&renewed.preferences.split==='ulppl'&&renewed.preferences.days===5,'exact unchanged split and frequency');
+                return {sessions,receipts:cold.coachingReceipts.length,appended:renewed.weeks.length-active.weeks.length,plans:cold.plans.length,sourceUnchanged:true,coldAuthority:true};
+            }finally{store?.close();await owner.release();}
+        });
+        console.log('UNCHANGED_AUTO_COACH_RENEWAL',JSON.stringify(evidence));
+        assert.ok(evidence.sessions>0&&evidence.appended>0&&evidence.plans===2&&evidence.coldAuthority);
+    }finally{await context.close();}
+}finally{await browser?.close();await new Promise(r=>server.close(r));}

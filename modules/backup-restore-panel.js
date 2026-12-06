@@ -136,7 +136,7 @@ function QueuedTranslationFields({options,choices,onChange,disabled,onPreview,re
 }
 
 function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,review,onArchive,onInvalidate,archived}){
-    const [intent,setIntent]=useState({currentWeekMode:source.nextWorkout?.currentWeekMode==='include_remaining'&&source.kind==='program'?'':source.nextWorkout?.currentWeekMode??'',engineRirResolution:'',includeWarmups:'',permissions:{volume:false,deload:false,exercises:false,split:false,phase:false,frequency:false}});
+    const [intent,setIntent]=useState({currentWeekMode:source.nextWorkout?.currentWeekMode==='include_remaining'&&source.kind==='program'?'':source.nextWorkout?.currentWeekMode??'',engineRirResolution:'',includeWarmups:source.savedWarmupChecklist??'',permissions:{volume:false,deload:false,exercises:false,split:false,phase:false,frequency:false}});
     const [seen,setSeen]=useState(false);
     const [queuedChoices,setQueuedChoices]=useState({});
     const [queuedDirty,setQueuedDirty]=useState(true);
@@ -305,7 +305,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                 if(r?.status==='initial_transfer_inventory_ready'){
                     const sources=[...r.sources].sort((a,b)=>Number(b.current)-Number(a.current));
                     setChoices(Object.fromEntries(sources.filter(s=>s.current&&!s.issues.length&&s.nextWorkout).map(s=>[sourceKey(s),{
-                        disposition:'migrate_suffix',currentWeekMode:s.nextWorkout.currentWeekMode
+                        disposition:'migrate_suffix',currentWeekMode:s.nextWorkout.currentWeekMode,...(s.savedWarmupChecklist?{includeWarmups:s.savedWarmupChecklist}:{})
                     }])));
                     setResult({...r,sources});
                 }else setResult(r);

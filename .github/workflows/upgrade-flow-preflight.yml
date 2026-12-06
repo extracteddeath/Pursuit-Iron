@@ -21,3 +21,4 @@ jobs:
       - run: PURSUIT_RELEASE_BASE=3683606017934aa792079d7cbe7c39689f2fc7d5 node scripts/verify-release.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/transfer-mobile-hotfix-pilot.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
+      - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/unchanged-auto-coach-upgrade-pilot.mjs

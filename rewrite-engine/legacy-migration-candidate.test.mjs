@@ -1358,7 +1358,8 @@ test('read-only continuous source rehearsal preserves round, queued settings and
         adaptTrainingSplit:false,makeId:ids('auto-coach-transfer')});
     const {autoCoachNextRoundSettings,queueAutoCoachNextRoundSettings}=await import('../modules/engine-api.js');
     const originalSettings=autoCoachNextRoundSettings(built.cycle);
-    const cycle=queueAutoCoachNextRoundSettings(built.cycle,{...originalSettings,goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true},EXERCISES);
+    const cycle=queueAutoCoachNextRoundSettings(built.cycle,{...originalSettings,goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true,
+        strengthPreferences:{bench_press:{priority:'high',frequency:2,secondaryExerciseId:'incline_db_press'},back_squat:{priority:'high',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}},EXERCISES);
     const blob={v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
         history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'};
     const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
@@ -1391,6 +1392,24 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.equal(r.proposal.renewalConstraintReview.mayApply,false);
     assert.equal(r.activationBlocked,true);assert.equal(r.mayWrite,false);
     assert.equal((await reviewLegacyContinuousTransfer(storage,options)).reviewFingerprint,r.reviewFingerprint);
+    const queuedRenewalChoices={split:'upper_lower',volumeApproach:'balanced',strengthStyle:'straight_curve',allowTricepsOnLower:true,
+        phases:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],
+        anchors:[{lift:'bench_press',dayId:'d1',exerciseId:'barbell_bench',role:'primary_strength',sets:3},
+            {lift:'bench_press',dayId:'d3',exerciseId:'incline_db_press',role:'secondary_strength',sets:3},
+            {lift:'back_squat',dayId:'d2',exerciseId:'back_squat',role:'primary_strength',sets:3},
+            {lift:'back_squat',dayId:'d4',exerciseId:'back_squat',role:'secondary_strength',sets:3}]};
+    const translated=await reviewLegacyContinuousTransfer(storage,{...options,queuedRenewalChoices});
+    assert.equal(translated.status,'legacy_continuous_transfer_review',JSON.stringify(translated.detail));
+    const q=translated.proposal.queuedRenewalReview;
+    assert.equal(q.status,'queued_renewal_review',JSON.stringify({reason:q.reason,detail:q.detail}).slice(0,7000));
+    assert.equal(q.effectiveBoundary,'next_round_only');assert.equal(q.mayApply,false);assert.equal(q.completedBoundaryVerified,false);
+    assert.deepEqual(translated.proposal.plan,r.proposal.plan);assert.equal(translated.activationBlocked,true);
+    assert.deepEqual(q.sourceFrequencies,{bench_press:2,back_squat:2});
+    assert.ok(translated.proposal.renewalRequirements.includes('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED'));
+    const badChoices=structuredClone(queuedRenewalChoices);badChoices.anchors.pop();
+    const badTranslation=await reviewLegacyContinuousTransfer(storage,{...options,queuedRenewalChoices:badChoices});
+    assert.equal(badTranslation.proposal.queuedRenewalReview.reason,'QUEUED_STRENGTH_FREQUENCY_OR_VARIANT_MISMATCH');
+    assert.equal(data.get('wpb:v1'),raw);
     assert.equal((await reviewLegacyContinuousTransfer(storage,{...options,configuration:continuousPreset('guided').configuration})).reason,
         'LEGACY_CONTINUOUS_MAPPING_REQUIRED');
     assert.equal(data.get('wpb:v1'),raw);

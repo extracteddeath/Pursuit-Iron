@@ -7,6 +7,8 @@ import {reviewLegacyContinuous} from './continuous-policy.mjs';
 import {deriveProductiveRenewalConstraints} from './browser-renewal-inputs.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
+import {reviewAutoCoachQueuedRequest} from '../modules/next-engine/cycle-runtime-adapter.js';
+import {reviewQueuedRenewalIntent} from './legacy-queued-renewal.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_continuous_transfer_unresolved',reason,detail,activationBlocked:true,mayWrite:false});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const rawOf=storage=>({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
@@ -40,7 +42,7 @@ async function reviewSourceQueue(cycle,baseCatalog){
 // before it can become a materialized workspace. Read-only rehearsal.
 export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCatalog,inventoryFingerprint,
     kind,sourceId,configuration,newPlanId,targetPolicyVersion,engineRirResolution,includeWarmups,
-    currentWeekMode,currentWeekTimeZone,manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,pairTransitionSeconds}={}){
+    currentWeekMode,currentWeekTimeZone,manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,pairTransitionSeconds,queuedRenewalChoices}={}){
     try{
         if(!owned(ownership)||!Array.isArray(baseCatalog)||!key(newPlanId)||!key(targetPolicyVersion)||
             !['program','cycle'].includes(kind)||!['lower','upper','exact_only'].includes(engineRirResolution)||
@@ -149,15 +151,23 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
                     previewOnly:true,completedBoundaryVerified:false,mayApply:false};
             }else renewalConstraintReview={status:'renewal_baseline_unresolved',reason:constraints.reason??actual.reason??'PRODUCTIVE_DOSE_AUDIT_MISMATCH',mayApply:false};
         }
+        let queuedRenewalReview=null;
+        if(queuedRenewalChoices!==undefined){
+            if(mode!=='auto_coach'||queuedPreferenceReview.status!=='source_queue_validated')return fail('VALIDATED_SOURCE_QUEUE_REQUIRED');
+            const source=reviewAutoCoachQueuedRequest(original,baseCatalog);
+            if(!equal(source.settings,queuedPreferences))return fail('CONTINUOUS_QUEUE_TRANSLATION_SOURCE_MISMATCH');
+            queuedRenewalReview=await reviewQueuedRenewalIntent({source,choices:queuedRenewalChoices,catalog:derived.contract.catalog,
+                sourceQueueFingerprint:queuedPreferenceReview.sourceQueueFingerprint,configuration:mapping.configuration});
+        }
         const proposal={schemaVersion:1,sourceId,kind,mode,rawFingerprint:inventory.packet.rawFingerprint,inventoryFingerprint,
             sourceFingerprint:await fingerprint(original),historyFingerprint:await fingerprint(sourceHistory),archivedHistoryCount:sourceHistory.length,
-            boundary,queuedPreferences,queuedPreferenceReview,renewalConstraintReview,cursor:{programId:active.id,weekIndex:cursor.weekIndex,dayId:active.days[cursor.dayIndex].id},
+            boundary,queuedPreferences,queuedPreferenceReview,renewalConstraintReview,...(queuedRenewalReview?{queuedRenewalReview}:{}),cursor:{programId:active.id,weekIndex:cursor.weekIndex,dayId:active.days[cursor.dayIndex].id},
             reviewedCandidateFingerprint:candidate.approvalFingerprint,plan,mapping:candidate.proposal.mapping,
             representationChanges:candidate.proposal.representationChanges,
             renewalRequirements:['REVIEWED_CONTINUOUS_CONSTRUCTION_RECIPE_REQUIRED',
                 ...(renewalConstraintReview.status!=='renewal_baseline_review'?['PRODUCTIVE_SOURCE_CONSTRAINT_REVIEW_REQUIRED']:[]),
                 ...(queuedPreferenceReview.status==='queued_preferences_unresolved'?['QUEUED_SOURCE_PREFERENCES_REVIEW_REQUIRED']:[]),
-                ...(queuedPreferences!==null?['QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED']:[]),
+                ...(queuedPreferences!==null?(queuedRenewalReview?.status==='queued_renewal_review'?['QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED']:['QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED']):[]),
                 'CONTINUOUS_RENEWAL_AND_COLD_START_ACCEPTANCE_REQUIRED'],
             activationBlocked:true,mayWrite:false};
         const reviewFingerprint=await fingerprint(proposal);

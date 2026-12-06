@@ -20,7 +20,7 @@ export async function compileArchivedRestart(workspace,source,request){
         const entry=stage.batch.results.find(r=>r.newPlanId===source.id&&r.status==='suffix_reviewed');
         if(!entry)return fail('ARCHIVED_SOURCE_REQUIRED');
         const archive=stage.archive,storage={getItem:k=>k==='wpb:v1'?archive.store:k==='wpb:live'?archive.live:null};
-        const original=await captureLegacyAppSource(storage,{sourceId:entry.sourceId,kind:entry.kind,baseCatalog:EXERCISES});
+        const original=await captureLegacyAppSource(storage,{sourceId:entry.sourceId,kind:entry.kind,baseCatalog:EXERCISES,archiveDraftIds:stage.batch.archivedDraftIds});
         if(original.status!=='legacy_app_source_ready'||original.packet.rawFingerprint!==stage.inventory.rawFingerprint)
             return fail('ARCHIVED_SOURCE_CHANGED');
         const input=structuredClone(original.packet.source.input);

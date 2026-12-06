@@ -216,6 +216,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     const [entryError,setEntryError]=useState(null),[continuousReviews,setContinuousReviews]=useState({});
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
     const [sharedEffort,setSharedEffort]=useState('');
+    const [archiveDrafts,setArchiveDrafts]=useState(false);
     const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
     const [reviewedIntent,setReviewedIntent]=useState(null);
     const [continuityIntent,setContinuityIntent]=useState(null),[settingsReview,setSettingsReview]=useState(null);
@@ -255,7 +256,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                     includeWarmups:c.includeWarmups==='yes',...(c.currentWeekMode==='include_remaining'?{
                         currentWeekTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}: {})
                 }:{})};
-            })};
+            }).map(c=>archiveDrafts&&result.draftCount?{...c,archiveDraftIds:[...result.draftIds]}:c)};
             const r=await readProgramming(intent);
             if(request.current===id){setProgramming(r);setReviewedIntent(intent);}
         }catch{if(request.current===id)setProgramming({status:'unavailable',reason:'Programming review could not be read.'});}
@@ -301,7 +302,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     };
     const review=async()=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setSharedEffort('');setProgramming(null);resetContinuity();
+        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setSharedEffort('');setArchiveDrafts(false);setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
             const r=await readInventory();
@@ -322,11 +323,13 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     const ready=result?.status==='initial_transfer_inventory_ready';
     const supportedContinuous=s=>s.kind==='program'&&s.issues.includes('ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW')||
         s.kind==='cycle'&&s.issues.length===1&&s.issues[0]==='AUTO_COACH_CONTINUATION_REQUIRES_REVIEW';
-    const eligibleInventory=ready&&result.blockers.every(b=>b.reason==='LEGACY_SOURCE_REQUIRES_REVIEW'&&result.sources.some(s=>s.kind===b.kind&&s.id===b.id&&supportedContinuous(s)));
-    const canPreview=eligibleInventory&&result.sources.length>0&&result.sources.every(s=>{
+    const eligibleInventory=ready&&result.blockers.every(b=>b.reason==='LEGACY_UNSAVED_PROGRAM_DRAFTS'||
+        b.reason==='LEGACY_SOURCE_REQUIRES_REVIEW'&&result.sources.some(s=>s.kind===b.kind&&s.id===b.id&&(supportedContinuous(s)||s.inactiveArchiveReady)));
+    const canPreview=eligibleInventory&&(!result.draftCount||archiveDrafts)&&result.sources.length>0&&result.sources.every(s=>{
         const c=choices[sourceKey(s)];
         return c?.disposition==='migrate_continuous_rehearsal'&&c.acceptInactiveSourceArchive===true||
             c?.disposition==='archive_completed_cycle'&&s.kind==='cycle'||
+            c?.disposition==='archive_incompatible_inactive_cycle'&&s.inactiveArchiveReady===true||
             c?.disposition==='migrate_suffix'&&c.currentWeekMode&&c.engineRirResolution&&c.includeWarmups;
     });
     const calendarReady=programming?.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0&&reviewedIntent;
@@ -399,6 +402,11 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         onInvalidate:()=>{setChoices(old=>({...old,[sourceKey(s)]:undefined}));setProgramming(null);resetContinuity();}}:{})},sourceKey(s)+result.inventoryFingerprint)),
             eligibleInventory&&result.sources.length>0&&_jsxs('div',{children:[
                 _jsx('h3',{children:'Review remaining programming'}),
+                result.draftCount>0&&_jsxs('section',{'data-draft-archive-choice':true,children:[
+                    _jsx('h4',{children:'Keep your unsaved drafts'}),
+                    _jsx('p',{children:'Preserve '+result.draftCount+' draft(s) in the original training archive and encrypted backup. Continue from the saved program, not the unsaved edits. Drafts remain readable but cannot issue workouts.'}),
+                    _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:archiveDrafts,disabled:reviewLocked,onChange:e=>{setArchiveDrafts(e.target.checked);setProgramming(null);resetContinuity();}}),' Keep original drafts and continue from saved training']})
+                ]}),
                 _jsx('p',{children:'Your active program is listed first. Known training positions and saved warm-up preferences are preselected for every compatible program. Review effort and warm-up options before previewing. No data will be transferred yet.'}),
                 compatibleSources.length>0&&_jsxs('section',{'data-shared-transfer-effort':true,children:[
                     _jsx('h4',{children:'Use one effort setting for compatible plans'}),
@@ -407,6 +415,11 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                 ]}),
                 ...result.sources.map(s=>{
                     const c=choices[sourceKey(s)]??{};
+                    if(s.inactiveArchiveReady&&!supportedContinuous(s))return _jsxs('fieldset',{children:[
+                        _jsx('legend',{children:s.name}),
+                        _jsx('p',{children:'This inactive cycle cannot safely run in the new engine. Preserve its exact original plans, history and settings in the archive and encrypted backup. It will not be deleted or issue workouts.'}),
+                        _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.disposition==='archive_incompatible_inactive_cycle',disabled:reviewLocked,onChange:e=>choose(s,'disposition',e.target.checked?'archive_incompatible_inactive_cycle':'')}),' Keep '+s.name+' as an inactive archive']})
+                    ]},sourceKey(s));
                     if(supportedContinuous(s))return _jsxs('fieldset',{children:[_jsx('legend',{children:s.name}),_jsx('p',{children:c.disposition==='migrate_continuous_rehearsal'?'Inactive archive selected. Activation remains blocked.':'Review the continuous source above and explicitly choose its inactive archive.'})]},sourceKey(s));
                     return _jsxs('fieldset',{children:[
                         _jsx('legend',{children:s.name+(s.current?' · Active':'')}),
@@ -436,7 +449,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                     ...programming.sources.map(s=>_jsxs('div',{children:[
                         _jsx('h4',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
                         s.status==='source_unresolved'?_jsx('p',{children:'Blocked: '+formatReason(s.reason)+(s.detailReason?' — '+formatReason(s.detailReason):'')}):
-                        s.status==='completed_cycle_archived'?_jsx('p',{children:'Completed inactive cycle: archive only'}):
+                        ['completed_cycle_archived','inactive_cycle_archived'].includes(s.status)?_jsx('p',{children:'Inactive cycle: preserved in archive only'}):
                         _jsxs('div',{children:[
                             _jsx('p',{children:s.continuousRehearsal?'Inactive continuous archive · '+s.representationChanges+' representation changes · activation blocked':s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
                             s.preservedRepresentations?.length>0&&_jsxs('details',{'data-preserved-advanced-representations':true,children:[
@@ -486,7 +499,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         _jsx('strong',{children:'Next workout continuity verified'}),
                         ...continuity.sources.map(s=>_jsxs('div',{children:[
                             _jsx('h4',{children:result.sources.find(x=>x.kind===s.kind&&x.id===s.sourceId)?.name??s.sourceId}),
-                            s.status==='completed_cycle_archived'?_jsx('p',{children:'Archive only'}):
+                            ['completed_cycle_archived','inactive_cycle_archived'].includes(s.status)?_jsx('p',{children:'Archive only'}):
                                 _jsx('p',{children:'Next original week '+s.next.weekIndex+' · '+(s.calendar.nextDate??'Flexible date')+' · '+s.calendar.mode+' · '+s.workingSets+' planned sets'+(s.newPlanId===continuity.selectedPlanId?' · Current plan':'')})
                         ]},s.kind+':'+s.sourceId)),
                         _jsx('p',{children:'Review only — your current training engine and saved workouts remain unchanged.'}),

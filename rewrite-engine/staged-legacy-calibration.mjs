@@ -50,7 +50,7 @@ export async function reviewStagedLegacyCalibration(workspace,request={}){
                 i.exerciseId===row.exerciseId&&i.gymId===b.gymId&&i.equipmentInstanceId===b.equipmentInstanceId&&i.attachmentId===b.attachmentId);
         }))return fail('NEWER_REWRITE_PERFORMANCE_OWNS_LOAD');
         const archive=stage.archive,storage={getItem:k=>k==='wpb:v1'?archive.store:k==='wpb:live'?archive.live:null};
-        const captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog:EXERCISES});
+        const captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog:EXERCISES,archiveDraftIds:stage.batch.archivedDraftIds});
         if(captured.status!=='legacy_app_source_ready'||captured.packet.rawFingerprint!==stage.inventory.rawFingerprint)
             return fail('STAGED_LEGACY_SOURCE_UNRESOLVED',captured.reason);
         const {capture,source,cursor}=captured.packet;

@@ -24,7 +24,7 @@ function continuousCycleIssue(cycle){
 // Preserve exact raw store bytes for rollback and stale detection.
 // The caller must run under the app's exclusive storage ownership and
 // flush queued saves before this read can become a production boundary.
-export async function captureLegacyAppSource(storage,{sourceId,kind,baseCatalog}={}){
+export async function captureLegacyAppSource(storage,{sourceId,kind,baseCatalog,archiveDraftIds}={}){
     try{
         if(!storage||typeof storage.getItem!=='function'||!key(sourceId)||
             !['program','cycle'].includes(kind)||!Array.isArray(baseCatalog))
@@ -69,7 +69,10 @@ export async function captureLegacyAppSource(storage,{sourceId,kind,baseCatalog}
             input={cycle,programs:saved.filter(p=>ids.includes(p.id)||p.cycleId===cycle.id),
                 legacyExercises,history,issuedSessions:[]};
         }
-        if(ids.some(id=>Object.hasOwn(parsed.drafts??{},id)))return fail('LEGACY_UNSAVED_PROGRAM_DRAFT');
+        const draftIds=Object.keys(parsed.drafts??{}).sort();
+        if(archiveDraftIds!==undefined&&(!Array.isArray(archiveDraftIds)||JSON.stringify(archiveDraftIds)!==JSON.stringify(draftIds)))
+            return fail('EXACT_DRAFT_ARCHIVE_CONSENT_REQUIRED');
+        if(ids.some(id=>Object.hasOwn(parsed.drafts??{},id))&&archiveDraftIds===undefined)return fail('LEGACY_UNSAVED_PROGRAM_DRAFT');
         if(!active)return fail('LEGACY_ACTIVE_BLOCK_MISSING');
         const capture=await (kind==='cycle'?captureLegacyCycle:captureLegacyProgram)(input);
         if(!['legacy_capture_ready','legacy_cycle_capture_ready'].includes(capture.status))
@@ -225,6 +228,29 @@ export async function reviewCompletedLegacyCycleArchive(storage,inventory,source
     }catch(error){return fail('COMPLETED_CYCLE_ARCHIVE_REVIEW_FAILED',String(error?.message??error));}
 }
 
+// Archive an unsupported inactive cycle without interpreting its topology.
+// Refuse any overlap with another source, especially the pinned active block.
+// Exact original bytes (including missing-link evidence) are the archive.
+export async function reviewInactiveLegacyCycleArchive(storage,inventory,sourceId){
+    try{
+        const s=inventory?.sources?.find(x=>x.kind==='cycle'&&x.id===sourceId);
+        if(!s||!s.issues.length||!inventory.activeSource||inventory.activeSource.kind==='cycle'&&inventory.activeSource.id===sourceId)
+            return fail('INACTIVE_INCOMPATIBLE_CYCLE_REQUIRED');
+        const raw=readRaw(storage);
+        if(await fingerprint(raw)!==inventory.rawFingerprint)return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        if(raw.live!==null&&JSON.parse(raw.live)!==null)return fail('LEGACY_ACTIVE_WORKOUT_REQUIRES_RESOLUTION');
+        const parsed=parseStoredData(raw.store),cycle=parsed.cycles.find(c=>c.id===sourceId);
+        if(!cycle)return fail('LEGACY_APP_CYCLE_MISSING');
+        const programIds=[...new Set([...s.programIds,...(s.unlisted??[])])];
+        if(programIds.includes(inventory.pinnedId)||inventory.sources.some(x=>x!==s&&x.programIds.some(id=>programIds.includes(id))))
+            return fail('INACTIVE_ARCHIVE_OVERLAPS_ANOTHER_SOURCE');
+        const evidence={schemaVersion:1,sourceId,programIds,rawFingerprint:inventory.rawFingerprint,
+            issues:[...s.issues],historyRows:(parsed.history??[]).filter(h=>programIds.includes(h.programId)).length,referenceOnly:true};
+        return {status:'inactive_cycle_archive_review',evidence,evidenceFingerprint:await fingerprint(evidence)};
+    }catch(error){return fail('INACTIVE_CYCLE_ARCHIVE_REVIEW_FAILED',String(error?.message??error));}
+}
+export const archiveOnlyDisposition=q=>['archive_completed_cycle','archive_incompatible_inactive_cycle'].includes(q.disposition);
+export const archiveOnlyResult=r=>['completed_cycle_archived','inactive_cycle_archived'].includes(r.status);
 export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests}={}){
     try{
         const verified=await verifyLegacyLibraryInventory(storage,inventory,{ownership});
@@ -234,22 +260,26 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
         const identity=x=>JSON.stringify([x.kind,x.sourceId??x.id]);
         const bySource=new Map(requests.map(q=>[identity(q),q]));
         if(bySource.size!==requests.length||inventory.packet.sources.some(s=>!bySource.has(identity(s)))||
-            requests.some(q=>q.disposition==='archive_completed_cycle'?
+            requests.some(q=>archiveOnlyDisposition(q)?
                 q.kind!=='cycle'||q.newPlanId!==undefined:
                 (q.disposition!==undefined&&!['migrate_suffix','migrate_continuous_rehearsal'].includes(q.disposition))||!key(q.newPlanId)||!key(q.targetPolicyVersion))||
-            new Set(requests.filter(q=>q.disposition!=='archive_completed_cycle').map(q=>q.newPlanId)).size!==
-                requests.filter(q=>q.disposition!=='archive_completed_cycle').length)
+            new Set(requests.filter(q=>!archiveOnlyDisposition(q)).map(q=>q.newPlanId)).size!==
+                requests.filter(q=>!archiveOnlyDisposition(q)).length)
             return fail('EXACT_LIBRARY_SOURCE_MAPPING_REQUIRED');
+        const drafts=inventory.packet.drafts;
+        const archiveDraftIds=requests.every(q=>Array.isArray(q.archiveDraftIds)&&JSON.stringify(q.archiveDraftIds)===JSON.stringify(drafts))&&drafts.length?drafts:undefined;
+        if(requests.some(q=>q.archiveDraftIds!==undefined)&&!archiveDraftIds)return fail('EXACT_DRAFT_ARCHIVE_CONSENT_REQUIRED');
         const results=[];
         for(const s of inventory.packet.sources){
             const q=bySource.get(identity(s));
             const result={kind:s.kind,sourceId:s.id,...(q.newPlanId!==undefined?{newPlanId:q.newPlanId}:{})};
-            if(q.disposition==='archive_completed_cycle'){
-                const archive=await reviewCompletedLegacyCycleArchive(storage,inventory.packet,s.id);
-                if(archive.status!=='completed_cycle_archive_review'){
+            if(archiveOnlyDisposition(q)){
+                const incompatible=q.disposition==='archive_incompatible_inactive_cycle';
+                const archive=await (incompatible?reviewInactiveLegacyCycleArchive:reviewCompletedLegacyCycleArchive)(storage,inventory.packet,s.id);
+                if(archive.status!==(incompatible?'inactive_cycle_archive_review':'completed_cycle_archive_review')){
                     results.push({...result,status:'source_unresolved',reason:archive.reason});continue;
                 }
-                results.push({...result,status:'completed_cycle_archived',evidence:archive.evidence,
+                results.push({...result,status:incompatible?'inactive_cycle_archived':'completed_cycle_archived',evidence:archive.evidence,
                     evidenceFingerprint:archive.evidenceFingerprint});continue;
             }
             if(q.disposition==='migrate_continuous_rehearsal'){
@@ -271,7 +301,7 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
             if(s.issues.length){
                 results.push({...result,status:'source_unresolved',reason:'INVENTORY_SOURCE_REQUIRES_REVIEW',detail:s.issues});continue;
             }
-            const captured=await captureLegacyAppSource(storage,{sourceId:s.id,kind:s.kind,baseCatalog});
+            const captured=await captureLegacyAppSource(storage,{sourceId:s.id,kind:s.kind,baseCatalog,archiveDraftIds});
             if(captured.status!=='legacy_app_source_ready'){
                 results.push({...result,status:'source_unresolved',reason:captured.reason});continue;
             }
@@ -301,7 +331,8 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
         if(fresh.status!=='legacy_library_inventory_verified')return fresh;
         const packet={schemaVersion:1,inventoryFingerprint:inventory.inventoryFingerprint,
             rawFingerprint:inventory.packet.rawFingerprint,results,
-            reviewedSources:results.filter(r=>['suffix_reviewed','completed_cycle_archived'].includes(r.status)).length,
+            ...(archiveDraftIds?{archivedDraftIds:[...archiveDraftIds]}:{}),
+            reviewedSources:results.filter(r=>r.status==='suffix_reviewed'||archiveOnlyResult(r)).length,
             unresolvedSources:results.filter(r=>r.status==='source_unresolved').length,
             inventoryBlockers:structuredClone(inventory.packet.blockers),
             // A suffix does not migrate the current week, legacy history,
@@ -350,7 +381,9 @@ export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
             // inactive source. A hint never resolves blockers by itself.
             const completedArchive=s.kind==='cycle'&&saved?.done===true?
                 await reviewCompletedLegacyCycleArchive(storage,p,s.id):null;
+            const inactiveArchive=s.kind==='cycle'&&s.issues.length?await reviewInactiveLegacyCycleArchive(storage,p,s.id):null;
             return {kind:s.kind,id:s.id,name,programCount:s.programIds.length,historyRows:s.historyRows,
+                ...(inactiveArchive?.status==='inactive_cycle_archive_review'?{inactiveArchiveReady:true}:{}),
                 ...(completedArchive?.status==='completed_cycle_archive_review'?{completedArchiveReady:true}:{}),
                 current:p.activeSource?.kind===s.kind&&p.activeSource?.id===s.id,issues:[...s.issues],nextWorkout,
                 ...(typeof parsed.warmupCard==='boolean'?{savedWarmupChecklist:parsed.warmupCard?'yes':'no'}:{}),
@@ -358,7 +391,7 @@ export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
         }));
         if(!ownership.writable()||!sameRaw(original,readRaw(storage)))return fail('LEGACY_LIBRARY_INVENTORY_STALE');
         return {status:'initial_transfer_inventory_ready',sources,history:structuredClone(p.history),
-            draftCount:p.drafts.length,customExerciseCount:p.customExerciseCount,gymCount:p.gymCount,
+            draftCount:p.drafts.length,...(p.drafts.length?{draftIds:[...p.drafts]}:{}),customExerciseCount:p.customExerciseCount,gymCount:p.gymCount,
             blockers:structuredClone(p.blockers),inventoryFingerprint:inventory.inventoryFingerprint,
             activationBlocked:true,mayWrite:false};
     }catch(error){return fail('LEGACY_LIBRARY_INVENTORY_FAILED',String(error?.message??error));}
@@ -380,7 +413,7 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
             return fail('LEGACY_LIBRARY_INVENTORY_STALE');
         // Only exact, explicitly accepted continuous dispositions may resolve source blockers.
         // Global blockers still refuse before construction.
-        if(p.blockers.some(b=>b.reason!=='LEGACY_SOURCE_REQUIRES_REVIEW'))return fail('LEGACY_LIBRARY_BLOCKERS_REQUIRE_RESOLUTION');
+        if(p.blockers.some(b=>!['LEGACY_SOURCE_REQUIRES_REVIEW','LEGACY_UNSAVED_PROGRAM_DRAFTS'].includes(b.reason)))return fail('LEGACY_LIBRARY_BLOCKERS_REQUIRE_RESOLUTION');
         const identity=x=>JSON.stringify([x.kind,x.sourceId??x.id]);
         if(!Array.isArray(choices)||!choices.length||choices.length!==p.sources.length||
             new Set(choices.map(identity)).size!==choices.length||
@@ -389,7 +422,7 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
         const parsed=parseStoredData(original.store),requests=[];
         for(const s of p.sources){
             const q=choices.find(q=>identity(q)===identity(s));
-            if(q.disposition==='archive_completed_cycle'){
+            if(archiveOnlyDisposition(q)){
                 if(s.kind!=='cycle')return fail('COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE');
                 requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition});continue;
             }
@@ -431,6 +464,11 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
                     includeWarmups:q.includeWarmups,allowSupersets:programs.every(x=>x.nextEngine?.request?.restrictions?.allowSupersets===true&&!x.config?.noSupersets)
                 }});
         }
+        if(p.drafts.length){
+            if(!choices.every(q=>Array.isArray(q.archiveDraftIds)&&JSON.stringify(q.archiveDraftIds)===JSON.stringify(p.drafts)))
+                return fail('EXACT_DRAFT_ARCHIVE_CONSENT_REQUIRED');
+            for(const request of requests)request.archiveDraftIds=[...p.drafts];
+        }
         const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
         if(batch.status!=='legacy_library_candidates_reviewed')return batch;
         if(p.blockers.length){
@@ -451,7 +489,7 @@ export async function reviewInitialTransferProgramming(storage,options={}){
             const entry={kind:r.kind,id:r.sourceId,status:r.status};
             if(r.status==='source_unresolved')return {...entry,reason:r.reason,
                 detailReason:typeof r.detail?.reason==='string'?r.detail.reason:null};
-            if(r.status==='completed_cycle_archived')return {...entry,historyRows:r.evidence.historyRows};
+            if(archiveOnlyResult(r))return {...entry,historyRows:r.evidence.historyRows};
             return {...entry,protectedThrough:r.protectedThrough??null,
                 ...(r.continuousRehearsal?{continuousRehearsal:true,mode:r.candidate.mode,renewalRequirements:structuredClone(r.candidate.renewalRequirements)}:{}),
                 weeks:r.candidate.plan.weeks.map((w,i)=>({legacyWeek:r.candidate.mapping[i].legacyAbsoluteWeek,

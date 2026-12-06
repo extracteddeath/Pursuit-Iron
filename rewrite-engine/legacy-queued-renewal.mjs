@@ -215,7 +215,8 @@ async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedCh
         minutesDelta:Math.round((next.minutes-baseline.minutes)*10)/10,
         doseLoss:ids.filter(id=>next.dose[id]<baseline.dose[id]).map(id=>({id,before:baseline.dose[id],after:next.dose[id],delta:next.dose[id]-baseline.dose[id]}))});
     const freshComparison=compare(initial);
-    const input={...clone(queue.construction.input),catalog:canonicalCatalog,predecessorWeek:productive};
+    const input={...clone(queue.construction.input),catalog:canonicalCatalog,predecessorWeek:productive,
+        ...(productive.sessions.some(s=>s.executionGroups?.length)?{carryPairPredecessor:true}:{})};
     const topology=w=>JSON.stringify(w.sessions.map(s=>[s.dayId,s.intent??null]));
     const splitChanged=topology(productive)!==topology(queue.preview.weeks[0]),frequencyChanged=productive.sessions.length!==queue.preview.weeks[0].sessions.length;
     const topologyReview={splitChanged,frequencyChanged,

@@ -47,8 +47,8 @@ export function reviewContinuousTransition({configuration,previous,weeks,userDir
         const changed=new Set();
         if(before.sessions.length!==after.sessions.length)changed.add('frequency');
         if(!eq(schedule(before),schedule(after)))changed.add('split');
-        const sameGroups=eq(groups(before),groups(after))||reviewedPairDoseChange===true&&
-            before.sessions.length===after.sessions.length&&before.sessions.every((s,i)=>samePairIntentAfterDoseChange(s,after.sessions[i]));
+        const sameGroups=eq(groups(before),groups(after))||(reviewedPairDoseChange===true||reviewedPairDoseChange==='phase')&&
+            before.sessions.length===after.sessions.length&&before.sessions.every((s,i)=>samePairIntentAfterDoseChange(s,after.sessions[i],{allowPhaseTimingChange:reviewedPairDoseChange==='phase'}));
         if(!eq(orderedRoster(before),orderedRoster(after))||!sameGroups)changed.add('exercises');
         if(!eq(counts(before),counts(after)))changed.add('volume');
         if(before.phase!==after.phase){

@@ -3,6 +3,7 @@ import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {selectWeekTechniques} from './automatic-techniques.mjs';
+import {reserveRenewalPairs} from './pair-policy.mjs';
 
 // Candidate cycle review, not issuance. Each week gets its explicit policy
 // BEFORE construction; no post-projection multiplier or repair pass. A
@@ -219,6 +220,11 @@ export function constructCycle(input){
                     if(retained.status!=='retention_ready')return fail('PROTECTED_ADAPTATION_RETENTION_REFUSED',{...where,retained},completed);
                     policy=retained.policy;
                 }
+            }
+            if(input.carryPairPredecessor===true&&!source){
+                const reserved=reserveRenewalPairs(policy,input.predecessorWeek,input.catalog);
+                if(reserved.status!=='pair_renewal_ready')return fail('PAIR_RENEWAL_CONSTRUCTION_REFUSED',{...where,reserved},completed);
+                policy=reserved.policy;
             }
             const requirements=policy.minimumPreviousDoseRatios??[];
             if(!Array.isArray(requirements)||requirements.some(v=>!v||typeof v.id!=='string'||!ratio(v.permille))||

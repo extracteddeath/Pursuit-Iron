@@ -122,7 +122,7 @@ export function reviewSupersetOpportunities(weeks,catalog,{allowSupersets=false,
 // An approved dose change may change a superset's number of rounds, not
 // its membership, order, transition, active time or prescribed rest.
 // Both schedules must be independently reproducible from their own rows.
-export function samePairIntentAfterDoseChange(before,after){
+export function samePairIntentAfterDoseChange(before,after,{allowPhaseTimingChange=false}={}){
     const a=before?.executionGroups??[],b=after?.executionGroups??[];
     if(a.length!==b.length||before?.dayId!==after?.dayId)return false;
     const eq=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
@@ -131,7 +131,10 @@ export function samePairIntentAfterDoseChange(before,after){
         if(!next||g.id!==next.id||g.kind!==next.kind||g.dayId!==next.dayId||
             !eq(g.optionIds,next.optionIds))return false;
         if(g.kind==='ordered_sequence'){
-            if(!eq(g,next)||g.schedule!==null)return false;
+            if(!eq(g,next)||g.schedule!==null||g.optionIds.some(id=>{
+                const x=before.exercises.find(e=>e.slotId===id),y=after.exercises.find(e=>e.slotId===id);
+                return !x||!y||x.exerciseId!==y.exerciseId;
+            }))return false;
             continue;
         }
         if(g.kind!=='superset'||!g.schedule||!next.schedule||
@@ -139,7 +142,7 @@ export function samePairIntentAfterDoseChange(before,after){
         const source=g.optionIds.map(id=>before.exercises.find(e=>e.slotId===id));
         const target=g.optionIds.map(id=>after.exercises.find(e=>e.slotId===id));
         if(source.some((e,j)=>!e||!target[j]||e.exerciseId!==target[j].exerciseId||
-            e.activeSeconds!==target[j].activeSeconds||e.prescription.restSeconds!==target[j].prescription.restSeconds))return false;
+            !allowPhaseTimingChange&&(e.activeSeconds!==target[j].activeSeconds||e.prescription.restSeconds!==target[j].prescription.restSeconds)))return false;
         for(const [rows,group] of [[source,g],[target,next]]){
             const [x,y]=rows;
             if(x.sets!==y.sets)return false;
@@ -149,4 +152,60 @@ export function samePairIntentAfterDoseChange(before,after){
         }
     }
     return true;
+}
+
+/* An approval-bound phase transition reserves exact pair membership before
+ * allocation. Use the destination prescription policy, not stale source
+ * phase parameters. No pair-specific dose reduction is authorized here.
+ */
+export function reserveRenewalPairs(policy,source,catalog){
+    const sourceGroups=source?.sessions?.flatMap(s=>(s.executionGroups??[]).map(g=>({s,g})));
+    if(!sourceGroups)return fail('PAIR_RENEWAL_SOURCE_REQUIRED');
+    if(!sourceGroups.length)return {status:'pair_renewal_ready',policy};
+    if(source.audit?.status!=='pass'||!Array.isArray(policy.visits)||policy.pairs?.length)
+        return fail('PAIR_RENEWAL_SOURCE_OR_DESTINATION_CONFLICT');
+    const visits=structuredClone(policy.visits),defs=new Map(catalog.map(e=>[e.id,e])),pairs=[];
+    const used=new Set();
+    for(const {s,g} of sourceGroups){
+        if(!['ordered_sequence','superset'].includes(g.kind)||g.optionIds.length!==2)
+            return fail('PAIR_RENEWAL_SOURCE_INVALID',g.id);
+        const rows=g.optionIds.map(id=>s.exercises.find(e=>e.slotId===id));
+        if(rows.some(e=>!e||e.prescription.advancedTechnique||e.prescription.percentageProtocol||
+            e.prescription.legacyPercentageReference||e.prescription.legacyAdvancedProgression))
+            return fail('PAIR_RENEWAL_PROTOCOL_REVIEW_REQUIRED',g.id);
+        const selected=[];
+        for(const e of rows){
+            const matching=visits.filter(v=>v.dayId===s.dayId&&v.exerciseId===e.exerciseId);
+            if(matching.length!==1||used.has(matching[0])||matching[0].techniqueType!==undefined||
+                visits.some(v=>v!==matching[0]&&v.id===e.slotId))
+                return fail('PAIR_RENEWAL_MEMBER_UNAVAILABLE',{groupId:g.id,dayId:s.dayId,exerciseId:e.exerciseId});
+            const v=matching[0];used.add(v);selected.push(v);
+        }
+        // Strength anchors already have an explicitly selected destination
+        // dose. Ordinary accessories retain the actual source count; do not
+        // clamp it down to manufacture a feasible phase.
+        const counts=rows.map((e,i)=>selected[i].role.endsWith('_strength')?selected[i].requiredSets:e.sets);
+        if(counts.some((n,i)=>!int(n,1,20)||n<selected[i].requiredSets||
+            n>selected[i].maximumSets||n<selected[i].minimumVisitSets))
+            return fail('PAIR_RENEWAL_DESTINATION_DOSE_REVIEW_REQUIRED',{groupId:g.id,counts,
+                bounds:selected.map(v=>[Math.max(v.requiredSets,v.minimumVisitSets),v.maximumSets])});
+        if(g.kind==='superset'&&(policy.allowSupersets!==true||counts[0]!==counts[1]))
+            return fail('PAIR_RENEWAL_JOINT_DOSE_REVIEW_REQUIRED',g.id);
+        for(const [i,v] of selected.entries()){
+            v.id=rows[i].slotId;v.requiredSets=v.minimumVisitSets=v.maximumSets=counts[i];v.balanceProtected=true;
+        }
+        if(g.kind==='ordered_sequence'&&selected[0].exclusiveGroup&&selected[0].exclusiveGroup===selected[1].exclusiveGroup){
+            const family=selected[0].exclusiveGroup;
+            if(visits.some(v=>!selected.includes(v)&&v.dayId===s.dayId&&v.exclusiveGroup===family&&(v.requiredSets>0||used.has(v))))
+                return fail('PAIR_RENEWAL_REQUIRED_FAMILY_CONFLICT',g.id);
+            for(let i=visits.length-1;i>=0;i--)if(!selected.includes(visits[i])&&visits[i].dayId===s.dayId&&visits[i].exclusiveGroup===family)visits.splice(i,1);
+            delete selected[1].exclusiveGroup;
+        }
+        pairs.push({id:g.id,kind:g.kind,optionIds:[...g.optionIds],...(g.kind==='superset'?{transitionSeconds:g.schedule?.transitionSeconds}:{})});
+    }
+    const compatible=validateCatalogPairs({...policy,pairs},visits,defs);
+    if(compatible.status!=='pairs_ready')return compatible;
+    const checked=normalizePairs(pairs,visits.map(v=>({...v,barbell:defs.get(v.exerciseId)?.flags?.barbell})));
+    if(checked.status!=='pairs_ready')return checked;
+    return {status:'pair_renewal_ready',policy:{...policy,visits,pairs}};
 }

@@ -578,3 +578,49 @@ test('reviewed high-volume direct chest bounds and exact muscle priorities survi
         operations:4,chest:dose(p).map(t=>t.actual/1000),savedBounds:p.preferences.reviewedDoseBounds,
         priorityMutationRejected:true,unapprovedDefaultChange:false}));
 });
+
+test('authored sequential group reserves exact member identities through real phase construction',async()=>{
+    const w=await start(false),plan=w.plans[0],exit=plan.weeks.at(-1);
+    const simulated=structuredClone(w);delete simulated.plans[0].calendar;
+    for(const week of simulated.plans[0].weeks)week.status='completed';
+    simulated.coachingReceipts=receipts(simulated.plans[0]);
+    const baseline=await reviewPlanOperation(simulated,nextRequest(simulated));
+    assert.equal(baseline.status,'operation_review',JSON.stringify(baseline.detail));
+    const nextWeeks=baseline.proposal.plan.weeks.slice(plan.weeks.length);
+    // Choose actual source members that the independently constructed
+    // destination already uses, avoiding a deliberately infeasible test.
+    let selected;
+    for(const day of exit.sessions){
+        const compatible=day.exercises.filter(e=>e.prescription.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&
+            nextWeeks.every(n=>n.sessions.find(s=>s.dayId===day.dayId)?.exercises.some(x=>x.exerciseId===e.exerciseId&&x.sets===e.sets)));
+        if(compatible.length>=2){selected={day,rows:compatible.slice(-2)};break;}
+    }
+    assert.ok(selected,'phase fixture needs two compatible retained accessories');
+    const {day,rows}=selected;
+    const reviewed=await reviewPlanOperation(w,{operation:'edit_exercise_pair',sourcePlanId:plan.id,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,catalog:EXERCISES,
+        pairEdit:{action:'upsert',kind:'ordered_sequence',weekIds:[exit.id],dayId:day.dayId,groupId:'phase-finisher',optionIds:rows.map(e=>e.slotId)}});
+    assert.equal(reviewed.status,'operation_review',JSON.stringify({reason:reviewed.reason,detail:reviewed.detail}));
+    const applied=await accept(w,reviewed);assert.equal(applied.status,'operation_applied_for_persistence');
+    const completed=applied.workspace,p=completed.plans[0];
+    // This is the established phase-selection fixture's observation
+    // contract; actual issued/replayed workouts have separate acceptance.
+    delete p.calendar;
+    for(const week of p.weeks)week.status='completed';
+    completed.coachingReceipts=receipts(p);
+    const before=structuredClone(completed);
+    const next=await reviewPlanOperation(completed,nextRequest(completed));
+    assert.equal(next.status,'operation_review',JSON.stringify({reason:next.reason,detail:next.detail}).slice(0,16000));
+    const appended=next.proposal.plan.weeks.slice(p.weeks.length);
+    assert.equal(appended.length,3);
+    for(const week of appended){
+        const d=week.sessions.find(s=>s.dayId===day.dayId),g=d.executionGroups.find(g=>g.id==='phase-finisher');
+        assert.deepEqual(g.optionIds,rows.map(e=>e.slotId));assert.equal(g.kind,'ordered_sequence');assert.equal(g.schedule,null);
+        assert.deepEqual(g.optionIds.map(id=>d.exercises.find(e=>e.slotId===id).exerciseId),rows.map(e=>e.exerciseId));
+        assert.deepEqual(g.optionIds.map(id=>d.exercises.find(e=>e.slotId===id).sets),rows.map(e=>e.sets));
+        assert.equal(week.audit.status,'pass');
+    }
+    assert.equal((await accept(completed,next)).status,'operation_applied_for_persistence');
+    assert.deepEqual(completed,before);
+    console.log('COACH_PHASE_AUTHORED_PAIR_RENEWAL',JSON.stringify({weeks:appended.length,sets:appended.map(w=>w.audit.workingSets),members:rows.map(e=>e.exerciseId),sourceUnchanged:true}));
+});

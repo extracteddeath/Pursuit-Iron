@@ -73,7 +73,7 @@ const executable=w=>({blockId:w.blockId,phase:w.phase,weekInBlock:w.weekInBlock,
 // construction path (swap, deload removal, renewal) invalidates reuse.
 async function captureConstructionRecipe(plan,construction){
     const {catalog,...input}=structuredClone(construction.input);
-    for(const key of ['predecessorWeek','retentionWeeks','lockedWeeks','retainProtectedPredecessor','swapRetentionWeeks'])
+    for(const key of ['predecessorWeek','retentionWeeks','lockedWeeks','retainProtectedPredecessor','swapRetentionWeeks','carryPairPredecessor'])
         delete input[key];
     return {schemaVersion:1,kind:construction.kind,policyVersion:plan.policyVersion,
         catalogFingerprint:await fingerprint(catalog),preferencesFingerprint:await fingerprint(plan.preferences),
@@ -195,7 +195,7 @@ function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWi
     for(const session of before.sessions)if(session.executionGroups?.length||before.reviewedPairEdit===true){
         const next=after.sessions.find(s=>s.dayId===session.dayId);
         if(!next||!same(session.executionGroups??[],next.executionGroups??[])&&
-            !(reviewedPairDoseChange&&samePairIntentAfterDoseChange(session,next)))return 'PROTECTED_GROUP_CHANGED:'+session.dayId;
+            !(reviewedPairDoseChange&&samePairIntentAfterDoseChange(session,next,{allowPhaseTimingChange:reviewedPairDoseChange==='phase'})))return 'PROTECTED_GROUP_CHANGED:'+session.dayId;
     }
     return null;
 }
@@ -383,11 +383,12 @@ async function reviewLegacyQueuedRoundOperation(workspace,request,source){
         id:source.id+':week:'+(offset+i+1),status:'planned',protectedSlotIds:[]}));
     if(!appended.length||appended.some(w=>w.prescriptionStatus!=='prescribed_for_review'||w.audit?.status!=='pass'||!bySlot(w)))
         return fail('QUEUED_EXECUTABLE_AUDIT_REQUIRED');
+    const reviewedPairDoseChange=baseline.sessions.some(s=>s.executionGroups?.length)?'phase':false;
     const transition=reviewContinuousTransition({configuration:source.continuous,previous:exit,weeks:appended,
-        userDirectedChanges:request.userDirectedChanges??[]});
+        userDirectedChanges:request.userDirectedChanges??[],reviewedPairDoseChange});
     if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
     for(const w of appended){
-        const conflict=checkProtection(exit,w)||checkProtection(baseline,w);
+        const conflict=checkProtection(exit,w,null,null,null,reviewedPairDoseChange)||checkProtection(baseline,w,null,null,null,reviewedPairDoseChange);
         if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
         w.protectedSlotIds=[...new Set([...protectedSlots(exit),...protectedSlots(baseline)])].sort(order);
         const selections=inheritedSwapSelections(w,baseline,exit);
@@ -1002,7 +1003,7 @@ async function reviewPlanOperationOnce(workspace,request){
         }else if(request.exerciseSwap!==undefined)return fail('INVALID_SWAP_SCOPE');
         delete constructionInput.predecessorWeek;
         delete constructionInput.retentionWeeks;delete constructionInput.lockedWeeks;
-        delete constructionInput.retainProtectedPredecessor;
+        delete constructionInput.retainProtectedPredecessor;delete constructionInput.carryPairPredecessor;
         delete constructionInput.swapRetentionWeeks;
         // A compatible exact swap changes the movement, not the existing
         // prescription metadata (including its rep-range provenance).
@@ -1063,6 +1064,8 @@ async function reviewPlanOperationOnce(workspace,request){
                     return fail('PRE_PEAK_PRODUCTIVE_BASELINE_REQUIRED');
                 constructionInput.predecessorWeek=baseline;
             }else constructionInput.predecessorWeek=exit;
+            if(phaseSelection&&constructionInput.predecessorWeek.sessions.some(s=>s.executionGroups?.length))
+                constructionInput.carryPairPredecessor=true;
             // An observed same-phase adaptation must reserve the complete
             // protected predecessor rows before construction. Never trust a
             // caller-supplied retention source or bypass final protection.
@@ -1088,7 +1091,8 @@ async function reviewPlanOperationOnce(workspace,request){
                 return fail('CONTINUOUS_BLOCK_ID_CONFLICT');
             const appended=weeks.map((w,i)=>({...structuredClone(w),absoluteWeek:offset+i+1,
                 id:id+':week:'+(offset+i+1),status:'planned',protectedSlotIds:[]}));
-            const reviewedPairDoseChange=['review_recovery_week','review_productive_restoration'].includes(adaptation?.action);
+            const reviewedPairDoseChange=phaseSelection&&constructionInput.carryPairPredecessor===true?'phase':
+                ['review_recovery_week','review_productive_restoration'].includes(adaptation?.action);
             const transition=reviewContinuousTransition({configuration:source.continuous,
                 previous:source.weeks.at(-1),weeks:appended,userDirectedChanges:request.userDirectedChanges??[],reviewedPairDoseChange});
             if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);

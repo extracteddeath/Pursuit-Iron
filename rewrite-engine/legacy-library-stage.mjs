@@ -52,7 +52,8 @@ export async function verifyLibraryStageArchive(w){
         for(const r of a.batch.results){
             const identity=JSON.stringify([r.kind,r.sourceId]);
             const source=a.inventory.sources.find(s=>s.kind===r.kind&&s.id===r.sourceId);
-            if(seen.has(identity)||!source||(!r.continuousRehearsal&&source.issues.length))return false;
+            if(seen.has(identity)||!source||(r.continuousRehearsal!==true&&source.issues.length)||
+                (r.continuousRehearsal!==undefined&&r.continuousRehearsal!==true))return false;
             if(r.continuousRehearsal===true){
                 if(r.status!=='suffix_reviewed'||r.continuousRequest?.disposition!=='migrate_continuous_rehearsal'||
                     r.continuousRequest.sourceId!==r.sourceId||r.continuousRequest.kind!==r.kind||r.continuousRequest.newPlanId!==r.newPlanId||

@@ -1457,6 +1457,43 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     assert.equal(r.proposal.renewalConstraintReview.completedBoundaryVerified,false);
     assert.equal(r.activationBlocked,true);
     assert.equal(data.get('wpb:v1'),raw);
+    // Exercise the real complete-library staging/consent path for this
+    // source. Explicitly permit restoration; default Guided remains locked.
+    const {ownership:unusedOwner,baseCatalog:unusedCatalog,inventoryFingerprint:unusedFingerprint,...intent}=options;
+    const requests=[{...intent,disposition:'migrate_continuous_rehearsal',configuration:continuousPreset('guided',{
+        volume:true,phase:true,exercises:true,deload:true}).configuration}];
+    let shadow={revision:0,plans:[],history:[],activeWorkout:null};
+    const db={read:async()=>structuredClone(shadow),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==shadow.revision||expected.fingerprint!==await fingerprint(shadow))return false;
+        shadow=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const args={ownership,inventory,baseCatalog:EXERCISES,requests};
+    const stagedReview=await reviewLibraryStage(shadow,storage,args);
+    assert.equal(stagedReview.status,'library_stage_review',JSON.stringify({reason:stagedReview.reason,detail:stagedReview.detail}));
+    assert.equal((await commitLibraryStage(db,storage,{...args,review:stagedReview,approval:{accepted:false,fingerprint:stagedReview.approvalFingerprint},operationId:'endless-stage'})).reason,'EXACT_LIBRARY_STAGE_APPROVAL_REQUIRED');
+    assert.equal(shadow.revision,0);
+    const staged=await commitLibraryStage(db,storage,{...args,review:stagedReview,approval:{accepted:true,fingerprint:stagedReview.approvalFingerprint},operationId:'endless-stage'});
+    assert.equal(staged.status,'library_stage_committed',JSON.stringify({reason:staged.reason,detail:staged.detail}));
+    const calendarChoices=[{planId:options.newPlanId,mode:'flexible'}],today='2026-12-01';
+    const cutover=await reviewLibraryCutoverContinuity(shadow,storage,{ownership,baseCatalog:EXERCISES,requests,today,calendarChoices});
+    assert.equal(cutover.status,'library_cutover_continuity_review',JSON.stringify({reason:cutover.reason,detail:cutover.detail}));
+    const {commitReviewedLibraryMaterialization,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    const materialized=await commitReviewedLibraryMaterialization(db,storage,{ownership,baseCatalog:EXERCISES,requests,today,calendarChoices,
+        review:cutover,approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'endless-materialize'});
+    assert.equal(materialized.status,'library_materialized',JSON.stringify({reason:materialized.reason,detail:materialized.detail}));
+    assert.equal(await verifyLibraryMaterialization(JSON.parse(JSON.stringify(shadow))),true);
+    const live=shadow.plans[0];assert.equal(live.continuous.preset,'guided');assert.equal(live.legacyContinuousRehearsal.activationBlocked,true);
+    assert.deepEqual(live.weeks,r.proposal.plan.weeks);
+    const {reviewBrowserEngineHandoff}=await import('./browser-engine-authority.mjs');
+    assert.equal((await reviewBrowserEngineHandoff(shadow,storage,ownership,{operationId:'endless-handoff'})).reason,'LEGACY_CONTINUOUS_RENEWAL_AUTHORITY_REQUIRED');
+    const {EXERCISES:canonical}=await import('../modules/next-engine/exercise-db.js');
+    const controller=createBrowserTrainingController(db);
+    const renew=()=>controller.reviewLegacyContinuousRenewal({planId:live.id,expectedWorkspaceRevision:shadow.revision,
+        asOf:Date.parse('2026-12-20T15:00Z'),blockId:'endless-restored'},canonical);
+    assert.equal((await renew()).reason,'EXACT_COMPLETED_CONTINUOUS_SOURCE_BOUNDARY_REQUIRED');
+    assert.equal(data.get('wpb:v1'),raw);
+    console.log('LEGACY_ENDLESS_MATERIALIZATION_ACCEPTANCE',JSON.stringify({source:program.id,weeks:live.weeks.length,
+        currentCursor:calendarToday(live,today).next.dayId,authorityBlocked:true,rawUnchanged:true}));
     // Any partial or ambiguous wave remains blocked, even if the current
     // repeated week number would be legal in a fixed-plan migration.
     const day=program.days[0];

@@ -1679,7 +1679,7 @@ export function RewriteTrainingScreen({session}){
             h('p',{className:'wpb-rewrite-support'},phasePurpose(week.phase)),
             week.sessions.map(day=>h('section',{key:day.dayId,'data-plan-session':day.dayId},
                 h('h4',null,label(day.dayId)),
-                h('ul',null,day.exercises.map(e=>h('li',{key:e.slotId},
+                h('ul',null,day.exercises.map(e=>h('li',{key:e.slotId,'data-plan-slot':e.slotId},
                     label(e.exerciseId)+' · '+e.sets+' sets',
                     week.status==='planned'&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
                         action('Find alternatives',()=>loadAlternatives(week.id,day.dayId,e.slotId),busy||!!active)))))))),

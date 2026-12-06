@@ -81,6 +81,7 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
+        let automaticFixture;
         // Exercise the actual automatic builder form, not the explicit
         // fixture above. Match a validated novice/full-body intent.
         {
@@ -142,7 +143,9 @@ export async function runBrowserWorkspacePilot(){
                     plan.preferences.experience==='novice'&&plan.preferences.volumeApproach==='minimalist'&&
                     same(created.plans.find(x=>x.id===p.id),p),
                     'actual builder persists audited automatic plan without modifying original');
-                check((await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready','builder recipe supports reconstruction');
+                const automaticSaved=await restoreSavedConstruction(plan,EXERCISES);
+                check(automaticSaved.status==='saved_construction_ready','builder recipe supports reconstruction');
+                automaticFixture=automaticSaved.construction;
                 (await waitFor(()=>button('Undo last settings change'),'undo newly created plan')).click();
                 await waitFor(()=>!button('Undo last settings change')&&button('Create plan'),'builder undo');
                 w=await store.read();p=w.plans[0];
@@ -760,10 +763,97 @@ export async function runBrowserWorkspacePilot(){
         const afterDeload=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(afterDeload,await store.read()),'deload undo survives cold reopen');
+        // Reuse the actual automatic builder recipe in the same persisted
+        // workspace, which now has completed training and other saved plans.
+        // The swap is not authorized by a synthetic template or fake audit.
+        const autoBaseline=await store.read();
+        const autoCreate=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:autoBaseline.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'browser-automatic-swap',preferences:automaticFixture.preferences,
+            construction:automaticFixture,calendar:{mode:'flexible'},recordConstructionRecipe:true});
+        check(autoCreate.status==='operation_review','automatic swap fixture '+JSON.stringify(autoCreate).slice(0,1500));
+        const autoCreated=await controller.acceptPlan(autoCreate,{accepted:true,fingerprint:autoCreate.approvalFingerprint},'browser-automatic-swap-create');
+        check(autoCreated.status==='transaction_committed','automatic swap fixture committed');
+        const autoSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>endSample,
+            newId:()=> 'automatic-swap-ui-'+(++visualIds)});
+        await autoSession.select('browser-automatic-swap');
+        const autoBefore=await store.read(),autoPlan=autoBefore.plans.find(p=>p.id==='browser-automatic-swap');
+        const firstWeek=autoPlan.weeks[0],asOf=endSample.wallMs;
+        let exactChoice=null,refusals=[];
+        for(const day of firstWeek.sessions)for(const row of day.exercises){
+            if(exactChoice||!['hypertrophy_compound','hypertrophy_isolation'].includes(row.prescription.role))continue;
+            const scope={workspaceRevision:autoBefore.revision,planId:autoPlan.id,weekId:firstWeek.id,dayId:day.dayId,slotId:row.slotId,catalog:EXERCISES,asOf};
+            const ranked=await controller.readExerciseAlternatives(scope);
+            if(ranked.replacementScope!=='unissued_automatic_block')continue;
+            for(const candidate of ranked.candidates){
+                const request={...scope,exerciseId:candidate.exerciseId};
+                const review=await controller.reviewSavedExerciseSwap(request);
+                if(review.status==='operation_review'){exactChoice={request,review,row};break;}
+                refusals.push({slot:row.slotId,exercise:candidate.exerciseId,reason:review.reason,detail:review.detail});
+            }
+        }
+        check(exactChoice,'no actual compatible automatic block replacement: '+JSON.stringify(refusals).slice(0,16000));
+        check(same(autoBefore,await store.read()),'all automatic swap reviews remain read only');
+        const autoHost=document.createElement('div');document.body.append(autoHost);
+        const autoRoot=createRoot(autoHost);
+        const autoButton=text=>[...autoHost.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
+        const waitAuto=async(predicate,message)=>{
+            const until=performance.now()+30000;
+            while(performance.now()<until){const x=predicate();if(x)return x;await new Promise(r=>setTimeout(r,30));}
+            throw Error(message+' '+autoHost.textContent.slice(0,3000));
+        };
+        let autoSwapEvidence;
+        try{
+            autoRoot.render(createElement(RewriteTrainingScreen,{session:autoSession}));
+            (await waitAuto(()=>autoButton('Plan'),'automatic plan screen')).click();
+            const slot=()=>[...autoHost.querySelectorAll('[data-plan-slot]')].find(e=>e.dataset.planSlot===exactChoice.request.slotId);
+            const slotAction=()=>[...slot()?.querySelectorAll('button')??[]].find(b=>b.textContent==='Find alternatives'&&!b.disabled);
+            (await waitAuto(slotAction,'automatic selected slot alternatives')).click();
+            const candidateAction=()=>[...autoHost.querySelectorAll('[data-alternative-id]')].find(e=>e.dataset.alternativeId===exactChoice.request.exerciseId)
+                ?.querySelector('button:not(:disabled)');
+            (await waitAuto(candidateAction,'automatic ranked candidate')).click();
+            (await waitAuto(()=>autoButton('Apply reviewed replacement'),'automatic exact review')).click();
+            await waitAuto(()=>autoButton('Undo last plan change'),'automatic durable swap');
+            const swapped=await store.read(),plan=swapped.plans.find(p=>p.id===autoPlan.id);
+            check(plan.constructionRecipe.kind==='automatic'&&same(plan.constructionRecipe.input,autoPlan.constructionRecipe.input)&&
+                (await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready','automatic intent stays intact');
+            check(same(swapped.finishedWorkouts,autoBefore.finishedWorkouts)&&same(swapped.coachingReceipts,autoBefore.coachingReceipts)&&
+                same(swapped.plans.filter(p=>p.id!==plan.id),autoBefore.plans.filter(p=>p.id!==plan.id)),'swap retains all historical data and unrelated plans');
+            const verifyChoice=p=>p.weeks.every((w,i)=>{
+                const original=autoPlan.weeks[i],old=original.sessions.flatMap(s=>s.exercises).find(e=>e.slotId===exactChoice.row.slotId);
+                const row=w.sessions.flatMap(s=>s.exercises).find(e=>e.slotId===exactChoice.row.slotId);
+                return row&&same(row,{...old,exerciseId:exactChoice.request.exerciseId})&&
+                    w.protectedSlotIds.includes(row.slotId)&&w.audit.status==='pass'&&
+                    w.audit.workingSets>=original.audit.workingSets;
+            });
+            check(verifyChoice(plan),'automatic swap exact rows and protected choice');
+            const reconstructed=[];
+            for(const operation of ['optimize','refresh']){
+                const review=await autoSession.reviewReconstruction({workspaceRevision:swapped.revision,operation});
+                check(['operation_unchanged','operation_review'].includes(review.status),
+                    operation+' must reconstruct actual swapped automatic recipe '+JSON.stringify(review).slice(0,14000));
+                if(review.status==='operation_review'){
+                    check(verifyChoice(review.proposal.plan),operation+' retains exact chosen exercise and productive dose');
+                    check((await autoSession.acceptPlanSettings({fingerprint:review.approvalFingerprint,accepted:false})).reason===
+                        'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED','reconstruction remains consented');
+                }
+                reconstructed.push({operation,status:review.status});
+            }
+            check(same(swapped,await store.read()),'reconstruction previews do not mutate source');
+            (await waitAuto(()=>autoButton('Undo last plan change'),'automatic swap undo')).click();
+            await waitAuto(()=>!autoButton('Undo last plan change'),'automatic swap restored');
+            const undone=await store.read(),restored=undone.plans.find(p=>p.id===plan.id);
+            check(same({...restored,revision:autoPlan.revision},autoPlan)&&same(undone.finishedWorkouts,autoBefore.finishedWorkouts),
+                'automatic swap undo restores exact original recipe and history');
+            autoSwapEvidence={source:exactChoice.row.exerciseId,replacement:exactChoice.request.exerciseId,
+                weeks:plan.weeks.length,independentAudit:true,historyUnchanged:true,reconstructed,undo:true,refusedCandidates:refusals.length};
+        }finally{autoRoot.unmount();autoHost.remove();}
+        const finalAuto=await store.read();
+        store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(finalAuto,await store.read()),'automatic swap undo survives cold reopen');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

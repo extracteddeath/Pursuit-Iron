@@ -1,6 +1,6 @@
 import {builderDays} from './browser-builder-choices.mjs';
 import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
-import {planAutomaticCycle} from './automatic-intent.mjs';
+import {planAutomaticCycle,referenceAthleteBounds} from './automatic-intent.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {EXERCISES as canonicalCatalog} from '../modules/next-engine/exercise-db.js';
 import {fingerprint} from './plan-operations.mjs';
@@ -223,9 +223,48 @@ async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedCh
     const revised=measure(trial.proposal.weeks[0]);
     if(!revised)return unavailable('CONTINUITY_TRIAL_DOSE_AUDIT_REQUIRED');
     const revisedComparison=compare(revised);
+    // One detached, preference-only trial, not a revised athlete prescription.
+    // Preserve every reference minimum and maximum; never make an infeasible
+    // historical dose a hard floor. Compare actual executable results.
+    let dosePreferenceTrial={status:'not_needed',mayApply:false};
+    const targetIds=new Set(['direct.back','direct.lats','direct.upper_back','direct.rear_delts','direct.triceps',
+        'fractional.back','fractional.rear_delts','fractional.triceps','region.lats','region.upper_back']);
+    const deficits=revisedComparison.doseLoss.filter(d=>targetIds.has(d.id));
+    if(deficits.length&&topologyReview.explicitlyReviewed&&input.phases[0].phase==='hypertrophy_accumulation'&&
+        !(input.athlete.reviewedDoseBounds??[]).length){
+        const reference=referenceAthleteBounds(input.athlete);
+        if(reference.status==='bounds_ready'){
+            const proposed=reference.bounds.filter(b=>deficits.some(d=>d.id===b.id)).map(b=>({
+                id:b.id,min:b.min,max:b.max,preferred:Math.min(b.max,Math.max(b.preferred,Math.ceil(baseline.dose[b.id]*1000/850)))
+            })).filter(b=>b.preferred>reference.bounds.find(x=>x.id===b.id).preferred);
+            if(proposed.length){
+                const alternativeInput={...input,athlete:{...input.athlete,reviewedDoseBounds:proposed}};
+                const alternative=planAutomaticCycle(alternativeInput,{allowConstrainedReview:false});
+                if(alternative.status!=='cycle_constructed_for_review'){
+                    dosePreferenceTrial={status:'unresolved',reason:alternative.reason??'CONSTRUCTION_UNRESOLVED',
+                        proposedPreferences:proposed,mayApply:false};
+                }else{
+                    const actual=measure(alternative.proposal.weeks[0]);
+                    if(!actual){
+                        dosePreferenceTrial={status:'unresolved',reason:'EXECUTABLE_DOSE_AUDIT_REQUIRED',proposedPreferences:proposed,mayApply:false};
+                    }else{
+                        const comparison=compare(actual);
+                        const deficit=week=>[...targetIds].reduce((sum,id)=>sum+Math.max(0,(baseline.dose[id]??0)-(week.dose[id]??0)),0);
+                        const newLoss=ids.filter(id=>actual.dose[id]<Math.min(baseline.dose[id],revised.dose[id]));
+                        const improves=deficit(actual)<deficit(revised)&&!newLoss.length&&actual.workingSets>=Math.min(baseline.workingSets,revised.workingSets);
+                        dosePreferenceTrial={status:improves?'improved_for_separate_review':'no_nonregressive_improvement',
+                            proposedPreferences:proposed,initial:actual,comparison,newLoss,
+                            targetDeficitBefore:deficit(revised),targetDeficitAfter:deficit(actual),
+                            fingerprint:await fingerprint(alternative.proposal),
+                            workingSets:alternative.proposal.weeks.map(w=>w.audit.workingSets),mayApply:false};
+                    }
+                }
+            }else dosePreferenceTrial={status:'reference_preference_ceiling',mayApply:false};
+        }else dosePreferenceTrial={status:'unresolved',reason:reference.reason,mayApply:false};
+    }
     return {status:'queued_programming_continuity_review',sourceFingerprint,baseline,initial,freshComparison,topologyReview,
         predecessorAware:{status:'audited',fingerprint:await fingerprint(trial.proposal),initial:revised,comparison:revisedComparison,
-            workingSets:trial.proposal.weeks.map(w=>w.audit.workingSets)},
+            workingSets:trial.proposal.weeks.map(w=>w.audit.workingSets),dosePreferenceTrial},
         requiresSeparateDoseReview:freshComparison.doseLoss.length>0||freshComparison.workingSetsDelta<0||
             revisedComparison.doseLoss.length>0||revisedComparison.workingSetsDelta<0,
         mayApply:false};

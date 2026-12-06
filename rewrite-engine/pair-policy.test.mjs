@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {compilePairSchedule} from './pair-policy.mjs';
+import {compilePairSchedule,reviewSupersetOpportunities} from './pair-policy.mjs';
 import {catalogWeekContract} from './catalog-contract.mjs';
 import {constructWeek,auditConstructedWeek} from './construct-week.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
@@ -67,4 +67,29 @@ test('authored ordered sequence retains order without claiming time savings',()=
     const paired=realizePrescriptionRows(raw,phase,1,4,result.proposal.rows,raw.catalog);
     assert.equal(paired.status,'prescribed_for_review');
     assert.equal(paired.sessions[0].executionGroups[0].schedule.waitSeconds,35);
+});
+
+test('optional pair advisory preserves prescriptions, recovery, permission and audited time',()=>{
+    const raw=input();delete raw.pairs;raw.days[0].maximumSeconds=900;
+    const result=constructWeek(catalogWeekContract(raw).contract);
+    assert.equal(result.status,'constructed_for_review');
+    const sessions=realizePrescriptionRows(raw,phase,1,4,result.proposal.rows,raw.catalog).sessions;
+    const week={absoluteWeek:1,sessions,audit:result.proposal.audit,
+        constructionLimits:{swapPolicy:{allowSupersets:true,pairs:[]}}};
+    const before=structuredClone(week);
+    assert.equal(reviewSupersetOpportunities([week],raw.catalog),null);
+    const r=reviewSupersetOpportunities([week],raw.catalog,{allowSupersets:true,transitionSeconds:10});
+    assert.equal(r.appliedToPrescription,false);
+    assert.equal(r.auditedTimeCreditSeconds,0);
+    const pairs=r.weeks[0].sessions[0].pairs;
+    assert.equal(pairs.length,1);
+    assert.equal(pairs[0].schedule.savedSeconds,240);
+    assert.ok(pairs[0].schedule.recoverySecondsA>=90);
+    assert.ok(pairs[0].schedule.recoverySecondsB>=90);
+    assert.deepEqual(week,before);
+    week.constructionLimits.swapPolicy.allowSupersets=false;
+    assert.deepEqual(reviewSupersetOpportunities([week],raw.catalog,{allowSupersets:true}).weeks[0].sessions,[]);
+    week.constructionLimits.swapPolicy.allowSupersets=true;
+    week.protectedSlotIds=[sessions[0].exercises[0].slotId];
+    assert.deepEqual(reviewSupersetOpportunities([week],raw.catalog,{allowSupersets:true}).weeks[0].sessions,[]);
 });

@@ -1154,6 +1154,7 @@ export async function runBrowserAutoCoachPilot(){
         await reopen();
         // A reviewed myo-rep prescription with a different final actual
         // load from the first/top set and from the original issued target.
+        {
         const ampBefore=structuredClone(w),ampPrefs={focus:['triceps'],includeWarmups:false};
         const ampInput=structuredClone(pairInput);
         delete ampInput.allowSupersets;
@@ -1237,6 +1238,7 @@ export async function runBrowserAutoCoachPilot(){
                 same(w.finishedWorkouts.slice(0,-1),ampBefore.finishedWorkouts),'atomic extension receipts and preserved earlier actuals');
         }finally{root?.unmount();host.remove();}
         await reopen();
+        }
         w=coachFinished;
         return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};

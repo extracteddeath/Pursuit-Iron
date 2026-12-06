@@ -108,11 +108,22 @@ function bySlot(w){
 const manual=e=>e.userOwned===true||e.protected===true||
     e.prescription?.owner==='manual'||e.prescription?.progressionSelection?.source==='manual'||
     Object.values(e.prescription?.ownership??{}).includes('user');
-function protectedSlots(week){
+// A reviewed plan-wide method choice is not a manual set/rep prescription.
+// The only exception below is a verified queued recipe's reviewed phase
+// transition. Explicit row flags, slot locks, overrides and special protocols
+// are never reclassified; other operations retain their original protection.
+function methodPreferenceOnly(e,method){
+    const p=e.prescription,selection=p?.progressionSelection;
+    return !!method&&selection?.source==='manual'&&selection.method===method&&selection.reason==='EXPLICIT_METHOD_RETAINED'&&
+        e.userOwned!==true&&e.protected!==true&&p.owner!=='manual'&&!Object.values(p.ownership??{}).includes('user')&&
+        !p.percentageProtocol&&!p.legacyPercentageReference&&!p.legacyAdvancedProgression&&!p.legacyRepRangeException&&
+        !p.advancedTechnique&&!p.restAdjustment&&!p.straightCurve&&!p.strengthScheme;
+}
+function protectedSlots(week,planWideMethod=null){
     const slots=bySlot(week);
     if(!slots)return null;
     const ids=new Set(week.protectedSlotIds);
-    for(const [id,row] of slots)if(manual(row.exercise))ids.add(id);
+    for(const [id,row] of slots)if(manual(row.exercise)&&!methodPreferenceOnly(row.exercise,planWideMethod))ids.add(id);
     if([...ids].some(id=>!slots.has(id)))return null;
     return [...ids].sort(order);
 }
@@ -144,9 +155,9 @@ function inheritedSwapSelections(week,...sources){
     }
     return [...selected.values()].sort((a,b)=>order(a.slotId,b.slotId));
 }
-function checkProtection(before,after,recordedSwap=null,swapEvidence=null){
+function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWideMethod=null){
     if(!same(before.accessoryRecoverySlotIds??null,after.accessoryRecoverySlotIds??null))return 'PROTECTED_ACCESSORY_RECOVERY_CHANGED';
-    const ids=protectedSlots(before),a=bySlot(before),b=bySlot(after);
+    const ids=protectedSlots(before,planWideMethod),a=bySlot(before),b=bySlot(after);
     if(!ids||!a||!b)return 'INVALID_PROTECTED_ROSTER';
     for(const id of ids){
         if(b.has(id)&&same(a.get(id),b.get(id)))continue;
@@ -306,6 +317,26 @@ export async function reviewPlanOperation(workspace,request){
 function pendingLegacyQueue(workspace,source){
     return workspace.legacyLibraryStage?.batch?.results?.find(r=>r.continuousRehearsal===true&&
         r.newPlanId===source?.id&&r.candidate?.mode==='auto_coach'&&r.candidate.queuedPreferences!==null);
+}
+// Bind the method-only distinction to the exact consumed queued recipe,
+// not to a user-supplied boolean or an arbitrary manual progression row.
+async function queuedPhaseMethodPreference(workspace,source,input,selection,appended){
+    if(!selection||selection.fromPhase===selection.nextPhase||!source.legacyQueuedRenewal)return null;
+    const record=pendingLegacyQueue(workspace,source),queue=record?.candidate?.queuedRenewalReview,
+        consumed=source.legacyQueuedRenewal,recipe=source.constructionRecipe,method=queue?.construction?.input?.progressionMethod;
+    if(queue?.status!=='queued_renewal_review'||!['double','dynamic','linear','ladder'].includes(method)||
+        consumed.sourceQueueFingerprint!==queue.sourceQueueFingerprint||consumed.candidateFingerprint!==record.candidateFingerprint||
+        source.preferences.progressionMethod!==method||recipe?.kind!=='automatic'||recipe.policyVersion!==source.policyVersion||
+        !same(recipe.input,queue.construction.input)||recipe.inputFingerprint!==await fingerprint(recipe.input)||
+        recipe.preferencesFingerprint!==await fingerprint(source.preferences)||recipe.catalogFingerprint!==queue.catalogFingerprint||
+        queue.catalogFingerprint!==await fingerprint(input.catalog)||input.progressionMethod!==method||
+        Object.keys(recipe.input.progressionOverrides??{}).length||Object.keys(input.progressionOverrides??{}).length||
+        appended.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.progressionSelection?.method!==method||
+            e.prescription?.progressionSelection?.source!=='manual'||e.prescription?.progressionSelection?.reason!=='EXPLICIT_METHOD_RETAINED'))))
+        return null;
+    const {verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    if(!await verifyLibraryMaterialization(workspace))return null;
+    return method;
 }
 async function reviewLegacyQueuedRoundOperation(workspace,request,source){
     if(workspace.activeWorkout||source.legacyQueuedRenewal!==undefined||
@@ -940,13 +971,19 @@ async function reviewPlanOperationOnce(workspace,request){
                     asOf:request.asOf};
                 transition.coachPhaseRequest=structuredClone(request);
             }
-            // Preserve protected choices from the exit week on the entry
-            // week. New-phase changes to protected rows need separate review.
+            // Preserve explicit protected choices. A source-bound global
+            // progression preference remains exact in every new row, but
+            // must not freeze all phase-specific dose, effort or exercise
+            // selection. Exact approval replays this same distinction.
+            const queuedMethod=await queuedPhaseMethodPreference(workspace,source,constructionInput,phaseSelection,appended);
+            if(queuedMethod)transition.queuedPhaseMethodPreference={method:queuedMethod,
+                sourceQueueFingerprint:source.legacyQueuedRenewal.sourceQueueFingerprint,
+                preservesExplicitSlotLocks:true};
             for(const w of appended){
                 const prior=source.weeks.at(-1),baseline=constructionInput.predecessorWeek;
-                const conflict=checkProtection(prior,w)||checkProtection(baseline,w);
+                const conflict=checkProtection(prior,w,null,null,queuedMethod)||checkProtection(baseline,w,null,null,queuedMethod);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
-                w.protectedSlotIds=[...new Set([...protectedSlots(prior),...protectedSlots(baseline)])].sort(order);
+                w.protectedSlotIds=[...new Set([...protectedSlots(prior,queuedMethod),...protectedSlots(baseline,queuedMethod)])].sort(order);
                 const selections=inheritedSwapSelections(w,baseline,prior);
                 if(selections.length)w.exerciseSwapSelections=selections;
             }

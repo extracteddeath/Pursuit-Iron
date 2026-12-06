@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1098-r238b6e0466f3a1ca";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1099-r0d764392748ba3d8";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -183,6 +183,7 @@ const SHELL=[
   "./rewrite-engine/browser-training-view.mjs",
   "./rewrite-engine/browser-workspace-store.mjs",
   "./rewrite-engine/captured-gym-import.mjs",
+  "./rewrite-engine/captured-injury-import.mjs",
   "./rewrite-engine/catalog-contract.mjs",
   "./rewrite-engine/clock-training-evidence.mjs",
   "./rewrite-engine/coach-adaptation.mjs",
@@ -210,6 +211,7 @@ const SHELL=[
   "./rewrite-engine/legacy-app-source.mjs",
   "./rewrite-engine/legacy-calibration.mjs",
   "./rewrite-engine/legacy-capture.mjs",
+  "./rewrite-engine/legacy-continuous-transfer.mjs",
   "./rewrite-engine/legacy-effort-profile.mjs",
   "./rewrite-engine/legacy-injury-import.mjs",
   "./rewrite-engine/legacy-library-stage.mjs",
@@ -223,6 +225,7 @@ const SHELL=[
   "./rewrite-engine/legacy-prescription-review.mjs",
   "./rewrite-engine/legacy-profile-import.mjs",
   "./rewrite-engine/legacy-program-share.mjs",
+  "./rewrite-engine/legacy-queued-renewal.mjs",
   "./rewrite-engine/legacy-settings.mjs",
   "./rewrite-engine/legacy-starting-load.mjs",
   "./rewrite-engine/legacy-technique-bridge.mjs",

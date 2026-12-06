@@ -564,6 +564,10 @@ export async function runBrowserWorkspacePilot(){
             check(same(w.workoutClockAnchor,clockPreview.clockAnchor)&&same(w.activeWorkout.rows,clockPreview.rows),
                 'visual equipment review and consent issue the exact canonical targets');
             check(host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'visual workout shows exact issued row count');
+            const inputs=host.querySelector('.wpb-rewrite-set-inputs');
+            check(inputs&&inputs.querySelectorAll('input').length===3&&['load','reps','rir'].every(name=>inputs.querySelector('[name="'+name+'"]')),'compact logging retains all three exact input fields');
+            const progress=host.querySelector('.wpb-rewrite-workout-progress progress');
+            check(progress&&progress.max===Math.max(1,w.activeWorkout.rows.filter(r=>r.kind==='working').length)&&progress.value===w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status!=='pending').length,'workout progress uses exact resolved working rows');
             check(host.querySelectorAll('[data-prescription-explanation]').length===w.activeWorkout.issuance.exercises.length,'issued workout explanations visible');
             const clockRow=w.activeWorkout.rows[0];
             (await waitFor(()=>button('Show last performance'),'last performance control')).click();
@@ -961,6 +965,16 @@ export async function runBrowserAutoCoachPilot(){
         try{
             root.render(createElement(RewriteTrainingScreen,{session:ui}));
             (await waitFor(()=>button('Program'),'coach program navigation')).click();
+            await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
+            check(host.querySelector('[data-coach-summary]').textContent.includes('Next assessment at a completed training boundary.'),'unassessed plan does not claim assessment');
+            const permissionGrid=await waitFor(()=>host.querySelector('.wpb-rewrite-permission-grid'),'coach permission controls');
+            const toggles=[...permissionGrid.querySelectorAll('input[type="checkbox"]')];
+            const checked=toggles.map(x=>x.checked);
+            toggles[0].click();
+            await waitFor(()=>toggles[0].checked!==checked[0],'custom permission choice');
+            const custom=toggles.map(x=>x.checked);
+            (await waitFor(()=>button('Auto Coach'),'same coach preset choice')).click();
+            check(same([...host.querySelectorAll('.wpb-rewrite-permission-grid input')].map(x=>x.checked),custom),'same preset retains unsaved custom permission choice');
             (await waitFor(()=>button('Guided'),'coach preset choice')).click();
             (await waitFor(()=>button('Review coaching permissions'),'coach settings review')).click();
             await waitFor(()=>host.querySelector('[data-settings-review]'),'coach permissions preview');

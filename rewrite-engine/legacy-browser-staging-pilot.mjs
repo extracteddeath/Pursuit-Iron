@@ -164,6 +164,13 @@ try{
             await setBuilderField('Weekly split','ppl');
             await setBuilderField('Days per week','3');
             await setBuilderField('Maximum minutes per workout','40');
+            assert.ok(await page.evaluate(()=>{
+                const builder=document.querySelector('.wpb-rewrite-builder'),summary=builder?.querySelector('[data-builder-summary]');
+                const groups=[...builder?.querySelectorAll('legend')??[]].map(x=>x.textContent);
+                return groups.length===8&&groups.includes('Weekly schedule')&&groups.includes('Required strength lifts')&&
+                    summary?.textContent.includes('3 days/week · 40 min/workout')&&builder.querySelectorAll('.wpb-rewrite-day-sequence>div').length===3&&
+                    builder.scrollWidth<=builder.clientWidth+2;
+            }),'compact builder groups, exact selected summary, weekly sequence and no horizontal overflow');
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
             await clickText('Review new plan');
@@ -1684,6 +1691,7 @@ try{
                                     check(doc.querySelector('[data-performance-metric="heaviestLoad"]').innerText.includes(
                                         metric.toLocaleString(undefined,{maximumFractionDigits:2})+' '+original.actual.unit),
                                         'rendered PR is canonical corrected record');
+                                    check(doc.querySelector('.wpb-rewrite-record-grid [data-performance-metric="heaviestLoad"] strong')?.textContent.includes(metric.toLocaleString(undefined,{maximumFractionDigits:2})),'compact PR card retains verified metric');
                                     check(doc.querySelector('[data-performance-coverage]').innerText.includes('not verified lifetime PRs'),
                                         'archive coverage explicitly limits PR claims');
                                     check(JSON.stringify(await probe())===JSON.stringify(corrected),'progress reads do not mutate history');

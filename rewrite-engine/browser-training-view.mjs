@@ -65,7 +65,9 @@ function MuscleVolumeComparison({comparison}){
 function AppearanceSettings(){
     const [selected,setSelected]=useState(()=>readPresentationTheme()),[notice,setNotice]=useState('');
     return section('Appearance',h('div',{'data-rewrite-appearance':true},
-        h('p',null,'Choose a light or dark palette. Appearance is saved on this device without modifying your training data.'),
+        h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Current appearance'),
+            h('span',null,THEMES[selected]?.name??'Device palette')),
+        h('p',{className:'wpb-rewrite-support'},'Choose a light or dark palette. Appearance is saved on this device without modifying your training data.'),
         ...['dark','light'].map(base=>h('div',{key:base},h('h3',null,base==='dark'?'Dark themes':'Light themes'),
             h('div',{className:'wpb-rewrite-theme-grid'},Object.entries(THEMES).filter(([,t])=>t.base===base).map(([id,t])=>
                 h(UiChoice,{key:id,selected:selected===id,'data-rewrite-theme-option':id,onClick:()=>{
@@ -409,10 +411,10 @@ function ProfileSettingsForm({profile:p,busy,onReview}){
             h('option',{value:''},'Not set'),['unadjusted','male','female'].map(v=>h('option',{key:v,value:v},label(v))))),
         h('label',null,'Birth date (optional)',h(UiField,{type:'date',value:birth,disabled:busy,onChange:e=>setBirth(e.target.value)})),
         birth&&h('label',null,h(UiField,{type:'checkbox',checked:birthEstimated,disabled:busy,onChange:e=>setEstimated(e.target.checked)}),'Birth date is estimated'),
-        h('label',null,'Current bodyweight override (optional)',h(UiField,{type:'number',name:'override',min:.01,max:10000,step:'.01',
+        h('div',{className:'wpb-rewrite-field-grid'},h('label',null,'Current bodyweight override (optional)',h(UiField,{type:'number',name:'override',min:.01,max:10000,step:'.01',
             value:override,disabled:busy,onChange:e=>setOverride(e.target.value)})),
         h('label',null,'Weight unit',h(UiField,{as:'select',value:unit,disabled:busy,onChange:e=>setUnit(e.target.value)},
-            ['lb','kg'].map(v=>h('option',{key:v,value:v},v)))),
+            ['lb','kg'].map(v=>h('option',{key:v,value:v},v))))),
         h('p',null,'An override is not a dated weigh-in. A later measured weight supersedes it.'),
         action('Review profile settings',undefined,busy,'primary',{type:'submit'}));
 }
@@ -1022,15 +1024,20 @@ function CoachSettings({mode,busy,onReview}){
     const [preset,setPreset]=useState(mode.preset);
     const [permissions,setPermissions]=useState(()=>Object.fromEntries(mode.permissions.map(p=>[p.id,p.enabled])));
     const choose=value=>{
+        if(value===preset)return; // Re-selecting the same preset must not erase custom permissions.
         setPreset(value);
         const next=continuousPreset(value);
         if(next.status==='continuous_ready')setPermissions(next.configuration.permissions);
     };
     return h('form',{onSubmit:e=>{e.preventDefault();onReview({kind:'coaching',preset,permissions});}},
-        h('p',null,'Control future coaching decisions. Existing prescribed weeks are not regenerated.'),
-        h('div',null,['guided','auto_coach'].map(p=>h(UiChoice,{key:p,selected:preset===p,disabled:busy,onClick:()=>choose(p)},label(p)))),
-        mode.permissions.map(p=>h('label',{key:p.id},h(UiField,{type:'checkbox',checked:permissions[p.id],disabled:busy,
-            onChange:e=>setPermissions(old=>({...old,[p.id]:e.target.checked}))}),p.label)),
+        h('p',{className:'wpb-rewrite-support'},'Control future coaching decisions. Existing prescribed weeks are not regenerated.'),
+        h('div',{className:'wpb-rewrite-management-actions'},['guided','auto_coach'].map(p=>h('div',{key:p,className:'wpb-rewrite-management-option'},
+            h(UiChoice,{selected:preset===p,disabled:busy,onClick:()=>choose(p)},label(p)),
+            h('p',null,p==='guided'?'Keep future changes under your direction.':'Allow reviewed evidence-based adjustments.')))),
+        h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Coaching permissions'),
+            h('span',{'data-coach-permission-count':true},Object.values(permissions).filter(Boolean).length+' of '+mode.permissions.length+' enabled')),
+        h('div',{className:'wpb-rewrite-permission-grid'},mode.permissions.map(p=>h('label',{key:p.id},h(UiField,{type:'checkbox',checked:permissions[p.id],disabled:busy,
+            onChange:e=>setPermissions(old=>({...old,[p.id]:e.target.checked}))}),p.label))),
         action('Review coaching permissions',undefined,busy,'primary',{type:'submit'}));
 }
 function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,onCancelCandidates,candidateReport,weekId,canExperiment,hasExperiment}){
@@ -1792,8 +1799,13 @@ export function RewriteTrainingScreen({session}){
                     week.status==='planned'&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
                         action('Find alternatives',()=>loadAlternatives(week.id,day.dayId,e.slotId),busy||!!active)))))))),
         v&&page==='Program'&&section('Program and cycle',h('div',null,
-            h('p',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
-            v.mode.coaching&&h('p',null,'Coaching: '+label(v.mode.coaching.state)),
+            h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
+                v.mode.customized&&h(UiTag,null,'Custom permissions')),
+            v.mode.coaching&&h('div',{className:'wpb-rewrite-coach-summary','data-coach-summary':true},
+                h('p',null,v.mode.coaching.reason==='NO_REVIEWED_ASSESSMENT'?
+                    (v.plan.weeks.every(w=>w.status==='completed')?'Ready to review the next block.':'Next assessment at a completed training boundary.'):
+                    'Coaching: '+label(v.mode.coaching.state)),
+                h('p',{className:'wpb-rewrite-support'},v.mode.permissions.filter(p=>p.enabled).length+' of '+v.mode.permissions.length+' coaching permissions enabled. Review required before changes.')),
             h('div',{className:'wpb-rewrite-cycle-blocks'},blocks.map((b,index)=>h(UiCard,{key:b.id,className:'wpb-rewrite-block-card'},
                 h('h3',null,phaseTitle(b.phase)),h('p',null,b.weeks.length+' weeks · '+(b.weeks[0].absoluteWeek)+'–'+b.weeks.at(-1).absoluteWeek),
                 h('p',{className:'wpb-rewrite-support'},phasePurpose(b.phase)),
@@ -1839,7 +1851,7 @@ export function RewriteTrainingScreen({session}){
                 deload:{blockId:lastPlanWeek.blockId,reason:'Athlete chose to remove the final deload'}}),
                 busy||!!active||!!visibleSettings,'tonal'))),
         v&&page==='Program'&&section('Training schedule',h(ScheduleSettings,{
-            key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active,onReview:reviewSettings})),
+            key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Program'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
             section('Next training block',h('div',null,
                 h('p',null,'Review your actual completed training before continuing. Recovery and phase changes require approval.'),
@@ -1847,7 +1859,7 @@ export function RewriteTrainingScreen({session}){
                     h(QueuedTopologyReview,{key:v.plan.id+':'+v.plan.revision,busy,onReview:reviewNextBlock}):
                     action('Review next training block',()=>reviewNextBlock(),busy,'primary'))),
         v&&page==='Program'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
-            key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active,onReview:reviewSettings})),
+            key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Program'&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
             section('Volume experiment',h(VolumeExperimentPanel,{key:v.plan.id+':'+v.plan.revision,
                 report:volumeReport?.revision===screen.workspaceRevision&&volumeReport.planId===v.plan.id?volumeReport.result:null,

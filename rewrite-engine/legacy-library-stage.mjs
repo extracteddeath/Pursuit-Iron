@@ -11,6 +11,33 @@ const validBase=w=>validateWorkspace(w)&&!w.activeWorkout&&w.plans.length===0&&w
 // Memoize only successful, exact continuous archive replays during this
 // process to avoid reconstructing an entire queued round on each read.
 const verifiedContinuousArchives=new Set();
+ 
+// Raw inventory blockers remain immutable evidence. An explicitly accepted
+// rehearsal disposition resolves only its own exact supported source issues
+// for an inactive archive, never a global blocker or a production handoff.
+// Durable verification independently replays the candidate from raw bytes.
+function unresolvedStageBlockers(inventory,batch){
+    return inventory.blockers.filter(b=>{
+        if(b.reason!=='LEGACY_SOURCE_REQUIRES_REVIEW')return true;
+        const source=inventory.sources.find(s=>s.kind===b.kind&&s.id===b.id);
+        const result=batch.results.find(r=>r.kind===b.kind&&r.sourceId===b.id);
+        if(!source||!equal(source.issues,b.issues)||!result||
+            result.continuousRehearsal!==true||result.status!=='suffix_reviewed'||
+            result.continuousRequest?.acceptInactiveSourceArchive!==true||
+            result.continuousRequest?.disposition!=='migrate_continuous_rehearsal'||
+            result.candidate?.activationBlocked!==true||result.candidate?.mayWrite!==false||
+            result.candidate?.rawFingerprint!==inventory.rawFingerprint||
+            result.candidate?.inventoryFingerprint!==batch.inventoryFingerprint||
+            result.candidate?.renewalConstraintReview?.status!=='renewal_baseline_review'||
+            result.candidate?.queuedPreferences!==null&&result.candidate?.queuedRenewalReview?.status!=='queued_renewal_review')
+            return true;
+        const supported=b.kind==='cycle'&&result.candidate.mode==='auto_coach'?
+            ['AUTO_COACH_CONTINUATION_REQUIRES_REVIEW']:
+            b.kind==='program'&&result.candidate.mode==='endless'?
+                ['PROGRAM_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW','ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW']:null;
+        return !supported||!equal([...b.issues].sort(),[...supported].sort());
+    });
+}
 
 // A durable migration checkpoint is only a read-only archive plus reviewed
 // candidates. It does not activate a plan, populate performance receipts,
@@ -32,11 +59,12 @@ export async function verifyLibraryStageArchive(w){
             a.batch.rawFingerprint!==a.inventory.rawFingerprint||
             a.batch.activationBlocked!==true||a.inventory.activationBlocked!==true||
             a.batch.mayWrite!==false||a.inventory.mayWrite!==false||
-            a.batch.unresolvedSources!==0||a.inventory.blockers.length||
+            a.batch.unresolvedSources!==0||
             !Array.isArray(a.batch.results)||!Array.isArray(a.inventory.sources)||
             a.batch.results.length!==a.inventory.sources.length||
             a.batch.reviewedSources!==a.inventory.sources.length||
-            !equal(a.batch.inventoryBlockers,a.inventory.blockers))return false;
+            !equal(a.batch.inventoryBlockers,a.inventory.blockers)||
+            unresolvedStageBlockers(a.inventory,a.batch).length)return false;
         // Rebuild the inventory from the archived original bytes. Hashes
         // alone only prove internal consistency: a self-consistent edited
         // archive manifest could otherwise omit a saved program or history.
@@ -109,8 +137,9 @@ export async function reviewLibraryStage(workspace,storage,{ownership,inventory,
         }else if(replaceStageFingerprint!==undefined)return fail('EXACT_PRIOR_LIBRARY_STAGE_REQUIRED');
         const batch=await reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests});
         if(batch.status!=='legacy_library_candidates_reviewed')return batch;
-        if(batch.packet.unresolvedSources||batch.packet.inventoryBlockers.length)
-            return fail('COMPLETE_RESOLVED_LIBRARY_REQUIRED',{unresolvedSources:batch.packet.unresolvedSources,blockers:batch.packet.inventoryBlockers,
+        const unresolvedBlockers=unresolvedStageBlockers(inventory.packet,batch.packet);
+        if(batch.packet.unresolvedSources||unresolvedBlockers.length)
+            return fail('COMPLETE_RESOLVED_LIBRARY_REQUIRED',{unresolvedSources:batch.packet.unresolvedSources,blockers:unresolvedBlockers,
                 sources:batch.packet.results.filter(r=>r.status==='source_unresolved').map(({kind,sourceId,reason,detail})=>({kind,sourceId,reason,detail}))});
         const archive=rawOf(storage);
         if(await fingerprint(archive)!==inventory.packet.rawFingerprint||!ownerReady(ownership))

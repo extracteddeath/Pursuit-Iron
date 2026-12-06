@@ -1026,7 +1026,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                     h('details',null,h('summary',null,'Saved block references'),h('ul',null,c.blocks.map(b=>h('li',{key:b.id},b.name))))))),
             history.archive.drafts?.length>0&&h('div',{'data-saved-draft-archive':true},h('h3',null,'Original unsaved drafts'),
                 history.archive.drafts.map(d=>h(UiCard,{key:d.id,className:'wpb-rewrite-card'},h('h4',null,d.name),
-                    h('details',null,h('summary',null,'Original draft details'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(d.draft,null,2))))))),
+                    h('details',null,h('summary',null,'Original draft details'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(d.draft,null,2)))))),
             history.archive.records.map(({ordinal,record})=>h(UiCard,{key:ordinal,'data-archived-history-ordinal':ordinal,className:'wpb-rewrite-card'},
                 h('h3',null,'Original record '+(ordinal+1)),
                 h('p',null,date(record?.date)),

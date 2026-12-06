@@ -106,10 +106,9 @@ export async function reviewAdvancedSourceAuthorityCapability(workspace){
 const hasPendingContinuous=w=>(w?.legacyLibraryStage?.batch?.results??[]).some(r=>r.continuousRehearsal===true)||
     (w?.plans??[]).some(p=>p.legacyContinuousRehearsal!==undefined);
 
-// Only the verified Guided Endless recovery lifecycle qualifies here.
-// Auto Coach, queued preferences, ambiguous source rounds and unsupported
-// load owners remain fenced. The archive's activationBlocked flags are
-// immutable provenance, not a substitute for this separate receipt.
+// Exact Guided recovery and reviewed queued Auto Coach sources qualify
+// independently. Unsupported sources and load owners remain fenced.
+// Immutable activationBlocked flags describe archive provenance, not authority.
 async function continuousSourceCapability(workspace,{checkInitial=false}={}){
     const stage=workspace?.legacyLibraryStage,m=workspace?.legacyLibraryMaterialization;
     if(!stage||!m||!workspace.initialTransferAssembly)return null;
@@ -119,34 +118,59 @@ async function continuousSourceCapability(workspace,{checkInitial=false}={}){
     const catalogFingerprint=await fingerprint(catalog);
     for(const r of records){
         const q=r.candidate,p=q?.plan,b=q?.renewalConstraintReview,weeks=p?.weeks;
+        const queued=q?.mode==='auto_coach',queue=q?.queuedRenewalReview;
+        const productive=weeks?.findLast(w=>!['recovery','peak'].includes(w.phase));
         if(r.status!=='suffix_reviewed'||r.continuousRequest?.acceptInactiveSourceArchive!==true||
-            q?.mode!=='endless'||q.queuedPreferences!==null||q.queuedPreferenceReview?.status!=='no_queued_preferences'||
-            !validContinuous(p?.continuous)||p.continuous.preset!=='guided'||
-            !p.continuous.permissions.volume||!p.continuous.permissions.phase||
+            !validContinuous(p?.continuous)||!['endless','auto_coach'].includes(q?.mode)||
+            p.continuous.preset!==(queued?'auto_coach':'guided')||
+            (!queued&&(!p.continuous.permissions.volume||!p.continuous.permissions.phase||
+                q.queuedPreferences!==null||q.queuedPreferenceReview?.status!=='no_queued_preferences'))||
             !Array.isArray(weeks)||weeks.length<2||weeks.some(w=>w.status!=='planned'||w.audit?.status!=='pass'||
                 w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyAdvancedProgression||
                     e.prescription?.legacyRepRangeException||e.prescription?.percentageProtocol||e.prescription?.legacyPercentageReference)))||
-            weeks.at(-1).phase!=='recovery'||weeks.at(-2).phase==='recovery'||
-            b?.status!=='renewal_baseline_review'||b.productiveWeekId!==weeks.at(-2).id||
-            b.catalogFingerprint!==catalogFingerprint||b.sourceWeekFingerprint!==await fingerprint(weeks.at(-2)))
+            (!queued&&(weeks.at(-1).phase!=='recovery'||weeks.at(-2).phase==='recovery'||productive?.id!==weeks.at(-2).id))||
+            !productive||b?.status!=='renewal_baseline_review'||b.productiveWeekId!==productive.id||
+            b.catalogFingerprint!==catalogFingerprint||b.sourceWeekFingerprint!==await fingerprint(productive))
             return null;
+        if(queued&&(
+            q.boundary?.kind!=='auto_coach_round'||!Number.isSafeInteger(q.boundary.round)||q.boundary.round<1||
+            q.queuedPreferenceReview?.status!=='source_queue_validated'||!q.queuedPreferences||
+            queue?.status!=='queued_renewal_review'||queue.effectiveBoundary!=='next_round_only'||
+            queue.mayApply!==false||queue.completedBoundaryVerified!==false||
+            queue.catalogFingerprint!==catalogFingerprint||!same(queue.configuration,p.continuous)||
+            await fingerprint(q.queuedPreferences)!==queue.sourceQueueFingerprint||
+            q.queuedPreferenceReview.sourceQueueFingerprint!==queue.sourceQueueFingerprint||
+            !same(queue.choices,r.continuousRequest.queuedRenewalChoices)||
+            !Array.isArray(queue.preview?.weeks)||!queue.preview.weeks.length||
+            queue.preview.weeks.some(w=>w.audit?.status!=='pass')))return null;
         const marker={schemaVersion:1,sourceId:r.sourceId,sourceFingerprint:r.sourceFingerprint,
             candidateFingerprint:r.candidateFingerprint,rawFingerprint:stage.inventory.rawFingerprint,activationBlocked:true};
         const live=workspace.plans.find(x=>x.id===r.newPlanId);
         if(!live&&checkInitial)return null;
         if(live){
-            if(!same(live.legacyContinuousRehearsal,marker)||!validContinuous(live.continuous)||live.continuous.preset!=='guided')return null;
+            if(!same(live.legacyContinuousRehearsal,marker)||!validContinuous(live.continuous)||live.continuous.preset!==p.continuous.preset)return null;
             const history=planWeekHistory(live);
             if(history.length<weeks.length||weeks.some((w,i)=>history[i]?.id!==w.id))return null;
             if(checkInitial&&(!same(live.continuous,p.continuous)||!same(live.preferences,p.preferences)||
-                !same(history,weeks)||live.calendar?.mode!=='flexible'))return null;
+                !same(history,weeks)||live.calendar?.mode!=='flexible'||live.legacyQueuedRenewal!==undefined))return null;
+            if(queued&&live.legacyQueuedRenewal!==undefined){
+                const consumed=live.legacyQueuedRenewal;
+                if(consumed.schemaVersion!==1||consumed.sourceRound!==q.boundary.round||
+                    consumed.sourceQueueFingerprint!==queue.sourceQueueFingerprint||consumed.candidateFingerprint!==r.candidateFingerprint||
+                    consumed.activationBlocked!==true||![consumed.boundaryFingerprint,consumed.executableFingerprint,consumed.preferenceFingerprint,consumed.doseLossFingerprint].every(hex)||
+                    !Array.isArray(consumed.appendedWeekIds)||consumed.appendedWeekIds.length!==queue.preview.weeks.length||
+                    consumed.appendedWeekIds.some((id,i)=>history[weeks.length+i]?.id!==id))return null;
+            }
         }
         sources.push({planId:r.newPlanId,sourceId:r.sourceId,candidateFingerprint:r.candidateFingerprint,
             productiveWeekId:b.productiveWeekId,sourceWeekFingerprint:b.sourceWeekFingerprint,
-            recoveryWeekId:weeks.at(-1).id,configurationFingerprint:await fingerprint(p.continuous)});
+            ...(queued?{sourceRound:q.boundary.round,sourceQueueFingerprint:queue.sourceQueueFingerprint,
+                sourceRequestFingerprint:queue.sourceRequestFingerprint,queuedPreviewFingerprint:await fingerprint(queue.preview),
+                queuedTranslationFingerprint:await fingerprint(queue.choices)}:{recoveryWeekId:weeks.at(-1).id}),
+            configurationFingerprint:await fingerprint(p.continuous)});
     }
     if(workspace.plans.some(p=>p.legacyContinuousRehearsal&&!sources.some(s=>s.planId===p.id)))return null;
-    return {schemaVersion:1,renewalPolicy:'guided-endless-source-renewal-v1',stageFingerprint:stage.integrityFingerprint,
+    return {schemaVersion:1,renewalPolicy:sources.some(s=>s.sourceQueueFingerprint)?'reviewed-continuous-source-renewal-v2':'guided-endless-source-renewal-v1',stageFingerprint:stage.integrityFingerprint,
         materializationFingerprint:m.integrityFingerprint,catalogFingerprint,sources,
         requiresExplicitRenewalAndWorkoutReview:true,archivedActualsAuthorizeLoad:false};
 }

@@ -308,7 +308,7 @@ function pendingLegacyQueue(workspace,source){
         r.newPlanId===source?.id&&r.candidate?.mode==='auto_coach'&&r.candidate.queuedPreferences!==null);
 }
 async function reviewLegacyQueuedRoundOperation(workspace,request,source){
-    if(workspace.activeWorkout||workspace.engineAuthority!==undefined||source.legacyQueuedRenewal!==undefined||
+    if(workspace.activeWorkout||source.legacyQueuedRenewal!==undefined||
         request.targetPolicyVersion!==source.policyVersion||!workspace.legacyLibraryMaterialization)
         return fail('INACTIVE_MATERIALIZED_QUEUED_ROUND_REQUIRED');
     const {verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
@@ -317,6 +317,18 @@ async function reviewLegacyQueuedRoundOperation(workspace,request,source){
     if(!candidate||!marker||marker.activationBlocked!==true||marker.candidateFingerprint!==record.candidateFingerprint||
         marker.sourceFingerprint!==candidate.sourceFingerprint||marker.rawFingerprint!==candidate.rawFingerprint)
         return fail('EXACT_ARCHIVED_QUEUE_REQUIRED');
+    // An inactive rehearsal still requires exact provenance. An authorized
+    // workspace must additionally carry its source-bound capability, not
+    // merely an engineAuthority flag or a generic fresh genesis.
+    if(workspace.engineAuthority!==undefined){
+        const {verifyBrowserEngineAuthority}=await import('./browser-engine-authority.mjs');
+        const authority=workspace.engineAuthority.kind==='fresh'?workspace.freshBackupAdoption?.legacyAuthority:workspace.engineAuthority;
+        const capability=authority?.continuousCapability;
+        if(capability?.renewalPolicy!=='reviewed-continuous-source-renewal-v2'||
+            !capability.sources?.some(s=>s.planId===source.id&&s.candidateFingerprint===record.candidateFingerprint&&
+                s.sourceQueueFingerprint===candidate.queuedRenewalReview?.sourceQueueFingerprint)||
+            !await verifyBrowserEngineAuthority(workspace))return fail('EXACT_QUEUED_SOURCE_AUTHORITY_REQUIRED');
+    }
     const {reviewQueuedRoundBoundary}=await import('./legacy-queued-renewal.mjs');
     const reviewed=await reviewQueuedRoundBoundary({candidate,workspace,expectedWorkspaceRevision:workspace.revision,
         asOf:request.asOf,userDirectedChanges:request.userDirectedChanges,includeExecutableCandidate:true});

@@ -42,6 +42,10 @@ function contribution(ex,target){
     if(kind==='direct')return credit===1000?1000:0;
     return null;
 }
+export function catalogDirectCredit(ex,muscle){
+    if(!ex?.muscles||typeof muscle!=='string')return 0;
+    return contribution(ex,'direct.'+muscle)??0;
+}
 export function catalogExerciseEligible(ex,equipment,allowBodyweight,excluded){
     if(excluded.has(ex.id)||!ex.flags||typeof ex.flags.barbell!=='boolean'||
         typeof ex.flags.bodyweight!=='boolean'||!array(ex.equipment))return false;

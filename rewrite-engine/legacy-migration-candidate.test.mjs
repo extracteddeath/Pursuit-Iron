@@ -1383,6 +1383,12 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.equal(r.proposal.boundary.splitPreference,cycle.nextEngineCycle.autoCoach.splitPreference);
     assert.ok(r.proposal.renewalRequirements.includes('QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED'));
     assert.equal(r.proposal.plan.constructionRecipe,undefined);
+    assert.equal(r.proposal.renewalConstraintReview.status,'renewal_baseline_review',JSON.stringify(r.proposal.renewalConstraintReview));
+    const baseline=r.proposal.plan.weeks.find(w=>w.id===r.proposal.renewalConstraintReview.productiveWeekId);
+    assert.equal(r.proposal.renewalConstraintReview.workingSets,baseline.audit.workingSets);
+    assert.equal(r.proposal.renewalConstraintReview.sourceWeekFingerprint,await fingerprint(baseline));
+    assert.equal(r.proposal.renewalConstraintReview.completedBoundaryVerified,false);
+    assert.equal(r.proposal.renewalConstraintReview.mayApply,false);
     assert.equal(r.activationBlocked,true);assert.equal(r.mayWrite,false);
     assert.equal((await reviewLegacyContinuousTransfer(storage,options)).reviewFingerprint,r.reviewFingerprint);
     assert.equal((await reviewLegacyContinuousTransfer(storage,{...options,configuration:continuousPreset('guided').configuration})).reason,
@@ -1427,6 +1433,9 @@ test('unstarted Endless wave is rehearsed as guided only with an explicit permis
     assert.equal(r.proposal.boundary.kind,'unstarted_wave');
     assert.equal(r.proposal.plan.continuous.preset,'guided');
     assert.deepEqual(r.proposal.plan.weeks.map(w=>w.phase),['hypertrophy_accumulation','hypertrophy_accumulation','recovery']);
+    assert.equal(r.proposal.renewalConstraintReview.status,'renewal_baseline_review',JSON.stringify(r.proposal.renewalConstraintReview));
+    assert.equal(r.proposal.renewalConstraintReview.productiveWeekId,r.proposal.plan.weeks[1].id);
+    assert.equal(r.proposal.renewalConstraintReview.completedBoundaryVerified,false);
     assert.equal(r.activationBlocked,true);
     assert.equal(data.get('wpb:v1'),raw);
     // Any partial or ambiguous wave remains blocked, even if the current

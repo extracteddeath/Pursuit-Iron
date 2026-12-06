@@ -4,6 +4,8 @@ import {captureLegacyProgram,captureLegacyCycle} from './legacy-capture.mjs';
 import {deriveLegacyMigrationContract} from './legacy-migration-contract.mjs';
 import {reviewLegacyMigrationCandidate} from './legacy-migration-candidate.mjs';
 import {reviewLegacyContinuous} from './continuous-policy.mjs';
+import {deriveProductiveRenewalConstraints} from './browser-renewal-inputs.mjs';
+import {executablePredecessor} from './catalog-contract.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_continuous_transfer_unresolved',reason,detail,activationBlocked:true,mayWrite:false});
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -125,12 +127,35 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
         if(candidate.status!=='legacy_candidate_review')return fail(candidate.reason,candidate.detail);
         const plan={...candidate.proposal.plan,kind:'continuous',legacyContinuousMode:mode,continuous:structuredClone(mapping.configuration)};
         if(!validateWorkspace({revision:0,plans:[plan]}))return fail('CONTINUOUS_CANDIDATE_INVALID');
+        // Future baseline preview only: use the same constraint extraction
+        // as ordinary renewal, without fabricating completed weeks or a
+        // construction recipe. A final peak is not the next productive
+        // dose baseline; preserve the last non-taper productive week.
+        const productive=plan.weeks.findLast(w=>!['recovery','peak'].includes(w.phase));
+        let renewalConstraintReview={status:'renewal_baseline_unresolved',reason:'PRODUCTIVE_SOURCE_WEEK_REQUIRED',mayApply:false};
+        if(productive){
+            const catalog=derived.contract.catalog,bounds=productive.audit.ledgers.map(r=>({id:r.id,min:r.min,preferred:r.preferred,max:r.max,weight:1}));
+            const actual=executablePredecessor(productive,catalog,bounds.map(r=>r.id));
+            const constraints=deriveProductiveRenewalConstraints(productive,catalog,bounds);
+            if(actual.status==='predecessor_ready'&&constraints.status==='productive_renewal_constraints_ready'&&
+                actual.predecessor.workingSets===productive.audit.workingSets&&
+                actual.predecessor.ledger.every(r=>r.actual===productive.audit.ledgers.find(a=>a.id===r.id)?.actual)){
+                const {catalog:unusedCatalog,...common}=constraints.common;
+                renewalConstraintReview={status:'renewal_baseline_review',schemaVersion:1,productiveWeekId:productive.id,
+                    phase:productive.phase,workingSets:actual.predecessor.workingSets,sourceDose:actual.predecessor.ledger,
+                    catalogFingerprint:await fingerprint(catalog),sourceWeekFingerprint:await fingerprint(productive),
+                    constraints:common,visits:constraints.visits,protectedSlotIds:[...productive.protectedSlotIds],
+                    originalSwapPolicy:structuredClone(productive.constructionLimits.swapPolicy),
+                    previewOnly:true,completedBoundaryVerified:false,mayApply:false};
+            }else renewalConstraintReview={status:'renewal_baseline_unresolved',reason:constraints.reason??actual.reason??'PRODUCTIVE_DOSE_AUDIT_MISMATCH',mayApply:false};
+        }
         const proposal={schemaVersion:1,sourceId,kind,mode,rawFingerprint:inventory.packet.rawFingerprint,inventoryFingerprint,
             sourceFingerprint:await fingerprint(original),historyFingerprint:await fingerprint(sourceHistory),archivedHistoryCount:sourceHistory.length,
-            boundary,queuedPreferences,queuedPreferenceReview,cursor:{programId:active.id,weekIndex:cursor.weekIndex,dayId:active.days[cursor.dayIndex].id},
+            boundary,queuedPreferences,queuedPreferenceReview,renewalConstraintReview,cursor:{programId:active.id,weekIndex:cursor.weekIndex,dayId:active.days[cursor.dayIndex].id},
             reviewedCandidateFingerprint:candidate.approvalFingerprint,plan,mapping:candidate.proposal.mapping,
             representationChanges:candidate.proposal.representationChanges,
             renewalRequirements:['REVIEWED_CONTINUOUS_CONSTRUCTION_RECIPE_REQUIRED',
+                ...(renewalConstraintReview.status!=='renewal_baseline_review'?['PRODUCTIVE_SOURCE_CONSTRAINT_REVIEW_REQUIRED']:[]),
                 ...(queuedPreferenceReview.status==='queued_preferences_unresolved'?['QUEUED_SOURCE_PREFERENCES_REVIEW_REQUIRED']:[]),
                 ...(queuedPreferences!==null?['QUEUED_COACH_PREFERENCES_TRANSLATION_REQUIRED']:[]),
                 'CONTINUOUS_RENEWAL_AND_COLD_START_ACCEPTANCE_REQUIRED'],

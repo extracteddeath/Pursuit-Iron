@@ -53,7 +53,10 @@ const handler=async(req,res)=>{
             '.ico':'image/x-icon','.webmanifest':'application/manifest+json'};
         res.writeHead(200,{'Content-Type':types[extname(file)]??'application/json','Cache-Control':'no-store'});
         res.end(body);
-    }catch{res.writeHead(404);res.end();}
+    }catch(error){
+        if(packaged)console.error('REHEARSAL_ASSET_UNAVAILABLE',JSON.stringify({url:req.url,reason:error?.code??error?.message}));
+        res.writeHead(404);res.end();
+    }
 };
 const server=packaged?createHttpsServer(tls,handler):createHttpServer(handler);
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

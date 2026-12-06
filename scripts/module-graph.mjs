@@ -57,15 +57,37 @@ export function releaseRuntimeFiles(indexHtml) {
         const file=path.posix.join(directory,entry.name);
         return entry.isDirectory()?walk(file):/\.(?:m?js)$/.test(file)?[file]:[];
     });
-    const graph=[...startupModuleGraph(indexHtml),...staticModuleGraph(indexHtml,'modules/App.js'),
-        ...staticModuleGraph(indexHtml,'modules/generation-worker.js')];
+    const moduleFiles=walk('modules'),vendorFiles=walk('vendor');
+    const graph=[...new Set([...startupModuleGraph(indexHtml),...staticModuleGraph(indexHtml,'modules/App.js'),
+        ...staticModuleGraph(indexHtml,'modules/generation-worker.js'),...moduleFiles])];
+    // Offline coverage must follow literal lazy imports as well as static
+    // dependencies. Do not preload these modules at startup. In particular,
+    // the continuous migration adapter is reached only after user review.
+    // Inspect application modules, not unrelated rewrite research or vendor
+    // implementation internals. Iterate to a fixed point so nested lazy
+    // routes and their static dependencies are included in the same hash.
+    const imports=importMap(indexHtml),seen=new Set(graph);
+    const lazyImport=/\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g;
+    for(let i=0;i<graph.length;i++){
+        const file=graph[i];
+        if(file.startsWith('vendor/'))continue;
+        const source=fs.readFileSync(file,'utf8').replace(/\/\*[\s\S]*?\*\//g,'');
+        for(const [,specifier] of source.matchAll(lazyImport)){
+            const target=specifier.startsWith('.')?path.posix.normalize(path.posix.join(path.posix.dirname(file),specifier)):
+                imports[specifier]?path.posix.normalize(imports[specifier]):null;
+            if(!target)throw new Error('Unmapped lazy import "'+specifier+'" in '+file);
+            for(const dependency of staticModuleGraph(indexHtml,target)){
+                if(!seen.has(dependency)){seen.add(dependency);graph.push(dependency);}
+            }
+        }
+    }
     for(const file of graph){
         if(!/^(?:modules|vendor|rewrite-engine)\//.test(file)||
             !/\.(?:m?js)$/.test(file)||
             /(?:\.test\.|-pilot\.|\/verification\/)/.test(file))
             throw new Error('Non-production module in release import graph: '+file);
     }
-    return [...new Set([...walk('modules'),...walk('vendor'),...graph])]
+    return [...new Set([...moduleFiles,...vendorFiles,...graph])]
         .filter(file=>file!=='modules/App.js').sort();
 }
 

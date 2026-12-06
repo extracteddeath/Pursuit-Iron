@@ -216,6 +216,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     const [entryError,setEntryError]=useState(null),[continuousReviews,setContinuousReviews]=useState({});
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
     const [sharedEffort,setSharedEffort]=useState('');
+    const [pairDiagnostics,setPairDiagnostics]=useState([]);
     const [archiveDrafts,setArchiveDrafts]=useState(false);
     const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
     const [reviewedIntent,setReviewedIntent]=useState(null);
@@ -258,7 +259,8 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                 }:{})};
             }).map(c=>archiveDrafts&&result.draftCount?{...c,archiveDraftIds:[...result.draftIds]}:c)};
             const r=await readProgramming(intent);
-            if(request.current===id){setProgramming(r);setReviewedIntent(intent);}
+            if(request.current===id){setProgramming(r);setReviewedIntent(intent);
+                setPairDiagnostics(r?.status==='initial_transfer_programming_review'?r.sources.filter(s=>s.status==='source_unresolved'&&s.pairIssue):[]);}
         }catch{if(request.current===id)setProgramming({status:'unavailable',reason:'Programming review could not be read.'});}
         finally{if(request.current===id){running.current=false;setBusy(false);}}
     };
@@ -302,7 +304,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
     };
     const review=async()=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setSharedEffort('');setArchiveDrafts(false);setProgramming(null);resetContinuity();
+        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setSharedEffort('');setArchiveDrafts(false);setPairDiagnostics([]);setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
             const r=await readInventory();
@@ -443,6 +445,17 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         ]})
                     ]},sourceKey(s));
                 }),
+                ...pairDiagnostics.filter(s=>choices[sourceKey(s)]?.disposition==='migrate_suffix').map(s=>_jsxs('div',{'data-transfer-pair-diagnostic':true,children:[
+                    _jsx('h4',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
+                    _jsx('p',{children:'Saved pair in original week '+s.pairIssue.week+' · '+s.pairIssue.day+(s.pairIssue.pairId?' · '+s.pairIssue.pairId:'')}),
+                    _jsx('p',{children:programming?'Blocked: '+formatReason(s.pairIssue.reason):'Timing edited — review candidate programming again before continuing.'}),
+                    s.pairIssue.reason==='LEGACY_PAIR_REVIEW_REQUIRED'?_jsxs('div',{children:[
+                        _jsx('p',{children:'Enter your actual transition time. A prohibited or incompatible pair stays blocked.'}),
+                        _jsxs('label',{children:['Transition seconds (5–120)',_jsx(UiField,{type:'number',min:5,max:120,step:1,
+                            value:choices[sourceKey(s)]?.pairTransitionSeconds??'',disabled:reviewLocked,
+                            onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
+                    ]}):_jsx('p',{children:'This pair needs a compatible reviewed representation. No pair or working sets have been removed.'})
+                ]},sourceKey(s))),
                 _jsx(UiAction,{variant:'tonal',disabled:reviewLocked||!canPreview,onClick:preview,children:'Review candidate programming'}),
                 programming&&_jsxs('div',{'data-transfer-programming-review':true,children:programming.status==='initial_transfer_programming_review'?[
                     _jsx('strong',{children:programming.reviewedSources+' reviewed · '+programming.unresolvedSources+' unresolved'}),
@@ -450,15 +463,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         _jsx('h4',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
                         s.status==='source_unresolved'?_jsxs('div',{role:'alert',children:[
                             _jsx('p',{children:'Blocked: '+formatReason(s.reason)+(s.detailReason?' — '+formatReason(s.detailReason):'')}),
-                            s.pairIssue&&_jsxs('div',{'data-transfer-pair-diagnostic':true,children:[
-                                _jsx('p',{children:'Saved pair in original week '+s.pairIssue.week+' · '+s.pairIssue.day+(s.pairIssue.pairId?' · '+s.pairIssue.pairId:'')}),
-                                s.pairIssue.reason==='LEGACY_PAIR_REVIEW_REQUIRED'?_jsxs('div',{children:[
-                                    _jsx('p',{children:'A saved pair needs explicit transition timing and permission in its original block. Enter your actual transition time, then review again. A prohibited or incompatible pair stays blocked.'}),
-                                    _jsxs('label',{children:['Transition seconds (5–120)',_jsx(UiField,{type:'number',min:5,max:120,step:1,
-                                        value:choices[sourceKey(s)]?.pairTransitionSeconds??'',disabled:reviewLocked,
-                                        onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
-                                ]}):_jsx('p',{children:'This pair needs a compatible reviewed representation. Your original training is unchanged; no pair or working sets have been removed.'})
-                            ]})
+
                         ]}):
                         ['completed_cycle_archived','inactive_cycle_archived'].includes(s.status)?_jsx('p',{children:'Inactive cycle: preserved in archive only'}):
                         _jsxs('div',{children:[
@@ -523,7 +528,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
             ]}),
             _jsx('p',{children:'The current engine remains active. A separate reviewed authority assignment is required to activate the replacement.'})
         ]:_jsx('p',{children:'Readiness review unavailable: '+String(result.reason??'Unknown reason')})}),
-        result&&_jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>{setResult(null);setChoices({});setProgramming(null);resetContinuity();},children:'Close readiness review'})
+        result&&_jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>{setResult(null);setChoices({});setProgramming(null);setPairDiagnostics([]);resetContinuity();},children:'Close readiness review'})
     ]});
 }
 export function BackupRestorePanel({ unit, initialFocus, onFocusHandled, onExport, onBackupSaved, onExportCSV, onExportBodyCSV, onImport, onPreviewImport, onOpenTransferReview }) {

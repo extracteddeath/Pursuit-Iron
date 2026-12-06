@@ -38,7 +38,7 @@ async function reviewSourceQueue(cycle,baseCatalog){
 // before it can become a materialized workspace. Read-only rehearsal.
 export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCatalog,inventoryFingerprint,
     kind,sourceId,configuration,newPlanId,targetPolicyVersion,engineRirResolution,includeWarmups,
-    currentWeekMode,currentWeekTimeZone,manualRirMode,effortProfileMode,techniqueMigrationMode,pairTransitionSeconds}={}){
+    currentWeekMode,currentWeekTimeZone,manualRirMode,effortProfileMode,techniqueMigrationMode,advancedProgressionMode,pairTransitionSeconds}={}){
     try{
         if(!owned(ownership)||!Array.isArray(baseCatalog)||!key(newPlanId)||!key(targetPolicyVersion)||
             !['program','cycle'].includes(kind)||!['lower','upper','exact_only'].includes(engineRirResolution)||
@@ -115,7 +115,7 @@ export async function reviewLegacyContinuousTransfer(storage,{ownership,baseCata
         const request={currentWeekIndex:cursor.weekIndex,currentWeekMode,
             ...(currentWeekTimeZone!==undefined?{currentWeekTimeZone}:{}),newPlanId,targetPolicyVersion,engineRirResolution,
             ...(manualRirMode!==undefined?{manualRirMode}:{}),...(effortProfileMode!==undefined?{effortProfileMode}:{}),
-            ...(techniqueMigrationMode!==undefined?{techniqueMigrationMode}:{}),...(pairTransitionSeconds!==undefined?{pairTransitionSeconds}:{}),
+            ...(techniqueMigrationMode!==undefined?{techniqueMigrationMode}:{}),...(advancedProgressionMode!==undefined?{advancedProgressionMode}:{}),...(pairTransitionSeconds!==undefined?{pairTransitionSeconds}:{}),
             preferences:{name:original.name??original.config?.name??sourceId,
                 ...(programs.every(p=>p.config.split===split)?{split}:{}),includeWarmups,
                 allowSupersets:programs.every(p=>p.nextEngine.request.restrictions.allowSupersets===true&&!p.config.noSupersets)}};

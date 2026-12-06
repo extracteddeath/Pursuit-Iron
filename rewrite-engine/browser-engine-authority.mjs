@@ -40,11 +40,17 @@ export async function freshAuthorityFence(workspace){
     return markerFor(workspace.engineAuthority);
 }
 
+// A rehearsal can retain an advanced prescription before the dedicated
+// issuer exists. Inspect the immutable staged candidate as well as live
+// plans: deletion or Optimize cannot manufacture authority for it.
+const hasPendingAdvanced=w=>[...(w?.plans??[]),...(w?.legacyLibraryStage?.batch?.results??[]).map(r=>r.candidate?.plan).filter(Boolean)]
+    .some(p=>p.weeks.some(week=>week.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyAdvancedProgression!==undefined))));
+
 // Verify original migration provenance independently of the local origin
 // fence. A portable archive keeps its original migration receipt, but
 // never imports the other device's localStorage or authority marker.
 async function verifyMigratedAuthority(workspace,a){
-        if(!a||a.kind!==undefined)return false;
+        if(!a||a.kind!==undefined||hasPendingAdvanced(workspace))return false;
         if(!validateWorkspace(workspace)||!await verifyLibraryMaterialization(workspace)||!await verifyInitialTransferAssemblyReceipt(workspace)||
             a.schemaVersion!==1||a.owner!=='rewrite'||!key(a.operationId)||
             !hex(a.approvalFingerprint)||a.materializationFingerprint!==workspace.legacyLibraryMaterialization?.integrityFingerprint||
@@ -123,6 +129,7 @@ export async function reviewBrowserEngineHandoff(workspace,storage,ownership,{op
         // is not a valid initial production handoff.
         if((workspace.finishedWorkouts??[]).length||(workspace.coachingReceipts??[]).length)
             return fail('REWRITE_HISTORY_ALREADY_STARTED');
+        if(hasPendingAdvanced(workspace))return fail('LEGACY_ADVANCED_PROGRESSION_ISSUER_REQUIRED');
         const m=workspace.legacyLibraryMaterialization;
         // Initial handoff must authorize the exact materialized library,
         // not a subsequently edited or restored rehearsal.

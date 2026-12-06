@@ -2346,7 +2346,7 @@ try{
                     const requests=[{kind:'cycle',sourceId:built.cycle.id,newPlanId:planId,
                         currentWeekMode:'include_unstarted',targetPolicyVersion:'rewrite-v1',engineRirResolution:'upper',
                         techniqueMigrationMode:'reviewed_replacement',effortProfileMode:'reviewed_profile',manualRirMode:'preserve_range',
-                        preferences:{includeWarmups:false,split:'ulppl'}}];
+                        advancedProgressionMode:'reviewed_preservation',preferences:{includeWarmups:false,split:'ulppl'}}];
                     const stage=await controller.reviewLegacyLibraryStage({inventory,requests});
                     check(stage.status==='library_stage_review',JSON.stringify(concise(stage)));
                     const staged=await controller.acceptLegacyLibraryStage({inventory,requests,review:stage,
@@ -2360,6 +2360,12 @@ try{
                     check(materialized.status==='library_materialized',JSON.stringify(concise(materialized)));
                     const before=await store.read(),source=before.plans.find(p=>p.id===planId),beforeHash=await fingerprint(before);
                     check(source?.weeks.length===18,'full migrated cycle has all 18 weeks');
+                    const advancedRows=source.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.legacyAdvancedProgression).map(e=>({weekId:w.id,slotId:e.slotId,method:e.prescription.progressionMethod,source:e.prescription.legacyAdvancedProgression,protected:w.protectedSlotIds.includes(e.slotId)}))));
+                    check(advancedRows.length===39&&advancedRows.filter(e=>e.method==='wave').length===8&&advancedRows.filter(e=>e.method==='e1rm').length===31&&advancedRows.every(e=>e.protected&&e.method===e.source.method),'all 39 advanced prescriptions preserved and protected');
+                    const {reviewBrowserEngineHandoff}=await import('/rewrite-engine/browser-engine-authority.mjs');
+                    const handoff=await reviewBrowserEngineHandoff(before,localStorage,owner,{operationId:'high-volume-handoff-refusal'});
+                    check(handoff.reason==='LEGACY_ADVANCED_PROGRESSION_ISSUER_REQUIRED','unready advanced issuer blocks authority handoff');
+                    console.log('REWRITE_ADVANCED_SOURCE_PRESERVATION',JSON.stringify({count:advancedRows.length,wave:8,e1rm:31,authorityBlocked:true}));
                     const q={planId,expectedWorkspaceRevision:before.revision,volumeApproach:'high_volume',allowTricepsOnLower:true};
                     const mapped=await reviewMigratedConstruction(before,q,EXERCISES);
                     check(mapped.status==='migrated_construction_ready',JSON.stringify(concise(mapped)));
@@ -2396,7 +2402,7 @@ try{
                     }
                     check(JSON.stringify(reviews[0].weeks)===JSON.stringify(reviews[1].weeks),'equivalent same-intent reconstruction dose');
                     return {accepted:true,sourceVolumePolicy:f.normalized.preferences.volumeApproach,requestedVolumeApproach:q.volumeApproach,
-                        baseline,reviews,sourceUnchanged:true};
+                        baseline,reviews,advancedRows,authorityBlocked:true,sourceUnchanged:true};
                 }finally{store?.close();owner.release();}
             });
             console.log('REWRITE_MIGRATED_HIGH_VOLUME_REVIEW',JSON.stringify(evidence));

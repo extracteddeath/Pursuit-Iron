@@ -6,6 +6,7 @@ import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
 import {reviewLegacyEffortRow} from './legacy-effort-profile.mjs';
 import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
+import {reviewLegacyAdvancedProgression} from './legacy-advanced-progression.mjs';
 import {reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 const fail=(reason,detail=null)=>({status:'legacy_contract_unresolved',reason,detail,contract:null});
 const key=s=>typeof s==='string'&&s.length>0;
@@ -27,6 +28,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
             (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
             (request.techniqueMigrationMode!==undefined&&request.techniqueMigrationMode!=='reviewed_replacement')||
+            (request.advancedProgressionMode!==undefined&&request.advancedProgressionMode!=='reviewed_preservation')||
             (request.percentageBindings!==undefined&&!Array.isArray(request.percentageBindings))||
             !request.preferences||typeof request.preferences!=='object'||Array.isArray(request.preferences)||
             typeof request.preferences.includeWarmups!=='boolean')
@@ -107,10 +109,13 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
                     if(technique.status!=='legacy_technique_ready')return fail('LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED',{week:w.absoluteWeek,slot:e.slotId,technique});
                     if(technique.protocol){techniqueLegacy+=technique.legacySeconds;techniqueRewrite+=technique.rewriteSeconds;}
                     const pct=percentageRows.get(JSON.stringify([w.absoluteWeek,s.dayId,e.slotId]));
+                    const advanced=reviewLegacyAdvancedProgression(e,{mode:request.advancedProgressionMode,phase:w.phase,exercise:defs.get(e.exerciseId),loadingConvention,percentage:!!pct});
+                    if(advanced.status==='advanced_progression_unresolved'&&request.advancedProgressionMode!==undefined)
+                        return fail(advanced.reason,{week:w.absoluteWeek,slot:e.slotId,exerciseId:e.exerciseId,detail:advanced.detail});
                     if(pct&&pct.reference.equipment.loadingMode!==loadingConvention)
                         return fail('LEGACY_PERCENTAGE_LOADING_MISMATCH',e.slotId);
                     if(e.blockers.some(x=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[]),
-                        ...(percentage?['PERCENTAGE_CONTEXT_REVIEW_REQUIRED']:[]),...(pct?['PROGRESSION_CONTEXT_REVIEW_REQUIRED']:[])].includes(x)))
+                        ...(percentage?['PERCENTAGE_CONTEXT_REVIEW_REQUIRED']:[]),...(pct||advanced.context?['PROGRESSION_CONTEXT_REVIEW_REQUIRED']:[])].includes(x)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:e.slotId,blockers:e.blockers,
                             exerciseId:e.exerciseId,phase:w.phase,role:e.role,progressionStyle:e.progressionStyle,reps:e.reps,rirRange:e.rirRange,
                             advancedProgressionRows:n.proposal.weeks.flatMap(v=>v.sessions.flatMap(s=>s.rows.filter(r=>r.blockers.includes('PROGRESSION_CONTEXT_REVIEW_REQUIRED')).map(r=>({week:v.absoluteWeek,phase:v.phase,slot:r.slotId,exerciseId:r.exerciseId,role:r.role,method:r.progressionStyle,reps:r.reps,rir:r.rirRange}))))});
@@ -139,6 +144,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
             ...(request.manualRirMode!==undefined?{manualRirMode:request.manualRirMode}:{}),
             ...(request.effortProfileMode!==undefined?{effortProfileMode:request.effortProfileMode}:{}),
             ...(request.techniqueMigrationMode!==undefined?{techniqueMigrationMode:request.techniqueMigrationMode}:{}),
+            ...(request.advancedProgressionMode!==undefined?{advancedProgressionMode:request.advancedProgressionMode}:{}),
             ...(percentage?{percentageBindings:structuredClone(request.percentageBindings),percentageSuffixFingerprint:percentage.reviewFingerprint}:{}),
             ...(request.pairTransitionSeconds!==undefined?{pairTransitionSeconds:request.pairTransitionSeconds}:{}),
             catalog:[...defs.values()].map(e=>structuredClone(e)),equipment,excludedExerciseIds,allowBodyweight,weekContracts};

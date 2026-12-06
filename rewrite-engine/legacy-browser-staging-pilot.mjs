@@ -2744,7 +2744,11 @@ try{
                     let issuedAdvanced=0,completedSessions=0;
                     // Follow the actual calendar until the first advanced
                     // occurrence is issued; do not skip a planned session.
-                    while(!issuedAdvanced&&completedSessions<12){
+                    const firstAdvancedIndex=activated.plans[0].weeks.flatMap(w=>w.sessions)
+                        .findIndex(s=>s.exercises.some(e=>e.prescription.legacyAdvancedProgression||e.prescription.legacyRepRangeException));
+                    check(firstAdvancedIndex>=0,'source contains actual scheduled advanced occurrence');
+                    const sessionLimit=firstAdvancedIndex+1;
+                    while(!issuedAdvanced&&completedSessions<sessionLimit){
                         const date=new Date(Date.parse(today+'T15:00Z')+completedSessions*86400000).toISOString().slice(0,10);
                         const plan=activated.plans[0],next=calendarToday(plan,date).next;
                         const week=plan.weeks.find(w=>w.id===next.weekId),session=week.sessions.find(s=>s.dayId===next.dayId);
@@ -2758,7 +2762,7 @@ try{
                         const request={expectedWorkspaceRevision:activated.revision,expectedPlanRevision:plan.revision,planId:plan.id,
                             sessionId:next.id,today:date,issuedAt:Date.parse(date+'T15:00Z'),workoutId:'advanced-live-'+completedSessions,equipment};
                         const preview=await liveController.reviewStart(request);
-                        check(preview.status==='workout_start_review',JSON.stringify(concise(preview)));
+                        check(preview.status==='workout_start_review',JSON.stringify({session:completedSessions,firstAdvancedIndex,week:week.id,day:session.dayId,...concise(preview)}));
                         check(await fingerprint(await store.read())===await fingerprint(activated),'advanced start review read only');
                         const started=await liveController.start(preview.request);
                         check(started.status==='training_ready',JSON.stringify(concise(started)));

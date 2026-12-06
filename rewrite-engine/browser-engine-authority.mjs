@@ -69,7 +69,7 @@ async function advancedSourceCapability(workspace,{checkInitial=false}={}){
     if(!occurrences.length)return null;
     const identity=r=>JSON.stringify([r.planId,r.weekId,r.dayId,r.slotId]);
     if(new Set(occurrences.map(identity)).size!==occurrences.length)return null;
-    if(checkInitial){
+    {
         const live=[];
         for(const plan of workspace.plans)for(const week of plan.weeks)for(const session of week.sessions)for(const exercise of session.exercises){
             if(exercise.prescription?.legacyAdvancedProgression===undefined&&exercise.prescription?.legacyRepRangeException===undefined)continue;
@@ -77,7 +77,7 @@ async function advancedSourceCapability(workspace,{checkInitial=false}={}){
             if(!context)return null;
             live.push({planId:plan.id,weekId:week.id,dayId:session.dayId,slotId:exercise.slotId,exerciseId:exercise.exerciseId,context});
         }
-        if(live.length!==occurrences.length||live.some(row=>{
+        if((checkInitial&&live.length!==occurrences.length)||new Set(live.map(identity)).size!==live.length||live.some(row=>{
             const archived=occurrences.find(x=>identity(x)===identity(row));
             if(!archived)return true;
             const {candidateFingerprint:unused,...expected}=archived;

@@ -1005,6 +1005,8 @@ export async function runBrowserAutoCoachPilot(){
             await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'focus alternates to second exercise');
             check(firstPair.activeWorkout.timer.nextRowId===pairOrder[1]&&!pairRow(pairOrder[2]),
                 'focus and structured timer agree on next member');
+            check(pairHost.querySelector('[data-execution-group-progress]')?.textContent.includes('2 of 6'),
+                'paired progress reflects actual sequence position');
             pairRoot.unmount();pairRoot=null;
             store.close();store=await open();controller=createBrowserTrainingController(store);
             check(same(firstPair,await store.read()),'paired rows and rest survive cold reopen');

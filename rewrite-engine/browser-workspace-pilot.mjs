@@ -1127,11 +1127,11 @@ export async function runBrowserAutoCoachPilot(){
                 root.render(createElement(RewriteTrainingScreen,{session:correctionUI}));
                 (await wait(()=>button('History'),'open actual history')).click();
                 const workout=await wait(()=>[...host.querySelectorAll('[data-history-workout]')].find(e=>e.dataset.historyWorkout===later.workoutId),'later workout');
-                const form=[...workout.querySelectorAll('[data-history-edit]')].find(e=>e.dataset.historyEdit===correctedRow.id);
-                check(form,'historical actual editor available');
+                const form=await wait(()=>[...workout.querySelectorAll('[data-history-edit]')].find(e=>e.dataset.historyEdit===correctedRow.id&&
+                    e.querySelector('button[type=submit]:not(:disabled)')),'historical actual editor ready');
                 for(let p=form.parentElement;p&&p!==workout;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
                 form.elements.reps.value=String(correctedRow.actual.reps-1);
-                form.requestSubmit();
+                form.querySelector('button[type=submit]').click();
                 await wait(()=>host.querySelector('[data-history-correction-review]'),'review actual correction');
                 check(same(beforeCorrection,await store.read()),'history preview read only');
                 (await wait(()=>button('Apply reviewed correction'),'approve historical correction')).click();

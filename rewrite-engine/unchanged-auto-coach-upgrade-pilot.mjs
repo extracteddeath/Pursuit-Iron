@@ -83,6 +83,13 @@ async function verifyIncumbentBackupRestore(browser,origin,fixtureRaw){
     try{
         const source=JSON.parse(fixtureRaw),fixed=source.saved.find(p=>p.id===source.pinnedId);
         assert.ok(fixed);
+        // This is a synthetic, fully reviewed gym and profile for the
+        // acceptance athlete, not an assumption about a real user's gym.
+        const fixtureGym={id:'rehearsal-gym',name:'Rehearsal gym',equipment:[...new Set(source.saved.flatMap(p=>p.config.equipment??[]))],
+            limitUnit:'lb',limits:{},inventory:{dumbbell:[5,10,15,20,25,30,35,40,45,50,60,70,80,90,100]},
+            barWeights:{unit:'lb',barbell:45,smith:25},platePairs:{lb:{'2.5':2,'5':2,'10':2,'25':2,'45':4}},machineVariants:{}};
+        Object.assign(source,{gyms:[fixtureGym],activeGymId:fixtureGym.id,bodyweight:180,sex:'male',birth:'1990-01-01',
+            birthEst:false,bwLog:[],measurements:{}});
         const makePage=async(context,raw)=>{
             const p=await context.newPage();
             await p.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
@@ -145,6 +152,120 @@ async function verifyIncumbentBackupRestore(browser,origin,fixtureRaw){
         assert.ok(review.active,'active program is identified');
         console.log('INCUMBENT_1098_RESTORED_UPGRADE_INVENTORY',JSON.stringify({sources:3,history:1,sourceUnchanged:true,
             activeIdentified:true,authorityUnchanged:true,packageDigest:process.env.PACKAGE_DIGEST}));
+        // Close the rendered inventory document before acquiring the same
+        // exclusive lease through the real review API. Keep restored bytes
+        // untouched. Reuse existing authority/assembly owners, not a second
+        // migration implementation. Explicit fixture choices below are
+        // consent for this synthetic athlete only.
+        await restoredPage.goto(origin+'/',{waitUntil:'load'});
+        const staged=await restoredPage.evaluate(async(expectedRaw)=>{
+            const api=await import('/modules/engine-api.js');
+            const {openExclusiveTransferReview}=await import('/rewrite-engine/browser-training-bootstrap.mjs');
+            const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
+            const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
+            const {legacyStockCompatible}=await import('/rewrite-engine/load-inventory.mjs');
+            const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+            const check=(ok,label,result)=>{if(!ok)throw Error(label+': '+JSON.stringify({status:result?.status,reason:result?.reason,detail:result?.detail,blockers:result?.proposal?.blockers}));};
+            check(localStorage.getItem('wpb:v1')===expectedRaw&&localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null,'exact restored source');
+            let transfer;
+            const until=performance.now()+5000;
+            do{
+                transfer=await openExclusiveTransferReview({storage:localStorage,indexedDB,locks:navigator.locks,baseCatalog:api.EXERCISES});
+                if(transfer.status==='exclusive_transfer_review_ready')break;
+                if(transfer.reason!=='APP_STORAGE_BUSY'||performance.now()>until)break;
+                await new Promise(r=>setTimeout(r,30));
+            }while(true);
+            check(transfer.status==='exclusive_transfer_review_ready','exclusive restored review',transfer);
+            try{
+                const inventory=await transfer.readInventory();
+                check(inventory.status==='initial_transfer_inventory_ready','restored inventory',inventory);
+                const data=JSON.parse(expectedRaw),active=inventory.sources.find(s=>s.current);
+                const coach=inventory.sources.find(s=>s.kind==='cycle'&&s.issues.includes('AUTO_COACH_CONTINUATION_REQUIRES_REVIEW'));
+                const completed=inventory.sources.find(s=>s.completedArchiveReady);
+                check(active?.id===data.pinnedId&&coach&&completed&&inventory.sources.length===3,'restored source identities');
+                const common={currentWeekMode:'include_unstarted',engineRirResolution:'upper',includeWarmups:data.warmupCard===true,
+                    manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',techniqueMigrationMode:'reviewed_replacement'};
+                check(active.nextWorkout?.currentWeekMode==='include_unstarted','exact fixture active cursor');
+                const q={kind:'cycle',sourceId:coach.id,...common,configuration:continuousPreset('auto_coach',{volume:true,deload:true,exercises:true,phase:true,split:false,frequency:false}).configuration};
+                const queuedRenewalChoices={split:'ulppl',volumeApproach:'balanced',strengthStyle:'straight_curve',allowTricepsOnLower:true,phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
+                const choices=[{kind:active.kind,sourceId:active.id,disposition:'migrate_suffix',...common},
+                    {...q,disposition:'migrate_continuous_rehearsal',acceptInactiveSourceArchive:true,queuedRenewalChoices},
+                    {kind:completed.kind,sourceId:completed.id,disposition:'archive_completed_cycle'}];
+                const intent={inventoryFingerprint:inventory.inventoryFingerprint,choices};
+                const programming=await transfer.readProgramming(intent);
+                check(programming.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0,'restored programming',programming);
+                const today=new Date().toISOString().slice(0,10),calendarRequest={...intent,today,programmingFingerprint:programming.reviewFingerprint,
+                    sourceCalendars:choices.filter(c=>c.disposition!=='archive_completed_cycle').map(c=>({kind:c.kind,sourceId:c.sourceId,mode:'flexible'}))};
+                const continuity=await transfer.readContinuity(calendarRequest);
+                check(continuity.status==='initial_transfer_continuity_review','restored continuity',continuity);
+                const continuityRequest={...calendarRequest,continuityFingerprint:continuity.reviewFingerprint};
+                const settings=await transfer.readSettings(continuityRequest);
+                check(settings.status==='initial_transfer_settings_review'&&!settings.proposal.blockers.length,'restored settings',settings);
+                const p=settings.proposal,old=p.gym.gyms[0];
+                check(p.gym.gyms.length===1&&old.gymId==='rehearsal-gym'&&p.gym.defaultGymId===old.gymId,'restored exact gym identity');
+                check(old.issues.length===0&&old.machineVariants.length===0,'fixture stock must already be exact, no fabricated resolutions',{detail:old.issues});
+                check(p.profile.present&&p.profile.currentWeight?.value==180&&p.profile.currentWeight?.unit==='lb'&&p.profile.reference==='male'&&p.profile.birth==='1990-01-01'&&
+                    !p.profile.needsProfileUnit&&!p.profile.needsBirthReview&&!p.profile.missingWeightUnits.length&&!p.profile.missingMeasurementUnits.length,'restored exact profile');
+                const stocks=structuredClone(old.stocks);
+                // Only this fixture has a declared exact cable/machine
+                // loading grid and bodyweight stock. Each remaining
+                // movement is explicitly reviewed against its convention.
+                const fixtureInventories=[
+                    {id:'fixture-machine-stack',label:'Fixture machine stack',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}},
+                    {id:'fixture-cable-stack',label:'Fixture cable stack',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}},
+                    {id:'fixture-external-load',label:'Fixture external load',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}},
+                    {id:'fixture-bodyweight',label:'Fixture bodyweight',inventory:{kind:'exact',unit:'lb',loads:[0]}}
+                ];
+                stocks.push(...fixtureInventories);
+                const stockIds={barbell_total:'bar:barbell',smith_total:'bar:smith',dumbbell_per_hand:'rack:dumbbell',
+                    machine_stack:'fixture-machine-stack',cable_stack:'fixture-cable-stack',external_load:'fixture-external-load',bodyweight:'fixture-bodyweight'};
+                const movements=p.requiredMovements.map(m=>{
+                    check(m.loadingConventions.length===1,'one exact load convention',{detail:m});
+                    const stockId=stockIds[m.loadingConventions[0]];
+                    check(legacyStockCompatible(stocks.find(s=>s.id===stockId),m.loadingConventions),'reviewed fixture stock compatible',{detail:m});
+                    return {exerciseId:m.id,defaultId:'reviewed',variants:[{id:'reviewed',label:m.name,active:true,stockId,attachments:['none'],defaultAttachmentId:'none'}]};
+                });
+                const settingsChoices={gym:{gyms:[{id:old.gymId,label:old.label,active:true,equipment:old.equipment,stocks,movements}],
+                    defaultGymId:old.gymId,mappings:[],resolutions:[]},injuries:p.injuries.count>0,
+                    profile:{at:Date.now(),missingWeightUnits:[],missingMeasurementUnits:[]}};
+                const request={...continuityRequest,settingsFingerprint:settings.reviewFingerprint,operationId:'restored-incumbent-assembly',settings:settingsChoices};
+                const assembly=await transfer.reviewAssembly(request);
+                check(assembly.status==='initial_transfer_assembly_review'&&assembly.proposal.planCount===2&&assembly.proposal.archivedHistoryCount===1,'restored assembly',assembly);
+                check(localStorage.getItem('wpb:v1')===expectedRaw&&localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null&&
+                    (await inspectExistingEngineWorkspace(indexedDB))===null,'all restored reviews are read-only');
+                const saved=await transfer.saveAssembly({request,review:assembly,approval:{accepted:true,fingerprint:assembly.approvalFingerprint}});
+                check(saved.status==='initial_transfer_saved','restored assembly save',saved);
+                const workspace=await inspectExistingEngineWorkspace(indexedDB);
+                check(workspace?.plans.length===2&&workspace.gymRegistry?.defaultGymId===old.gymId&&workspace.legacyProfileImport&&
+                    localStorage.getItem('wpb:v1')===expectedRaw&&localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)===null,'saved settings and original source');
+                return {selectedPlanId:assembly.proposal.selectedPlanId,workspaceFingerprint:await fingerprint(workspace),
+                    movements:movements.length,stocks:stocks.length,profilePreserved:true,sourceUnchanged:true};
+            }finally{await transfer.close();}
+        },raw);
+        console.log('INCUMBENT_1098_RESTORED_ASSEMBLY',JSON.stringify(staged));
+        await restoredPage.goto(origin+'/startup/index.html#engine-transfer-review',{waitUntil:'load'});
+        await restoredPage.waitForSelector('[data-initial-activation-review]',{visible:true,timeout:45000});
+        assert.equal(await restoredPage.evaluate(()=>localStorage.getItem('wpb:engine-authority-v1')),null);
+        await click(restoredPage,'Activate reviewed engine');
+        await restoredPage.waitForSelector('[data-next-session]',{visible:true,timeout:45000});
+        const next=await restoredPage.$eval('[data-next-session]',e=>e.getAttribute('data-next-session'));
+        const checkActivated=async()=>restoredPage.evaluate(async(expectedRaw,selectedPlanId)=>{
+            const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
+            const {verifyLibraryMaterialization,readArchivedLegacyHistory}=await import('/rewrite-engine/legacy-library-stage.mjs');
+            const w=await inspectExistingEngineWorkspace(indexedDB);
+            const archive=await readArchivedLegacyHistory(w);
+            return {sourceUnchanged:localStorage.getItem('wpb:v1')===expectedRaw,authority:!!localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)&&!!w?.engineAuthority,
+                selected:w?.legacyLibraryMaterialization?.selectedPlanId===selectedPlanId,plans:w?.plans.length,
+                archive:archive.records?.length,archiveVerified:await verifyLibraryMaterialization(w),
+                gym:w?.gymRegistry?.defaultGymId==='rehearsal-gym',profile:!!w?.legacyProfileImport};
+        },raw,staged.selectedPlanId);
+        const expected={sourceUnchanged:true,authority:true,selected:true,plans:2,archive:1,archiveVerified:true,gym:true,profile:true};
+        assert.deepEqual(await checkActivated(),expected);
+        await restoredPage.reload({waitUntil:'load'});
+        await restoredPage.waitForSelector('[data-next-session]',{visible:true,timeout:45000});
+        assert.equal(await restoredPage.$eval('[data-next-session]',e=>e.getAttribute('data-next-session')),next,'cold Home retains exact next session');
+        assert.deepEqual(await checkActivated(),expected);
+        console.log('INCUMBENT_1098_RESTORED_ACTIVATION',JSON.stringify({...expected,next,coldReopen:true,explicitActivation:true,fixtureBackup:true}));
     }finally{
         await donor.close();await target.close();await rm(temp,{recursive:true,force:true});
     }

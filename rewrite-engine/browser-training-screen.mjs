@@ -224,7 +224,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const request={operation,expectedWorkspaceRevision:workspaceRevision,sourcePlanId:p.id,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
                 construction:saved.construction,recordConstructionRecipe:true,
-                ...(saved.construction.input.seedRetainedRoster===true||p.weeks.some(w=>w.reviewedPairEdit===true&&(copy||w.status==='planned'))?{retentionMode:'constructive'}:{}),
+                ...(saved.construction.input.seedRetainedRoster===true||p.weeks.some(w=>(w.reviewedPairEdit===true||w.sessions.some(s=>s.executionGroups?.length))&&(copy||w.status==='planned'))?{retentionMode:'constructive'}:{}),
                 ...(copy?{newPlanId:newId(),calendar:structuredClone(calendar)}:{scopeWeekIds:scope})};
             const review=await controller.reviewPlan(request);
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};

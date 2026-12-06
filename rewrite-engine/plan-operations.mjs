@@ -94,6 +94,17 @@ export async function restoreSavedConstruction(plan,catalog){
             preferences:structuredClone(plan.preferences),input:{...structuredClone(r.input),catalog:structuredClone(catalog)}}};
     }catch{return fail('SAVED_CONSTRUCTION_INVALID');}
 }
+// A continuous renewal recipe describes its new round, not the immutable
+// earlier rounds. Locate that coverage by exact block/week identities,
+// never by a guessed count or by a caller-supplied history offset.
+function reconstructionCoverage(plan,input){
+    if(!plan?.continuous||!Array.isArray(input?.phases)||!input.phases.length)return null;
+    const keys=input.phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1]));
+    const offset=plan.weeks.length-keys.length;
+    if(offset<=0||!keys.length||plan.weeks.slice(offset).some((w,i)=>
+        !same([w.blockId,w.phase,w.weekInBlock],keys[i])))return null;
+    return {offset,prefix:plan.weeks.slice(0,offset),covered:plan.weeks.slice(offset)};
+}
 const topology=w=>({blockId:w.blockId,phase:w.phase,weekInBlock:w.weekInBlock,
     absoluteWeek:w.absoluteWeek,days:w.sessions.map(s=>s.dayId)});
 function bySlot(w){
@@ -1033,7 +1044,21 @@ async function reviewPlanOperationOnce(workspace,request){
             });
         }
         if(request.retentionMode!==undefined&&request.retentionMode!=='constructive')return fail('INVALID_RETENTION_MODE');
-        const constructive=request.retentionMode==='constructive';
+        // The automatic renewal template remains available for future
+        // phase selection. Reconstruction alone maps it onto its actual
+        // suffix and keeps the source's earlier prescriptions separate.
+        const coverage=(isEdit||isCopy)&&request.construction.kind==='automatic'?
+            reconstructionCoverage(source,constructionInput):null;
+        if(coverage){
+            const saved=await restoreSavedConstruction(source,constructionInput.catalog);
+            if(saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction)||
+                workspace.activeWorkout||source.archivedBlocks?.length)
+                return fail('EXACT_RENEWED_RECONSTRUCTION_RECIPE_REQUIRED');
+            if(coverage.prefix.some(w=>w.status==='issued'))return fail('RENEWED_PREFIX_HAS_ISSUED_WORK');
+            if(isEdit&&coverage.prefix.some(w=>w.status!=='completed'&&!request.scopeWeekIds?.includes(w.id)))
+                return fail('RENEWED_PREFIX_SCOPE_REVIEW_REQUIRED');
+        }
+        const constructive=request.retentionMode==='constructive'||!!coverage;
         if(constructive){
             if(!isEdit&&!isCopy)return fail('RETENTION_OPERATION_UNSUPPORTED');
             if(isEdit){
@@ -1072,10 +1097,31 @@ async function reviewPlanOperationOnce(workspace,request){
             if(adaptation&&first?.phase===constructionInput.predecessorWeek.phase)
                 constructionInput.retainProtectedPredecessor=true;
         }
+        if(coverage){
+            // Retention arrays are local to the round's compiled phases;
+            // full-history indices are restored only after its audit.
+            if(constructionInput.lockedWeeks)constructionInput.lockedWeeks=constructionInput.lockedWeeks.slice(coverage.offset);
+            constructionInput.retentionWeeks=constructionInput.retentionWeeks.slice(coverage.offset);
+            const baseline=coverage.prefix.findLast(w=>!['peak','recovery'].includes(w.phase))??coverage.prefix.at(-1);
+            constructionInput.predecessorWeek=baseline;
+            // Earlier rounds keep the exact original audited prescriptions.
+            // Copies must not carry completion/coach evidence to a new plan.
+            for(const w of coverage.prefix){
+                const audit=auditFixedSwapWeek(w,constructionInput.catalog);
+                const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+                if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
+                    return fail('RENEWED_PREFIX_AUDIT_REQUIRED',w.id);
+                if(isCopy&&(w.coachPhaseDecision||w.coachRecoveryDecision||w.accessoryRecoverySlotIds?.length||
+                    w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference||
+                        e.prescription?.percentageProtocol||e.prescription?.legacyAdvancedProgression))))
+                    return fail('RENEWED_PREFIX_COPY_PROTOCOL_REVIEW_REQUIRED',w.id);
+            }
+        }
         const result=request.construction.kind==='automatic'?
             planAutomaticCycle(constructionInput,{allowConstrainedReview:!source&&['create_program','create_cycle','create_continuous'].includes(op)}):planCycle(constructionInput);
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
-        const weeks=result.proposal.weeks;
+        const weeks=coverage?[...coverage.prefix.map(w=>({...structuredClone(w),historicalSource:true})),
+            ...result.proposal.weeks.map(w=>({...w,absoluteWeek:w.absoluteWeek+coverage.offset}))]:result.proposal.weeks;
         if(weeks.some(w=>(!w.historicalSource&&(w.prescriptionStatus!=='prescribed_for_review'||w.audit.status!=='pass'))||!bySlot(w)))
             return fail('EXECUTABLE_AUDIT_REQUIRED');
         if(effortContext&&request.coachAction===undefined&&request.construction.kind==='explicit'){
@@ -1335,6 +1381,12 @@ async function reviewPlanOperationOnce(workspace,request){
             }
             const next={...(isEdit?structuredClone(old):{}),...structuredClone(w),id:isEdit?old.id:id+':week:'+(i+1),status:'planned',
                 protectedSlotIds:old?protectedSlots(old):[],...(old?.reviewedPairEdit===true||w.reviewedPairEdit===true?{reviewedPairEdit:true}:{})};
+            if(coverage&&i<coverage.offset){
+                delete next.historicalSource;
+                // A copied prescription is new planned work. The original
+                // history/receipts remain owned by the source plan.
+                if(isCopy){delete next.coachPhaseDecision;delete next.coachRecoveryDecision;}
+            }
             if(old&&!swapEvidence){
                 const selections=inheritedSwapSelections(next,old);
                 if(selections.length)next.exerciseSwapSelections=selections;

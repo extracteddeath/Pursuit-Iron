@@ -2361,6 +2361,38 @@ test('actual paired queued renewal preserves authored sequential group and sourc
     assert.equal(await fingerprint(stored.finishedWorkouts),historyHash);assert.equal(await fingerprint(stored.coachingReceipts),receiptHash);
     assert.deepEqual(stored.plans[0].weeks.slice(0,sourceWeeks.length),sourceWeeks);
     assert.equal(await verifyLibraryMaterialization(stored),true);assert.equal(storage.getItem('wpb:v1'),raw);
+    const {restoreSavedConstruction,reviewPlanOperation,applyPlanOperation}=await import('./plan-operations.mjs');
+    const persisted=await db.read(),p=persisted.plans[0],recipe=await restoreSavedConstruction(p,canonical);
+    assert.equal(recipe.status,'saved_construction_ready',JSON.stringify(recipe.reason));
+    const reconstruction=[];
+    for(const operation of ['optimize','refresh','restart','duplicate']){
+        const copy=['restart','duplicate'].includes(operation);
+        const q={operation,sourcePlanId:p.id,expectedWorkspaceRevision:persisted.revision,
+            expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,construction:recipe.construction,
+            recordConstructionRecipe:true,retentionMode:'constructive',
+            ...(copy?{newPlanId:'paired-queued-'+operation,calendar:{mode:'flexible'}}:{scopeWeekIds:p.weeks.filter(w=>w.status==='planned').map(w=>w.id)})};
+        const rebuilt=await reviewPlanOperation(persisted,q);
+        assert.ok(['operation_review','operation_unchanged'].includes(rebuilt.status),JSON.stringify({operation,reason:rebuilt.reason,detail:rebuilt.detail}).slice(0,18000));
+        assert.ok(!copy||rebuilt.status==='operation_review');
+        const next=rebuilt.proposal?.plan??p;
+        if(copy){
+            assert.deepEqual(next.weeks.slice(0,sourceWeeks.length).map(w=>w.sessions),sourceWeeks.map(w=>w.sessions));
+            assert.ok(next.weeks.every(w=>w.status==='planned'));
+        }else assert.deepEqual(next.weeks.slice(0,sourceWeeks.length),sourceWeeks);
+        for(const w of next.weeks.slice(sourceWeeks.length)){
+            const d=w.sessions.find(d=>d.dayId===s.dayId),g=d.executionGroups.find(g=>g.id===group.id);
+            assert.deepEqual(g.optionIds,slots);assert.equal(g.kind,'ordered_sequence');assert.equal(g.schedule,null);
+            assert.deepEqual(slots.map(id=>d.exercises.find(e=>e.slotId===id).sets),rows.map(e=>e.sets));
+        }
+        if(rebuilt.status==='operation_review'){
+            const accepted=await applyPlanOperation(persisted,rebuilt,{accepted:true,fingerprint:rebuilt.approvalFingerprint});
+            assert.equal(accepted.status,'operation_applied_for_persistence',JSON.stringify({operation,reason:accepted.reason,detail:accepted.detail}));
+            assert.equal(await fingerprint(accepted.workspace.finishedWorkouts),historyHash);
+            assert.equal(await fingerprint(accepted.workspace.coachingReceipts),receiptHash);
+        }
+        reconstruction.push({operation,status:rebuilt.status});
+    }
+    console.log('RENEWED_PAIR_RECIPE_RECONCILIATION',JSON.stringify({operations:reconstruction,historicalWeeks:sourceWeeks.length,renewedWeeks:appended.length,sourceUnchanged:true}));
     const nextDate=new Date(completed.asOf).toISOString().slice(0,10);
     const renewed=await completeDetachedSourceRound(stored,nextDate,'paired-queue',db);
     const newSnapshots=stored.finishedWorkouts.slice(completed.sessionCount).filter(w=>w.executionGroups?.length);

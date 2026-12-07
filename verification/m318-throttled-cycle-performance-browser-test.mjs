@@ -300,7 +300,8 @@ async function verifyAppPerformance(browser,port){
    const training=()=>page.evaluate(()=>{const state=JSON.parse(localStorage.getItem('wpb:v1'));return JSON.stringify({saved:state.saved,history:state.history,cycles:state.cycles,drafts:state.drafts});});
    const before=await training(),returns=[];
    for(let index=0;index<5;index++){
-    await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
+    await page.waitForSelector('[data-home-active-workout] button[aria-label="Resume workout"]');
+    assert.equal(await page.$('.wpb-live-dock'),null,'Today owns the sole resume control');
     await page.evaluate(()=>{
      let start;
      const observer=new MutationObserver(()=>{
@@ -308,9 +309,9 @@ async function verifyAppPerformance(browser,port){
        observer.disconnect();requestAnimationFrame(()=>requestAnimationFrame(()=>{globalThis.__m376Return={ms:performance.now()-start,live:JSON.parse(localStorage.getItem('wpb:live'))};}));
       }
      });globalThis.__m376Return=null;observer.observe(document,{subtree:true,childList:true});
-     document.querySelector('.wpb-live-dock button[aria-label="Resume workout"]').addEventListener('click',()=>{start=performance.now();},{once:true,capture:true});
+     document.querySelector('[data-home-active-workout] button[aria-label="Resume workout"]').addEventListener('click',()=>{start=performance.now();},{once:true,capture:true});
     });
-    await page.locator('.wpb-live-dock button[aria-label="Resume workout"]').click();
+    await page.locator('[data-home-active-workout] button[aria-label="Resume workout"]').click();
     await page.waitForFunction(()=>!!globalThis.__m376Return);
     const result=await page.evaluate(()=>globalThis.__m376Return);
     assert.equal(result.live.sessionId,loggerLive.sessionId);assert.equal(result.live.elapsedMs,125000);

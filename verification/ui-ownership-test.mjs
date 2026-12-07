@@ -1064,8 +1064,12 @@ assert.ok(/style:\s*\{\s*height\s*\}/.test(sparkline),'Shared Sparkline retains 
 assert.equal((profilePresentation.match(/const sectionContent =/g)||[]).length,1,'Build the section element map once per Profile render');
 // B1030: Profile is the card, a link to the strength record, and achievements — no reorderable stack.
 assert.ok(profilePresentation.includes('sectionContent.achievements')&&!profilePresentation.includes('sectionContent[id]'),'Profile renders its fixed identity sections');
-for(const role of ['faint: C.faint','"border-soft": C.borderSoft'])
-    assert.equal((app.split(role).length-1),1,'Publish the live Profile palette role exactly once: '+role);
+const livePaletteOwner=fs.readFileSync('modules/presentation-theme.js','utf8');
+for(const role of [/\bfaint\s*:\s*C\.faint\b/g,/['"]border-soft['"]\s*:\s*C\.borderSoft\b/g]){
+    assert.equal((livePaletteOwner.match(role)||[]).length,1,'Publish the live Profile palette role exactly once: '+role);
+    assert.equal((app.match(role)||[]).length,0,'App must not duplicate the palette owner: '+role);
+}
+assert.ok(livePaletteOwner.includes("style.setProperty('--wpb-theme-'+role,value)"),'Canonical palette publishes live CSS properties');
 
 const embeddedProfileStart=app.indexOf('function StyleTag(');
 const embeddedProfileStyles=app.slice(embeddedProfileStart,app.indexOf('\nfunction ',embeddedProfileStart+12));

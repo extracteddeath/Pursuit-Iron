@@ -299,3 +299,8 @@
 @media(min-width:900px){.wpb-rewrite-stage-name{display:block}}
 @media(max-width:359px){.wpb-rewrite-builder-stage-panel{padding:var(--pi-m3-space-4)}}
 @media(forced-colors:active){.wpb-rewrite-builder-stages>button[aria-current="step"]{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* The original numeric +/- interaction keeps full-size targets on compact screens. */
+.wpb-m3-rep-stepper{display:flex;align-items:center;justify-content:flex-end;gap:var(--pi-m3-space-4);margin-block:var(--pi-m3-space-4)}
+.wpb-m3-rep-stepper>span{margin-inline-end:auto;font-size:var(--pi-m3-type-label-small-size)}
+.wpb-m3-rep-stepper>button{min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min);border:1px solid var(--pi-m3-outline-variant);border-radius:var(--pi-m3-shape-small);background:var(--pi-m3-surface-container-high);color:var(--pi-m3-on-surface-container-high);font-size:var(--pi-m3-type-title-large-size);font-weight:600}

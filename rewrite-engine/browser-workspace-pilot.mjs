@@ -625,6 +625,16 @@ export async function runBrowserWorkspacePilot(){
                 'compact logging retains all three exact visible input fields in one form, with effort below the original row');
             const initialDraft=JSON.stringify(await store.read());
             const repsDraft=loggingForm.elements.reps.value;
+            const repsField=loggingForm.elements.reps,loadDraft=loggingForm.elements.load.value;
+            const repUp=loggingForm.querySelector('[aria-label="Increase reps"]'),repDown=loggingForm.querySelector('[aria-label="Decrease reps"]');
+            check(repUp&&repDown&&repUp.getBoundingClientRect().height>=48&&repDown.getBoundingClientRect().height>=48,'original draft rep steppers have real touch targets');
+            repsField.value='1';repDown.click();check(repsField.value==='1','rep stepper guards lower bound');
+            repUp.click();check(repsField.value==='2','rep increment changes draft only');
+            repsField.value='100';repUp.click();check(repsField.value==='100','rep stepper guards upper bound');
+            repDown.click();check(repsField.value==='99','rep decrement changes draft only');
+            repsField.value='';repUp.click();check(repsField.value==='','stepper preserves partial numeric edit');
+            repsField.value=repsDraft;
+            check(loggingForm.elements.load.value===loadDraft&&JSON.stringify(await store.read())===initialDraft,'rep steppers leave load, issued targets and durable workspace unchanged');
             const effortChoice=loggingForm.querySelector('[data-effort-picker] button[aria-label="2 reps left"]');
             check(effortChoice,'original effort choice is available');
             effortChoice.click();

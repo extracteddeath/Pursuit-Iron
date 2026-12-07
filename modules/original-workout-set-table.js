@@ -31,3 +31,21 @@ export function OriginalEffortChoices({value,onChoose,palette:C,disabled=false,c
 export function OriginalWorkoutTools({tools,disabled=false}){
     return _jsx("div", { "data-noswipe": true, className: "wpb-hscroll wpb-workout-tools wpb-b965-layout-16", children: tools.filter(c => !c.hidden).map(c => (c.element || _jsx(UiClickable, { type: "button", onClick: c.on, disabled: disabled || !!c.disabled, className: "wpb-workout-tool", "aria-label": c.label, title: c.unavailableReason || c.label, "data-workout-tool": c.k, "aria-pressed": c.active === undefined ? undefined : !!c.active, "data-selected": c.active ? "true" : undefined, "data-has-note": c.hasNote ? "true" : undefined, children: _jsx(c.icon, { size: 19, "aria-hidden": true }) }, c.k))) });
 }
+
+// Draft-only controls: never submit the form or change an issued prescription.
+// The browser number field owns validity and the explicit Log/Save action owns persistence.
+export function OriginalRepDraftStepper({disabled=false}){
+    const step=(event,direction)=>{
+        const input=event.currentTarget.closest('form')?.elements.namedItem('reps');
+        if(!input||input.disabled||input.readOnly||input.value===''||!input.validity.valid||!Number.isInteger(input.valueAsNumber))return;
+        const next=input.valueAsNumber+direction;
+        if(next<1||next>100)return;
+        input.value=String(next);
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    return _jsxs('div',{className:'wpb-m3-rep-stepper','aria-label':'Adjust draft repetitions',role:'group',children:[
+        _jsx('span',{children:'Adjust reps'}),
+        _jsx(UiClickable,{type:'button',disabled,onClick:e=>step(e,-1),'aria-label':'Decrease reps',children:'−'}),
+        _jsx(UiClickable,{type:'button',disabled,onClick:e=>step(e,1),'aria-label':'Increase reps',children:'+'})
+    ]});
+}

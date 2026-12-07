@@ -34,13 +34,15 @@ check('all generated program surfaces still enter through getNextShellCell',()=>
 check('legacy custom programs restore authored schedules and saved dose deltas before display',()=>assert.ok(app.includes('sets: legacyCustomSetCount(program, day, ex, slotIndex, weekIndex, o.sets, base.sets)')));
 check('phone set row keeps protected 520px breakpoint',()=>assert.ok(app.includes('const narrowSet = useNarrow(520);')));
 check('SET/LAST header aligns the load and rep tracks to the editable row',()=>{
-  assert.ok(app.includes('className: "wpb-set-head"'));
-  assert.ok(app.includes('className: "wpb-set-head", children: [_jsx("span", { className: "wpb-s956-width-30 wpb-s956-flex-0-0-30px"'),
+  const header=fs.readFileSync('modules/original-workout-set-table.js','utf8');
+  assert.ok(app.includes('_jsx(OriginalSetHeader,')&&app.includes('_jsxs(OriginalSetControls,'),'Original workout mounts its shared table');
+  assert.ok(header.includes('className: "wpb-set-head"'));
+  assert.ok(header.includes('className: "wpb-set-head", children: [_jsx("span", { className: "wpb-s956-width-30 wpb-s956-flex-0-0-30px"'),
     'SET header DOM tracks retain their existing order and fixed gutters');
-  assert.ok(app.includes('_jsx("span", { className: "wpb-s956-flex-1 wpb-s956-textalign-center", children: unit.toUpperCase() })'));
-  assert.ok(app.includes('_jsx("span", { className: "wpb-s956-flex-1 wpb-s956-textalign-center", children: "REPS" })'));
-  assert.ok(app.includes('width: narrowSet ? 60 : 80, flex: narrowSet ? "0 0 60px" : "0 0 80px"'));
-  assert.ok(app.includes('_jsx("span", { className: "wpb-s956-width-30 wpb-s956-flex-0-0-30px" })'));
+  assert.ok(header.includes('_jsx("span", { className: "wpb-s956-flex-1 wpb-s956-textalign-center", children: unit.toUpperCase() })'));
+  assert.ok(header.includes('_jsx("span", { className: "wpb-s956-flex-1 wpb-s956-textalign-center", children: "REPS" })'));
+  assert.ok(header.includes('width: narrowSet ? 60 : 80, flex: narrowSet ? "0 0 60px" : "0 0 80px"'));
+  assert.ok(header.includes('_jsx("span", { className: "wpb-s956-width-30 wpb-s956-flex-0-0-30px" })'));
   const css=fs.readFileSync('app.css','utf8');
   const b982=css.slice(css.indexOf('/* B982: consolidate'));
   assert.ok(b982.includes('#root .wpb-workout .wpb-set-head{')&&b982.includes('display:flex;align-items:center;gap:8px;'),

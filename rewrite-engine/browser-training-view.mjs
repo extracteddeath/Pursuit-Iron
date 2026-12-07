@@ -13,6 +13,7 @@ import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/pr
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
 import {WorkoutRestActions} from '../modules/workout-rest-actions.js';
+import {OriginalSetHeader,OriginalSetControls} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
@@ -327,8 +328,9 @@ function ReviewedWeekRoster({week}){
             })),
             s.executionGroups?.length>0&&h('p',null,'Fixed execution groups: '+s.executionGroups.map(g=>label(g.kind)+' ('+g.optionIds.map(label).join(' + ')+')').join(' · ')))));
 }
-function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null}){
+function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette}){
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
+    const displayed=showLast&&row.kind==='working'?last?.actual:row.target;
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
     return h('section',{'data-row-id':row.id,'data-row-status':row.status,'data-active':activeRow?'1':'0','data-done':done?'1':'0',className:'wpb-rewrite-logger-row'},
         h('h3',{className:'wpb-rewrite-logger-row-title'},(row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.kind==='warmup'?'Warm-up '+row.position:'Set '+(row.position??''))),
@@ -364,15 +366,24 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
             for(const [key] of actualFlags){if(f.has(key))actual[key]=true;else delete actual[key];}
             onEvent(done?'edit_actual':'complete',row.id,actual);
         }},
-        h('div',{className:'wpb-rewrite-set-inputs wpb-rewrite-log-grid'},
-            h('label',null,row.target.unit.toUpperCase(),h(UiField,{bare:true,className:'mono wpb-num-input',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
-                'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',defaultValue:(row.actual??row.target).load})),
-            h('label',null,'Reps',h(UiField,{bare:true,className:'mono wpb-num-input',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
-                disabled:busy,defaultValue:(row.actual??row.target).reps})),
-            h('label',null,'RIR',h(UiField,{bare:true,className:'mono wpb-num-input',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
-                'aria-label':'RIR (optional)',disabled:busy,defaultValue:(row.actual??row.target).rir??''})),
-            h(UiAction,{variant:'primary',className:'wpb-rewrite-log-submit',type:'submit',disabled:busy,'aria-label':done?'Save actual':'Complete set'},
-                h(Check,{size:21,'aria-hidden':true}),h('span',{className:'wpb-rewrite-log-action-label'},done?'Save actual':'Complete set'))),
+        h(OriginalSetControls,{narrowSet:true,warm:row.kind==='warmup',sub:row.kind==='extension',done,palette,
+            className:'wpb-rewrite-set-inputs'},
+            h('span',{className:'mono wpb-set-index','aria-label':row.kind==='working'?'Set '+row.position:label(row.kind)},row.kind==='warmup'?'W'+row.position:row.kind==='extension'?'+'+row.stage:row.position),
+            h('div',{'data-pi-reference':true},
+                h('span',{className:'mono wpb-set-reference'},displayed?displayed.load:'—'),
+                h('span',{className:'wpb-target-reps'},displayed?'×'+displayed.reps:'No match'),
+                !showLast&&row.target.rir!=null&&h('small',{'data-target-effort':true},row.target.rir+' RIR')),
+            h('div',{className:'wpb-b965-layout-19'},
+                h(UiField,{bare:true,className:'mono wpb-num-input',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
+                    'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',defaultValue:(row.actual??row.target).load})),
+            h('div',{className:'wpb-set-reps wpb-layout-flex-one wpb-s956-minwidth-0'},
+                h(UiField,{bare:true,className:'mono wpb-num-input',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
+                    'aria-label':'Reps',disabled:busy,defaultValue:(row.actual??row.target).reps})),
+            h('div',{className:'wpb-set-actions wpb-b965-layout-20'},
+                h(UiAction,{variant:'primary',className:'wpb-set-complete wpb-rewrite-log-submit',type:'submit',disabled:busy,'aria-label':done?'Save actual':'Complete set'},
+                    h(Check,{size:17,strokeWidth:3,'aria-hidden':true}),h('span',{className:'wpb-rewrite-log-action-label'},done?'Save actual':'Complete set')))),
+        h('label',null,'RIR',h(UiField,{bare:true,className:'mono wpb-num-input',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
+            'aria-label':'RIR (optional)',disabled:busy,defaultValue:(row.actual??row.target).rir??''})),
         h('details',null,h('summary',null,'Set feedback'),
             actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
         ),
@@ -1951,7 +1962,7 @@ export function RewriteTrainingScreen({session}){
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
     const parentPage={Program:'Plan',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
-        h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':''),'aria-busy':busy,'data-rewrite-page':page},
+        h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':''),'aria-busy':busy,'data-rewrite-page':page,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
             h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage?()=>changePage(parentPage):null})),
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
@@ -2395,7 +2406,8 @@ export function RewriteTrainingScreen({session}){
                     firstSlot&&issued?.livePolicy&&pendingWorking&&action('Review workout coaching',()=>loadWorkoutAdvice(row.identity.slotId),busy),
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
-                    h(WorkoutRow,{row,busy,onEvent:event,activeRow:row.id===focusRow?.id,previous,showLast,
+                    firstSlot&&h(OriginalSetHeader,{targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,narrowSet:true,palette:THEMES[frameTheme].palette,disabled:busy}),
+                    h(WorkoutRow,{row,busy,onEvent:event,activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,

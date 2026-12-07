@@ -4,12 +4,14 @@ import fs from 'node:fs';
 // B982: static Workout typography/geometry is CSS-owned; no new priority overrides.
 const app=fs.readFileSync('modules/App.js','utf8');
 const css=fs.readFileSync('app.css','utf8');
-const old=app.slice(app.indexOf('function WorkoutRestActions('),app.indexOf('function SetAwareDockPrototype('));
+const old=fs.readFileSync('modules/workout-rest-actions.js','utf8');
+const table=fs.readFileSync('modules/original-workout-set-table.js','utf8');
+assert.ok(app.includes('_jsx(OriginalSetHeader,')&&app.includes('_jsxs(OriginalSetControls,'),'Workout uses the shared original table');
 assert.match(old,/wpb-rest-action/);
 assert.ok(!old.includes('style: {')&&!old.includes('tinyBtn()'),'Rest actions must not own inline geometry');
 const zone=app.slice(app.indexOf('function WorkoutSession('),app.indexOf('function shareSession('));
 for(const owner of ['wpb-load-reference','wpb-set-head','wpb-target-reps','wpb-set-tech-tag','wpb-rest-card','wpb-rest-ring']){
-  const occurrence=zone.match(new RegExp('className: "'+owner+'"[^}\n]{0,240}', 'g'))||[];
+  const occurrence=(owner==='wpb-set-head'?table:zone).match(new RegExp('className: "'+owner+'"[^}\n]{0,240}', 'g'))||[];
   assert.ok(occurrence.length,'Missing JSX owner: '+owner);
   assert.ok(occurrence.every(s=>!s.includes('style:')),'Duplicate static style: '+owner);
   assert.ok(css.includes('.'+owner+'{'),'Missing CSS owner '+owner);

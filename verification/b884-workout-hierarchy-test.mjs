@@ -14,7 +14,7 @@ const add = workout.indexOf('className: "wpb-add-set"');
 // B1056: optional coaching sits with the sets it advises — after the exercise identity and tools,
 // directly above the editable set list (not below Add set and the load tools).
 const coaching = workout.indexOf('"aria-label": "Expand Coach guidance"');
-const coachPlace = workout.indexOf('!focus && renderCoach(), !focus && (_jsxs("div", { className: "wpb-set-head"');
+const coachPlace = workout.indexOf('!focus && renderCoach(), !focus && _jsx(OriginalSetHeader,');
 assert.ok(exercise > -1 && toolbar > exercise && list > toolbar && add > list && coaching > -1 && coachPlace > toolbar && coachPlace < list,
   'Exercise identity and tools come first; Coach sits directly above the editable set list');
 assert.ok(!workout.includes('First time logging this'),

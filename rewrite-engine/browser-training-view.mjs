@@ -1,7 +1,7 @@
 import {createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
-import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp} from 'lucide-react';
+import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
@@ -1971,6 +1971,24 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const focusGroup=focusRow?groupFor(active,focusRow.id):null;
     const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
     const railRows=active?[...new Set(active.rows.map(r=>r.identity.slotId))].map(slot=>{const rows=active.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working');const first=active.rows.find(r=>r.identity.slotId===slot);return {id:slot,name:exerciseName(first.identity.exerciseId),workingSets:rows.length,completedSets:rows.filter(r=>r.status==='performed').length};}):[];
+    const selectedWorkoutIndex=Math.max(0,railRows.findIndex(r=>r.id===(focusMode?focusRow?.identity.slotId:(railRows.some(row=>row.id===railSlot)?railSlot:focusRow?.identity.slotId))));
+    const chooseWorkoutExercise=index=>{
+        if(!active||busy||pending.current)return;
+        const slot=railRows[index]?.id;if(!slot)return;
+        fullWorkoutPosition.current=null;pendingFocusScroll.current=null;setRailSlot(slot);setFocusMode(false);
+        requestAnimationFrame(()=>{
+            const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]')??[])].find(el=>el.dataset.workoutSlot===slot);
+            if(root&&row)root.scrollTop+=row.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-8;
+        });
+    };
+    // Focus footer submits the exact visible row's native form, preserving
+    // validation, draft values, group ordering and the existing command path.
+    const submitFocusedSet=()=>{
+        if(!active||!focusMode||!focusRow||busy||pending.current)return;
+        const row=[...(trainingRoot.current?.querySelectorAll('[data-row-id]')??[])].find(el=>el.dataset.rowId===focusRow.id);
+        const form=row?.querySelector('form'),submit=form?.querySelector('button[type="submit"]');
+        if(form&&submit&&!submit.disabled)form.requestSubmit(submit);
+    };
     function run(command,after,resultIsScreen=false){
         if(pending.current)return pending.current.promise;
         const token=generation.current,job={promise:null};
@@ -2037,9 +2055,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             globalThis.removeEventListener('focus',sample);
             globalThis.removeEventListener('pageshow',sample);};
     },[session,screen?.workspaceRevision,active?.workoutId,active?.revision]);
-    const dueRestAlert=active&&clock?.status==='workout_clock_ready'&&
-        clock.workspaceRevision===screen?.workspaceRevision&&clock.workoutRevision===active.revision?
-        clock.restAlert:null;
+    const exactClock=active&&clock?.status==='workout_clock_ready'&&
+        clock.workspaceRevision===screen?.workspaceRevision&&clock.workoutRevision===active.revision?clock:null;
+    const dueRestAlert=exactClock?.restAlert??null;
+    // The canonical logical clock measures session age, not active lifting
+    // duration. Explicit clock recovery may include an unmeasured break.
+    const sessionAge=exactClock&&Number.isSafeInteger(active?.issuedAt)&&exactClock.logicalNow>=active.issuedAt?
+        Math.floor((exactClock.logicalNow-active.issuedAt)/1000):null;
+    const ageDigits=sessionAge===null?'—':Math.floor(sessionAge/3600)+':'+String(Math.floor(sessionAge/60)%60).padStart(2,'0')+':'+String(sessionAge%60).padStart(2,'0');
     useEffect(()=>{
         if(!dueRestAlert||!restVibration)return;
         // A due alert can already be visible in React state while the
@@ -2423,13 +2446,17 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const listedPlans=(screen?.library??[]).filter(p=>libraryTerms.every(term=>
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
     const parentPage={Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
-    return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
+    return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
         h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
             h(UiRootHeader,{title:creatingPlan?'New plan':PAGE_TITLE[page]??page,
-                onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>changePage(parentPage):null,
-                actions:page==='Workout'&&active?h(UiAction,{className:'wpb-m3-finish',variant:'primary',onClick:()=>event('finish'),
-                    disabled:!canFinishWorkout,'aria-label':'Finish workout'},'Finish',h('span',null,' workout')):null}),
+                onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{if(!busy)changePage(parentPage);}:null,
+                actions:page==='Workout'&&active?[h('div',{key:'session-age',className:'wpb-m3-session-age','data-workout-session-age':sessionAge??'unavailable',
+                    title:'Time since session start, including breaks. Not measured active training time.',role:'timer','aria-live':'off',
+                    'aria-label':sessionAge===null?'Session time unavailable; clock review required':'Time since session start '+ageDigits},
+                    h('span',null,'Since start'),h('strong',null,ageDigits)),
+                    h(UiAction,{key:'finish',className:'wpb-m3-finish',variant:'primary',onClick:()=>event('finish'),
+                    disabled:!canFinishWorkout,'aria-label':'Finish workout'},'Finish',h('span',null,' workout'))]:null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
@@ -2881,10 +2908,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',{className:'wpb-m3-workout-logger'},
-            h(WorkoutExerciseRail,{data:railRows,exIdx:Math.max(0,railRows.findIndex(r=>r.id===(focusMode?focusRow?.identity.slotId:(railRows.some(row=>row.id===railSlot)?railSlot:focusRow?.identity.slotId)))),disabled:busy,onSelect:i=>{
-                const slot=railRows[i]?.id;if(!slot)return;fullWorkoutPosition.current=null;pendingFocusScroll.current=null;setRailSlot(slot);setFocusMode(false);
-                requestAnimationFrame(()=>{const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]')??[])].find(el=>el.dataset.workoutSlot===slot);if(root&&row)root.scrollTop+=row.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-8;});
-            }}),
+            h(WorkoutExerciseRail,{data:railRows,exIdx:selectedWorkoutIndex,disabled:busy,onSelect:chooseWorkoutExercise}),
             h('div',{className:'wpb-rewrite-workout-progress'},
                 h('strong',null,completedWorking+' of '+workingRows.length+' working sets logged'),
                 h('p',null,remainingWorking+' remaining'+(omittedWorking?' · '+omittedWorking+' skipped or omitted':'')),
@@ -2892,7 +2916,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             
             h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display','data-workout-focus':focusMode?'focused':'all'},
                 action(focusMode?'Show all exercises':'Focus mode',toggleWorkoutFocus,busy,'tonal',{'aria-pressed':focusMode}),
-                h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(Math.max(0,railRows.findIndex(r=>r.id===(focusMode?focusRow?.identity.slotId:(railRows.some(row=>row.id===railSlot)?railSlot:focusRow?.identity.slotId))))+1)+' of '+railRows.length),
+                h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length),
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
@@ -2978,6 +3002,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),
         page!=='Home'&&page!=='Workout'&&active&&h('div',{className:'wpb-rewrite-resume'},
             action('Resume workout',()=>changePage('Workout'),busy,'primary')),
+        page==='Workout'&&active?h('footer',{className:'wpb-m3-workout-dock','data-workout-navigation':true,'aria-label':'Workout actions'},
+            h(UiAction,{variant:'tonal','data-icon-only':true,'aria-label':'Previous exercise',disabled:busy||selectedWorkoutIndex===0,onClick:()=>chooseWorkoutExercise(selectedWorkoutIndex-1)},
+                h(ChevronLeft,{size:22,'aria-hidden':true})),
+            focusMode&&focusRow?h(UiAction,{variant:'primary',disabled:busy||focusRow.status!=='pending',onClick:submitFocusedSet,'data-workout-dock-log':true},
+                h(Check,{size:18,'aria-hidden':true}),'Log set'):
+            selectedWorkoutIndex<railRows.length-1?h(UiAction,{variant:'primary',disabled:busy,onClick:()=>chooseWorkoutExercise(selectedWorkoutIndex+1)},'Next exercise',h(ChevronRight,{size:20,'aria-hidden':true})):
+            canFinishWorkout?h(UiAction,{variant:'primary',onClick:()=>event('finish')},'Finish workout'):
+            h(UiAction,{variant:'tonal',disabled:busy||!focusRow,onClick:()=>chooseWorkoutExercise(railRows.findIndex(r=>r.id===focusRow?.identity.slotId))},'Go to next set'),
+            focusMode&&focusRow?h(UiAction,{variant:'tonal','data-icon-only':true,'aria-label':'Next exercise',disabled:busy||selectedWorkoutIndex>=railRows.length-1,onClick:()=>chooseWorkoutExercise(selectedWorkoutIndex+1)},h(ChevronRight,{size:22,'aria-hidden':true})):null):
         h('div',{className:'wpb-rewrite-navigation'},
             h(TabBar,{view:PRIMARY_TAB[page]??'home',disabled:busy,onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}})));
 

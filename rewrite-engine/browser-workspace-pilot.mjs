@@ -635,6 +635,14 @@ export async function runBrowserWorkspacePilot(){
             check(progress&&progress.max===Math.max(1,w.activeWorkout.rows.filter(r=>r.kind==='working').length)&&progress.value===w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status!=='pending').length,'workout progress uses exact resolved working rows');
             check(host.querySelectorAll('[data-prescription-explanation]').length===w.activeWorkout.issuance.exercises.length,'issued workout explanations visible');
             const clockRow=w.activeWorkout.rows[0];
+            const dock=host.querySelector('[data-workout-navigation]');
+            check(dock&&!host.querySelector('.wpb-tabbar')&&dock.querySelector('[aria-label="Previous exercise"]').disabled,'active workout owns a single action dock with bounded previous navigation');
+            await waitFor(()=>host.querySelector('[data-workout-session-age="0"]'),'exact issued session clock');
+            uiSample=sample(65000);
+            await waitFor(()=>host.querySelector('[data-workout-session-age="65"]')?.textContent.includes('0:01:05'),'canonical elapsed time in workout header');
+            uiSample=sample(0);
+            await waitFor(()=>host.querySelector('[data-workout-session-age="0"]'),'reset disposable sample before continuing the established journey');
+            check(same(w,await store.read()),'session age display never writes training state');
             check(!button('Show last performance'),'no duplicate global reference toggle');
             (await waitFor(()=>host.querySelector('.wpb-m3-set-reference-toggle[aria-label="Show previous workout values"]'),'set-table last performance control')).click();
             await waitFor(()=>host.querySelector('[data-last-performance]'),'last-performance display');
@@ -649,7 +657,8 @@ export async function runBrowserWorkspacePilot(){
             const focusedIndex=slotOrder.indexOf(clockRow.identity.slotId);
             const manuallySelected=railButtons.findIndex((b,i)=>i!==focusedIndex);
             if(manuallySelected>=0){
-                railButtons[manuallySelected].click();
+                check(manuallySelected===focusedIndex+1,'fixture next exercise is adjacent');
+                (await waitFor(()=>button('Next exercise'),'workout dock next exercise')).click();
                 await waitFor(()=>railButtons[manuallySelected].getAttribute('aria-current')==='step','manual exercise selection');
             }
             (await waitFor(()=>button('Focus mode'),'focus control')).click();
@@ -658,6 +667,7 @@ export async function runBrowserWorkspacePilot(){
                 'focus highlights executable slot even after manually browsing another exercise');
             check([...host.querySelectorAll('[data-row-id]')].every(e=>w.activeWorkout.rows.find(r=>r.id===e.dataset.rowId)?.identity.slotId===clockRow.identity.slotId),
                 'focus displays only current slot without changing issuance');
+            check(host.querySelector('[data-workout-dock-log]')?.textContent==='Log set','focus dock exposes the existing native set submit path');
             (await waitFor(()=>button('Show all exercises'),'exit focus')).click();
             await waitFor(()=>host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'all rows restored');
             if(manuallySelected>=0)check([...exerciseRail.querySelectorAll('button')].findIndex(b=>b.getAttribute('aria-current')==='step')===manuallySelected,

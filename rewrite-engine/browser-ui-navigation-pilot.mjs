@@ -13,6 +13,12 @@ export async function navigateTrainingPage(doc,destination){
     if(current()?.dataset.rewritePage===destination){await wait(()=>current()?.getAttribute('aria-busy')==='false');return;}
     const visible=selector=>wait(()=>{const el=doc.querySelector(selector);return el&&!el.disabled&&el.getBoundingClientRect().width>0&&el.getBoundingClientRect().height>0?el:null;});
     const parent={home:'Home',plan:'Plan',progress:'Progress',library:'Exercises',profile:'Profile'}[route[0]];
+    // An active logger owns the action dock. Leave via the real Back
+    // control (suspends presentation only), then navigate the root shell.
+    if(current()?.dataset.rewritePage==='Workout'&&doc.querySelector('[data-workout-navigation]')){
+        (await visible('[data-rewrite-page="Workout"] .wpb-root-back')).click();
+        await wait(()=>current()?.dataset.rewritePage==='Home'&&current()?.getAttribute('aria-busy')==='false');
+    }
     if(current()?.dataset.rewritePage!==parent){
         const primary=await visible('.wpb-tabbar [data-tab="'+route[0]+'"]');
         primary.click();

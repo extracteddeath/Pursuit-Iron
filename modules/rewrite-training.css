@@ -290,3 +290,25 @@
 @media(min-width:900px){.wpb-rewrite-stage-name{display:block}}
 @media(max-width:359px){.wpb-rewrite-builder-stage-panel{padding:var(--pi-m3-space-4)}}
 @media(forced-colors:active){.wpb-rewrite-builder-stages>button[aria-current="step"]{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* Active training has one dedicated action dock, not a second primary
+   navigation bar. The main pane retains its single scroll owner. */
+.wpb-rewrite-tab-shell.wpb-m3-workout-shell{
+  grid-template-areas:"training" "navigation";grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) auto;
+}
+.wpb-m3-workout-dock{
+  grid-area:navigation;display:flex;align-items:center;justify-content:center;gap:var(--pi-m3-space-8);
+  min-width:0;padding:var(--pi-m3-space-8) var(--pi-page-inset) max(var(--pi-m3-space-8),env(safe-area-inset-bottom));
+  background:var(--pi-m3-surface-container);border-block-start:1px solid var(--pi-m3-outline-variant);
+}
+.wpb-m3-workout-dock>button{display:flex;align-items:center;justify-content:center;gap:var(--pi-m3-space-8);min-height:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);white-space:normal}
+.wpb-m3-workout-dock>button:not([data-icon-only]){flex:1 1 0;max-width:28rem;min-width:0}
+.wpb-m3-session-age{display:grid;justify-items:center;align-content:center;white-space:nowrap;line-height:1.2;color:var(--pi-m3-on-surface-variant)}
+.wpb-m3-session-age>span{font-size:var(--pi-m3-type-label-small-size)}
+.wpb-m3-session-age>strong{font-size:var(--pi-m3-type-label-large-size);font-variant-numeric:tabular-nums;color:var(--pi-m3-on-surface)}
+@media(max-width:359px){
+  #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-actions{gap:var(--pi-m3-space-4)}
+  .wpb-m3-session-age>span{font-size:var(--pi-m3-type-label-small-size)}
+}
+@media(forced-colors:active){.wpb-m3-workout-dock{background:Canvas;border-color:CanvasText}}

@@ -362,18 +362,22 @@ try{
                     const box=el=>el.getBoundingClientRect();
                     const firstFour=[...header.children].map((el,i)=>Math.abs(
                         (box(el).left+box(el).right)/2-(box(row.children[i]).left+box(row.children[i]).right)/2));
+                    const dock=document.querySelector('[data-workout-navigation]');
                     const controls=[header.querySelector('button'),...row.querySelectorAll('input,button'),
-                        ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button')];
+                        ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button'),...dock.querySelectorAll('button')];
                     return {firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
                         aligned:getComputedStyle(row).display==='grid',inside:box(row).right<=box(logger).right+1,
                         firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.scrollWidth<=title.clientWidth,
-                        finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled')};
+                        finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled'),
+                        clockInHeader:!!document.querySelector('.wpb-rewrite-chrome [data-workout-session-age]'),
+                        dockInFlow:box(dock).top>=box(document.querySelector('main')).bottom-1&&box(dock).bottom<=innerHeight+1,
+                        noCompetingPrimaryNav:!document.querySelector('[aria-label="Primary"]')};
                 });
                 const layouts=[];
                 for(const width of [393,320,840]){
                     await workoutViewport(width);
                     const layout=await measure();
-                    assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader,JSON.stringify({width,layout}));
+                    assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader&&layout.clockInHeader&&layout.dockInFlow&&layout.noCompetingPrimaryNav,JSON.stringify({width,layout}));
                     assert.ok(layout.firstFour.every(offset=>offset<=1)&&layout.minimumTouch>=48,JSON.stringify({width,layout}));
                     assert.ok(layout.firstSetBottom<=layout.viewportHeight,JSON.stringify({width,layout}));
                     layouts.push({width,...layout});
@@ -395,8 +399,15 @@ try{
                     const {m3eLayout}=await import('/modules/m3e-foundation.js');
                     const main=document.querySelector('[data-rewrite-page]');
                     const nav=document.querySelector('[role="navigation"][aria-label="Primary"]');
-                    const resume=document.querySelector('.wpb-rewrite-resume');
-                    const a=main.getBoundingClientRect(),b=nav.getBoundingClientRect(),c=resume?.getBoundingClientRect();
+                    const resume=document.querySelector('.wpb-rewrite-resume'),dock=document.querySelector('[data-workout-navigation]');
+                    const a=main.getBoundingClientRect(),c=resume?.getBoundingClientRect();
+                    if(dock){
+                        const d=dock.getBoundingClientRect();
+                        return {expected:'workout-dock',actual:d.top>=a.bottom-1&&d.bottom<=innerHeight+1?'workout-dock':'overlap',
+                            page:main.dataset.rewritePage,navCount:document.querySelectorAll('[role="navigation"][aria-label="Primary"]').length,
+                            dockControls:[...dock.querySelectorAll('button')].every(el=>{const r=el.getBoundingClientRect();return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth+1;})};
+                    }
+                    const b=nav.getBoundingClientRect();
                     return {expected:m3eLayout(innerWidth,innerHeight).navigation,
                         actual:b.top>=a.bottom-1?'bar':b.right<=a.left+1?'rail':'overlap',page:main.dataset.rewritePage,
                         navCount:document.querySelectorAll('[role="navigation"][aria-label="Primary"]').length,
@@ -413,17 +424,16 @@ try{
                     await workoutViewport(width,height);
                     const result=await layoutOf();
                     assert.equal(result.actual,result.expected,JSON.stringify({width,height,result}));
-                    assert.equal(result.navCount,1);assert.equal(result.destination,'home');
-                    assert.equal(result.page,'Workout');assert.equal(result.visibleDestinations,5);
+                    assert.equal(result.navCount,0);assert.equal(result.page,'Workout');assert.equal(result.dockControls,true);
                     assert.equal(await loggerField.evaluate(el=>el.isConnected&&el===document.activeElement),true,'resize retains the active workout input');
                     adaptive.push({width,height,navigation:result.actual});
                 }
                 await navigate(page,'Plan');
-                for(const width of [393,600]){
-                    await workoutViewport(width);
+                for(const [width,height] of [[393,852],[599,852],[600,852],[840,852],[844,390],[1200,852]]){
+                    await workoutViewport(width,height);
                     const result=await layoutOf();
                     assert.ok(result.resumeInFlow&&result.actual===result.expected,JSON.stringify(result));
-                    assert.equal(result.destination,'plan');
+                    assert.equal(result.destination,'plan');assert.equal(result.navCount,1);assert.equal(result.visibleDestinations,5);
                 }
                 await click('Resume workout');await visible('[data-row-id]');
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'adaptive navigation resumes the identical workout without writing');

@@ -119,6 +119,11 @@ export async function runBrowserWorkspacePilot(){
                 change(field('Weekly split'),'full_body');
                 await waitFor(()=>field('Weekly split')?.value==='full_body','full body choice');
                 change(field('Days per week'),3);change(field('Maximum minutes per workout'),60);
+                const stage=async index=>{
+                    (await waitFor(()=>host.querySelector('[data-builder-go-to="'+index+'"]'),'builder stage '+index)).click();
+                    await waitFor(()=>host.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(index),'visible stage '+index);
+                };
+                await stage(3);
                 change(field('Weeks'),2);
                 const chooseLift=async(day,exercise)=>{
                     change(field('Training day'),day);change(field('Exercise'),exercise);
@@ -142,6 +147,8 @@ export async function runBrowserWorkspacePilot(){
                     [...host.querySelectorAll('.wpb-rewrite-builder button')].filter(el=>el.textContent==='Remove exposure').length===4,
                     'draft preserves schedule, blocks and authored lift exposures');
                 check(same(baseline,await store.read()),'builder draft leaves persisted training intact');
+                await stage(4);
+                check(host.querySelector('[data-builder-choice-details]')?.textContent.includes('Browser automatic plan'),'review stage reflects draft choices');
                 (await waitFor(()=>button('Review new plan'),'review builder choices')).click();
                 await waitFor(()=>button('Apply reviewed plan'),'actual automatic construction preview');
                 const prescriptions=host.querySelector('[data-reviewed-prescriptions]');

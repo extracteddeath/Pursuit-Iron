@@ -377,6 +377,8 @@ function ReviewedWeekRoster({week}){
         h('summary',null,label(week.phase)+' · View workouts'),
         week.sessions.map(s=>h('div',{key:s.dayId,'data-reviewed-day':s.dayId},
             h('h4',null,s.label??label(s.dayId)),
+            week.audit?.status==='pass'&&Number.isFinite(week.audit.days?.find(d=>d.dayId===s.dayId)?.seconds)&&
+                h('p',{'data-reviewed-session-minutes':true,className:'wpb-rewrite-support'},'Audited estimate: '+(week.audit.days.find(d=>d.dayId===s.dayId).seconds/60).toLocaleString(undefined,{maximumFractionDigits:1})+' min'),
             h('ul',{'data-reviewed-prescriptions':true},s.exercises.map(e=>{
                 const p=e.prescription??{};
                 const band=Array.isArray(p.reps)?p.reps.join('–')+' reps':null;
@@ -1498,7 +1500,15 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
     return h('form',{className:'wpb-rewrite-builder','data-builder-step':step,noValidate:true,onSubmit:e=>{
         e.preventDefault();if(step<BUILDER_STAGES.length-1){move(step+1);return;}
         const normalized=normalizeBuilderChoices(q);
-        if(normalized.status!=='builder_ready'){setError(label(normalized.reason));return;}
+        if(normalized.status!=='builder_ready'){
+            const message=!q.name.trim()?'Enter a plan name in Direction.':
+                !Number.isInteger(q.minutes)||q.minutes<40||q.minutes>240?'Choose 40–240 minutes per workout in Schedule & equipment.':
+                !Number.isInteger(q.barbellCap)||q.barbellCap<0||q.barbellCap>12?'Choose 0–12 barbell exercises per day in Schedule & equipment.':
+                !q.equipment.length?'Select available equipment in Schedule & equipment.':
+                q.phases.some(p=>!Number.isInteger(p.weeks)||p.weeks<1||p.weeks>104)||q.phases.reduce((n,p)=>n+p.weeks,0)>104?'Choose valid block lengths totaling no more than 104 weeks in Lifts & blocks.':
+                ({REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Add a primary strength lift in Lifts & blocks.',AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK:'Auto Coach needs a peak of at least two weeks. Edit Lifts & blocks.',REVIEWED_PHASE_STRATEGY_REQUIRED:'Check the selected goal and its permitted phase lengths.',INVALID_LIFT_SELECTION:'Check the required lifts, working sets and training days in Lifts & blocks.',REQUIRED_LIFT_EXCLUDED:'A required lift is excluded. Review lift selections and exclusions.'}[normalized.reason]??'Review your choices: '+label(normalized.reason));
+            setError(message);return;
+        }
         setError('');onReview(normalized);
     }},
         h('nav',{'aria-label':'Plan creation stages',className:'wpb-rewrite-field-grid'},BUILDER_STAGES.map((name,index)=>
@@ -1555,7 +1565,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         num('Required working sets',lift.sets,1,8,v=>setLift(old=>({...old,sets:v}))),
         choose('Exposure role',lift.role,values(['primary_strength','secondary_strength']),v=>setLift(old=>({...old,role:v}))),
         action('Add lift exposure',()=>update('anchors',[...q.anchors,{...lift,dayId:days.some(d=>d.id===lift.dayId)?lift.dayId:days[0].id}]),
-            busy||!lift.exerciseId||q.excludedExerciseIds.includes(lift.exerciseId)||!Number.isSafeInteger(lift.sets)||q.anchors.some(a=>a.dayId===lift.dayId&&a.exerciseId===lift.exerciseId)),
+            busy||!lift.exerciseId||q.excludedExerciseIds.includes(lift.exerciseId)||!Number.isSafeInteger(lift.sets)||lift.sets<1||lift.sets>8||q.anchors.some(a=>a.dayId===(days.some(d=>d.id===lift.dayId)?lift.dayId:days[0]?.id)&&a.exerciseId===lift.exerciseId)),
         q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'),
             choose('Move '+label(a.exerciseId)+' exposure',a.dayId,days.filter(d=>d.id===a.dayId||!q.anchors.some((b,j)=>j!==i&&b.dayId===d.id&&b.exerciseId===a.exerciseId)).map(d=>({value:d.id,label:d.id+' · '+label(d.intent)})),
                 v=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,dayId:v}:b))),
@@ -1569,6 +1579,17 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         h('div',{className:'wpb-rewrite-review-overview','data-builder-summary':true},h('strong',null,'Review your training choices'),
             h('p',null,q.count+' days/week · '+q.minutes+' min/workout · '+q.phases.length+' '+(q.phases.length===1?'block':'blocks')+' · '+label(q.volumeApproach)),
             h('p',{className:'wpb-rewrite-support'},'New plans use flexible scheduling. Strict dates can be reviewed in Program settings. Nothing is saved until you approve the proposed training.')),
+        step===4&&h('div',{'data-builder-choice-details':true,className:'wpb-rewrite-review-overview'},
+            h('h4',null,q.name.trim()||'Unnamed plan'),
+            h('dl',{className:'wpb-rewrite-review-metrics'},
+                h('div',null,h('dt',null,'Mode'),h('dd',null,q.operation==='create_continuous'?label(q.preset):q.operation==='create_cycle'?'Training cycle':'Program')),
+                h('div',null,h('dt',null,'Weekly split'),h('dd',null,publicSplitName(q.split))),
+                h('div',null,h('dt',null,'Equipment types'),h('dd',null,q.equipment.length)),
+                h('div',null,h('dt',null,'Required lift exposures'),h('dd',null,q.anchors.length))),
+            h('h4',null,'Training blocks'),h('ul',null,q.phases.map((p,i)=>h('li',{key:i},phaseTitle(p.phase)+' · '+(p.weeks===''?'Weeks not set':p.weeks+' weeks')))),
+            h('p',null,'Focused muscles: '+(Object.entries(q.musclePriorities).filter(([,priority])=>['high','specialization','primary'].includes(priority)).map(([id])=>label(id)).join(', ')||'No explicit focus')),
+            h('p',null,'Excluded exercises: '+q.excludedExerciseIds.length+' · '+(q.automaticPairing==='none'?'No automatic pairing':label(q.automaticPairing))),
+            h('p',{className:'wpb-rewrite-support'},'These are your requested choices, not generated training. Review new plan constructs the actual proposal.')),
         step===4&&failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
             h('h3',null,'Training constraints need review'),
             h('p',{role:'status'},'No plan was saved. The bounded search could not satisfy the requested constraints'+
@@ -1600,7 +1621,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         error&&h('p',{role:'status'},error),
         h('div',{className:'wpb-rewrite-field-grid'},step>0&&action('Previous step',()=>move(step-1),busy,'tonal',{type:'button'}),
             step<4&&action('Continue',()=>move(step+1),busy,'primary',{type:'button'}),
-            h('div',{hidden:step!==4,style:step!==4?{display:'none'}:undefined},action('Review new plan',undefined,busy,'primary',{type:'submit'}))));
+            step===4&&action('Review new plan',undefined,busy,'primary',{type:'submit'})));
 }
 
 

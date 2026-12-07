@@ -664,6 +664,12 @@ try{
                     lifts:[...builder.querySelectorAll('button')].filter(b=>b.textContent==='Remove exposure').length};
             }),{name:'',lifts:0});
             assert.deepEqual(await probe(),genesis);
+            await builderStep(4);
+            await clickText('Review new plan');
+            await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder [role="status"]')?.textContent.includes('Enter a plan name'));
+            assert.equal(await page.$('[data-settings-review]'),null);
+            assert.deepEqual(await probe(),genesis);
+            await builderStep(0);
             console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({constrainedReview:true,cancelUnchanged:true,actualHardFailure:true,explicitTimeChange:true,
                 resumedDraft:true,offlineDraftReopen:true,explicitDiscard:true,trainingUnchanged:true}));
             await page.evaluate(()=>{
@@ -2406,11 +2412,13 @@ try{
                                     await navigateTrainingPage(doc,'Program');
                                     await waitReady(()=>buttonNamed('Create plan'));
                                     buttonNamed('Create plan').click();
-                                    await waitReady(()=>buttonNamed('Review new plan'));
-                                    const builder=buttonNamed('Review new plan').form;
+                                    await waitReady(()=>doc.querySelector('.wpb-rewrite-builder'));
+                                    const builder=doc.querySelector('.wpb-rewrite-builder');
                                     const field=name=>[...builder.querySelectorAll('label')].find(l=>l.firstChild.textContent===name)?.querySelector('input,select');
                                     changeField(field('Plan name'),'Offline taper verification');
                                     changeField(field('Training mode'),'create_cycle');
+                                    doc.querySelector('[data-builder-go-to="3"]').click();
+                                    await waitReady(()=>builder.dataset.builderStep==='3');
                                     changeField(field('Phase 1'),'strength_accumulation');
                                     buttonNamed('Add block').click();
                                     await waitReady(()=>field('Phase 2'));

@@ -5,6 +5,9 @@ import fs from 'node:fs';
 // Decrease alongside a verified cleanup; never raise to permit a cosmetic override.
 const css = fs.readFileSync('app.css', 'utf8');
 const app = fs.readFileSync('modules/App.js', 'utf8');
+const originalPlan=fs.readFileSync('modules/original-plan-view.js','utf8');
+const originalFrame=fs.readFileSync('modules/original-app-frame.js','utf8');
+const originalNavigation=fs.readFileSync('modules/training-tab-bar.js','utf8');
 const programReview = fs.readFileSync('modules/program-review-surfaces.js', 'utf8');
 const programSchedule = fs.readFileSync('modules/program-schedule-sheet.js', 'utf8');
 const programSettings = fs.readFileSync('modules/program-settings-sheet.js', 'utf8');
@@ -27,7 +30,7 @@ const historyEditor = fs.readFileSync('modules/history-editor.js', 'utf8');
 const loadingCalculator = fs.readFileSync('modules/loading-calculator.js','utf8');
 const gymLoadFields = fs.readFileSync('modules/gym-load-fields.js','utf8');
 const autoCoachSurfaces = fs.readFileSync('modules/auto-coach-surfaces.js','utf8');
-const presentationSource = autoCoachSurfaces + '\n' + loadingCalculator + '\n' + gymLoadFields + '\n' + disclosures + '\n' + programReference + '\n' + releaseNotes + '\n' + primitives + '\n' + app + '\n' + programReview + '\n' + programSchedule + '\n' + programSettings + '\n' + backupPanel + '\n' + programVolume + '\n' + loadWave + '\n' + programShare + '\n' + exerciseOptions + '\n' + exerciseNotes + '\n' + trainingMaxes + '\n' + contextMenus + '\n' + historyEditor + '\n' + manualTargets;
+const presentationSource = autoCoachSurfaces + '\n' + loadingCalculator + '\n' + gymLoadFields + '\n' + disclosures + '\n' + programReference + '\n' + releaseNotes + '\n' + primitives + '\n' + [app,originalPlan,originalFrame,originalNavigation].join('\n') + '\n' + programReview + '\n' + programSchedule + '\n' + programSettings + '\n' + backupPanel + '\n' + programVolume + '\n' + loadWave + '\n' + programShare + '\n' + exerciseOptions + '\n' + exerciseNotes + '\n' + trainingMaxes + '\n' + contextMenus + '\n' + historyEditor + '\n' + manualTargets;
 const MAX_IMPORTANT = 2027; // Design audit: measured CSS priority limit after shared Workout set-option focus.
 const MAX_APP_IMPORTANT = 1001; // Design audit: retire duplicate Settings jump geometry/paint; measured runtime ceiling.
 const MAX_REPEAT_IMPORTANT = 0; // M387: remove a competing menu border owner.
@@ -712,7 +715,7 @@ for(const primitive of [
   '.wpb .wpb-ui-stack{','.wpb .wpb-ui-row{'
 ]) assert.ok(css.includes(primitive), 'Missing shared primitive: '+primitive);
 for(const selector of ['input:not([type="range"]):not(.wpb-ui-control)', 'select:not(.wpb-ui-control)', 'textarea:not(.wpb-ui-control)'])
-  assert.ok(app.includes(selector),'Legacy form layer must leave shared controls to their canonical owner: '+selector);
+  assert.ok(originalFrame.includes(selector),'Legacy form layer must leave shared controls to their canonical owner: '+selector);
 const action=primitives.slice(primitives.indexOf('function UiAction('),primitives.indexOf('function UiChoice('));
 assert.ok(!action.includes('style: {') && !action.includes('C.accent'),
   'Shared UiAction may not inject presentation overrides at render time');
@@ -768,7 +771,8 @@ assert.ok(wizardShell.includes('"data-initial-step": step === 0')&&
   'Real setup state owns layout and focus emphasis');
 assert.ok(setupStepper.includes('disabled: value === 0')&&setupStepper.includes('disabled: plusDisabled'),
   'Shared stepper retains native limit semantics');
-const plan=app.slice(app.indexOf('function PlanView('),app.indexOf('function NextWorkoutView('));
+const plan=originalPlan;
+assert.ok(app.includes('_jsx(OriginalPlanView,')&&plan.includes('export function OriginalPlanView('),'Original Plan remains shared');
 assert.ok(plan.includes('_jsx(UiRootHeader, { title: "Plan" })')&&!plan.includes('aria-label": "Back"'),'Plan root uses shared app bar without a Back action');
 const rootHeader=primitives.slice(primitives.indexOf('function UiRootHeader('),primitives.indexOf('function UiAction('));
 assert.ok(!rootHeader.includes('style:'),'Root app bar presentation is class-owned');
@@ -855,8 +859,8 @@ assert.ok(!/wpb-s95\d-/.test(app.split("function ConvertProgramToCycleSheet(")[1
 // B1097: SwapSheet 13 -> 9 (its header and search moved onto UiSheet and UiSearchField).
 const b958Counts=[1,6,2,2,1,1,8,7,3,4,3,9];
 for(let i=0;i<b958Names.length;i++){
-  const name=b958Names[i], source=name==="VolumeCard"?programVolume:app;
-  const actual=name==="VolumeCard"?"ProgramVolumeCard":name;
+  const name=b958Names[i], source=name==="VolumeCard"?programVolume:name==="PlanView"?originalPlan:app;
+  const actual=name==="VolumeCard"?"ProgramVolumeCard":name==="PlanView"?"OriginalPlanView":name;
   const start=source.indexOf("function "+actual+"(");
   const next=source.indexOf(String.fromCharCode(10)+"function ",start+1), end=next<0?source.length:next;
   assert.ok(start>=0&&end>start,"B958 component moved "+name);
@@ -888,7 +892,7 @@ assert.ok(!navigation.includes('style:') && !navigation.includes('compactLabels'
 assert.ok(!notice.includes('style:') && notice.includes('role: "status"'), 'Notices share class-owned accessible presentation');
 for (const owner of ['Home','ProfileView','SettingsView','HistoryView','PlanView']) {
  const start=app.indexOf('function '+owner+'('), end=app.indexOf('\nfunction ', start+12);
- assert.ok(app.slice(start,end).includes('UiRootHeader'), owner+' uses the shared root app bar');
+ assert.ok((owner==='PlanView'?originalPlan:app.slice(start,end)).includes('UiRootHeader'), owner+' uses the shared root app bar');
 }
 assert.ok(css.includes('--pi-type-screen-title:clamp(1.75rem,1.55rem + 1vw,2.125rem)') && css.includes('.wpb-summary-grid'), 'Scalable title and summary roles remain shared');
 const noticeStyle=css.slice(css.indexOf('.wpb .wpb-notice{'),css.indexOf('.wpb .wpb-notice[data-positioned'));
@@ -1048,7 +1052,7 @@ for(const suffix of ['.wpb-profile-hero','.wpb-profile-level-mark'])
     assert.ok(!css.includes('#root[data-pi-motion="expressive"] .wpb-profile.wpb-profile.wpb-profile '+suffix+'{'),
         'Retired R17 level-card style owner cannot return: '+suffix);
 
-assert.ok(!app.includes('.wpb-profile-level-mark{')&&!app.includes('.wpb-profile-hero{'),
+assert.ok(![app,originalFrame].some(source=>source.includes('.wpb-profile-level-mark{')||source.includes('.wpb-profile-hero{')),
     'Level geometry cannot return to the embedded stylesheet');
 
 // M291: Profile presentation uses class/state owners. Chart ink and dimensions
@@ -1074,8 +1078,10 @@ for(const role of [/\bfaint\s*:\s*C\.faint\b/g,/['"]border-soft['"]\s*:\s*C\.bor
 }
 assert.ok(livePaletteOwner.includes("style.setProperty('--wpb-theme-'+role,value)"),'Canonical palette publishes live CSS properties');
 
-const embeddedProfileStart=app.indexOf('function StyleTag(');
-const embeddedProfileStyles=app.slice(embeddedProfileStart,app.indexOf('\nfunction ',embeddedProfileStart+12));
+const embeddedProfileStart=originalFrame.indexOf('function OriginalStyleTag(');
+assert.ok(embeddedProfileStart>=0,'Original StyleTag owner exists');
+const embeddedProfileEnd=originalFrame.indexOf('\nexport function ',embeddedProfileStart+12);
+const embeddedProfileStyles=originalFrame.slice(embeddedProfileStart,embeddedProfileEnd>embeddedProfileStart?embeddedProfileEnd:undefined);
 assert.ok(!embeddedProfileStyles.includes('.wpb-profile'),'Profile styling may not return to the embedded stylesheet');
 
 

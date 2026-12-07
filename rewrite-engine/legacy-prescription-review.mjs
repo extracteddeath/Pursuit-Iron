@@ -1,6 +1,8 @@
 import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {resolveStyle} from '../modules/training-domain/prescriptions.js';
+import {selectProgressionStyle} from '../modules/next-engine/progression-style.js';
+import {createExerciseMap} from '../modules/next-engine/exercise-db.js';
 import {shellDayForWeek} from '../modules/next-engine/shell-projection.js';
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const roles=new Set(['primary_strength','secondary_strength','hypertrophy_compound','hypertrophy_isolation']);
@@ -79,9 +81,23 @@ export async function reviewLegacyPrescriptions(capture,current,request={}){
                         const ex=p.source.legacyExercises.find(x=>x.id===n.row.legacyExerciseId);
                         const slot=e.projectedPrescription.shellSlot;
                         if(day&&ex&&day.exercises[slot]===ex.id){
-                            const method=resolveStyle(program,ex,slot===day.primaryIndex,w.weekIndex,null,p.source.history,s.dayId);
+                            const incumbentMethod=resolveStyle(program,ex,slot===day.primaryIndex,w.weekIndex,null,p.source.history,s.dayId);
+                            let method=incumbentMethod;
+                            // Literal Auto is a policy request, not an authored wave/e1RM
+                            // prescription. Where the old resolver selects an advanced
+                            // method for an incompatible hypertrophy role, review the
+                            // canonical role/phase-based ordinary method instead. Explicit
+                            // saved methods and user ownership remain strictly fenced.
+                            if(['wave','e1rm'].includes(method)&&['hypertrophy_compound','hypertrophy_isolation'].includes(n.row.role)){
+                                const def=createExerciseMap(program.nextEngine.request.customExercises).get(n.row.exerciseId);
+                                const alternative=def&&selectProgressionStyle(def,n.row.role,{phase:w.phase,
+                                    experience:program.nextEngine.request.athlete?.experience,blockWeeks:program.config.weeks,
+                                    prescription:{reps:n.row.reps}}).style;
+                                if(methods.has(alternative))method=alternative;
+                            }
                             if([...methods,'wave','e1rm'].includes(method)){
                                 n.row.sourceAutoProgression='auto';
+                                if(method!==incumbentMethod)n.row.incumbentAutoMethod=incumbentMethod;
                                 n.row.progressionStyle=method;
                                 if(methods.has(method))n.row.blockers=n.row.blockers.filter(b=>b!=='PROGRESSION_CONTEXT_REVIEW_REQUIRED');
                             }

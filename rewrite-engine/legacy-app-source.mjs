@@ -492,7 +492,9 @@ export async function reviewInitialTransferProgramming(storage,options={}){
             const entry={kind:r.kind,id:r.sourceId,status:r.status};
             if(r.status==='source_unresolved')return {...entry,reason:r.reason,
                 detailReason:typeof r.detail?.reason==='string'?r.detail.reason:
-                    typeof r.detail?.paired?.reason==='string'?r.detail.paired.reason:null,
+                    typeof r.detail?.paired?.reason==='string'?r.detail.paired.reason:
+                     typeof r.detail?.technique?.reason==='string'?r.detail.technique.reason:
+                     typeof r.detail?.effort?.reason==='string'?r.detail.effort.reason:null,
                 // Expose only controlled diagnostic codes, never raw archive
                 // contents or logged exercise data from nested scope errors.
                 scopeReasons:(()=>{const reasons=[];let d=r.detail;for(let i=0;i<5&&d&&typeof d==='object';i++,d=d.detail){if(typeof d.reason==='string'&&/^[A-Z][A-Z0-9_]+$/.test(d.reason))reasons.push(d.reason);}return reasons;})(),
@@ -500,6 +502,12 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                     week:Number.isSafeInteger(r.detail?.week)?r.detail.week:null,
                     exerciseId:typeof r.detail?.exerciseId==='string'?r.detail.exerciseId.slice(0,160):null,
                     blockers:Array.isArray(r.detail?.blockers)?r.detail.blockers.filter(x=>typeof x==='string'&&/^[A-Z][A-Z0-9_]+$/.test(x)).slice(0,30):[]
+                }}:{}),
+                ...(['LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED','LEGACY_TECHNIQUE_CANDIDATE_UNRESOLVED'].includes(r.reason)?{techniqueIssue:{
+                    week:Number.isSafeInteger(r.detail?.week)?r.detail.week:null,
+                    slot:typeof r.detail?.slot==='string'?r.detail.slot.slice(0,160):null,
+                    exerciseId:typeof r.detail?.technique?.detail?.exerciseId==='string'?r.detail.technique.detail.exerciseId.slice(0,160):null,
+                    type:typeof r.detail?.technique?.detail?.type==='string'?r.detail.technique.detail.type.slice(0,80):null
                 }}:{}),
                 ...(r.detail?.paired?{pairIssue:{week:r.detail.week,day:r.detail.day,reason:r.detail.paired.reason,
                     ...(typeof r.detail.paired.detail==='string'?{pairId:r.detail.paired.detail}:
@@ -526,7 +534,8 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                     ...(c.transitionSeconds!==undefined?{transitionSeconds:c.transitionSeconds,legacySavings:c.legacySavings,rewriteSavings:c.rewriteSavings}:{}),
                     ...(c.orderedSequences?.length?{orderedSequences:structuredClone(c.orderedSequences)}:{}),
                     ...(c.conditionalOnActualRir!==undefined?{conditionalOnActualRir:c.conditionalOnActualRir}:{}),
-                    ...(c.originalCue!==undefined?{originalCue:c.originalCue}:{})
+                    ...(c.originalCue!==undefined?{originalCue:c.originalCue}:{}),
+                    ...(c.incumbentAutoMethod?{incumbentAutoMethod:c.incumbentAutoMethod}:{})
                 }))};
         });
         return {status:'initial_transfer_programming_review',inventoryFingerprint,reviewFingerprint:batch.reviewFingerprint,

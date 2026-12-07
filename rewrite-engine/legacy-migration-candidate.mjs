@@ -121,7 +121,8 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                             exerciseId:row.exerciseId,phase:w.phase,role:row.role,progressionStyle:row.progressionStyle,reps:row.reps,rirRange:row.rirRange,
                             advancedProgressionRows:requestedWeeks.flatMap(v=>v.sessions.flatMap(s=>s.rows.filter(r=>r.blockers.includes('PROGRESSION_CONTEXT_REVIEW_REQUIRED')).map(r=>({week:v.absoluteWeek,phase:v.phase,slot:r.slotId,exerciseId:r.exerciseId,role:r.role,method:r.progressionStyle,reps:r.reps,rir:r.rirRange}))))});
                     if(row.sourceAutoProgression==='auto')changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId,
-                        field:'autoProgressionResolution',before:'auto',after:row.progressionStyle});
+                        field:'autoProgressionResolution',before:'auto',after:row.progressionStyle,
+                        ...(row.incumbentAutoMethod?{incumbentAutoMethod:row.incumbentAutoMethod}:{})});
                     const [lo,hi]=row.rirRange;
                     const manualRange=lo!==hi&&row.ownership.rir==='user';
                     if(manualRange&&request.manualRirMode!=='preserve_range'||

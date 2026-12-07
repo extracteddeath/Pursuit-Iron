@@ -2,8 +2,8 @@
 // catalog and all history/goal/ban data are supplied by the current authority.
 import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
 import {useRef,useLayoutEffect} from 'react';
-import {Search,Target,Ban,ChevronRight} from 'lucide-react';
-import {UiSearchField,UiChoice,UiClickable,UiAction} from './ui-primitives.js';
+import {Search,Target,Ban,ChevronRight,Dumbbell,TrendingUp} from 'lucide-react';
+import {UiSearchField,UiChoice,UiClickable,UiAction,UiSectionTitle} from './ui-primitives.js';
 
 export function OriginalLibraryFilters({query,setQuery,part,setPart,equip,setEquip,searchRef,catalogCount,parts:PART_ORDER,partLabels:PART_LABEL,equipment:EQUIPMENT,children}){
     const controlsRef=useRef(null);
@@ -36,4 +36,9 @@ export function OriginalLibraryRows({list,grouped=true,partLabels:PART_LABEL,equ
 }
 export function OriginalLibraryEmpty({palette:C,onClear}){
     return (_jsxs("div", { className: "wpb-empty-state wpb-library-empty", children: [_jsx(Search, { size: 46, color: C.border, className: "wpb-library-empty-icon" }), _jsx("div", { className: "wpb-library-empty-title", children: "No exercises match." }), _jsx("div", { className: "wpb-library-empty-copy", children: "Clear the search and filters to see the full library." }), _jsx(UiAction, { variant: "text", onClick: onClear, className: "wpb-secondary-action wpb-empty-action wpb-library-empty-action", children: "Clear filters" })] }));
+}
+
+// The actual incumbent tool row; callers supply only their calculator opener.
+export function OriginalLibraryTools({onCalc}){
+    return _jsxs("section", { className: "wpb-library-tools", "aria-label": "Tools", children: [_jsx(UiSectionTitle, { children: "Tools" }), _jsx("div", { className: "wpb-library-tool-row", children: [["plates", "Plates", "Load the bar", Dumbbell], ["orm", "1RM", "Estimate a max", TrendingUp], ["rir", "RIR loads", "Weight by reps", Target]].map(([k, label, sub, Icon]) => _jsxs(UiClickable, { type: "button", className: "wpb-library-tool", "data-tool": k, onClick: () => onCalc(k), "aria-label": `${label} calculator`, children: [_jsx(Icon, { size: 20, "aria-hidden": true }), _jsx("strong", { children: label }), _jsx("span", { children: sub })] }, k)) })] });
 }

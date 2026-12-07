@@ -81,7 +81,7 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
-        let automaticFixture;
+        let automaticFixture,durableRestEvidence,calculatorEvidence;
         // Exercise the actual automatic builder form, not the explicit
         // fixture above. Match a validated novice/full-body intent.
         {
@@ -198,7 +198,8 @@ export async function runBrowserWorkspacePilot(){
             }finally{root.unmount();host.remove();}
         }
         const gym={id:'g',label:'Browser gym',active:true,equipment:['cable'],
-            stocks:[{id:'cable-stock',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
+            stocks:[{id:'cable-stock',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}},
+                {id:'saved-bar',label:'35 lb saved bar',inventory:{kind:'barbell',unit:'lb',barWeight:35,platePairs:[{weight:25,pairs:1},{weight:5,pairs:2}]}}],
             movements:[{exerciseId:'overhead_cable_triceps',defaultId:'cable-a',variants:[{id:'cable-a',label:'Cable A',active:true,
                 stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'},{id:'cable-b',label:'Cable B',active:true,
                 stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'},{id:'cable-c',label:'Cable C',active:true,
@@ -614,6 +615,18 @@ export async function runBrowserWorkspacePilot(){
             check(comparison.textContent.includes('Planned: 3 working sets/week')&&
                 comparison.textContent.includes('direct sets/week'),'program comparison reflects canonical dose');
             check(same(w,await store.read()),'program comparison is read only during active workout');
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
+            (await waitFor(()=>host.querySelector('.wpb-library-tool[data-tool="plates"]'),'original calculator opener')).click();
+            const target=await waitFor(()=>host.querySelector('#calculator-target:not(:disabled)'),'confirmed saved bar inventory');
+            const type=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));};
+            type(target,'92..5');await waitFor(()=>host.querySelector('.wpb-calculator-error'),'invalid load rejected');
+            type(target,'100');await waitFor(()=>host.querySelector('[data-load-result="closest"]'),'confirmed lower load');
+            const plates=Array.from(host.querySelectorAll('.wpb-visual-plate')).map(el=>Number(el.dataset.plate));
+            check(same(plates,[25,5])&&host.querySelector('[data-load-result]').textContent.includes('95 lb')&&host.querySelector('[data-load-result]').textContent.includes('105 lb'),'exact saved 35 lb bar and limited plates, not default legacy stock');
+            (await waitFor(()=>host.querySelector('[aria-label="Close Calculators"]'),'close calculator')).click();
+            await waitFor(()=>!host.querySelector('.wpb-loading-calculator'),'calculator closes');
+            check(same(w,await store.read()),'calculator read-only during active workout');
+            calculatorEvidence={gym:'g',stock:'saved-bar',target:100,lower:95,upper:105,plates,workspaceUnchanged:true};
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
             await waitFor(()=>host.querySelector('[data-next-session]'),'visual home from same persisted workspace');
             (await waitFor(()=>button('Resume workout'),'resume action')).click();
@@ -663,7 +676,8 @@ export async function runBrowserWorkspacePilot(){
             const resumed=await store.read();
             check(same(resumed.activeWorkout.rows,saved.activeWorkout.rows)&&resumed.activeWorkout.timer.control.pausedRemainingMs===null,
                 'original rest controls persist only timer state');
-            console.log('ORIGINAL_DURABLE_REST_ACCEPTANCE',JSON.stringify({paused:true,restarted:true,resumed:true,maximum,rowsUnchanged:true}));
+            durableRestEvidence={paused:true,restarted:true,resumed:true,maximum,rowsUnchanged:true};
+            console.log('ORIGINAL_DURABLE_REST_ACCEPTANCE',JSON.stringify(durableRestEvidence));
         }finally{root.unmount();host.remove();}
 
         w=await store.read();
@@ -937,7 +951,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

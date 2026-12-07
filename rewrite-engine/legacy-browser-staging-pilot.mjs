@@ -168,6 +168,21 @@ try{
                         await page.waitForSelector('.wpb-library-empty-action',{timeout:10000});
                         await page.click('.wpb-library-empty-action');
                         await page.waitForFunction(count=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===count,{},filters.initial.length);
+                        await page.click('.wpb-library-tool[data-tool="plates"]');
+                        await page.waitForSelector('[data-calculator-inventory-unavailable]',{timeout:10000});
+                        assert.equal(await page.$eval('#calculator-target',el=>el.disabled),true,'deferred bar cannot fabricate plate layout');
+                        await page.click('[aria-label="Close Calculators"]');
+                        await page.waitForSelector('.wpb-loading-calculator',{hidden:true});
+                        await page.click('.wpb-library-tool[data-tool="rir"]');
+                        await page.waitForSelector('#calculator-orm-weight');
+                        await page.type('#calculator-orm-weight','200');await page.type('#calculator-orm-reps','8');
+                        await page.waitForSelector('[data-estimated-max]');
+                        assert.equal(await page.$eval('[data-estimated-max]',el=>Number(el.dataset.estimatedMax)),253);
+                        assert.equal(await page.$eval('[data-rir-load]',els=>els.length),24);
+                        await capture(page,route+'-calculator-rir');
+                        await page.click('[aria-label="Close Calculators"]');
+                        await page.waitForSelector('.wpb-loading-calculator',{hidden:true});
+                        console.log('ORIGINAL_DEFERRED_CALCULATOR_ACCEPTANCE',JSON.stringify({deferredRefused:true,estimatedMax:253,rirCells:24,workspaceReadOnly:true}));
                         console.log('ORIGINAL_LIBRARY_FILTER_ACCEPTANCE',JSON.stringify({catalog:filters.initial.length,filtered:filters.actual.length,segments:filters.segments,selected:filters.selected,reset:true}));
                     }
                     if(destination==='Plan'){

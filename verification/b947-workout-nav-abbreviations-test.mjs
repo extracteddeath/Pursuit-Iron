@@ -28,12 +28,16 @@ assert.equal(workoutNavLabel(null), 'Exercise');
 assert.equal(workoutNavLabel('  Machine   Shoulder Press '), 'Mach. Shoulder Press');
 const app = fs.readFileSync('modules/App.js', 'utf8');
 const owner = fs.readFileSync('modules/workout-session-controls.js', 'utf8');
-const nav = owner.slice(owner.indexOf('function WorkoutExerciseNav('), owner.indexOf('function WorkingSetCountControl('));
+const nav = fs.readFileSync('modules/workout-exercise-rail.js','utf8');
+const rewrite = fs.readFileSync('rewrite-engine/browser-training-view.mjs','utf8');
+assert.ok(owner.includes('WorkoutExerciseRail') && rewrite.includes('WorkoutExerciseRail'), 'both routes use one original rail owner');
 assert.match(nav, /children: workoutNavLabel\(name\)/, 'only the visible pill uses abbreviated labels');
-assert.match(nav, /const name = EX_BY_ID\[row.id\]\?\.name/, 'resolve original canonical exercise title');
+assert.match(owner, /EX_BY_ID\[row.id\]\?\.name/, 'incumbent adapter resolves canonical exercise title');
+assert.match(nav, /const name = row.name/, 'shared rail renders the full supplied canonical exercise title');
 assert.match(nav, /"aria-label": `\$\{name\}/, 'screen readers get the full name and set progress');
 assert.match(nav, /title: name/, 'full hover label is retained');
-assert.match(nav, /children: \[done, "\/", work.length\]/, 'working set count is preserved');
+assert.match(nav, /children: \[done, "\/", work\]/, 'working set count is preserved');
+assert.ok(nav.includes('const work = row.workingSets, done = row.completedSets'), 'shared rail uses supplied actual counts');
 assert.ok(!app.includes('function WorkoutExerciseNav('), 'Workout rail must have one owner');
 assert.ok(nav.includes('new ResizeObserver(reveal)') &&
     nav.includes('observer.observe(list)') && nav.includes('observer.observe(active)') &&
@@ -47,7 +51,7 @@ assert.ok(!nav.includes('.scrollIntoView('),
 
 const workout = app.slice(app.indexOf('function WorkoutSession('));
 assert.ok(workout.includes('ex.name'), 'workout title still displays the original exercise name');
-assert.equal((owner.match(/workoutNavLabel\(name\)/g) || []).length, 1,
+assert.equal((nav.match(/workoutNavLabel\(name\)/g) || []).length, 1,
     'do not rewrite history, exercise library, notifications or program title names');
 const css = fs.readFileSync('app.css','utf8');
 assert.match(css, /\.wpb-ex-nav-name\{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;/,

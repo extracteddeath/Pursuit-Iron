@@ -135,12 +135,12 @@ export function validDeferredInventory(i){
         Object.keys(i).every(k=>['kind','unit','scope','convention','minimum','maximum','increment'].includes(k));
 }
 export function deferredStockCompatible(stock,conventions){
-    return validDeferredInventory(stock?.inventory)&&Array.isArray(conventions)&&
+    return validDeferredInventory(stock?.inventory)&&!stock.inventory.scope.startsWith('limit:')&&Array.isArray(conventions)&&
         new Set(conventions).size<=1&&conventions.every(c=>deferredModes.includes(c)&&
             (stock.inventory.convention===undefined||stock.inventory.convention===c));
 }
 export function confirmDeferredInventory(deferred,confirmed,convention,limits=[]){
-    if(!validDeferredInventory(deferred)||!deferredModes.includes(convention)||
+    if(!validDeferredInventory(deferred)||deferred.scope.startsWith('limit:')||!deferredModes.includes(convention)||
         (deferred.convention!==undefined&&deferred.convention!==convention)||
         confirmed?.kind!=='exact'||!Array.isArray(confirmed.loads)||confirmed.loads.length>100||
         Object.keys(confirmed).some(k=>!['kind','unit','loads'].includes(k)))

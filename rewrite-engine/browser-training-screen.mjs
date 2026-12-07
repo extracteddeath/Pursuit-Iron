@@ -35,7 +35,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     const bindingRequest=(e,selections)=>{
         const s=selections.find(x=>x.slotId===e.slotId)??{};
         return {slotId:e.slotId,exerciseId:e.exerciseId,...Object.fromEntries(
-            ['gymId','equipmentInstanceId','attachmentId'].filter(k=>s[k]!==undefined).map(k=>[k,s[k]]))};
+            ['gymId','equipmentInstanceId','attachmentId'].filter(k=>s[k]!==undefined).map(k=>[k,s[k]])),
+            ...(s.manualInventory!==undefined?{manualInventory:s.manualInventory,
+                loadingConvention:e.prescription?.legacyLoadingConvention??(e.prescription?.loadingMode==='bodyweight'?'bodyweight':undefined)}:{})};
     };
     return Object.freeze({
         read:()=>exclusive(read),

@@ -156,7 +156,7 @@ function resolveBinding(registry,request){
         if(request.manualInventory===undefined)return {status:'gym_binding_deferred',registryRevision:registry.revision,
             exerciseId:movement.exerciseId,gymLabel:gym.label,equipmentLabel:variant.label,stockId:stock.id,binding,
             reason:'CONFIRM_AVAILABLE_LOADS_FOR_THIS_WORKOUT',mayAutoApply:false};
-        const confirmed=confirmDeferredInventory(stock.inventory,request.manualInventory,request.loadingConvention,
+        const confirmed=confirmDeferredInventory(stock.inventory,request.manualInventory,request.loadingConvention??stock.inventory.convention??'external_load',
             gym.stocks.map(s=>s.inventory));
         if(confirmed.status!=='inventory_ready')return fail(confirmed.reason,request.slotId);
         binding.inventory=confirmed.inventory;
@@ -177,7 +177,7 @@ export function validateGymBindings(workspace,session,bindings){
         const r=resolveBinding(workspace.gymRegistry,{slotId:ex.slotId,exerciseId:ex.exerciseId,
             gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,
             ...(b.manualInventory!==undefined?{manualInventory:b.manualInventory,
-                loadingConvention:ex.prescription?.legacyLoadingConvention??(ex.prescription?.loadingMode==='bodyweight'?'bodyweight':'external_load')}: {})});
+                loadingConvention:ex.prescription?.legacyLoadingConvention??(ex.prescription?.loadingMode==='bodyweight'?'bodyweight':undefined)}: {})});
         if(r.status!=='gym_binding_ready')return r.status==='gym_binding_deferred'?fail('MANUAL_STOCK_CONFIRMATION_REQUIRED',ex.slotId):r;
         if(!same(r.binding.inventory,b.inventory))return fail('GYM_STOCK_CHANGED_OR_UNREVIEWED',ex.slotId);
         // A migrated prescription retains its explicitly saved loading

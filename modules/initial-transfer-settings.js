@@ -203,8 +203,9 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
         running.current=true;setBusy(true);onBusyChange?.(true);setError(null);
         try{
             if(save){
-                const r=await saveAssembly({request:intent,review:assembly,approval:{accepted:true,fingerprint:assembly.approvalFingerprint}});
-                if(['initial_transfer_saved','initial_transfer_already_saved'].includes(r.status)){onSaved();return;}
+                const r=await saveAssembly({request:intent,review:assembly,approval:{accepted:true,fingerprint:assembly.approvalFingerprint},
+                    ...(automaticReview&&assembly.activationSummary?{activate:{accepted:true,summary:assembly.activationSummary}}:{})});
+                if(['initial_transfer_saved','initial_transfer_already_saved','initial_transfer_activated'].includes(r.status)||r.reloadRequired){onSaved();return;}
                 setError(reason(r.reason));return;
             }
             const request={...continuityIntent,settingsFingerprint:review.reviewFingerprint,operationId,settings:makeSettings()};
@@ -246,7 +247,12 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
         !assembly&&action('Review complete transfer',()=>run(false),busy||p.blockers.length>0,'primary'),
         assembly&&h('div',{'data-initial-assembly-review':true},h('h4',null,'Complete transfer ready for review'),
             h('p',null,assembly.proposal.planCount+' plans · '+assembly.proposal.archivedHistoryCount+' archived history records'),
-            h('p',null,'Your reviewed training will be saved without switching engines. Next, confirm the active program and next workout to activate. The original data stays intact.'),
-            action('Save and review activation',()=>run(true),busy,'primary'),
+            assembly.activationSummary&&h('div',null,
+                h('p',null,'Current plan: '+(assembly.activationSummary.selectedPlan?.name??'Choose a plan after upgrade')),
+                assembly.activationSummary.nextWorkout&&h('p',null,'Next workout: '+assembly.activationSummary.nextWorkout.intent+' · '+assembly.activationSummary.nextWorkout.workingSets+' working sets')),
+            h('p',null,automaticReview&&assembly.activationSummary?
+                'Confirm to save your reviewed transfer and switch engines. The original archive stays intact. Missing stock can be configured later; only confirmed loads will be used.':
+                'Your reviewed training will be saved without switching engines. Next, confirm the active program and next workout to activate. The original data stays intact.'),
+            action(automaticReview&&assembly.activationSummary?'Upgrade engine':'Save and review activation',()=>run(true),busy,'primary'),
             action('Cancel complete review',clear,busy)));
 }

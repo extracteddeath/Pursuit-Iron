@@ -4,9 +4,21 @@ import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {fingerprint} from './plan-operations.mjs';
-import {legacyStockCompatible} from './load-inventory.mjs';
+import {legacyStockCompatible,deferredStockCompatible} from './load-inventory.mjs';
 
 const refused=(reason)=>({status:'rewrite_bootstrap_unresolved',reason,allowLegacy:false,allowRewrite:false});
+function activationSummary(w,selectedPlanId,today){
+    const plan=w.plans.find(p=>p.id===selectedPlanId);
+    const calendar=plan?calendarToday(plan,today):null;
+    if(plan&&calendar?.status!=='calendar_ready')return null;
+    const next=calendar?.next;
+    const week=plan?.weeks.find(w=>w.id===next?.weekId),session=week?.sessions.find(s=>s.dayId===next?.dayId);
+    return {selectedPlan:plan?{id:plan.id,name:plan.preferences?.name??plan.id}:null,
+        nextWorkout:session?{weekId:next.weekId,dayId:next.dayId,status:next.status,intent:session.intent,
+            workingSets:session.exercises.reduce((n,e)=>n+e.sets,0),issueEligible:calendar.issueEligible===true}:null,
+        hasGymRegistry:!!w.gymRegistry};
+}
+const localReviewDate=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 // A separate production entry point can open this controller only after
 // owning the origin lease. No new database, initialization, legacy fallback,
 // migration command or caller-supplied calculation engine on this route.
@@ -214,18 +226,12 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
                 if(handoff.status!=='engine_handoff_review')return handoff;
                 if(saved.proposal.workspaceFingerprint!==handoff.proposal.workspaceFingerprint)
                     return refused('INACTIVE_TRANSFER_REVIEW_STALE');
-                const plan=w.plans.find(p=>p.id===saved.proposal.selectedPlanId);
-                const calendar=plan?calendarToday(plan,today):null;
-                if(plan&&calendar?.status!=='calendar_ready')return refused('TRANSFER_NEXT_WORKOUT_UNRESOLVED');
-                const next=calendar?.next;
-                const week=plan?.weeks.find(w=>w.id===next?.weekId),session=week?.sessions.find(s=>s.dayId===next?.dayId);
+                const summary=activationSummary(w,saved.proposal.selectedPlanId,today);
+                if(!summary)return refused('TRANSFER_NEXT_WORKOUT_UNRESOLVED');
                 const proposal={schemaVersion:1,savedReviewFingerprint,today,
                     handoffFingerprint:handoff.approvalFingerprint,operationId:op,
                     planCount:saved.proposal.planCount,archivedHistoryCount:saved.proposal.archivedHistoryCount,
-                    selectedPlan:plan?{id:plan.id,name:plan.preferences?.name??plan.id}:null,
-                    nextWorkout:session?{weekId:next.weekId,dayId:next.dayId,status:next.status,intent:session.intent,
-                        workingSets:session.exercises.reduce((n,e)=>n+e.sets,0),issueEligible:calendar.issueEligible===true}:null,
-                    hasGymRegistry:!!w.gymRegistry,mayAutoApply:false};
+                    ...summary,mayAutoApply:false};
                 const approvalFingerprint=await fingerprint(proposal);
                 if(!owner.writable()||storage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null)return refused('TRANSFER_REVIEW_LEASE_REQUIRED');
                 return {status:'initial_transfer_activation_review',proposal,approvalFingerprint,handoff,mayAutoApply:false};
@@ -300,7 +306,7 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
                     const movement=g.movements.find(x=>x.exerciseId===m.id);
                     for(const v of movement?.variants.filter(v=>v.active)??[]){
                         const stock=g.stocks.find(s=>s.id===v.stockId);
-                        if(!legacyStockCompatible(stock,m.loadingConventions))
+                        if(!legacyStockCompatible(stock,m.loadingConventions)&&!deferredStockCompatible(stock,m.loadingConventions))
                             return {...refused('LEGACY_LOAD_CONVENTION_STOCK_MISMATCH'),detail:{gym:g.id,exerciseId:m.id,
                                 equipmentInstanceId:v.id,stockId:v.stockId,conventions:m.loadingConventions}};
                     }
@@ -319,9 +325,12 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
                 if(result.status!=='initial_transfer_assembly_review')return result;
                 // Do not expose the complete archive or workspace to the
                 // presentation layer; the commit must reconstruct it.
-                return {status:result.status,proposal:result.proposal,approvalFingerprint:result.approvalFingerprint,mayWrite:false,activationBlocked:true};
+                const summary=activationSummary(result.workspace,result.proposal.selectedPlanId,request.today);
+                if(!summary)return refused('TRANSFER_NEXT_WORKOUT_UNRESOLVED');
+                return {status:result.status,proposal:result.proposal,approvalFingerprint:result.approvalFingerprint,
+                    activationSummary:summary,mayWrite:false,activationBlocked:true};
             },
-            saveAssembly:async({request,review,approval}={})=>{
+            saveAssembly:async({request,review,approval,activate}={})=>{
                 let store;
                 try{
                     if(!owner.writable()||review?.status!=='initial_transfer_assembly_review'||approval?.accepted!==true||approval.fingerprint!==review.approvalFingerprint)
@@ -331,11 +340,43 @@ export async function openExclusiveTransferReview({storage,indexedDB,locks,baseC
                     const fresh=await checkedAssembly(request);
                     if(fresh.status!=='initial_transfer_assembly_review'||fresh.approvalFingerprint!==review.approvalFingerprint)
                         return refused(fresh.reason??'INITIAL_TRANSFER_ASSEMBLY_STALE');
+                    const summary=activationSummary(fresh.workspace,fresh.proposal.selectedPlanId,request.today);
+                    if(activate!==undefined&&(activate?.accepted!==true||!summary||
+                        request.today!==localReviewDate()||
+                        await fingerprint(activate.summary)!==await fingerprint(summary)||
+                        await fingerprint(review.activationSummary)!==await fingerprint(summary)))
+                        return refused('EXACT_COMBINED_UPGRADE_APPROVAL_REQUIRED');
                     if(!owner.writable())return refused('TRANSFER_REVIEW_LEASE_REQUIRED');
                     store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
                     const result=await store.initializeReviewedTransfer({storage,request:{...request,baseCatalog},review,approval});
                     if(!['initial_transfer_saved','initial_transfer_already_saved'].includes(result.status))return result;
-                    return {status:result.status,mayActivate:false};
+                    if(activate===undefined)return {status:result.status,mayActivate:false};
+                    // One explicit approval covers the displayed candidate
+                    // and activation summary. The durable saved receipt and
+                    // separate fence review still own the writes.
+                    store.close();store=undefined;
+                    await owner.release();
+                    let saved;
+                    try{
+                        saved=await openExclusiveTransferReview({storage,indexedDB,locks,baseCatalog});
+                        if(saved.status!=='exclusive_transfer_review_ready'||saved.savedTransfer?.status!=='saved_initial_transfer_review'||
+                            saved.savedTransfer.proposal.assemblyApprovalFingerprint!==fresh.approvalFingerprint||
+                            !saved.savedTransfer.proposal.sourceMatches||request.today!==localReviewDate())
+                            return {status:result.status,mayActivate:false,activationDeferredReason:'SAVED_UPGRADE_REVIEW_CHANGED'};
+                        const intent={savedReviewFingerprint:saved.savedTransfer.reviewFingerprint,today:request.today};
+                        const activation=await saved.reviewActivation(intent);
+                        if(activation.status!=='initial_transfer_activation_review')return {status:result.status,mayActivate:false,activationDeferredReason:activation.reason};
+                        const a=activation.proposal;
+                        if(a.planCount!==fresh.proposal.planCount||a.archivedHistoryCount!==fresh.proposal.archivedHistoryCount||
+                            await fingerprint({selectedPlan:a.selectedPlan,nextWorkout:a.nextWorkout,hasGymRegistry:a.hasGymRegistry})!==await fingerprint(summary)||
+                            request.today!==localReviewDate())
+                            return {status:result.status,mayActivate:false,activationDeferredReason:'ACTIVATION_SUMMARY_CHANGED'};
+                        const done=await saved.activateReviewed({request:intent,review:activation,
+                            approval:{accepted:true,fingerprint:activation.approvalFingerprint}});
+                        return done.status==='initial_transfer_activated'||done.reloadRequired?done:
+                            {status:result.status,mayActivate:false,activationDeferredReason:done.reason};
+                    }catch{return {status:result.status,mayActivate:false,activationDeferredReason:'ACTIVATION_REQUIRES_RECOVERY'};}
+                    finally{await saved?.close?.();}
                 }catch(error){return refused(error?.code??'INITIAL_TRANSFER_PERSISTENCE_RESULT_UNKNOWN');}
                 finally{store?.close();}
             },

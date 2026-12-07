@@ -92,3 +92,29 @@ test('migrated physical load convention rejects a later stock basis change while
     const ordinary={exercises:[{slotId:'bench',exerciseId:'barbell_bench'}]};
     assert.equal(validateGymBindings(w,ordinary,[bind('fixed-bar')]).status,'gym_bindings_ready');
 });
+
+test('deferred stock retains machine scope, requires workout-local exact load confirmation and preserves ceilings',async()=>{
+    const g=gym('home');g.stocks.push(stock('missing',{kind:'deferred',scope:'machine',unit:'lb',convention:'cable_stack',minimum:10,increment:5}),
+        stock('ceiling',{kind:'deferred',scope:'limit:machine',unit:'lb',maximum:50}));
+    g.movements[0].variants[0].stockId='missing';
+    let w={revision:0,plans:[],history:[{actual:25}]};w=(await applyGymRegistryUpdate(w,await args(w,[g],'home','deferred-create'))).workspace;
+    const original=JSON.stringify(w);
+    const q={slotId:'curl',exerciseId:'cable_curl',loadingConvention:'cable_stack'};
+    const pending=reviewGymBinding(w,q);
+    assert.equal(pending.status,'gym_binding_deferred');assert.equal(pending.binding.equipmentInstanceId,'A');
+    assert.equal(pending.binding.attachmentId,'rope');assert.equal(pending.binding.inventory.loads,undefined);
+    const session={exercises:[{slotId:'curl',exerciseId:'cable_curl',prescription:{legacyLoadingConvention:'cable_stack'}}]};
+    assert.equal(validateGymBindings(w,session,[pending.binding]).reason,'MANUAL_STOCK_CONFIRMATION_REQUIRED');
+    const manualInventory={kind:'exact',unit:'lb',loads:[10,25,35]};
+    const ready=reviewGymBinding(w,{...q,manualInventory});
+    assert.equal(ready.status,'gym_binding_ready');assert.deepEqual(ready.binding.inventory,manualInventory);
+    assert.equal(validateGymBindings(w,session,[ready.binding]).status,'gym_bindings_ready');
+    assert.equal(validateGymBindings(w,session,[{...ready.binding,inventory:{...manualInventory,loads:[60]}}]).reason,'GYM_STOCK_CHANGED_OR_UNREVIEWED');
+    assert.equal(reviewGymBinding(w,{...q,manualInventory:{...manualInventory,loads:[55]}}).reason,'MANUAL_STOCK_OUTSIDE_SAVED_BOUNDS');
+    assert.equal(reviewGymBinding(w,{...q,manualInventory:{...manualInventory,loads:[12]}}).reason,'MANUAL_STOCK_SAVED_INCREMENT_MISMATCH');
+    assert.equal(reviewGymBinding(w,{...q,manualInventory:{...manualInventory,unit:'kg'}}).reason,'MANUAL_STOCK_CONVENTION_OR_UNIT_MISMATCH');
+    assert.equal(reviewGymBinding(w,{...q,equipmentInstanceId:'B',manualInventory}).reason,'VERIFIED_STOCK_CANNOT_BE_OVERRIDDEN');
+    assert.equal(JSON.stringify(w),original,'Workout-local stock review must not mutate registry or history');
+    w=JSON.parse(original);
+    assert.equal(reviewGymBinding(w,q).status,'gym_binding_deferred');
+});

@@ -1789,7 +1789,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const pending=useRef(null),generation=useRef(0);
-    const trainingRoot=useRef(null),reviewAnchor=useRef(null);
+    const trainingRoot=useRef(null),reviewAnchor=useRef(null),fullWorkoutPosition=useRef(null),pendingFocusScroll=useRef(null);
     useEffect(()=>{
         if(page!=='Settings'||!settingsFocus||busy)return;
         const root=trainingRoot.current;
@@ -1840,6 +1840,31 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const omittedWorking=workingRows.length-remainingWorking-completedWorking;
     const canFinishWorkout=active&&!busy&&!active.rows.some(row=>row.status==='pending');
     const focusRow=nextWorkoutFocusRow(active);
+    // Keep view-only focus state scoped to the actual workout. Never
+    // scroll or reset a draft in response to a clock tick or a revision.
+    useLayoutEffect(()=>{
+        setFocusMode(false);setRailSlot(null);
+        fullWorkoutPosition.current=null;pendingFocusScroll.current=null;
+    },[active?.workoutId,session]);
+    useLayoutEffect(()=>{
+        const requested=pendingFocusScroll.current;
+        if(requested===null||page!=='Workout'||!trainingRoot.current)return;
+        pendingFocusScroll.current=null;
+        trainingRoot.current.scrollTop=requested;
+    },[focusMode,page]);
+    const toggleWorkoutFocus=()=>{
+        if(!active||busy)return;
+        if(!focusMode){
+            fullWorkoutPosition.current={workoutId:active.workoutId,top:trainingRoot.current?.scrollTop??0,railSlot};
+            pendingFocusScroll.current=0;
+            setFocusMode(true);
+        }else{
+            const saved=fullWorkoutPosition.current;
+            pendingFocusScroll.current=saved?.workoutId===active.workoutId?saved.top:0;
+            setRailSlot(saved?.workoutId===active.workoutId?saved.railSlot:null);
+            fullWorkoutPosition.current=null;setFocusMode(false);
+        }
+    };
     const pendingExtension=active?.rows.find(r=>r.kind==='extension'&&r.status==='pending');
     const focusGroup=focusRow?groupFor(active,focusRow.id):null;
     const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
@@ -2710,8 +2735,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',{className:'wpb-m3-workout-logger'},
-            h(WorkoutExerciseRail,{data:railRows,exIdx:Math.max(0,railRows.findIndex(r=>r.id===(railSlot??focusRow?.identity.slotId))),disabled:busy,onSelect:i=>{
-                const slot=railRows[i]?.id;if(!slot)return;setRailSlot(slot);setFocusMode(false);
+            h(WorkoutExerciseRail,{data:railRows,exIdx:Math.max(0,railRows.findIndex(r=>r.id===(focusMode?focusRow?.identity.slotId:(railRows.some(row=>row.id===railSlot)?railSlot:focusRow?.identity.slotId)))),disabled:busy,onSelect:i=>{
+                const slot=railRows[i]?.id;if(!slot)return;fullWorkoutPosition.current=null;pendingFocusScroll.current=null;setRailSlot(slot);setFocusMode(false);
                 requestAnimationFrame(()=>{const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]')??[])].find(el=>el.dataset.workoutSlot===slot);if(root&&row)root.scrollTop+=row.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-8;});
             }}),
             h('div',{className:'wpb-rewrite-workout-progress'},
@@ -2719,8 +2744,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,remainingWorking+' remaining'+(omittedWorking?' · '+omittedWorking+' skipped or omitted':'')),
                 h('progress',{value:workingRows.length-remainingWorking,max:Math.max(1,workingRows.length),'aria-label':'Working sets resolved, including omissions'})),
             
-            h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display'},
-                action(focusMode?'Show all exercises':'Focus mode',()=>setFocusMode(v=>!v),busy,'tonal',{'aria-pressed':focusMode}),
+            h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display','data-workout-focus':focusMode?'focused':'all'},
+                action(focusMode?'Show all exercises':'Focus mode',toggleWorkoutFocus,busy,'tonal',{'aria-pressed':focusMode}),
                 action(showLast?'Show targets':'Show last performance',()=>setShowLast(v=>!v),busy,'tonal',{'aria-pressed':showLast}),
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),

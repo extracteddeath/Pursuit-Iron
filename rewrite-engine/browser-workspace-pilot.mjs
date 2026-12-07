@@ -637,12 +637,25 @@ export async function runBrowserWorkspacePilot(){
                 'fresh machine does not inherit actuals from previous machines');
             check(same(w,await store.read()),'last performance view is read only');
             (await waitFor(()=>button('Show targets'),'target display control')).click();
+            const exerciseRail=host.querySelector('[aria-label="Workout exercises"]');
+            const railButtons=[...exerciseRail.querySelectorAll('button')];
+            const slotOrder=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];
+            const focusedIndex=slotOrder.indexOf(clockRow.identity.slotId);
+            const manuallySelected=railButtons.findIndex((b,i)=>i!==focusedIndex);
+            if(manuallySelected>=0){
+                railButtons[manuallySelected].click();
+                await waitFor(()=>railButtons[manuallySelected].getAttribute('aria-current')==='step','manual exercise selection');
+            }
             (await waitFor(()=>button('Focus mode'),'focus control')).click();
-            await waitFor(()=>button('Show all exercises'),'focused workout');
+            await waitFor(()=>button('Show all exercises')&&host.querySelector('[data-workout-focus="focused"]'),'focused workout');
+            check([...exerciseRail.querySelectorAll('button')].findIndex(b=>b.getAttribute('aria-current')==='step')===focusedIndex,
+                'focus highlights executable slot even after manually browsing another exercise');
             check([...host.querySelectorAll('[data-row-id]')].every(e=>w.activeWorkout.rows.find(r=>r.id===e.dataset.rowId)?.identity.slotId===clockRow.identity.slotId),
                 'focus displays only current slot without changing issuance');
             (await waitFor(()=>button('Show all exercises'),'exit focus')).click();
             await waitFor(()=>host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'all rows restored');
+            if(manuallySelected>=0)check([...exerciseRail.querySelectorAll('button')].findIndex(b=>b.getAttribute('aria-current')==='step')===manuallySelected,
+                'leaving focus restores the previous browsed exercise');
             check(same(w,await store.read()),'focus mode is presentation only');
             const tools=[...host.querySelectorAll('.wpb-workout-tools')];
             check(tools.length===slots.length,'original tool rail appears once per issued slot');
@@ -1361,6 +1374,10 @@ export async function runBrowserAutoCoachPilot(){
             await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'focus alternates to second exercise');
             check(firstPair.activeWorkout.timer.nextRowId===pairOrder[1]&&!pairRow(pairOrder[2]),
                 'focus and structured timer agree on next member');
+            const pairedSlots=[...new Set(firstPair.activeWorkout.rows.map(r=>r.identity.slotId))];
+            const nextSlot=firstPair.activeWorkout.rows.find(r=>r.id===pairOrder[1]).identity.slotId;
+            check([...pairHost.querySelectorAll('[aria-label="Workout exercises"] button')].findIndex(b=>b.getAttribute('aria-current')==='step')===pairedSlots.indexOf(nextSlot),
+                'focused exercise rail follows the actual next superset member');
             check(pairHost.querySelector('[data-execution-group-progress]')?.textContent.includes('2 of 6'),
                 'paired progress reflects actual sequence position');
             pairRoot.unmount();pairRoot=null;

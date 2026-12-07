@@ -179,17 +179,45 @@ try{
                     await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
                     const progress=()=>target.$eval('[aria-label="Workout completion"]',el=>Number(el.getAttribute('aria-valuenow')));
                     const initialDone=await progress();
-                    await target.click('[aria-label="Focused mode"]');
-                    await target.waitForSelector('[aria-label="Log this set"]',{visible:true,timeout:30000});
-                    await target.click('[aria-label="Log this set"]');
-                    await target.waitForFunction(n=>Number(document.querySelector('[aria-label="Workout completion"]')?.getAttribute('aria-valuenow'))>n,{timeout:30000},initialDone);
+                    // The ordinary original set table is the daily-training path.
+                    // The previous pilot reached Workout but timed out on the
+                    // optional Focus footer; use the existing working-set owner.
+                    if(await target.$('.wpb-workout[data-focus-mode="true"] [aria-label="Exit focused mode"]'))
+                        await target.click('[aria-label="Exit focused mode"]');
+                    const working='.wpb-set-controls:has([aria-label^="Options for working set"]):has([aria-label="Mark set done"])';
+                    await target.waitForSelector(working,{visible:true,timeout:30000});
+                    const row=await target.$(working);
+                    await row.evaluate(el=>{
+                        for(const [name,value] of [['weight','20'],['reps','8']]){
+                            const input=el.querySelector('input[aria-label="'+name+'"]');
+                            if(!input||input.readOnly)throw Error('Original editable field unavailable: '+name);
+                            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+                            input.dispatchEvent(new Event('input',{bubbles:true}));
+                        }
+                    });
+                    assert.equal(await row.$eval('input[aria-label="weight"]',el=>Number(el.value)),20);
+                    assert.equal(await row.$eval('input[aria-label="reps"]',el=>Number(el.value)),8);
+                    await row.$eval('[aria-label="Mark set done"]',el=>el.click());
+                    await target.waitForFunction(n=>Number(document.querySelector('[aria-label="Workout completion"]')?.getAttribute('aria-valuenow'))===n+1,{timeout:30000},initialDone);
                     const logged=await progress();
-                    await target.waitForFunction(()=>{const raw=localStorage.getItem('wpb:live');return raw!==null&&JSON.parse(raw)!==null;},{timeout:30000});
+                    const durable=()=>target.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')||'null'));
+                    await target.waitForFunction(n=>{
+                        const w=JSON.parse(localStorage.getItem('wpb:live')||'null');
+                        const sets=(w?.data??[]).flatMap(e=>e.sets??[]).filter(s=>s.done&&!s.warm&&!s.sub);
+                        return sets.length===n&&sets.some(s=>Number(s.weight)===20&&Number(s.reps)===8);
+                    },{timeout:30000},logged);
+                    const savedOriginalWorkout=await durable();
+                    assert.equal(savedOriginalWorkout.programId,expected.pinnedId);
                     await target.reload({waitUntil:'load'});
                     await target.waitForFunction(()=>!!document.querySelector('.wpb-workout-header')||!!document.querySelector('[aria-label="Resume workout"]'),{timeout:30000});
                     if(!await target.$('.wpb-workout-header'))await target.click('[aria-label="Resume workout"]');
                     await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
                     assert.equal(await progress(),logged,'original set count survives cold reopen');
+                    const recoveredOriginalWorkout=await durable();
+                    assert.equal(recoveredOriginalWorkout.programId,savedOriginalWorkout.programId);
+                    assert.equal(recoveredOriginalWorkout.dayId,savedOriginalWorkout.dayId);
+                    assert.equal(recoveredOriginalWorkout.weekIndex,savedOriginalWorkout.weekIndex);
+                    assert.deepEqual(recoveredOriginalWorkout.data,savedOriginalWorkout.data,'exact original exercise actuals survive cold reopen');
                     assert.equal((await readOriginal()).fence,null);assert.equal((await readOriginal()).workspace,null);
                     assert.deepEqual(await snapshot(),cold,'separate restored app leaves activated source intact');
                     console.log('ORIGINAL_ISOLATED_RESTORE',JSON.stringify({byteExactArchive:true,safetyCopyOffered:true,originalMounted:true,selectedProgramPreserved:true,coldReopen:true,loggedSets:logged-initialDone,workoutColdRecovery:true,sourceUnchanged:true}));

@@ -92,10 +92,10 @@ export function OriginalPlanView({ programs = null, program, plan, savedBlockPha
                             parts.length > 0 && !isNext && _jsx("span", { className: "wpb-plan-session-meta", children: parts.join(" \u00B7 ") })] }),
                         d.done || d.skipped ? _jsx("span", { className: "wpb-plan-session-state", children: d.skipped ? "Skipped" : "Done" }) : _jsx(ChevronRight, { size: 18, className: "wpb-icon-no-shrink", "aria-hidden": true })] }),
                     isNext && parts.length > 0 && _jsx("p", { className: "wpb-plan-session-trains", children: `Trains ${parts.join(", ").toLowerCase()}` }),
-                    renderSessionActions?.(w,d),
                     rows.length > 0 && _jsx("ul", { className: "wpb-plan-session-exercises", "aria-label": `${projection.dayName(d.label, program)} exercises`, children: rows.map(row => _jsxs("li", { children: [
                         _jsxs("span", { className: "wpb-plan-ex-copy", children: [_jsx("span", { className: "wpb-plan-ex-name", children: row.ex.name }), _jsx("span", { className: "wpb-plan-ex-meta", children: [row.slot === day.primaryIndex ? "Key lift" : "", row.cell.rest ? `rest ${restLabel(row.cell.rest)}` : ""].filter(Boolean).join(" \u00B7 ") })] }),
-                        _jsx("span", { className: "mono wpb-plan-ex-dose", children: `${row.cell.sets} \u00D7 ${row.cell.range || row.cell.reps}${row.cell.rir != null && row.cell.rir !== "" ? ` @${row.cell.rir}` : ""}` })] }, `${row.id}:${row.slot}`)) })] }, di));
+                        _jsx("span", { className: "mono wpb-plan-ex-dose", children: `${row.cell.sets} \u00D7 ${row.cell.range || row.cell.reps}${row.cell.rir != null && row.cell.rir !== "" ? ` @${row.cell.rir}` : ""}` })] }, `${row.id}:${row.slot}`)) }),
+                    renderSessionActions?.(w,d)] }, di));
             }) })] }, w.week));
     };
     return (_jsxs("div", { className: embedded ? "wpb-plan wpb-original-plan-embedded" : "wpb-page-shell wpb-plan", "data-displayed-program-id":program.id,"data-program-preview":readOnly, children: [

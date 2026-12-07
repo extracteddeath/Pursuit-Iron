@@ -16,3 +16,8 @@ export function OriginalEffortChoices({value,onChoose,palette:C,disabled=false,c
                                                     return (_jsx(UiClickable, { type: "button", disabled, onClick: () => onChoose(v), className: "hit", title: v === 0 ? "Failure" : `${v} rep${v === 1 ? "" : "s"} in reserve`, "aria-label": v === 0 ? "Failure, no reps left" : `${v === 4 && capped ? "4 or more" : v} rep${v === 1 ? "" : "s"} left`, "aria-pressed": on, style: { minWidth: 32, minHeight: 36, padding: "6px 8px", borderRadius: 12, border: `1px solid ${on ? C.muted : C.border}`, background: on ? C.cardHi : C.bg2, color: on ? C.text : C.muted, fontSize: 14, fontWeight: 700, cursor: "pointer" }, children: v === 4 && capped ? "4+" : v }, v));
                                                 }) });
 }
+
+// Original WorkoutSession icon rail. Each authority supplies factual states and guarded callbacks.
+export function OriginalWorkoutTools({tools,disabled=false}){
+    return _jsx("div", { "data-noswipe": true, className: "wpb-hscroll wpb-workout-tools wpb-b965-layout-16", children: tools.filter(c => !c.hidden).map(c => (c.element || _jsx(UiClickable, { type: "button", onClick: c.on, disabled: disabled || !!c.disabled, className: "wpb-workout-tool", "aria-label": c.label, title: c.unavailableReason || c.label, "data-workout-tool": c.k, "aria-pressed": c.active === undefined ? undefined : !!c.active, "data-selected": c.active ? "true" : undefined, "data-has-note": c.hasNote ? "true" : undefined, children: _jsx(c.icon, { size: 19, "aria-hidden": true }) }, c.k))) });
+}

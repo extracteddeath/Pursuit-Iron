@@ -333,7 +333,7 @@ export function OriginalProfileMilestones({ms,lvl,palette:C,showAchievements,set
     };
 
     return _jsxs('div',{'data-profile-level':lvl.level,'data-profile-milestone-total':ms.length,'data-profile-milestone-earned':earned.length,children:[
-        coverage==='partial_replay_history' && _jsx('p',{className:'wpb-profile-card-caption',children:'Verified replay history only. Earlier archived training is not included in these levels or achievements.'}),
+        coverage==='partial_replay_history' && _jsx('p',{className:'wpb-layout-support-600',children:'Verified replay history only. Earlier archived training is not included in these levels or achievements.'}),
         _jsxs("div", { className: "wpb-profile-glance", children: [
                                 _jsxs("div", { className: "wpb-profile-glance-item wpb-profile-level-glance", children: [sectionContent.level] }),
                                 _jsxs(UiClickable, { type: "button", className: "wpb-profile-glance-item wpb-profile-achievement-glance", "aria-expanded": showAchievements, onClick: () => setShowAchievements(v => !v),

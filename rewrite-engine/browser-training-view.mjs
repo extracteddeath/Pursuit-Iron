@@ -1,7 +1,7 @@
 import {createElement as h,useEffect,useRef,useState,useMemo} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
-import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil} from 'lucide-react';
+import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
@@ -13,7 +13,7 @@ import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/pr
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
 import {WorkoutRestActions} from '../modules/workout-rest-actions.js';
-import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices} from '../modules/original-workout-set-table.js';
+import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
 import {OriginalLibraryFilters,OriginalLibraryRows,OriginalLibraryEmpty,OriginalLibraryTools} from '../modules/original-library-surfaces.js';
@@ -161,12 +161,13 @@ function RewriteExerciseLibrary({palette,onCalc}){
 }
 // The original calculator presentation consumes an explicit read-only saved gym
 // projection. No default physical bar weight, unit conversion or assumed plates.
-function RewriteCalculator({dashboard,tab,onClose}){
+function RewriteCalculator({dashboard,tab,onClose,contextRow=null}){
     const gyms=dashboard.registry.gyms.filter(g=>g.active);
-    const initial=gyms.find(g=>g.id===dashboard.registry.defaultGymId)??gyms[0];
-    const confirmed=g=>(g?.stocks??[]).filter(s=>['barbell','smith'].includes(s.inventory.kind));
+    const initial=contextRow?gyms.find(g=>g.id===contextRow.identity.gymId):gyms.find(g=>g.id===dashboard.registry.defaultGymId)??gyms[0];
+    const variant=contextRow?initial?.movements.find(m=>m.exerciseId===contextRow.identity.exerciseId)?.variants.find(v=>v.active&&v.id===contextRow.identity.equipmentInstanceId&&v.attachments.includes(contextRow.identity.attachmentId)):null;
+    const confirmed=g=>(g?.stocks??[]).filter(s=>['barbell','smith'].includes(s.inventory.kind)&&(!contextRow||s.id===variant?.stockId));
     const [gymId,setGymId]=useState(initial?.id??'');
-    const [unit,setUnit]=useState(confirmed(initial)[0]?.inventory.unit??'lb');
+    const [unit,setUnit]=useState(contextRow?.target.unit??confirmed(initial)[0]?.inventory.unit??'lb');
     const gym=gyms.find(g=>g.id===gymId),stocks=confirmed(gym).filter(s=>s.inventory.unit===unit);
     const tools={
         bars:stocks.map(s=>({id:s.id,label:s.label,barWeight:s.inventory.barWeight})),
@@ -184,12 +185,12 @@ function RewriteCalculator({dashboard,tab,onClose}){
         }
     };
     const context=h('div',{className:'wpb-calculator-fields'},
-        h('label',null,'Saved gym',h(UiField,{as:'select','aria-label':'Calculator gym',value:gymId,onChange:e=>setGymId(e.target.value)},
+        h('label',null,'Saved gym',h(UiField,{as:'select','aria-label':'Calculator gym',value:gymId,disabled:!!contextRow,onChange:e=>setGymId(e.target.value)},
             !gyms.length&&h('option',{value:''},'No saved gym'),gyms.map(g=>h('option',{key:g.id,value:g.id},g.label)))),
-        h('label',null,'Unit',h(UiField,{as:'select','aria-label':'Calculator unit',value:unit,onChange:e=>setUnit(e.target.value)},
+        h('label',null,'Unit',h(UiField,{as:'select','aria-label':'Calculator unit',value:unit,disabled:!!contextRow,onChange:e=>setUnit(e.target.value)},
             h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))));
     const selectNumericInput=e=>{if(!e.currentTarget.disabled&&!e.currentTarget.readOnly)e.currentTarget.select();};
-    return h(PlateCalcSheet,{unit,tools,context,initialTab:tab,onClose,selectNumericInput});
+    return h(PlateCalcSheet,{unit,tools,context:contextRow?h('div',null,context,h('p',{className:'wpb-rewrite-support'},'Issued target for '+exerciseName(contextRow.identity.exerciseId)+' · '+contextRow.target.load+' '+contextRow.target.unit+'. Only the matched saved physical bar may be used.')):context,initialTab:tab,initialBar:variant?.stockId,initialWeight:contextRow?.target.load,onClose,selectNumericInput});
 }
 
 // Unpairing a planned workout uses the same revision-bound review as
@@ -1786,8 +1787,8 @@ export function RewriteTrainingScreen({session}){
     const loadGyms=()=>run(()=>session.readGymDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
         if(result.status==='gym_registry_ready')setGymDashboard(result);
     });
-    const openCalculator=tab=>run(()=>session.readGymDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
-        if(result.status==='gym_registry_ready')setCalculator({tab,dashboard:result});
+    const openCalculator=(tab,contextRow=null)=>run(()=>session.readGymDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
+        if(result.status==='gym_registry_ready')setCalculator({tab,dashboard:result,contextRow});
     });
     const reviewGymChange=choices=>run(()=>session.reviewGymChange({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
         if(result.status==='gym_registry_review')setGymChange(result);
@@ -2544,17 +2545,23 @@ export function RewriteTrainingScreen({session}){
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
                 return h('div',{key:row.id,'data-workout-slot':row.identity.slotId,className:'wpb-rewrite-logger-item'},
                     (index===0||visibleRows[index-1]?.identity.slotId!==row.identity.slotId)&&h('h2',{className:'wpb-rewrite-logger-exercise'},exerciseName(id)),
+                    firstSlot&&h(OriginalWorkoutTools,{disabled:busy,tools:[
+                        {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:true,unavailableReason:'Issued warm-up editing is not yet connected'},
+                        {k:'ss',label:'Superset',icon:Layers,active:!!active.issuance.executionGroups?.some(g=>g.kind==='superset'&&g.optionIds?.includes(row.identity.slotId)),disabled:true,unavailableReason:'Live pairing edits are not yet connected; planned pairs remain protected'},
+                        {k:'pain',label:'Pain check',icon:Activity,on:()=>changePage('Recovery')},
+                        {k:'session-note',label:'Session note',icon:Pencil,on:()=>openWorkoutNotes(active.workoutId)},
+                        {k:'pin',label:notes.length?'Edit pinned note':'Exercise notes',icon:Pin,hasNote:notes.length>0,on:()=>openWorkoutNotes(active.workoutId,id)},
+                        {k:'equipment',label:'Switch equipment',icon:Dumbbell,hidden:!pendingWorking,on:()=>openWorkoutEquipment(row.identity.slotId)},
+                        {k:'progression',label:'Review workout coaching',icon:TrendingUp,hidden:!issued?.livePolicy||!pendingWorking,on:()=>loadWorkoutAdvice(row.identity.slotId)},
+                        {k:'plates',label:'Plates',icon:Dumbbell,hidden:!pendingWorking||!(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)),on:()=>openCalculator('plates',pendingWorking)}
+                    ]}),
                     first&&h('div',{'data-workout-exercise-notes':id},
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
-                            h('p',null,'Pinned · '+label(id)),h('p',null,n.text))),
-                        action('Exercise notes',()=>openWorkoutNotes(active.workoutId,id),busy)),
-                    row.kind==='working'&&row.status==='pending'&&active.rows.find(r=>r.identity.slotId===row.identity.slotId&&r.kind==='working'&&r.status==='pending')?.id===row.id&&
-                        action('Switch equipment',()=>openWorkoutEquipment(row.identity.slotId),busy),
+                            h('p',null,'Pinned · '+label(id)),h('p',null,n.text)))),
                     firstSlot&&issued&&h('details',{className:'wpb-rewrite-logger-guidance'},h('summary',null,'Why this prescription?'),h(PrescriptionExplanation,{exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)})),
                     firstSlot&&issued?.technique&&h('p',null,label(issued.technique.protocol.type)+' is optional after eligible final working set. Uses actual final working load.'),
                     firstSlot&&issued?.amplifierHold&&h('p',null,'Amplifier held: '+label(issued.amplifierHold.reason)),
                     firstSlot&&issued?.amplifierReentry&&h('p',null,'Amplifier reentry after verified tolerated straight-set exposures.'),
-                    firstSlot&&issued?.livePolicy&&pendingWorking&&action('Review workout coaching',()=>loadWorkoutAdvice(row.identity.slotId),busy),
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
                     firstSlot&&h(OriginalSetHeader,{targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,narrowSet:true,palette:THEMES[frameTheme].palette,disabled:busy}),
@@ -2569,7 +2576,7 @@ export function RewriteTrainingScreen({session}){
             }),
             h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy)),
             action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary')))),
-        calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,onClose:()=>setCalculator(null)}),
+        calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),
         h(TabBar,{view:PRIMARY_TAB[page]??'home',disabled:busy,onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}}));
 
 }

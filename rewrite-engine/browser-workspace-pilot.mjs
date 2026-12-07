@@ -81,7 +81,7 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
-        let automaticFixture,durableRestEvidence,calculatorEvidence;
+        let automaticFixture,durableRestEvidence,calculatorEvidence,originalWorkoutToolsEvidence;
         // Exercise the actual automatic builder form, not the explicit
         // fixture above. Match a validated novice/full-body intent.
         {
@@ -607,6 +607,22 @@ export async function runBrowserWorkspacePilot(){
             (await waitFor(()=>button('Show all exercises'),'exit focus')).click();
             await waitFor(()=>host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'all rows restored');
             check(same(w,await store.read()),'focus mode is presentation only');
+            const tools=[...host.querySelectorAll('.wpb-workout-tools')];
+            check(tools.length===slots.length,'original tool rail appears once per issued slot');
+            check(tools.every(t=>t.querySelector('[data-workout-tool="warm"]').disabled&&t.querySelector('[data-workout-tool="ss"]').disabled&&
+                !t.querySelector('[data-workout-tool="pin"]').disabled&&!t.querySelector('[data-workout-tool="session-note"]').disabled),
+                'unsupported live edits remain disabled and original notes stay available');
+            const firstTools=tools[0];
+            firstTools.querySelector('[data-workout-tool="pin"]').click();
+            await waitFor(()=>host.querySelector('[data-workout-notes]')&&host.querySelector('[data-note-scope]')?.value===w.activeWorkout.rows[0].identity.exerciseId,'original exercise note opens exact scope');
+            (await waitFor(()=>button('Back to workout'),'return from original exercise notes')).click();
+            await waitFor(()=>host.querySelector('[data-row-id]'),'return to issued rows');
+            (await waitFor(()=>host.querySelector('.wpb-workout-tools [data-workout-tool="session-note"]:not(:disabled)'),'original session note')).click();
+            await waitFor(()=>host.querySelector('[data-workout-notes]')&&host.querySelector('[data-note-scope]')?.value==='','original session note opens whole workout');
+            (await waitFor(()=>button('Back to workout'),'return from original session note')).click();
+            await waitFor(()=>host.querySelector('[data-row-id]'),'return to issued logger');
+            check(same(w,await store.read()),'opening original note tools does not change workspace, issuance or active rows');
+            originalWorkoutToolsEvidence={slots:slots.length,exerciseNotes:true,sessionNotes:true,unavailableLiveEditsProtected:true,workspaceUnchanged:true};
             uiSample=sample(1000);
             check((await visual.select('other-plan')).reason==='ACTIVE_WORKOUT_OWNS_SELECTION','screen cannot switch active workout');
             check((await visual.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
@@ -955,7 +971,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

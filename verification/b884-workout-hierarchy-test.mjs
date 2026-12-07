@@ -8,7 +8,9 @@ const css = fs.readFileSync('app.css','utf8');
 const workout = app.slice(app.indexOf('function WorkoutSession('), app.indexOf('function WorkoutSession(')+275000);
 assert.ok(workout.startsWith('function WorkoutSession('), 'WorkoutSession source must exist');
 const exercise = workout.indexOf('className: "wpb-exercise-heading ');
-const toolbar = workout.indexOf('className: "wpb-hscroll wpb-workout-tools'); // Additional shared CSS owner classes must not hide or reorder the toolbar.
+const originalTools=fs.readFileSync('modules/original-workout-set-table.js','utf8');
+const toolbar = workout.indexOf('_jsx(OriginalWorkoutTools,');
+assert.ok(originalTools.includes('className: "wpb-hscroll wpb-workout-tools'),'Original icon rail retains its CSS owner'); // Additional shared CSS owner classes must not hide or reorder the toolbar.
 const list = workout.indexOf('data-testid": `set-${ei}-${si}`');
 const add = workout.indexOf('className: "wpb-add-set"');
 // B1056: optional coaching sits with the sets it advises — after the exercise identity and tools,
@@ -85,9 +87,9 @@ assert.ok(workout.includes('aria-label": "Confirm skip exercise for today"') &&
   'Skip confirmation has its own accessible label and intrinsic text width');
 
 /* B969: toolbar buttons are icon-only; feature callbacks remain in WorkoutSession. */
-assert.ok(workout.includes('className: "wpb-workout-tool", "aria-label": c.label') &&
-  workout.includes('"aria-pressed": c.active === undefined ? undefined : !!c.active') &&
-  workout.includes('children: _jsx(c.icon, { size: 19, "aria-hidden": true })'),
+assert.ok(originalTools.includes('className: "wpb-workout-tool", "aria-label": c.label') &&
+  originalTools.includes('"aria-pressed": c.active === undefined ? undefined : !!c.active') &&
+  originalTools.includes('children: _jsx(c.icon, { size: 19, "aria-hidden": true })'),
   'Accessible icon actions retain their labels and toggle semantics');
 assert.ok(!workout.includes('padding: "8px 13px", borderRadius: 999, border: '),
   'Toolbar presentation must no longer be owned by JSX styles');
@@ -126,7 +128,7 @@ assert.ok(averageAction.includes('min-height:48px') &&
 assert.ok(!workout.includes('children: "Session note · " + e.note'),
   'Exercise header must not duplicate the session note toolbar action');
 assert.ok(workout.includes('{ k: "session-note", hasNote: !!e.note') &&
-  workout.includes('"data-has-note": c.hasNote ? "true" : undefined'),
+  originalTools.includes('"data-has-note": c.hasNote ? "true" : undefined'),
   'Workout note action retains its accessible label and displays saved-note presence');
 for(const cls of ['wpb-workout-pinned-note','wpb-workout-pinned-note-text','wpb-workout-starting-hint']){
  assert.ok(css.includes('#root .wpb-workout .'+cls+'{'),'CSS owns workout note/hint presentation: '+cls);

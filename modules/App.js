@@ -45,7 +45,7 @@ import { encodeShareCode, decodeShareCode, isShareCode } from './program-code.js
 import { READINESS_CHOICES, readinessLabel, adjustWorkoutReadiness } from './workout-readiness.js';
 import { WorkoutExerciseNav, WorkingSetCountControl, SessionNoteEditor, WorkoutMachineInfoActions, selectNumericInput, dismissWorkoutNumericSelection } from './workout-session-controls.js';
 import { WorkoutRestActions } from './workout-rest-actions.js';
-import { OriginalSetHeader, OriginalSetControls, OriginalEffortChoices } from './original-workout-set-table.js';
+import { OriginalSetHeader, OriginalSetControls, OriginalEffortChoices, OriginalWorkoutTools } from './original-workout-set-table.js';
 import { machineStartingReference, machineHistory, historyForMachineRecommendation, resolveMachineVariant, LEGACY_MACHINE_ID } from './next-engine/machine-instances.js';
 import { chooseWorkoutPhysicalMachine, seedMachineReferenceRows, createWorkoutPhysicalMachine, associateLegacyWorkoutMachine, withGymMachineConfig } from './workout-machine-runtime.js';
 import { useMachineChartScope, MachineChartScopePicker } from './machine-chart-scope.js';
@@ -10778,7 +10778,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
                                                             ["MEV floor", `${tr.mev}`],
                                                             [tr.mavPersonal ? "your MAV" : "MAV (typical)", `${tr.mav}`],
                                                         ].filter(Boolean).map(([k, v]) => (_jsxs("span", { style: { fontSize: 11, fontWeight: 600, color: C.muted, background: C.bg2, borderRadius: 8, padding: "2px 7px" }, children: [_jsxs("span", { className: "wpb-type-faint", children: [k, ":"] }), " ", v] }, k))) }))] }));
-                                        })()] })] }), _jsx("div", { "data-noswipe": true, className: "wpb-hscroll wpb-workout-tools wpb-b965-layout-16", children: [
+                                        })()] })] }), _jsx(OriginalWorkoutTools, { tools: [
                                 { k: "warm", active: e.sets.some(s => s.warm), label: e.sets.some(s => s.warm) ? "Remove warm-up" : "Warm-up", icon: Flame, on: () => toggleWarmups(ei) },
                                 { k: "ss", active: !!e.superset, hidden: !!program.config?.noSupersets, label: e.superset ? "Unlink superset" : "Superset", icon: Layers, on: () => e.superset ? toggleSuperset(ei) : setSupersetPick(true) },
                                 { k: "plateau", hidden: !workoutPlateaus[e.id], label: "Plateau options", icon: TrendingUp, on: () => setPlateauOpen(true) },
@@ -10788,7 +10788,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
                                 ...(exNotes[e.id] || exSetup[e.id] ? [] : [{ k: "pin", label: "Pin a note", icon: Pin, on: () => setPinEdit(true) }]),
                                 // The plate strip under the sets already opens the calculator; the tool covers only when it is absent.
                                 ...(barFor(ex) && (focus || !(pl && pl.plates.length > 0)) ? [{ k: "plates", label: "Plates", icon: Dumbbell, on: () => setCalc({ bar: barFor(ex), weight: plateSet?.weight || "" }) }] : []),
-                            ].filter(c => !c.hidden).map(c => (c.element || _jsx(UiClickable, { type: "button", onClick: c.on, className: "wpb-workout-tool", "aria-label": c.label, title: c.label, "aria-pressed": c.active === undefined ? undefined : !!c.active, "data-selected": c.active ? "true" : undefined, "data-has-note": c.hasNote ? "true" : undefined, children: _jsx(c.icon, { size: 19, "aria-hidden": true }) }, c.k))) }), pinEdit ? _jsx(PinnedNoteEditor, { ex, note: exNotes[e.id], setup: exSetup[e.id], onNote: onSetExNote,
+                            ] }), pinEdit ? _jsx(PinnedNoteEditor, { ex, note: exNotes[e.id], setup: exSetup[e.id], onNote: onSetExNote,
                                 onSetup: onSetExSetup, onClose: () => setPinEdit(false) }, e.id) : (exNotes[e.id] || exSetup[e.id]) ? (_jsxs(UiClickable, { className: "wpb-workout-pinned-note", onClick: () => setPinEdit(true), "aria-label": `Edit pinned note for ${ex.name}`, children: [_jsx(Pin, { size: 12, color: C.accentInk, className: "wpb-icon-no-shrink" }), _jsxs("div", { className: "wpb-layout-grow-min", children: [_jsx(SetupFieldsDisplay, { ex: ex, value: exSetup[e.id] }), exNotes[e.id] && _jsx("div", { className: "wpb-workout-pinned-note-text", children: exNotes[e.id] })] }), _jsx(Pencil, { size: 11, color: C.faint, className: "wpb-icon-no-shrink" })] })) : null, !focus && (() => {
                             // Per-set DDP: when each set has its own weight, the session-level banner would be
                             // misleading (it shows only the first set's weight). Show a different banner instead.

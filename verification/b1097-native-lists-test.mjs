@@ -19,7 +19,8 @@ const prim=fs.readFileSync(new URL('../modules/ui-primitives.js',import.meta.url
 assert.match(css,/\.wpb \.wpb-settings-card\.wpb-ui-card\{display:flex;flex-direction:column;gap:2px;/,'Settings groups are segmented lists');
 assert.ok(!css.includes('.wpb .wpb-settings-card>:is(button,.wpb-settings-row)+.wpb-settings-row{border-top'),'Settings rows no longer draw dividers');
 // Material 3 1.5: WavyCircularProgressIndicator and MaterialShapes.
-assert.ok(prim.includes('export const UiWavyRing')&&app.includes('_jsx(UiWavyRing, { value: sscore ? sscore.overall : 0 })'),'Strength score uses the shared wavy ring');
+const originalYou=fs.readFileSync('modules/original-you-settings.js','utf8');
+assert.ok(prim.includes('export const UiWavyRing')&&app.includes('_jsx(OriginalProfileStrength,')&&originalYou.includes('_jsx(UiWavyRing, { value: sscore ? sscore.overall : 0 })'),'Strength score uses the shared wavy ring through the original Profile owner');
 assert.match(css,/\.wpb-profile-avatar\{--wpb-cookie-9:url\("data:image\/svg\+xml,/,'Profile avatar wears the Cookie9Sided shape');
 // Remaining hand-built sheets moved onto UiSheet.
 for(const id of ['exercise-info','add-exercise','swap-exercise','whats-new'])

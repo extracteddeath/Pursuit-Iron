@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const app=fs.readFileSync('modules/App.js','utf8'),css=fs.readFileSync('app.css','utf8');
-const plan=app.slice(app.indexOf('function PlanView('),app.indexOf('function NextWorkoutView('));
+const plan=fs.readFileSync('modules/original-plan-view.js','utf8');
+const adapter=app.slice(app.indexOf('function PlanView('),app.indexOf('function NextWorkoutView('));
+assert.ok(adapter.includes('_jsx(OriginalPlanView,')&&adapter.includes('_jsx(VolumeCard,')&&plan.includes('projection.volume?.('),'The original volume card remains wired through the shared Plan projection');
 // B1080: Plan is one scroll; the four panes became sections, so no pane tabs remain.
 assert.ok(!plan.includes('wpb-plan-pane')&&!plan.includes('setPane('),'Plan has no pane tabs');
-for(const section of ['wpb-plan-selected-week','_jsx(VolumeCard,','wpb-plan-phase-guidance'])
+for(const section of ['wpb-plan-selected-week','projection.volume?.(','wpb-plan-phase-guidance'])
   assert.ok(plan.includes(section),'Plan shows schedule and phase context in one scroll: '+section);
 const program = app.slice(app.indexOf('function ProgramView('), app.indexOf('function ContinuousWave('));
 for(const section of ['_jsx(ProgressionCard,','_jsx(LoadWaveCard,'])
   assert.ok(program.includes(section) && !plan.includes(section),'Prescription reference belongs to Program: '+section);
 assert.ok(plan.includes('className: "wpb-plan-week-chip"')&&plan.includes('onClick: () => pickWeek(w.week)'),'week behavior');
 assert.ok(plan.includes('"aria-label": `Week ${w.week}`'),'accessible week label');
-const choices=plan.slice(plan.indexOf('className: "wpb-hscroll wpb-choice-rail wpb-plan-week-picker"'),plan.indexOf('const wi = weekIntent('));
+const choices=plan.slice(plan.indexOf('className: "wpb-hscroll wpb-choice-rail wpb-plan-week-picker"'),plan.indexOf('const wi = projection.weekIntent('));
 assert.ok(choices.length>500&&!choices.includes('style: {'),'no per-choice static styling');
 for(const selector of [
   '.wpb-plan-week-picker{',

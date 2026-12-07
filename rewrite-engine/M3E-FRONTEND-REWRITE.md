@@ -100,3 +100,6 @@ Foundation source `modules/m3e-foundation.js` provides semantic palette projecti
 
 ### Guided creation acceptance follow-up
 At 7d2833f, focused programming 14/14, four benchmark/pilots and hosted verification passed. Migration 146678252578 reached both automatic upgrade/cold-workout routes and M3E workout geometry at 320/393/840, but a workspace pilot submitted the old builder without entering its final stage. The next commit updates that journey and offline cycle preview to navigate the actual stages, removes the hidden submit action, adds an explicit choices summary and understandable validation, and displays available audited session time in actual proposal rosters. Full exact-head acceptance is required; no engine changes or release authorization.
+
+### Continuous coaching workspace
+The separate Coach deep route under Program owns the current phase/week, block completion, reviewed evidence, next action, permissions, renewal and volume experiments. The Program editor links to that route rather than duplicating controls. The comparison command provides observed volume only after a revision-bound read; absent evidence is not zero. Existing renewal, queued-consent and permissions interactions use the same controller commands and review/undo contract. Further preference editing and visual/mobile acceptance remain open.

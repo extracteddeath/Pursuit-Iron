@@ -1066,6 +1066,10 @@ export async function runBrowserAutoCoachPilot(){
         try{
             root.render(createElement(RewriteTrainingScreen,{session:ui}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            (await waitFor(()=>button('Open coaching workspace'),'open distinct coaching workspace')).click();
+            await waitFor(()=>host.querySelector('[data-coach-workspace="auto_coach"]'),'coach workspace');
+            check(host.querySelector('main').dataset.rewritePage==='Coach'&&!button('Optimize'),'coach has separate navigation and no program editor');
+            check(same(w,await store.read()),'coach navigation is read only');
             await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
             check(host.querySelector('[data-coach-summary]').textContent.includes('Next assessment at a completed training boundary.'),'unassessed plan does not claim assessment');
             const permissionGrid=await waitFor(()=>host.querySelector('.wpb-rewrite-permission-grid'),'coach permission controls');
@@ -1088,6 +1092,7 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>button('Auto Coach')&&!button('Undo last settings change'),'coach undo completed');
             saved=await store.read();
             check(same(saved.plans[0].continuous,baseline.continuous)&&same(saved.plans[0].weeks,baseline.weeks),'exact coaching configuration restored');
+            (await waitFor(()=>button('Program management'),'return to program schedule')).click();
             (await waitFor(()=>button('Strict'),'strict schedule choice')).click();
             const offset=await waitFor(()=>[...host.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.textContent==='Start date')),'strict day offset');
             offset.value='0';offset.dispatchEvent(new Event('change',{bubbles:true}));
@@ -1229,6 +1234,8 @@ export async function runBrowserAutoCoachPilot(){
             try{
                 root.render(createElement(RewriteTrainingScreen,{session}));
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                (await wait(()=>button('Open coaching workspace'),'open completed coaching workspace')).click();
+                await wait(()=>host.querySelector('[data-coach-workspace]'),'completed coaching workspace');
                 (await wait(()=>button('Review next training block'),'completed-boundary renewal')).click();
                 await wait(()=>button('Apply reviewed plan'),'evidence-driven renewal preview');
                 const prescriptionReview=host.querySelector('[data-reviewed-prescriptions]');

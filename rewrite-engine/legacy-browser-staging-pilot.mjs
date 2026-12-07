@@ -3067,6 +3067,8 @@ try{
                             newId:ids('browser-endless-renewal')});
                         root.render(reviewElement(RewriteTrainingScreen,{session}));
                         await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                        (await wait(()=>button('Open coaching workspace'))).click();
+                        await wait(()=>host.querySelector('[data-coach-workspace]'));
                         (await wait(()=>button('Review next training block'))).click();
                         await wait(()=>host.querySelector('[data-settings-review]'));
                         check(await fingerprint(await store.read())===completedHash,'rendered renewal review is read-only');
@@ -3313,6 +3315,7 @@ try{
                         await wait(()=>host.querySelector('main[aria-busy="false"]')&&
                             host.textContent.includes('10 weeks')&&host.textContent.includes('No remaining workouts'),'queued screen mounted');
                         await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                        (await wait(()=>button('Open coaching workspace'))).click();
                         const topology=await wait(()=>host.querySelector('[data-queued-topology-review]'),'queued topology panel');
                         for(const checkbox of topology.querySelectorAll('input[type=checkbox]'))checkbox.click();
                         (await wait(()=>button('Review saved next round'))).click();

@@ -113,8 +113,8 @@ function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,children}){
         children);
 }
 const PRIMARY_PAGE={home:'Home',plan:'Plan',progress:'Progress',library:'Exercises',profile:'Profile'};
-const PRIMARY_TAB={Home:'home',Plan:'plan',Program:'plan',Workout:'home',Progress:'progress',History:'progress',Lifts:'progress',Volume:'progress',Body:'progress',Strength:'progress',Exercises:'library',Alternatives:'plan',Profile:'profile',Settings:'profile',Gyms:'profile',Recovery:'profile',Data:'profile',Notes:'home','Workout equipment':'home'};
-const PAGE_TITLE={Home:'Today',Profile:'You',History:'Progress',Lifts:'Progress',Volume:'Progress',Body:'Progress',Strength:'Progress'};
+const PRIMARY_TAB={Home:'home',Plan:'plan',Program:'plan',Coach:'plan',Workout:'home',Progress:'progress',History:'progress',Lifts:'progress',Volume:'progress',Body:'progress',Strength:'progress',Exercises:'library',Alternatives:'plan',Profile:'profile',Settings:'profile',Gyms:'profile',Recovery:'profile',Data:'profile',Notes:'home','Workout equipment':'home'};
+const PAGE_TITLE={Home:'Today',Coach:'Continuous coaching',Profile:'You',History:'Progress',Lifts:'Progress',Volume:'Progress',Body:'Progress',Strength:'Progress'};
 const PROGRESS_PAGES={Progress:'overview',History:'sessions',Lifts:'progress',Volume:'volume',Body:'body',Strength:'strength'};
 const PROGRESS_DESTINATIONS={overview:'Progress',sessions:'History',progress:'Lifts',volume:'Volume',body:'Body'};
 function DestinationRows({page,onNavigate,busy}){
@@ -1301,6 +1301,37 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 ()=>onPage(history.offset,history.archive.offset+history.limit),
                 ()=>onPage(history.offset,Math.max(0,history.archive.offset-history.limit))))));
 }
+// A read-first workspace. A completed schedule is not proof of comparable
+// training evidence; only the controller's revision-bound comparison can
+// supply observed volume. No adaptation or prescription is computed here.
+function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram,onWorkout}){
+    const plan=view.plan,mode=view.mode,next=view.nextSession,active=view.activeWorkout;
+    const week=plan.weeks.find(w=>w.id===(active?.issuance?.weekId??next?.weekId))??plan.weeks.at(-1);
+    const blockWeeks=plan.weeks.filter(w=>w.blockId===week?.blockId);
+    const completed=blockWeeks.filter(w=>w.status==='completed').length;
+    const boundary=plan.weeks.every(w=>w.status==='completed');
+    const evidence=comparison?.blocks.find(b=>b.blockId===week?.blockId);
+    return h(UiCard,{as:'section',className:'wpb-rewrite-card','data-coach-workspace':mode.preset},
+        h('div',{className:'wpb-rewrite-setting-summary'},h('h2',null,mode.presetTitle),mode.customized&&h(UiTag,null,'Custom permissions')),
+        h('p',{className:'wpb-rewrite-support'},mode.preset==='auto_coach'?'Evidence-led continuation within your reviewed permissions.':'Continue training with future changes under your direction.'),
+        h('h3',null,phaseTitle(week?.phase)),
+        h('p',null,week?'Week '+week.absoluteWeek+' · '+completed+' of '+blockWeeks.length+' block weeks completed':'No verified training week'),
+        h('div',{className:'wpb-rewrite-coach-summary','data-coach-summary':true},
+            h('p',null,mode.coaching.reason==='NO_REVIEWED_ASSESSMENT'?
+                (boundary?'Ready to review the next block.':'Next assessment at a completed training boundary.'):
+                'Coaching: '+label(mode.coaching.state)),
+            h('p',{className:'wpb-rewrite-support'},mode.permissions.filter(p=>p.enabled).length+' of '+mode.permissions.length+' coaching permissions enabled. Review required before changes.')),
+        h('dl',{className:'wpb-rewrite-review-metrics'},
+            h('div',null,h('dt',null,'Planned working sets this week'),h('dd',null,week?.audit?.status==='pass'?week.audit.workingSets:'Not audited')),
+            h('div',null,h('dt',null,'Observed average per verified week'),h('dd',null,evidence?.observedAverageWorkingSets!=null?evidence.observedAverageWorkingSets:'Not available')),
+            h('div',null,h('dt',null,'Verified observed weeks in block'),h('dd',null,evidence?evidence.completedObservedWeeks:'Not reviewed'))),
+        h('p',{className:'wpb-rewrite-support'},'The observed average covers complete verified weeks in this block, not a prediction of recovery.'),
+        action('Review training evidence',onCompare,busy,'tonal'),
+        h('h3',null,'Next action'),
+        h('p',null,active?'Resume the active workout before reviewing future programming.':boundary?'Review the next training block before continuing.':next?'Continue '+sessionName(next.session)+' in week '+next.absoluteWeek+'.':'Review your training schedule.'),
+        active?action('Resume workout',onWorkout,busy,'primary'):!boundary&&action('View training plan',onPlan,busy,'primary'),
+        action('Program management',onProgram,busy,'text'));
+}
 function CoachSettings({mode,busy,onReview}){
     const [preset,setPreset]=useState(mode.preset);
     const [permissions,setPermissions]=useState(()=>Object.fromEntries(mode.permissions.map(p=>[p.id,p.enabled])));
@@ -2137,7 +2168,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     // Reviews can appear below a long cycle or builder. Move focus once
     // per proposal, after command completion, without changing plan state.
     const pairEditReview=visibleSettings?.proposal.operation==='edit_exercise_pair';
-    const showSettingsReview=page==='Program'||pairEditReview&&['Home','Plan'].includes(page);
+    const showSettingsReview=['Program','Coach'].includes(page)||pairEditReview&&['Home','Plan'].includes(page);
     const visibleReviewId=showSettingsReview?visibleSettings?.approvalFingerprint:null;
     useEffect(()=>{
         if(!visibleReviewId||busy)return;
@@ -2166,7 +2197,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const libraryTerms=libraryQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const listedPlans=(screen?.library??[]).filter(p=>libraryTerms.every(term=>
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
-    const parentPage={Program:'Plan',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
+    const parentPage={Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
         h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
@@ -2251,14 +2282,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(PlannedPairActions,{session:d.session,weekId:w.id,busy:busy||!!visibleSettings,editable:!active&&w.source.status==='planned',onReview:reviewSettings}),
                 w.source.status==='planned'&&d.session.exercises.filter(x=>['hypertrophy_isolation','hypertrophy_compound'].includes(x.prescription?.role)).map(x=>h('div',{key:x.slotId,'data-plan-slot':x.slotId},
                     action('Find alternatives',()=>loadAlternatives(w.id,d.dayId,x.slotId),busy||!!active,'text',{'aria-label':'Find alternatives for '+exerciseName(x.exerciseId)}))))}),
+        page==='Coach'&&v?.mode.coaching&&h(CoachWorkspaceOverview,{view:v,comparison:compared,busy,onCompare:reviewComparison,
+            onPlan:()=>changePage('Plan'),onProgram:()=>changePage('Program'),onWorkout:()=>changePage('Workout')}),
+        page==='Coach'&&v&&!v.mode.coaching&&section('Continuous coaching',h('div',null,
+            h('p',null,'This plan does not have an active continuous coaching configuration.'),action('Program management',()=>changePage('Program'),busy))),
+        v&&managingProgram&&v.mode.coaching&&section(v.mode.presetTitle,h('div',null,
+            h('p',null,'Review your training evidence, future block decisions and coaching permissions in one place.'),
+            action('Open coaching workspace',()=>changePage('Coach'),busy,'primary',{'data-rewrite-destination':'Coach'}))),
         v&&managingProgram&&section('Program and cycle',h('div',null,
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
                 v.mode.customized&&h(UiTag,null,'Custom permissions')),
-            v.mode.coaching&&h('div',{className:'wpb-rewrite-coach-summary','data-coach-summary':true},
-                h('p',null,v.mode.coaching.reason==='NO_REVIEWED_ASSESSMENT'?
-                    (v.plan.weeks.every(w=>w.status==='completed')?'Ready to review the next block.':'Next assessment at a completed training boundary.'):
-                    'Coaching: '+label(v.mode.coaching.state)),
-                h('p',{className:'wpb-rewrite-support'},v.mode.permissions.filter(p=>p.enabled).length+' of '+v.mode.permissions.length+' coaching permissions enabled. Review required before changes.')),
             h('div',{className:'wpb-rewrite-cycle-blocks'},blocks.map((b,index)=>h(UiCard,{key:b.id,className:'wpb-rewrite-block-card'},
                 h('h3',null,phaseTitle(b.phase)),h('p',null,b.weeks.length+' weeks · '+(b.weeks[0].absoluteWeek)+'–'+b.weeks.at(-1).absoluteWeek),
                 h('p',{className:'wpb-rewrite-support'},phasePurpose(b.phase)),
@@ -2313,15 +2346,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 busy||!!active||!!visibleSettings,'tonal'))),
         v&&managingProgram&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
-        v&&managingProgram&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
+        v&&page==='Coach'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
             section('Next training block',h('div',null,
                 h('p',null,'Review your actual completed training before continuing. Recovery and phase changes require approval.'),
                 v.plan.legacyContinuousRehearsal&&v.plan.continuous.preset==='auto_coach'&&!v.plan.legacyQueuedRenewal?
                     h(QueuedTopologyReview,{key:v.plan.id+':'+v.plan.revision,busy,onReview:reviewNextBlock}):
                     action('Review next training block',()=>reviewNextBlock(),busy,'primary'))),
-        v&&managingProgram&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
+        v&&page==='Coach'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
-        v&&managingProgram&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
+        v&&page==='Coach'&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
             section('Volume experiment',h(VolumeExperimentPanel,{key:v.plan.id+':'+v.plan.revision,
                 report:volumeReport?.revision===screen.workspaceRevision&&volumeReport.planId===v.plan.id?volumeReport.result:null,
                 busy:busy||!!visibleSettings,onRead:()=>run(()=>session.readVolumeExperiment({workspaceRevision:screen.workspaceRevision}),result=>
@@ -2439,7 +2472,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
                 action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
-        !creatingPlan&&['Program','Plan','Home'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
+        !creatingPlan&&['Program','Coach','Plan','Home'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(['Program','Coach'].includes(page)?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart,onChange:()=>{setPreview(null);setArchivedReview(null);}},
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&

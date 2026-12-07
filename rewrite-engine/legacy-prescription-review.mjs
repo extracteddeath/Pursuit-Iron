@@ -1,5 +1,7 @@
 import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
 import {fingerprint} from './plan-operations.mjs';
+import {resolveStyle} from '../modules/training-domain/prescriptions.js';
+import {shellDayForWeek} from '../modules/next-engine/shell-projection.js';
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const roles=new Set(['primary_strength','secondary_strength','hypertrophy_compound','hypertrophy_isolation']);
 const methods=new Set(['double','dynamic','linear','ladder']);
@@ -66,6 +68,25 @@ export async function reviewLegacyPrescriptions(capture,current,request={}){
                 for(const e of s.exercises){
                     const n=normalizeLegacyPrescription(e,program);
                     if(n.status!=='legacy_prescription_normalized')return fail('LEGACY_ROW_UNRESOLVED',{absoluteWeek:i+1,dayId:s.dayId,reason:n.reason,slotId:e.slotId});
+                    // Older executable snapshots retained the literal Auto marker.
+                    // Resolve it only for an explicitly reviewed proposal, using the
+                    // incumbent's exact read-only workout method resolver and captured
+                    // source catalog/history. Do not infer an actual or change ownership.
+                    if(n.row.progressionStyle==='auto'&&request.advancedProgressionMode==='reviewed_preservation'&&
+                        n.row.ownership.progressionStyle!=='user'){
+                        const authored=program.days.find(d=>d.id===s.dayId);
+                        const day=authored&&shellDayForWeek(program,authored,w.weekIndex);
+                        const ex=p.source.legacyExercises.find(x=>x.id===n.row.legacyExerciseId);
+                        const slot=e.projectedPrescription.shellSlot;
+                        if(day&&ex&&day.exercises[slot]===ex.id){
+                            const method=resolveStyle(program,ex,slot===day.primaryIndex,w.weekIndex,null,p.source.history,s.dayId);
+                            if([...methods,'wave','e1rm'].includes(method)){
+                                n.row.sourceAutoProgression='auto';
+                                n.row.progressionStyle=method;
+                                if(methods.has(method))n.row.blockers=n.row.blockers.filter(b=>b!=='PROGRESSION_CONTEXT_REVIEW_REQUIRED');
+                            }
+                        }
+                    }
                     rows.push(n.row);
                     if(n.row.blockers.length)blocked.push({absoluteWeek:i+1,dayId:s.dayId,slotId:e.slotId,blockers:n.row.blockers});
                 }

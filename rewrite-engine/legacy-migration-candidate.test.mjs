@@ -1280,6 +1280,32 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     assert.equal(programming.status,'initial_transfer_programming_review',JSON.stringify(programming));
     assert.equal(programming.unresolvedSources,0,JSON.stringify(programming));
     assert.equal(programming.sources.find(s=>s.id===incompatible.id).status,'inactive_cycle_archived');
+    // Older saved programs may contain literal Auto rather than the resolved
+    // executable method. Verify the real source-to-preview diagnostic and
+    // reviewed resolution, not an invented training receipt or blanket double.
+    const oldAuto=structuredClone(blob),autoProgram=oldAuto.saved.find(p=>p.id===first.id);
+    const autoRow=prePair.packet.weeks[9].sessions.flatMap(s=>s.exercises)
+        .find(e=>e.resolvedCell.role==='hypertrophy_isolation'&&
+            !e.projectedPrescription.supersetGroup&&autoProgram.nextWeekPrescriptions[e.slotId]?.[10]);
+    assert.ok(autoRow);
+    autoProgram.nextWeekPrescriptions[autoRow.slotId][10].progressionStyle='auto';
+    data.set('wpb:v1',JSON.stringify(oldAuto));
+    const autoHint=await reviewInitialLegacyTransfer(legacy,{ownership});
+    const autoIntent={...intent,inventoryFingerprint:autoHint.inventoryFingerprint,choices:structuredClone(choices)};
+    delete autoIntent.choices[0].advancedProgressionMode;
+    const autoBlocked=await reviewInitialTransferProgramming(legacy,autoIntent);
+    const autoIssue=autoBlocked.sources.find(s=>s.id===active.id).prescriptionIssue;
+    assert.equal(autoIssue?.week,10,JSON.stringify(autoBlocked));
+    assert.ok(autoIssue.blockers.includes('PROGRESSION_CONTEXT_REVIEW_REQUIRED'));
+    autoIntent.choices[0].advancedProgressionMode='reviewed_preservation';
+    const autoReviewed=await reviewInitialTransferProgramming(legacy,autoIntent);
+    assert.equal(autoReviewed.unresolvedSources,0,JSON.stringify(autoReviewed));
+    const autoChange=autoReviewed.sources.find(s=>s.id===active.id).representationDetails.find(c=>c.field==='autoProgressionResolution'&&c.slotId===autoRow.slotId);
+    assert.equal(autoChange?.before,'auto');
+    assert.ok(['double','dynamic','linear','ladder'].includes(autoChange.after));
+    assert.equal(data.get('wpb:v1'),JSON.stringify(oldAuto));
+    console.log('LEGACY_AUTO_PROGRESSION_REVIEW',JSON.stringify({diagnostic:true,reviewed:true,sourceUnchanged:true,method:autoChange.after}));
+    data.set('wpb:v1',raw);
     const prepared=await prepareInitialTransferProgramming(legacy,intent);
     assert.equal(prepared.status,'initial_transfer_prepared',JSON.stringify(prepared.reason));
     const migrated=prepared.batch.packet.results.find(r=>r.sourceId===active.id).candidate;

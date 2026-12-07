@@ -216,7 +216,11 @@
 .wpb-m3-rest-readout{display:flex;flex-wrap:wrap;align-items:center;gap:var(--pi-m3-space-8);min-height:var(--pi-m3-touch-min)}
 .wpb-rewrite-rest-card .wpb-rest-actions{flex-wrap:wrap}
 .wpb-rewrite-clock-digits{font-size:var(--pi-m3-type-title-large-size);font-variant-numeric:tabular-nums}
-@media(max-width:380px){.wpb-m3-finish>span{display:none}}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-rewrite-chrome>.wpb-root-header{padding-inline:0}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row>.wpb-screen-title{
+  min-width:min-content;white-space:normal;text-overflow:clip;
+}
+@media(max-width:599px){.wpb-m3-finish>span{display:none}}
 @media(max-width:360px){.wpb-m3-workout-logger{--pi-logger-gutter:var(--pi-m3-space-4)}}
 @media(forced-colors:active){.wpb-rewrite-logger-row[data-active="1"],.wpb-m3-effort-choices>button[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}}
 

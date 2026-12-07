@@ -1454,14 +1454,15 @@ function MigratedPlanReview({busy,onReview}){
         ['optimize','refresh'].map(operation=>action('Review '+label(operation),()=>onReview(operation,{
             volumeApproach,allowTricepsOnLower:triceps==='yes'}),busy||!volumeApproach||!triceps,'tonal',{key:operation})));
 }
-function BuilderForm({busy,onReview,failedReview}){
-    const [q,setQ]=useState(()=>({name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
-        volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
-        musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,automaticPairing:'none',
-        liveAdjustmentEnabled:false,adaptiveRestEnabled:false,
-        strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]}));
+const newBuilderChoices=()=>({name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
+    volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
+    musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,automaticPairing:'none',
+    liveAdjustmentEnabled:false,adaptiveRestEnabled:false,
+    strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]});
+const newBuilderLift=()=>({dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'});
+
+function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,setLift}){
     const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
-    const [lift,setLift]=useState({dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'});
     const update=(k,value)=>setQ(old=>({...old,[k]:value}));
     const choose=(title,value,options,onChange)=>h('label',null,title,h(UiField,{as:'select',value,disabled:busy,
         onChange:e=>onChange(e.target.value)},options.map(o=>h('option',{key:o.value,value:o.value},o.label))));
@@ -1646,6 +1647,12 @@ export function RewriteTrainingScreen({session}){
     const [restVibration,setRestVibration]=useState(false);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
+    const [builderChoices,setBuilderChoices]=useState(newBuilderChoices);
+    const [builderLift,setBuilderLift]=useState(newBuilderLift);
+    function resetBuilderDraft(){
+        setBuilderOpen(false);setBuilderFailure(null);
+        setBuilderChoices(newBuilderChoices());setBuilderLift(newBuilderLift());
+    }
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
     const workingRows=active?.rows.filter(row=>row.kind==='working')??[];
@@ -1689,6 +1696,7 @@ export function RewriteTrainingScreen({session}){
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
+        resetBuilderDraft();
         setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
@@ -2044,6 +2052,7 @@ export function RewriteTrainingScreen({session}){
         fingerprint:settingsReview.approvalFingerprint,...queuedConsent}),result=>{
         if(['transaction_committed','transaction_already_applied'].includes(result.status)){
             setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setBuilderOpen(false);
+            if(['create_program','create_cycle','create_continuous'].includes(settingsReview.proposal.operation))resetBuilderDraft();
         }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setSettingsReview(null);
     });
     const undoSettings=()=>run(()=>session.undoPlanSettings({accepted:true,workspaceRevision:screen.workspaceRevision}),result=>{
@@ -2198,8 +2207,9 @@ export function RewriteTrainingScreen({session}){
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
         screen&&page==='Program'&&section('Create training plan',h('div',null,
-            action(builderOpen?'Close builder':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);setBuilderFailure(null);},busy||!!active,'primary'),
-            builderOpen&&!active&&h(BuilderForm,{busy:busy||!!visibleSettings,onReview:reviewCreation,failedReview:builderFailure}))),
+            action(builderOpen?'Close builder':builderChoices.name.trim()?'Resume plan draft':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);setBuilderFailure(null);},busy||!!active,'primary'),
+            builderOpen&&!active&&h(BuilderForm,{busy:busy||!!visibleSettings,onReview:reviewCreation,failedReview:builderFailure,
+                choices:builderChoices,setChoices:setBuilderChoices,lift:builderLift,setLift:setBuilderLift}))),
         v&&page==='Program'&&week?.status==='planned'&&section('Exercise pairing',h(ExercisePairEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Program'&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
@@ -2466,6 +2476,7 @@ export function RewriteTrainingScreen({session}){
             setMessage('Shared program imported.');setPage('Program');
         }}),
         page==='Data'&&screen&&h(WorkspaceBackupPanel,{session,screen,busy,run,onRestored:()=>{
+            resetBuilderDraft();
             setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setUndoRevision(null);
             setSettingsReview(null);setHistory(null);setDashboard(null);setStrength(null);setProfile(null);
             setGymDashboard(null);setInjuries(null);setWorkoutNotes(null);setAlternatives(null);

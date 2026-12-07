@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '9441237812402c980d628a8b09c4c3db22a65138'
+          ref: '67c9649eeedab6e8d65bc219365061b60f61c1b6'
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -21,7 +21,7 @@ jobs:
         env:
           PURSUIT_RELEASE_BASE: 018f3f31646c7873574ac321152c7af7b94e9c58
         run: |
-          test "$(git rev-parse HEAD)" = '9441237812402c980d628a8b09c4c3db22a65138'
+          test "$(git rev-parse HEAD)" = '67c9649eeedab6e8d65bc219365061b60f61c1b6'
           node scripts/verify-release.mjs
       - name: Install browser harness
         run: npm ci --ignore-scripts
@@ -93,14 +93,19 @@ jobs:
                 await page.waitForFunction(()=>window.replaced>0,{timeout:30000});
                 assert.equal(await page.evaluate(()=>window.fixtureBuild),initial);
                 assert.equal(await page.evaluate(()=>window.documentToken),'open-old-document');
-                assert.ok((await fetchMain()).startsWith('fixture:'+initial+':'),'old document must keep old module');
+                const firstFetch=await fetchMain();
+                const handoff=await page.evaluate(async()=>{const keys=await caches.keys();const current=keys.find(k=>k.includes('-b1111-'));const c=await caches.open(current);return {keys,entries:(await c.keys()).map(x=>x.url).filter(u=>u.includes('__update_bridge')),previous:await (await c.match('./__update_bridge_previous__'))?.text()};});
+                console.log('HANDOFF_DIAGNOSTIC',JSON.stringify({initial,firstFetch,handoff}));
+                assert.ok(firstFetch.startsWith('fixture:'+initial+':'),'old document must keep old module');
                 const keys=await page.evaluate(()=>caches.keys());
                 assert.ok(keys.includes(cacheName(prior[initial]))&&keys.includes(cacheName(current)));
                 await page.setOfflineMode(true);
                 assert.ok((await fetchMain()).startsWith('fixture:'+initial+':'));
                 await page.reload({waitUntil:'domcontentloaded'});
                 assert.equal(await page.evaluate(()=>window.fixtureBuild),1111);
-                assert.ok((await fetchMain()).startsWith('fixture:1111:'));
+                const reopened=await fetchMain();
+                console.log('REOPENED_MODULE',JSON.stringify({initial,reopened}));
+                assert.ok(reopened.startsWith('fixture:1111:'));
                 const state=await page.evaluate(async()=>{
                   const value=await new Promise((resolve,reject)=>{
                     const r=indexedDB.open('training-sentinel',1);

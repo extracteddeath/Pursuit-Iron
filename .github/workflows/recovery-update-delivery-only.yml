@@ -1,0 +1,126 @@
+name: Recovery update delivery only
+on:
+  push:
+    branches: [draft/recovery-1111-update-verification]
+permissions:
+  contents: read
+jobs:
+  verify-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '9441237812402c980d628a8b09c4c3db22a65138'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact release integrity without kernel
+        env:
+          PURSUIT_RELEASE_BASE: 018f3f31646c7873574ac321152c7af7b94e9c58
+        run: |
+          test "$(git rev-parse HEAD)" = '9441237812402c980d628a8b09c4c3db22a65138'
+          node scripts/verify-release.mjs
+      - name: Install browser harness
+        run: npm ci --ignore-scripts
+      - name: Real Chromium service worker handoff
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import http from 'node:http';
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import puppeteer from 'puppeteer-core';
+          const current=fs.readFileSync('sw.js','utf8');
+          const prior={
+            1109:execFileSync('git',['show','eba1257d6d1a5e779f0dadf06cf7b1f5ea6c660e:sw.js'],{encoding:'utf8'}),
+            1110:execFileSync('git',['show','018f3f31646c7873574ac321152c7af7b94e9c58:sw.js'],{encoding:'utf8'})
+          };
+          const next=current.replace(/-b1111-r[0-9a-f]+/,'-b1112-r0123456789abcdef');
+          const cacheName=s=>s.match(/const CACHE="([^"]+)"/)[1];
+          let version=1109;
+          const scope='/Pursuit-Iron/';
+          const server=http.createServer((req,res)=>{
+            const pathname=new URL(req.url,'http://localhost').pathname;
+            if(!pathname.startsWith(scope)){res.writeHead(404);res.end();return;}
+            res.setHeader('Cache-Control','no-store');
+            if(pathname===scope+'sw.js'){
+              res.setHeader('Content-Type','application/javascript');
+              res.end(version===1111?current:version===1112?next:prior[version]);return;
+            }
+            if(pathname===scope||pathname===scope+'index.html'){
+              res.setHeader('Content-Type','text/html');
+              res.end('<!doctype html><title>Update fixture</title><body>'+version+'<script>window.fixtureBuild='+version+'</script>');return;
+            }
+            res.setHeader('Content-Type','text/plain');
+            res.end('fixture:'+version+':'+pathname);
+          });
+          await new Promise(r=>server.listen(0,'127.0.0.1',r));
+          const url='http://127.0.0.1:'+server.address().port+scope;
+          const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage']});
+          try{
+            for(const initial of [1109,1110]){
+              version=initial;
+              const context=await browser.createBrowserContext();
+              try{
+                const page=await context.newPage();
+                await page.goto(url+'index.html');
+                await page.evaluate(async()=>{
+                  await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+                  await navigator.serviceWorker.ready;
+                });
+                await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+                await page.evaluate(async()=>{
+                  localStorage.setItem('wpb:v1','sentinel-original');
+                  localStorage.setItem('wpb:live','sentinel-live');
+                  await new Promise((resolve,reject)=>{
+                    const r=indexedDB.open('training-sentinel',1);
+                    r.onupgradeneeded=()=>r.result.createObjectStore('data');
+                    r.onerror=()=>reject(r.error);
+                    r.onsuccess=()=>{const db=r.result,t=db.transaction('data','readwrite');t.objectStore('data').put('sentinel-rewrite','workspace');t.oncomplete=()=>{db.close();resolve();};t.onerror=()=>reject(t.error);};
+                  });
+                  window.replaced=0;
+                  navigator.serviceWorker.addEventListener('controllerchange',()=>window.replaced++);
+                  window.documentToken='open-old-document';
+                });
+                const fetchMain=()=>page.evaluate(()=>fetch('./modules/main.js').then(r=>r.text()));
+                assert.ok((await fetchMain()).startsWith('fixture:'+initial+':'));
+                version=1111;
+                await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();});
+                await page.waitForFunction(()=>window.replaced>0,{timeout:30000});
+                assert.equal(await page.evaluate(()=>window.fixtureBuild),initial);
+                assert.equal(await page.evaluate(()=>window.documentToken),'open-old-document');
+                assert.ok((await fetchMain()).startsWith('fixture:'+initial+':'),'old document must keep old module');
+                const keys=await page.evaluate(()=>caches.keys());
+                assert.ok(keys.includes(cacheName(prior[initial]))&&keys.includes(cacheName(current)));
+                await page.setOfflineMode(true);
+                assert.ok((await fetchMain()).startsWith('fixture:'+initial+':'));
+                await page.reload({waitUntil:'domcontentloaded'});
+                assert.equal(await page.evaluate(()=>window.fixtureBuild),1111);
+                assert.ok((await fetchMain()).startsWith('fixture:1111:'));
+                const state=await page.evaluate(async()=>{
+                  const value=await new Promise((resolve,reject)=>{
+                    const r=indexedDB.open('training-sentinel',1);
+                    r.onerror=()=>reject(r.error);
+                    r.onsuccess=()=>{const db=r.result,q=db.transaction('data').objectStore('data').get('workspace');q.onsuccess=()=>{db.close();resolve(q.result);};q.onerror=()=>reject(q.error);};
+                  });
+                  return [localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live'),value];
+                });
+                assert.deepEqual(state,['sentinel-original','sentinel-live','sentinel-rewrite']);
+                await page.setOfflineMode(false);
+                version=1112;
+                await page.evaluate(async()=>{window.futureChanges=0;navigator.serviceWorker.addEventListener('controllerchange',()=>window.futureChanges++);const r=await navigator.serviceWorker.getRegistration();await r.update();});
+                await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting,{timeout:30000});
+                assert.equal(await page.evaluate(()=>window.futureChanges),0);
+                await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();r.waiting.postMessage({type:'SKIP_WAITING'});});
+                await page.waitForFunction(()=>window.futureChanges>0,{timeout:30000});
+                await page.reload({waitUntil:'domcontentloaded'});
+                assert.equal(await page.evaluate(()=>window.fixtureBuild),1112);
+                console.log('UPDATE_BRIDGE_CHROMIUM_PASS',JSON.stringify({initial,oldDocumentRetained:true,offlineReload:1111,storagePreserved:true,futureWaited:true,explicitRestart:1112}));
+              }finally{await context.close();}
+            }
+          }finally{await browser.close();await new Promise(r=>server.close(r));}
+          NODE

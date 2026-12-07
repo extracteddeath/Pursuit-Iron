@@ -2,11 +2,12 @@ import {createElement as h,useState,useRef,useEffect} from 'react';
 import {UiAction,UiField} from './ui-primitives.js';
 import {exactCanonicalExerciseId} from './next-engine/shell-projection.js';
 import {resolveLoadInventory,legacyStockCompatible} from '../rewrite-engine/load-inventory.mjs';
+import {prepareAutomaticGymDraft} from '../rewrite-engine/legacy-settings.mjs';
 
 const reason=x=>String(x??'Unknown reason').replaceAll('_',' ').toLowerCase();
 const label=x=>String(x??'').replaceAll('_',' ');
 const field=(name,value,change,disabled,type='text',extra={})=>h('label',null,name,h(UiField,{type,value,disabled,onChange:e=>change(e.target.value),...extra}));
-const select=(name,value,options,change,disabled)=>h('label',null,name,h(UiField,{as:'select',value:value??'',disabled,onChange:e=>change(e.target.value)},
+const select=(name,value,options,change,disabled)=>options.length===0?h('div',null,h('p',null,name+': no compatible saved inventory. Only add stock if the actual weights are known.')):h('label',null,name,h(UiField,{as:'select',value:value??'',disabled,onChange:e=>change(e.target.value)},
     h('option',{value:''},'Choose…'),options.map(([v,t])=>h('option',{key:v,value:v},t))));
 const action=(name,onClick,disabled=false,variant='tonal')=>h(UiAction,{type:'button',variant,disabled,onClick},name);
 const pairs=x=>x.split(',').map(s=>s.trim()).filter(Boolean).map(s=>{const [w,n,...extra]=s.split(':');
@@ -15,7 +16,7 @@ const loads=x=>x.split(',').map(s=>s.trim()).filter(Boolean).map(Number);
 const num=x=>x.trim()===''?null:Number(x);
 const id=()=>crypto.randomUUID();
 const safeDate=t=>Number.isFinite(t)?new Date(t).toLocaleDateString():String(t??'Unknown date');
-const stockChoices=(g,conventions)=>g.stocks.filter(s=>!conventions||legacyStockCompatible(s,conventions)).map(s=>[s.id,s.label+' ('+s.inventory.unit+' · '+label(s.inventory.kind)+')']);
+const stockChoices=(g,conventions)=>g.stocks.filter(s=>!conventions?.length||legacyStockCompatible(s,conventions)).map(s=>[s.id,s.label+' ('+s.inventory.unit+' · '+label(s.inventory.kind)+')']);
 const sharedLoadConventions=['barbell_total','dumbbell_per_hand','smith_total'];
 function SharedStockAssignment({gym,required,mapped,disabled,onApply}){
     const [convention,setConvention]=useState(''),[stockId,setStockId]=useState('');
@@ -81,8 +82,12 @@ function GymReview({source,gym,required,movements,disabled,onChange}){
         changeMapping(oldId,{variants:{...v,[variantId]:{...v[variantId],...patch}}});
     };
     const mapped=new Set(Object.values(gym.machineChoices).map(m=>m.exerciseId).filter(Boolean));
-    return h('details',{open:true,'data-transfer-gym':source.gymId},h('summary',null,source.label+' · '+source.equipment.join(', ')),
-        h('p',null,'Saved exact inventories and matching movement IDs are preserved. Review any unresolved movement, physical stock or attachment. Add only loads you have verified at this gym.'),
+    const resolvedIssue=issue=>{const c=gym.resolutions[JSON.stringify([issue.kind,issue.id])];return !!(c?.stockId&&c.note?.trim());};
+    const resolvedMachine=m=>{const c=gym.machineChoices[m.exerciseId];return !!c?.exerciseId&&m.instances.every(v=>c.variants?.[v.id]?.stockId&&c.variants[v.id].attachment?.trim());};
+    const resolvedBinding=m=>{const c=gym.bindings[m.id];return !!(c?.stockId&&c.name?.trim()&&c.attachment?.trim());};
+    const unresolved=source.issues.filter(i=>!resolvedIssue(i)).length+source.machineVariants.filter(m=>!resolvedMachine(m)).length+required.filter(m=>!mapped.has(m.id)&&!resolvedBinding(m)).length;
+    return h('details',{open:unresolved>0,'data-transfer-gym':source.gymId},h('summary',null,source.label+' · '+(unresolved?unresolved+' remaining equipment decisions':'Saved equipment ready')),
+        h('p',null,'Matching saved equipment is selected automatically. An unspecified legacy attachment is kept as its original scope. Review only missing or conflicting information.'),
         gym.stocks.map(s=>h(StockSummary,{key:s.id,stock:s})),
         h(NewStock,{disabled,onAdd:s=>update({stocks:[...gym.stocks,s]})}),
         source.issues.map(issue=>{
@@ -159,26 +164,15 @@ function compileGyms(p,drafts,defaultGymId){
     if(!gyms.some(g=>g.id===defaultGymId))throw Error('Choose the default gym.');
     return {gyms,defaultGymId,mappings,resolutions};
 }
-// One-to-one preselection only. A canonical ID collision between saved
-// legacy machine groups must remain unresolved rather than merge history.
-function exactMachineChoices(g,movements){
-    const matches=g.machineVariants.map(m=>({legacyId:m.exerciseId,exerciseId:exactCanonicalExerciseId(m.exerciseId)}));
-    return Object.fromEntries(matches.filter(m=>m.exerciseId&&movements.filter(x=>x.id===m.exerciseId).length===1&&
-        matches.filter(x=>x.exerciseId===m.exerciseId).length===1).map(m=>[m.legacyId,{exerciseId:m.exerciseId}]));
-}
 export function InitialTransferSettingsPanel({review,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange,automaticReview=false}){
     const p=review.proposal,profile=p.profile;
-    const [gyms,setGyms]=useState(()=>Object.fromEntries(p.gym.gyms.map(g=>[g.gymId,{id:g.gymId,label:g.label,equipment:g.equipment,
-        stocks:structuredClone(g.stocks),
-        // Exact canonical IDs and authored aliases; no name inference.
-        // Physical inventories and attachments are independent decisions.
-        machineChoices:exactMachineChoices(g,p.movementChoices),
-        resolutions:{},bindings:{}}])));
-    const [defaultGym,setDefaultGym]=useState(p.gym.defaultGymId??'');
+    const [gyms,setGyms]=useState(()=>Object.fromEntries(p.gym.gyms.map(g=>[g.gymId,
+        prepareAutomaticGymDraft(g,p.movementChoices,p.requiredMovements,exactCanonicalExerciseId,p.gym.sourceUnit)])));
+    const [defaultGym,setDefaultGym]=useState(p.gym.defaultGymId??(p.gym.gyms.length===1?p.gym.gyms[0].gymId:''));
     // Preservation is the default, never a deletion choice. The exact
     // reviewed assembly and its explicit approval still own the write.
     const [injuries,setInjuries]=useState(p.injuries.count===0?'none':'yes'),[profileConsent,setProfileConsent]=useState(profile.present?'yes':'none');
-    const [profileUnit,setProfileUnit]=useState(''),[birthMode,setBirthMode]=useState(''),[birth,setBirth]=useState('');
+    const [profileUnit,setProfileUnit]=useState(''),[birthMode,setBirthMode]=useState('archive'),[birth,setBirth]=useState('');
     const [weights,setWeights]=useState({}),[measurements,setMeasurements]=useState({});
     const [assembly,setAssembly]=useState(null),[intent,setIntent]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(null);
     const running=useRef(false),[operationId]=useState(()=>id()),[at]=useState(()=>Date.now());

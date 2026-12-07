@@ -98,8 +98,33 @@ export async function runVolumeExperimentBrowserPilot(){
     const candidate=()=>host.querySelector('[data-volume-experiment-candidates] button:not(:disabled)');
     try{
         store=await open();check(await store.initializeEmpty({accepted:true}),'initialize isolated volume workspace');
-        const {workspace:baseline}=await createVolumeFixtureBaseline(await store.read(),persist);
+        let {workspace:baseline}=await createVolumeFixtureBaseline(await store.read(),persist);
         await mount();
+        const intent=await wait(()=>host.querySelector('[data-future-intent-editor]'),'future intent editor');
+        const input=intent.querySelector('input[type="number"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'60');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        await click('Review future preferences');
+        await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'future intent draft review');
+        check(same(await store.read(),baseline),'future preference draft review read only');
+        await click('Apply reviewed settings');
+        await wait(()=>settled()&&host.querySelector('[data-saved-future-intent]'),'saved future intent');
+        const staged=await store.read();
+        check(staged.plans[0].futureBlockIntent.proposed.minutes===60&&same(staged.plans[0].weeks,baseline.plans[0].weeks),'future draft durable without changed weeks');
+        await click('Review future training limits');
+        await wait(()=>settled()&&host.querySelector('[data-future-intent-consent]'),'audited future boundary consent');
+        check(!button('Apply reviewed future training')&&same(await store.read(),staged),'separate future consent required');
+        await click('Cancel review');
+        await wait(()=>!host.querySelector('[data-settings-review]'),'future review cancelled');
+        await click('Review discarding draft');
+        await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'discard review');
+        await click('Apply reviewed settings');
+        await wait(()=>settled()&&!host.querySelector('[data-saved-future-intent]'),'draft discarded');
+        const restored=await store.read();
+        check(same(restored.plans[0].weeks,baseline.plans[0].weeks)&&same(restored.coachingReceipts,baseline.coachingReceipts),'discard protects completed training');
+        baseline=restored;
+        // Rebind the existing volume experiment baseline to the exact new
+        // revision after two explicit draft metadata commits.
         const details=await wait(()=>[...panel().querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent==='Review a one-set experiment'),'experiment start');
         details.open=true;
         const checks=[...details.querySelectorAll('input[type="checkbox"]')];

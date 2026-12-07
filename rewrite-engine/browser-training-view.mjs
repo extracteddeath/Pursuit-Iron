@@ -1414,7 +1414,40 @@ function CoachPreferenceSummary({plan,coaching=true}){
         h('dl',{className:'wpb-rewrite-review-metrics'},fields.map(([name,value])=>h('div',{key:name},
             h('dt',null,name),h('dd',null,value??'Not recorded')))),
         plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal&&h('p',null,'A saved next-round configuration requires a separate review at the completed boundary.'),
-        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'General future-block preference editing is not yet connected to a reviewed reconstruction transaction.'));
+        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'Future session time and barbell limits can be reviewed in Coach. Other programming preferences require further support.'));
+}
+const futureFieldLabel={minutes:'Maximum minutes per workout',barbellCap:'Maximum barbell exercises per day'};
+function FutureIntentEditor({plan,busy,onReview,onBoundary}){
+    const draft=plan.futureBlockIntent,recipe=plan.constructionRecipe;
+    const [minutes,setMinutes]=useState(String(draft?.proposed.minutes??''));
+    const [barbellCap,setBarbellCap]=useState(String(draft?.proposed.barbellCap??''));
+    const fields=[['minutes',minutes,setMinutes,40,240],['barbellCap',barbellCap,setBarbellCap,0,12]];
+    const supplied=fields.filter(([,value])=>value!=='');
+    const valid=supplied.length>0&&supplied.every(([,value,,min,max])=>Number.isInteger(Number(value))&&Number(value)>=min&&Number(value)<=max);
+    const legacyBlocked=plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal;
+    return h('div',{'data-future-intent-editor':true},
+        h('p',null,'Save a future limit for a separate reviewed productive block. Current workouts, dose and exercises stay unchanged. Recovery and phase reviews take priority.'),
+        draft&&h('div',{'data-saved-future-intent':true},
+            h('h3',null,'Saved draft — not active'),
+            h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(draft.proposed).map(([k,n])=>h('div',{key:k},h('dt',null,futureFieldLabel[k]),h('dd',null,draft.before[k]+' → '+n)))),
+            action('Review discarding draft',()=>onReview({kind:'future_intent',futureIntent:{action:'discard_draft'}}),busy,'tonal'),
+            plan.weeks.every(w=>w.status==='completed')&&action('Review future training limits',onBoundary,busy,'primary')),
+        legacyBlocked?h('p',null,'Review the saved legacy next round before changing its future intent.'):
+        !recipe?h('p',null,'A verified construction recipe is required before editing.'):
+        h('form',{onSubmit:e=>{e.preventDefault();if(valid)onReview({kind:'future_intent',futureIntent:{action:'save_draft',...Object.fromEntries(supplied.map(([k,val])=>[k,Number(val)]))}});}},
+            fields.map(([key,value,set,min,max])=>h('label',{key},futureFieldLabel[key],h(UiField,{type:'number',min,max,step:1,value,disabled:busy,onChange:e=>set(e.target.value)}))),
+            h('p',{className:'wpb-rewrite-support'},'Leave a field blank to omit it from this replacement draft. Nonuniform limits require a separate review.'),
+            action('Review future preferences',undefined,busy||!valid,'tonal',{type:'submit'})));
+}
+function FutureIntentConsent({review,busy,onApply}){
+    const [accepted,setAccepted]=useState(false);
+    const t=review.proposal.transition,consent=t.futureIntentConsent;
+    return h('div',{'data-future-intent-consent':true},
+        h('h3',null,'Approve future limits and actual training'),
+        h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(consent.draft.proposed).map(([key,n])=>h('div',{key},h('dt',null,futureFieldLabel[key]),h('dd',null,consent.draft.before[key]+' → '+n)))),
+        h('p',null,consent.workingSets+' audited working sets. Completed weeks are retained.'),
+        h('label',null,h(UiField,{type:'checkbox',checked:accepted,disabled:busy,onChange:e=>setAccepted(e.target.checked)}),'I approve these future limits and the reviewed prescriptions.'),
+        action('Apply reviewed future training',()=>onApply({futureIntentConsentFingerprint:t.futureIntentConsentFingerprint}),busy||!accepted,'primary'));
 }
 function CoachSettings({mode,busy,onReview}){
     const [preset,setPreset]=useState(mode.preset);
@@ -2236,6 +2269,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             }else setMessage(label(result.detail?.review?.reason??result.reason??'Renewal requires review'));
         });
     };
+    const reviewFutureBoundary=()=>{
+        setSettingsReview(null);
+        return run(()=>session.reviewFutureIntentBoundary({workspaceRevision:screen.workspaceRevision}),result=>{
+            if(result.status==='operation_review')setSettingsReview(result);
+            else setMessage(label(result.reason??'Future training requires review'));
+        });
+    };
     const reviewCreation=choices=>{
         setSettingsReview(null);setBuilderFailure(null);
         return run(()=>session.reviewCreatePlan({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
@@ -2280,7 +2320,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     });
     const visibleSettings=settingsReview?.proposal.workspaceRevision===screen?.workspaceRevision&&
         (settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId||settingsReview?.proposal.sourcePlanId===null)?settingsReview:null;
-    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','restart_archived','create_program','create_cycle','create_continuous','advance_continuous','advance_legacy_queued_round'].includes(visibleSettings.proposal.operation);
+    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','restart_archived','create_program','create_cycle','create_continuous','advance_continuous','advance_legacy_queued_round','advance_future_intent'].includes(visibleSettings.proposal.operation);
     const removalReview=visibleSettings?.proposal.operation==='remove_planned_deload';
     const volumeDecisionReview=visibleSettings?.proposal.operation==='resolve_volume_experiment';
     const queuedReview=visibleSettings?.proposal.operation==='advance_legacy_queued_round';
@@ -2476,7 +2516,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 v.plan.legacyContinuousRehearsal&&v.plan.continuous.preset==='auto_coach'&&!v.plan.legacyQueuedRenewal?
                     h(QueuedTopologyReview,{key:v.plan.id+':'+v.plan.revision,busy,onReview:reviewNextBlock}):
                     action('Review next training block',()=>reviewNextBlock(),busy,'primary'))),
-        v&&page==='Coach'&&v.mode.canConfigure&&section('Saved training preferences',h(CoachPreferenceSummary,{plan:v.plan})),
+        v&&page==='Coach'&&v.mode.canConfigure&&section('Saved training preferences',h(CoachPreferenceSummary,{plan:v.plan}),
+            ),
+        v&&page==='Coach'&&v.mode.canConfigure&&section('Future training preferences',h(FutureIntentEditor,{
+            key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings,onBoundary:reviewFutureBoundary})),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Coach'&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
@@ -2577,6 +2620,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+label(d.from)+' → '+label(d.to)+' · '+d.previousSets+' sets · '+Math.round(d.beforeSeconds/60)+' → '+Math.round(d.afterSeconds/60)+' min'),
                     h('p',null,'Reviewed order: '+d.afterOrder.map(label).join(' → ')))),
                 !visibleSettings.proposal.transition.recipeUpdated&&h('p',null,'A later regeneration may need a reviewed construction mapping; this edit does not overwrite the old recipe.')):
+            visibleSettings.proposal.operation==='configure_future_intent'?h('div',{'data-future-intent-draft-review':true},
+                h('p',null,visibleSettings.proposal.transition.proposed?'Save this draft only. No current prescription or renewal is changed.':'Discard the saved draft. Current training is unchanged.'),
+                ...Object.entries(visibleSettings.proposal.transition.proposed?.proposed??{}).map(([key,n])=>h('p',{key},futureFieldLabel[key]+': '+visibleSettings.proposal.transition.proposed.before[key]+' → '+n))):
             removalReview?h('ul',null,visibleSettings.proposal.diff.map(d=>h('li',{key:d.weekId},
                 'Week '+d.absoluteWeek+' · '+d.previousSets+' → '+d.proposedSets+' working sets (removed)'))):
             visibleSettings.proposal.operation==='configure_continuous'?
@@ -2591,6 +2637,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
                             (d.availability?' · '+label(d.availability):'')))))),
             visibleSettings.proposal.transition?.adaptation?.action==='review_evidence_maintenance'&&h('p',{'data-evidence-maintenance-review':true},'This is a maintenance week with the same productive prescriptions. Two completed comparable productive weeks are still required before adaptive coaching. Review and approve this week to continue.'),
+            visibleSettings.proposal.operation==='advance_future_intent'?h(FutureIntentConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
                 action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),

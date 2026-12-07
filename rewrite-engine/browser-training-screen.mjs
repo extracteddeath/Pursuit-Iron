@@ -52,7 +52,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision,pairEdit}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision,pairEdit,futureIntent}={})=>exclusive(async()=>{
             planReview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -66,6 +66,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 const result=continuousPreset(preset,permissions);
                 if(result.status!=='continuous_ready')return result;
                 request={...request,operation:'configure_continuous',configuration:result.configuration};
+            }else if(kind==='future_intent'){
+                request={...request,operation:'configure_future_intent',futureIntent:structuredClone(futureIntent)};
             }else if(kind==='calendar'){
                 if(!calendar||!['set_mode','move_session','shift_remaining','skip','restore_skipped','redistribute_available'].includes(calendar.action))
                     return refuse('INVALID_CALENDAR_ACTION');
@@ -268,7 +270,21 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='renewal_review_ready')planReview={review:structuredClone(result.review),id:newId()};
             return result;
         }),
-        acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint}={})=>exclusive(async()=>{
+        reviewFutureIntentBoundary:({workspaceRevision}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('FUTURE_INTENT_VIEW_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            const p=screen.view.plan;
+            const review=await controller.reviewPlan({operation:'advance_future_intent',
+                expectedWorkspaceRevision:screen.workspaceRevision,sourcePlanId:p.id,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                asOf:clock().wallMs,blockId:'future-'+newId()});
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
+        acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint,futureIntentConsentFingerprint}={})=>exclusive(async()=>{
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
             const {review,id}=planReview;
@@ -276,8 +292,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(queued&&(queuedPreferenceFingerprint!==review.proposal.transition.preferenceFingerprint||
                 queuedDoseLossFingerprint!==review.proposal.transition.doseLossFingerprint))
                 return refuse('EXACT_QUEUED_PREFERENCE_AND_DOSE_CONSENT_REQUIRED');
+            const future=review.proposal.operation==='advance_future_intent';
+            if(future&&futureIntentConsentFingerprint!==review.proposal.transition.futureIntentConsentFingerprint)
+                return refuse('EXACT_FUTURE_INTENT_CONSENT_REQUIRED');
             const result=await controller.acceptPlan(review,{accepted:true,fingerprint,
-                ...(queued?{queuedPreferenceFingerprint,queuedDoseLossFingerprint}:{})},id,{selectPlan:true});
+                ...(queued?{queuedPreferenceFingerprint,queuedDoseLossFingerprint}:{}),
+                ...(future?{futureIntentConsentFingerprint}:{})},id,{selectPlan:true});
             if(['transaction_committed','transaction_already_applied'].includes(result.status)){
                 lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
                 selected=result.receipt.planId;

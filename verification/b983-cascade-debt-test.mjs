@@ -188,8 +188,12 @@ for(const label of ['Decrease rounds','Increase rounds'])
     'Round adjustment must preserve a spoken action label: '+label);
 
 /* B1008: destructive actions use live saved-theme palette roles and preserve callbacks. */
-for(const themeRole of ['"on-danger": C.dangerText','"danger-dim": C.dangerDim'])
-  assert.ok(app.includes(themeRole),'B1008 missing live theme palette mapping: '+themeRole);
+const paletteOwner=fs.readFileSync('modules/presentation-theme.js','utf8');
+for(const themeRole of [/['"]on-danger['"]\s*:\s*C\.dangerText\b/g,/['"]danger-dim['"]\s*:\s*C\.dangerDim\b/g]){
+  assert.equal((paletteOwner.match(themeRole)||[]).length,1,'B1008 has one live theme palette mapping: '+themeRole);
+  assert.equal((app.match(themeRole)||[]).length,0,'B1008 App cannot duplicate palette mapping: '+themeRole);
+}
+assert.ok(paletteOwner.includes("style.setProperty('--wpb-theme-'+role,value)"),'B1008 publishes actual live palette variables');
 assert.equal((app.match(/wpb-dialog-danger"/g)||[]).length,2,'Two destructive menu confirmations share danger action');
 assert.equal((app.match(/wpb-dialog-danger wpb-dialog-danger-flex"/g)||[]).length,1,
   'Delete day confirmation keeps its centered destructive action');

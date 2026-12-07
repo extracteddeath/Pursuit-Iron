@@ -1090,10 +1090,16 @@ for(const name of ['wpb-progress-tab','wpb-progress-lift-choice','wpb-history-se
 for(const state of ['[aria-selected="true"]','[aria-pressed="true"]','[aria-current="true"]',':not(:disabled)'])
     assert.ok(css.includes(state),'Native selection and disabled state own Progress paint: '+state);
 
-for(const role of ['"warning-dim": C.warnDim','"warning-note": (C.warn || "#e0a31e") + "14"',
-    '"warning-edge": (C.warn || "#e0a31e") + "44"','"accent-edge": C.accent + "55"',
-    '"accent-faint": C.accent + "66"','"danger-edge": C.danger + "28"'])
-    assert.equal(app.split(role).length-1,1,'Consumed Progress palette role has one publisher: '+role);
+for(const role of [
+    /['"]warning-dim['"]\s*:\s*C\.warnDim\b/g,
+    /['"]warning-note['"]\s*:\s*\(C\.warn\s*\|\|\s*['"]#e0a31e['"]\)\s*\+\s*['"]14['"]/g,
+    /['"]warning-edge['"]\s*:\s*\(C\.warn\s*\|\|\s*['"]#e0a31e['"]\)\s*\+\s*['"]44['"]/g,
+    /['"]accent-edge['"]\s*:\s*C\.accent\s*\+\s*['"]55['"]/g,
+    /['"]accent-faint['"]\s*:\s*C\.accent\s*\+\s*['"]66['"]/g,
+    /['"]danger-edge['"]\s*:\s*C\.danger\s*\+\s*['"]28['"]/g]){
+    assert.equal((livePaletteOwner.match(role)||[]).length,1,'Consumed Progress palette role has one canonical publisher: '+role);
+    assert.equal((app.match(role)||[]).length,0,'App does not duplicate the Progress palette: '+role);
+}
 assert.ok(!css.includes('font-size:max(11px,.72rem);'),'The masked history group-count font rule may not return');
 assert.match(css,/\.wpb-progress-range-chart\{[^}]*min-height:46px;[^}]*\}/,'Range-chart height fits its labels and data-derived bars');
 assert.ok(!/\.wpb-progress-range-chart\{[^}]*[;{]height:46px;/.test(css),'Range-chart labels cannot be squeezed into a fixed bar-height container');

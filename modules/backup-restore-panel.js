@@ -391,8 +391,8 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
     };
     if(isolated&&!showTechnical&&settingsReview?.status==='initial_transfer_settings_review'&&continuityIntent&&reviewAssembly&&saveAssembly)
         return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,'data-compact-upgrade-review':true,children:[
-            _jsx('h2',{children:'Your upgrade is being prepared'}),
-            _jsx('p',{children:'Saved programs, history, supported prescriptions and settings are preserved. Review only information that cannot be transferred safely.'}),
+            _jsx('h2',{children:'Your upgrade is almost ready'}),
+            _jsx('p',{children:'Your saved programs, workout history and compatible training settings will carry over. You only need to check details we cannot safely fill in for you.'}),
             _jsx('p',{'data-transfer-continuity-review':true,children:'Next workout continuity verified'}),
             _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy,automaticReview:!manualSettings},settingsReview.reviewFingerprint+':'+manualSettings),
             _jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>setManualSettings(x=>!x),children:manualSettings?'Use automatic equipment transfer':'Configure equipment manually instead'}),
@@ -401,11 +401,11 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
         ]});
     return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
         _jsx('strong',{children:isolated?'Review your upgrade':'Training engine'}),
-        _jsx('p',{children:isolated?'Check your saved training and any choices that need your attention. Nothing changes until you approve.':'A newer training engine is available. Review what will carry over before you switch.'}),
+        _jsx('p',{children:isolated?'We will check your saved training and show you anything that needs your input. Nothing changes until you approve the upgrade.':'A newer training engine is available. Review what will carry over before you switch.'}),
         _jsxs('div',{'data-engine-compatibility-boundary':true,children:[
             _jsx('strong',{children:isolated?'Transfer review — training paused':'Legacy compatibility mode'}),
-            _jsx('p',{children:'The replacement engine is not active on this device. The existing engine remains available until a supported transfer is reviewed and approved; its known programming limitations, including peak-week taper and accessory distribution, still apply.'}),
-            _jsx('p',{children:'Keep a separate backup of your original training before activation. Unsupported data stays in the original workspace. After activation, the original engine cannot resume writing training data; recovery uses the reviewed replacement workspace.'})
+            _jsx('p',{children:'You are still using the previous training engine. Its existing limits, including peak-week taper and accessory set distribution, remain until you approve the upgrade.'}),
+            _jsx('p',{children:'Keep a separate backup before upgrading. Anything that cannot carry over stays in your original saved data. After switching, new workouts are saved by the new engine, and recovery uses the upgraded data.'})
         ]}),
         !isolated&&onOpenTransferReview&&_jsx(UiAction,{variant:'primary',disabled:busy,onClick:async()=>{
             if(running.current)return;
@@ -447,17 +447,17 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
                         onInvalidate:()=>{setChoices(old=>({...old,[sourceKey(s)]:undefined}));setProgramming(null);resetContinuity();}}:{})},sourceKey(s)+result.inventoryFingerprint)),
             eligibleInventory&&result.sources.length>0&&_jsxs('div',{children:[
                 _jsx('h3',{children:'Review remaining programming'}),
-                _jsx('p',{children:'Recommended review preserves supported saved prescriptions, resolves older Auto progression markers using the saved workout context, uses the more conservative end of unresolved engine RIR ranges, includes the saved warm-up preference (otherwise includes warm-ups), and uses flexible scheduling. It prepares programming, calendar and saved settings together without activating or changing training. Real conflicts still need review.'}),
+                _jsx('p',{children:'Recommended: keep compatible sets, reps and other training targets. We use your saved workouts to interpret older Auto progression settings. If an effort range needs one target, we choose the easier end (more reps left in reserve). We keep your warm-up preference, or include warm-ups if none is saved, and use flexible scheduling. You can review the result before anything changes.'}),
                 _jsx(UiAction,{variant:'primary',disabled:reviewLocked||!canRecommend,onClick:()=>preview(true),children:'Review recommended upgrade'}),
                 result.draftCount>0&&_jsxs('section',{'data-draft-archive-choice':true,children:[
                     _jsx('h4',{children:'Keep your unsaved drafts'}),
                     _jsx('p',{children:'Preserve '+result.draftCount+' draft(s) in the original training archive and encrypted backup. Continue from the saved program, not the unsaved edits. Drafts remain readable but cannot issue workouts.'}),
                     _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:archiveDrafts,disabled:reviewLocked,onChange:e=>{setArchiveDrafts(e.target.checked);setProgramming(null);resetContinuity();}}),' Keep original drafts and continue from saved training']})
                 ]}),
-                _jsx('p',{children:'Your active program is listed first. Known training positions and saved warm-up preferences are preselected for every compatible program. Review effort and warm-up options before previewing. No data will be transferred yet.'}),
+                _jsx('p',{children:'Your current program appears first. Your saved week, workout and warm-up preferences are selected where available. You can review effort and warm-up choices before continuing. This is only a preview.'}),
                 compatibleSources.length>0&&_jsxs('section',{'data-shared-transfer-effort':true,children:[
                     _jsx('h4',{children:'Use one effort setting for compatible plans'}),
-                    _jsx('p',{children:'Choose how to translate effort ranges that need a single target. Existing individual choices are kept, and you can override each plan below.'}),
+                    _jsx('p',{children:'If a saved effort range needs one target, choose how hard the sets should be. Your existing choices are kept; you can adjust each plan below.'}),
                     select('Default effort for unreviewed plans',sharedEffort,[['upper','More reserve (upper RIR)'],['lower','Less reserve (lower RIR)'],['exact_only','Require exact RIR']],fillEffort)
                 ]}),
                 ...result.sources.map(s=>{
@@ -601,7 +601,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
                         _jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>setShowTechnical(false),children:'Return to simple upgrade review'})]}):
                     _jsx('p',{role:'alert',children:formatReason(settingsReview.reason)}))
             ]}),
-            _jsx('p',{children:'The current engine remains active. A separate reviewed authority assignment is required to activate the replacement.'})
+            _jsx('p',{children:'Your current engine stays active until you approve the final upgrade. Reviewing your training does not switch engines.'})
         ]:_jsx('p',{children:'Readiness review unavailable: '+String(result.reason??'Unknown reason')})}),
         result&&_jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>{setResult(null);setChoices({});setProgramming(null);setPairDiagnostics([]);resetContinuity();},children:'Close readiness review'})
     ]});

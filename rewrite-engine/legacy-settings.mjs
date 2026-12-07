@@ -64,7 +64,7 @@ export async function reviewLegacyGymStock(capture){
             const issues=[],stocks=[],machineVariants=[];
             if(!Array.isArray(g.equipment)||g.equipment.some(x=>!key(x)))return fail('INVALID_LEGACY_EQUIPMENT',g.id);
             if(g.inventory!==undefined&&!object(g.inventory)||g.limits!==undefined&&!object(g.limits)||
-                g.barWeights!==undefined&&!object(g.barWeights)||g.platePairs!==undefined&&!object(g.platePairs)||
+                g.barWeights!=null&&!object(g.barWeights)||g.platePairs!==undefined&&!object(g.platePairs)||
                 g.machineVariants!==undefined&&!object(g.machineVariants))return fail('INVALID_LEGACY_GYM_FIELDS',g.id);
             for(const [id,values] of Object.entries(g.inventory??{})){
                 const s=key(id)?exactStock(id,values,g.limitUnit):null;

@@ -148,7 +148,18 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     if(row.supersetGroup&&t.activeSeconds!==35)
                         return fail('LEGACY_PAIR_ACTIVE_CLOCK_MISMATCH',{week:w.absoluteWeek,slot:row.slotId});
                     const loadingMode=t.loadingConvention==='bodyweight'?'bodyweight':'external_load';
-                    const context={phase:w.phase,method:row.progressionStyle,sets:row.sets,reps:row.reps,rir};
+                    // An explicitly reviewed, truly unloaded engine-owned double
+                    // progression has no load increment. Retain the original
+                    // rep band/effort and record its ladder representation.
+                    const bodyweightDouble=loadingMode==='bodyweight'&&row.progressionStyle==='double'&&
+                        request.advancedProgressionMode==='reviewed_preservation'&&!row.protected&&
+                        row.ownership.progressionStyle==='engine'&&old.flags?.bodyweight&&ex.flags?.bodyweight&&
+                        equal(old.equipment,['bodyweight'])&&equal(ex.equipment,['bodyweight'])&&
+                        !pct&&!advanced.context&&!effort.profile&&!technique.protocol&&savedDay&&
+                        resolveLoadingMode(row.exerciseId,savedDay.equipmentOverride??savedRequest.equipment.available,savedRequest.equipment.loading)==='bodyweight';
+                    const context={phase:w.phase,method:bodyweightDouble?'ladder':row.progressionStyle,sets:row.sets,reps:row.reps,rir};
+                    if(bodyweightDouble)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId,
+                        field:'bodyweightProgressionResolution',before:'double',after:'ladder'});
                     // Retain a specifically reviewed archival strength range
                     // outside the preferred catalog window; see the bounded cases below.
                     // This is not a new-generation eligibility change or load
@@ -176,7 +187,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                                 const e=catalog.get(r.exerciseId);return e&&(r.reps[0]<e.practicalReps?.[0]||r.reps[1]>e.practicalReps?.[1]);
                             }).map(r=>({week:v.absoluteWeek,phase:v.phase,slot:r.slotId,exerciseId:r.exerciseId,role:r.role,method:r.progressionStyle,reps:r.reps,practicalReps:catalog.get(r.exerciseId).practicalReps}))))});
                     const prescription={role:row.role,reps:structuredClone(row.reps),rir,restSeconds:row.restSeconds,
-                        progressionMethod:row.progressionStyle,loadingMode,ownership:structuredClone(row.ownership),
+                        progressionMethod:context.method,loadingMode,ownership:structuredClone(row.ownership),
                         legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',
                         ...(manualRange?{manualRirRange:[lo,hi]}:{}),
                         ...(effort.profile?{legacyEffortProfile:effort.profile}: {}),

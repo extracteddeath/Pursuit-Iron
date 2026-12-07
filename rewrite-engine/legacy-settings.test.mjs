@@ -36,3 +36,16 @@ test('legacy gym stock review preserves zero Smith, missing plates, racks and ma
     assert.equal(away.stocks.length,0);assert.equal(away.issues[0].reason,'EXPLICIT_SAME_UNIT_BAR_AND_PLATE_STOCK_REQUIRED');
     assert.equal(r.requiresCanonicalMovementBindings,true);assert.equal(r.mayAutoApply,false);
 });
+
+test('explicit null legacy bar weights are absent evidence, not invented stock',async()=>{
+    const data={gyms:[{id:'old-gym',name:'Old gym',equipment:['barbell'],barWeights:null}],activeGymId:'old-gym',unit:'lb'};
+    const raw=JSON.stringify(data),storage={getItem:k=>k==='wpb:v1'?raw:null,setItem(){throw Error('Read only');}};
+    const captured=await captureLegacySettings(storage);
+    assert.equal(captured.status,'legacy_settings_captured');
+    const result=await reviewLegacyGymStock(captured);
+    assert.equal(result.status,'legacy_gym_stock_review');
+    assert.equal(result.gyms[0].stocks.length,0);
+    assert.equal(result.gyms[0].issues[0].reason,'EXPLICIT_SAME_UNIT_BAR_AND_PLATE_STOCK_REQUIRED');
+    assert.equal(result.gyms[0].source.barWeights,null);
+    assert.equal(storage.getItem('wpb:v1'),raw);
+});

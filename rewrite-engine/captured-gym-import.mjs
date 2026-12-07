@@ -96,6 +96,16 @@ export async function reviewCapturedLegacyGyms(workspace,storage,ownership,captu
         if(!source.gyms.length)return fail('NO_LEGACY_GYMS');
         if(source.defaultGymId!==null&&request?.defaultGymId!==source.defaultGymId)
             return fail('LEGACY_ACTIVE_GYM_CHANGED');
+        // New transfers must not discard exact saved plate evidence by
+        // changing its unit while filling only the missing bar mass.
+        // This additional new-review guard does not reinterpret old archives.
+        for(const old of source.gyms)for(const issue of old.issues){
+            if(!issue.partialBar)continue;
+            const decision=request?.resolutions?.find(r=>r.gymId===old.gymId&&r.kind===issue.kind&&r.id===issue.id);
+            const stock=request?.gyms?.find(g=>g.id===old.gymId)?.stocks?.find(s=>s.id===decision?.stockId);
+            if(stock&&stock.inventory?.unit!==issue.partialBar.unit)
+                return fail('LEGACY_PARTIAL_BAR_STOCK_UNIT_CHANGED',{gymId:old.gymId,stockId:stock.id});
+        }
         const candidate=await checkCandidate(source,request.gyms,request.mappings,request.resolutions);
         if(candidate.status!=='legacy_gym_candidate_ready')return candidate;
         const innerRequest={operationId:request.operationId,expectedWorkspaceRevision:request.expectedWorkspaceRevision,

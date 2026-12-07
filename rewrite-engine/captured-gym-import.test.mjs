@@ -97,3 +97,42 @@ test('source-bound gym migration preserves explicit stock, machine identities, d
     assert.equal((await createEncryptedWorkspaceBackup(missing,password)).reason,'INVALID_LEGACY_GYM_ARCHIVE');
     assert.equal((await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password)).status,'workspace_restore_review');
 });
+
+test('missing bar mass review preserves saved unit and plate evidence through archive and encrypted restore',async()=>{
+    const source={v:13,unit:'lb',activeGymId:'gym',gyms:[{id:'gym',name:'Gym',equipment:['barbell','smith'],
+        barWeights:{unit:'lb',smith:20},platePairs:{lb:{5:2,25:1,45:0}}}],history:[]};
+    const raw=JSON.stringify(source),storage={getItem:k=>k==='wpb:v1'?raw:null,setItem(){throw Error('Read only');}};
+    const ownership={writable:()=>true,require(){}};
+    let saved={revision:0,plans:[],history:[]};
+    const store={read:async()=>structuredClone(saved),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==saved.revision||expected.fingerprint!==await fingerprint(saved))return false;
+        saved=structuredClone(next);return true;
+    }};
+    const capture=await captureLegacySettings(storage),stock=await reviewLegacyGymStock(capture);
+    const issue=stock.gyms[0].issues.find(i=>i.id==='barbell');
+    assert.ok(issue.partialBar);
+    // Synthetic confirmation for this fixture only, never an inferred default.
+    const confirmed={id:'reviewed-bar',label:'Confirmed bar',inventory:{kind:'barbell',
+        unit:issue.partialBar.unit,barWeight:35,platePairs:issue.partialBar.platePairs}};
+    const request={operationId:'review-missing-bar',expectedWorkspaceRevision:0,defaultGymId:'gym',
+        gyms:[{id:'gym',label:'Gym',active:true,equipment:source.gyms[0].equipment,
+            stocks:[...stock.gyms[0].stocks,confirmed],movements:[]}],mappings:[],
+        resolutions:[{gymId:'gym',kind:'bar',id:'barbell',stockId:confirmed.id,note:'Explicit fixture confirmation'}]};
+    const wrong=structuredClone(request);wrong.gyms[0].stocks.at(-1).inventory.unit='kg';
+    assert.equal((await reviewCapturedLegacyGyms(saved,storage,ownership,capture,wrong)).reason,'LEGACY_PARTIAL_BAR_STOCK_UNIT_CHANGED');
+    const changed=structuredClone(request);changed.gyms[0].stocks.at(-1).inventory.platePairs[0].pairs=3;
+    assert.equal((await reviewCapturedLegacyGyms(saved,storage,ownership,capture,changed)).reason,'LEGACY_PLATE_COUNTS_NOT_PRESERVED');
+    const reviewed=await reviewCapturedLegacyGyms(saved,storage,ownership,capture,request);
+    assert.equal(reviewed.status,'captured_gym_import_review',JSON.stringify(reviewed));
+    const applied=await commitCapturedLegacyGyms(store,storage,ownership,{capture,request,review:reviewed,
+        approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}});
+    assert.equal(applied.status,'legacy_gym_import_ready',JSON.stringify(applied));
+    assert.equal(await verifyLegacyGymArchive(saved),true);
+    assert.deepEqual(saved.legacyGymImport.sourceGyms,source.gyms);
+    const password='fixture missing stock recovery passphrase';
+    const backup=await createEncryptedWorkspaceBackup(saved,password);
+    assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
+    assert.equal((await reviewWorkspaceRestore({revision:0,plans:[]},backup.backup,password)).status,'workspace_restore_review');
+    assert.equal(storage.getItem('wpb:v1'),raw);
+    console.log('PARTIAL_BAR_STOCK_ENCRYPTED_REVIEW',JSON.stringify({unitPreserved:true,plateCountsPreserved:true,archiveVerified:true,restoreReviewed:true}));
+});

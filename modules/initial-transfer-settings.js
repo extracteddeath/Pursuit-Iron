@@ -32,7 +32,9 @@ function SharedStockAssignment({gym,required,mapped,disabled,onApply}){
     return h('details',{'data-shared-stock-review':true},h('summary',null,'Assign a verified shared free-weight inventory'),
         h('p',null,'Use only when these movements genuinely share the same physical equipment and attachment. Already configured movements and saved machine identities are not changed.'),
         select('Load convention',convention,sharedLoadConventions.map(c=>[c,label(c)]),v=>{setConvention(v);setStockId('');},disabled),
-        select('Verified shared inventory',stockId,stockChoices({...gym,stocks:available}),setStockId,disabled),
+        select('Verified shared inventory',stockId,stockChoices({...gym,stocks:available}),v=>{
+            setStockId(v);const chosen=available.find(s=>s.id===v);if(chosen&&!name.trim())setName(chosen.label);
+        },disabled),
         field('Shared physical equipment name',name,setName,disabled),
         field('Shared attachment ID',attachment,setAttachment,disabled),
         h('p',null,remaining.length+' unconfigured movements: '+remaining.map(m=>m.name).join(', ')),
@@ -89,7 +91,8 @@ function GymReview({source,gym,required,movements,disabled,onChange}){
             return h('fieldset',{key,'data-transfer-stock-issue':issue.kind+':'+issue.id},h('legend',null,label(issue.kind)+' · '+issue.id),
                 h('p',null,reason(issue.reason)+(issue.value!==undefined?' · '+issue.value+' '+(issue.unit??''):'')),
                 issue.partialBar&&!c.stockId&&h(MissingBarWeight,{issue,disabled,onConfirm:s=>update({
-                    stocks:[...gym.stocks,s],resolutions:{...gym.resolutions,[key]:{...c,stockId:s.id}}})}),
+                    stocks:[...gym.stocks,s],resolutions:{...gym.resolutions,[key]:{...c,stockId:s.id,
+                        note:'Confirmed effective bar weight in '+s.inventory.unit+'; retained saved plate counts.'}}})}),
                 select('Reviewed inventory',c.stockId,stockChoices(gym),stockId=>change({stockId}),disabled),
                 field('How you verified the stock',c.note??'',note=>change({note}),disabled));
         }),

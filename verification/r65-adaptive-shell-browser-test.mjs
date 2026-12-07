@@ -31,7 +31,7 @@ const store=theme=>({
   unitChosen:true,experience:'intermediate',bodyweight:185,
   installDismissedAt:Date.now(),lastBackup:Date.now()
 });
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html',
   '.json':'application/json','.png':'image/png','.svg':'image/svg+xml',
   '.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{

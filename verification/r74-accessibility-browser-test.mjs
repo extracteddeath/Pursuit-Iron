@@ -26,7 +26,7 @@ const live={schemaVersion:2,programId:program.id,dayId:'upper',weekIndex:1,
     auto:false,valueOwner:'user',target:{w:'185',reps:'6-8',rir:'2'}}))},
     {id:'inc-curl',slot:1,note:'',sets:Array.from({length:2},()=>({weight:'30',reps:'10',done:false,
       auto:false,valueOwner:'user',target:{w:'30',reps:'10-15',rir:'2'}}))}]};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html',
   '.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{
   const name=new URL(req.url,'http://localhost').pathname;

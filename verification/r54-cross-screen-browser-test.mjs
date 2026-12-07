@@ -879,7 +879,7 @@ async function verifyWeekChoices(browser,theme){
     console.log('PASS Cohesion 13 Program choices '+theme+': 320/393/834/1280px, 100/200% text, manual/deload keyboard selection, readable inactive weeks, forced colors and unchanged data.');
   }finally{await context.close();}
 }
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html',
   '.json':'application/json','.png':'image/png','.svg':'image/svg+xml',
   '.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{

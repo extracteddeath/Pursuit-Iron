@@ -31,7 +31,7 @@ const live = { schemaVersion: 2, programId: program.id, dayId: program.days[0].i
         { weight: '100', reps: '11', done: true, auto: false, valueOwner: 'user', target: { w: '100', reps: '10-15', rir: '2' } },
         { weight: '155', reps: '14', done: false, auto: false, valueOwner: 'user', target: { w: '95', reps: '10-15', rir: '2' } }
     ] }] };
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     const file = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));

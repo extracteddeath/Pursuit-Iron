@@ -18,7 +18,7 @@ const state=theme=>({v:13,savedAt:1,saved:[program],cycles:[],history:[],perf:{}
  drafts:{},tombs:{},seenIntro:999,seenWhatsNew:999,pinnedId:program.id,theme,unit:'lb',
  unitChosen:true,experience:'intermediate',bodyweight:185,installDismissedAt:Date.now(),
  lastBackup:Date.now()});
-const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css',
+const mime={'.html':'text/html','.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css',
  '.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));

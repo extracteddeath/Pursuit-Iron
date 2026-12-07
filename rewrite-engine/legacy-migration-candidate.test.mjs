@@ -1284,7 +1284,7 @@ test('screenshot-shaped inactive incompatible cycle and exact draft archive pres
     // executable method. Verify the real source-to-preview diagnostic and
     // reviewed resolution, not an invented training receipt or blanket double.
     const oldAuto=structuredClone(blob),autoProgram=oldAuto.saved.find(p=>p.id===first.id);
-    const autoRow=prePair.packet.weeks[9].sessions.flatMap(s=>s.exercises)
+    const autoRow=prePair.packet.weeks[9].sessions.filter(s=>s.dayId!==pairedFixture.dayId).flatMap(s=>s.exercises)
         .find(e=>e.resolvedCell.role==='hypertrophy_isolation'&&
             !e.projectedPrescription.supersetGroup&&autoProgram.nextWeekPrescriptions[e.slotId]?.[10]);
     assert.ok(autoRow);

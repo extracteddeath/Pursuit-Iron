@@ -19,7 +19,7 @@ const sess=(i,ago,w)=>({id:'s'+i,programId:program.id,programName:program.name,d
  perf:{'bb-bench':{weight:w,reps:6,sets:[1,2,3].map(()=>({w,r:6,done:true,rir:2,rirReported:true}))},'inc-curl':{weight:30,reps:12,sets:[1,2,3].map(()=>({w:30,r:12,done:true,rir:2,rirReported:true}))}}});
 const history=[{...sess(9,3,100),programId:'r2'},sess(1,23,165),sess(2,16,170),sess(3,9,175),sess(4,8,175),sess(5,2,185),sess(6,0,190)];
 const state={v:13,savedAt:1,saved:[program,rt('r1','Arm pump',['inc-curl','lat-raise'],now-9*D),rt('r2','Hotel gym push',['bb-bench','ohp','lat-raise','inc-curl'],now-20*D)],pinnedId:program.id,cycles:[],history,perf:{},drafts:{},tombs:{},seenIntro:999,seenWhatsNew:999,unit:'lb',unitChosen:true,experience:'intermediate',bodyweight:185,installDismissedAt:now,lastBackup:now,theme:process.env.THEME||'amethyst'};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.svg':'image/svg+xml','.png':'image/png'};
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.svg':'image/svg+xml','.png':'image/png'};
 
 const server=http.createServer((req,res)=>{const n=new URL(req.url,'http://x').pathname;const f=path.resolve(root,'.'+(n==='/'?'/index.html':n));
   if(!f.startsWith(root)||!fs.existsSync(f)||!fs.statSync(f).isFile()){res.writeHead(404);return res.end();}

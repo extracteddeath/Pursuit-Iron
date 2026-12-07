@@ -53,11 +53,13 @@ try {
     page = await browser.newPage();
     await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     page.on('pageerror', e => errors.push(e.message));
-    await page.goto('http://127.0.0.1:8767/', { waitUntil: 'networkidle0' });
-    await page.evaluate((saved, v) => localStorage.setItem('wpb:v1', JSON.stringify({ v, savedAt: Date.now(), saved: [saved], pinnedId: saved.id,
+    // Seed the incumbent fixture before the first app boot establishes archive authority.
+    // Remove the initializer immediately afterward so subsequent reloads exercise real persistence.
+    const initializer = await page.evaluateOnNewDocument((saved, v) => localStorage.setItem('wpb:v1', JSON.stringify({ v, savedAt: Date.now(), saved: [saved], pinnedId: saved.id,
         history: [], perf: {}, drafts: {}, cycles: [], custom: [], banned: [], equipDefault: saved.config.equipment, unit: 'lb', unitChosen: true,
         experience: 'intermediate', seenIntro: 999, seenWhatsNew: 999, theme: 'purple' })), fixture, STORE_VERSION);
-    await page.reload({ waitUntil: 'networkidle0' });
+    await page.goto('http://127.0.0.1:8767/', { waitUntil: 'networkidle0' });
+    await page.removeScriptToEvaluateOnNewDocument(initializer.identifier);
     await page.waitForFunction(() => !!window.__pursuitMounted);
     const openPlan = async () => {
         await page.locator('[data-tab="plan"]').click();await page.locator('[aria-label="Open full program"]').click();

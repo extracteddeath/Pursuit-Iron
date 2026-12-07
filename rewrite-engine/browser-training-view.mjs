@@ -298,11 +298,11 @@ function ReviewedWeekRoster({week}){
             })),
             s.executionGroups?.length>0&&h('p',null,'Fixed execution groups: '+s.executionGroups.map(g=>label(g.kind)+' ('+g.optionIds.map(label).join(' + ')+')').join(' · ')))));
 }
-function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null}){
+function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null}){
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
-    return h(UiCard,{as:'section','data-row-id':row.id,'data-row-status':row.status,className:'wpb-rewrite-card'},
-        h('h3',null,exerciseName(row.identity.exerciseId)+' · '+(row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.position??row.kind)),
+    return h('section',{'data-row-id':row.id,'data-row-status':row.status,'data-active':activeRow?'1':'0','data-done':done?'1':'0',className:'wpb-rewrite-logger-row'},
+        h('h3',{className:'wpb-rewrite-logger-row-title'},(row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.kind==='warmup'?'Warm-up '+row.position:'Set '+(row.position??''))),
         row.kind==='extension'&&h('p',{'data-extension-protocol':true},'Optional extension · '+row.target.repRange.join('–')+' reps · '+label(row.target.rangeOfMotion)+' · '+row.restBeforeSeconds+'s rest before this stage. Stop if pain or technique breakdown occurs.'),
         row.kind==='extension'&&baseActual&&h('p',{'data-extension-base':true},'Based on final actual working set: '+target(baseActual)+'.'),
         row.extensionResolution&&h('p',{'data-extension-resolution':true},'Amplifier: '+label(row.extensionResolution)),
@@ -335,15 +335,18 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
             for(const [key] of actualFlags){if(f.has(key))actual[key]=true;else delete actual[key];}
             onEvent(done?'edit_actual':'complete',row.id,actual);
         }},
-        h('div',{className:'wpb-rewrite-set-inputs'},h('label',null,'Load ('+row.target.unit+')',h(UiField,{name:'load',type:'number',min:0,step:'0.01',required:true,
-            disabled:busy,readOnly:row.kind==='extension',defaultValue:(row.actual??row.target).load})),
-        h('label',null,'Reps',h(UiField,{name:'reps',type:'number',min:1,max:100,step:1,required:true,
-            disabled:busy,defaultValue:(row.actual??row.target).reps})),
-        h('label',null,'RIR (optional)',h(UiField,{name:'rir',type:'number',min:0,max:10,step:1,
-            disabled:busy,defaultValue:(row.actual??row.target).rir??''}))),
+        h('div',{className:'wpb-rewrite-log-grid'},
+            h('label',null,row.target.unit.toUpperCase(),h(UiField,{bare:true,className:'mono wpb-num-input',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
+                'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',defaultValue:(row.actual??row.target).load})),
+            h('label',null,'Reps',h(UiField,{bare:true,className:'mono wpb-num-input',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
+                disabled:busy,defaultValue:(row.actual??row.target).reps})),
+            h('label',null,'RIR',h(UiField,{bare:true,className:'mono wpb-num-input',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
+                'aria-label':'RIR (optional)',disabled:busy,defaultValue:(row.actual??row.target).rir??''})),
+            h(UiAction,{variant:'primary',className:'wpb-rewrite-log-submit',type:'submit',disabled:busy,'aria-label':done?'Save actual':'Complete set'},
+                h(Check,{size:21,'aria-hidden':true}),h('span',{className:'wpb-rewrite-log-action-label'},done?'Save actual':'Complete set'))),
         h('details',null,h('summary',null,'Set feedback'),
             actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
-        action(done?'Save actual':'Complete set',undefined,busy,'primary',{type:'submit'})),
+        ),
         row.status==='pending'&&!groupBlocked&&!extensionBlocked&&action(row.kind==='extension'?'Stop extensions':'Skip set',
             ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy||undoBlocked));
@@ -2334,15 +2337,19 @@ export function RewriteTrainingScreen({session}){
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
-            section('Rest timer',h('div',null,
+            h(UiCard,{as:'section',className:'wpb-rewrite-rest-card','aria-label':'Rest timer'},h('div',null,h('h3',null,'Rest timer'),
                 h('p',{'data-rest-timer':true,className:'wpb-rewrite-rest-readout'},clock?.status==='workout_clock_ready'?
-                    (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):
+                    (clock.remainingSeconds===null?'No countdown':Math.floor(clock.remainingSeconds/60)+':'+String(clock.remainingSeconds%60).padStart(2,'0')+' · '+clock.remainingSeconds+' seconds remaining'):
                     (clock?.reason?label(clock.reason):'Clock review required')),
                 typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
                     ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
-                h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.'),
+                h('details',null,h('summary',null,'Rest alert information'),h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.')),
                 clock?.status==='workout_clock_ready'&&active.timer&&h('div',null,
                     !active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&
+                        h('div',null,
+                        h('div',{className:'wpb-rest-actions'},
+                            action('−15',()=>adjustRest(Math.max(0,clock.remainingSeconds-15)),busy||clock.remainingSeconds===null,'tonal',{'aria-label':'Reduce rest by 15 seconds'}),
+                            action('+15',()=>adjustRest(Math.min(900,clock.remainingSeconds+15)),busy||clock.remainingSeconds===null,'tonal',{'aria-label':'Add 15 seconds to rest'})),
                         h('form',{key:JSON.stringify(active.timer),onSubmit:e=>{
                             e.preventDefault();
                             const value=new FormData(e.currentTarget).get('remainingSeconds');
@@ -2350,7 +2357,7 @@ export function RewriteTrainingScreen({session}){
                         }},
                         h('label',null,'Set remaining rest (seconds)',h(UiField,{name:'remainingSeconds',type:'number',
                             min:0,max:900,step:1,required:true,disabled:busy,defaultValue:clock.remainingSeconds})),
-                        action('Apply rest time',undefined,busy,'tonal',{type:'submit'})),
+                        action('Apply rest time',undefined,busy,'tonal',{type:'submit'}))),
                     action('Dismiss rest',()=>adjustRest(undefined,true),busy)),
                 clock?.status==='workout_clock_unresolved'&&h('div',null,
                     h('p',null,label(clock.reason)),
@@ -2369,21 +2376,22 @@ export function RewriteTrainingScreen({session}){
                 const issued=active.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId);
                 const firstSlot=visibleRows.find(r=>r.identity.slotId===row.identity.slotId)?.id===row.id;
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
-                return h('div',{key:row.id,'data-workout-slot':row.identity.slotId},
+                return h('div',{key:row.id,'data-workout-slot':row.identity.slotId,className:'wpb-rewrite-logger-item'},
+                    (index===0||visibleRows[index-1]?.identity.slotId!==row.identity.slotId)&&h('h2',{className:'wpb-rewrite-logger-exercise'},exerciseName(id)),
                     first&&h('div',{'data-workout-exercise-notes':id},
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text))),
                         action('Exercise notes',()=>openWorkoutNotes(active.workoutId,id),busy)),
                     row.kind==='working'&&row.status==='pending'&&active.rows.find(r=>r.identity.slotId===row.identity.slotId&&r.kind==='working'&&r.status==='pending')?.id===row.id&&
                         action('Switch equipment',()=>openWorkoutEquipment(row.identity.slotId),busy),
-                    firstSlot&&issued&&h(PrescriptionExplanation,{exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
+                    firstSlot&&issued&&h('details',{className:'wpb-rewrite-logger-guidance'},h('summary',null,'Why this prescription?'),h(PrescriptionExplanation,{exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)})),
                     firstSlot&&issued?.technique&&h('p',null,label(issued.technique.protocol.type)+' is optional after eligible final working set. Uses actual final working load.'),
                     firstSlot&&issued?.amplifierHold&&h('p',null,'Amplifier held: '+label(issued.amplifierHold.reason)),
                     firstSlot&&issued?.amplifierReentry&&h('p',null,'Amplifier reentry after verified tolerated straight-set exposures.'),
                     firstSlot&&issued?.livePolicy&&pendingWorking&&action('Review workout coaching',()=>loadWorkoutAdvice(row.identity.slotId),busy),
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
-                    h(WorkoutRow,{row,busy,onEvent:event,previous,showLast,
+                    h(WorkoutRow,{row,busy,onEvent:event,activeRow:row.id===focusRow?.id,previous,showLast,
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,

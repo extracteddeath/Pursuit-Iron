@@ -196,14 +196,14 @@ try{
                 const apply=async(undoLabel='Undo last settings change')=>{(await wait(()=>button('Apply reviewed settings'),'apply')).click();await wait(()=>!host.querySelector('[data-settings-review]')&&button(undoLabel),'pair commit');return store.read();};
                 try{
                     root.render(createElement(RewriteTrainingScreen,{session:ui}));
-                    (await wait(()=>button('Program'),'Program')).click();await open();
+                    await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(frame.contentDocument,'Program');await open();
                     change(field('First exercise'),slots[0]);change(field('Second exercise'),slots[1]);
                     await review('Review pair change');
                     check(JSON.stringify(await store.read())===JSON.stringify(baseline),'preview must be read only');
                     let w=await apply(),g=w.plans[0].weeks[0].sessions[0].executionGroups[0];
                     check(g.kind==='ordered_sequence'&&w.plans[0].weeks.every(x=>x.sessions[0].executionGroups?.length===1),'create block group');
                     const pairedSnapshot=JSON.stringify(w.plans[0].weeks.map(x=>x.sessions[0].exercises));
-                    (await wait(()=>button('Home'),'Home')).click();
+                    await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(frame.contentDocument,'Home');
                     await review('Unpair exercises');
                     check(JSON.stringify(await store.read())===JSON.stringify(w),'direct workout preview read only');
                     (await wait(()=>button('Cancel review'),'cancel direct removal')).click();
@@ -215,7 +215,7 @@ try{
                     (await wait(()=>button('Undo last plan change'),'undo direct removal')).click();
                     await wait(()=>!button('Undo last plan change'),'direct undo complete');
                     w=await store.read();
-                    (await wait(()=>button('Plan'),'Plan')).click();
+                    await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(frame.contentDocument,'Plan');
                     // Wait for the actual Plan screen before clicking an action
                     // with the same label on the previously rendered Home.
                     await wait(()=>host.querySelector('[data-plan-session] [data-unpair-workout]:not([disabled])'),'Plan pair mounted');
@@ -224,7 +224,7 @@ try{
                     (await wait(()=>button('Undo last plan change'),'undo Plan removal')).click();
                     await wait(()=>!button('Undo last plan change'),'Plan undo complete');
                     w=await store.read();
-                    (await wait(()=>button('Program'),'Program')).click();
+                    await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(frame.contentDocument,'Program');
                     await open();change(field('Pair'),g.id);
                     await wait(()=>field('First exercise')?.value===slots[0],'loaded pair');
                     change(field('First exercise'),slots[1]);change(field('Second exercise'),slots[0]);

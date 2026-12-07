@@ -110,7 +110,7 @@ export async function runBrowserWorkspacePilot(){
             const baseline=structuredClone(w);
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:recipeUI}));
-                (await waitFor(()=>button('Program'),'builder program navigation')).click();
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 (await waitFor(()=>button('Create plan'),'open real builder')).click();
                 change(await waitFor(()=>field('Plan name'),'name field'),'Browser automatic plan');
                 change(field('Experience'),'novice');change(field('Volume approach'),'minimalist');
@@ -153,7 +153,7 @@ export async function runBrowserWorkspacePilot(){
                 // Reuse the existing unissued explicit cable block and UI
                 // mount; no extra training or independent storage fixture.
                 const beforeSwap=structuredClone(w),beforePlan=beforeSwap.plans[0];
-                (await waitFor(()=>button('Plan'),'open original planned block')).click();
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
                 (await waitFor(()=>button('Find alternatives'),'open compatible exercise search')).click();
                 const alternatives=await waitFor(()=>host.querySelector('[data-exercise-alternatives]')&&
                     host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
@@ -587,15 +587,15 @@ export async function runBrowserWorkspacePilot(){
             check((await visual.select('other-plan')).reason==='ACTIVE_WORKOUT_OWNS_SELECTION','screen cannot switch active workout');
             check((await visual.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
                 rowId:clockRow.id,actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}})).reason==='WORKOUT_VIEW_STALE','stale screen command refused');
-            (await waitFor(()=>button('Plan'),'plan navigation')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             await waitFor(()=>host.querySelector('[data-plan-session]'),'visual plan from same persisted workspace');
-            (await waitFor(()=>button('Program'),'program navigation')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
             (await waitFor(()=>button('Compare training blocks'),'block comparison action')).click();
             const comparison=await waitFor(()=>host.querySelector('[data-block-comparison]'),'rendered block comparison');
             check(comparison.textContent.includes('Planned: 3 working sets/week')&&
                 comparison.textContent.includes('direct sets/week'),'program comparison reflects canonical dose');
             check(same(w,await store.read()),'program comparison is read only during active workout');
-            (await waitFor(()=>button('Home'),'home navigation')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
             await waitFor(()=>host.querySelector('[data-next-session]'),'visual home from same persisted workspace');
             (await waitFor(()=>button('Resume workout'),'resume action')).click();
             const form=await waitFor(()=>rowElement(clockRow.id)?.querySelector('form'),'resumed set form');
@@ -964,7 +964,7 @@ export async function runBrowserAutoCoachPilot(){
         const baseline=structuredClone(w.plans[0]);
         try{
             root.render(createElement(RewriteTrainingScreen,{session:ui}));
-            (await waitFor(()=>button('Program'),'coach program navigation')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
             await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
             check(host.querySelector('[data-coach-summary]').textContent.includes('Next assessment at a completed training boundary.'),'unassessed plan does not claim assessment');
             const permissionGrid=await waitFor(()=>host.querySelector('.wpb-rewrite-permission-grid'),'coach permission controls');
@@ -1127,7 +1127,7 @@ export async function runBrowserAutoCoachPilot(){
             };
             try{
                 root.render(createElement(RewriteTrainingScreen,{session}));
-                (await wait(()=>button('Program'),'renewal program navigation')).click();
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 (await wait(()=>button('Review next training block'),'completed-boundary renewal')).click();
                 await wait(()=>button('Apply reviewed plan'),'evidence-driven renewal preview');
                 const prescriptionReview=host.querySelector('[data-reviewed-prescriptions]');
@@ -1358,7 +1358,7 @@ export async function runBrowserAutoCoachPilot(){
             const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:correctionUI}));
-                (await wait(()=>button('History'),'open actual history')).click();
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'History');
                 const workout=await wait(()=>[...host.querySelectorAll('[data-history-workout]')].find(e=>e.dataset.historyWorkout===later.workoutId),'later workout');
                 const form=await wait(()=>[...workout.querySelectorAll('[data-history-edit]')].find(e=>e.dataset.historyEdit===correctedRow.id&&
                     e.querySelector('button[type=submit]:not(:disabled)')),'historical actual editor ready');

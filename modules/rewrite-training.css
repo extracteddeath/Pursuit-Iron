@@ -138,3 +138,20 @@
 #root .wpb-transfer-footer button.wpb-ui-action{width:100%}
 #root .wpb-transfer-content [role=alert]{color:var(--wpb-theme-danger)}
 @media(max-height:440px){#root .wpb-transfer-header{padding-block:6px}#root .wpb-transfer-header p{display:none}#root .wpb-transfer-footer{padding-block:4px}}
+
+/* Original logger row order: one exercise heading, issued set reference and direct actual-entry controls.
+   The session command owns validation, pairing, history, effort and timers. */
+.wpb-rewrite-logger-item{min-width:0}
+.wpb-rewrite-logger-exercise{font-size:var(--pi-type-screen-title);margin:var(--pi-space-4) 0 var(--pi-space-2)}
+.wpb-rewrite-logger-row{min-width:0;border-inline-start:4px solid transparent;padding:var(--pi-space-2);border-bottom:1px solid var(--pi-color-divider)}
+.wpb-rewrite-logger-row[data-active="1"]{border-inline-start-color:var(--pi-color-active);background:var(--wpb-theme-accent-dim)}
+.wpb-rewrite-logger-row-title{font-size:var(--pi-type-support);margin:0}
+.wpb-rewrite-log-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 48px;align-items:end;gap:var(--pi-space-2)}
+.wpb-rewrite-log-grid label{margin:0;min-width:0;text-align:center}
+.wpb-rewrite-log-grid input{box-sizing:border-box;width:100%;min-height:48px;text-align:center;background:var(--pi-color-control);color:var(--pi-color-on-control);border:1px solid var(--pi-color-divider);border-radius:var(--pi-shape-action)}
+.wpb-rewrite-log-grid .wpb-rewrite-log-submit{min-width:48px;min-height:48px;padding:0;position:relative}
+.wpb-rewrite-log-action-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.wpb-rewrite-logger-guidance{margin-block:var(--pi-space-2)}
+.wpb-rewrite-rest-card{margin-block:var(--pi-space-2)}
+.wpb-rewrite-rest-card h3{margin:0;font-size:var(--pi-type-support)}
+.wpb-rewrite-rest-card .wpb-rewrite-rest-readout{margin:var(--pi-space-1) 0}

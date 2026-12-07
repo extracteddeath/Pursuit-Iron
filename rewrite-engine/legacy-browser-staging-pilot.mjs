@@ -389,6 +389,16 @@ try{
                     // optional Focus footer; use the existing working-set owner.
                     if(await target.$('.wpb-workout[data-focus-mode="true"] [aria-label="Exit focused mode"]'))
                         await target.click('[aria-label="Exit focused mode"]');
+                    // Capture the actual isolated original using the same recovered archive
+                    // and viewport flags as the activated comparison. No mock UI.
+                    if(screenshotDir){
+                        for(const width of [393,320,840]){
+                            await target.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                            await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
+                            await capture(target,'recovered-original-workout-'+width);
+                        }
+                        await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    }
                     const working='.wpb-set-controls:has([aria-label^="Options for working set"]):has([aria-label="Mark set done"])';
                     await target.waitForSelector(working,{visible:true,timeout:30000});
                     const row=await target.$(working);
@@ -476,6 +486,9 @@ try{
                         firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.scrollWidth<=title.clientWidth,
                         finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled'),
                         clockInHeader:!!document.querySelector('.wpb-rewrite-chrome [data-workout-session-age]'),
+                        compactHeader:Math.abs((box(title).top+box(title).bottom)/2-(box(document.querySelector('[data-workout-session-age]')).top+box(document.querySelector('[data-workout-session-age]')).bottom)/2)<=4,
+                        noIdleRest:!document.querySelector('.wpb-rewrite-rest-card'),
+                        nextExerciseNamed:!!dock.querySelector('[data-workout-next-exercise] strong')?.textContent,
                         dockInFlow:box(dock).top>=box(document.querySelector('main')).bottom-1&&box(dock).bottom<=innerHeight+1,
                         noCompetingPrimaryNav:!document.querySelector('[aria-label="Primary"]')};
                 });
@@ -483,11 +496,11 @@ try{
                 for(const width of [393,320,840]){
                     await workoutViewport(width);
                     const layout=await measure();
-                    assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader&&layout.clockInHeader&&layout.dockInFlow&&layout.noCompetingPrimaryNav,JSON.stringify({width,layout}));
+                    assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader&&layout.clockInHeader&&layout.compactHeader&&layout.noIdleRest&&layout.nextExerciseNamed&&layout.dockInFlow&&layout.noCompetingPrimaryNav,JSON.stringify({width,layout}));
                     assert.ok(layout.firstFour.every(offset=>offset<=1)&&layout.minimumTouch>=48,JSON.stringify({width,layout}));
                     assert.ok(layout.firstSetBottom<=layout.viewportHeight,JSON.stringify({width,layout}));
                     layouts.push({width,...layout});
-                    if(width===320)await capture(page,route+'-active-workout-320');
+                    if(width!==393)await capture(page,route+'-active-workout-'+width);
                 }
                 await workoutViewport(393);
                 await page.click('.wpb-m3-set-reference-toggle');await visible('[data-last-performance]');

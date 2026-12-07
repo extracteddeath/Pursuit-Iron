@@ -265,7 +265,7 @@
 #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row>.wpb-screen-title{
   min-width:min-content;white-space:normal;text-overflow:clip;
 }
-@media(max-width:599px){.wpb-m3-finish>span{display:none}}
+@media(max-width:599px){.wpb-m3-finish-label>span{display:none}}
 @media(max-width:360px){.wpb-m3-workout-logger{--pi-logger-gutter:var(--pi-m3-space-4)}}
 @media(forced-colors:active){.wpb-rewrite-logger-row[data-active="1"],.wpb-m3-effort-choices>button[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}}
 
@@ -312,3 +312,27 @@
   .wpb-m3-session-age>span{font-size:var(--pi-m3-type-label-small-size)}
 }
 @media(forced-colors:active){.wpb-m3-workout-dock{background:Canvas;border-color:CanvasText}}
+
+/* Compact dedicated workout chrome: keep the timer and finish action
+   beside the title even at 320px, without shrinking touch targets. */
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--pi-m3-space-4);
+}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row>.wpb-screen-title{
+  min-width:0;font-size:var(--pi-m3-type-title-large-size);line-height:1.2;
+}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-actions{
+  display:flex;flex-wrap:nowrap;align-items:center;gap:var(--pi-m3-space-4);min-width:0;
+}
+.wpb-m3-finish-icon{display:none}
+.wpb-m3-workout-next-label{display:grid;min-width:0;text-align:start;line-height:1.2}
+.wpb-m3-workout-next-label>small{font-size:var(--pi-m3-type-label-small-size);font-weight:500}
+.wpb-m3-workout-next-label>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pi-m3-type-label-large-size)}
+.wpb-m3-workout-dock [data-workout-next-exercise]>svg{flex-shrink:0}
+.wpb-m3-workout-rest-preferences{margin-block:var(--pi-m3-space-8);color:var(--pi-m3-on-surface-variant)}
+@media(max-width:359px){
+  #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row>.wpb-screen-title{font-size:var(--pi-m3-type-title-medium-size)}
+  .wpb-m3-finish-label{display:none}
+  .wpb-m3-finish-icon{display:block}
+  .wpb-m3-finish{box-sizing:border-box;width:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min);padding:0}
+}

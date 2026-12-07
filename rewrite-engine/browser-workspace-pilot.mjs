@@ -637,6 +637,7 @@ export async function runBrowserWorkspacePilot(){
             const clockRow=w.activeWorkout.rows[0];
             const dock=host.querySelector('[data-workout-navigation]');
             check(dock&&!host.querySelector('.wpb-tabbar')&&dock.querySelector('[aria-label="Previous exercise"]').disabled,'active workout owns a single action dock with bounded previous navigation');
+            check(!host.querySelector('.wpb-rewrite-rest-card')&&host.querySelector('[data-workout-rest-preferences]'),'idle rest timer does not consume first-set space; rest preferences remain available');
             await waitFor(()=>host.querySelector('[data-workout-session-age="0"]'),'exact issued session clock');
             uiSample=sample(65000);
             await waitFor(()=>host.querySelector('[data-workout-session-age="65"]')?.textContent.includes('0:01:05'),'canonical elapsed time in workout header');
@@ -658,7 +659,9 @@ export async function runBrowserWorkspacePilot(){
             const manuallySelected=railButtons.findIndex((b,i)=>i!==focusedIndex);
             if(manuallySelected>=0){
                 check(manuallySelected===focusedIndex+1,'fixture next exercise is adjacent');
-                (await waitFor(()=>button('Next exercise'),'workout dock next exercise')).click();
+                const next=await waitFor(()=>host.querySelector('[data-workout-next-exercise]:not(:disabled)'),'workout dock next exercise');
+                check(next.textContent.includes(railButtons[manuallySelected].querySelector('.wpb-ex-nav-name')?.textContent?.trim()??'Next exercise'),'dock exposes the upcoming exercise');
+                next.click();
                 await waitFor(()=>railButtons[manuallySelected].getAttribute('aria-current')==='step','manual exercise selection');
             }
             (await waitFor(()=>button('Focus mode'),'focus control')).click();
@@ -716,9 +719,17 @@ export async function runBrowserWorkspacePilot(){
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
             await waitFor(()=>host.querySelector('[data-next-session]'),'visual home from same persisted workspace');
             (await waitFor(()=>button('Resume workout'),'resume action')).click();
-            const form=await waitFor(()=>rowElement(clockRow.id)?.querySelector('form'),'resumed set form');
+            await waitFor(()=>rowElement(clockRow.id)?.querySelector('form'),'resumed set form');
+            (await waitFor(()=>button('Focus mode'),'focus before dock log')).click();
+            const form=await waitFor(()=>host.querySelector('[data-workout-dock-log]')&&rowElement(clockRow.id)?.querySelector('form'),'focused exact set form');
+            const dockLog=host.querySelector('[data-workout-dock-log]');
+            form.elements.reps.value='';
+            check(!form.checkValidity(),'invalid native set draft');
+            dockLog.click();
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            check(same(w,await store.read()),'focus dock respects native form validation and never logs an invalid draft');
             form.elements.reps.value='12';form.elements.rir.value='2';
-            form.requestSubmit();
+            dockLog.click();
             await waitFor(()=>rowElement(clockRow.id)?.getAttribute('data-row-status')==='performed','visual set completion');
             const saved=await store.read();
             if(clockRow.kind==='working'&&saved.activeWorkout.rows.some(r=>r.kind==='working'&&r.position===clockRow.position+1)){

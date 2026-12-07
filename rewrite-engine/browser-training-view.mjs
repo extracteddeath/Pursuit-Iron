@@ -2496,7 +2496,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     'aria-label':sessionAge===null?'Session time unavailable; clock review required':'Time since session start '+ageDigits},
                     h('span',null,'Since start'),h('strong',null,ageDigits)),
                     h(UiAction,{key:'finish',className:'wpb-m3-finish',variant:'primary',onClick:()=>event('finish'),
-                    disabled:!canFinishWorkout,'aria-label':'Finish workout'},'Finish',h('span',null,' workout'))]:null}),
+                    disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
+                    h('span',{className:'wpb-m3-finish-label'},'Finish',h('span',null,' workout')),
+                    h(Check,{size:22,className:'wpb-m3-finish-icon','aria-hidden':true}))]:null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
         updateWorker&&!(page==='Workout'&&active)&&h(UiCard,{className:'wpb-rewrite-card','data-rewrite-app-update':true},
@@ -2963,7 +2965,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
-            h(UiCard,{as:'section',className:'wpb-rewrite-rest-card','aria-label':'Rest timer','data-idle':String(!active.timer)},
+            (active.timer||clock?.status==='workout_clock_unresolved')&&h(UiCard,{as:'section',className:'wpb-rewrite-rest-card','aria-label':'Rest timer','data-idle':String(!active.timer)},
                 h('div',{className:'wpb-m3-rest-readout'},h('h3',null,'Rest timer'),
                 clock?.status==='workout_clock_ready'&&clock.remainingSeconds!==null&&h('strong',{className:'wpb-rewrite-clock-digits','aria-hidden':true},Math.floor(clock.remainingSeconds/60)+':'+String(clock.remainingSeconds%60).padStart(2,'0')),
                 h('p',{'data-rest-timer':true,className:'wpb-rewrite-rest-readout'},clock?.status==='workout_clock_ready'?
@@ -2994,10 +2996,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     active.rows.some(r=>r.kind==='extension'&&r.status==='pending')||active.timer?.executionGroupId&&active.timer.nextRowId?
                         h('p',null,'Restart remaining rest to preserve the active exercise sequence.'):
                         action('Dismiss countdown',()=>recover('dismiss_countdown'),busy)),
-                h('details',null,h('summary',null,'Rest alerts'),
-                    typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
-                        ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
-                    h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.'))),
+                ),
             screen.view.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
             visibleRows.map((row,index)=>{
                 const id=row.identity.exerciseId,first=visibleRows.findIndex(r=>r.identity.exerciseId===id)===index;
@@ -3041,6 +3040,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true}));
             }),
+            h('details',{className:'wpb-m3-workout-rest-preferences','data-workout-rest-preferences':true},h('summary',null,'Rest alerts'),
+                typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
+                    ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
+                h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.')),
             h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy))))),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),
         page!=='Home'&&page!=='Workout'&&active&&h('div',{className:'wpb-rewrite-resume'},
@@ -3050,7 +3053,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(ChevronLeft,{size:22,'aria-hidden':true})),
             focusMode&&focusRow?h(UiAction,{variant:'primary',disabled:busy||focusRow.status!=='pending',onClick:submitFocusedSet,'data-workout-dock-log':true},
                 h(Check,{size:18,'aria-hidden':true}),'Log set'):
-            selectedWorkoutIndex<railRows.length-1?h(UiAction,{variant:'primary',disabled:busy,onClick:()=>chooseWorkoutExercise(selectedWorkoutIndex+1)},'Next exercise',h(ChevronRight,{size:20,'aria-hidden':true})):
+            selectedWorkoutIndex<railRows.length-1?h(UiAction,{variant:'primary',disabled:busy,onClick:()=>chooseWorkoutExercise(selectedWorkoutIndex+1),
+                'data-workout-next-exercise':true,'aria-label':'Next exercise: '+railRows[selectedWorkoutIndex+1].name},
+                h('span',{className:'wpb-m3-workout-next-label'},h('small',null,'Next exercise'),h('strong',null,railRows[selectedWorkoutIndex+1].name)),h(ChevronRight,{size:20,'aria-hidden':true})):
             canFinishWorkout?h(UiAction,{variant:'primary',onClick:()=>event('finish')},'Finish workout'):
             h(UiAction,{variant:'tonal',disabled:busy||!focusRow,onClick:()=>chooseWorkoutExercise(railRows.findIndex(r=>r.id===focusRow?.identity.slotId))},'Go to next set'),
             focusMode&&focusRow?h(UiAction,{variant:'tonal','data-icon-only':true,'aria-label':'Next exercise',disabled:busy||selectedWorkoutIndex>=railRows.length-1,onClick:()=>chooseWorkoutExercise(selectedWorkoutIndex+1)},h(ChevronRight,{size:22,'aria-hidden':true})):null):

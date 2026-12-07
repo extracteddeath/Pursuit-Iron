@@ -1679,9 +1679,29 @@ export function RewriteTrainingScreen({session}){
         const selections=equipment.bindings.map(b=>b.slotId===slotId?{...b.request,...changes}:b.request);
         void reviewEquipment(selections);
     };
-    const reviewArchived=b=>{
+    // For unknown stock, the athlete confirms a single unit for the
+    // session (individual exceptions can override it) and only actual
+    // available weights. Historical load review uses the same evidence.
+    const manualStockFor=(b,data,starting,authored=[])=>{
+        const unit=b.review.binding.inventory.unit??(data.get(JSON.stringify(['manual-stock-unit',b.slotId]))||data.get('manualStockUnit'));
+        const extra=String(data.get(JSON.stringify(['manual-stock-loads',b.slotId]))??'').split(',').map(x=>x.trim()).filter(Boolean).map(Number);
+        const row=v.nextSession.session.exercises.find(e=>e.slotId===b.slotId);
+        const available=[...new Set([...extra,...(starting===undefined?[]:[starting]),...authored,...(row?.prescription?.loadingMode==='bodyweight'?[0]:[])])];
+        return {kind:'exact',unit,loads:available};
+    };
+    const validManualStock=i=>['lb','kg'].includes(i.unit)&&i.loads.length>0&&i.loads.every(n=>Number.isFinite(n)&&n>=0);
+    const reviewArchived=(b,event)=>{
         setArchivedReview(null);setPreview(null);
-        return run(()=>session.reviewArchivedLoad({workspaceRevision:equipment.workspaceRevision,slotId:b.slotId,selection:b.request}),result=>{
+        let selection=b.request;
+        if(b.review.status==='gym_binding_deferred'){
+            const form=event?.currentTarget?.closest('form');
+            if(!form){setMessage('Confirm available loads before reviewing archived performance.');return;}
+            const data=new FormData(form),raw=data.get(b.slotId);
+            const manualInventory=manualStockFor(b,data,raw===null||raw===''?undefined:Number(raw));
+            if(!validManualStock(manualInventory)){setMessage('Confirm available loads and their unit before reviewing archived performance.');return;}
+            selection={...selection,manualInventory};
+        }
+        return run(()=>session.reviewArchivedLoad({workspaceRevision:equipment.workspaceRevision,slotId:b.slotId,selection}),result=>{
             if(result.status==='staged_calibration_review')setArchivedReview(result);
             else setMessage(label(result.detail?.reason??result.reason??'Archived load unavailable'));
         });
@@ -1714,16 +1734,11 @@ export function RewriteTrainingScreen({session}){
         }
         const selections=equipment.bindings.map(b=>{
             if(b.review.status!=='gym_binding_deferred')return b.request;
-            const unit=b.review.binding.inventory.unit??data.get(JSON.stringify(['manual-stock-unit',b.slotId]));
-            const extra=String(data.get(JSON.stringify(['manual-stock-loads',b.slotId]))??'').split(',').map(x=>x.trim()).filter(Boolean).map(Number);
             const starting=calibrations.find(c=>c.slotId===b.slotId)?.load;
             const authored=manualTargets.find(m=>m.slotId===b.slotId)?.targets.map(t=>t.load)??[];
-            const row=v.nextSession.session.exercises.find(e=>e.slotId===b.slotId);
-            const available=[...new Set([...extra,...(starting===undefined?[]:[starting]),...authored,...(row?.prescription?.loadingMode==='bodyweight'?[0]:[])])];
-            return {...b.request,manualInventory:{kind:'exact',unit,loads:available}};
+            return {...b.request,manualInventory:manualStockFor(b,data,starting,authored)};
         });
-        if(selections.some(s=>s.manualInventory&&(!['lb','kg'].includes(s.manualInventory.unit)||
-            !s.manualInventory.loads.length||s.manualInventory.loads.some(n=>!Number.isFinite(n)||n<0)))){
+        if(selections.some(s=>s.manualInventory&&!validManualStock(s.manualInventory))){
             setMessage('Confirm actual available weights and their unit for equipment that was not configured.');return;
         }
         const duration=data.get('sessionDuration');
@@ -2094,7 +2109,13 @@ export function RewriteTrainingScreen({session}){
             action('Cancel review',()=>setSettingsReview(null),busy))),
         ['Program','Plan','Home'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
-            h('form',{onSubmit:reviewStart,onChange:()=>setPreview(null)},equipment.bindings.map(b=>{
+            h('form',{onSubmit:reviewStart,onChange:()=>{setPreview(null);setArchivedReview(null);}},
+                equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&
+                    h('label',null,'Unit for unconfigured equipment',h(UiField,{as:'select',name:'manualStockUnit',disabled:busy,defaultValue:''},
+                        h('option',{value:''},'Choose actual weight unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
+                equipment.bindings.some(b=>b.review.status==='gym_binding_deferred')&&
+                    h('p',null,'Enter your actual starting weights. Other available weights are optional; add lighter weights for warm-ups and additional weights for progression. Saved machine identities are already selected.'),
+                equipment.bindings.map(b=>{
                 const current=b.review.binding,exercise=v.nextSession.session.exercises.find(e=>e.slotId===b.slotId);
                 const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
                 const variant=gym?.variants.find(v=>v.id===(b.request.equipmentInstanceId??current?.equipmentInstanceId));
@@ -2102,35 +2123,36 @@ export function RewriteTrainingScreen({session}){
                     h(UiField,{as:'select',value:value??'',disabled:busy,onChange:e=>onChange(e.target.value)},
                         h('option',{value:'',disabled:true},'Choose '+title.toLowerCase()),
                         choices.map(v=>h('option',{key:v.id,value:v.id},v.label))));
+                const deferred=b.review.status==='gym_binding_deferred';
                 return h('div',{key:b.slotId},
                     h('h3',null,label(b.exerciseId)),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
                         h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyRepRangeException&&
                         h('p',{className:'wpb-rewrite-support'},'Archived rep range differs from the preferred catalog range. Review the exact target before starting.'),
-                    selectField('Gym',gym?.id,b.gyms,gymId=>{
+                    deferred&&b.gyms.length===1?h('p',null,gym?.label):selectField('Gym',gym?.id,b.gyms,gymId=>{
                         changeEquipment(b.slotId,{gymId,equipmentInstanceId:undefined,attachmentId:undefined});
                     }),
-                    gym&&selectField('Machine or equipment',variant?.id,gym.variants,equipmentInstanceId=>{
+                    gym&&(deferred&&gym.variants.length===1?h('p',null,variant?.label):selectField('Machine or equipment',variant?.id,gym.variants,equipmentInstanceId=>{
                         changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId,attachmentId:undefined});
-                    }),
-                    variant&&selectField('Attachment',current?.attachmentId,variant.attachments.map(id=>({id,label:label(id)})),attachmentId=>{
+                    })),
+                    variant&&(!deferred||variant.attachments.length>1)&&selectField('Attachment',current?.attachmentId,variant.attachments.map(id=>({id,label:label(id)})),attachmentId=>{
                         changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId:variant.id,attachmentId});
                     }),
                     ['gym_binding_ready','gym_binding_deferred'].includes(b.review.status)?
                         h('div',null,
                             b.review.status==='gym_binding_deferred'&&h('div',{'data-deferred-stock-review':b.slotId},
-                                h('p',null,'No complete stock list was saved. Enter only weights actually available for this workout, including any warm-up weights. These values do not become a permanent gym inventory.'),
-                                current.inventory.unit===null&&h('label',null,'Actual weight unit',h(UiField,{as:'select',name:JSON.stringify(['manual-stock-unit',b.slotId]),required:true,disabled:busy,defaultValue:''},
-                                    h('option',{value:''},'Choose unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
-                                h('label',null,'Other available weights (comma separated)',h(UiField,{name:JSON.stringify(['manual-stock-loads',b.slotId]),disabled:busy,placeholder:'Optional, include lighter warm-up loads'}))),
+                                h('details',null,h('summary',null,'Other available weights / unit'),
+                                    current.inventory.unit===null&&h('label',null,'Unit override',h(UiField,{as:'select',name:JSON.stringify(['manual-stock-unit',b.slotId]),disabled:busy,defaultValue:''},
+                                        h('option',{value:''},'Use session unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
+                                    h('label',null,'Other available weights (comma separated)',h(UiField,{name:JSON.stringify(['manual-stock-loads',b.slotId]),disabled:busy,placeholder:'Optional, include lighter warm-up loads'})))),
                             h('label',null,(b.review.status==='gym_binding_deferred'?'Actual available starting load':'Optional reviewed starting load')+' ('+(current.inventory.unit??'selected unit')+')',
                                 h(UiField,{key:JSON.stringify([current,archivedLoads[b.slotId]?.fingerprint??null]),name:b.slotId,type:'number',
                                     min:0,step:'0.01',disabled:busy,defaultValue:archivedLoads[b.slotId]?.load??''})),
                             requiresManualPrescriptionReview(exercise?.prescription)&&h(ManualTargetFields,{key:JSON.stringify([b.slotId,current.inventory,exercise.prescription]),exercise,unit:current.inventory.unit??'selected unit',busy}),
-                            b.review.status==='gym_binding_ready'&&screen.hasArchivedLoadReference&&action('Review archived starting load',()=>reviewArchived(b),busy),
+                            screen.hasArchivedLoadReference&&action('Review archived starting load',event=>reviewArchived(b,event),busy),
                             archivedReview?.proposal.slotId===b.slotId&&h('div',{'data-archived-load-review':true},
-                                h('p',null,'Recorded comparable load: '+archivedReview.proposal.binding.calibrationLoad+' '+current.inventory.unit),
+                                h('p',null,'Recorded comparable load: '+archivedReview.proposal.binding.calibrationLoad+' '+archivedReview.proposal.binding.inventory.unit),
                                 h('p',null,'Same registered equipment. This uses recorded performance only as an explicit starting calibration, not new history or an automatic increase.'),
                                 action('Use reviewed starting load',acceptArchived,busy,'primary'),
                                 action('Keep manual calibration',()=>setArchivedReview(null),busy))):

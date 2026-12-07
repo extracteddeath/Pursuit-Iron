@@ -183,6 +183,7 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
             resolutions:{},bindings:{}}];
     })));
     const [defaultGym,setDefaultGym]=useState(defaultId);
+    const [detailsOpen,setDetailsOpen]=useState(false);
     const changeDefaultGym=value=>{
         if(automaticReview){
             const source=p.gym.gyms.find(g=>g.gymId===value);
@@ -271,7 +272,8 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
         automaticReview&&h('p',null,p.gym.gyms.length+' saved gyms · '+p.injuries.count+' injury records · '+profile.weightCount+' weigh-ins · '+profile.measurementCount+' measurements. Existing records are kept.'),
         automaticReview&&pendingStock>0&&h('p',{'data-deferred-stock-summary':true},pendingStock+' incomplete inventories can be configured later. No weights are invented; confirm actual loads at workout start.'),
         automaticReview&&exception?h('p',{role:'alert'},exception):null,
-        automaticReview&&!exception?h('details',null,h('summary',null,'Optional detailed settings review'),settingsFields):settingsFields,
+        automaticReview&&!exception?h('details',{open:detailsOpen,onToggle:e=>setDetailsOpen(e.currentTarget.open)},
+            h('summary',null,'Optional detailed settings review'),detailsOpen&&settingsFields):settingsFields,
         error&&h('p',{role:'alert'},error),
         !assembly&&action(automaticReview&&busy?'Preparing upgrade…':'Review complete transfer',()=>run(false),busy||p.blockers.length>0,'primary'),
         assembly&&h('div',{'data-initial-assembly-review':true},h('h4',null,'Complete transfer ready for review'),

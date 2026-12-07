@@ -42,7 +42,8 @@ export async function reviewStagedLegacyCalibration(workspace,request={}){
         if(plan.calendar?.entries.some(e=>e.weekId===week.id&&e.dayId===request.dayId&&e.status!=='planned'))
             return fail('UNPERFORMED_DESTINATION_REQUIRED');
         const gym=reviewGymBinding(workspace,{slotId:row.slotId,exerciseId:row.exerciseId,gymId:request.gymId,
-            equipmentInstanceId:request.equipmentInstanceId,attachmentId:request.attachmentId});
+            equipmentInstanceId:request.equipmentInstanceId,attachmentId:request.attachmentId,
+            ...(request.manualInventory!==undefined?{manualInventory:request.manualInventory,loadingConvention:row.prescription?.legacyLoadingConvention}:{})});
         if(gym.status!=='gym_binding_ready')return fail('STAGED_CALIBRATION_GYM_REQUIRED',gym);
         if(materialized&&(workspace.coachingReceipts??[]).some(r=>{
             const i=r.identity,b=gym.binding;

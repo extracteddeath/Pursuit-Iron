@@ -81,7 +81,7 @@ try{
             await visible('[data-initial-assembly-review]');
             const before=await snapshot();
             assert.equal(before.raw,raw);assert.equal(before.fence,null);assert.equal(before.workspace,null);
-            assert.equal(await page.evaluate(()=>[...document.querySelectorAll('[data-transfer-machine]')].some(el=>el.getClientRects().length>0)),false,'technical machine form stays collapsed');
+            assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-transfer-machine]').length),0,'technical machine form is not mounted until requested');
             await click('Upgrade engine');
             await visible('[data-next-session]');
             const saved=await snapshot(),w=saved.workspace;
@@ -115,8 +115,8 @@ try{
                 const deferred=[...form.querySelectorAll('[data-deferred-stock-review]')];
                 // This disposable gym fixture explicitly confirms 10 and
                 // 20 lb available for each exercise. No user data is guessed.
+                const shared=form.querySelector('[name="manualStockUnit"]');if(shared)set(shared,'lb');
                 for(const d of deferred){
-                    const unit=d.querySelector('select');if(unit)set(unit,'lb');
                     const extra=d.querySelector('input');if(extra)set(extra,'10, 20');
                 }
                 const starts=[...form.querySelectorAll('input[type="number"]')];

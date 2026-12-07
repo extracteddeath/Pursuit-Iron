@@ -321,8 +321,9 @@ async function verifyPinnedNoteTransactions(browser){
       // Actual shared editor is also used while logging; preserve the live set values.
       await page.$eval('.wpb-program button[aria-label="Back"]',button=>button.click());await page.waitForSelector('.wpb-home');
       await page.evaluate(live=>localStorage.setItem('wpb:live',JSON.stringify(live)),snapshot);
-      await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-live-dock');
-      await page.click('[aria-label="Resume workout"]');await page.waitForSelector('.wpb-workout');
+      await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('[data-home-active-workout] [aria-label="Resume workout"]');
+      assert.equal(await page.$('.wpb-live-dock'),null,'Cold Today uses one resume surface');
+      await page.click('[data-home-active-workout] [aria-label="Resume workout"]');await page.waitForSelector('.wpb-workout');
       const dataBefore=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')).data);
       await page.click('[aria-label="Edit pinned note for Barbell Bench Press"]');
       await page.waitForSelector('.wpb-note-editor textarea');
@@ -979,8 +980,9 @@ try{
     // geometry-protected by B825, R49 and the independent workout shard.
     await page.evaluate(live=>localStorage.setItem('wpb:live',JSON.stringify(live)),snapshot);
     await page.reload({waitUntil:'networkidle0'});
-    await waitForRouteOrDiagnose(page, '.wpb-live-dock button[aria-label="Resume workout"]', {label:'r54 resumed dock',errors});
-    await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+    await waitForRouteOrDiagnose(page, '[data-home-active-workout] [aria-label="Resume workout"]', {label:'r54 cold Today resume',errors});
+    assert.equal(await page.$('.wpb-live-dock'),null,'Cold Today uses one resume surface');
+    await page.click('[data-home-active-workout] [aria-label="Resume workout"]');
     const workout=await audit('.wpb-workout');
     const inputs=await page.evaluate(()=>[...document.querySelectorAll(
       '[data-testid="set-0-0"] input[aria-label="weight"],[data-testid="set-0-0"] input[aria-label="reps"]')]

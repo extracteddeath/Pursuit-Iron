@@ -650,9 +650,11 @@ try{
  await page.evaluate(sel=>document.querySelector(sel+' button[aria-label="Mark set done"]').click(),row);
  await page.waitForFunction(i=>JSON.parse(localStorage.getItem('wpb:live')).data[0].sets[i].done,{},workingIndex);
  await page.evaluate(()=>window.dispatchEvent(new Event('wpb:system-back')));
- await page.waitForSelector('.wpb-live-dock');
+ await page.waitForSelector('.wpb-live-dock, [data-home-active-workout]');
  await page.reload({waitUntil:'networkidle0'});
- await page.locator('.wpb-live-dock button[aria-label="Resume workout"]').click();
+ await page.waitForSelector('[data-home-active-workout] [aria-label="Resume workout"]');
+ assert.equal(await page.$('.wpb-live-dock'),null,'Cold Today uses one resume surface');
+ await page.locator('[data-home-active-workout] [aria-label="Resume workout"]').click();
  await page.waitForSelector('.wpb-workout');
  const resumed=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
  assert.equal(resumed.sessionId,issued.sessionId);

@@ -122,7 +122,9 @@ async function verifyManualTargets(browser){
             data:bad.days[0].exercises.map((id,slot)=>({id,slot,sets:Array.from({length:slot?2:3},()=>({weight:slot?'30':'190',reps:slot?'10':'5',done:false,auto:false,valueOwner:'user',target:{w:slot?'30':'190',reps:slot?'10-15':'6-8',rir:'2'}}))}))};
         await page.evaluate(live=>localStorage.setItem('wpb:live',JSON.stringify(live)),recovery);
         await page.reload({waitUntil:'networkidle0'});
-        await page.locator('.wpb-live-dock button[aria-label="Resume workout"]').click();
+        await page.waitForSelector('[data-home-active-workout] [aria-label="Resume workout"]');
+        assert.equal(await page.$('.wpb-live-dock'),null,'Cold Today uses one resume surface');
+        await page.locator('[data-home-active-workout] [aria-label="Resume workout"]').click();
         await page.waitForSelector('.wpb-workout',{timeout:10000});
         assert.equal(await page.$eval('[data-testid="set-0-0"] input[aria-label="weight"]',n=>n.value),'190');
         assert.equal(await page.$eval('[data-testid="set-0-0"] input[aria-label="reps"]',n=>n.value),'5');

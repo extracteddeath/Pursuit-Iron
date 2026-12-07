@@ -689,7 +689,7 @@ function RewriteProfileOverview({dashboard,strength,palette,busy,onEdit,onStreng
     const ms=a?.milestones?.map(m=>({...m,cat:m.category,desc:m.description}));
     return h('section',{className:'wpb-profile wpb-profile-inner','aria-label':'Your profile','data-original-profile':true},
         h(OriginalProfileIdentity,{cardName:prefs.cardName,bodyLabel:p.bodyWeight?profileMass(p.bodyWeight):'Bodyweight not set',
-            ageLabel:Number.isFinite(p.age)&&p.age>0?'Age '+Math.round(p.age):null,onEdit,editLabel:'Edit body details',editDialog:false,disabled:busy}),
+            ageLabel:Number.isFinite(p.age)&&p.age>0?'Age '+Math.round(p.age):null,onEdit,editLabel:'Edit body details',editDialog:false,disabled:busy||dashboard.activeWorkout}),
         h('p',{className:'wpb-profile-card-caption'},'Name editing and profile sharing are not yet connected.'),
         h(OriginalProfileStrength,{hasBodyweight:!!p.bodyWeight,sscore:score,onSettings:onEdit,onStrength,disabled:busy,
             unavailableReason:standard?.reason?label(standard.reason):undefined}),
@@ -2089,7 +2089,7 @@ export function RewriteTrainingScreen({session}){
         v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan')},
             next&&h(PlannedPairActions,{session:next.session,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
         (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
-        page==='Profile'&&profile?.workspaceRevision===screen?.workspaceRevision&&h(RewriteProfileOverview,{
+        page==='Profile'&&profile&&screen&&profile.workspaceRevision===screen.workspaceRevision&&h(RewriteProfileOverview,{
             key:profile.workspaceRevision,dashboard:profile,strength:strength?.workspaceRevision===screen?.workspaceRevision?strength:null,
             palette:THEMES[frameTheme].palette,busy,onStrength:()=>changePage('Strength'),onReload:()=>loadStrength(),
             onEdit:()=>{const root=trainingRoot.current,form=root?.querySelector('[data-profile-settings]');

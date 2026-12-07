@@ -2892,7 +2892,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             
             h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display','data-workout-focus':focusMode?'focused':'all'},
                 action(focusMode?'Show all exercises':'Focus mode',toggleWorkoutFocus,busy,'tonal',{'aria-pressed':focusMode}),
-                action(showLast?'Show targets':'Show last performance',()=>setShowLast(v=>!v),busy,'tonal',{'aria-pressed':showLast}),
+                h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(Math.max(0,railRows.findIndex(r=>r.id===(focusMode?focusRow?.identity.slotId:(railRows.some(row=>row.id===railSlot)?railSlot:focusRow?.identity.slotId))))+1)+' of '+railRows.length),
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
@@ -2944,6 +2944,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
                 return h('div',{key:row.id,'data-workout-slot':row.identity.slotId,className:'wpb-rewrite-logger-item'},
                     (index===0||visibleRows[index-1]?.identity.slotId!==row.identity.slotId)&&h('h2',{className:'wpb-rewrite-logger-exercise'},exerciseName(id)),
+                    firstSlot&&h('p',{className:'wpb-m3-workout-slot-context'},(()=>{const rows=active.rows.filter(r=>r.identity.slotId===row.identity.slotId&&r.kind==='working');const next=rows.find(r=>r.status==='pending');return next?'Set '+next.position+' of '+rows.length+' · '+rows.filter(r=>r.status==='performed').length+' logged':rows.filter(r=>r.status==='performed').length+' of '+rows.length+' working sets logged';})()),
                     firstSlot&&h(OriginalWorkoutTools,{disabled:busy,tools:[
                         {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:true,unavailableReason:'Issued warm-up editing is not yet connected'},
                         {k:'ss',label:'Superset',icon:Layers,active:!!active.issuance.executionGroups?.some(g=>g.kind==='superset'&&g.optionIds?.includes(row.identity.slotId)),disabled:true,unavailableReason:'Live pairing edits are not yet connected; planned pairs remain protected'},

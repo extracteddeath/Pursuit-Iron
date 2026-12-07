@@ -245,7 +245,10 @@
 .wpb-m3-workout-logger form{gap:var(--pi-m3-space-4)}
 .wpb-rewrite-workout-display{display:flex;flex-wrap:wrap;gap:var(--pi-m3-space-4);margin-block:var(--pi-m3-space-8)}
 .wpb-rewrite-workout-display>p{flex-basis:100%;margin:0;font-size:var(--pi-m3-type-body-small-size)}
-.wpb-rewrite-workout-display>button{flex:1 1 8rem;min-width:0;min-height:var(--pi-m3-touch-min);white-space:normal}
+.wpb-rewrite-workout-display>button{flex:0 1 auto;min-width:0;min-height:var(--pi-m3-touch-min);white-space:normal}
+.wpb-rewrite-workout-display{align-items:center;justify-content:space-between}
+.wpb-m3-workout-exercise-position,.wpb-m3-workout-slot-context{font-size:var(--pi-m3-type-body-small-size);color:var(--pi-m3-on-surface-variant)}
+.wpb-m3-workout-slot-context{margin:0 0 var(--pi-m3-space-4);line-height:1.4}
 .wpb-rewrite-workout-progress{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:var(--pi-m3-space-4);padding-block:var(--pi-m3-space-8);font-size:var(--pi-m3-type-body-medium-size)}
 .wpb-rewrite-workout-progress p{margin:0;font-size:var(--pi-m3-type-body-small-size)}
 .wpb-rewrite-workout-progress progress{flex-basis:100%;width:100%;height:var(--pi-m3-space-8);accent-color:var(--pi-m3-primary)}

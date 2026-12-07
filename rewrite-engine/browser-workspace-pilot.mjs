@@ -635,12 +635,14 @@ export async function runBrowserWorkspacePilot(){
             check(progress&&progress.max===Math.max(1,w.activeWorkout.rows.filter(r=>r.kind==='working').length)&&progress.value===w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status!=='pending').length,'workout progress uses exact resolved working rows');
             check(host.querySelectorAll('[data-prescription-explanation]').length===w.activeWorkout.issuance.exercises.length,'issued workout explanations visible');
             const clockRow=w.activeWorkout.rows[0];
-            (await waitFor(()=>button('Show last performance'),'last performance control')).click();
+            check(!button('Show last performance'),'no duplicate global reference toggle');
+            (await waitFor(()=>host.querySelector('.wpb-m3-set-reference-toggle[aria-label="Show previous workout values"]'),'set-table last performance control')).click();
             await waitFor(()=>host.querySelector('[data-last-performance]'),'last-performance display');
             check([...host.querySelectorAll('[data-last-performance]')].every(e=>e.textContent.includes('No verified matching previous set')),
                 'fresh machine does not inherit actuals from previous machines');
             check(same(w,await store.read()),'last performance view is read only');
-            (await waitFor(()=>button('Show targets'),'target display control')).click();
+            (await waitFor(()=>host.querySelector('.wpb-m3-set-reference-toggle[aria-label="Show prescribed targets"]'),'set-table target display control')).click();
+            check(host.querySelector('.wpb-m3-workout-exercise-position')?.textContent==='Exercise 1 of '+new Set(w.activeWorkout.rows.map(r=>r.identity.slotId)).size,'workout exercise position reflects issued slots');
             const exerciseRail=host.querySelector('[aria-label="Workout exercises"]');
             const railButtons=[...exerciseRail.querySelectorAll('button')];
             const slotOrder=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];

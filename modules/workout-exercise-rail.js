@@ -39,15 +39,15 @@ export function WorkoutExerciseRail({ data, exIdx, onSelect, disabled = false })
         },
         children: data.map((row, i) => {
         const work = row.workingSets, done = row.completedSets;
-        const complete = work > 0 && done === work.length, active = i === exIdx;
+        const complete = work > 0 && done === work, active = i === exIdx;
         const name = row.name || "Exercise";
         return _jsxs(UiClickable, { type: "button", disabled, onClick: () => onSelect(i),
             className: "hit wpb-ex-nav-step", "data-active": active ? "1" : "0", "data-complete": complete ? "1" : "0",
             "aria-current": active ? "step" : undefined,
-            "aria-label": `${name} · exercise ${i + 1} of ${data.length} · ${done} of ${work.length} working sets completed`,
+            "aria-label": `${name} · exercise ${i + 1} of ${data.length} · ${done} of ${work} working sets completed`,
             title: name, children: [complete && _jsx(Check, { size: 14, "aria-hidden": true }),
                 _jsx("span", { className: "wpb-ex-nav-name", children: workoutNavLabel(name) }),
-                _jsxs("span", { className: "mono wpb-ex-nav-count", children: [done, "/", work.length] })] }, `${row.id}:${i}`);
+                _jsxs("span", { className: "mono wpb-ex-nav-count", children: [done, "/", work] })] }, `${row.id}:${i}`);
     }) });
 }
 

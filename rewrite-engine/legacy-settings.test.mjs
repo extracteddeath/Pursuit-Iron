@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {captureLegacySettings,verifyLegacySettings,reviewLegacyGymStock} from './legacy-settings.mjs';
+import {captureLegacySettings,verifyLegacySettings,reviewLegacyGymStock,prepareAutomaticGymDraft} from './legacy-settings.mjs';
 const fixture={v:13,unit:'lb',activeGymId:'home',gyms:[{id:'home',name:'Home',
     equipment:['barbell','smith','dumbbell','machine'],limitUnit:'lb',inventory:{dumbbell:[5,12.5,25]},
     limits:{machine:200},barWeights:{unit:'lb',barbell:35,smith:0},platePairs:{lb:{45:0,25:2,5:1}},
@@ -62,4 +62,39 @@ test('incomplete bar retains only known plate counts for explicit missing-mass r
         {weight:5,pairs:2},{weight:25,pairs:1},{weight:45,pairs:0}]});
     assert.equal(gym.stocks.find(s=>s.id==='bar:smith').inventory.barWeight,15);
     assert.equal(storage.getItem('wpb:v1'),raw);
+});
+
+test('automatic equipment draft preserves exact evidence and leaves only real unknowns',async()=>{
+    const data=structuredClone(fixture);
+    const g=data.gyms[0];
+    g.limits.dumbbell=25;
+    g.machineVariants['machine-press'].instances[0].loading={unit:'lb',minimum:5,maximum:200,increment:5};
+    g.machineVariants['seated-curl']={defaultId:'curl-A',legacyHistoryMachineId:'curl-A',
+        instances:[{id:'curl-A',label:'Seated Curl',active:true}]};
+    const raw=JSON.stringify(data),storage={getItem:k=>k==='wpb:v1'?raw:null,setItem(){throw Error('read-only');}};
+    const captured=await captureLegacySettings(storage),review=await reviewLegacyGymStock(captured);
+    const source=review.gyms[0],before=JSON.stringify(source);
+    const ids={'machine-press':'machine_press','seated-curl':'seated_leg_curl'};
+    const movementChoices=['machine_press','seated_leg_curl','barbell_bench','incline_smith','db_curl','pullup','cable_curl'].map(id=>({id,name:id}));
+    const requiredMovements=movementChoices.map((m,i)=>({...m,loadingConventions:[['machine_stack','machine_stack','barbell_total','smith_total','dumbbell_per_hand','bodyweight','cable_stack'][i]]}));
+    const draft=prepareAutomaticGymDraft(source,movementChoices,requiredMovements,id=>ids[id],captured.packet.unit);
+    const press=draft.machineChoices['machine-press'];
+    assert.equal(press.exerciseId,'machine_press');
+    assert.equal(press.variants.A.stockId,'machine:machine-press:A');
+    assert.deepEqual(draft.stocks.find(s=>s.id===press.variants.A.stockId).inventory,{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5});
+    assert.equal(press.variants.A.attachment,'legacy-unspecified');
+    assert.equal(press.variants.B.stockId,undefined,'Never guess a retired machine inventory');
+    assert.equal(draft.machineChoices['seated-curl'].variants['curl-A'].stockId,undefined,'No fabricated seated curl inventory');
+    assert.equal(draft.bindings.barbell_bench.stockId,'bar:barbell');
+    assert.equal(draft.bindings.incline_smith.stockId,'bar:smith');
+    assert.equal(draft.bindings.db_curl.stockId,'rack:dumbbell');
+    assert.equal(draft.bindings.pullup.stockId,'legacy:bodyweight');
+    assert.equal(draft.bindings.cable_curl,undefined,'Do not substitute a different machine or dumbbell rack for a cable');
+    assert.equal(draft.resolutions[JSON.stringify(['limit','dumbbell'])].stockId,'rack:dumbbell');
+    assert.equal(draft.resolutions[JSON.stringify(['limit','machine'])],undefined,'A gym-wide maximum is not a stack');
+    assert.equal(JSON.stringify(source),before);
+    assert.equal(storage.getItem('wpb:v1'),raw);
+    assert.deepEqual(prepareAutomaticGymDraft(source,movementChoices,requiredMovements,id=>ids[id],captured.packet.unit),draft);
+    const collision=prepareAutomaticGymDraft(source,movementChoices,requiredMovements,()=> 'machine_press','lb');
+    assert.deepEqual(collision.machineChoices,{},'No alias collision merges physical histories');
 });

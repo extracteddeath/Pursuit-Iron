@@ -135,3 +135,6 @@ Future-only recipe recovery verifies canonical input/catalog/preferences hashes,
 
 ### Creation navigation polish
 The builder now uses a single Material-token stage surface with step context, compact numbered navigation on mobile, full labels on wider viewports, current-stage heading and short contextual guidance. All five stages remain directly reachable with complete accessible button names and the existing focus transition; choice state and final engine review remain unchanged. Browser assertion verifies the accessible selection contract. Actual 320/393/840 rendering still needs visual acceptance.
+
+### Exercise library integration
+Use the existing revision-bound replay performance dashboard on explicit load (no extra background reads while logging). Library adds selected-plan inclusion/exclusion and verified-history filters, preserves all original catalog/search/muscle/equipment/tool behavior, and exposes exact gym/machine/attachment/unit records and strength trend in exercise details. No cross-machine maximum, archived performance inference, or global ban mutation. Browser acceptance extends the real corrected actual/PR journey to compare the entire verified catalog subset and load the specific coarse-dumbbell scope while requiring exact durable workspace equality. Goals, global exclusion edits, recency ordering and full detail parity remain open.

@@ -994,7 +994,8 @@ try{
                         (await waitInventory(()=>btn('Review saved training'),'initial transfer inventory')).click();
                         await waitInventory(()=>host.textContent.includes('2 saved training sources · 1 history records'),'inventory counts');
                         check(host.textContent.includes('Current')&&host.textContent.includes('deleted or unknown programs')&&
-                            host.textContent.includes('The current engine remains active.'),'visible current plan, archive and activation boundaries');
+                            host.textContent.includes('Your current engine stays active until you approve the final upgrade.')&&
+                            host.textContent.includes('Reviewing your training does not switch engines.'),'visible current plan, archive and activation boundaries');
                         check(JSON.stringify(await probeInitial(indexedDB))===JSON.stringify(beforeInventory)&&
                             localStorage.getItem('wpb:v1')===two&&localStorage.getItem('wpb:live')===null,
                             'initial readiness review leaves existing database and source untouched');

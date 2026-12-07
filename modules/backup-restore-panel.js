@@ -524,6 +524,12 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         _jsx('h4',{children:result.sources.find(x=>sourceKey(x)===sourceKey(s))?.name??s.id}),
                         s.status==='source_unresolved'?_jsxs('div',{role:'alert',children:[
                             _jsx('p',{children:'Blocked: '+[s.reason,...(s.scopeReasons?.length?s.scopeReasons:s.detailReason?[s.detailReason]:[])].map(formatReason).join(' — ')}),
+                            s.prescriptionIssue&&_jsxs('div',{'data-transfer-prescription-diagnostic':true,children:[
+                                _jsx('p',{children:'Saved prescription'+(s.prescriptionIssue.week?' in original week '+s.prescriptionIssue.week:'')+(s.prescriptionIssue.exerciseId?' · '+s.prescriptionIssue.exerciseId:'')}),
+                                _jsx('ul',{children:s.prescriptionIssue.blockers.map(code=>_jsx('li',{children:formatReason(code)},code))}),
+                                _jsx('p',{children:'Try the recommended read-only review to include supported saved prescriptions. If the review still blocks, the listed prescription needs a compatible representation. Your original training remains unchanged.'}),
+                                _jsx(UiAction,{variant:'tonal',disabled:reviewLocked||!canRecommend,onClick:()=>preview(true),children:'Review recommended upgrade'})
+                            ]}),
                             s.scopeReasons?.some(x=>x.startsWith('PARTIAL_WEEK_')||x.includes('WEEK_HAS_LEGACY_ACTIVITY'))&&_jsx('p',{children:'The saved workout history and next-workout position must agree. Your recorded sessions are protected; changing the effort or pair settings will not resolve a scope conflict. Copy the exact reason above when reporting the issue.'}),
 
                         ]}):

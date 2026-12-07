@@ -496,6 +496,11 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                 // Expose only controlled diagnostic codes, never raw archive
                 // contents or logged exercise data from nested scope errors.
                 scopeReasons:(()=>{const reasons=[];let d=r.detail;for(let i=0;i<5&&d&&typeof d==='object';i++,d=d.detail){if(typeof d.reason==='string'&&/^[A-Z][A-Z0-9_]+$/.test(d.reason))reasons.push(d.reason);}return reasons;})(),
+                ...(r.reason==='LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED'?{prescriptionIssue:{
+                    week:Number.isSafeInteger(r.detail?.week)?r.detail.week:null,
+                    exerciseId:typeof r.detail?.exerciseId==='string'?r.detail.exerciseId.slice(0,160):null,
+                    blockers:Array.isArray(r.detail?.blockers)?r.detail.blockers.filter(x=>typeof x==='string'&&/^[A-Z][A-Z0-9_]+$/.test(x)).slice(0,30):[]
+                }}:{}),
                 ...(r.detail?.paired?{pairIssue:{week:r.detail.week,day:r.detail.day,reason:r.detail.paired.reason,
                     ...(typeof r.detail.paired.detail==='string'?{pairId:r.detail.paired.detail}:
                         r.detail.paired.detail?.pairId?{pairId:r.detail.paired.detail.pairId,

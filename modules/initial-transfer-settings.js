@@ -206,15 +206,15 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
     const locked=busy||!!assembly;
     const clear=()=>{setAssembly(null);setIntent(null);setError(null);};
     const makeSettings=()=>{
-        if(p.blockers.length)throw Error('Repair the unresolved source settings before continuing.');
+        if(p.blockers.length)throw Error('Check the saved settings that need attention before continuing.');
         if(p.injuries.count&&injuries!=='yes')throw Error('Review preservation of the recorded injuries.');
         let q=null;
         if(profile.present){
             if(profileConsent!=='yes')throw Error('Review preservation of the profile and measurements.');
-            if(profile.needsProfileUnit&&!profileUnit)throw Error('Choose the current bodyweight unit.');
+            if(profile.needsProfileUnit&&!profileUnit)throw Error('Choose whether your saved bodyweight is in pounds or kilograms.');
             if(profile.needsBirthReview&&(!birthMode||birthMode==='date'&&!birth))throw Error('Resolve the age-only profile.');
             if(profile.missingWeightUnits.some(r=>!weights[r.observedAt])||profile.missingMeasurementUnits.some(r=>!measurements[JSON.stringify([r.site,r.observedAt])]))
-                throw Error('Choose every missing historical measurement unit.');
+                throw Error('Choose the units for the saved weigh-ins or measurements shown below.');
             q={at,missingWeightUnits:profile.missingWeightUnits.map(r=>({observedAt:r.observedAt,unit:weights[r.observedAt]})),
                 missingMeasurementUnits:profile.missingMeasurementUnits.map(r=>({site:r.site,observedAt:r.observedAt,unit:measurements[JSON.stringify([r.site,r.observedAt])]})),
                 ...(profile.needsProfileUnit?{missingProfileUnit:profileUnit}:{}),
@@ -274,7 +274,7 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
             select('Preserve profile and history',profileConsent,[['yes','Keep all reviewed profile and measurement data']],setProfileConsent,locked)):h('p',null,'No saved profile records.'));
     return h('section',{'data-initial-transfer-settings':true},h('h3',null,automaticReview?'Your saved settings':'Review saved settings'),
         automaticReview&&h('p',null,p.gym.gyms.length+' saved gyms · '+p.injuries.count+' injury records · '+profile.weightCount+' weigh-ins · '+profile.measurementCount+' measurements. Existing records are kept.'),
-        automaticReview&&pendingStock>0&&h('p',{'data-deferred-stock-summary':true},pendingStock+' incomplete inventories can be configured later. No weights are invented; confirm actual loads at workout start.'),
+        automaticReview&&pendingStock>0&&h('p',{'data-deferred-stock-summary':true},pendingStock+' equipment weight lists are incomplete. You can set them up later. Your saved machines stay in place, and you will confirm the weights you actually use before training.'),
         automaticReview&&exception?h('p',{role:'alert'},exception):null,
         automaticReview?h('div',null,
             p.blockers.map(x=>h('p',{key:x,role:'alert'},reason(x))),
@@ -283,20 +283,20 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
                 profile.needsBirthReview&&birthMode==='date'&&!birth&&field('Reviewed date',birth,setBirth,locked,'date'),
                 profile.missingWeightUnits.filter(r=>!weights[r.observedAt]).map(r=>h('div',{key:r.observedAt},select('Weigh-in '+safeDate(r.observedAt)+' · '+r.value,weights[r.observedAt],[['lb','lb'],['kg','kg']],unit=>setWeights(old=>({...old,[r.observedAt]:unit})),locked))),
                 profile.missingMeasurementUnits.filter(r=>!measurements[JSON.stringify([r.site,r.observedAt])]).map(r=>{const key=JSON.stringify([r.site,r.observedAt]);return h('div',{key},select(label(r.site)+' '+safeDate(r.observedAt)+' · '+r.value,measurements[key],[['in','inches'],['cm','cm']],unit=>setMeasurements(old=>({...old,[key]:unit})),locked));})),
-            gymException&&h('p',{'data-gym-exception-review':true},'Only an unresolved equipment detail needs attention: '+gymException),
+            gymException&&h('p',{'data-gym-exception-review':true},'Please check this equipment detail before upgrading: '+gymException),
             h('details',{open:detailsOpen,onToggle:e=>setDetailsOpen(e.currentTarget.open)},
                 h('summary',null,gymException?'Resolve equipment exception':'Optional detailed settings review'),detailsOpen&&h('div',null,gymFields,profileFields))):
             h('div',null,p.blockers.map(x=>h('p',{key:x,role:'alert'},reason(x))),gymFields,profileFields),
         error&&h('p',{role:'alert'},error),
         !assembly&&action(automaticReview&&busy?'Preparing upgrade…':'Review complete transfer',()=>run(false),busy||p.blockers.length>0,'primary'),
-        assembly&&h('div',{'data-initial-assembly-review':true},h('h4',null,'Complete transfer ready for review'),
-            h('p',null,assembly.proposal.planCount+' plans · '+assembly.proposal.archivedHistoryCount+' archived history records'),
+        assembly&&h('div',{'data-initial-assembly-review':true},h('h4',null,'Ready to review your upgrade'),
+            h('p',null,assembly.proposal.planCount+' plans · '+assembly.proposal.archivedHistoryCount+' saved history records in your original archive'),
             assembly.activationSummary&&h('div',null,
                 h('p',null,'Current plan: '+(assembly.activationSummary.selectedPlan?.name??'Choose a plan after upgrade')),
                 assembly.activationSummary.nextWorkout&&h('p',null,'Next workout: '+assembly.activationSummary.nextWorkout.intent+' · '+assembly.activationSummary.nextWorkout.workingSets+' working sets')),
             h('p',null,automaticReview&&assembly.activationSummary?
-                'Confirm to save your reviewed transfer and switch engines. The original archive stays intact. Missing stock can be configured later; only confirmed loads will be used.':
-                'Your reviewed training will be saved without switching engines. Next, confirm the active program and next workout to activate. The original data stays intact.'),
+                'Select Upgrade engine to switch to the new training engine. Your original saved data stays intact. You can set up missing equipment weights later; the app only uses weights you confirm.':
+                'This saves your reviewed training without switching engines. Next, confirm your current program and next workout before upgrading. Your original saved data stays intact.'),
             action(automaticReview&&assembly.activationSummary?'Upgrade engine':'Save and review activation',()=>run(true),busy,'primary'),
             action('Cancel complete review',clear,busy)));
 }

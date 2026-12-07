@@ -2114,7 +2114,7 @@ export function RewriteTrainingScreen({session}){
                     h('label',null,'Unit for unconfigured equipment',h(UiField,{as:'select',name:'manualStockUnit',disabled:busy,defaultValue:''},
                         h('option',{value:''},'Choose actual weight unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred')&&
-                    h('p',null,'Enter your actual starting weights. Other available weights are optional; add lighter weights for warm-ups and additional weights for progression. Saved machine identities are already selected.'),
+                    h('p',null,'Confirm your available weights. Previously logged weights are filled in when the same equipment and exercise slot match. Add lighter weights for warm-ups or additional weights for progression if available.'),
                 equipment.bindings.map(b=>{
                 const current=b.review.binding,exercise=v.nextSession.session.exercises.find(e=>e.slotId===b.slotId);
                 const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
@@ -2123,8 +2123,8 @@ export function RewriteTrainingScreen({session}){
                     h(UiField,{as:'select',value:value??'',disabled:busy,onChange:e=>onChange(e.target.value)},
                         h('option',{value:'',disabled:true},'Choose '+title.toLowerCase()),
                         choices.map(v=>h('option',{key:v.id,value:v.id},v.label))));
-                const deferred=b.review.status==='gym_binding_deferred';
-                return h('div',{key:b.slotId},
+                const deferred=b.review.status==='gym_binding_deferred',prior=b.review.previousStock;
+                return h('div',{key:JSON.stringify([b.slotId,current?.gymId,current?.equipmentInstanceId,current?.attachmentId,prior?.workoutId])},
                     h('h3',null,label(b.exerciseId)),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
                         h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),
@@ -2142,13 +2142,14 @@ export function RewriteTrainingScreen({session}){
                     ['gym_binding_ready','gym_binding_deferred'].includes(b.review.status)?
                         h('div',null,
                             b.review.status==='gym_binding_deferred'&&h('div',{'data-deferred-stock-review':b.slotId},
+                                prior&&h('p',{'data-previous-stock-suggestion':b.slotId},'Last logged: '+prior.inventory.loads.join(', ')+' '+prior.inventory.unit+' · confirm still available'),
                                 h('details',null,h('summary',null,'Other available weights / unit'),
-                                    current.inventory.unit===null&&h('label',null,'Unit override',h(UiField,{as:'select',name:JSON.stringify(['manual-stock-unit',b.slotId]),disabled:busy,defaultValue:''},
+                                    current.inventory.unit===null&&h('label',null,'Unit override',h(UiField,{as:'select',name:JSON.stringify(['manual-stock-unit',b.slotId]),disabled:busy,defaultValue:prior?.inventory.unit??''},
                                         h('option',{value:''},'Use session unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
-                                    h('label',null,'Other available weights (comma separated)',h(UiField,{name:JSON.stringify(['manual-stock-loads',b.slotId]),disabled:busy,placeholder:'Optional, include lighter warm-up loads'})))),
+                                    h('label',null,'Other available weights (comma separated)',h(UiField,{name:JSON.stringify(['manual-stock-loads',b.slotId]),disabled:busy,defaultValue:prior?.inventory.loads.join(', ')??'',placeholder:'Optional, include lighter warm-up loads'})))),
                             h('label',null,(b.review.status==='gym_binding_deferred'?'Actual available starting load':'Optional reviewed starting load')+' ('+(current.inventory.unit??'selected unit')+')',
                                 h(UiField,{key:JSON.stringify([current,archivedLoads[b.slotId]?.fingerprint??null]),name:b.slotId,type:'number',
-                                    min:0,step:'0.01',disabled:busy,defaultValue:archivedLoads[b.slotId]?.load??''})),
+                                    min:0,step:'0.01',disabled:busy,defaultValue:archivedLoads[b.slotId]?.load??prior?.startingLoad??''})),
                             requiresManualPrescriptionReview(exercise?.prescription)&&h(ManualTargetFields,{key:JSON.stringify([b.slotId,current.inventory,exercise.prescription]),exercise,unit:current.inventory.unit??'selected unit',busy}),
                             screen.hasArchivedLoadReference&&action('Review archived starting load',event=>reviewArchived(b,event),busy),
                             archivedReview?.proposal.slotId===b.slotId&&h('div',{'data-archived-load-review':true},

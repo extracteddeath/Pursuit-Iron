@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings} from './gym-registry.mjs';
 import {fingerprint} from './plan-operations.mjs';
+import {issueWorkout,reduceWorkout,workoutReceipts} from './session-runtime.mjs';
 const stock=(id,inventory)=>({id,label:id,inventory});
 const variant=(id,stockId,active=true,attachments=['none'])=>({id,label:id,stockId,active,attachments,defaultAttachmentId:attachments[0]});
 const gym=(id,unit='lb')=>({id,label:id,active:true,equipment:['machine','smith','barbell'],
@@ -117,4 +118,39 @@ test('deferred stock retains machine scope, requires workout-local exact load co
     assert.equal(JSON.stringify(w),original,'Workout-local stock review must not mutate registry or history');
     w=JSON.parse(original);
     assert.equal(reviewGymBinding(w,q).status,'gym_binding_deferred');
+});
+
+test('deferred stock prefills only replayed actual loads from the latest exact equipment visit',async()=>{
+    const g=gym('home');
+    g.stocks.push(stock('missing',{kind:'deferred',scope:'machine',unit:null,convention:'cable_stack'}));
+    g.movements[0].variants[0].stockId='missing';g.movements[0].variants[1].stockId='missing';
+    let w={revision:0,plans:[]};w=(await applyGymRegistryUpdate(w,await args(w,[g],'home','reuse-create'))).workspace;
+    const q={slotId:'curl',exerciseId:'cable_curl',loadingConvention:'cable_stack'};
+    const identity={slotId:'curl',exerciseId:'cable_curl',gymId:'home',equipmentInstanceId:'A',attachmentId:'rope'};
+    const target={kind:'working',load:30,reps:10,rir:2,unit:'lb',restSeconds:60,owner:'prescription'};
+    let s=issueWorkout({workoutId:'observed',planRevision:'plan-1',issuedAt:1000,
+        exercises:[{identity,unit:'lb',targets:[target,target]}]}).state;
+    const apply=(type,extra={})=>{
+        const r=reduceWorkout(s,{id:'event-'+(s.revision+1),type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra});
+        assert.equal(r.status,'session_ready',JSON.stringify(r));s=r.state;
+    };
+    for(const row of s.rows)apply('complete',{rowId:row.id,actual:{load:25,reps:10,rir:2,unit:'lb'}});
+    apply('finish');
+    w.finishedWorkouts=[s];w.coachingReceipts=workoutReceipts(s).receipts;
+    w=JSON.parse(JSON.stringify(w));const unchanged=JSON.stringify(w);
+    const pending=reviewGymBinding(w,q);
+    assert.equal(pending.status,'gym_binding_deferred');
+    assert.deepEqual(pending.previousStock,{workoutId:'observed',finishedAt:s.finishedAt,
+        inventory:{kind:'exact',unit:'lb',loads:[25]},startingLoad:25,requiresConfirmation:true});
+    assert.equal(reviewGymBinding(w,{...q,equipmentInstanceId:'B'}).previousStock,undefined);
+    assert.equal(reviewGymBinding(w,{...q,attachmentId:'straight'}).previousStock,undefined);
+    assert.equal(reviewGymBinding(w,{...q,slotId:'other-slot'}).previousStock,undefined);
+    const ready=reviewGymBinding(w,{...q,manualInventory:pending.previousStock.inventory});
+    assert.equal(ready.status,'gym_binding_ready');
+    assert.equal(ready.binding.inventory.loads[0],25);
+    assert.equal(JSON.stringify(w),unchanged);
+    const bad=structuredClone(w);bad.finishedWorkouts[0].rows[0].actual.load=99;
+    assert.equal(reviewGymBinding(bad,q).previousStock,undefined);
+    const orphan=structuredClone(w);orphan.coachingReceipts=[];
+    assert.equal(reviewGymBinding(orphan,q).previousStock,undefined);
 });

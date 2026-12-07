@@ -1,5 +1,6 @@
 import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {fingerprint} from './plan-operations.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(s);
 const label=s=>typeof s==='string'&&s.trim().length>0&&s.length<=80;
@@ -136,7 +137,40 @@ export async function commitGymRegistryUpdate(store,args){
 export function reviewGymBinding(workspace,request){
     const saved=readGymRegistry(workspace);
     if(saved.status!=='gym_registry_ready')return saved;
-    return resolveBinding(saved.registry,request);
+    const reviewed=resolveBinding(saved.registry,request);
+    if(reviewed.status!=='gym_binding_deferred')return reviewed;
+    const previousStock=previousDeferredStock(workspace,saved.registry,request,reviewed.binding);
+    return previousStock?{...reviewed,previousStock}:reviewed;
+}
+// A previous load is a suggestion, not a complete inventory. Only replayed
+// actuals from the latest exact slot/machine/attachment visit are eligible.
+// The athlete must review these values again; the registry remains deferred.
+function previousDeferredStock(workspace,registry,request,binding){
+    const history=workspace.finishedWorkouts??[];
+    if(!Array.isArray(history)||history.some(w=>!w||!Number.isFinite(w.finishedAt)||!Array.isArray(w.rows)))return null;
+    const scope=row=>row?.identity?.exerciseId===request.exerciseId&&
+        ['slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>row.identity[k]===binding[k]);
+    const visits=history.filter(w=>w.rows.some(r=>r.kind==='working'&&scope(r)))
+        .sort((a,b)=>b.finishedAt-a.finishedAt);
+    const last=visits[0];
+    if(!last||visits[1]?.finishedAt===last.finishedAt||history.filter(w=>w.workoutId===last.workoutId).length!==1)return null;
+    const replay=restoreWorkout(last);
+    if(replay.status!=='session_ready'||replay.state.status!=='finished'||!same(replay.state,last))return null;
+    const receipts=workoutReceipts(replay.state);
+    const stored=(workspace.coachingReceipts??[]).filter(r=>r.workoutId===last.workoutId);
+    if(receipts.status!=='receipts_ready'||stored.length!==receipts.receipts.length||
+        receipts.receipts.some(r=>!stored.some(s=>same(s,r))))return null;
+    const actuals=replay.state.rows.filter(r=>scope(r)&&r.status==='performed'&&['working','warmup'].includes(r.kind));
+    const working=actuals.filter(r=>r.kind==='working');
+    if(!working.length||new Set(actuals.map(r=>r.actual?.unit)).size!==1)return null;
+    const unit=working[0].actual.unit,loads=[...new Set(actuals.map(r=>r.actual.load))].sort((a,b)=>a-b);
+    const inventory={kind:'exact',unit,loads};
+    const confirmation=resolveBinding(registry,{...request,...Object.fromEntries(
+        ['gymId','equipmentInstanceId','attachmentId'].map(k=>[k,binding[k]])),manualInventory:inventory});
+    if(confirmation.status!=='gym_binding_ready')return null;
+    const workingLoads=[...new Set(working.map(r=>r.actual.load))];
+    return {workoutId:last.workoutId,finishedAt:last.finishedAt,inventory:confirmation.binding.inventory,
+        startingLoad:workingLoads.length===1?workingLoads[0]:null,requiresConfirmation:true};
 }
 function resolveBinding(registry,request){
     if(!key(request?.slotId)||!key(request.exerciseId))return fail('EXACT_MOVEMENT_BINDING_REQUIRED');

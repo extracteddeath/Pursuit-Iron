@@ -19,7 +19,7 @@ const initial = { v: 13, savedAt: 1, saved: [program], cycles: [], history: [{ i
     installDismissedAt: Date.now(), lastBackup: Date.now() };
 const live = { schemaVersion: 2, programId: program.id, dayId: program.days[0].id, weekIndex: 1, dayExSig: 'bb-bench|inc-curl', exIdx: 0, readiness: { label: 'Normal', factor: 1 }, elapsedMs: 120000, restPaused: true, restRemain: 47, restMax: 90, runPaused: true,
     data: ['bb-bench', 'inc-curl'].map((id, slot) => ({ id, slot, sets: [{ weight: slot ? '40' : '200', reps: slot ? '12' : '8', done: false, auto: false, valueOwner: 'user', target: { w: slot ? '40' : '200', reps: slot ? '10-15' : '6-8', rir: '2' } }] })) };
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
     const name = new URL(req.url, 'http://localhost').pathname;
     const file = path.resolve(root, '.' + (name === '/' ? '/index.html' : name));

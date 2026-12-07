@@ -18,7 +18,7 @@ const storeFor = (saved = [program], cycles = [], history = []) => ({
     installDismissedAt: Date.now(), lastBackup: Date.now()
 });
 let workerFault = false;
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
     const name = new URL(req.url, 'http://localhost').pathname;
     const file = path.resolve(root, '.' + (name === '/' ? '/index.html' : name));

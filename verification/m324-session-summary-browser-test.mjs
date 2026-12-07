@@ -18,7 +18,7 @@ const store = { v: 13, savedAt: 1, saved: [program], cycles: [], history, perf: 
     pinnedId: program.id, seenIntro: 999, seenWhatsNew: 999, unit: 'lb', unitChosen: true,
     experience: 'intermediate', bodyweight: 185, restAutoStart: false, warmupCard: false,
     installDismissedAt: Date.now(), lastBackup: Date.now() };
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
     '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const server = http.createServer((req, res) => {
     const file = path.resolve(root, '.' + new URL(req.url, 'http://localhost').pathname);

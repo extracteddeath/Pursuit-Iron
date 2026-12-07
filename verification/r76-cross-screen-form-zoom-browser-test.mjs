@@ -18,7 +18,7 @@ const initial=theme=>({v:13,savedAt:1,saved:[program],cycles:[],history:[],perf:
   drafts:{},tombs:{},seenIntro:999,seenWhatsNew:999,pinnedId:program.id,
   theme,unit:'lb',unitChosen:true,experience:'intermediate',bodyweight:185,
   installDismissedAt:Date.now(),lastBackup:Date.now()});
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html',
   '.json':'application/json','.webmanifest':'application/manifest+json',
   '.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{

@@ -157,7 +157,7 @@ localStorage.removeItem('wpb:live');localStorage.removeItem('m225-finished');
 if(q.has('resume')) {const rows=prescribeSets(p,d,EX_BY_ID[id],0,week,unit,null,null,{},[],false).filter(r=>!r.sub).map((r,i)=>({...r,done:true,actualRIR:2,...(i===0?{recoveryLimited:true}:{})}));localStorage.setItem('wpb:live',JSON.stringify({schemaVersion:2,programId:p.id,dayId:d.id,weekIndex:week,dayExSig:id,exIdx:0,elapsedMs:120000,data:[{id,slot:0,note:'',sets:rows}]}));}
 createRoot(document.getElementById('root')).render(React.createElement('div',{className:'wpb',style:{height:'100%'}},React.createElement(StyleTag),React.createElement(WorkoutSession,{program:p,day:d,weekIndex:week,unit,perf:{},history:[],restAutoStart:false,warmupCard:false,setUnit:()=>{},onExit:()=>{},onFinish:entry=>localStorage.setItem('m225-finished',JSON.stringify(entry))})));
 </script></body></html>`;
-const mime = { '.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml' };
+const mime = { '.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml' };
 const server = http.createServer((req,res) => {
     const pathname = new URL(req.url,'http://localhost').pathname;
     if (pathname === '/probe.html') { res.setHeader('Content-Type','text/html'); res.end(html); return; }

@@ -13,7 +13,7 @@ const store={v:13,savedAt:1,saved:[],cycles:[],history:[],perf:{},drafts:{},tomb
       barWeights:{unit:'lb',barbell:45,smith:35}},
     {id:'test_elsewhere',name:'Other Gym',equipment:['barbell','smith'],
       barWeights:{unit:'kg',barbell:20,smith:15}}],activeGymId:'test_home'};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json',
   '.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
   const route=new URL(req.url,'http://localhost').pathname;

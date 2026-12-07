@@ -38,7 +38,7 @@ const fixture = nextProgramToShellProgram(engine, config, EXERCISES, () => 'm199
 fixture.nextEngine = { ...built.program.nextEngine, ...fixture.nextEngine, program: engine, request: built.request };
 
 const root = new URL('../', import.meta.url).pathname;
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     const file = path.join(root, pathname === '/' ? 'index.html' : pathname);

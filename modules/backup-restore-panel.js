@@ -3,8 +3,7 @@
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from 'react/jsx-runtime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, BarChart3, RefreshCw, Save, Share2, Smartphone, Upload } from 'lucide-react';
-import { UiAction, UiChoice, UiField } from './ui-primitives.js';
-import { appStorageOwnership } from './app-storage-ownership.js';
+import { UiAction, UiChoice, UiField, UiSummary } from './ui-primitives.js';
 import { InitialTransferSettingsPanel } from './initial-transfer-settings.js';
 
 // Counts and omissions come directly from the importer. Ask about units only when
@@ -148,7 +147,7 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
     const select=(title,key,options)=>_jsxs('label',{children:[title,_jsx(UiField,{as:'select',value:intent[key],disabled,onChange:e=>change(key,e.target.value),children:[_jsx('option',{value:'',disabled:true,children:'Choose…'}),...options.map(([v,t])=>_jsx('option',{value:v,children:t},v))]})]});
     const current=seen?review:null;
     return _jsxs('details',{'data-continuous-source-review':source.id,children:[
-        _jsx('summary',{children:'Review continuous source · '+source.name+(source.current?' · Active':'')}),
+        _jsx(UiSummary,{children:'Review continuous source · '+source.name+(source.current?' · Active':'')}),
         source.nextWorkout&&_jsx('p',{children:'Saved next workout: Week '+source.nextWorkout.week+' · '+source.nextWorkout.day+'. The review uses the saved training position.'}),
         _jsx('p',{children:'Preview only. Your current round, queued settings, saved history and current engine remain unchanged. A successful preview does not resolve the complete-library transfer.'}),
         _jsx('p',{children:mode==='guided'?'Endless maps to Guided continuous training.':'Saved Auto Coach maps to Auto Coach continuous training.'}),
@@ -156,15 +155,15 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
         select('Engine effort ranges','engineRirResolution',[['upper','Use upper RIR (more reserve)'],['lower','Use lower RIR (less reserve)'],['exact_only','Require exact RIR']]),
         select('Warm-up checklist','includeWarmups',[['yes','Include'],['no','Do not include']]),
         _jsxs('fieldset',{children:[_jsx('legend',{children:'Reviewed coaching permissions'}),
-            ...Object.keys(intent.permissions).map(k=>_jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:intent.permissions[k],disabled,onChange:e=>change('permissions',{...intent.permissions,[k]:e.target.checked})}), ' '+k]},k))]}),
+            ...Object.keys(intent.permissions).map(k=>_jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:intent.permissions[k],disabled,onChange:e=>change('permissions',{...intent.permissions,[k]:e.target.checked})}), ' '+k]},k))]}),
         _jsxs('details',{children:[
-            _jsx('summary',{children:'Review archived prescription representations'}),
+            _jsx(UiSummary,{children:'Review archived prescription representations'}),
             ...[['manualRirMode','preserve_range','Preserve manually authored RIR ranges'],
                 ['effortProfileMode','reviewed_profile','Review saved progressive RIR profiles'],
                 ['techniqueMigrationMode','reviewed_replacement','Review supported replacement intensifier protocols'],
                 ['advancedProgressionMode','reviewed_preservation','Preserve exact saved wave / e1RM intent'],
                 ['repRangeMigrationMode','reviewed_preservation','Review supported archived incline rep-range exceptions']]
-                .map(([k,v,label])=>_jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:intent[k]===v,disabled,onChange:e=>change(k,e.target.checked?v:undefined)}),' '+label]},k)),
+                .map(([k,v,label])=>_jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:intent[k]===v,disabled,onChange:e=>change(k,e.target.checked?v:undefined)}),' '+label]},k)),
             select('Saved exercise pair execution','pairMigrationMode',[['keep_supersets','Keep compatible alternating supersets'],['reviewed_sequential','Convert saved pairs to sequential pairs (A then B)']]),
             intent.pairMigrationMode==='reviewed_sequential'&&_jsx('p',{children:'Complete all sets of A before B. Preserve the saved dose and normal rest; no superset time savings. Longer sessions may require review.'}),
             _jsxs('label',{children:['Saved compatible pair transition seconds',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:intent.pairTransitionSeconds??'',disabled,onChange:e=>change('pairTransitionSeconds',e.target.value)})]})
@@ -199,22 +198,10 @@ function ContinuousSourceReview({source,inventoryFingerprint,disabled,onReview,r
 // A readiness inventory is not a transfer approval or a backup. Read the
 // persisted snapshot under the current app lease, and never initialize a
 // rewrite workspace here. All unsupported dispositions remain visible.
-export function EngineTransferInventory({isolated=false,onOpenTransferReview,readSettings,reviewAssembly,saveAssembly,onSaved,onBusyChange,readInventory=async()=>{
-    const {reviewInitialLegacyTransfer}=await import('../rewrite-engine/legacy-app-source.mjs');
-    return reviewInitialLegacyTransfer(globalThis.localStorage,{ownership:appStorageOwnership});
-},readContinuousSource=async request=>{
-    const {reviewInitialContinuousSource}=await import('../rewrite-engine/legacy-continuous-transfer.mjs');
-    const {EXERCISES}=await import('./engine-api.js');
-    return reviewInitialContinuousSource(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
-},readProgramming=async request=>{
-    const {reviewInitialTransferProgramming}=await import('../rewrite-engine/legacy-app-source.mjs');
-    const {EXERCISES}=await import('./engine-api.js');
-    return reviewInitialTransferProgramming(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
-},readContinuity=async request=>{
-    const {reviewInitialTransferContinuity}=await import('../rewrite-engine/legacy-library-stage.mjs');
-    const {EXERCISES}=await import('./engine-api.js');
-    return reviewInitialTransferContinuity(globalThis.localStorage,{...request,ownership:appStorageOwnership,baseCatalog:EXERCISES});
-}}={}){
+export function EngineTransferInventory({isolated=false,onOpenTransferReview,readSettings,reviewAssembly,saveAssembly,onSaved,onBusyChange,readInventory=async()=> (await import('./legacy-transfer-readers.js')).readInventory(),
+readContinuousSource=async request=> (await import('./legacy-transfer-readers.js')).readContinuousSource(request),
+readProgramming=async request=> (await import('./legacy-transfer-readers.js')).readProgramming(request),
+readContinuity=async request=> (await import('./legacy-transfer-readers.js')).readContinuity(request)}={}){
     const [result,setResult]=useState(null),[busy,setBusy]=useState(false);
     const [entryError,setEntryError]=useState(null),[continuousReviews,setContinuousReviews]=useState({});
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
@@ -452,7 +439,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                 result.draftCount>0&&_jsxs('section',{'data-draft-archive-choice':true,children:[
                     _jsx('h4',{children:'Keep your unsaved drafts'}),
                     _jsx('p',{children:'Preserve '+result.draftCount+' draft(s) in the original training archive and encrypted backup. Continue from the saved program, not the unsaved edits. Drafts remain readable but cannot issue workouts.'}),
-                    _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:archiveDrafts,disabled:reviewLocked,onChange:e=>{setArchiveDrafts(e.target.checked);setProgramming(null);resetContinuity();}}),' Keep original drafts and continue from saved training']})
+                    _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:archiveDrafts,disabled:reviewLocked,onChange:e=>{setArchiveDrafts(e.target.checked);setProgramming(null);resetContinuity();}}),' Keep original drafts and continue from saved training']})
                 ]}),
                 _jsx('p',{children:'Your active program is listed first. Known training positions and saved warm-up preferences are preselected for every compatible program. Review effort and warm-up options before previewing. No data will be transferred yet.'}),
                 compatibleSources.length>0&&_jsxs('section',{'data-shared-transfer-effort':true,children:[
@@ -465,7 +452,7 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                     if(s.inactiveArchiveReady&&!supportedContinuous(s))return _jsxs('fieldset',{children:[
                         _jsx('legend',{children:s.name}),
                         _jsx('p',{children:'This inactive cycle cannot safely run in the new engine. Preserve its exact original plans, history and settings in the archive and encrypted backup. It will not be deleted or issue workouts.'}),
-                        _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.disposition==='archive_incompatible_inactive_cycle',disabled:reviewLocked,onChange:e=>choose(s,'disposition',e.target.checked?'archive_incompatible_inactive_cycle':'')}),' Keep '+s.name+' as an inactive archive']})
+                        _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:c.disposition==='archive_incompatible_inactive_cycle',disabled:reviewLocked,onChange:e=>choose(s,'disposition',e.target.checked?'archive_incompatible_inactive_cycle':'')}),' Keep '+s.name+' as an inactive archive']})
                     ]},sourceKey(s));
                     if(supportedContinuous(s))return _jsxs('fieldset',{children:[_jsx('legend',{children:s.name}),_jsx('p',{children:c.disposition==='migrate_continuous_rehearsal'?'Inactive archive selected. Activation remains blocked.':'Review the continuous source above and explicitly choose its inactive archive.'})]},sourceKey(s));
                     return _jsxs('fieldset',{children:[
@@ -478,13 +465,13 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                             select('Engine effort ranges',c.engineRirResolution,[['upper','Use upper RIR (more reserve)'],['lower','Use lower RIR (less reserve)'],['exact_only','Require exact RIR']],v=>choose(s,'engineRirResolution',v)),
                             select('Warm-up checklist',c.includeWarmups,[['yes','Include'],['no','Do not include']],v=>choose(s,'includeWarmups',v)),
                             _jsxs('details',{children:[
-                                _jsx('summary',{children:'Advanced saved prescriptions'}),
+                                _jsx(UiSummary,{children:'Advanced saved prescriptions'}),
                                 _jsx('p',{children:'Leave unsupported representations blocked unless you explicitly review the supported equivalent. The preview will show changes; saved actuals stay archived.'}),
-                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.manualRirMode==='preserve_range',disabled:reviewLocked,onChange:e=>choose(s,'manualRirMode',e.target.checked?'preserve_range':undefined)}),' Preserve manually authored RIR ranges']}),
-                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.effortProfileMode==='reviewed_profile',disabled:reviewLocked,onChange:e=>choose(s,'effortProfileMode',e.target.checked?'reviewed_profile':undefined)}),' Review saved progressive RIR effort profiles']}),
-                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.techniqueMigrationMode==='reviewed_replacement',disabled:reviewLocked,onChange:e=>choose(s,'techniqueMigrationMode',e.target.checked?'reviewed_replacement':undefined)}),' Review supported replacement intensifier protocols']}),
-                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.advancedProgressionMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'advancedProgressionMode',e.target.checked?'reviewed_preservation':undefined)}),' Review saved Auto, wave / e1RM progression; starting loads require review']}),
-                                _jsxs('label',{children:[_jsx('input',{type:'checkbox',checked:c.repRangeMigrationMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'repRangeMigrationMode',e.target.checked?'reviewed_preservation':undefined)}),' Preserve supported saved rep-range exceptions']}),
+                                _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:c.manualRirMode==='preserve_range',disabled:reviewLocked,onChange:e=>choose(s,'manualRirMode',e.target.checked?'preserve_range':undefined)}),' Preserve manually authored RIR ranges']}),
+                                _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:c.effortProfileMode==='reviewed_profile',disabled:reviewLocked,onChange:e=>choose(s,'effortProfileMode',e.target.checked?'reviewed_profile':undefined)}),' Review saved progressive RIR effort profiles']}),
+                                _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:c.techniqueMigrationMode==='reviewed_replacement',disabled:reviewLocked,onChange:e=>choose(s,'techniqueMigrationMode',e.target.checked?'reviewed_replacement':undefined)}),' Review supported replacement intensifier protocols']}),
+                                _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:c.advancedProgressionMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'advancedProgressionMode',e.target.checked?'reviewed_preservation':undefined)}),' Review saved Auto, wave / e1RM progression; starting loads require review']}),
+                                _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:c.repRangeMigrationMode==='reviewed_preservation',disabled:reviewLocked,onChange:e=>choose(s,'repRangeMigrationMode',e.target.checked?'reviewed_preservation':undefined)}),' Preserve supported saved rep-range exceptions']}),
                                 select('Saved exercise pair execution',c.pairMigrationMode??'keep_supersets',[['keep_supersets','Keep compatible alternating supersets'],['reviewed_sequential','Convert saved pairs to sequential pairs (A then B)']],v=>choose(s,'pairMigrationMode',v==='keep_supersets'?undefined:v)),
                                 c.pairMigrationMode==='reviewed_sequential'&&_jsx('p',{children:'Complete every working set of A before B. Keep each exercise’s saved sets, reps, effort and rest. No superset time savings; longer sessions may require further review. Ordinary compound and isolation pairs can be converted; advanced prescriptions may need additional review.'}),
                                 _jsxs('label',{children:['Saved pair review: transition seconds for compatible supersets',_jsx(UiField,{type:'number',min:5,max:120,step:1,value:c.pairTransitionSeconds??'',disabled:reviewLocked,onChange:e=>choose(s,'pairTransitionSeconds',e.target.value)})]})
@@ -541,11 +528,11 @@ export function EngineTransferInventory({isolated=false,onOpenTransferReview,rea
                         _jsxs('div',{children:[
                             _jsx('p',{children:s.continuousRehearsal?'Inactive continuous archive · '+s.representationChanges+' representation changes · activation blocked':s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
                             s.preservedRepresentations?.length>0&&_jsxs('details',{'data-preserved-advanced-representations':true,children:[
-                                _jsx('summary',{children:s.preservedRepresentations.length+' preserved prescription representations'}),
+                                _jsx(UiSummary,{children:s.preservedRepresentations.length+' preserved prescription representations'}),
                                 _jsx('ul',{children:s.preservedRepresentations.map((c,i)=>_jsx('li',{children:'Original week '+c.legacyWeek+' · '+c.slotId+' · '+c.field+': '+JSON.stringify(c.value)},i))})
                             ]}),
                             s.representationDetails?.length>0&&_jsxs('details',{children:[
-                                _jsx('summary',{children:'Inspect exact representation changes'}),
+                                _jsx(UiSummary,{children:'Inspect exact representation changes'}),
                                 _jsx('ul',{children:s.representationDetails.map((c,i)=>_jsxs('li',{children:[
                                     'Original week '+c.legacyWeek+' · '+(c.slotId??c.dayId??'session')+' · '+formatReason(c.field),
                                     c.before!==undefined&&_jsx('div',{children:'Saved: '+JSON.stringify(c.before)}),

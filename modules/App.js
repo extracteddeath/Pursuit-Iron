@@ -38,6 +38,7 @@ import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { HomeWeekStrip, HomeRecapCard as WeeklyRecapCard } from './home-week.js';
 import { ProgressOverview } from './progress-overview.js';
 import { OriginalProgressTabs, OriginalProgressEmpty } from './original-progress-surfaces.js';
+import { SettingsTitle, YouSettingsHub } from './original-you-settings.js';
 import { PainCheckSheet } from './pain-check.js';
 import { RoutinePickerSheet, routineList, ProgramSwitcherSheet, switchableTrainingRows } from './routine-picker.js';
 import { encodeShareCode, decodeShareCode, isShareCode } from './program-code.js';
@@ -15069,7 +15070,7 @@ function StorageStatusCard() {
         _jsx("p", { className: "wpb-storage-description", children: state[2] }),
         message && _jsx("p", { role: "status", className: "wpb-storage-description", children: message })] });
 }
-const SettingsTitle = ({ children }) => _jsx("div", { className: "wpb-settings-title", children: children, role: "heading", "aria-level": 2 });
+
 // Profile: the one screen that puts Level/XP, Strength Score, and every achievement together, rather
 // than having a lifter piece their standing together from three different corners of Progress.
 // Tap target for an achievement tile — a `title` tooltip is invisible on touch, so this is the only
@@ -15269,32 +15270,6 @@ function shareCustomProfileCard({ history, unit, score, level, milestones, prefs
 
 /* B1080: You owns every setting (feature map). Each row opens Settings at its own section, so a
    setting has one home and You is the single way in. */
-function YouSettingsHub({ onGyms = null, onOpenSettings, onInjuries, injuryCount = 0, gymName, gymCount = 0, unit, loadMode, lastBackup }) {
-    if (!onOpenSettings) return null;
-    const chevron = _jsx(ChevronRight, { size: 18, "aria-hidden": true });
-    const row = (key, Icon, headline, supporting, onClick, extra = {}) => _jsx(UiListItem, { key, className: "wpb-you-settings-row", onClick,
-        leading: _jsx(Icon, { size: 18, "aria-hidden": true }), headline, supporting, trailing: chevron, ...extra });
-    const days = lastBackup ? Math.floor((Date.now() - lastBackup) / 86400000) : null;
-    const backup = days == null ? "Not backed up yet" : days < 1 ? "Backed up today" : `Backed up ${days} day${days === 1 ? "" : "s"} ago`;
-    return _jsxs(UiSection, { className: "wpb-you-settings", "aria-label": "Settings", children: [
-        _jsx(SettingsTitle, { children: "Training" }),
-        _jsxs(UiCard, { className: "wpb-you-settings-group", children: [
-            row("gyms", Dumbbell, "Gyms & equipment", `${gymName}${gymCount > 1 ? ` \u00B7 ${gymCount} saved` : ""}`, onGyms || (() => onOpenSettings("training"))),
-            row("prefs", Target, "Training preferences", `${unit} \u00B7 ${loadMode === "rpe" ? "RPE" : "RIR"} \u00B7 experience, increments`, () => onOpenSettings("preferences")),
-            row("workout", Timer, "During a workout", "Rest timer, warm-ups, haptics", () => onOpenSettings("workout")),
-            onInjuries && row("injuries", Heart, "Injuries", injuryCount ? `${injuryCount} active` : "Log and track recovery", onInjuries, { "data-open-injuries": "true" })
-        ] }),
-        _jsx(SettingsTitle, { children: "App" }),
-        _jsxs(UiCard, { className: "wpb-you-settings-group", children: [
-            row("reminders", Clock, "Training reminders", "When to nudge you", () => onOpenSettings("reminders")),
-            row("appearance", Palette, "Appearance", "Theme and colors", () => onOpenSettings("appearance")),
-            row("engine", Settings2, "Training engine", "Current engine and available upgrade", () => onOpenSettings("engine")),
-            row("data", HardDrive, "Data & backup", backup, () => onOpenSettings("data")),
-            row("about", Info, "About Pursuit Iron", "What's new, support, diagnostics", () => onOpenSettings("about")),
-            row("all", Settings2, "All settings", null, () => onOpenSettings(null), { "data-open-settings": "true" })
-        ] })
-    ] });
-}
 function ProfileView({ onGyms = null, history, bodyweight, sex, age, birth, unit, onSettings, onStrength, setBodyweight, setSex, setBirth, onOpenSettings, onInjuries, injuryCount, gymName, gymCount, loadMode, lastBackup }) {
     const bw = parseFloat(bodyweight);
     const ms = useMemo(() => computeMilestones(history, { unit, bodyweight }), [history, unit, bodyweight]);

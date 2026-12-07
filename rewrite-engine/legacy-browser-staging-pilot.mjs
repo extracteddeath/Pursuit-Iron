@@ -185,6 +185,30 @@ try{
                         console.log('ORIGINAL_DEFERRED_CALCULATOR_ACCEPTANCE',JSON.stringify({deferredRefused:true,estimatedMax:253,rirCells:24,workspaceReadOnly:true}));
                         console.log('ORIGINAL_LIBRARY_FILTER_ACCEPTANCE',JSON.stringify({catalog:filters.initial.length,filtered:filters.actual.length,segments:filters.segments,selected:filters.selected,reset:true}));
                     }
+                    if(destination==='Profile'){
+                        const settings=await page.evaluate(()=>{
+                            const hub=document.querySelector('.wpb-you-settings');
+                            return {headings:[...hub.querySelectorAll('[role="heading"]')].map(e=>e.textContent.trim()),
+                                groups:[...hub.querySelectorAll('.wpb-you-settings-group')].map(g=>[...g.querySelectorAll('button')].map(b=>({title:b.querySelector('.wpb-ui-list-headline').textContent,disabled:b.disabled})))};
+                        });
+                        assert.deepEqual(settings.headings,['Training','App']);
+                        assert.deepEqual(settings.groups.map(g=>g.map(r=>r.title)),[['Gyms & equipment','Training preferences','During a workout','Injuries'],['Training reminders','Appearance','Training engine','Data & backup','About Pursuit Iron','All settings']]);
+                        assert.deepEqual(settings.groups.flat().filter(r=>r.disabled).map(r=>r.title),['Training preferences','During a workout','Training reminders','About Pursuit Iron']);
+                        await navigate(page,'Gyms');await page.waitForSelector('[data-gym-dashboard]');
+                        await navigate(page,'Recovery');await page.waitForSelector('[data-injury-dashboard]');
+                        await navigate(page,'Data');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="appearance"]');
+                        await page.waitForSelector('[data-rewrite-appearance]');
+                        await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="engine"]');
+                        await page.waitForSelector('[data-rewrite-engine-management]');
+                        await navigate(page,'Profile');
+                        await navigate(page,'Settings');
+                        assert.deepEqual(await snapshot(),saved,'original settings navigation is read-only');
+                        console.log('ORIGINAL_YOU_SETTINGS_ACCEPTANCE',JSON.stringify({settings,gyms:true,recovery:true,data:true,appearance:true,engine:true,readOnly:true}));
+                    }
                     if(destination==='Progress'){
                         const tabs=await page.evaluate(()=>[...document.querySelectorAll('[aria-label="Progress sections"] [role="tab"]')].map(e=>e.textContent.trim()));
                         assert.deepEqual(tabs,['Overview','History','Lifts','Volume','Body']);

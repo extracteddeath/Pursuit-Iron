@@ -23,6 +23,7 @@ import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
+import {YouSettingsHub} from '../modules/original-you-settings.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -117,7 +118,6 @@ const PROGRESS_PAGES={Progress:'overview',History:'sessions',Lifts:'progress',Vo
 const PROGRESS_DESTINATIONS={overview:'Progress',sessions:'History',progress:'Lifts',volume:'Volume',body:'Body'};
 function DestinationRows({page,onNavigate,busy}){
     const routes={Plan:[['Program','Program and cycles',Layers]],Progress:[['History','Training history',HistoryIcon],['Strength','Strength standards',Trophy]],
-        Profile:[['Settings','Settings',Settings2],['Gyms','Gyms and equipment',Dumbbell],['Recovery','Injuries and recovery',Activity],['Data','Backup and restore',HardDrive]],
         Settings:[['Gyms','Gyms and equipment',Dumbbell],['Data','Backup and restore',HardDrive]]}[page]??[];
     if(!routes.length)return null;
     return h(UiCard,{className:'wpb-program-create-list','aria-label':'Related destinations'},routes.map(([target,title,Icon])=>
@@ -1592,7 +1592,7 @@ function QueuedRoundConsent({review,busy,onApply}){
 
 export function RewriteTrainingScreen({session}){
     const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
-        [busy,setBusy]=useState(false),[message,setMessage]=useState(''),
+        [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[settingsFocus,setSettingsFocus]=useState(null),
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),[planSessionDetail,setPlanSessionDetail]=useState(null),[railSlot,setRailSlot]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),[volumeCandidates,setVolumeCandidates]=useState(null),
@@ -1608,6 +1608,15 @@ export function RewriteTrainingScreen({session}){
     const trainingRoot=useRef(null),reviewAnchor=useRef(null);
     // The canonical tab shell owns navigation; one viewport owns page scrolling.
     useEffect(()=>{if(trainingRoot.current)trainingRoot.current.scrollTop=0;},[page]);
+    useEffect(()=>{
+        if(page!=='Settings'||!settingsFocus||busy)return;
+        const root=trainingRoot.current;
+        const selector=settingsFocus==='appearance'?'[data-rewrite-appearance]':'[data-rewrite-engine-management]';
+        const anchor=root?.querySelector(selector)?.closest('.wpb-rewrite-card')??root?.querySelector(selector);
+        if(!anchor||!root)return;
+        root.scrollTop=Math.max(0,root.scrollTop+anchor.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-12);
+        anchor.setAttribute('tabindex','-1');anchor.focus({preventScroll:true});
+    },[page,settingsFocus,busy]);
     const [restVibration,setRestVibration]=useState(false);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
@@ -1828,7 +1837,8 @@ export function RewriteTrainingScreen({session}){
         workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage('Exercise feedback saved.');}
     });
-    const changePage=name=>{
+    const changePage=(name,focus=null)=>{
+        setSettingsFocus(focus);
         setLibraryOpen(false);setLibraryQuery('');setCalculator(null);
         setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
@@ -2051,6 +2061,22 @@ export function RewriteTrainingScreen({session}){
         v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan')},
             next&&h(PlannedPairActions,{session:next.session,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
         (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
+        page==='Profile'&&h(YouSettingsHub,{
+            onGyms:()=>changePage('Gyms'),onInjuries:()=>changePage('Recovery'),
+            onOpenSettings:key=>key==='data'?changePage('Data'):changePage('Settings',key),
+            rowOptions:{
+                gyms:{disabled:busy,supporting:'Manage saved gyms and equipment','data-rewrite-destination':'Gyms'},
+                prefs:{disabled:true,supporting:'Training preferences are not yet connected'},
+                workout:{disabled:true,supporting:'Workout preferences are not yet connected'},
+                injuries:{disabled:busy,supporting:'Log and track recovery','data-rewrite-destination':'Recovery'},
+                reminders:{disabled:true,supporting:'Reminders are not yet connected'},
+                appearance:{disabled:busy,'data-original-settings-key':'appearance'},
+                engine:{disabled:busy,supporting:'Rewritten engine active','data-original-settings-key':'engine'},
+                data:{disabled:busy,supporting:'Export or restore a training backup','data-rewrite-destination':'Data'},
+                about:{disabled:true,supporting:'About and diagnostics are not yet connected'},
+                all:{disabled:busy,'data-rewrite-destination':'Settings'}
+            }
+        }),
         page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
         page!=='Home'&&page!=='Workout'&&active&&h(UiCard,{className:'wpb-live-dock'},action('Resume workout',()=>changePage('Workout'),busy,'primary')),
         message&&h('p',{role:'status'},message),

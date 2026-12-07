@@ -635,7 +635,7 @@ export async function runBrowserWorkspacePilot(){
             await waitFor(()=>timerText()===(initialClock.remainingSeconds-1)+' seconds remaining','rendered countdown advances without a workout write');
             check(same(saved,await store.read()),'countdown presentation is read only');
             const originalRestActions=host.querySelector('.wpb-rest-actions');
-            check(originalRestActions&&['Reduce rest by 15 seconds','Add 15 seconds to rest','Skip rest'].every(name=>{
+            check(originalRestActions&&['Reduce rest by 15 seconds','Add 15 seconds to rest','Restart rest','Pause rest','Skip rest'].every(name=>{
                 const control=originalRestActions.querySelector('button[aria-label="'+name+'"]');
                 return control&&!control.disabled&&control.getBoundingClientRect().width>0;
             }),'original rest actions expose the guarded adjustment and dismissal commands');
@@ -645,10 +645,29 @@ export async function runBrowserWorkspacePilot(){
             const adjusted=await store.read();
             check(adjusted.activeWorkout.timer.deadline===adjusted.activeWorkout.lastEventAt+75000&&
                 same(adjusted.activeWorkout.rows,saved.activeWorkout.rows),'rest adjustment changes only exact countdown authority');
+            const restAction=async name=>{
+                const b=await waitFor(()=>{const el=host.querySelector('.wpb-rest-actions button[aria-label="'+name+'"]');return el&&!el.disabled?el:null;},name);
+                b.click();
+            };
+            await restAction('Pause rest');
+            await waitFor(()=>timerText()==='75 seconds remaining · Paused','paused countdown');
+            const paused=await store.read();
+            uiSample=sample(3000);
+            await waitFor(()=>timerText()==='75 seconds remaining · Paused','paused countdown remains frozen');
+            check(same(paused,await store.read()),'pause display never writes ticks');
+            await restAction('Restart rest');
+            const maximum=Math.max(initialClock.remainingSeconds,75);
+            await waitFor(()=>timerText()===maximum+' seconds remaining · Paused','restart retains original maximum while paused');
+            await restAction('Resume rest');
+            await waitFor(()=>timerText()===maximum+' seconds remaining','resume original countdown');
+            const resumed=await store.read();
+            check(same(resumed.activeWorkout.rows,saved.activeWorkout.rows)&&resumed.activeWorkout.timer.control.pausedRemainingMs===null,
+                'original rest controls persist only timer state');
+            console.log('ORIGINAL_DURABLE_REST_ACCEPTANCE',JSON.stringify({paused:true,restarted:true,resumed:true,maximum,rowsUnchanged:true}));
         }finally{root.unmount();host.remove();}
 
         w=await store.read();
-        const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(2000));
+        const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(3000));
         check(initialAlert.schedule&&w.activeWorkout.timer,'rest scheduled from exact completion');
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(await store.read(),clockSnapshot),'clock anchor and timer survive cold reopen');

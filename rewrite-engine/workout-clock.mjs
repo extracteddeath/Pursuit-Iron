@@ -9,10 +9,16 @@ const validSample=s=>s&&key(s.timebaseId)&&int(s.wallMs,1,Number.MAX_SAFE_INTEGE
 const validState=s=>s?.status==='active'&&key(s.workoutId)&&int(s.revision,0,5000)&&
     int(s.lastEventAt,1,Number.MAX_SAFE_INTEGER-900000)&&
     (!s.timer||(key(s.timer.sourceRowId)||typeof s.timer.sourceRowId==='string')&&
-        int(s.timer.startedAt,1,s.lastEventAt)&&int(s.timer.deadline,s.timer.startedAt,Number.MAX_SAFE_INTEGER));
+        int(s.timer.startedAt,1,s.lastEventAt)&&int(s.timer.deadline,s.timer.startedAt,Number.MAX_SAFE_INTEGER)&&
+        (s.timer.control===undefined||(int(s.timer.control?.maximumMs,1,900000)&&
+            (s.timer.control.pausedRemainingMs===null||int(s.timer.control.pausedRemainingMs,1,s.timer.control.maximumMs))&&
+            int(s.timer.control.revision,1,s.revision))));
 const fail=reason=>({status:'workout_clock_unresolved',reason,remainingSeconds:null,mayAutoApply:false});
+// Preserve legacy anchor identity byte-for-byte; new controlled timers carry
+// a replayed generation so even same-timestamp pause/resume cannot revive an alert.
 export const timerIdentity=s=>s.timer?JSON.stringify([s.timer.sourceRowId,s.timer.startedAt,s.timer.deadline,
-    s.timer.executionGroupId??null]):null;
+    s.timer.executionGroupId??null,...(s.timer.control?[s.timer.control]:[])]):null;
+export const restRemainingMs=(timer,at)=>timer?timer.control?.pausedRemainingMs??Math.max(0,timer.deadline-at):0;
 
 // Capture the clock observation paired with a committed event, not a
 // later observation at arbitrary UI mount time. The adapter persists the
@@ -36,7 +42,8 @@ export function projectWorkoutClock(state,anchor,sample){
     if(!int(logicalNow,state.lastEventAt,Number.MAX_SAFE_INTEGER-900000))return fail('WORKOUT_CLOCK_RANGE');
     const wallDelta=sample.wallMs-anchor.wallMs,driftMs=wallDelta-elapsed;
     return {status:'workout_clock_ready',logicalNow,elapsedMs:elapsed,
-        remainingSeconds:state.timer?Math.max(0,Math.ceil((state.timer.deadline-logicalNow)/1000)):null,
+        remainingSeconds:state.timer?Math.ceil(restRemainingMs(state.timer,logicalNow)/1000):null,
+        ...(state.timer?.control?{paused:state.timer.control.pausedRemainingMs!==null}:{}),
         wallDiscontinuity:Math.abs(driftMs)>2000,wallDriftMs:driftMs,
         timerIdentity:timerIdentity(state),mayAutoApply:false};
 }
@@ -60,7 +67,7 @@ export function reviewWorkoutClockRecovery(state,anchor,sample,choice){
     if(choice==='dismiss_countdown'&&state.timer?.executionGroupId&&state.timer.nextRowId)
         return fail('PENDING_GROUP_REST_REQUIRES_RESTART');
     const at=Math.max(state.lastEventAt,sample.wallMs);
-    const remainingMs=state.timer?Math.max(0,state.timer.deadline-state.lastEventAt):0;
+    const remainingMs=restRemainingMs(state.timer,state.lastEventAt);
     if(!int(remainingMs,0,900000)||!int(at,1,Number.MAX_SAFE_INTEGER-900000))
         return fail('CLOCK_RECOVERY_RANGE');
     return {status:'workout_clock_recovery_review',policyVersion:'clock-recovery-v1',
@@ -76,7 +83,7 @@ export function reviewRestAlert(state,anchor,sample){
     const projected=projectWorkoutClock(state,anchor,sample);
     if(projected.status!=='workout_clock_ready')
         return {status:'rest_alert_unresolved',reason:projected.reason,alert:null};
-    if(!state.timer)return {status:'rest_alert_idle',alert:null};
+    if(!state.timer||state.timer.control?.pausedRemainingMs>0)return {status:'rest_alert_idle',alert:null};
     const t=state.timer;
     // An acknowledgement is scoped to this exact alert generation,
     // never to the exercise alone. OS delivery is an external effect.

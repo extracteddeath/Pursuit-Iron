@@ -6,6 +6,7 @@ import {restoreSavedConstruction} from './plan-operations.mjs';
 import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
+import {timerIdentity} from './workout-clock.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
@@ -771,19 +772,23 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        adjustRest:({workspaceRevision,workoutRevision,timer,remainingSeconds,dismiss=false}={})=>exclusive(async()=>{
+        adjustRest:({workspaceRevision,workoutRevision,timer,remainingSeconds,dismiss=false,control}={})=>exclusive(async()=>{
             await read();const active=screen?.view?.activeWorkout,t=active?.timer;
             if(!t||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision||
-                timer?.sourceRowId!==t.sourceRowId||timer.startedAt!==t.startedAt||timer.deadline!==t.deadline)
+                timerIdentity({timer})!==timerIdentity(active))
                 return refuse('REST_TIMER_VIEW_STALE');
-            if(!dismiss&&(!Number.isSafeInteger(remainingSeconds)||remainingSeconds<0||remainingSeconds>900))
+            if(control!==undefined&&(dismiss||remainingSeconds!==undefined||!['pause','resume','restart'].includes(control)))
+                return refuse('INVALID_REST_CONTROL');
+            if(control===undefined&&!dismiss&&(!Number.isSafeInteger(remainingSeconds)||remainingSeconds<0||remainingSeconds>900))
                 return refuse('INVALID_REST_ADJUSTMENT');
             const sample=clock(),projection=await controller.reviewClock(sample);
             if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
             const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
                 event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
-                    type:dismiss?'dismiss_rest':'adjust_rest',at:projection.logicalNow,sourceRowId:t.sourceRowId,
-                    startedAt:t.startedAt,expectedDeadline:t.deadline,...(dismiss?{}:{remainingSeconds})}});
+                    type:control?'control_rest':dismiss?'dismiss_rest':'adjust_rest',at:projection.logicalNow,sourceRowId:t.sourceRowId,
+                    startedAt:t.startedAt,expectedDeadline:t.deadline,
+                    ...(control||t.control?{expectedTimerIdentity:timerIdentity(active)}:{}),
+                    ...(control?{control}:dismiss?{}:{remainingSeconds})}});
             if(result.status==='training_ready')await read();
             return result;
         }),

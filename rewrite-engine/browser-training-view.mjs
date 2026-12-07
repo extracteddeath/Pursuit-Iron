@@ -1897,8 +1897,8 @@ export function RewriteTrainingScreen({session}){
         workoutRevision:active.revision,kind,adviceId,accepted:true}),result=>{
         if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setWorkoutAdvice(null);
     });
-    const adjustRest=(remainingSeconds,dismiss=false)=>run(()=>session.adjustRest({workspaceRevision:screen.workspaceRevision,
-        workoutRevision:active.revision,timer:active.timer,remainingSeconds,dismiss}));
+    const adjustRest=(remainingSeconds,dismiss=false,control)=>run(()=>session.adjustRest({workspaceRevision:screen.workspaceRevision,
+        workoutRevision:active.revision,timer:active.timer,remainingSeconds,dismiss,control}));
     const recover=choice=>run(()=>session.recoverClock({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,choice,accepted:true}));
     const v=screen?.view,next=v?.nextSession;
@@ -2389,14 +2389,18 @@ export function RewriteTrainingScreen({session}){
             h(UiCard,{as:'section',className:'wpb-rewrite-rest-card','aria-label':'Rest timer','data-idle':String(!active.timer)},h('div',null,h('h3',null,'Rest timer'),
                 clock?.status==='workout_clock_ready'&&clock.remainingSeconds!==null&&h('strong',{className:'wpb-rewrite-clock-digits','aria-hidden':true},Math.floor(clock.remainingSeconds/60)+':'+String(clock.remainingSeconds%60).padStart(2,'0')),
                 h('p',{'data-rest-timer':true,className:'wpb-rewrite-rest-readout'},clock?.status==='workout_clock_ready'?
-                    (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):
+                    (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'+(clock.paused?' · Paused':'')):
                     (clock?.reason?label(clock.reason):'Clock review required')),
                 h('details',null,h('summary',null,'Rest alert settings'),
                     typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
                         ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
                     h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.')),
                 clock?.status==='workout_clock_ready'&&active.timer&&h('div',null,
-                    h(WorkoutRestActions,{disabled:busy||clock.remainingSeconds===null,
+                    h(WorkoutRestActions,{disabled:busy||clock.remainingSeconds===null,paused:clock.paused===true,
+                        onReset:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')?
+                            ()=>adjustRest(undefined,false,'restart'):undefined,
+                        onPause:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&clock.remainingSeconds>0?
+                            ()=>adjustRest(undefined,false,clock.paused?'resume':'pause'):undefined,
                         onBump:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')?
                             delta=>adjustRest(Math.max(0,Math.min(900,clock.remainingSeconds+delta))):undefined,
                         onSkip:()=>adjustRest(undefined,true)}),

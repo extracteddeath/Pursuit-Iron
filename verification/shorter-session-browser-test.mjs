@@ -12,7 +12,7 @@ assert.equal(plan.fits,true);
 const store={v:13,savedAt:1,saved:[program],cycles:[],history:[],perf:{},drafts:{},tombs:{},seenIntro:999,seenWhatsNew:999,
  pinnedId:program.id,theme:'amethyst',restAutoStart:false,warmupCard:false,unit:'lb',unitChosen:true,experience:'intermediate',bodyweight:185,
  installDismissedAt:Date.now(),lastBackup:Date.now()};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');res.end(fs.readFileSync(file));});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url=`http://127.0.0.1:${server.address().port}/index.html`;
@@ -45,8 +45,8 @@ try{
   await page.$eval('[data-testid="set-0-0"] input[aria-label="weight"]',n=>{const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;setter.call(n,'135');n.dispatchEvent(new Event('input',{bubbles:true}));});
   await page.evaluate(()=>document.querySelector('[data-testid="set-0-0"] [aria-label="Mark set done"]').click());
   await page.evaluate(()=>window.dispatchEvent(new Event('wpb:system-back')));
-  await page.waitForSelector('.wpb-live-dock');await page.reload({waitUntil:'networkidle0'});
-  await page.click('.wpb-live-dock button[aria-label="Resume workout"]');await page.waitForSelector('.wpb-workout');
+  await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');await page.reload({waitUntil:'networkidle0'});
+  await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');await page.waitForSelector('.wpb-workout');
   const resumed=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
   assert.equal(resumed.sessionLengthPlan.minutes,30);assert.equal(resumed.data.length,snap.data.length);
   assert.equal(resumed.data[0].sets[0].weight,'135');assert.equal(resumed.data[0].sets[0].done,true);

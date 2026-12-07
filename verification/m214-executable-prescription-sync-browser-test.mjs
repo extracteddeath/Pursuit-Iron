@@ -36,7 +36,7 @@ if (!localStorage.getItem('m214-seeded')) {
 }
 createRoot(document.getElementById('root')).render(React.createElement('div',{className:'wpb',style:{height:'100%'}},React.createElement(StyleTag),React.createElement(WorkoutSession,{program,day,weekIndex:1,unit:'lb',perf:{},history:[],restAutoStart:false,warmupCard:false,setUnit:()=>{},onExit:()=>{},onFinish:entry=>{entry.id='m214-browser-log';entry.date=Date.now();localStorage.setItem('m214-finished',JSON.stringify(entry));}})));
 </script></body></html>`;
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     if (pathname === '/probe.html') { res.setHeader('Content-Type', 'text/html'); res.end(html); return; }
@@ -197,7 +197,7 @@ try {
             }
             await matrixPage.locator('[aria-label="Change exercise progression"]').click();await matrixPage.locator('[data-progression-choice="double"]').click();
             assert.deepEqual(await matrixPage.$$eval('[data-testid="set-0-0"] input',ns=>ns.map(n=>n.value)),['100','5'],'A session method change preserves manually entered values');
-            await matrixPage.evaluate(()=>window.dispatchEvent(new Event('wpb:system-back')));await matrixPage.waitForSelector('.wpb-live-dock');
+            await matrixPage.evaluate(()=>window.dispatchEvent(new Event('wpb:system-back')));await matrixPage.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
             await matrixPage.reload({waitUntil:'networkidle0'});await matrixPage.locator('[aria-label="Resume workout"]').click();await matrixPage.waitForSelector('.wpb-workout');
             assert.match(await matrixPage.$eval('[aria-label="Change exercise progression"]',n=>n.textContent),/Double progression/i,'Generated session choice survives reload and resume');
             await matrixPage.locator('[data-testid="set-0-0"] .wpb-set-complete').click();await matrixPage.locator('button[aria-label="Finish workout"]').click();

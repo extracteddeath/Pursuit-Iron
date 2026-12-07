@@ -13,7 +13,7 @@ const store={v:13,savedAt:1,saved:[program],cycles:[],history:[],perf:{},drafts:
  installDismissedAt:Date.now(),lastBackup:Date.now()};
 const live={schemaVersion:2,sessionId:'b888-live',programId:program.id,dayId:'test',weekIndex:1,dayExSig:'bb-bench|inc-curl',exIdx:0,elapsedMs:20000,
  readiness:{label:'Normal',factor:1},restPaused:false,restRemain:0,restMax:0,runPaused:true,data};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');res.end(fs.readFileSync(file));});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url = `http://127.0.0.1:${server.address().port}/index.html`;
@@ -31,7 +31,7 @@ try {
    localStorage.setItem('wpb:live',JSON.stringify({...live,restPaused:true,restRemain:60,restMax:90}));
   },store,live,theme);
   await page.goto(url,{waitUntil:'networkidle0'});
-  await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+  await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
   await page.waitForSelector('.wpb-workout');
   await page.waitForSelector('.wpb-notice[data-positioned="true"]');
   const noticeClearsFooter=()=>page.$eval('.wpb-notice',notice=>{

@@ -13,7 +13,7 @@ const store={v:13,savedAt:1,saved:[program],cycles:[],history:[],perf:{},drafts:
  installDismissedAt:Date.now(),lastBackup:Date.now()};
 const live={schemaVersion:2,sessionId:'b888-live',programId:program.id,dayId:'test',weekIndex:1,dayExSig:'bb-bench|inc-curl',exIdx:0,elapsedMs:20000,
  readiness:{label:'Normal',factor:1},restPaused:false,restRemain:0,restMax:0,runPaused:true,data};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');res.end(fs.readFileSync(file));});
 await new Promise(resolve=>server.listen(8799,'127.0.0.1',resolve));
 let browser;
@@ -43,7 +43,7 @@ try {
  await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-injury-record-actions button')].some(b=>b.textContent==='Mark resolved'));await clickText('Mark resolved');await page.waitForFunction(()=>!!JSON.parse(localStorage.getItem('wpb:v1')).injuryLog[0].resolvedAt);
  await page.waitForSelector('.wpb-injury-resolved summary');await page.focus('.wpb-injury-resolved summary');await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>!!document.activeElement.closest('.wpb-injury-journal')),true,'keyboard focus stays inside the journal');await page.click('.wpb-injury-resolved summary');await clickText('Mark active');await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('wpb:v1')).injuryLog[0].resolvedAt);
  await page.click('[aria-label="Close Injury log"]');await page.click('[data-tab="home"]');await page.waitForSelector('.wpb-home-health');assert.ok(await page.$eval('.wpb-home-health',el=>el.textContent.includes('Right elbow')));
- await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+ await page.reload({waitUntil:'networkidle0'});await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  await page.waitForSelector('.wpb-workout');await page.evaluate(()=>[...document.querySelectorAll('.wpb-session-context button')].find(b=>b.textContent.includes('active injury')).click());
  await page.waitForSelector('[data-injury-sheet]');assert.equal(await page.$eval('[aria-label="Choose logged injury"]',el=>el.value),id);
  assert.equal(await page.$$eval('[data-injury-sheet] input[type="checkbox"]',els=>els.length),2);

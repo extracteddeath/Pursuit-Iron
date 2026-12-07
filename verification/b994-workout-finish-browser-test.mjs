@@ -18,7 +18,7 @@ const data=[{id:'bb-bench',slot:0,note:'',sets:[1,2,3].map((_,i)=>({weight:'170'
 const live={schemaVersion:2,sessionId:'b994-live',programId:program.id,dayId:'upper',weekIndex:1,
  dayExSig:'bb-bench|inc-curl',exIdx:0,elapsedMs:20000,readiness:{label:'Normal',factor:1},
  restPaused:true,restRemain:0,restMax:0,runPaused:true,data};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json',
  '.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
  const name=new URL(req.url,'http://localhost').pathname;
@@ -41,8 +41,8 @@ try{
   localStorage.setItem('wpb:v1',JSON.stringify(state));localStorage.setItem('wpb:live',JSON.stringify(session));
  },store,live);
  await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'networkidle0'});
- await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
- await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+ await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+ await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  await page.waitForSelector('.wpb-workout');
  const openFinish=async()=>{
   await page.click('button[aria-label="Finish workout"]');
@@ -71,8 +71,8 @@ try{
   await page.setViewport({width,height,isMobile:width<600,hasTouch:width<600,deviceScaleFactor:2});
   await page.evaluate(value=>{document.documentElement.style.fontSize=value+'px'},font);
   if(!(await page.$('.wpb-workout'))){
-   await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-   await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+   await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+   await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
   }
   if(!(await page.$('.wpb-finish-sheet')))await openFinish();
   // The sheet's height follows the visual-viewport variable, which updates on the resize event
@@ -90,8 +90,8 @@ try{
  await page.setViewport({width:393,height:850,isMobile:true,hasTouch:true,deviceScaleFactor:2});
  await page.evaluate(()=>{document.documentElement.style.fontSize='16px'});
  if(!(await page.$('.wpb-workout'))){
-  await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-  await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+  await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+  await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  }
  if(!(await page.$('.wpb-finish-sheet')))await openFinish();
  await page.click('.wpb-finish-feedback-toggle');

@@ -24,7 +24,7 @@ const store = { v: 13, savedAt: 1, saved: [program], cycles: [], history, perf: 
     drafts: {}, tombs: {}, seenIntro: 999, seenWhatsNew: 999, pinnedId: program.id, theme: 'amethyst',
     restAutoStart: true, warmupCard: false, unit: 'lb', unitChosen: true, experience: 'intermediate',
     bodyweight: 185, installDismissedAt: Date.now(), lastBackup: Date.now() };
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     const file = path.resolve(root, '.' + pathname);
@@ -68,8 +68,8 @@ try {
     for (const width of [320, 360, 390, 430, 520]) {
         await page.setViewport({ width, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
         await page.goto('http://127.0.0.1:8784/index.html', { waitUntil: 'networkidle0' });
-        await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-        await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+        await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+        await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
         await page.waitForSelector('[data-testid="set-0-3"]');
         await page.waitForFunction(() => !document.body.innerText.includes('Resumed your in-progress workout'));
         await settle();

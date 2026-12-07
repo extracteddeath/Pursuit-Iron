@@ -12,7 +12,7 @@ const store={v:13,savedAt:1,saved:[program],cycles:[],history:[],perf:{},drafts:
  installDismissedAt:Date.now(),lastBackup:Date.now()};
 const live={schemaVersion:2,programId:program.id,dayId:'test',weekIndex:1,dayExSig:'bb-bench|inc-curl',exIdx:0,elapsedMs:20000,
  readiness:{label:'Normal',factor:1},restPaused:false,restRemain:0,restMax:0,runPaused:true,data};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);
  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}
  res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');res.end(fs.readFileSync(file));});
@@ -25,8 +25,8 @@ try{
  await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
  await page.evaluateOnNewDocument((store,live)=>{if(location.origin==='http://127.0.0.1:8789'){localStorage.setItem('wpb:v1',JSON.stringify(store));localStorage.setItem('wpb:live',JSON.stringify(live));}},store,live);
  await page.goto('http://127.0.0.1:8789/index.html',{waitUntil:'networkidle0'});
- await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
- await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+ await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+ await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  await page.waitForSelector('[data-testid="set-0-2"]');
  // First-session warm-up belongs to the same thumb-friendly action system.
  await page.waitForSelector('.wpb-warmup-card');

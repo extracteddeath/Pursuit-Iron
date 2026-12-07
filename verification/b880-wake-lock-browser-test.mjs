@@ -24,7 +24,7 @@ const live = { schemaVersion: 2, programId: program.id, dayId: 'lower', weekInde
     data: [{ id: 'back-squat', slot: 0, note: '', sets: [
         { weight: '185', reps: '5', done: false, auto: false, valueOwner: 'user', target: { w: '185', reps: '5-8', rir: '2' } },
         { weight: '185', reps: '5', done: false, auto: false, valueOwner: 'user', target: { w: '185', reps: '5-8', rir: '2' } }] }] };
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
     const file = path.resolve(root, '.' + (new URL(req.url, 'http://localhost').pathname.replace(/^\/$/, '/index.html')));
     if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
@@ -76,8 +76,8 @@ try {
     {
         const { context, page, errors } = await open(null);
         assert.deepEqual(await wake(page), { requests: 0, releases: 0, active: 0 }, 'no lock outside a workout');
-        await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-        await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+        await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+        await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
         await page.waitForSelector('.wpb-workout');
         await page.waitForFunction(() => window.__wake.active === 1);
         console.log('PASS 1 opening a workout holds one screen wake lock.');
@@ -101,8 +101,8 @@ try {
     // 4. Preference off: no request at all.
     {
         const { context, page, errors } = await open('0');
-        await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-        await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+        await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+        await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
         await page.waitForSelector('.wpb-workout');
         await new Promise(resolve => setTimeout(resolve, 400));
         assert.equal((await wake(page)).requests, 0, 'the lifter turned keep-screen-on off');

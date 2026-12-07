@@ -12,7 +12,7 @@ const root = path.resolve(new URL('../', import.meta.url).pathname);
 const EQ=['barbell','rack','bench','dumbbell','cable','machine','smith','pullup','dip','legpress','hacksquat','legext','legcurl','calfmachine'];
 const program = generateNextProgramForShell({config:{name:'Demo',unit:'lb',goal:'hypertrophy',experience:'intermediate',split:'upper_lower',days:4,session:'s60',weeks:6,progression:'auto',deload:true,equipment:EQ,focus:{},reduce:[],barbellCap:3,noBodyweight:false,noSupersets:false},legacyExercises:EXERCISES,seed:3,makeId:()=> 'demo'}).program;
 const initial = { v: 13, savedAt: 1, saved: [program], cycles: [], history: [], perf: {}, drafts: {}, tombs: {}, seenIntro: 999, seenWhatsNew: 999, pinnedId: program.id, restAutoStart: false, warmupCard: false, unit: 'lb', unitChosen: true, experience: 'intermediate', bodyweight: 185, installDismissedAt: Date.now(), lastBackup: Date.now() };
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png' };
 const server = http.createServer((req, res) => { const file = path.resolve(root, '.' + (new URL(req.url, 'http://x').pathname.replace(/^\/$/, '/index.html'))); if (!fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; } res.setHeader('Content-Type', mime[path.extname(file)] || 'application/octet-stream'); res.end(fs.readFileSync(file)); });
 await new Promise(r => server.listen(0, '127.0.0.1', r)); const url = `http://127.0.0.1:${server.address().port}/`;
 let browser;
@@ -117,7 +117,7 @@ for(const [unit,step,expected] of [['lb',10,[100,100,110,110]],['kg',5,[45,45,45
         await probe.click('button[aria-label="Exit focused mode"]');
         const historyBefore=await probe.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')).history);
         await probe.reload({waitUntil:'networkidle0'});
-        await (await probe.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]')).click();
+        await (await probe.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]')).click();
         await probe.waitForSelector('.wpb-workout');
         assert.deepEqual(await weights(),expected);
         await probe.click('.wpb-load-explanation summary');

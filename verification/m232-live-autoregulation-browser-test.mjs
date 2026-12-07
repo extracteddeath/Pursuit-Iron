@@ -14,7 +14,7 @@ import React from '/vendor/react.js';import {createRoot} from '/vendor/react-dom
 const program=${JSON.stringify(program)},history=${JSON.stringify(history)};
 createRoot(document.getElementById('root')).render(React.createElement('div',{className:'wpb',style:{height:'100%'}},React.createElement(StyleTag),React.createElement(WorkoutSession,{program,day:program.days[0],weekIndex:1,unit:'lb',perf:{},history,restAutoStart:false,warmupCard:false,onExit:()=>{},onFinish:()=>{}})));
 </script></body></html>`;
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const server = http.createServer((req, res) => { const pathname = new URL(req.url, 'http://localhost').pathname;
     if (pathname === '/probe.html') { res.setHeader('Content-Type', 'text/html'); res.end(html); return; }
     const file = path.resolve(root, '.' + pathname);

@@ -35,7 +35,7 @@ const live={
         target:{w:'30',reps:'10-15',rir:'2'}}))}
   ]
 };
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html',
   '.json':'application/json','.png':'image/png','.svg':'image/svg+xml',
   '.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
@@ -68,8 +68,8 @@ try{
           localStorage.setItem('wpb:live',JSON.stringify(session));
         },store(theme),live);
         await page.goto('http://127.0.0.1:8799/',{waitUntil:'networkidle0'});
-        await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-        await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+        await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+        await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
         await page.waitForSelector('[data-testid="set-0-0"] input[aria-label="weight"]');
         const clickSettled = async selector => {
           // Resizing can move the toolbar between pointer coordinates and
@@ -216,8 +216,8 @@ try{
         await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:live'))?.data[1].sets[0].weight==='20');
         const beforeResume=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
         await page.evaluate(()=>history.back());
-        await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-        await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+        await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+        await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
         await page.waitForSelector('[data-testid="set-1-0"]');
         const afterResume=await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
         assert.equal(afterResume.sessionId,beforeResume.sessionId,'Resume retains the same session identity');

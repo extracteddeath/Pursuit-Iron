@@ -31,7 +31,7 @@ const live={schemaVersion:2,sessionId:'b1013-live',programId:program.id,
     readiness:{label:'Normal',factor:1},
     data:[{id:'machine-press',slot:0,machineInstanceId:'A',
         note:'',sets:[set('200',true),set('200',false)]}]};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html',
     '.json':'application/json','.svg':'image/svg+xml',
     '.webmanifest':'application/manifest+json'};
 const server=http.createServer((request,response)=>{
@@ -61,8 +61,8 @@ try{
     },store,live);
     await page.goto('http://127.0.0.1:'+server.address().port+'/',
         {waitUntil:'networkidle0'});
-    await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-    await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+    await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+    await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
     await page.click('button[aria-label^="Exercise info for"]');
     await page.waitForSelector('.wpb-exinfo-sheet .wpb-machine-switch-trigger');
     const chip=await page.$eval('.wpb-machine-switch-trigger',el=>{

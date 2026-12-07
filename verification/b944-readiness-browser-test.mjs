@@ -17,7 +17,7 @@ root.render(React.createElement('div',{className:'wpb',style:{height:'100%'}},
         restAutoStart:false,warmupCard:false,onExit:()=>{},onFinish:()=>{},setUnit:()=>{}
     })));
 </script></body></html>`;
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.svg':'image/svg+xml'};
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{
     const pathname=new URL(req.url,'http://localhost').pathname;
     if(pathname==='/b944.html'){res.setHeader('Content-Type','text/html');res.end(html);return;}

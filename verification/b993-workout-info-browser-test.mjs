@@ -18,7 +18,7 @@ const data=[{id:'bb-bench',slot:0,note:'',sets:[1,2,3].map(()=>({weight:'170',re
 const live={schemaVersion:2,sessionId:'b993-live',programId:program.id,dayId:'upper',weekIndex:1,
  dayExSig:'bb-bench|inc-curl',exIdx:0,elapsedMs:20000,readiness:{label:'Normal',factor:1},
  restPaused:true,restRemain:0,restMax:0,runPaused:true,data};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json',
  '.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 const server=http.createServer((req,res)=>{
  const name=new URL(req.url,'http://localhost').pathname;
@@ -41,8 +41,8 @@ try{
   localStorage.setItem('wpb:v1',JSON.stringify(state));localStorage.setItem('wpb:live',JSON.stringify(session));
  },store,live);
  await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'networkidle0'});
- await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
- await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+ await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+ await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  await page.waitForSelector('.wpb-workout');
  const open=async()=>{
   await page.click('button[aria-label^="Exercise info for"]');
@@ -70,8 +70,8 @@ try{
   // Reopen the same stored workout without modifying its logged sets, then measure
   // the actual Info sheet in each target viewport rather than a stale DOM node.
   if (!(await page.$('.wpb-workout'))) {
-   await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-   await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+   await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+   await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
   }
   if (!(await page.$('.wpb-exinfo-sheet'))) await open();
   const m=await page.$eval('.wpb-exinfo-sheet',panel=>{
@@ -94,8 +94,8 @@ try{
  await page.setViewport({width:393,height:850,isMobile:true,hasTouch:true,deviceScaleFactor:2});
  await page.evaluate(()=>document.documentElement.style.fontSize='16px');
  if (!(await page.$('.wpb-workout'))) {
-  await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-  await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+  await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+  await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  }
  if (!(await page.$('.wpb-exinfo-sheet'))) await open();
  // Real value change must use the Workout state writer, not just change CSS.

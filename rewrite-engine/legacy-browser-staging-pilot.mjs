@@ -203,7 +203,13 @@ try{
                         await page.waitForSelector('.wpb-profile-achievement-board .wpb-profile-achievement-tile');
                         await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-tile').click());
                         await page.waitForSelector('[role="dialog"][aria-labelledby="profile-achievement-detail-title"]');
-                        await page.click('[role="dialog"][aria-labelledby="profile-achievement-detail-title"] [aria-label="Close"]');
+                        const closeAchievement='[role="dialog"][aria-labelledby="profile-achievement-detail-title"] [aria-label="Close"]';
+                        await page.waitForFunction(selector=>{
+                            const button=document.querySelector(selector);
+                            const rect=button?.getBoundingClientRect();
+                            return !!rect?.width&&!!rect.height&&button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+                        },{},closeAchievement);
+                        await page.click(closeAchievement);
                         await page.waitForSelector('[role="dialog"][aria-labelledby="profile-achievement-detail-title"]',{hidden:true});
                         await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-glance').click());
                         await page.evaluate(()=>document.querySelector('[data-rewrite-page]').scrollTop=0);
@@ -319,6 +325,44 @@ try{
             assert.equal(started.raw,raw);assert.deepEqual(started.workspace.gymRegistry,w.gymRegistry);
             assert.ok(started.workspace.activeWorkout?.rows.some(r=>r.kind==='working'));
             assert.ok(started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>[10,20].includes(r.target.load)));
+            if(route==='recommended'){
+                const measure=()=>page.evaluate(()=>{
+                    const logger=document.querySelector('.wpb-m3-workout-logger');
+                    const header=logger.querySelector('.wpb-m3-set-header');
+                    const row=header.parentElement.querySelector('.wpb-rewrite-set-inputs');
+                    const title=document.querySelector('.wpb-rewrite-chrome h1');
+                    const box=el=>el.getBoundingClientRect();
+                    const firstFour=[...header.children].map((el,i)=>Math.abs(
+                        (box(el).left+box(el).right)/2-(box(row.children[i]).left+box(row.children[i]).right)/2));
+                    const controls=[header.querySelector('button'),...row.querySelectorAll('input,button'),
+                        ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button')];
+                    return {firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
+                        aligned:getComputedStyle(row).display==='grid',inside:box(row).right<=box(logger).right+1,
+                        firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.scrollWidth<=title.clientWidth,
+                        finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled')};
+                });
+                const layouts=[];
+                for(const width of [393,320,840]){
+                    await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    const layout=await measure();
+                    assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader,JSON.stringify({width,layout}));
+                    assert.ok(layout.firstFour.every(offset=>offset<=1)&&layout.minimumTouch>=48,JSON.stringify({width,layout}));
+                    assert.ok(layout.firstSetBottom<=layout.viewportHeight,JSON.stringify({width,layout}));
+                    layouts.push({width,...layout});
+                    if(width===320)await capture(page,route+'-active-workout-320');
+                }
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.click('.wpb-m3-set-reference-toggle');await visible('[data-last-performance]');
+                await page.click('.wpb-m3-set-reference-toggle');
+                const option='[data-row-status="pending"] .wpb-m3-set-index[aria-expanded]';
+                const optionPanel=await page.$eval(option,button=>button.getAttribute('aria-controls'));
+                await page.click(option);
+                await page.waitForFunction(id=>!document.getElementById(id).hidden,{},optionPanel);
+                await page.click(option);
+                await page.waitForFunction(id=>document.getElementById(id).hidden,{},optionPanel);
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
+                console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
+            }
             await page.reload({waitUntil:'load'});await visible('[data-row-id]');
             const recovered=await snapshot();
             assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);

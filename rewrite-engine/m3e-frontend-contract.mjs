@@ -132,7 +132,7 @@ export const ROUTE_CONTRACTS=Object.freeze([
     "commands": [
       "reviewNextBlock",
       "reviewPlanSettings",
-      "reviewVolumeExperiment",
+      "readVolumeExperiment",
       "reviewVolumeChange",
       "acceptPlanSettings",
       "undoPlanSettings"

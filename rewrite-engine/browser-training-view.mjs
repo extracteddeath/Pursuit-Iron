@@ -1,4 +1,4 @@
-import {createElement as h,useEffect,useRef,useState,useMemo} from 'react';
+import {createElement as h,useEffect,useId,useRef,useState,useMemo} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
 import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp} from 'lucide-react';
@@ -395,22 +395,26 @@ function ReviewedWeekRoster({week}){
 // applying a previous load cannot mutate an issued prescription or its history.
 function WorkoutEffortDraft({initial,palette,busy}){
     const [value,setValue]=useState(initial??'');
-    return h('div',{'data-effort-picker':true,className:'wpb-b962-layout-09'},
-        h('label',null,'Reps left (optional)',h(UiField,{bare:true,className:'mono wpb-num-input',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
+    return h('div',{'data-effort-picker':true,className:'wpb-m3-effort'},
+        h('label',null,'Reps left',h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
             'aria-label':'RIR (optional)',disabled:busy,value,onChange:e=>setValue(e.target.value)})),
-        h(OriginalEffortChoices,{palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>setValue(String(v))}));
+        h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>setValue(String(v))}));
 }
 function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette}){
+    const optionsId=useId();
+    const [optionsOpen,setOptionsOpen]=useState(false);
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
+    const rowName=row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.kind==='warmup'?'Warm-up '+row.position:'Set '+(row.position??'');
+    const rowNumber=row.kind==='warmup'?'W'+row.position:row.kind==='extension'?'+'+row.stage:row.position;
     const displayed=showLast&&row.kind==='working'?last?.actual:row.target;
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
-    return h('section',{'data-row-id':row.id,'data-row-status':row.status,'data-active':activeRow?'1':'0','data-done':done?'1':'0',className:'wpb-rewrite-logger-row'},
-        h('h3',{className:'wpb-rewrite-logger-row-title'},(row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.kind==='warmup'?'Warm-up '+row.position:'Set '+(row.position??''))),
+    return h('section',{'data-row-id':row.id,'data-row-kind':row.kind,'data-row-status':row.status,'data-active':activeRow?'1':'0','data-done':done?'1':'0',className:'wpb-rewrite-logger-row'},
+        h('h3',{className:editable&&row.kind!=='extension'?'wpb-m3-visually-hidden':'wpb-rewrite-logger-row-title'},rowName),
         row.kind==='extension'&&h('p',{'data-extension-protocol':true},'Optional extension · '+row.target.repRange.join('–')+' reps · '+label(row.target.rangeOfMotion)+' · '+row.restBeforeSeconds+'s rest before this stage. Stop if pain or technique breakdown occurs.'),
         row.kind==='extension'&&baseActual&&h('p',{'data-extension-base':true},'Based on final actual working set: '+target(baseActual)+'.'),
         row.extensionResolution&&h('p',{'data-extension-resolution':true},'Amplifier: '+label(row.extensionResolution)),
         row.stopReason&&h('p',null,label(row.stopReason)),
-        h('p',{'data-target':true,hidden:showLast&&row.kind==='working'},target(row.target)),
+        h('p',{'data-target':true,hidden:showLast&&row.kind==='working',className:editable?'wpb-m3-visually-hidden':undefined},target(row.target)),
         row.target.repBridge&&h('div',{'data-rep-bridge':row.target.repBridge.kind},
             h('p',null,({
                 build_above_range:'Build extra reps before the next available load',
@@ -423,8 +427,8 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
         showLast&&row.kind==='working'&&h('p',{'data-last-performance':true},last?
             'Last · '+target(last.actual)+' · '+new Date(last.finishedAt).toLocaleDateString()+
                 (last.actual.pain?' · pain reported':''):'No verified matching previous set'+(lastLimited?' in reviewed history':'')),
-        previous&&h('p',{'data-previous-set-rir':true},'Previous set RIR: '+(previous.actual.rir??'Not recorded')),
-        h(UiTag,null,label(row.status)),
+        previous&&h('p',{'data-previous-set-rir':true,className:'wpb-rewrite-support'},'Previous set RIR: '+(previous.actual.rir??'Not recorded')),
+        row.status!=='pending'&&h(UiTag,null,label(row.status)),
         done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
         groupBlocked&&h('p',{'data-group-order-blocked':true},'Complete or skip the next set in the exercise sequence first.'),
         extensionBlocked&&h('p',{'data-extension-order-blocked':true},'Complete or stop the current amplifier stage first.'),
@@ -438,33 +442,36 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
             for(const [key] of actualFlags){if(f.has(key))actual[key]=true;else delete actual[key];}
             onEvent(done?'edit_actual':'complete',row.id,actual);
         }},
-        h(OriginalSetControls,{narrowSet:true,warm:row.kind==='warmup',sub:row.kind==='extension',done,palette,
-            className:'wpb-rewrite-set-inputs'},
-            h('span',{className:'mono wpb-set-index','aria-label':row.kind==='working'?'Set '+row.position:label(row.kind)},row.kind==='warmup'?'W'+row.position:row.kind==='extension'?'+'+row.stage:row.position),
+        h(OriginalSetControls,{expressive:true,className:'wpb-rewrite-set-inputs'},
+            activeRow?h('span',{className:'mono wpb-m3-set-index','aria-hidden':true},rowNumber):
+                action(rowNumber,()=>setOptionsOpen(value=>!value),busy,'text',{className:'mono wpb-m3-set-index',
+                    'aria-label':rowName+' options','aria-expanded':optionsOpen,'aria-controls':optionsId}),
             h('div',{'data-pi-reference':true},
                 displayed&&!done&&row.kind!=='extension'&&Number.isFinite(displayed.load)&&displayed.unit===row.target.unit?
-                    h(UiAction,{type:'button',variant:'text',disabled:busy,className:'mono wpb-set-reference wpb-set-target-action',
+                    h(UiAction,{type:'button',variant:'text',disabled:busy,className:'mono wpb-m3-set-reference',
                         'data-reference-action':showLast&&row.kind==='working'?'last':'target',
                         'aria-label':(showLast&&row.kind==='working'?'Apply previous weight ':'Use target ')+displayed.load+' '+row.target.unit+' to set '+row.position,
                         onClick:e=>{const input=e.currentTarget.closest('form')?.elements.namedItem('load');if(input&&!input.disabled&&!input.readOnly)input.value=String(displayed.load);}},
-                        h('span',null,displayed.load),h('span',{className:'wpb-target-reps'},'×'+displayed.reps)):
-                    h('span',{className:'mono wpb-set-reference'},displayed?displayed.load+' × '+displayed.reps:'— No match'),
-                !showLast&&row.target.rir!=null&&h('small',{'data-target-effort':true},row.target.rir+' RIR')),
-            h('div',{className:'wpb-b965-layout-19'},
-                h(UiField,{bare:true,className:'mono wpb-num-input',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
+                        h('span',null,displayed.load),h('span',null,'×'+displayed.reps),
+                        (!showLast||row.kind!=='working')&&row.target.rir!=null&&h('small',{'data-target-effort':true},row.target.rir+' RIR')):
+                    h('span',{className:'mono wpb-m3-set-reference'},displayed?displayed.load+' × '+displayed.reps:'—')),
+            h('div',null,
+                h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
                     'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',defaultValue:(row.actual??row.target).load})),
-            h('div',{className:'wpb-set-reps wpb-layout-flex-one wpb-s956-minwidth-0'},
-                h(UiField,{bare:true,className:'mono wpb-num-input',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
+            h('div',null,
+                h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
                     'aria-label':'Reps',disabled:busy,defaultValue:(row.actual??row.target).reps})),
-            h('div',{className:'wpb-set-actions wpb-b965-layout-20'},
-                h(UiAction,{variant:'primary',className:'wpb-set-complete wpb-rewrite-log-submit',type:'submit',disabled:busy,'aria-label':done?'Save actual':'Complete set'},
-                    h(Check,{size:17,strokeWidth:3,'aria-hidden':true}),h('span',{className:'wpb-rewrite-log-action-label'},done?'Save actual':'Complete set')))),
-        h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
-        h('details',null,h('summary',null,'Set feedback'),
-            actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
+            h(UiAction,{variant:activeRow?'primary':'tonal',className:'wpb-rewrite-log-submit',type:'submit',disabled:busy,
+                'data-icon-only':true,'aria-label':done?'Save actual':'Complete set'},
+                h(done?Pencil:Check,{size:19,strokeWidth:2.5,'aria-hidden':true}))),
+        h('div',{className:'wpb-m3-row-details',id:optionsId,hidden:!activeRow&&!optionsOpen},
+            h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
+            h('div',{className:'wpb-m3-set-options'},
+                h('details',null,h('summary',null,'Set feedback'),
+                    actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
+                row.status==='pending'&&action(row.kind==='extension'?'Stop extensions':'Skip set',
+                    ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy,'text'))),
         ),
-        row.status==='pending'&&!groupBlocked&&!extensionBlocked&&action(row.kind==='extension'?'Stop extensions':'Skip set',
-            ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy||undoBlocked));
 }
 const metricNames={heaviestLoad:'Heaviest load',estimated1RM:'Estimated 1RM',totalLoadVolume:'Total load volume',
@@ -1641,6 +1648,11 @@ export function RewriteTrainingScreen({session}){
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
+    const workingRows=active?.rows.filter(row=>row.kind==='working')??[];
+    const remainingWorking=workingRows.filter(row=>row.status==='pending').length;
+    const completedWorking=workingRows.filter(row=>row.status==='performed').length;
+    const omittedWorking=workingRows.length-remainingWorking-completedWorking;
+    const canFinishWorkout=active&&!busy&&!active.rows.some(row=>row.status==='pending');
     const focusRow=nextWorkoutFocusRow(active);
     const pendingExtension=active?.rows.find(r=>r.kind==='extension'&&r.status==='pending');
     const focusGroup=focusRow?groupFor(active,focusRow.id):null;
@@ -2081,7 +2093,9 @@ export function RewriteTrainingScreen({session}){
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
         h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
-            h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage&&!PROGRESS_PAGES[page]?()=>changePage(parentPage):null}),
+            h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage&&!PROGRESS_PAGES[page]?()=>changePage(parentPage):null,
+                actions:page==='Workout'&&active?h(UiAction,{className:'wpb-m3-finish',variant:'primary',onClick:()=>event('finish'),
+                    disabled:!canFinishWorkout,'aria-label':'Finish workout'},'Finish',h('span',null,' workout')):null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
@@ -2482,15 +2496,15 @@ export function RewriteTrainingScreen({session}){
                 review:historyCorrection?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?historyCorrection:null,
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
-        page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
+        page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',{className:'wpb-m3-workout-logger'},
             h(WorkoutExerciseRail,{data:railRows,exIdx:Math.max(0,railRows.findIndex(r=>r.id===(railSlot??focusRow?.identity.slotId))),disabled:busy,onSelect:i=>{
                 const slot=railRows[i]?.id;if(!slot)return;setRailSlot(slot);setFocusMode(false);
                 requestAnimationFrame(()=>{const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]')??[])].find(el=>el.dataset.workoutSlot===slot);if(root&&row)root.scrollTop+=row.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-8;});
             }}),
             h('div',{className:'wpb-rewrite-workout-progress'},
-                h('strong',null,active.rows.filter(r=>r.kind==='working'&&r.status==='performed').length+' working sets completed'),
-                h('progress',{value:active.rows.filter(r=>r.kind==='working'&&r.status!=='pending').length,max:Math.max(1,active.rows.filter(r=>r.kind==='working').length),'aria-label':'Working sets resolved, including omissions'}),
-                h('p',{className:'wpb-rewrite-support'},active.rows.filter(r=>r.kind==='working'&&r.status==='pending').length+' working sets remaining · '+active.rows.filter(r=>r.kind==='working'&&r.status==='skipped').length+' skipped or omitted')),
+                h('strong',null,completedWorking+' of '+workingRows.length+' working sets logged'),
+                h('p',null,remainingWorking+' remaining'+(omittedWorking?' · '+omittedWorking+' skipped or omitted':'')),
+                h('progress',{value:workingRows.length-remainingWorking,max:Math.max(1,workingRows.length),'aria-label':'Working sets resolved, including omissions'})),
             
             h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display'},
                 action(focusMode?'Show all exercises':'Focus mode',()=>setFocusMode(v=>!v),busy,'tonal',{'aria-pressed':focusMode}),
@@ -2498,15 +2512,12 @@ export function RewriteTrainingScreen({session}){
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
-            h(UiCard,{as:'section',className:'wpb-rewrite-rest-card','aria-label':'Rest timer','data-idle':String(!active.timer)},h('div',null,h('h3',null,'Rest timer'),
+            h(UiCard,{as:'section',className:'wpb-rewrite-rest-card','aria-label':'Rest timer','data-idle':String(!active.timer)},
+                h('div',{className:'wpb-m3-rest-readout'},h('h3',null,'Rest timer'),
                 clock?.status==='workout_clock_ready'&&clock.remainingSeconds!==null&&h('strong',{className:'wpb-rewrite-clock-digits','aria-hidden':true},Math.floor(clock.remainingSeconds/60)+':'+String(clock.remainingSeconds%60).padStart(2,'0')),
                 h('p',{'data-rest-timer':true,className:'wpb-rewrite-rest-readout'},clock?.status==='workout_clock_ready'?
                     (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'+(clock.paused?' · Paused':'')):
-                    (clock?.reason?label(clock.reason):'Clock review required')),
-                h('details',null,h('summary',null,'Rest alert settings'),
-                    typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
-                        ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
-                    h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.')),
+                    (clock?.reason?label(clock.reason):'Clock review required'))),
                 clock?.status==='workout_clock_ready'&&active.timer&&h('div',null,
                     h(WorkoutRestActions,{disabled:busy||clock.remainingSeconds===null,paused:clock.paused===true,
                         onReset:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')?
@@ -2517,7 +2528,7 @@ export function RewriteTrainingScreen({session}){
                             delta=>adjustRest(Math.max(0,Math.min(900,clock.remainingSeconds+delta))):undefined,
                         onSkip:()=>adjustRest(undefined,true)}),
                     !active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&
-                        h('div',null,
+                        h('details',null,h('summary',null,'Set rest time'),
                         h('form',{key:JSON.stringify(active.timer),onSubmit:e=>{
                             e.preventDefault();
                             const value=new FormData(e.currentTarget).get('remainingSeconds');
@@ -2531,7 +2542,11 @@ export function RewriteTrainingScreen({session}){
                     action('Restart remaining rest',()=>recover('restart_remaining'),busy),
                     active.rows.some(r=>r.kind==='extension'&&r.status==='pending')||active.timer?.executionGroupId&&active.timer.nextRowId?
                         h('p',null,'Restart remaining rest to preserve the active exercise sequence.'):
-                        action('Dismiss countdown',()=>recover('dismiss_countdown'),busy)))),
+                        action('Dismiss countdown',()=>recover('dismiss_countdown'),busy)),
+                h('details',null,h('summary',null,'Rest alerts'),
+                    typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
+                        ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
+                    h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.'))),
             screen.view.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
             visibleRows.map((row,index)=>{
                 const id=row.identity.exerciseId,first=visibleRows.findIndex(r=>r.identity.exerciseId===id)===index;
@@ -2564,7 +2579,7 @@ export function RewriteTrainingScreen({session}){
                     firstSlot&&issued?.amplifierReentry&&h('p',null,'Amplifier reentry after verified tolerated straight-set exposures.'),
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
-                    firstSlot&&h(OriginalSetHeader,{targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,narrowSet:true,palette:THEMES[frameTheme].palette,disabled:busy}),
+                    firstSlot&&h(OriginalSetHeader,{expressive:true,targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,disabled:busy}),
                     h(WorkoutRow,{row,busy,onEvent:event,activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
@@ -2574,8 +2589,7 @@ export function RewriteTrainingScreen({session}){
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true}));
             }),
-            h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy)),
-            action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary')))),
+            h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy))))),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),
         h(TabBar,{view:PRIMARY_TAB[page]??'home',disabled:busy,onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}}));
 

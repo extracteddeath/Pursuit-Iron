@@ -1070,6 +1070,12 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>host.querySelector('[data-coach-workspace="auto_coach"]'),'coach workspace');
             check(host.querySelector('main').dataset.rewritePage==='Coach'&&!button('Optimize'),'coach has separate navigation and no program editor');
             check(same(w,await store.read()),'coach navigation is read only');
+            const intent=await waitFor(()=>host.querySelector('[data-coach-preference-summary]'),'saved coach intent');
+            check(intent.textContent.includes('Split')&&intent.textContent.includes('Volume approach'),'coach displays saved preferences separately from permissions');
+            const beforeEvidence=structuredClone(await store.read());
+            (await waitFor(()=>button('Review training evidence'),'review coach evidence')).click();
+            await waitFor(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false','coach evidence read settled');
+            check(same(beforeEvidence,await store.read()),'evidence read cannot modify training');
             await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
             check(host.querySelector('[data-coach-summary]').textContent.includes('Next assessment at a completed training boundary.'),'unassessed plan does not claim assessment');
             const permissionGrid=await waitFor(()=>host.querySelector('.wpb-rewrite-permission-grid'),'coach permission controls');

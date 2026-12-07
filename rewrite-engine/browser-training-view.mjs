@@ -1332,6 +1332,27 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
         active?action('Resume workout',onWorkout,busy,'primary'):!boundary&&action('View training plan',onPlan,busy,'primary'),
         action('Program management',onProgram,busy,'text'));
 }
+// Read-only athlete intent. Renewal consumes the verified saved recipe;
+// generic editing would require a separate reviewed recipe migration.
+function CoachPreferenceSummary({plan}){
+    const p=plan.preferences??{},focus=Array.isArray(p.focus)?p.focus:
+        Object.entries(p.musclePriorities??{}).filter(([,value])=>['high','specialization','primary'].includes(value)).map(([id])=>id);
+    const fields=[
+        ['Goal',typeof p.goal==='string'?label(p.goal):null],
+        ['Split',typeof p.split==='string'?publicSplitName(p.split):null],
+        ['Days per week',Number.isInteger(p.days)?p.days:null],
+        ['Session time limit',Number.isFinite(p.minutes)?p.minutes+' min':null],
+        ['Volume approach',typeof p.volumeApproach==='string'?label(p.volumeApproach):null],
+        ['Muscle focus',focus.length?focus.map(label).join(', '):null],
+        ['Equipment',Array.isArray(p.equipment)&&p.equipment.length?p.equipment.map(label).join(', '):null]
+    ];
+    return h('div',{'data-coach-preference-summary':true},
+        h('p',{className:'wpb-rewrite-support'},'These are the saved programming choices, not a new prescription. Existing issued and completed workouts stay protected.'),
+        h('dl',{className:'wpb-rewrite-review-metrics'},fields.map(([name,value])=>h('div',{key:name},
+            h('dt',null,name),h('dd',null,value??'Not recorded')))),
+        plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal&&h('p',null,'A saved next-round configuration requires a separate review at the completed boundary.'),
+        h('p',{className:'wpb-rewrite-support'},'Coaching permissions can be reviewed below. General future-block preference editing is not yet connected to a reviewed reconstruction transaction.'));
+}
 function CoachSettings({mode,busy,onReview}){
     const [preset,setPreset]=useState(mode.preset);
     const [permissions,setPermissions]=useState(()=>Object.fromEntries(mode.permissions.map(p=>[p.id,p.enabled])));
@@ -2324,11 +2345,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             v.plan.constructionRecipe?
                 h('div',null,
                     h('p',{className:'wpb-rewrite-support'},'Review programming without changing completed or issued workouts.'),
+                    h('dl',{className:'wpb-rewrite-review-metrics','data-reconstruction-scope':true},
+                        h('div',null,h('dt',null,'Unissued weeks eligible for review'),h('dd',null,v.plan.weeks.filter(w=>w.status==='planned').length)),
+                        h('div',null,h('dt',null,'Issued or completed weeks protected'),h('dd',null,v.plan.weeks.filter(w=>w.status!=='planned').length))),
+                    active&&h('p',null,'Finish or resolve your active workout before reviewing program changes.'),
                     h('div',{className:'wpb-rewrite-management-actions'},
                         ['optimize','refresh'].map(op=>h('div',{key:op,className:'wpb-rewrite-management-option'},
                             h('strong',null,label(op)),
-                            h('p',null,op==='optimize'?'Review the saved program for improvements.':'Rebuild unissued weeks using the saved programming choices.'),
-                            action(label(op),()=>reviewReconstruction(op),busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),'tonal')))),
+                            h('p',null,op==='optimize'?'Review potential improvements using the saved programming choices.':'Reconstruct eligible future weeks using the saved recipe.'),
+                            action(label(op),()=>reviewReconstruction(op),busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),op==='optimize'?'primary':'tonal')))),
+                    h('p',{className:'wpb-rewrite-support'},'Both actions show actual proposed weeks and dose changes before you approve. No changes are saved by requesting a review.'),
                     !v.plan.weeks.some(w=>w.status==='planned')&&h('p',{className:'wpb-rewrite-support'},'No unissued weeks to update.'),
                     h('details',null,h('summary',null,'Start a separate copy'),
                         h('p',null,'Restart and Duplicate create a separate plan with flexible scheduling. Your source plan is retained.'),
@@ -2352,6 +2378,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 v.plan.legacyContinuousRehearsal&&v.plan.continuous.preset==='auto_coach'&&!v.plan.legacyQueuedRenewal?
                     h(QueuedTopologyReview,{key:v.plan.id+':'+v.plan.revision,busy,onReview:reviewNextBlock}):
                     action('Review next training block',()=>reviewNextBlock(),busy,'primary'))),
+        v&&page==='Coach'&&v.mode.canConfigure&&section('Saved training preferences',h(CoachPreferenceSummary,{plan:v.plan})),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Coach'&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&

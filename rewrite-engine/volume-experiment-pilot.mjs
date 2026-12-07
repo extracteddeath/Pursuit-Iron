@@ -89,7 +89,9 @@ export async function runVolumeExperimentBrowserPilot(){
         await click('Plan');
         await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Plan"]'),'Plan settled');
         (await wait(()=>host.querySelector('main[data-rewrite-page="Plan"] [data-rewrite-destination="Program"]:not(:disabled)'),'Open full program')).click();
-        await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Program"]')&&panel(),'volume panel');
+        await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Program"]'),'Program settled');
+        await click('Open coaching workspace');
+        await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]')&&panel(),'volume panel');
     };
     const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
     const reopen=async()=>{unmount();store.close();store=await open();await mount();};

@@ -2375,10 +2375,12 @@ export function RewriteTrainingScreen({session}){
                         ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
                     h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.')),
                 clock?.status==='workout_clock_ready'&&active.timer&&h('div',null,
+                    h(WorkoutRestActions,{disabled:busy||clock.remainingSeconds===null,
+                        onBump:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')?
+                            delta=>adjustRest(Math.max(0,Math.min(900,clock.remainingSeconds+delta))):undefined,
+                        onSkip:()=>adjustRest(undefined,true)}),
                     !active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&
                         h('div',null,
-                        h(WorkoutRestActions,{disabled:busy||clock.remainingSeconds===null,
-                            onBump:delta=>adjustRest(Math.max(0,Math.min(900,clock.remainingSeconds+delta)))}),
                         h('form',{key:JSON.stringify(active.timer),onSubmit:e=>{
                             e.preventDefault();
                             const value=new FormData(e.currentTarget).get('remainingSeconds');
@@ -2386,8 +2388,7 @@ export function RewriteTrainingScreen({session}){
                         }},
                         h('label',null,'Set remaining rest (seconds)',h(UiField,{name:'remainingSeconds',type:'number',
                             min:0,max:900,step:1,required:true,disabled:busy,defaultValue:clock.remainingSeconds})),
-                        action('Apply rest time',undefined,busy,'tonal',{type:'submit'}))),
-                    action('Dismiss rest',()=>adjustRest(undefined,true),busy)),
+                        action('Apply rest time',undefined,busy,'tonal',{type:'submit'})))),
                 clock?.status==='workout_clock_unresolved'&&h('div',null,
                     h('p',null,label(clock.reason)),
                     action('Restart remaining rest',()=>recover('restart_remaining'),busy),

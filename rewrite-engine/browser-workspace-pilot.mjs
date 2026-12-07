@@ -634,6 +634,11 @@ export async function runBrowserWorkspacePilot(){
             uiSample=sample(2000);
             await waitFor(()=>timerText()===(initialClock.remainingSeconds-1)+' seconds remaining','rendered countdown advances without a workout write');
             check(same(saved,await store.read()),'countdown presentation is read only');
+            const originalRestActions=host.querySelector('.wpb-rest-actions');
+            check(originalRestActions&&['Reduce rest by 15 seconds','Add 15 seconds to rest','Skip rest'].every(name=>{
+                const control=originalRestActions.querySelector('button[aria-label="'+name+'"]');
+                return control&&!control.disabled&&control.getBoundingClientRect().width>0;
+            }),'original rest actions expose the guarded adjustment and dismissal commands');
             const restInput=await waitFor(()=>[...host.querySelectorAll('input')].find(i=>i.name==='remainingSeconds'&&!i.disabled),'rendered manual rest adjustment');
             restInput.value='75';restInput.form.requestSubmit();
             await waitFor(()=>timerText()==='75 seconds remaining','rendered adjusted countdown');

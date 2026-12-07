@@ -1,4 +1,4 @@
-import {createElement as h,useEffect,useId,useRef,useState,useMemo} from 'react';
+import {createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
 import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp} from 'lucide-react';
@@ -1461,6 +1461,7 @@ const DEFAULT_BUILDER_CHOICES={name:'',operation:'create_program',preset:'auto_c
     liveAdjustmentEnabled:false,adaptiveRestEnabled:false,
     strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]};
 const DEFAULT_BUILDER_LIFT={dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'};
+const CREATION_OPERATIONS=['create_program','create_cycle','create_continuous'];
 
 function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,setLift}){
     const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
@@ -1618,7 +1619,7 @@ function QueuedRoundConsent({review,busy,onApply}){
             queuedDoseLossFingerprint:t.doseLossFingerprint}),busy||!preferences||!dose,'primary'));
 }
 
-export function RewriteTrainingScreen({session}){
+export function RewriteTrainingScreen({session,builderDraftStore}){
     const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
         [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[settingsFocus,setSettingsFocus]=useState(null),
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),[planSessionDetail,setPlanSessionDetail]=useState(null),[railSlot,setRailSlot]=useState(null),
@@ -1646,15 +1647,32 @@ export function RewriteTrainingScreen({session}){
     const [restVibration,setRestVibration]=useState(false);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
-    const [builderChoices,setBuilderChoices]=useState(null);
-    const [builderLift,setBuilderLift]=useState(null);
-    const hasBuilderDraft=builderChoices!==null||builderLift!==null;
+    const loadBuilderDraft=()=>({session,value:builderDraftStore?.read()??null});
+    const [draftState,setDraftState]=useState(loadBuilderDraft);
+    const [draftStorageIssue,setDraftStorageIssue]=useState(null);
+    const builderDraft=draftState.session===session?draftState.value:null;
+    const hasBuilderDraft=builderDraft!==null;
+    const draftWasApplied=Boolean(builderDraft?.applyingPlanId&&screen?.library?.some(plan=>plan.id===builderDraft.applyingPlanId));
+    function editBuilderDraft(field,fallback,update){
+        setDraftState(previous=>{
+            const value=previous.session===session?previous.value:null;
+            const draft={choices:value?.choices??null,lift:value?.lift??null};
+            return {session,value:{...draft,[field]:update(draft[field]??fallback)}};
+        });
+    }
     function showBuilder(open){
         setBuilderOpen(open);setSettingsReview(null);setBuilderFailure(null);
     }
     function resetBuilderDraft(){
-        showBuilder(false);setBuilderChoices(null);setBuilderLift(null);
+        showBuilder(false);setDraftState({session,value:null,clear:hasBuilderDraft});
     }
+    useLayoutEffect(()=>{
+        if(draftState.session!==session||!builderDraftStore)return;
+        if(draftWasApplied){resetBuilderDraft();return;}
+        const saved=builderDraftStore.write(draftState.value);
+        const issue=draftState.value?'Could not save this draft for reload.':draftState.clear?'Could not clear the stored draft.':null;
+        setDraftStorageIssue(saved?null:issue);
+    },[draftState,session,builderDraftStore,draftWasApplied]);
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
     const creatingPlan=page==='Program'&&builderOpen&&!!screen&&!active;
@@ -1702,7 +1720,7 @@ export function RewriteTrainingScreen({session}){
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);
-        resetBuilderDraft();
+        showBuilder(false);setDraftState(loadBuilderDraft());
         setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
@@ -2054,13 +2072,24 @@ export function RewriteTrainingScreen({session}){
             else if(result.reason==='SAVED_CONSTRUCTION_STALE')setMessage('The saved construction no longer matches the current program. Your training is unchanged; a verified reconstruction mapping is required before '+label(operation)+'.');
         });
     };
-    const applySettings=(queuedConsent={})=>run(()=>session.acceptPlanSettings({accepted:true,
-        fingerprint:settingsReview.approvalFingerprint,...queuedConsent}),result=>{
-        if(['transaction_committed','transaction_already_applied'].includes(result.status)){
-            setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setBuilderOpen(false);
-            if(['create_program','create_cycle','create_continuous'].includes(settingsReview.proposal.operation))resetBuilderDraft();
-        }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setSettingsReview(null);
-    });
+    const applySettings=(queuedConsent={})=>{
+        const creating=CREATION_OPERATIONS.includes(settingsReview.proposal.operation);
+        return run(()=>{
+            if(creating&&builderDraft){
+                // Match a committed plan after an interrupted Apply. There is
+                // no stored approval and reopening always requires a new review.
+                const value={...builderDraft,applyingPlanId:settingsReview.proposal.plan.id};
+                builderDraftStore?.write(value);
+                setDraftState({session,value});
+            }
+            return session.acceptPlanSettings({accepted:true,fingerprint:settingsReview.approvalFingerprint,...queuedConsent});
+        },result=>{
+            if(['transaction_committed','transaction_already_applied'].includes(result.status)){
+                setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setBuilderOpen(false);
+                if(creating)resetBuilderDraft();
+            }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setSettingsReview(null);
+        });
+    };
     const undoSettings=()=>run(()=>session.undoPlanSettings({accepted:true,workspaceRevision:screen.workspaceRevision}),result=>{
         if(['transaction_undone','transaction_already_applied'].includes(result.status)){
             setUndoRevision(null);setSettingsReview(null);setComparison(null);
@@ -2144,6 +2173,7 @@ export function RewriteTrainingScreen({session}){
         }),
         page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
         message&&h('p',{role:'status'},message),
+        draftStorageIssue&&(page==='Program'||page==='Home'&&screen?.library?.length===0)&&h('p',{role:'status'},draftStorageIssue),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),
         dueRestAlert&&h(UiCard,{className:'wpb-rewrite-card','data-rest-alert':true},
             h('p',{role:'status'},'Rest complete · '+(active.rows.find(r=>r.id===dueRestAlert.nextRowId)?.identity.exerciseId?
@@ -2217,8 +2247,8 @@ export function RewriteTrainingScreen({session}){
             action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary')),
         creatingPlan&&h('div',{className:'wpb-rewrite-creation'},
             !visibleSettings&&h(BuilderForm,{busy,onReview:reviewCreation,failedReview:builderFailure,
-                choices:builderChoices??DEFAULT_BUILDER_CHOICES,setChoices:update=>setBuilderChoices(current=>update(current??DEFAULT_BUILDER_CHOICES)),
-                lift:builderLift??DEFAULT_BUILDER_LIFT,setLift:update=>setBuilderLift(current=>update(current??DEFAULT_BUILDER_LIFT))}),
+                choices:builderDraft?.choices??DEFAULT_BUILDER_CHOICES,setChoices:update=>editBuilderDraft('choices',DEFAULT_BUILDER_CHOICES,update),
+                lift:builderDraft?.lift??DEFAULT_BUILDER_LIFT,setLift:update=>editBuilderDraft('lift',DEFAULT_BUILDER_LIFT,update)}),
             hasBuilderDraft&&!visibleSettings&&h('details',{className:'wpb-rewrite-draft-discard'},
                 h('summary',null,'Discard draft'),h('p',null,'Clear the choices for this unfinished plan?'),
                 action('Discard plan draft',resetBuilderDraft,busy,'text'))),

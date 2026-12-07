@@ -46,6 +46,7 @@ export async function openAuthorizedRewriteTraining({storage,indexedDB,ownership
         }
         const controller=createBrowserTrainingController(store);
         return {status:'rewrite_bootstrap_ready',allowLegacy:false,allowRewrite:true,
+            builderDraftScope:authority.receipt.approvalFingerprint,
             selectedPlanId:workspace.legacyLibraryMaterialization?.selectedPlanId??null,
             controller,close:()=>store.close()};
     }catch(error){store?.close();return refused(error?.code??error?.message??'REWRITE_BOOTSTRAP_FAILED');}

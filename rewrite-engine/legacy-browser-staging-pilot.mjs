@@ -548,6 +548,25 @@ try{
             await visible('.wpb-rewrite-builder');
             assert.equal(await page.$eval('.wpb-rewrite-builder',form=>
                 [...form.querySelectorAll('label')].find(label=>label.firstChild?.textContent==='Experience').querySelector('select').value),'advanced');
+            await setBuilderField('Exercise','barbell_bench');
+            await setBuilderField('Required working sets','');
+            await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+            await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
+            await page.evaluate(()=>fetch('/__startup-network?blocked=1',{method:'POST'}));
+            try{
+                await page.reload({waitUntil:'load'});
+                await clickText('Resume plan draft');
+                await visible('.wpb-rewrite-builder');
+                const draft=await page.$eval('.wpb-rewrite-builder',form=>{
+                    const value=title=>[...form.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title).querySelector('input,select').value;
+                    return {name:value('Plan name'),experience:value('Experience'),lift:value('Exercise'),sets:value('Required working sets')};
+                });
+                assert.deepEqual(draft,{name:'',experience:'advanced',lift:'barbell_bench',sets:''});
+                assert.equal(await page.$('[data-settings-review]'),null);
+                assert.deepEqual(await probe(),genesis);
+            }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
+            await setBuilderField('Exercise','');
+            await setBuilderField('Required working sets','3');
             await setBuilderField('Plan name','Constrained high volume review');
             await setBuilderField('Volume approach','high_volume');
             await setBuilderField('Weekly split','ppl');
@@ -619,8 +638,13 @@ try{
             }),{minutes:'55',lifts:2});
             await page.click('.wpb-rewrite-draft-discard>summary');
             await clickText('Discard plan draft');
+            const noStoredBuilderDraft=()=>page.evaluate(async()=>{
+                const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                return sessionStorage.getItem(PLAN_BUILDER_DRAFT_KEY)===null;
+            });
             await clickText('Create plan');
             await visible('[data-plan-creation]');
+            assert.equal(await noStoredBuilderDraft(),true);
             assert.deepEqual(await page.evaluate(()=>{
                 const builder=document.querySelector('.wpb-rewrite-builder');
                 return {name:[...builder.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input').value,
@@ -628,7 +652,7 @@ try{
             }),{name:'',lifts:0});
             assert.deepEqual(await probe(),genesis);
             console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({constrainedReview:true,cancelUnchanged:true,actualHardFailure:true,explicitTimeChange:true,
-                resumedDraft:true,explicitDiscard:true,trainingUnchanged:true}));
+                resumedDraft:true,offlineDraftReopen:true,explicitDiscard:true,trainingUnchanged:true}));
             await page.evaluate(()=>{
                 const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Fresh install verification');
@@ -637,14 +661,29 @@ try{
             });
             await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
             await visible('[data-settings-review]');
-            await clickText('Apply reviewed plan');
+            await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Apply reviewed plan'&&!b.disabled));
+            const interruptedApply=await page.evaluate(async()=>{
+                const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                [...document.querySelectorAll('button')].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled).click();
+                return sessionStorage.getItem(PLAN_BUILDER_DRAFT_KEY);
+            });
             await page.waitForFunction(()=>!document.querySelector('[data-settings-review]')&&document.body.textContent.includes('Fresh install verification'),{timeout:30000});
             const saved=await probe();
+            assert.equal(await noStoredBuilderDraft(),true);
             assert.equal(saved.workspace.plans.length,1);
             assert.equal(saved.workspace.selectedTrainingPlanId,saved.workspace.plans[0].id);
             assert.equal(saved.workspace.plans[0].preferences.name,'Fresh install verification');
+            assert.equal(JSON.parse(interruptedApply).draft.applyingPlanId,saved.workspace.plans[0].id);
             assert.deepEqual(saved.marker,genesis.marker);
             assert.equal(saved.old,null);assert.equal(saved.live,null);
+            await page.evaluate(async raw=>{
+                const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                sessionStorage.setItem(PLAN_BUILDER_DRAFT_KEY,raw);
+            },interruptedApply);
+            await page.reload({waitUntil:'load'});
+            await navigate(page,'Program');
+            assert.deepEqual(await probe(),saved);
+            assert.equal(await noStoredBuilderDraft(),true);
             // Create a second plan, then explicitly select the first.
             // Cold reopen must show its real next session, not a library-only screen.
             await clickText('Create plan');
@@ -775,7 +814,7 @@ try{
                     await target.waitForFunction(title=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===title&&!b.disabled),{timeout:30000},title);
                     await target.evaluate(title=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled).click(),title);
                 };
-                const password=async(title,value)=>target.evaluate(({title,value})=>{
+                const setInput=async(title,value)=>target.evaluate(({title,value})=>{
                     const field=[...document.querySelectorAll('label')].find(l=>l.textContent===title).querySelector('input');
                     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
                     field.dispatchEvent(new Event('input',{bubbles:true}));
@@ -790,17 +829,24 @@ try{
                 const before=await read();
                 assert.equal(before.workspace.revision,0);
                 assert.notEqual(before.workspace.engineAuthority.operationId,selected.workspace.engineAuthority.operationId);
+                const storedDraft=()=>target.evaluate(async()=>{
+                    const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                    return sessionStorage.getItem(PLAN_BUILDER_DRAFT_KEY);
+                });
+                await click('Create your first plan');await wait('.wpb-rewrite-builder');
+                await setInput('Plan name','Draft before backup restore');
                 await navigate(target,'Data');await wait('[data-workspace-backup]');
+                assert.equal(JSON.parse(await storedDraft()).draft.choices.name,'Draft before backup restore');
                 await target.evaluate(bytes=>{
                     const input=document.querySelector('[data-workspace-backup] input[type=file]');
                     const transfer=new DataTransfer();
                     transfer.items.add(new File([bytes],'pursuit-transfer.json',{type:'application/json'}));
                     input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
                 },exported.backup);
-                await password('Passphrase for selected file',transferPassword);
+                await setInput('Passphrase for selected file',transferPassword);
                 await click('Review restore');await wait('[data-fresh-device-adoption]');
                 assert.deepEqual(await read(),before);
-                await password('Safety-copy passphrase (12 or more characters)',transferPassword);
+                await setInput('Safety-copy passphrase (12 or more characters)',transferPassword);
                 await click('Prepare current safety copy');
                 await wait('[data-restore-review] a[download]');
                 await target.click('[data-restore-review] a[download]');
@@ -814,10 +860,11 @@ try{
                 assert.deepEqual(restored.workspace.history,selected.workspace.history);
                 assert.equal(restored.workspace.selectedTrainingPlanId,selected.workspace.selectedTrainingPlanId);
                 assert.equal(restored.legacy,null);
+                assert.equal(await storedDraft(),null);
                 await target.reload({waitUntil:'load'});await wait('[data-next-session]');
                 assert.deepEqual(await read(),restored);
                 assert.deepEqual(await probe(),selected);
-                console.log('REWRITE_FRESH_DEVICE_ADOPTION_BROWSER',JSON.stringify({reviewed:true,safetyCopy:true,localAuthorityPreserved:true,sourceUnchanged:true,exactPlans:true,coldReopen:true}));
+                console.log('REWRITE_FRESH_DEVICE_ADOPTION_BROWSER',JSON.stringify({reviewed:true,safetyCopy:true,localAuthorityPreserved:true,sourceUnchanged:true,exactPlans:true,coldReopen:true,draftCleared:true}));
             }finally{await destination.close();}
             // Losing a marker after actual training-plan creation must not
             // manufacture new authority or silently open the old engine.
@@ -827,7 +874,8 @@ try{
             const refused=await probe();
             assert.deepEqual(refused.workspace,selected.workspace);assert.equal(refused.marker,null);
             assert.equal(refused.old,null);assert.equal(refused.live,null);
-            console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,durableSelection:true,offlineReopen:true,missingFenceBlocked:true,legacyUntouched:true}));
+            console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,durableSelection:true,offlineReopen:true,
+                interruptedApplyReconciled:true,missingFenceBlocked:true,legacyUntouched:true}));
         }finally{await context.close();}
     }
     // Verify the real incumbent Settings navigation, queued-save boundary,

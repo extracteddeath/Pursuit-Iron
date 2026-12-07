@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {openBuilderDraftStore,PLAN_BUILDER_DRAFT_KEY} from './browser-builder-draft.mjs';
+import {normalizeBuilderChoices} from './browser-builder-choices.mjs';
+
+const inMemoryStorage=()=>{
+    const entries=new Map();
+    return {getItem:key=>entries.get(key)??null,setItem:(key,value)=>entries.set(key,value),removeItem:key=>entries.delete(key)};
+};
+const choices={name:'',operation:'create_continuous',preset:'auto_coach',goal:'manual',experience:'advanced',volumeApproach:'high_volume',
+    split:'ulppl',count:5,minutes:'',barbellCap:2,automaticPairing:'ordered_sequence',strengthStyle:'top_backoff',
+    allowBodyweight:false,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:true,liveAdjustmentEnabled:false,adaptiveRestEnabled:false,
+    equipment:[],musclePriorities:{forearms:'specialization'},phases:[{phase:'hypertrophy_accumulation',weeks:''}],
+    anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'}],excludedExerciseIds:['barbell_ohp']};
+const lift={dayId:'d3',exerciseId:'incline_db_press',sets:0,role:'secondary_strength'};
+
+test('an incomplete tab draft survives reload without becoming an executable plan',()=>{
+    const storage=inMemoryStorage(),scope='workspace-a',draft={choices,lift};
+    assert.equal(openBuilderDraftStore({scope,storage}).write(draft),true);
+    assert.deepEqual(openBuilderDraftStore({scope,storage}).read(),draft);
+    assert.notEqual(normalizeBuilderChoices(choices).status,'builder_ready');
+    assert.equal(openBuilderDraftStore({scope:'workspace-b',storage}).read(),null);
+    assert.equal(openBuilderDraftStore({scope,storage}).write(null),true);
+    assert.equal(openBuilderDraftStore({scope,storage}).read(),null);
+});
+
+test('a durable plan reconciles interrupted approval while a refused attempt leaves choices editable',()=>{
+    const storage=inMemoryStorage(),scope='workspace-a',draft={choices:null,lift,applyingPlanId:'reviewed-plan'};
+    assert.equal(openBuilderDraftStore({scope,storage}).write({...draft,approval:{accepted:true}}),true);
+    assert.deepEqual(openBuilderDraftStore({scope,committedPlanIds:['other-plan'],storage}).read(),draft);
+    assert.equal(openBuilderDraftStore({scope,committedPlanIds:['reviewed-plan'],storage}).read(),null);
+    assert.ok(!storage.getItem(PLAN_BUILDER_DRAFT_KEY).includes('approval'));
+});
+
+test('corrupt, unsupported, and inaccessible draft storage leave the editor usable',()=>{
+    const scope='workspace-a',storage=inMemoryStorage(),store=openBuilderDraftStore({scope,storage});
+    const writeRaw=raw=>storage.setItem(PLAN_BUILDER_DRAFT_KEY,raw);
+    for(const raw of ['{', 'x'.repeat(250001), JSON.stringify({version:2,scope,draft:{choices,lift}}),
+        JSON.stringify({version:1,scope,draft:{choices:{...choices,phases:[null]},lift}}),
+        JSON.stringify({version:1,scope,draft:{choices:{...choices,split:'constructor'},lift}})]){
+        writeRaw(raw);
+        assert.equal(store.read(),null);
+    }
+    const throwing=()=>{throw Error('storage unavailable');};
+    const blocked=openBuilderDraftStore({scope,storage:{getItem:throwing,setItem:throwing,removeItem:throwing}});
+    assert.equal(blocked.read(),null);
+    assert.equal(blocked.write({choices,lift}),false);
+    assert.equal(blocked.write(null),false);
+});

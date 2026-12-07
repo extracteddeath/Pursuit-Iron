@@ -542,12 +542,17 @@ try{
                     return [...form.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value===String(value);
                 },{timeout:30000},{title,value});
             };
+            const builderStep=async step=>{
+                await page.click('[data-builder-go-to="'+step+'"]');
+                await page.waitForFunction(step=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(step),{timeout:30000},step);
+            };
             await setBuilderField('Experience','advanced');
             await page.click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
             await clickText('Resume plan draft');
             await visible('.wpb-rewrite-builder');
             assert.equal(await page.$eval('.wpb-rewrite-builder',form=>
                 [...form.querySelectorAll('label')].find(label=>label.firstChild?.textContent==='Experience').querySelector('select').value),'advanced');
+            await builderStep(3);
             await setBuilderField('Exercise','barbell_bench');
             await setBuilderField('Required working sets','');
             await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
@@ -562,6 +567,8 @@ try{
                     return {name:value('Plan name'),experience:value('Experience'),lift:value('Exercise'),sets:value('Required working sets')};
                 });
                 assert.deepEqual(draft,{name:'',experience:'advanced',lift:'barbell_bench',sets:''});
+                assert.equal(await page.$eval('.wpb-rewrite-builder',form=>form.dataset.builderStep),'3');
+                assert.deepEqual(await page.$eval('.wpb-rewrite-builder',form=>[...form.querySelectorAll('fieldset:not([hidden]) legend')].map(x=>x.textContent)),['Required strength lifts','Training blocks']);
                 assert.equal(await page.$('[data-settings-review]'),null);
                 assert.deepEqual(await probe(),genesis);
             }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
@@ -581,9 +588,12 @@ try{
                     summary?.textContent.includes('3 days/week · 40 min/workout')&&builder.querySelectorAll('.wpb-rewrite-day-sequence>div').length===3&&
                     builder.scrollWidth<=builder.clientWidth+2;
             }),'compact builder groups, exact selected summary, weekly sequence and no horizontal overflow');
+            await builderStep(1);
             await capture(page,'fresh-plan-creation');
+            await builderStep(2);
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
+            await builderStep(4);
             await clickText('Review new plan');
             await visible('[data-constrained-session-review]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-constrained-session-review]').textContent.includes('reference shortfalls')));
@@ -601,6 +611,7 @@ try{
                 await page.waitForFunction(checked=>[...document.querySelectorAll('label')].find(l=>l.textContent==='Allow supersets')?.querySelector('input')?.checked===checked,{timeout:30000},checked);
             };
             await setPairPermission(true);
+            await builderStep(4);
             await clickText('Review new plan');
             await visible('[data-superset-advisory]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-superset-advisory]').textContent.includes('audited workout time remain unchanged')));
@@ -613,6 +624,7 @@ try{
             console.log('REWRITE_SUPERSET_ADVISORY_BROWSER',JSON.stringify({explicitPermission:true,reviewOnly:true,cancelUnchanged:true}));
             // An actually impossible authored workload must still fail,
             // even though estimated volume can now be reviewed separately.
+            await builderStep(3);
             await setBuilderField('Training day','d1');
             await setBuilderField('Exercise','barbell_bench');
             await setBuilderField('Required working sets','8');
@@ -620,6 +632,7 @@ try{
             await setBuilderField('Exercise','barbell_ohp');
             await setBuilderField('Required working sets','3');
             await clickText('Add lift exposure');
+            await builderStep(4);
             await clickText('Review new plan');
             await visible('[data-builder-feasibility]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-builder-feasibility]').textContent.includes('week 1')));
@@ -659,6 +672,7 @@ try{
                 field.dispatchEvent(new Event('input',{bubbles:true}));
                 field.dispatchEvent(new Event('change',{bubbles:true}));
             });
+            await builderStep(4);
             await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
             await visible('[data-settings-review]');
             await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Apply reviewed plan'&&!b.disabled));
@@ -696,6 +710,7 @@ try{
             await setBuilderField('Maximum minutes per workout','40');
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
+            await builderStep(4);
             await clickText('Review new plan');
             await visible('[data-constrained-session-review]');
             assert.deepEqual(await probe(),saved);
@@ -2400,6 +2415,8 @@ try{
                                     buttonNamed('Add block').click();
                                     await waitReady(()=>field('Phase 2'));
                                     changeField(field('Phase 2'),'peak');
+                                    doc.querySelector('[data-builder-go-to="4"]').click();
+                                    await waitReady(()=>builder.dataset.builderStep==='4');
                                     builder.requestSubmit();
                                     await waitReady(()=>doc.querySelector('[data-settings-review]'));
                                     check(JSON.stringify(await probe())===JSON.stringify(restored),'offline cycle preview preserves existing plan');

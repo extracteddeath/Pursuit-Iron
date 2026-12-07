@@ -1462,9 +1462,14 @@ const DEFAULT_BUILDER_CHOICES={name:'',operation:'create_program',preset:'auto_c
     strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]};
 const DEFAULT_BUILDER_LIFT={dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'};
 const CREATION_OPERATIONS=['create_program','create_cycle','create_continuous'];
+const BUILDER_STAGES=['Direction','Schedule & equipment','Priorities & preferences','Lifts & blocks','Review choices'];
+const BUILDER_GROUP_STAGE={'Training direction':0,'Weekly schedule':1,'Available equipment':1,'Training preferences':2,'Muscle priorities':2,'Excluded exercises':2,'Required strength lifts':3,'Training blocks':3};
 
-function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,setLift}){
+function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,setLift,step,setStep}){
     const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
+    const stepHeading=useRef(null),focusStep=useRef(false);
+    const move=next=>{if(!busy&&next!==step){focusStep.current=true;setError('');setStep(next);}};
+    useLayoutEffect(()=>{if(focusStep.current){focusStep.current=false;stepHeading.current?.focus();}},[step]);
     const update=(k,value)=>setQ(old=>({...old,[k]:value}));
     const choose=(title,value,options,onChange)=>h('label',null,title,h(UiField,{as:'select',value,disabled:busy,
         onChange:e=>onChange(e.target.value)},options.map(o=>h('option',{key:o.value,value:o.value},o.label))));
@@ -1487,13 +1492,18 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
     });
     const phaseChange=(i,k,v)=>setQ(old=>({...old,phases:old.phases.map((p,j)=>i===j?{...p,[k]:v}:p)}));
     const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight&&!q.excludedExerciseIds.includes(e.id)).map(e=>({value:e.id,label:e.name??label(e.id)}));
-    const group=(title,children)=>h('fieldset',{className:'wpb-rewrite-builder-group'},h('legend',null,title),...children);
+    const group=(title,children)=>h('fieldset',{className:'wpb-rewrite-builder-group',hidden:BUILDER_GROUP_STAGE[title]!==step,
+        style:BUILDER_GROUP_STAGE[title]!==step?{display:'none'}:undefined},h('legend',null,title),...children);
     const grid=(...children)=>h('div',{className:'wpb-rewrite-field-grid'},...children);
-    return h('form',{className:'wpb-rewrite-builder',onSubmit:e=>{
-        e.preventDefault();const normalized=normalizeBuilderChoices(q);
+    return h('form',{className:'wpb-rewrite-builder','data-builder-step':step,noValidate:true,onSubmit:e=>{
+        e.preventDefault();if(step<BUILDER_STAGES.length-1){move(step+1);return;}
+        const normalized=normalizeBuilderChoices(q);
         if(normalized.status!=='builder_ready'){setError(label(normalized.reason));return;}
         setError('');onReview(normalized);
     }},
+        h('nav',{'aria-label':'Plan creation stages',className:'wpb-rewrite-field-grid'},BUILDER_STAGES.map((name,index)=>
+            action((index+1)+'. '+name,()=>move(index),busy,step===index?'primary':'tonal',{key:name,type:'button','aria-current':step===index?'step':undefined,'data-builder-go-to':index}))),
+        h('h3',{ref:stepHeading,tabIndex:-1},'Step '+(step+1)+' of '+BUILDER_STAGES.length+' · '+BUILDER_STAGES[step]),
         group('Training direction',[
         h('label',null,'Plan name',h(UiField,{required:true,maxLength:80,value:q.name,disabled:busy,onChange:e=>update('name',e.target.value)})),
         choose('Training mode',q.operation,[{value:'create_program',label:'Program'},{value:'create_cycle',label:'Training cycle'},{value:'create_continuous',label:'Continuous training'}],setOperation),
@@ -1559,7 +1569,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         h('div',{className:'wpb-rewrite-review-overview','data-builder-summary':true},h('strong',null,'Review your training choices'),
             h('p',null,q.count+' days/week · '+q.minutes+' min/workout · '+q.phases.length+' '+(q.phases.length===1?'block':'blocks')+' · '+label(q.volumeApproach)),
             h('p',{className:'wpb-rewrite-support'},'New plans use flexible scheduling. Strict dates can be reviewed in Program settings. Nothing is saved until you approve the proposed training.')),
-        failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
+        step===4&&failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
             h('h3',null,'Training constraints need review'),
             h('p',{role:'status'},'No plan was saved. The bounded search could not satisfy the requested constraints'+
                 (failure.week?' in week '+failure.week:'')+'. This is not proof that every possible allocation is infeasible.'),
@@ -1588,7 +1598,9 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             failure.constrainedCoverage&&q.minutes<60&&q.count<=3&&action('Review 60-minute sessions',()=>update('minutes',60),busy,'tonal'),
             BUILDER_SPLITS[q.split].some(n=>n>q.count)&&h('p',null,'Another training day may distribute the requested work more effectively. Changing the frequency requires reviewing lift placement.')),
         error&&h('p',{role:'status'},error),
-        action('Review new plan',undefined,busy,'primary',{type:'submit'}));
+        h('div',{className:'wpb-rewrite-field-grid'},step>0&&action('Previous step',()=>move(step-1),busy,'tonal',{type:'button'}),
+            step<4&&action('Continue',()=>move(step+1),busy,'primary',{type:'button'}),
+            h('div',{hidden:step!==4,style:step!==4?{display:'none'}:undefined},action('Review new plan',undefined,busy,'primary',{type:'submit'}))));
 }
 
 
@@ -1656,7 +1668,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     function editBuilderDraft(field,fallback,update){
         setDraftState(previous=>{
             const value=previous.session===session?previous.value:null;
-            const draft={choices:value?.choices??null,lift:value?.lift??null};
+            const draft={choices:value?.choices??null,lift:value?.lift??null,...(value?.step!==undefined?{step:value.step}:{})};
             return {session,value:{...draft,[field]:update(draft[field]??fallback)}};
         });
     }
@@ -2248,7 +2260,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         creatingPlan&&h('div',{className:'wpb-rewrite-creation'},
             !visibleSettings&&h(BuilderForm,{busy,onReview:reviewCreation,failedReview:builderFailure,
                 choices:builderDraft?.choices??DEFAULT_BUILDER_CHOICES,setChoices:update=>editBuilderDraft('choices',DEFAULT_BUILDER_CHOICES,update),
-                lift:builderDraft?.lift??DEFAULT_BUILDER_LIFT,setLift:update=>editBuilderDraft('lift',DEFAULT_BUILDER_LIFT,update)}),
+                lift:builderDraft?.lift??DEFAULT_BUILDER_LIFT,setLift:update=>editBuilderDraft('lift',DEFAULT_BUILDER_LIFT,update),
+                step:builderDraft?.step??0,setStep:next=>editBuilderDraft('step',0,()=>next)}),
             hasBuilderDraft&&!visibleSettings&&h('details',{className:'wpb-rewrite-draft-discard'},
                 h('summary',null,'Discard draft'),h('p',null,'Clear the choices for this unfinished plan?'),
                 action('Discard plan draft',resetBuilderDraft,busy,'text'))),

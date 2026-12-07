@@ -47,3 +47,14 @@ test('corrupt, unsupported, and inaccessible draft storage leave the editor usab
     assert.equal(blocked.write({choices,lift}),false);
     assert.equal(blocked.write(null),false);
 });
+
+test('guided creation stage persists without authorizing construction or crossing workspaces',()=>{
+    const storage=inMemoryStorage(),scope='workspace-a',store=openBuilderDraftStore({scope,storage});
+    const draft={choices:null,lift:null,step:3};
+    assert.equal(store.write(draft),true);
+    assert.deepEqual(store.read(),draft);
+    assert.equal(openBuilderDraftStore({scope:'workspace-b',storage}).read(),null);
+    assert.equal(store.write({...draft,step:5}),false);
+    assert.equal(store.write({...draft,step:-1}),false);
+    assert.deepEqual(store.read(),draft);
+});

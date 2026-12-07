@@ -40,10 +40,11 @@ function copyChoices(choices){
 }
 function copyLift({dayId,exerciseId,sets,role}){return {dayId,exerciseId,sets,role};}
 function copyDraft(draft){
-    if(!isRecord(draft)||(draft.choices===null&&draft.lift===null))return null;
+    if(!isRecord(draft)||draft.step!==undefined&&(!Number.isInteger(draft.step)||draft.step<0||draft.step>4)||
+        (draft.choices===null&&draft.lift===null&&draft.step===undefined))return null;
     const choices=copyChoices(draft.choices),lift=validLift(draft.lift,true)?copyLift(draft.lift):null;
     if((choices===null&&draft.choices!==null)||(lift===null&&draft.lift!==null))return null;
-    return {choices,lift,...(isId(draft.applyingPlanId)?{applyingPlanId:draft.applyingPlanId}:{})};
+    return {choices,lift,...(draft.step!==undefined?{step:draft.step}:{}),...(isId(draft.applyingPlanId)?{applyingPlanId:draft.applyingPlanId}:{})};
 }
 
 // A tab-local presentation record. The caller supplies the verified workspace

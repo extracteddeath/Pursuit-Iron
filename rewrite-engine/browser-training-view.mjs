@@ -1,5 +1,7 @@
 import {createElement as h,useEffect,useRef,useState} from 'react';
-import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag} from '../modules/ui-primitives.js';
+import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField} from '../modules/ui-primitives.js';
+import {TabBar} from '../modules/training-tab-bar.js';
+import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
@@ -42,9 +44,61 @@ function ManualTargetFields({exercise,unit,busy}){
 const target=t=>t?`${t.load} ${t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
 const section=(title,children)=>h(UiCard,{as:'section',className:'wpb-rewrite-card'},
     h(UiSectionTitle,null,title),children);
+// Presentation of controller-owned prescriptions; no legacy calculation or inferred loads.
+const exerciseName=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
+const sessionName=session=>session?.label|| (session?.intent?label(session.intent)+' workout':'Training session');
 function sessionOutline(session){
-    return h('ul',null,session.exercises.map(e=>h('li',{key:e.slotId},
-        label(e.exerciseId)+' · '+e.sets+' sets')));
+    return h('ul',{className:'wpb-home-outline-list'},session.exercises.map(e=>h('li',{key:e.slotId,className:'wpb-m3-outline-row'},
+        h('span',null,exerciseName(e.exerciseId)),h('strong',null,e.sets+'×'+(e.prescription?.reps?.join('–')??'reviewed')))));
+}
+function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,children}){
+    const next=view.nextSession,active=view.activeWorkout;
+    if(!next&&!active)return null;
+    const week=next&&view.plan.weeks.find(w=>w.id===next.weekId);
+    const seconds=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
+    const rows=active?.rows.filter(r=>r.kind==='working');
+    const sets=next?.session.exercises.reduce((n,e)=>n+e.sets,0);
+    return h(UiCard,{className:'wpb-hero wpb-home-hero','data-rewrite-today-hero':true,
+        'data-home-active-workout':active?true:undefined,'data-active-program-id':view.plan.id},
+        h(UiAction,{variant:'text',className:'wpb-home-session-summary',onClick:active?onResume:onPlan,disabled:busy},
+            h('h2',{className:'wpb-home-workout-title','data-next-session':next?.session.dayId},sessionName(next?.session)),
+            h('p',{className:'wpb-home-workout-context pi-t-caption-mt2'},
+                h('span',{'data-active-program-name':true},name??'Saved training'),next?' · '+phaseTitle(next.phase)+' · Week '+next.absoluteWeek:''),
+            h('div',{className:'wpb-preview-meta'},active?'Workout in progress · '+rows.filter(r=>r.status==='performed').length+' sets logged':
+                next.session.exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · about '+Math.ceil(seconds/60)+' min':''))),
+        active?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onResume},h(Play,{size:18,fill:'currentColor'}),' Resume workout'):
+            view.canStart?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onReview},h(Play,{size:18,fill:'currentColor'}),' Start workout'):
+                h('p',{role:'status'},'Not scheduled for today'),
+        !active&&next&&h('div',{className:'wpb-home-up-secondary'},action('Review workout',onReview,busy||!view.canStart,'text',{className:'wpb-home-preview-action'})),
+        next&&h('div',{className:'wpb-home-session-preview'},h('section',{className:'wpb-home-session-outline','aria-label':'Session outline'},
+            h('h3',null,'Session outline'),sessionOutline(next.session))),
+        children);
+}
+const PRIMARY_PAGE={home:'Home',plan:'Plan',progress:'Progress',library:'Exercises',profile:'Profile'};
+const PRIMARY_TAB={Home:'home',Plan:'plan',Program:'plan',Workout:'home',Progress:'progress',History:'progress',Strength:'progress',Exercises:'library',Alternatives:'plan',Profile:'profile',Settings:'profile',Gyms:'profile',Recovery:'profile',Data:'profile',Notes:'home','Workout equipment':'home'};
+const PAGE_TITLE={Home:'Today',Profile:'You'};
+function DestinationRows({page,onNavigate,busy}){
+    const routes={Plan:[['Program','Program and cycles',Layers]],Progress:[['History','Training history',HistoryIcon],['Strength','Strength standards',Trophy]],
+        Profile:[['Settings','Settings',Settings2],['Gyms','Gyms and equipment',Dumbbell],['Recovery','Injuries and recovery',Activity],['Data','Backup and restore',HardDrive]],
+        Settings:[['Gyms','Gyms and equipment',Dumbbell],['Data','Backup and restore',HardDrive]]}[page]??[];
+    if(!routes.length)return null;
+    return h(UiCard,{className:'wpb-program-create-list','aria-label':'Related destinations'},routes.map(([target,title,Icon])=>
+        h(UiListItem,{key:target,disabled:busy,onClick:()=>onNavigate(target),'data-rewrite-destination':target,
+            leading:h(Icon,{size:20,'aria-hidden':true}),headline:title,trailing:h(ChevronRight,{size:18,'aria-hidden':true})})));
+}
+function RewriteExerciseLibrary(){
+    const [query,setQuery]=useState(''),[detail,setDetail]=useState(null);
+    const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows=EXERCISES.filter(e=>terms.every(t=>[e.name,e.id,...(e.equipment??[]),...Object.keys(e.muscles??{})].join(' ').toLowerCase().includes(t)));
+    if(detail){const e=EXERCISES.find(x=>x.id===detail);if(e)return h(UiCard,{className:'wpb-rewrite-card'},
+        action('Back to exercises',()=>setDetail(null),false,'text'),h('h2',null,e.name),
+        h('p',null,(e.equipment??[]).map(label).join(' · ')),
+        h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role)))))}
+    return h('section',{className:'wpb-library','aria-label':'Exercise catalog'},
+        h(UiSearchField,{type:'search',value:query,placeholder:'Search exercises','aria-label':'Search exercises',onChange:e=>setQuery(e.target.value),onClear:()=>setQuery('')}),
+        h('p',{role:'status'},rows.length+' exercises'),h('div',{className:'wpb-library-results'},rows.map(e=>
+            h(UiListItem,{key:e.id,className:'wpb-library-row',onClick:()=>setDetail(e.id),headline:e.name,
+                supporting:(e.equipment??[]).map(label).join(' · '),trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))));
 }
 // Unpairing a planned workout uses the same revision-bound review as
 // the Program editor. The short action never edits or removes exercises.
@@ -1432,19 +1486,9 @@ export function RewriteTrainingScreen({session}){
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const pending=useRef(null),generation=useRef(0);
-    const trainingRoot=useRef(null),trainingNav=useRef(null),reviewAnchor=useRef(null);
-    // Keep destination changes at the start of their own content, not at
-    // the previous screen's scroll offset. Reveal the selected destination
-    // within the horizontal navigation strip without moving the document.
-    useEffect(()=>{
-        const root=trainingRoot.current,nav=trainingNav.current;
-        if(root)root.scrollTop=0;
-        const selected=nav?.querySelector('button[aria-pressed="true"]');
-        if(!selected)return;
-        const viewport=nav.getBoundingClientRect(),item=selected.getBoundingClientRect();
-        if(item.left<viewport.left)nav.scrollLeft+=item.left-viewport.left;
-        else if(item.right>viewport.right)nav.scrollLeft+=item.right-viewport.right;
-    },[page]);
+    const trainingRoot=useRef(null),reviewAnchor=useRef(null);
+    // The canonical tab shell owns navigation; one viewport owns page scrolling.
+    useEffect(()=>{if(trainingRoot.current)trainingRoot.current.scrollTop=0;},[page]);
     const [restVibration,setRestVibration]=useState(false);
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const lastVibration=useRef(null);
@@ -1868,12 +1912,19 @@ export function RewriteTrainingScreen({session}){
     const libraryTerms=libraryQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const listedPlans=(screen?.library??[]).filter(p=>libraryTerms.every(term=>
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
-    return h('main',{ref:trainingRoot,className:'wpb wpb-rewrite-training','aria-busy':busy},
+    const parentPage={Program:'Plan',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
+    return h('div',{className:'wpb wpb-rewrite-shell','data-rewrite-app-shell':true},
+        h('div',{className:'wpb-rewrite-tab-shell'},
+        h('main',{ref:trainingRoot,className:'wpb-rewrite-training','aria-busy':busy,'data-rewrite-page':page},
         h('div',{className:'wpb-rewrite-chrome'},
-            h('header',null,h('h1',{className:'wpb-screen-title'},page),name&&h('p',{className:'wpb-rewrite-header-context'},name+
-                (selectedPlan.split?' · '+label(selectedPlan.split):''))),
-            h('nav',{ref:trainingNav,'aria-label':'Training screens',className:'wpb-rewrite-nav'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery','Data'].map(n=>
-                h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n)))),
+            h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage?()=>changePage(parentPage):null})),
+        page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
+            h('span',{className:'wpb-home-date'},new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})))),
+        v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan')},
+            next&&h(PlannedPairActions,{session:next.session,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
+        h(DestinationRows,{page,onNavigate:changePage,busy}),
+        page==='Exercises'&&h(RewriteExerciseLibrary),
+        page!=='Home'&&page!=='Workout'&&active&&h(UiCard,{className:'wpb-live-dock'},action('Resume workout',()=>changePage('Workout'),busy,'primary')),
         message&&h('p',{role:'status'},message),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),
         dueRestAlert&&h(UiCard,{className:'wpb-rewrite-card','data-rest-alert':true},
@@ -1903,13 +1954,6 @@ export function RewriteTrainingScreen({session}){
             action('Set up gym',()=>changePage('Gyms'),busy),
             action('Backup and restore',()=>changePage('Data'),busy))),
         v&&page==='Home'&&h(GamePlan,{view:v}),
-        v&&page==='Home'&&section(active?'Workout in progress':'Next workout',
-            h('div',null,next&&h('p',{'data-next-session':next.session.dayId},'Week '+next.absoluteWeek+' · '+label(next.session.dayId)),
-                next&&sessionOutline(next.session),
-                next&&h(PlannedPairActions,{session:next.session,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings}),
-                active?action('Resume workout',()=>changePage('Workout'),busy,'primary'):
-                    v.canStart?action('Review workout',()=>reviewEquipment(),busy,'primary'):
-                        h('p',null,next?'Not scheduled for today':'No remaining workouts'))),
         v&&page==='Plan'&&week&&section('Weekly training plan',h('div',null,
             blocks.length>1&&h('div',{'aria-label':'Training blocks','data-plan-block-switcher':true,className:'wpb-rewrite-block-choices'},
                 blocks.map((b,index)=>h(UiChoice,{key:b.id,selected:b.id===week.blockId,disabled:busy,
@@ -2192,12 +2236,12 @@ export function RewriteTrainingScreen({session}){
                 review:gymChange?.proposal.workspaceRevision===screen?.workspaceRevision?gymChange:null,
                 onAccept:acceptGymChange,onCancel:()=>setGymChange(null),onPlate:calculatePlate,plate}):
             h('div',null,h('p',null,'Gyms have not been loaded.'),action('Load gyms',loadGyms,busy||!screen))),
-        page==='Profile'&&section('Training engine',h('div',{'data-rewrite-engine-management':true},
+        page==='Settings'&&section('Training engine',h('div',{'data-rewrite-engine-management':true},
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Rewritten engine active'),h('span',null,v?.plan?.policyVersion??'rewrite-v1')),
             h('p',{className:'wpb-rewrite-support'},'Your current training workspace is using the rewritten engine. No engine upgrade is required to use this workspace.'),
             h('p',null,'Experimental engine: no separately verified candidate available.'),
             h('p',{className:'wpb-rewrite-support'},'Engine previews and switching will appear here only when a compatible, verified engine package is available. Your existing training data stays protected.'))),
-        page==='Profile'&&h(AppearanceSettings),
+        page==='Settings'&&h(AppearanceSettings),
         page==='Profile'&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
             h(ProfileDashboard,{dashboard:profile,busy,onReview:reviewProfileChange,
                 review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,
@@ -2314,5 +2358,7 @@ export function RewriteTrainingScreen({session}){
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true}));
             }),
-            action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary'))));
+            action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary'))),
+        h(TabBar,{view:PRIMARY_TAB[page]??'home',onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}})));
+
 }

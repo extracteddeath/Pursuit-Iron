@@ -1,0 +1,30 @@
+# Original application integration — release blocker after build 1109
+
+Production baseline: `eba1257d6d1a5e779f0dadf06cf7b1f5ea6c660e`. The user's Android screenshot after successful engine activation shows the separate rewrite prototype, rather than the incumbent application. This is a release blocker for the correction; successful kernel or hosted integrity alone is not visual parity.
+
+## Non-negotiable architecture
+- Keep the durable rewrite fence, exclusive lease, workspace and controller. Never mount the incumbent writer after activation; never clear site data or reimport over the migrated source.
+- Extract/reuse original presentational components and replace their data dependencies with explicit read models and command adapters. Do not import incumbent App/engine-api into the fenced route. Do not synthesize historical records, loads, dose or identifiers for UI convenience.
+- No cosmetic restyle or dual-writer bridge counts as parity. All feature routes must operate on actual rewrite state and revision-bound commands. Unsupported functions must be tracked explicitly, not removed or represented by inert controls.
+- Preserve incumbent UI for unmigrated users and offline/authority recovery. One writer and one scroll/navigation owner. Freeze production until user-authorized acceptance.
+
+## Screen-by-screen inventory (initial source comparison)
+| Incumbent surface | Rewrite capability present | Required parity / outstanding verification |
+|---|---|---|
+| Today / original Home hero | nextSession, activeWorkout, audit, pair editing, reviewEquipment | Original hero and bottom navigation first slice; week strip, recap, insights, injury and program switch, preview/adjust, quick workout and return to active logger still require real adapters and screenshots |
+| Plan | week/block selector, actual exercises, swaps, pairing | Original schedule/volume/progression views, saved block switch, detailed session sheet, readable labels, identical active selection and next session |
+| Program / cycles | create/review/apply, optimize, refresh, restart, comparison, continuous preferences | Original builder flows, grouped creation options, program editor, sheets, volume charts, retained exercises, actual cycle block navigation; all review/consent routes |
+| Workout | issued rows, focus, last/target, rest, notes, gym switch, techniques, finish | Original per-exercise logger, set grid, timer controls, minimized/resume dock, warmups, plate calculator, PR and plateau, pairing/shortened sessions, recovery; actual cold/offline logging |
+| Progress / History / Strength | read dashboards, history correction, strength evidence | Original charts, filters, detail, PRs, muscle recovery, strength club and history journeys |
+| Exercises | canonical static catalog and alternatives | Search and readable exercise detail first slice; original filters, detail, history, variant and notes flows not yet complete |
+| You / Settings | profile, appearance, gym, injury, engine, backup | Original Profile and Settings route tree, controls and data actions; engine channel management must stay truthful |
+| Global / onboarding / accessibility | rewrite startup and recovery, shared primitives | Global search, deep-route back, original onboarding, app-wide navigation, safe-area, scaling, dark/light, responsive rail, actual Android screenshots and offline lifecycle |
+
+## First implementation slice
+Use the exact original five-destination TabBar from a shared presentation module, original root header, original Today hero anatomy, contextual routes and a controller-independent read-only exercise catalog. Retain existing controller calls, no migration or persistence changes. The deep screens are not yet ported; this is not release acceptance.
+
+## Required release evidence
+1. Capture the original incumbent screens at the verified production baseline and the activated candidate from the same synthetic legacy source on a separate mobile browser origin. Compare actual screenshots (Today, Plan, Program, active workout, Progress, Exercises, You, Settings, sheets). Include 393x852 touch, larger text, dark/light and physical Android acceptance. No fabricated screenshots.
+2. Preserve existing migration, archived data, machine identity, pairing, load, renewal, 514-test and programming evidence. Update old prototype tab-based tests to interact with the real destination hierarchy; do not weaken substantive assertions.
+3. Verify exact original source/archive bytes, workspace identity and revision on read-only navigation; active workout recovery, edits and completion use only rewrite commands. Inspect storage before and after reload, offline, navigation and backup restore.
+4. Complete every feature in the table, document unsupported cases, then verify final immutable package and isolated HTTPS upgrade. No production merge or publish until explicit authorization.

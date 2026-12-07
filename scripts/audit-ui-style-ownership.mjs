@@ -4,6 +4,10 @@ import path from 'node:path';
 
 // Read-only source audit; computed styles and real-device behavior require browser checks.
 const app=fs.readFileSync('modules/App.js','utf8');
+const plan=fs.readFileSync('modules/original-plan-view.js','utf8');
+const frame=fs.readFileSync('modules/original-app-frame.js','utf8');
+const nav=fs.readFileSync('modules/training-tab-bar.js','utf8');
+const originalAppSource=[app,plan,frame,nav].join('\n');
 const css=fs.readFileSync('app.css','utf8');
 const primitives=fs.readFileSync('modules/ui-primitives.js','utf8');
 const count=(s,re)=>(s.match(re)||[]).length;
@@ -26,7 +30,7 @@ const slice=(from,to)=>{const start=app.indexOf(from);if(start<0)return '';
  return app.slice(start,end>start?end:undefined);
 };
 const screens=Object.fromEntries(blocks.map(([name,from,to])=>{
- const s=slice(from,to);
+ const s=name==='Plan'?plan:slice(from,to);
  const literalClasses=new Set([...s.matchAll(/className:\s*"([^"]+)"/g)]
   .flatMap(m=>m[1].split(/\s+/)).filter(Boolean));
  return [name,{present:!!s,sourceCharacters:s.length,staticClassTokens:literalClasses.size,
@@ -48,7 +52,7 @@ const families=[
 ];
 const shared=Object.fromEntries(families.map(([name,symbol,cls])=>[name,{
  ownerExported:primitives.includes('export function '+symbol+'(')||primitives.includes('export const '+symbol+' = forwardRef(function '+symbol+'('),
- appCalls:count(app,new RegExp('_jsx(?:s)?\\('+symbol+'\\b','g')),
+ appCalls:count(originalAppSource,new RegExp('_jsx(?:s)?\\('+symbol+'\\b','g')),
  cssRoleExists:css.includes('.'+cls)}]));
 // M3 Expressive coverage must include components extracted out of App.js.
 // These modules own visual structure only; state and training calculations stay
@@ -82,11 +86,11 @@ const inlineDebtRanking=Object.entries(screens)
 
 export const report={
  name:'Pursuit Iron shared UI ownership — source inventory',
- scope:'App.js, seven extracted Program-sheet modules, shared primitives and app.css; runtime DOM and browser CSS still need verification',
+ scope:'App.js and extracted original Plan, frame and navigation, seven extracted Program-sheet modules, shared primitives and app.css; runtime DOM and browser CSS still need verification',
  cssCharacters:css.length,cssPriorityDeclarations:count(css,/!important/g),
- appInlineStyleObjects:count(app,/style:\s*\{/g),
- appEmbeddedPriorityDeclarations:count(app,/!important/g),
- unownedStandardCardCallSites:count(app,/_(?:jsx|jsxs)\("(?:div|section|article)", \{ className: "wpb-ui-card(?:\s|")/g),
+ appInlineStyleObjects:count(originalAppSource,/style:\s*\{/g),
+ appEmbeddedPriorityDeclarations:count(originalAppSource,/!important/g),
+ unownedStandardCardCallSites:count(originalAppSource,/_(?:jsx|jsxs)\("(?:div|section|article)", \{ className: "wpb-ui-card(?:\s|")/g),
  screens,shared,programSheetCoverage,programSheetHeadingCalls,inlineDebtRanking
 };
 if(process.argv[1] && fileURLToPath(import.meta.url)===path.resolve(process.argv[1])){

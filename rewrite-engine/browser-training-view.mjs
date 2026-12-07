@@ -1967,7 +1967,8 @@ export function RewriteTrainingScreen({session}){
                 'Next: '+label(active.rows.find(r=>r.id===dueRestAlert.nextRowId).identity.exerciseId):'Ready for your next set')),
             action('Acknowledge rest alert',acknowledgeRest,busy,'primary')),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&screen.library?.length>0&&['Home','Plan','Program'].includes(page)&&section('Training library',
+        screen&&screen.library?.length>0&&['Home','Plan','Program'].includes(page)&&
+            (page!=='Plan'||!originalPlan||libraryExpanded)&&section('Training library',
             h('div',{className:'wpb-rewrite-library','data-training-library':true},
                 selectedPlan&&h('div',{className:'wpb-rewrite-current-plan'},
                     h('div',{'data-active-program-id':selectedPlan.id},h('strong',{'data-active-program-name':true},selectedPlan.name),

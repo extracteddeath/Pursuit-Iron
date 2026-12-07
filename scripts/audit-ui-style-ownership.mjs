@@ -90,7 +90,7 @@ const inlineDebtRanking=Object.entries(screens)
 
 export const report={
  name:'Pursuit Iron shared UI ownership — source inventory',
- scope:'App.js and extracted original Plan, frame and navigation, seven extracted Program-sheet modules, shared primitives and app.css; runtime DOM and browser CSS still need verification',
+ scope:'App.js and extracted original Plan, frame, navigation, workout table/rest actions, library and Progress, seven extracted Program-sheet modules, shared primitives and app.css; runtime DOM and browser CSS still need verification',
  cssCharacters:css.length,cssPriorityDeclarations:count(css,/!important/g),
  appInlineStyleObjects:count(originalAppSource,/style:\s*\{/g),
  appEmbeddedPriorityDeclarations:count(originalAppSource,/!important/g),

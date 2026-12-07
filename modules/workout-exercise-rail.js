@@ -1,7 +1,7 @@
 // Original workout navigation presentation: the caller provides factual set counts and exercise names.
 import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
 import {useRef,useLayoutEffect} from 'react';
-import {Check} from 'lucide-react';
+import {Check,ChevronLeft,ChevronRight} from 'lucide-react';
 import {UiClickable} from './ui-primitives.js';
 import {workoutNavLabel} from './workout-nav-labels.js';
 import {navigateChoiceRow} from './ui-choice-navigation.js';
@@ -52,3 +52,13 @@ export function WorkoutExerciseRail({ data, exIdx, onSelect, disabled = false })
 }
 
 
+
+// Original Previous/Next anatomy, with caller-owned issued-slot selection.
+// Browsing never completes, skips or reorders a prescribed set.
+export function WorkoutExerciseFooter({data,exIdx,onSelect,disabled=false}) {
+    const next=data[exIdx+1];
+    return _jsxs('nav',{className:'wpb-m3-workout-footer','aria-label':'Browse workout exercises',children:[
+        _jsx(UiClickable,{type:'button',className:'wpb-m3-workout-footer-back','aria-label':'Previous exercise',disabled:disabled||exIdx<=0,onClick:()=>onSelect(exIdx-1),children:_jsx(ChevronLeft,{size:22,'aria-hidden':true})}),
+        _jsxs(UiClickable,{type:'button',className:'wpb-m3-workout-footer-next','aria-label':next?'Next exercise: '+next.name:'Last exercise',disabled:disabled||!next,onClick:()=>onSelect(exIdx+1),children:[_jsx('span',{children:next?'Next · '+next.name:'Last exercise'}),next&&_jsx(ChevronRight,{size:20,'aria-hidden':true})]})
+    ]});
+}

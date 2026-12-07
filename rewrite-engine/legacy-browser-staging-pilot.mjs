@@ -367,7 +367,10 @@ try{
                     return {firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
                         aligned:getComputedStyle(row).display==='grid',inside:box(row).right<=box(logger).right+1,
                         firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.scrollWidth<=title.clientWidth,
-                        finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled')};
+                        finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled'),
+                        elapsedInHeader:!!document.querySelector('.wpb-rewrite-chrome [data-workout-elapsed]'),
+                        footerVisible:!!document.querySelector('.wpb-m3-workout-footer')&&box(document.querySelector('.wpb-m3-workout-footer')).bottom<=innerHeight+1,
+                        footerTouch:Math.min(...[...document.querySelectorAll('.wpb-m3-workout-footer button')].map(el=>Math.min(box(el).width,box(el).height)))};
                 });
                 const layouts=[];
                 for(const width of [393,320,840]){
@@ -375,9 +378,9 @@ try{
                     const layout=await measure();
                     assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader,JSON.stringify({width,layout}));
                     assert.ok(layout.firstFour.every(offset=>offset<=1)&&layout.minimumTouch>=48,JSON.stringify({width,layout}));
-                    assert.ok(layout.firstSetBottom<=layout.viewportHeight,JSON.stringify({width,layout}));
+                    assert.ok(layout.firstSetBottom<=layout.viewportHeight&&layout.elapsedInHeader&&layout.footerVisible&&layout.footerTouch>=48,JSON.stringify({width,layout}));
                     layouts.push({width,...layout});
-                    if(width===320)await capture(page,route+'-active-workout-320');
+                    await capture(page,route+'-workout-header-footer-'+width);
                 }
                 await workoutViewport(393);
                 await page.click('.wpb-m3-set-reference-toggle');await visible('[data-last-performance]');

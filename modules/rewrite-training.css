@@ -263,8 +263,17 @@
 .wpb-rewrite-clock-digits{font-size:var(--pi-m3-type-title-large-size);font-variant-numeric:tabular-nums}
 #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-rewrite-chrome>.wpb-root-header{padding-inline:0}
 #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row>.wpb-screen-title{
-  min-width:min-content;white-space:normal;text-overflow:clip;
+  min-width:min-content;white-space:normal;text-overflow:clip;font-size:var(--pi-m3-type-title-large-size);
 }
+.wpb-m3-workout-header-actions,.wpb-m3-workout-elapsed{display:flex;align-items:center;gap:var(--pi-m3-space-4);white-space:nowrap}
+.wpb-m3-workout-elapsed{font-size:var(--pi-m3-type-label-medium-size);font-weight:600;font-variant-numeric:tabular-nums;color:var(--pi-m3-on-surface-variant)}
+.wpb-m3-workout-prescription-context{display:flex;flex-wrap:wrap;gap:var(--pi-m3-space-4) var(--pi-m3-space-8);font-size:var(--pi-m3-type-label-small-size);color:var(--pi-m3-on-surface-variant);margin-bottom:var(--pi-m3-space-4)}
+.wpb-m3-workout-footer{grid-area:resume;display:flex;align-items:center;gap:var(--pi-m3-space-8);min-width:0;padding:var(--pi-m3-space-4) var(--pi-m3-space-16);border-top:1px solid var(--pi-m3-outline-variant);background:var(--pi-m3-surface-container)}
+.wpb-m3-workout-footer>button{display:flex;align-items:center;justify-content:center;gap:var(--pi-m3-space-8);min-height:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);border:1px solid var(--pi-m3-outline-variant);border-radius:var(--pi-m3-shape-large);background:var(--pi-m3-surface-container-high);color:var(--pi-m3-on-surface-container-high)}
+.wpb-m3-workout-footer>button:disabled{opacity:.55}
+.wpb-m3-workout-footer-next{flex:1 1 0;min-width:0}
+.wpb-m3-workout-footer-next>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wpb-m3-workout-footer-next>svg{flex:none}
 @media(max-width:599px){.wpb-m3-finish>span{display:none}}
 @media(max-width:360px){.wpb-m3-workout-logger{--pi-logger-gutter:var(--pi-m3-space-4)}}
 @media(forced-colors:active){.wpb-rewrite-logger-row[data-active="1"],.wpb-m3-effort-choices>button[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}}

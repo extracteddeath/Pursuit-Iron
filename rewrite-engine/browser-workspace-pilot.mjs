@@ -644,6 +644,15 @@ export async function runBrowserWorkspacePilot(){
             (await waitFor(()=>host.querySelector('.wpb-m3-set-reference-toggle[aria-label="Show prescribed targets"]'),'set-table target display control')).click();
             check(host.querySelector('.wpb-m3-workout-exercise-position')?.textContent==='Exercise 1 of '+new Set(w.activeWorkout.rows.map(r=>r.identity.slotId)).size,'workout exercise position reflects issued slots');
             const exerciseRail=host.querySelector('[aria-label="Workout exercises"]');
+            const footer=host.querySelector('[aria-label="Browse workout exercises"]');
+            check(footer&&footer.querySelector('[aria-label="Previous exercise"]').disabled,'original footer starts at first issued slot');
+            if(slots.length>1){
+                footer.querySelector('.wpb-m3-workout-footer-next').click();
+                await waitFor(()=>exerciseRail.querySelectorAll('button')[1].getAttribute('aria-current')==='step','footer next selects second issued slot');
+                footer.querySelector('[aria-label="Previous exercise"]').click();
+                await waitFor(()=>exerciseRail.querySelectorAll('button')[0].getAttribute('aria-current')==='step','footer previous restores first slot');
+                check(same(w,await store.read()),'footer browsing never changes issued rows or training state');
+            }
             const railButtons=[...exerciseRail.querySelectorAll('button')];
             const slotOrder=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];
             const focusedIndex=slotOrder.indexOf(clockRow.identity.slotId);
@@ -720,6 +729,7 @@ export async function runBrowserWorkspacePilot(){
             const initialClock=await controller.reviewClock(sample(1000));
             const timerText=()=>host.querySelector('[data-rest-timer]')?.textContent;
             await waitFor(()=>timerText()===initialClock.remainingSeconds+' seconds remaining','rendered exact rest countdown');
+            await waitFor(()=>host.querySelector('[data-workout-elapsed]')?.dataset.workoutElapsed===String(Math.floor((initialClock.logicalNow-saved.activeWorkout.issuance.issuedAt)/1000)),'header elapsed from current exact clock');
             uiSample=sample(2000);
             await waitFor(()=>timerText()===(initialClock.remainingSeconds-1)+' seconds remaining','rendered countdown advances without a workout write');
             check(same(saved,await store.read()),'countdown presentation is read only');

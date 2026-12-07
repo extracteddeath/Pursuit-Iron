@@ -2,7 +2,9 @@
 // Engine-specific projections and revision-bound commands are injected; no engine or store imports.
 import {jsx as _jsx,jsxs as _jsxs,Fragment as _Fragment} from 'react/jsx-runtime';
 import {useState,useEffect,useRef} from 'react';
-import {Minus,Check,ChevronRight,Layers,ChevronDown,Pencil,Activity} from 'lucide-react';
+import {InfoCard} from './ui-disclosure.js';
+import {OriginalVolumeMeter} from './program-volume-meter.js';
+import {Minus,Check,ChevronRight,Layers,ChevronDown,Pencil,Activity,BarChart3} from 'lucide-react';
 import {UiCard,UiWavyRing,UiTag,UiAction,UiRootHeader,UiClickable,UiChoice,UiBanner,UiSection,UiSectionTitle,UiStatTile,UiWavyProgress} from './ui-primitives.js';
 export function OriginalPlanView({ programs = null, program, plan, savedBlockPhase = null, blockNavigation = null, readOnly = false, navigationMemory, onCurrentWeekAdvance, onOpenDay, onOpenProgram, onBack = null, onSwitchProgram, projection, selectedWeek = null, onPickWeek = null, embedded = false, parentScroll = null, busy = false, renderSessionActions = null }) {
     /* The first visit opens the current week. Later visits restore the week being browsed rather
@@ -122,4 +124,35 @@ export function OriginalPlanView({ programs = null, program, plan, savedBlockPha
                 const days = projection.days(program,pw);
                 return (_jsxs(_Fragment, { children: [_jsxs("dl", { className: "wpb-ui-stat-row wpb-plan-glance", children: [_jsx(UiStatTile, { label: "Length", value: `${plan.totalWeeks} wk` }), _jsx(UiStatTile, { label: "Sessions", value: `${days}/wk` }), _jsx(UiStatTile, { label: "Week sets", value: `${pw.sets}` })] }), _jsxs("div", { className: "wpb-plan-completion wpb-layout-bottom12", children: [_jsxs("div", { className: "wpb-s956-display-flex wpb-s956-justifycontent-space-between wpb-s956-marginbottom-4 wpb-type-support-muted", children: [_jsxs("span", { children: [plan.sessionsDone, " of ", plan.sessionsTotal, " sessions completed"] }), _jsxs("span", { className: "mono", style: { color: "var(--wpb-theme-accent-ink)", fontWeight: 700 }, children: [plan.percentDone, "%"] })] }), _jsx(UiWavyProgress, { label: "Program completion", value: Math.max(0, Math.min(100, plan.percentDone)), max: 100 })] })] }));
             })()] }), programs && _jsx(UiSection, { className: "wpb-plan-programs", "aria-label": "Programs", children: programs })] })] }));
+}
+
+ // Shared original disclosure and extracted original muscle-volume track.
+ // This read-only slice deliberately does not invent landmarks or recovery status.
+export function OriginalPlanVolumeCard({model,week,open,onToggle,label}){
+    const ready=model?.status==='ready';
+    const fmt=n=>String(Math.round(n*1000)/1000);
+    const renderRows=(rows,kind)=>{
+        const scale=Math.max(1,...rows.map(r=>Math.max(r.sets,r.bounds?.maximum??0)*1.1));
+        return _jsxs('section',{ 'aria-label':kind,children:[
+            _jsx(UiSectionTitle,{children:kind}),
+            rows.map(r=>_jsxs('div',{className:'wpb-volume-part',children:[
+                _jsxs('div',{className:'wpb-volume-part-trigger',children:[
+                    _jsx('span',{className:'wpb-volume-label',children:label(r.name)+(r.kind==='regional'?' (region)':'')}),
+                    _jsxs('span',{children:[
+                        _jsx('span',{className:'mono wpb-volume-value',children:fmt(r.sets)}),
+                        r.bounds&&_jsx('span',{className:'wpb-volume-note',children:' / '+fmt(r.bounds.target)+' planned'})
+                    ]})
+                ]}),
+                _jsx(OriginalVolumeMeter,{name:label(r.name)+' '+kind.toLowerCase(),value:r.sets,scale,
+                    ...r.bounds,color:'var(--wpb-theme-accent-ink)',valueText:fmt(r.sets)+' sets'+(r.bounds?', planning bounds '+fmt(r.bounds.minimum)+'–'+fmt(r.bounds.maximum):'')})
+            ]},r.id))
+        ]});
+    };
+    return _jsx(InfoCard,{icon:BarChart3,title:'Week '+week+' volume',open,onToggle,
+        subtitle:ready?model.workingSets+' working sets':'Volume check unavailable',
+        children:ready?_jsxs(_Fragment,{children:[
+            _jsx('p',{className:'wpb-volume-help',children:'Planned working sets, not logged sets. Direct work and estimated muscle credits are separate; muscle and back-region totals overlap.'}),
+            renderRows(model.direct,'Direct sets'),renderRows(model.credited,'Estimated muscle credits'),
+            _jsx('p',{className:'wpb-volume-help',children:'Shaded ranges and target markers appear only for matching saved planning bounds. These are policy targets, not measured biological MEV or MRV.'})
+        ]}):_jsx('p',{className:'wpb-volume-help',children:'The exact selected-week prescription could not be verified. No zero-volume estimate has been substituted.'})});
 }

@@ -1,3 +1,4 @@
+import {executablePredecessor} from './catalog-contract.mjs';
 // Read model for the ORIGINAL Plan presentation, not a legacy program or an engine compatibility shim.
 // All displayed dose comes from exact saved prescriptions; unknown estimates remain null.
 export function projectOriginalPlan(view,name,displayName,exerciseName,phaseTitle,phasePurpose){
@@ -26,4 +27,28 @@ export function projectOriginalPlan(view,name,displayName,exerciseName,phaseTitl
             session:(_p,w,d,isNext)=>({day:{primaryIndex:-1},parts:[],rows:isNext?d.session.exercises.map(e=>({
                 id:e.slotId,slot:e.slotId,ex:{name:exerciseName(e.exerciseId)},cell:{sets:e.sets,range:e.prescription?.reps?.join('–')??'Reviewed',
                     rir:e.prescription?.rir,rest:e.prescription?.restSeconds}})):[]})}};
+}
+
+// Selected-week planned dose, never actual logged history. Use the rewrite's
+// canonical catalog ledger; distinguish direct from fractional and regional credit.
+// Saved bounds are usable only if the exact executable ledger still agrees.
+export function projectOriginalWeekVolume(week,catalog){
+    if(!week||!Array.isArray(catalog)||!catalog.length)return {status:'unavailable'};
+    const muscles=[...new Set(catalog.flatMap(e=>Object.keys(e.muscles??{})))].sort();
+    const names=[...new Set([...muscles,'lats','upper_back'])];
+    const ids=[...new Set([...names.map(m=>'direct.'+m),...muscles.map(m=>'fractional.'+m),'region.lats','region.upper_back'])];
+    const result=executablePredecessor(week,catalog,ids);
+    if(result.status!=='predecessor_ready')return {status:'unavailable',reason:result.reason};
+    const ledger=new Map(result.predecessor.ledger.map(t=>[t.id,t.actual]));
+    const audited=new Map(week.audit?.status==='pass'&&Array.isArray(week.audit.ledgers)?week.audit.ledgers.map(t=>[t.id,t]):[]);
+    const boundsFor=(id,actual)=>{
+        const b=audited.get(id);
+        return b&&b.actual===actual&&[b.min,b.preferred,b.max].every(Number.isSafeInteger)&&
+            b.min>=0&&b.min<=b.preferred&&b.preferred<=b.max?
+            {minimum:b.min/1000,target:b.preferred/1000,maximum:b.max/1000}:null;
+    };
+    const row=(id,kind)=>{const actual=ledger.get(id);return {id,name:id.split('.')[1],kind,sets:actual/1000,bounds:boundsFor(id,actual)};};
+    const direct=ids.filter(id=>id.startsWith('direct.')).map(id=>row(id,'direct')).filter(r=>r.sets>0||r.bounds?.minimum>0);
+    const credited=ids.filter(id=>!id.startsWith('direct.')).map(id=>row(id,id.startsWith('region.')?'regional':'fractional')).filter(r=>r.sets>0||r.bounds?.minimum>0);
+    return {status:'ready',weekId:week.id,workingSets:result.predecessor.workingSets,direct,credited};
 }

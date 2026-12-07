@@ -1,4 +1,4 @@
-import {createElement as h,useEffect,useRef,useState} from 'react';
+import {createElement as h,useEffect,useRef,useState,useMemo} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
 import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil} from 'lucide-react';
@@ -13,9 +13,9 @@ import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/pr
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
-import {OriginalPlanView} from '../modules/original-plan-view.js';
+import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
-import {projectOriginalPlan} from './original-plan-read-model.mjs';
+import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -1943,6 +1943,7 @@ export function RewriteTrainingScreen({session}){
     }):[];
     const selectedBlock=blocks.find(b=>b.id===week?.blockId);
     const originalPlan=v&&page==='Plan'?projectOriginalPlan(v,name,sessionName,exerciseName,phaseTitle,phasePurpose):null;
+    const selectedVolume=useMemo(()=>page==='Plan'&&week?projectOriginalWeekVolume(week,EXERCISES):null,[page,week]);
     const libraryExpanded=libraryOpen||!selectedPlan;
     const libraryTerms=libraryQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const listedPlans=(screen?.library??[]).filter(p=>libraryTerms.every(term=>
@@ -1990,7 +1991,8 @@ export function RewriteTrainingScreen({session}){
             action('Set up gym',()=>changePage('Gyms'),busy),
             action('Backup and restore',()=>changePage('Data'),busy))),
         v&&page==='Home'&&h(GamePlan,{view:v}),
-        originalPlan&&week&&h(OriginalPlanView,{key:v.plan.id,...originalPlan,embedded:true,parentScroll:trainingRoot,busy,
+        originalPlan&&week&&h(OriginalPlanView,{key:v.plan.id,...originalPlan,projection:{...originalPlan.projection,
+            volume:(_p,n,open,onToggle)=>h(OriginalPlanVolumeCard,{model:selectedVolume,week:n,open,onToggle,label})},embedded:true,parentScroll:trainingRoot,busy,
             selectedWeek:week.absoluteWeek,onPickWeek:n=>setPlanWeek(v.plan.weeks.find(w=>w.absoluteWeek===n)?.id??null),
             onSwitchProgram:screen.library.length>1&&!active?()=>{setLibraryOpen(true);setLibraryQuery('');trainingRoot.current?.scrollTo({top:0});}:null,
             onOpenProgram:()=>changePage('Program'),

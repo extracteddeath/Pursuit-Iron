@@ -12,7 +12,7 @@ const initial={v:13,savedAt:1,saved:[program,trained],cycles:[],history,perf:{},
  pinnedId:program.id,theme:'amethyst',unit:'lb',unitChosen:true,experience:'intermediate',restAutoStart:false,warmupCard:false,
  gyms:[{id:'test',name:'Test gym',equipment,inventory:{},limits:{},limitUnit:'lb'}],activeGymId:'test',bodyweight:185,
  installDismissedAt:Date.now(),lastBackup:Date.now()};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{const f=path.resolve(root,'.'+(new URL(req.url,'http://localhost').pathname==='/'?'/index.html':new URL(req.url,'http://localhost').pathname));if(!f.startsWith(root+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile()){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',mime[path.extname(f)]||'application/octet-stream');res.end(fs.readFileSync(f));});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{

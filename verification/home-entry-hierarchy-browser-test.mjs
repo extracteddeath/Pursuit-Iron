@@ -21,7 +21,7 @@ const recentSession={id:'home-entry-recent',programId:program.id,programName:pro
  unit:'lb',duration:1800,totalSets:2,setsDone:2,tonnage:1470,
  perf:{'bb-bench':{weight:185,reps:6,sets:[{w:185,r:6,done:true,rir:2,rirReported:true}]},
  'inc-curl':{weight:30,reps:12,sets:[{w:30,r:12,done:true,rir:2,rirReported:true}]}}};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json',
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json',
  '.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{
  const name=new URL(req.url,'http://localhost').pathname;

@@ -26,7 +26,7 @@ const state = { v: 13, savedAt: 1, saved: [program, routine], pinnedId: program.
   seenIntro: 999, seenWhatsNew: 999, unit: 'lb', unitChosen: true, experience: 'intermediate', bodyweight: 185,
   installDismissedAt: now, lastBackup: now, theme: 'amethyst' };
 
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
   const name = new URL(req.url, 'http://localhost').pathname;

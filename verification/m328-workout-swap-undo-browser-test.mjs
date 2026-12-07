@@ -30,7 +30,7 @@ const live={schemaVersion:2,sessionId:'m328-workout',programId:current.id,dayId:
      auto:true,valueOwner:'prescription',target:{w:'170',reps:'5-8',rir:2}}))},
  {id:'inc-curl',slot:1,note:'',sets:[1,2].map(()=>({weight:'25',reps:'8',done:false,
      auto:true,valueOwner:'prescription',target:{w:'25',reps:'8-12',rir:2}}))}]};
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{
  const file=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);
  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){

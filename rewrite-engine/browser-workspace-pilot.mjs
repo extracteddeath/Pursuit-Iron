@@ -744,7 +744,7 @@ export async function runBrowserWorkspacePilot(){
         };
         try{
             deloadRoot.render(createElement(RewriteTrainingScreen,{session:deloadSession}));
-            (await waitDeload(()=>deloadButton('Program'),'deload Program navigation')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
             (await waitDeload(()=>deloadButton('Review final deload removal'),'deload review')).click();
             await waitDeload(()=>deloadButton('Remove reviewed deload'),'deload removal preview');
             check(deloadHost.textContent.includes('3 → 0 working sets (removed)')&&
@@ -816,7 +816,7 @@ export async function runBrowserWorkspacePilot(){
         let autoSwapEvidence;
         try{
             autoRoot.render(createElement(RewriteTrainingScreen,{session:autoSession}));
-            (await waitAuto(()=>autoButton('Plan'),'automatic plan screen')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             const slot=()=>[...autoHost.querySelectorAll('[data-plan-slot]')].find(e=>e.dataset.planSlot===exactChoice.request.slotId);
             const slotAction=()=>[...slot()?.querySelectorAll('button')??[]].find(b=>b.textContent==='Find alternatives'&&!b.disabled);
             (await waitAuto(slotAction,'automatic selected slot alternatives')).click();
@@ -841,7 +841,7 @@ export async function runBrowserWorkspacePilot(){
             const reconstructed=[];
             // Exercise the actual management UI on the already swapped plan,
             // with no extra reconstruction loop. Inspect the review and cancel.
-            (await waitAuto(()=>autoButton('Program'),'automatic program management')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
             for(const operation of ['optimize','refresh']){
                 const buttonLabel=operation[0].toUpperCase()+operation.slice(1);
                 (await waitAuto(()=>autoButton(buttonLabel),'visible '+operation)).click();
@@ -859,7 +859,7 @@ export async function runBrowserWorkspacePilot(){
                 reconstructed.push({operation,status:visible.hasAttribute('data-reconstruction-overview')?'operation_review':'operation_unchanged',rendered:true});
             }
             check(same(swapped,await store.read()),'reconstruction previews do not mutate source');
-            (await waitAuto(()=>autoButton('Plan'),'return to swapped plan')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             (await waitAuto(()=>autoButton('Undo last plan change'),'automatic swap undo')).click();
             await waitAuto(()=>!autoButton('Undo last plan change'),'automatic swap restored');
             const undone=await store.read(),restored=undone.plans.find(p=>p.id===plan.id);
@@ -1257,7 +1257,7 @@ export async function runBrowserAutoCoachPilot(){
             await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'reopened focus selects second member');
             for(const id of pairOrder.slice(1)){tick(180000);await submit(id);}
             (await pairWait(()=>pairButton('Finish workout'),'all paired sets complete')).click();
-            await pairWait(()=>pairButton('Home')&&!pairHost.querySelector('[data-row-id]'),'paired finish');
+            await pairWait(()=>pairHost.querySelector('[data-rewrite-page]')?.dataset.rewritePage==='Home'&&!pairHost.querySelector('[data-row-id]'),'paired finish');
             const completion=await pairWait(()=>pairHost.querySelector('[data-workout-completion]'),'committed workout summary');
             check(completion.textContent.includes('Workout saved')&&!completion.querySelector('[data-workout-pr]'),
                 'new equipment baseline does not manufacture personal records');

@@ -14,6 +14,7 @@ import {requiresManualPrescriptionReview} from './manual-prescription-issuance.m
 import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView} from '../modules/original-plan-view.js';
+import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {projectOriginalPlan} from './original-plan-read-model.mjs';
 
 // Isolated replacement screen candidate. The controller owns all training
@@ -176,7 +177,7 @@ function MuscleVolumeComparison({comparison}){
                 h('tbody',null,comparison.weeks.map(w=>row(w.weekId,'Week '+w.absoluteWeek,w.planned.milliSets,
                     w.observed?.completeWeek?w.observed.milliSets:null))))));
 }
-function AppearanceSettings(){
+function AppearanceSettings({onThemeChange}){
     const [selected,setSelected]=useState(()=>readPresentationTheme()),[notice,setNotice]=useState('');
     return section('Appearance',h('div',{'data-rewrite-appearance':true},
         h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Current appearance'),
@@ -185,7 +186,7 @@ function AppearanceSettings(){
         ...['dark','light'].map(base=>h('div',{key:base},h('h3',null,base==='dark'?'Dark themes':'Light themes'),
             h('div',{className:'wpb-rewrite-theme-grid'},Object.entries(THEMES).filter(([,t])=>t.base===base).map(([id,t])=>
                 h(UiChoice,{key:id,selected:selected===id,'data-rewrite-theme-option':id,onClick:()=>{
-                    const result=applyPresentationTheme(id);setSelected(result.id);
+                    const result=applyPresentationTheme(id);setSelected(result.id);onThemeChange?.(result.id);
                     setNotice(result.persisted?'Appearance saved.':'Appearance changed for this session; device storage unavailable.');
                 }},h('span',{className:'wpb-rewrite-theme-swatch',style:{background:t.accent},'aria-hidden':true}),t.name))))),
         notice&&h('p',{role:'status'},notice)));
@@ -1521,6 +1522,7 @@ export function RewriteTrainingScreen({session}){
     // The canonical tab shell owns navigation; one viewport owns page scrolling.
     useEffect(()=>{if(trainingRoot.current)trainingRoot.current.scrollTop=0;},[page]);
     const [restVibration,setRestVibration]=useState(false);
+    const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
@@ -1946,8 +1948,7 @@ export function RewriteTrainingScreen({session}){
     const listedPlans=(screen?.library??[]).filter(p=>libraryTerms.every(term=>
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
     const parentPage={Program:'Plan',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
-    return h('div',{className:'wpb wpb-rewrite-shell','data-rewrite-app-shell':true},
-        h('div',{className:'wpb-rewrite-tab-shell'},
+    return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
         h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':''),'aria-busy':busy,'data-rewrite-page':page},
         h('div',{className:'wpb-rewrite-chrome'},
             h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage?()=>changePage(parentPage):null})),
@@ -2273,7 +2274,7 @@ export function RewriteTrainingScreen({session}){
             h('p',{className:'wpb-rewrite-support'},'Your current training workspace is using the rewritten engine. No engine upgrade is required to use this workspace.'),
             h('p',null,'Experimental engine: no separately verified candidate available.'),
             h('p',{className:'wpb-rewrite-support'},'Engine previews and switching will appear here only when a compatible, verified engine package is available. Your existing training data stays protected.'))),
-        page==='Settings'&&h(AppearanceSettings),
+        page==='Settings'&&h(AppearanceSettings,{onThemeChange:setFrameTheme}),
         page==='Profile'&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
             h(ProfileDashboard,{dashboard:profile,busy,onReview:reviewProfileChange,
                 review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,
@@ -2402,6 +2403,6 @@ export function RewriteTrainingScreen({session}){
             }),
             h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy)),
             action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary')))),
-        h(TabBar,{view:PRIMARY_TAB[page]??'home',disabled:busy,onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}})));
+        h(TabBar,{view:PRIMARY_TAB[page]??'home',disabled:busy,onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}}));
 
 }

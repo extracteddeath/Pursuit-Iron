@@ -628,3 +628,5 @@ These are candidate authoritative boundaries, not proof each original UI feature
 ## Initial implemented boundary
 - OriginalPlanView: original PlanView layout, week browsing state, original Material controls, actual session summary and schedule overview extracted. Original wrapper injects incumbent-only projection. Rewrite projection reads actual plan, civil calendar, next session and prescribed sets; no writes. Commands go through existing session adapters. Original volume card and full day-detail/preview still blocked; no fabricated compatibility data.
 - Shared original TabBar, HomeWeekStrip and WorkoutExerciseRail: presentation only. Full original app source shell, logger, builder, progress, profile and all other feature dependencies still open.
+
+- OriginalAppFrame / OriginalStyleTag: original viewport, palette-driven style source, safe-area and search provider are shared, pure presentation. Original App.js route body and all training effects remain incumbent-only; no old writer mounted after activation. Activated search command, original navigation stack, modal lifecycle and responsive journey verification remain open.

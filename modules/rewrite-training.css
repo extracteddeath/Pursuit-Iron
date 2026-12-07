@@ -25,14 +25,13 @@
 #root .wpb-rewrite-training>.wpb-rewrite-chrome {
   position:sticky;top:0;z-index:4;
   margin-inline:calc(-1 * var(--pi-page-inset));
-  padding:calc(env(safe-area-inset-top) + var(--pi-space-3)) var(--pi-page-inset) var(--pi-space-2);
+  padding:var(--pi-space-3) var(--pi-page-inset) var(--pi-space-2);
   background:var(--pi-color-canvas);border-bottom:1px solid var(--pi-color-divider);
 }
 .wpb-rewrite-header-context {font-size:var(--pi-type-support);color:var(--pi-color-on-muted);margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wpb-rewrite-block-choices {display:flex;gap:var(--pi-space-2);overflow-x:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;padding-block:var(--pi-space-1);align-items:center}
 .wpb-rewrite-block-choices>button {flex:0 0 auto;white-space:nowrap;min-height:var(--pi-control-touch,48px)}
-#root .wpb-rewrite-shell {height:100%;min-height:0;overflow:hidden;display:flex;justify-content:center}
-#root .wpb-rewrite-tab-shell {display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;width:100%;max-width:720px;overflow:hidden}
+/* OriginalAppFrame owns viewport dimensions, safe areas and responsive shell width. */
 #root .wpb-rewrite-shell .wpb-tabbar {flex-shrink:0}
 #root .wpb-rewrite-shell .wpb-tabbar .wpb-tab {min-height:48px;min-width:48px}
 #root .wpb-rewrite-training>.wpb-home-hero {margin-block:var(--pi-space-3)}

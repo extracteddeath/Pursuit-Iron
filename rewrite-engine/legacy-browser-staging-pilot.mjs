@@ -171,8 +171,28 @@ try{
                     const coldOriginal=await readOriginal();
                     assert.equal(coldOriginal.data.pinnedId,expected.pinnedId);assert.deepEqual(coldOriginal.data.history,expected.history);
                     assert.equal(coldOriginal.fence,null);assert.equal(coldOriginal.workspace,null);
+                    const clickOriginal=async title=>{
+                        await target.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===t&&!b.disabled),{timeout:30000},title);
+                        await target.evaluate(t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t&&!b.disabled).click(),title);
+                    };
+                    await clickOriginal('Start workout');
+                    await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
+                    const progress=()=>target.$eval('[aria-label="Workout completion"]',el=>Number(el.getAttribute('aria-valuenow')));
+                    const initialDone=await progress();
+                    await target.click('[aria-label="Focused mode"]');
+                    await target.waitForSelector('[aria-label="Log this set"]',{visible:true,timeout:30000});
+                    await target.click('[aria-label="Log this set"]');
+                    await target.waitForFunction(n=>Number(document.querySelector('[aria-label="Workout completion"]')?.getAttribute('aria-valuenow'))>n,{timeout:30000},initialDone);
+                    const logged=await progress();
+                    await target.waitForFunction(()=>{const raw=localStorage.getItem('wpb:live');return raw!==null&&JSON.parse(raw)!==null;},{timeout:30000});
+                    await target.reload({waitUntil:'load'});
+                    await target.waitForFunction(()=>!!document.querySelector('.wpb-workout-header')||!!document.querySelector('[aria-label="Resume workout"]'),{timeout:30000});
+                    if(!await target.$('.wpb-workout-header'))await target.click('[aria-label="Resume workout"]');
+                    await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
+                    assert.equal(await progress(),logged,'original set count survives cold reopen');
+                    assert.equal((await readOriginal()).fence,null);assert.equal((await readOriginal()).workspace,null);
                     assert.deepEqual(await snapshot(),cold,'separate restored app leaves activated source intact');
-                    console.log('ORIGINAL_ISOLATED_RESTORE',JSON.stringify({byteExactArchive:true,safetyCopyOffered:true,originalMounted:true,selectedProgramPreserved:true,coldReopen:true,sourceUnchanged:true}));
+                    console.log('ORIGINAL_ISOLATED_RESTORE',JSON.stringify({byteExactArchive:true,safetyCopyOffered:true,originalMounted:true,selectedProgramPreserved:true,coldReopen:true,loggedSets:logged-initialDone,workoutColdRecovery:true,sourceUnchanged:true}));
                 }finally{await isolated.close();}
             }
             await click('Home');
@@ -209,10 +229,17 @@ try{
             const recovered=await snapshot();
             assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);
             assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
-            await page.goto(origin+'/startup/index.html#restore-original-app',{waitUntil:'load'});
+            await page.evaluate(()=>history.replaceState(null,'','#restore-original-app'));
+            await page.reload({waitUntil:'load'});
             await visible('[data-row-id]');
             assert.equal(await page.$('[data-original-isolated-restore]'),null,'activated origin never mounts original restore');
             assert.deepEqual(await snapshot(),recovered,'restore URL cannot bypass activated authority');
+            await click('Data');await visible('[data-original-app-recovery]');
+            await click('Review original app recovery');
+            await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('current workspace has changed since activation'),{timeout:30000});
+            assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes withhold original archive');
+            assert.deepEqual(await snapshot(),recovered,'refused recovery does not modify active workout');
+            console.log('ORIGINAL_POST_ACTIVATION_REFUSAL',JSON.stringify({activeWorkout:true,archiveWithheld:true,sourceUnchanged:true}));
             console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({route,fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
                 coldAuthority:true,confirmedLoadsOnly:true,registryUnchanged:true}));
         }catch(e){

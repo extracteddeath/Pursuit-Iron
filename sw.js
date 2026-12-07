@@ -238,6 +238,7 @@ const SHELL=[
   "./rewrite-engine/mixed-equipment-receipts.mjs",
   "./rewrite-engine/nsuns-progression.mjs",
   "./rewrite-engine/observed-volume.mjs",
+  "./rewrite-engine/original-app-recovery.mjs",
   "./rewrite-engine/pair-policy.mjs",
   "./rewrite-engine/pair-runtime.mjs",
   "./rewrite-engine/peak-event.mjs",

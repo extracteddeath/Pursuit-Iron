@@ -80,7 +80,7 @@ async function assertEmptyOriginalDestination(){
     if(!appStorageOwnership.writable()||localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null||
         localStorage.getItem('wpb:v1')!==null||localStorage.getItem('wpb:live')!==null||
         await inspectExistingEngineWorkspace(indexedDB)!==null||
-        !appStorageOwnership.writable()||localStorage.getItem('wpb:v1')!==null||localStorage.getItem('wpb:live')!==null)
+        !appStorageOwnership.writable()||localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null||localStorage.getItem('wpb:v1')!==null||localStorage.getItem('wpb:live')!==null)
         throw Error('Original-app restore requires a separate empty browser storage partition.');
 }
 function OriginalAppRestore(){
@@ -109,7 +109,7 @@ function OriginalAppRestore(){
             localStorage.setItem('wpb:v1',review.raw);
             if(localStorage.getItem('wpb:v1')!==review.raw)throw Error('Original archive could not be verified after saving.');
             await appStorageOwnership.release();
-            const url=new URL(location.href);url.hash='';location.replace(url.href);
+            const url=new URL(location.href);url.hash='';history.replaceState(null,'',url.href);location.reload();
         }catch(e){setError(e.message);setBusy(false);flight.current=false;}
     }
     return _jsxs('section',{className:'wpb wpb-storage-gate','data-original-isolated-restore':true,children:[

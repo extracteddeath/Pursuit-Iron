@@ -322,6 +322,23 @@ function PrescriptionExplanation({exercise,review,rows=[]}){
         h('ul',null,working.map(r=>h('li',{key:r.id},'Set '+r.position+' · '+target(r.issuedTarget)+' · '+r.issuedTarget.restSeconds+'s rest',
             JSON.stringify(r.target)!==JSON.stringify(r.issuedTarget)&&h('p',null,'Current target: '+target(r.target))))));
 }
+function ReviewedBlockSummary({weeks}){
+    const blocks=[...new Set(weeks.map(w=>w.blockId))].map(id=>weeks.filter(w=>w.blockId===id));
+    const range=values=>{const lo=Math.min(...values),hi=Math.max(...values);return lo===hi?String(lo):lo+'–'+hi;};
+    return h('div',{'data-review-phase-summary':true},
+        h('h3',null,'Reviewed blocks'),
+        h('div',{className:'wpb-rewrite-record-grid'},blocks.map(block=>{
+            const audited=block.every(w=>w.audit?.status==='pass'&&Number.isFinite(w.audit.workingSets));
+            const times=block.flatMap(w=>w.sessions.map(s=>w.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds));
+            const duration=times.length>0&&times.every(Number.isFinite)?range(times.map(t=>Math.ceil(t/60)))+' min/session':'Duration not fully audited';
+            return h('div',{key:block[0].blockId,'data-review-phase-block':block[0].blockId},
+                h('strong',null,phaseTitle(block[0].phase)),
+                h('small',null,'Weeks '+range(block.map(w=>w.absoluteWeek))),
+                h('span',null,audited?range(block.map(w=>w.audit.workingSets))+' working sets/week':'Weekly dose not fully audited'),
+                h('span',null,duration),
+                h('small',null,range(block.map(w=>w.sessions.length))+' sessions/week'));
+        })));
+}
 function ReconstructionOverview({proposal}){
     const rows=proposal.diff,changed=rows.filter(d=>d.added?.length||d.removed?.length||d.changed?.length);
     const sum=key=>rows.reduce((n,d)=>n+(d[key]??0),0);
@@ -336,7 +353,7 @@ function ReconstructionOverview({proposal}){
             h('div',null,h('dt',null,'Working sets across reviewed weeks'),h('dd',null,isEdit?before+' → '+after:after)),
             h('div',null,h('dt',null,'Weeks with exercise changes'),h('dd',null,changed.length)),
             isEdit&&h('div',null,h('dt',null,'Issued or completed weeks retained'),h('dd',null,protectedWeeks))),
-        proposed.length>0&&h('p',{className:'wpb-rewrite-support'},'Weeks '+proposed.map(w=>w.absoluteWeek).join(', ')+' · '+[...new Set(proposed.map(w=>phaseTitle(w.phase)))].join(' · ')),
+        proposed.length>0&&h(ReviewedBlockSummary,{weeks:proposed}),
         h('p',null,'Inspect individual workouts, before/after muscle volume and daily sets below. Totals are not a substitute for the individual prescriptions.'));
 }
 function ExercisePairEditor({week,busy,onReview}){
@@ -370,6 +387,52 @@ function ExercisePairEditor({week,busy,onReview}){
         field('Scope',scope,[['block','All unissued weeks in this block'],['week','This week only']],setScope),
         action('Review pair change',()=>submit('upsert'),busy||!valid,'primary'),
         groupId&&action('Review unpair',()=>submit('remove'),busy));
+}
+function ReviewedDoseComparison({comparison}){
+    const format=n=>n===null?'—':(n/1000).toLocaleString(undefined,{maximumFractionDigits:2});
+    const groups=[['direct.','Direct working sets'],['fractional.','Fractionally credited sets'],['region.','Regional credits']];
+    return h('details',{'data-review-dose-comparison':true},
+        h('summary',null,'Muscle volume and daily sets'),
+        h('p',null,'Direct sets, fractional credits and regional credits are different measurements. Do not add them together. A dash means no prior comparison.'),
+        groups.map(([prefix,title])=>{
+            const rows=comparison.ledger.filter(t=>t.id.startsWith(prefix)&&(t.before>0||t.after>0));
+            return rows.length>0&&h('table',{key:prefix,'data-review-dose-kind':prefix.slice(0,-1)},
+                h('caption',null,title),h('thead',null,h('tr',null,h('th',{scope:'col'},'Muscle'),h('th',{scope:'col'},'Before'),h('th',{scope:'col'},'After'))),
+                h('tbody',null,rows.map(t=>h('tr',{key:t.id},
+                    h('th',{scope:'row'},label(t.id.slice(prefix.length))),
+                    h('td',null,format(t.before)),h('td',null,format(t.after))))));
+        }),
+        h('h4',null,'Daily working sets'),
+        h('ul',null,comparison.proposedDays.map(day=>{
+            const prior=comparison.previousDays?.find(x=>x.dayId===day.dayId);
+            return h('li',{key:day.dayId},label(day.dayId)+': '+(prior?prior.workingSets+' → ':'')+day.workingSets+
+                ' working sets; '+(prior?prior.singleSetAccessories+' → ':'')+day.singleSetAccessories+' one-set accessories');
+        })));
+}
+function ReviewedProgrammingChanges({diff,week,prior}){
+    const slots=w=>new Map((w?.sessions??[]).flatMap(s=>s.exercises.map(e=>[e.slotId,{day:s.label??label(s.dayId),exercise:e}])));
+    const next=slots(week),before=slots(prior);
+    const describe=row=>{
+        if(!row)return null;
+        const e=row.exercise,p=e.prescription??{};
+        return row.day+' · '+(EXERCISES.find(x=>x.id===e.exerciseId)?.name??label(e.exerciseId))+' · '+e.sets+' sets'+
+            (Array.isArray(p.reps)?' · '+p.reps.join('–')+' reps':'')+(Number.isFinite(p.rir)?' · '+p.rir+' RIR':'')+
+            (Number.isFinite(p.restSeconds)?' · '+p.restSeconds+'s rest':'');
+    };
+    const changed=diff.changed??[],removed=diff.removed??[],added=diff.added??[],amp=diff.amplifiers;
+    if(!changed.length&&!removed.length&&!amp?.removed?.length&&!amp?.added?.length&&(!prior||!added.length))return null;
+    return h('details',{'data-review-programming-changes':true},
+        h('summary',null,'Exercise and technique changes'),
+        changed.length>0&&h('ul',null,changed.map(id=>h('li',{key:id},h('strong',null,'Changed · '+label(id)),
+            before.has(id)&&h('p',null,'Before: '+describe(before.get(id))),
+            next.has(id)&&h('p',null,'Proposed: '+describe(next.get(id)))))),
+        removed.length>0&&h('ul',null,removed.map(id=>h('li',{key:id},'Removed · '+(describe(before.get(id))??label(id))))),
+        prior&&added.length>0&&h('ul',null,added.map(id=>h('li',{key:id},'Added · '+(describe(next.get(id))??label(id))))),
+        amp&&h('p',null,'Advanced technique prescriptions: '+amp.before+' → '+amp.after),
+        amp?.removed?.length>0&&h('ul',null,amp.removed.map((a,i)=>h('li',{key:a.slotId+':'+i},
+            'Removed '+label(a.type)+' · '+label(a.slotId)+' · '+label(a.reason)))),
+        amp?.added?.length>0&&h('ul',null,amp.added.map((a,i)=>h('li',{key:a.slotId+':'+i},
+            'Added '+label(a.type)+' · '+label(a.slotId)))));
 }
 function ReviewedWeekRoster({week}){
     if(!week)return null;
@@ -2464,26 +2527,23 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             h('strong',null,'Authored finisher: Hammer curl → Reverse EZ-bar curl'),
                             h('p',null,'Complete all hammer curl sets before the reverse EZ-bar curl sets. Saved set counts, rest targets and order are retained; no superset time credit is applied.')),
                         r.conditionalOnActualRir!==undefined&&h('p',null,'Optional extension only if the verified final working set is at RIR '+r.conditionalOnActualRir+' or less and the base exposure is eligible.'))))),
-            reconstruction?h('div',null,h(ReconstructionOverview,{proposal:visibleSettings.proposal}),visibleSettings.proposal.diff.map(d=>h(UiCard,{key:d.week,className:'wpb-rewrite-card'},
-                h('h3',null,'Week '+d.week),
-                h(ReviewedWeekRoster,{week:visibleSettings.proposal.plan.weeks.find(w=>w.absoluteWeek===d.week)}),
-                h('p',null,d.previousSets+' → '+d.proposedSets+' working sets'),
-                h('p',null,(d.added?.length??0)+' added · '+(d.removed?.length??0)+' removed · '+(d.changed?.length??0)+' changed slots'),
-                d.removed?.length?h('p',null,'Removed: '+d.removed.map(label).join(', ')):null,
-                d.added?.length?h('p',null,'Added: '+d.added.map(label).join(', ')):null,
-                d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
-                    h('details',null,h('summary',null,'Muscle volume and daily sets'),
-                        h('p',null,'Direct and fractional work are shown separately.'),
-                        h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},'Dose'),h('th',{scope:'col'},'Before'),h('th',{scope:'col'},'After'))),
-                            h('tbody',null,d.doseComparison.ledger.filter(t=>t.before>0||t.after>0).map(t=>h('tr',{key:t.id},
-                                h('th',{scope:'row'},label(t.id.replaceAll('.',' '))),
-                                h('td',null,t.before===null?'—':(t.before/1000).toLocaleString(undefined,{maximumFractionDigits:2})),
-                                h('td',null,(t.after/1000).toLocaleString(undefined,{maximumFractionDigits:2})))))),
-                        h('ul',null,d.doseComparison.proposedDays.map(day=>{
-                            const prior=d.doseComparison.previousDays?.find(x=>x.dayId===day.dayId);
-                            return h('li',{key:day.dayId},label(day.dayId)+': '+(prior?prior.workingSets+' → ':'')+day.workingSets+
-                                ' working sets; '+(prior?prior.singleSetAccessories+' → ':'')+day.singleSetAccessories+' one-set accessories');
-                        })))))):
+            reconstruction?h('div',null,h(ReconstructionOverview,{proposal:visibleSettings.proposal}),visibleSettings.proposal.diff.map(d=>{
+                const proposal=visibleSettings.proposal;
+                const reviewedWeek=proposal.plan.weeks.find(w=>w.absoluteWeek===d.week);
+                // Before rows are only shown when the matching source week is
+                // explicitly known for an in-place Optimize/Refresh.
+                const prior=['optimize','refresh'].includes(proposal.operation)&&v?.plan.id===proposal.sourcePlanId?
+                    v.plan.weeks.find(w=>w.absoluteWeek===d.week):null;
+                const fresh=['create_program','create_cycle','create_continuous'].includes(proposal.operation);
+                return h(UiCard,{key:d.week,className:'wpb-rewrite-card','data-reviewed-week-card':d.week},
+                    h('h3',null,'Week '+d.week+(reviewedWeek?' · '+phaseTitle(reviewedWeek.phase):'')),
+                    h('p',null,(fresh?'':d.previousSets+' → ')+d.proposedSets+' working sets'),
+                    h('p',null,(d.added?.length??0)+' added · '+(d.removed?.length??0)+' removed · '+(d.changed?.length??0)+' changed slots'),
+                    h(ReviewedWeekRoster,{week:reviewedWeek}),
+                    h(ReviewedProgrammingChanges,{diff:d,week:reviewedWeek,prior}),
+                    d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
+                        h(ReviewedDoseComparison,{comparison:d.doseComparison}));
+            })):
             visibleSettings.proposal.operation==='edit_exercise_pair'?h('div',{'data-pair-edit-review':true},
                 h('p',null,'No working sets or exercise prescriptions changed.'),
                 visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+label(d.from)+' → '+label(d.to)+' · '+d.previousSets+' sets · '+Math.round(d.beforeSeconds/60)+' → '+Math.round(d.afterSeconds/60)+' min'),

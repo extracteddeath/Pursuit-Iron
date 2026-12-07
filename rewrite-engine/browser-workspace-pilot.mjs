@@ -162,6 +162,12 @@ export async function runBrowserWorkspacePilot(){
                 check(prescriptions&&prescriptions.textContent.includes('working sets')&&prescriptions.textContent.includes('reps')&&
                     prescriptions.textContent.includes('RIR')&&prescriptions.textContent.includes('s rest'),
                     'real builder review includes executable prescription details');
+                const phaseSummary=host.querySelector('[data-review-phase-summary]');
+                const dose=host.querySelector('[data-review-dose-comparison]');
+                check(phaseSummary?.textContent.includes('working sets/week')&&phaseSummary.textContent.includes('min/session')&&
+                    host.querySelector('[data-reviewed-session-minutes]'),'actual creation review includes block dose and audited time');
+                check(dose?.querySelector('[data-review-dose-kind="direct"]')&&dose.querySelector('[data-review-dose-kind="fractional"]'),
+                    'direct work and fractional credits have distinct tables');
                 check(same(baseline,await store.read()),'builder review does not write');
                 (await waitFor(()=>button('Apply reviewed plan'),'apply builder review')).click();
                 await waitFor(()=>button('Undo last settings change'),'builder commit');
@@ -953,6 +959,8 @@ export async function runBrowserWorkspacePilot(){
                     const region=autoHost.querySelector('[data-settings-review]');
                     check(region&&region.getAttribute('aria-label')==='Reviewed plan proposal'&&visible.textContent.includes('Working sets across reviewed weeks'),
                         'review overview exposes scoped working-set comparison');
+                    check(region.querySelector('[data-review-phase-summary]')&&region.querySelector('[data-reviewed-week-card]'),
+                        'Optimize/Refresh review exposes actual phase and week evidence');
                     (await waitAuto(()=>autoButton('Cancel review'),'cancel '+operation)).click();
                     await waitAuto(()=>!autoHost.querySelector('[data-settings-review]'),'review closed');
                 }

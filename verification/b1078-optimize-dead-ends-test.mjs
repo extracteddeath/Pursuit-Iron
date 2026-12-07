@@ -410,7 +410,7 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
         const {staged}=reviewCompatibleProgramOptimization({source,candidate,firstWeek:1,history:[],issuance,legacyExercises:EXERCISES});
         assertForecastPredecessorContinuity(prior,staged,EXERCISES);
         if(source===peak){
-            checkSupersets(staged,candidate.nextEngine.executablePeakAccessoryConsolidation);
+            checkSupersets(staged,[...(candidate.nextEngine.executablePeakAccessoryConsolidation??[]),...(candidate.nextEngine.executablePeakSurplusConsolidation??[])]);
             const singleRows=week=>readWeek(staged,week).sessions.flatMap(day=>day.exercises)
                 .filter(e=>e.sets===1&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)).length;
             assert.ok(singleRows(2)<10&&singleRows(3)<12,'Reduce later peak fragmentation on the audited ULPPL cycle');
@@ -500,10 +500,32 @@ console.log('PASS high-focus fixed-cycle and Optimize density regressions with e
                         'A reviewed redistribution must survive staging');
                 }
             });
+            check('final-surplus-evidence',()=>{
+                const changes=candidate.nextEngine.executablePeakSurplusConsolidation??[];
+                assert.ok(changes.length<=1,'One bounded final-week surplus consolidation at most');
+                for(const change of changes){
+                    assert.equal(change.week,3);
+                    assert.equal(change.reason,'final_peak_exact_credit_surplus');
+                    assert.equal(change.removedSets,2);
+                    assert.equal(change.receiverBefore,2);
+                    assert.equal(change.receiverAfter,3);
+                    assert.equal(change.weeklySetsAfter,change.weeklySetsBefore-1);
+                    assert.equal(change.weeklySetsAfter,weekSets(staged,3));
+                    const saved=readWeek(peak,3);
+                    assert.ok(!saved.sessions.some(d=>d.exercises.some(e=>e.exerciseId===change.removed)),
+                        'Never remove an established source exercise in a surplus consolidation');
+                    const day=saved.sessions.find(d=>d.shellDayId===change.receiverDay);
+                    assert.ok(day.exercises.some(e=>e.exerciseId===change.receiver),'Retain the established movement');
+                    const actual=final.sessions.find(d=>d.shellDayId===change.receiverDay);
+                    assert.ok(actual.exercises.some(e=>e.exerciseId===change.receiver&&e.sets===3));
+                    assert.ok(!actual.exercises.some(e=>e.exerciseId===change.removed));
+                }
+                console.log('FINAL_PEAK_SURPLUS_CONSOLIDATION '+JSON.stringify({session,changes}));
+            });
             // The exact dose assertion remains a gate, but a dose failure must
             // not hide independent pair, cold-reload or retention evidence.
             check('final-dose',()=>assert.equal(weekSets(staged,3),expectedSets));
-            check('supersets',()=>checkSupersets(staged,candidate.nextEngine.executablePeakAccessoryConsolidation));
+            check('supersets',()=>checkSupersets(staged,[...(candidate.nextEngine.executablePeakAccessoryConsolidation??[]),...(candidate.nextEngine.executablePeakSurplusConsolidation??[])]));
             const cold=JSON.parse(JSON.stringify(staged));
             check('cold-reload',()=>assert.deepEqual(rows(cold,3),rows(candidate,3),'Cold reload preserves the week-local exercise pairs'));
             // New predecessor programming can legitimately change the fresh

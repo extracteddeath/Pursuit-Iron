@@ -1706,7 +1706,7 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
     const primary=d=>Object.entries(d.muscles).filter(([,v])=>v.credit>=1).map(([m])=>m);
     const focused=new Set(prescriptions.filter(p=>['primary','specialization','high'].includes(p.priority)).map(p=>p.muscle));
     let current=candidate;
-    const changes=[],redistributions=[];
+    const changes=[],redistributions=[],surplusConsolidations=[];
     for(let week=2;week<=weeks;week++){
         let before=snapshot(current,week);
         const old=snapshot(source,week);
@@ -1721,12 +1721,20 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
             });
             return allEngine(current,s,week)&&allEngine(source,previous,week);
         };
-        for(let pass=0;pass<6;pass++){
+        const mergeAccessories=(surplusOnly=false)=>{for(let pass=0;pass<(surplusOnly?1:6);pass++){
             const rows=before.sessions.filter(s=>s.maxMinutes>=60&&safeDay(s)).flatMap(s=>s.exercises.map(e=>({s,e,def:context.exerciseMap.get(e.exerciseId)})))
                 .filter(x=>x.def&&ordinary(x.e)&&!custom.has(x.e.exerciseId)&&!x.def.flags.barbell&&x.def.fatigue.systemic<=2&&x.def.fatigue.axial<=1);
             const isFocusedSingle=x=>x.e.sets===1&&primary(x.def).some(m=>focused.has(m));
             const fragmented=singles(before)>=4;
-            if(!fragmented&&!rows.some(isFocusedSingle))break;
+            // Final-week surplus consolidation follows all dose-neutral repair.
+            // Only a newly introduced isolation setup can be retired in favor
+            // of its established exact-credit movement above the phase preference.
+            const surplusEligible=surplusOnly&&week===weeks&&surplusConsolidations.length===0;
+            const isNewSurplus=x=>surplusEligible&&x.e.sets===2&&x.e.role==='hypertrophy_isolation'&&
+                primary(x.def).some(m=>focused.has(m))&&
+                !old.sessions.some(d=>d.exercises.some(e=>e.exerciseId===x.e.exerciseId))&&
+                !source.days.some(d=>d.exercises?.includes(x.e.shellId));
+            if(!fragmented&&!rows.some(isFocusedSingle)&&!rows.some(isNewSurplus))break;
             const removable=rows.filter(x=>{
                 const prior=old.sessions.find(s=>s.day===x.s.day),day=current.days.find(d=>d.id===x.s.shellDayId);
                 const priorRow=prior.exercises.find(e=>e.exerciseId===x.e.exerciseId);
@@ -1735,24 +1743,28 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
                 const shiftsSuperset=x.s.exercises.some(row=>row.supersetGroup&&row.shellSlot>=x.e.shellSlot);
                 return (!shiftsSuperset||x.e.supersetGroup)&&!priorRow?.supersetGroup&&
                     !hasPositional(current,day.id)&&!hasPositional(source,prior.shellDayId)&&
-                    x.e.sets===1&&x.s.exercises.length>Math.max(4,Math.ceil(prior.exercises.length/2))&&
+                    (x.e.sets===1||isNewSurplus(x))&&x.s.exercises.length>Math.max(4,Math.ceil(prior.exercises.length/2))&&
                     x.e.shellSlot>(day.primaryIndex??0)&&(!priorRow||!retained.has(JSON.stringify([prior.shellDayId,priorRow.shellId])));
             });
             const pairs=[];
             for(const a of removable)for(const b of rows){
-                if(!fragmented&&!isFocusedSingle(a)&&!isFocusedSingle(b))continue;
                 if(a===b||a.e.role!==b.e.role||b.e.sets>=Math.min(3,b.e.workingSetCap??3)||a.def.flags.compound!==b.def.flags.compound)continue;
                 const exact=equivalent(a.def,b.def);
+                const surplus=isNewSurplus(a)&&a.s===b.s&&b.e.sets===2&&exact&&
+                    a.def.movementFamily===b.def.movementFamily&&
+                    old.sessions.some(d=>d.shellDayId===b.s.shellDayId&&d.exercises.some(e=>e.exerciseId===b.e.exerciseId));
+                if((surplusOnly&&!surplus)||(!surplusOnly&&a.e.sets!==1))continue;
+                if(!surplus&&!fragmented&&!isFocusedSingle(a)&&!isFocusedSingle(b))continue;
                 // Only merge a focused single into established work with
                 // identical muscle credits when retiring its existing pair.
-                if(a.e.supersetGroup&&(!exact||!isFocusedSingle(a)||b.e.sets<2))continue;
+                if(a.e.supersetGroup&&(!exact||(!isFocusedSingle(a)&&!surplus)||b.e.sets<2))continue;
                 if(!exact&&!primary(a.def).some(m=>primary(b.def).includes(m)))continue;
-                pairs.push({a,b,score:(b.e.sets===1?100:0)+(exact?20:0)+(a.s===b.s?5:0)});
+                pairs.push({a,b,surplus,score:(b.e.sets===1?100:0)+(exact?20:0)+(a.s===b.s?5:0)});
             }
             pairs.sort((a,b)=>b.score-a.score);
             let accepted=null;
             const recoveryBefore=assessWeeklyRecovery(before.sessions,request);
-            for(const {a,b} of pairs.slice(0,24)){
+            for(const {a,b,surplus} of pairs.slice(0,surplusOnly?12:24)){
                 const cells={...current.nextWeekPrescriptions};
                 const remaining=a.s.exercises.filter(e=>e!==a.e);
                 const supersetLinks=remaining.flatMap((e,slot)=>
@@ -1782,26 +1794,45 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
                 }
                 const proposed={...current,nextWeekPrescriptions:cells};
                 const after=snapshot(proposed,week);
-                if(!after||after.missing||count(after)!==count(before)||singles(after)>=singles(before)||
+                if(!after||after.missing||count(after)!==count(before)-(surplus?1:0)||(surplus?singles(after)>singles(before):singles(after)>=singles(before))||
                     anchors(after)!==anchors(before)||after.sessions.some(s=>s.estimatedMinutes>s.maxMinutes)||
                     forecastPeakCoverageDeficit(predecessor,after.sessions,request)>0)continue;
+                if(surplus){
+                    const next=after.sessions.find(d=>d.shellDayId===a.s.shellDayId);
+                    const expected=a.s.exercises.filter(e=>e!==a.e);
+                    if(!next||next.exercises.length!==expected.length||next.exercises.some((e,i)=>
+                        e.shellId!==expected[i].shellId||e.exerciseId!==expected[i].exerciseId||e.sets!==expected[i].sets+(expected[i]===b.e?1:0)))continue;
+                    const pairsFor=session=>session.exercises.flatMap((e,i)=>e.supersetGroup&&e.supersetGroup===session.exercises[i+1]?.supersetGroup?
+                        [[e.shellId,session.exercises[i+1].shellId]]:[]);
+                    const expectedPairs=pairsFor(a.s).filter(pair=>!pair.includes(a.e.shellId));
+                    if(JSON.stringify(pairsFor(next))!==JSON.stringify(expectedPairs))continue;
+                    if(expectedPairs.some(pair=>{
+                        const oldRows=a.s.exercises.filter(e=>pair.includes(e.shellId)),newRows=next.exercises.filter(e=>pair.includes(e.shellId));
+                        return Math.abs(newRows[0].sets-newRows[1].sets)>Math.max(1,Math.abs(oldRows[0].sets-oldRows[1].sets));
+                    }))continue;
+                    if(!prescriptions.some(p=>focused.has(p.muscle)&&primary(a.def).includes(p.muscle)&&
+                        before.muscleLedger[p.muscle].directSets>p.directPreferred&&after.muscleLedger[p.muscle].directSets>=p.directPreferred))continue;
+                }
                 if(targets.some(t=>after.regions[t.region]+.001<Math.min(before.regions[t.region],t.mev)||
                     after.regions[t.region]>Math.max(before.regions[t.region],t.mrv)+.001))continue;
                 if(prescriptions.some(p=>{
                     const x=before.muscleLedger[p.muscle],y=after.muscleLedger[p.muscle];
                     const focused=['primary','specialization','high'].includes(p.priority);
-                    return y.fractionalSets+.001<(focused?x.fractionalSets:Math.min(x.fractionalSets,p.minimum))||
-                        y.directSets+.001<(focused?x.directSets:Math.min(x.directSets,p.directMinimum))||
+                    return y.fractionalSets+.001<(focused?(surplus?Math.min(x.fractionalSets,p.preferred):x.fractionalSets):Math.min(x.fractionalSets,p.minimum))||
+                        y.directSets+.001<(focused?(surplus?Math.min(x.directSets,p.directPreferred):x.directSets):Math.min(x.directSets,p.directMinimum))||
                         y.fractionalSets>Math.max(x.fractionalSets,p.upper)+.001;
                 }))continue;
                 if(evaluateAudit({...candidate.nextEngine.program,sessions:after.sessions,events:after.events,muscleLedger:after.muscleLedger},{skipRecoveryRealization:true}).result!=='pass'||
                     assessWeeklyRecovery(after.sessions,request).hardCollisions>recoveryBefore.hardCollisions)continue;
-                accepted={proposed,after,change:{week,removed:a.e.exerciseId,removedDay:a.s.shellDayId,receiver:b.e.exerciseId,receiverDay:b.s.shellDayId,before:singles(before),after:singles(after),weeklySetsBefore:count(before),weeklySetsAfter:count(after)}};
+                accepted={proposed,after,surplus,change:{week,removed:a.e.exerciseId,removedDay:a.s.shellDayId,receiver:b.e.exerciseId,receiverDay:b.s.shellDayId,before:singles(before),after:singles(after),weeklySetsBefore:count(before),weeklySetsAfter:count(after),
+                    ...(surplus?{reason:'final_peak_exact_credit_surplus',removedSets:a.e.sets,receiverBefore:b.e.sets,receiverAfter:b.e.sets+1}:{})}};
                 break;
             }
             if(!accepted)break;
-            current=accepted.proposed;before=accepted.after;changes.push(accepted.change);
+            current=accepted.proposed;before=accepted.after;(accepted.surplus?surplusConsolidations:changes).push(accepted.change);
         }
+        };
+        mergeAccessories();
         // If a focused single cannot be retired lawfully (saved pairing,
         // explicit retention, roster floor, or a capped receiver), first
         // try a dose-neutral 3+1 -> 2+2 redistribution. This is not a
@@ -1859,10 +1890,12 @@ export function consolidateExecutablePeakAccessories(candidate,source,predecesso
             if(!accepted)break;
             current=accepted.proposed;before=accepted.after;redistributions.push(accepted.change);
         }
+        if(week===weeks)mergeAccessories(true);
     }
-    if(!changes.length&&!redistributions.length)return candidate;
+    if(!changes.length&&!redistributions.length&&!surplusConsolidations.length)return candidate;
     return {...current,nextEngine:{...current.nextEngine,
         ...(changes.length?{executablePeakAccessoryConsolidation:changes}:{}),
+        ...(surplusConsolidations.length?{executablePeakSurplusConsolidation:surplusConsolidations}:{}),
         ...(redistributions.length?{executablePeakAccessoryRedistribution:redistributions}:{})}};
 }
 export function generateForecastRefreshForShell({refreshSource:source,forecastPredecessor:previous,legacyExercises=[],banned=[],seed,makeId,retainedExerciseKeys=[],equipment=null,includeReviewDiagnostics=false}){

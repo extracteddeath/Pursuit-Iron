@@ -1,7 +1,7 @@
-name: Upgrade flow active-program preflight
+name: Build 1109 isolated HTTPS rehearsal
 on:
   push:
-    branches: [fix/engine-upgrade-flow, hotfix/1105-sequential-advanced-migration, hotfix/1106-today-active-card]
+    branches: [verify/1109-isolated-https-rehearsal]
 permissions:
   contents: read
 jobs:
@@ -13,12 +13,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: 9c0dd9125ee69399ce18bcf14538ce230be0e6c1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
+      - name: Verify exact accepted candidate checkout
+        run: test "$(git rev-parse HEAD)" = "9c0dd9125ee69399ce18bcf14538ce230be0e6c1"
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node scripts/finalize-release.mjs --next-build
-      - run: PURSUIT_RELEASE_BASE=${{ github.ref_name == 'hotfix/1106-today-active-card' && '034f50d26a94ba42a1933fd30f2cc30e6949fb4e' || github.ref_name == 'hotfix/1105-sequential-advanced-migration' && '7ef55949a5ac39688ec1400ca90458c493877b88' || 'aeb55b5ecf6023a362fa1af3ee8c3f5ea4588cb8' }} node scripts/verify-release.mjs
+      - run: PURSUIT_RELEASE_BASE=e0f070c833177f44bdeb184bcb60c7bf99017ee3 node scripts/verify-release.mjs
+      - run: node --test rewrite-engine/gym-registry.test.mjs rewrite-engine/legacy-settings.test.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node rewrite-engine/transfer-mobile-hotfix-pilot.mjs
       - run: CHROME_BIN=/usr/bin/google-chrome node verification/active-program-home-plan-browser.mjs
       - run: SCREENSHOT_ARCHIVE_FIXTURE="$RUNNER_TEMP/screenshot-archive.json" node --test --test-name-pattern='actual app store snapshot produces an isolated migrated week|a completed saved cycle is explicitly archived|screenshot-shaped inactive incompatible cycle|saved equal-set noninterfering supersets|a generated legacy program with an explicitly saved compatible pair|with sequential pairing|actual paired queued renewal|migrated user-owned paired-mixed' rewrite-engine/legacy-migration-candidate.test.mjs
@@ -26,11 +30,10 @@ jobs:
       - run: node --test --test-name-pattern='authored sequential group reserves exact member identities through real phase construction' rewrite-engine/coach-phase.test.mjs
       - run: node --test rewrite-engine/pair-runtime.test.mjs rewrite-engine/technique-runtime.test.mjs
       - run: node --test rewrite-engine/program-sharing.test.mjs
-      - if: github.ref_name == 'hotfix/1105-sequential-advanced-migration'
-        run: node --test --test-name-pattern='reviewed source wave and e1RM issue' rewrite-engine/scheduled-workout.test.mjs
+      - run: node --test --test-name-pattern='reviewed source wave and e1RM issue' rewrite-engine/scheduled-workout.test.mjs
       - name: Build isolated engine rehearsal package
         id: rehearsal
-        run: node scripts/engine-rehearsal-package.mjs create "$RUNNER_TEMP/pursuit-engine-rehearsal"
+        run: GITHUB_SHA=9c0dd9125ee69399ce18bcf14538ce230be0e6c1 node scripts/engine-rehearsal-package.mjs create "$RUNNER_TEMP/pursuit-engine-rehearsal"
       - name: Verify exact package and reject tampered executable
         env:
           PACKAGE_DIGEST: ${{ steps.rehearsal.outputs.digest }}
@@ -65,7 +68,7 @@ jobs:
       - name: Retain verified rehearsal package (not a release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: isolated-engine-rehearsal-${{ github.sha }}
+          name: isolated-engine-rehearsal-9c0dd9125ee69399ce18bcf14538ce230be0e6c1
           path: ${{ runner.temp }}/pursuit-engine-rehearsal/
           if-no-files-found: error
           retention-days: 7

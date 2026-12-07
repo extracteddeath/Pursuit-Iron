@@ -107,7 +107,7 @@ function previousWorkoutActuals(w,active){
 // synthesized here. All review and mutation commands delegate to the
 // existing owners; no incumbent fallback, automatic approval or rebase.
 // Durable snapshots, not React state, own the current revisions.
-export function createBrowserTrainingController(store,{legacyMigration=null}={}){
+export function createBrowserTrainingController(store,{legacyMigration=null,originalRecovery=null}={}){
     if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function')
         throw new Error('REWRITE_WORKSPACE_STORE_REQUIRED');
     // Bind the source and origin owner at construction; a screen command
@@ -596,6 +596,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         async reviewClockRecovery(sample,choice){sample=clone(sample);choice=clone(choice);
             return reviewScheduledClockRecovery(await store.read(),sample,choice);},
         reviewPlates(inventory,target){return reviewPlateLoading(clone(inventory),target);},
+        async reviewOriginalRecovery(revision){return typeof originalRecovery==='function'?originalRecovery(revision):refused('ORIGINAL_RECOVERY_REQUIRES_AUTHORIZED_BROWSER');},
         async exportBackup(password){return createEncryptedWorkspaceBackup(await store.read(),password);},
         async reviewRestore(backup,password){return reviewWorkspaceRestore(await store.read(),backup,password);},
         async restoreBackup(request){return restoreWorkspaceBackup(store,clone(request));},

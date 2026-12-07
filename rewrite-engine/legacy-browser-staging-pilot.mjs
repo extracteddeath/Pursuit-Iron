@@ -323,6 +323,112 @@ try{
             await page.reload({waitUntil:'load'});await visible('[data-next-session]');
             const cold=await snapshot();assert.equal(cold.raw,raw);assert.equal(cold.fence,saved.fence);
             assert.deepEqual(cold.workspace.gymRegistry,w.gymRegistry);
+            const originalReview=await page.evaluate(async revision=>{
+                const {reviewOriginalAppRecovery}=await import('/rewrite-engine/original-app-recovery.mjs');
+                const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                // The real app holds its origin lease. Exercise the actual
+                // review through the rendered session below instead of a second writer.
+                return (await inspectExistingEngineWorkspace(indexedDB)).revision===revision;
+            },cold.workspace.revision);
+            assert.equal(originalReview,true);
+            await navigate(page,'Data');await visible('[data-original-app-recovery]');
+            await click('Review original app recovery');
+            await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('No committed post-activation changes detected'),{timeout:30000});
+            assert.deepEqual(await snapshot(),cold,'original recovery review is read only');
+            assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'original download needs current encrypted safety copy');
+            if(route==='recommended'){
+                const recoveryPassword='original restore fixture safety copy';
+                await page.evaluate(password=>{
+                    const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Backup passphrase (12 or more characters)').querySelector('input');
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,password);
+                    field.dispatchEvent(new Event('input',{bubbles:true}));
+                },recoveryPassword);
+                await click('Prepare encrypted backup');await visible('[data-encrypted-backup-ready] a[download]');
+                await page.click('[data-encrypted-backup-ready] a[download]');
+                await page.click('[data-original-app-recovery] input[type=checkbox]');
+                await visible('[data-original-app-recovery] a[download]');
+                const archive=await page.$eval('[data-original-app-recovery] a[download]',async el=>(await fetch(el.href)).text());
+                assert.equal(archive,raw,'actual offered original archive is byte exact');
+                const isolated=await browser.createBrowserContext(),target=await isolated.newPage();
+                try{
+                    await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    await target.goto(origin+'/startup/index.html#restore-original-app',{waitUntil:'load'});
+                    await target.waitForSelector('[data-original-isolated-restore] input[type=file]',{visible:true,timeout:30000});
+                    await target.evaluate(bytes=>{
+                        const transfer=new DataTransfer();transfer.items.add(new File([bytes],'original-archive.json',{type:'application/json'}));
+                        const input=document.querySelector('[data-original-isolated-restore] input[type=file]');
+                        input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                    },archive);
+                    await target.waitForSelector('[data-original-restore-summary]',{visible:true,timeout:30000});
+                    assert.equal(await target.evaluate(()=>localStorage.getItem('wpb:v1')),null,'preview does not save');
+                    await target.click('[data-original-restore-summary] button');
+                    await target.waitForSelector('[data-tab="home"]',{visible:true,timeout:30000});
+                    const readOriginal=()=>target.evaluate(async()=>{
+                        const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                        return {data:JSON.parse(localStorage.getItem('wpb:v1')),fence:localStorage.getItem('wpb:engine-authority-v1'),workspace:await inspectExistingEngineWorkspace(indexedDB)};
+                    });
+                    const restored=await readOriginal(),expected=JSON.parse(raw);
+                    assert.equal(restored.fence,null);assert.equal(restored.workspace,null);
+                    assert.equal(restored.data.pinnedId,expected.pinnedId);
+                    assert.deepEqual(restored.data.saved.map(p=>p.id),expected.saved.map(p=>p.id));
+                    assert.deepEqual(restored.data.history,expected.history);
+                    await target.reload({waitUntil:'load'});await target.waitForSelector('[data-tab="home"]',{visible:true,timeout:30000});
+                    const coldOriginal=await readOriginal();
+                    assert.equal(coldOriginal.data.pinnedId,expected.pinnedId);assert.deepEqual(coldOriginal.data.history,expected.history);
+                    assert.equal(coldOriginal.fence,null);assert.equal(coldOriginal.workspace,null);
+                    const clickOriginal=async title=>{
+                        await target.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===t&&!b.disabled),{timeout:30000},title);
+                        await target.evaluate(t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t&&!b.disabled).click(),title);
+                    };
+                    await clickOriginal('Start workout');
+                    await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
+                    const progress=()=>target.$eval('[aria-label="Workout completion"]',el=>Number(el.getAttribute('aria-valuenow')));
+                    const initialDone=await progress();
+                    // The ordinary original set table is the daily-training path.
+                    // The previous pilot reached Workout but timed out on the
+                    // optional Focus footer; use the existing working-set owner.
+                    if(await target.$('.wpb-workout[data-focus-mode="true"] [aria-label="Exit focused mode"]'))
+                        await target.click('[aria-label="Exit focused mode"]');
+                    const working='.wpb-set-controls:has([aria-label^="Options for working set"]):has([aria-label="Mark set done"])';
+                    await target.waitForSelector(working,{visible:true,timeout:30000});
+                    const row=await target.$(working);
+                    await row.evaluate(el=>{
+                        for(const [name,value] of [['weight','20'],['reps','8']]){
+                            const input=el.querySelector('input[aria-label="'+name+'"]');
+                            if(!input||input.readOnly)throw Error('Original editable field unavailable: '+name);
+                            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+                            input.dispatchEvent(new Event('input',{bubbles:true}));
+                        }
+                    });
+                    assert.equal(await row.$eval('input[aria-label="weight"]',el=>Number(el.value)),20);
+                    assert.equal(await row.$eval('input[aria-label="reps"]',el=>Number(el.value)),8);
+                    await row.$eval('[aria-label="Mark set done"]',el=>el.click());
+                    await target.waitForFunction(n=>Number(document.querySelector('[aria-label="Workout completion"]')?.getAttribute('aria-valuenow'))===n+1,{timeout:30000},initialDone);
+                    const logged=await progress();
+                    const durable=()=>target.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')||'null'));
+                    await target.waitForFunction(n=>{
+                        const w=JSON.parse(localStorage.getItem('wpb:live')||'null');
+                        const sets=(w?.data??[]).flatMap(e=>e.sets??[]).filter(s=>s.done&&!s.warm&&!s.sub);
+                        return sets.length===n&&sets.some(s=>Number(s.weight)===20&&Number(s.reps)===8);
+                    },{timeout:30000},logged);
+                    const savedOriginalWorkout=await durable();
+                    assert.equal(savedOriginalWorkout.programId,expected.pinnedId);
+                    await target.reload({waitUntil:'load'});
+                    await target.waitForFunction(()=>!!document.querySelector('.wpb-workout-header')||!!document.querySelector('[aria-label="Resume workout"]'),{timeout:30000});
+                    if(!await target.$('.wpb-workout-header'))await target.click('[aria-label="Resume workout"]');
+                    await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
+                    assert.equal(await progress(),logged,'original set count survives cold reopen');
+                    const recoveredOriginalWorkout=await durable();
+                    assert.equal(recoveredOriginalWorkout.programId,savedOriginalWorkout.programId);
+                    assert.equal(recoveredOriginalWorkout.dayId,savedOriginalWorkout.dayId);
+                    assert.equal(recoveredOriginalWorkout.weekIndex,savedOriginalWorkout.weekIndex);
+                    assert.deepEqual(recoveredOriginalWorkout.data,savedOriginalWorkout.data,'exact original exercise actuals survive cold reopen');
+                    assert.equal((await readOriginal()).fence,null);assert.equal((await readOriginal()).workspace,null);
+                    assert.deepEqual(await snapshot(),cold,'separate restored app leaves activated source intact');
+                    console.log('ORIGINAL_ISOLATED_RESTORE',JSON.stringify({byteExactArchive:true,safetyCopyOffered:true,originalMounted:true,selectedProgramPreserved:true,coldReopen:true,loggedSets:logged-initialDone,workoutColdRecovery:true,sourceUnchanged:true}));
+                }finally{await isolated.close();}
+            }
+            await navigate(page,'Home');
             await click('Review workout');
             await visible('[data-deferred-stock-review]');
             const fields=await page.evaluate(()=>{
@@ -444,6 +550,17 @@ try{
             const recovered=await snapshot();
             assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);
             assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
+            await page.evaluate(()=>history.replaceState(null,'','#restore-original-app'));
+            await page.reload({waitUntil:'load'});
+            await visible('[data-row-id]');
+            assert.equal(await page.$('[data-original-isolated-restore]'),null,'activated origin never mounts original restore');
+            assert.deepEqual(await snapshot(),recovered,'restore URL cannot bypass activated authority');
+            await navigate(page,'Data');await visible('[data-original-app-recovery]');
+            await click('Review original app recovery');
+            await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('current workspace has changed since activation'),{timeout:30000});
+            assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes withhold original archive');
+            assert.deepEqual(await snapshot(),recovered,'refused recovery does not modify active workout');
+            console.log('ORIGINAL_POST_ACTIVATION_REFUSAL',JSON.stringify({activeWorkout:true,archiveWithheld:true,sourceUnchanged:true}));
             console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({route,fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
                 coldAuthority:true,confirmedLoadsOnly:true,registryUnchanged:true}));
         }catch(e){

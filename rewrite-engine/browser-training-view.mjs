@@ -1080,14 +1080,14 @@ function HistoryActualEditor({row,busy,onReview}){
             disabled:busy,defaultValue:row.actual.rir??''})),
         action('Review correction',undefined,busy,'tonal',{type:'submit'}));
 }
-function BackupDownload({bytes,name,onOffered}){
+function BackupDownload({bytes,name,onOffered,caption='Download encrypted backup'}){
     const [url,setUrl]=useState(null);
     useEffect(()=>{
         if(!bytes){setUrl(null);return;}
         const next=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
         setUrl(next);return ()=>URL.revokeObjectURL(next);
     },[bytes]);
-    return url?h('a',{href:url,download:name,onClick:onOffered},'Download encrypted backup'):null;
+    return url?h('a',{href:url,download:name,onClick:onOffered},caption):null;
 }
 function BackupSummary({summary}){
     return h('dl',null,Object.entries(summary).map(([key,value])=>h('div',{key},
@@ -1154,7 +1154,9 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
         [backup,setBackup]=useState(''),[restorePassword,setRestorePassword]=useState(''),
         [review,setReview]=useState(null),[safety,setSafety]=useState(null),[safetyPassword,setSafetyPassword]=useState(''),
         [offered,setOffered]=useState(false),[saved,setSaved]=useState(false),[fileError,setFileError]=useState('');
+    const [original,setOriginal]=useState(null),[backupOffered,setBackupOffered]=useState(false),[backupSaved,setBackupSaved]=useState(false);
     const revision=screen.workspaceRevision,locked=busy||screen.selectionLocked;
+    const originalExact=original?.summary?.revision===revision,backupExact=exported?.summary?.revision===revision;
     const resetReview=()=>{setReview(null);setSafety(null);setOffered(false);setSaved(false);};
     const exact=review?.proposal.currentRevision===revision;
     const selectedFileRead=useRef(0);
@@ -1167,13 +1169,23 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
             screen.selectionLocked&&h('p',null,'Finish your active workout before exporting or restoring a workspace.'),
             pass('Backup passphrase (12 or more characters)',password,setPassword),
             action('Prepare encrypted backup',()=>run(()=>session.exportBackup({workspaceRevision:revision,password}),result=>{
-                if(result.status==='encrypted_backup_ready'){setExported(result);setPassword('');}
+                if(result.status==='encrypted_backup_ready'){setExported(result);setPassword('');setBackupOffered(false);setBackupSaved(false);}
             }),locked||!validPassword(password),'primary'),
             exported&&h('div',{'data-encrypted-backup-ready':true},
                 h('p',null,'Encrypted snapshot of revision '+exported.summary.revision),
                 h(BackupSummary,{summary:exported.summary}),
-                h(BackupDownload,{bytes:exported.backup,name:'pursuit-iron-'+exported.summary.revision+'.json'}),
+                h(BackupDownload,{bytes:exported.backup,name:'pursuit-iron-'+exported.summary.revision+'.json',onOffered:()=>setBackupOffered(true)}),
                 action('Clear prepared backup',()=>setExported(null),busy)))),
+        section('Original app recovery',h('div',{'data-original-app-recovery':true},
+            h('p',null,'Review the preserved original archive and any training changes since activation. This does not switch engines or modify this installation.'),
+            action('Review original app recovery',()=>run(()=>session.reviewOriginalRecovery({workspaceRevision:revision}),setOriginal),busy),
+            originalExact&&h(BackupSummary,{summary:original.summary}),
+            originalExact&&h('p',{role:'status'},original.eligibleForIsolatedRestore?'No committed post-activation changes detected. The original archive is verified.':'The current workspace has changed since activation. Keep it intact; a reverse migration review is required.'),
+            original&&original.status!=='original_recovery_review'&&h('p',{role:'status'},label(original.reason)),
+            originalExact&&original.eligibleForIsolatedRestore&&h('div',null,
+                h('p',null,'First download your encrypted backup above. The original archive is unencrypted and is intended only for an independently verified isolated original-app installation, not this activated origin.'),
+                h('label',null,h(UiField,{type:'checkbox',disabled:busy||!backupExact||!backupOffered,checked:backupSaved,onChange:e=>setBackupSaved(e.target.checked)}),'I saved the current encrypted backup and know its passphrase.'),
+                backupExact&&backupSaved&&h(BackupDownload,{bytes:original.originalBackup,name:'pursuit-iron-original-archive-'+revision+'.json',caption:'Download verified original archive'})))),
         section('Restore encrypted backup',h('div',null,
             h('p',null,'Restore replaces this workspace rather than merging it. A verified replacement-engine backup from another device can be adopted only before this device has saved training or settings. Original migrated archives remain read-only.'),
             h('label',null,'Encrypted backup file',h(UiField,{type:'file',accept:'.json,application/json',disabled:locked,onChange:async e=>{
@@ -1932,6 +1944,33 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     },[draftState,session,builderDraftStore,draftWasApplied]);
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
+    // The incumbent App.js update listener is not mounted on this route.
+    const [updateWorker,setUpdateWorker]=useState(null),[updateApplying,setUpdateApplying]=useState(false);
+    const updateFlight=useRef(false);
+    useEffect(()=>{
+        const sw=globalThis.navigator?.serviceWorker;
+        if(!sw)return;
+        let live=true;
+        const check=()=>sw.getRegistration().then(reg=>{
+            if(live)setUpdateWorker(reg?.waiting??null);
+        }).catch(()=>{});
+        const ready=event=>{if(live)setUpdateWorker(event.detail?.waiting??null);};
+        globalThis.addEventListener('wpb:update-ready',ready);
+        globalThis.document.addEventListener('visibilitychange',check);
+        sw.addEventListener('controllerchange',check);
+        void check();
+        return ()=>{live=false;globalThis.removeEventListener('wpb:update-ready',ready);
+            globalThis.document.removeEventListener('visibilitychange',check);sw.removeEventListener('controllerchange',check);};
+    },[]);
+    function applyAppUpdate(){
+        if(!screen||active||screen.selectionLocked||pending.current||busy||updateFlight.current)return;
+        if(updateWorker?.state!=='installed'){setUpdateWorker(null);return;}
+        updateFlight.current=true;setUpdateApplying(true);setBusy(true);
+        try{
+            globalThis.__pursuitUpdateRequested=true;
+            updateWorker.postMessage({type:'SKIP_WAITING'});
+        }catch{globalThis.__pursuitUpdateRequested=false;updateFlight.current=false;setUpdateApplying(false);setBusy(false);setMessage('Update could not start. Reopen the app and try again.');}
+    }
     const creatingPlan=page==='Program'&&builderOpen&&!!screen&&!active;
     const managingProgram=page==='Program'&&!creatingPlan;
     // Management and creation share a scroll viewport, but open at their own headings.
@@ -1990,6 +2029,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(form&&submit&&!submit.disabled)form.requestSubmit(submit);
     };
     function run(command,after,resultIsScreen=false){
+        if(updateFlight.current)return Promise.resolve();
         if(pending.current)return pending.current.promise;
         const token=generation.current,job={promise:null};
         pending.current=job;setBusy(true);setMessage('');
@@ -2459,6 +2499,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     disabled:!canFinishWorkout,'aria-label':'Finish workout'},'Finish',h('span',null,' workout'))]:null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
+        updateWorker&&!(page==='Workout'&&active)&&h(UiCard,{className:'wpb-rewrite-card','data-rewrite-app-update':true},
+            h('p',{role:'status'},active?'App update ready. Finish your workout before restarting.':'App update ready. Restart to install it.'),
+            action(updateApplying?'Restarting…':'Restart to update',applyAppUpdate,!screen||!!active||!!screen?.selectionLocked||busy||updateApplying,'primary')),
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
             h('span',{className:'wpb-home-date'},new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})))),
         v&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),

@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1109-r079f153e135cbf94";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1111-rc726c950a339cc14";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -238,6 +238,7 @@ const SHELL=[
   "./rewrite-engine/mixed-equipment-receipts.mjs",
   "./rewrite-engine/nsuns-progression.mjs",
   "./rewrite-engine/observed-volume.mjs",
+  "./rewrite-engine/original-app-recovery.mjs",
   "./rewrite-engine/pair-policy.mjs",
   "./rewrite-engine/pair-runtime.mjs",
   "./rewrite-engine/peak-event.mjs",
@@ -293,9 +294,56 @@ const SHELL=[
   "./vendor/react.js"
 ];
 const RESCUE_CACHE='pursuit-iron-production-m100';
-self.addEventListener('install',e=>{e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'})));const keys=await caches.keys();if(keys.includes(RESCUE_CACHE))await self.skipWaiting();})());});
+// Builds 1109/1110 did not expose Restart in the replacement UI. Only
+// these exact caches may bypass the waiting state. Existing documents
+// retain their old shell until a real navigation, not an automatic reload.
+const UPDATE_BRIDGE_CACHES=[
+  'pursuit-iron-production-v4-0-0-m234-candidate-selection-b1109-r079f153e135cbf94',
+  'pursuit-iron-production-v4-0-0-m234-candidate-selection-b1110-r76480354184500ad'
+];
+// A later normal release must not mistake a retained bridge cache for
+// the active predecessor. The presence of another modern shell disables
+// the exceptional automatic activation path.
+const previousBridgeCache=keys=>keys.some(k=>k!==CACHE&&PURSUIT_CACHE.test(k)&&Number(k.match(/-b(\d+)-r/)?.[1]??0)>=1111)?null:
+  UPDATE_BRIDGE_CACHES.find(k=>keys.includes(k));
+// Default old controlled documents to the predecessor. Navigation
+// explicitly marks the resulting new document before returning its shell.
+// Persist the handoff in Cache Storage before skipWaiting: Chromium may
+// announce controllerchange before the activation handler has finished.
+const previousUrl=()=>new URL('./__update_bridge_previous__',self.registration.scope).href;
+const newDocumentUrl=id=>new URL('./__update_bridge_new__/'+encodeURIComponent(id),self.registration.scope).href;
+self.addEventListener('install',e=>{e.waitUntil((async()=>{
+  const c=await caches.open(CACHE);await c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'})));
+  const keys=await caches.keys(),previous=previousBridgeCache(keys);
+  if(previous)await c.put(previousUrl(),new Response(previous));
+  if(keys.includes(RESCUE_CACHE)||previous)await self.skipWaiting();
+})());});
 self.addEventListener('message',e=>{if(e.data&&e.data.type==='SKIP_WAITING')e.waitUntil(self.skipWaiting());});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE&&(PURSUIT_CACHE.test(k)||/^wpb-shell-/.test(k))).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('activate',e=>{e.waitUntil((async()=>{
+  const keys=await caches.keys(),previous=previousBridgeCache(keys);
+  const c=await caches.open(CACHE);
+  if(previous)await c.put(previousUrl(),new Response(previous));
+  else await c.delete(previousUrl());
+  await Promise.all(keys.filter(k=>k!==CACHE&&k!==previous&&(PURSUIT_CACHE.test(k)||/^wpb-shell-/.test(k))).map(k=>caches.delete(k)));
+  // skipWaiting changes the controller for existing controlled documents.
+  // Do not additionally claim uncontrolled pages during this bridge.
+  if(!previous)await self.clients.claim();
+})());});
+async function shellForRequest(e){
+  const current=await caches.open(CACHE);
+  if(e.request.mode==='navigate'){
+    if(e.resultingClientId)await current.put(newDocumentUrl(e.resultingClientId),new Response('new'));
+    return current;
+  }
+  if(e.clientId){
+    const previous=await current.match(previousUrl());
+    if(previous&&!(await current.match(newDocumentUrl(e.clientId)))){
+      const name=await previous.text();
+      if(UPDATE_BRIDGE_CACHES.includes(name))return caches.open(name);
+    }
+  }
+  return current;
+}
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;
 // Android checks this stable manifest URL independently of our in-app update prompt.
 // Always offer the current network manifest, while retaining the certified offline copy.
@@ -307,8 +355,8 @@ if(requestUrl.origin===manifestUrl.origin&&requestUrl.pathname===manifestUrl.pat
 if(r.mode==='navigate'){
   // Known documents (including the privacy policy) keep their own content.
   // Unmatched app routes retain the installed shell as their offline fallback.
-  e.respondWith(caches.open(CACHE).then(async c=>(await c.match(r,{ignoreSearch:true}))||(await c.match('./index.html'))||fetch(r)));
+  e.respondWith(shellForRequest(e).then(async c=>(await c.match(r,{ignoreSearch:true}))||(await c.match('./index.html'))||fetch(r)));
   return;
 }
-e.respondWith(caches.open(CACHE).then(c=>c.match(r,{ignoreSearch:true}).then(x=>x||fetch(r).then(res=>{if(res&&res.status===200&&res.type==='basic')c.put(r,res.clone()).catch(()=>{});return res;}))));});
+e.respondWith(shellForRequest(e).then(c=>c.match(r,{ignoreSearch:true}).then(x=>x||fetch(r).then(res=>{if(res&&res.status===200&&res.type==='basic')c.put(r,res.clone()).catch(()=>{});return res;}))));});
 

@@ -1,5 +1,5 @@
 import {fingerprint} from './plan-operations.mjs';
-import {resolveLoadInventory} from './load-inventory.mjs';
+import {resolveLoadInventory,legacyStockCompatible} from './load-inventory.mjs';
 
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(s);
 const object=x=>x&&typeof x==='object'&&!Array.isArray(x);
@@ -116,6 +116,62 @@ export async function reviewLegacyGymStock(capture){
     }catch{return fail('LEGACY_GYM_STOCK_REVIEW_FAILED');}
 }
 
+
+// Deterministic read-only prefill. The incumbent has no physical attachment
+// identity; retain that unspecified scope, not an invented rope or handle.
+const legacyAttachment='legacy-unspecified';
+export function prepareAutomaticGymDraft(source,movementChoices,requiredMovements,canonicalId,sourceUnit){
+    const gym={id:source.gymId,label:source.label,equipment:clone(source.equipment),stocks:clone(source.stocks),
+        machineChoices:{},resolutions:{},bindings:{}};
+    const matches=source.machineVariants.map(m=>({legacy:m,exerciseId:canonicalId(m.exerciseId)}));
+    const mapped=new Set();
+    const addStock=s=>{
+        if(resolveLoadInventory(s.inventory).status!=='inventory_ready'||gym.stocks.some(x=>x.id===s.id))return null;
+        gym.stocks.push(s);return s;
+    };
+    const namedStock=(ids,conventions)=>gym.stocks.find(s=>ids.includes(s.id)&&
+        (!conventions?.length||legacyStockCompatible(s,conventions)));
+    for(const {legacy:m,exerciseId} of matches){
+        if(!exerciseId||!movementChoices.some(x=>x.id===exerciseId)||matches.filter(x=>x.exerciseId===exerciseId).length!==1)continue;
+        mapped.add(exerciseId);
+        const c={exerciseId,variants:{}};
+        gym.machineChoices[m.exerciseId]=c;
+        const conventions=requiredMovements.find(x=>x.id===exerciseId)?.loadingConventions;
+        for(const v of m.instances){
+            const l=v.loading??{},inventory={kind:'grid',unit:l.unit,minimum:l.minimum,maximum:l.maximum,increment:l.increment};
+            // Complete per-instance overrides identify this stock; partial
+            // overrides and gym-wide maxima do not prove a physical stack.
+            const gridId='machine:'+m.exerciseId+':'+v.id;
+            let stock=gridId.length<=160?addStock({id:gridId,label:v.label,inventory}):null;
+            if(!stock)stock=namedStock(['rack:'+v.id,...(m.instances.length===1?['rack:'+m.exerciseId]:[])],v.active===false?undefined:conventions);
+            if(stock&&((l.unit!==undefined&&stock.inventory.unit!==l.unit)||
+                ['minimum','maximum','increment'].some(k=>l[k]!==undefined&&stock.inventory[k]!==l[k])))stock=null;
+            if(stock&&v.active!==false&&conventions?.length&&!legacyStockCompatible(stock,conventions))stock=null;
+            c.variants[v.id]={attachment:legacyAttachment,...(stock?{stockId:stock.id}:{})};
+        }
+    }
+    for(const issue of source.issues){
+        if(issue.kind!=='limit'||!['lb','kg'].includes(issue.unit)||!Number.isFinite(issue.value)||issue.value<0)continue;
+        const s=gym.stocks.find(s=>s.id==='rack:'+issue.id||s.id==='bar:'+issue.id);
+        const resolved=resolveLoadInventory(s?.inventory);
+        if(resolved.status==='inventory_ready'&&resolved.unit===issue.unit&&resolved.loads.at(-1)<=issue.value*100)
+            gym.resolutions[JSON.stringify([issue.kind,issue.id])]={stockId:s.id,note:'Preserved saved inventory and compatible saved load ceiling.'};
+    }
+    for(const m of requiredMovements){
+        if(mapped.has(m.id)||m.loadingConventions?.length!==1)continue;
+        const mode=m.loadingConventions[0];
+        let s=null;
+        if(mode==='barbell_total')s=namedStock(['bar:barbell'],[mode]);
+        if(mode==='smith_total')s=namedStock(['bar:smith'],[mode]);
+        if(mode==='dumbbell_per_hand')s=namedStock(['rack:dumbbell'],[mode]);
+        if(mode==='bodyweight'&&['lb','kg'].includes(sourceUnit)){
+            s=namedStock(['legacy:bodyweight'],[mode])??addStock({id:'legacy:bodyweight',label:'Bodyweight',inventory:{kind:'exact',unit:sourceUnit,loads:[0]}});
+        }
+        if(s)gym.bindings[m.id]={stockId:s.id,name:s.label,attachment:legacyAttachment};
+    }
+    return gym;
+}
+
 // Read-only settings decision inventory bound to the reviewed calendar
 // and source epoch. Do not turn the current display unit into a historical
 // measurement unit or supply invented load inventory defaults.
@@ -171,7 +227,7 @@ export async function reviewInitialTransferSettings(storage,{ownership,baseCatal
         if(stock.gyms.some(g=>g.issues.some(i=>i.kind==='rack')))
             blockers.push('LEGACY_RACK_SOURCE_REPAIR_REQUIRED');
         const proposal={schemaVersion:1,sourceFingerprint:captured.packet.sourceFingerprint,continuityFingerprint,
-            gym:{defaultGymId:stock.defaultGymId,gyms:stock.gyms.map(({gymId,label,equipment,stocks,machineVariants,issues})=>
+            gym:{defaultGymId:stock.defaultGymId,sourceUnit:captured.packet.unit,gyms:stock.gyms.map(({gymId,label,equipment,stocks,machineVariants,issues})=>
                 ({gymId,label,equipment,stocks,machineVariants,issues}))},
             requiredMovements,movementChoices,
             injuries:{count:captured.packet.injuryLog.length},

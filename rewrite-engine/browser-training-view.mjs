@@ -1661,9 +1661,24 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         }
         setError('');onReview(normalized);
     }},
-        h('nav',{'aria-label':'Plan creation stages',className:'wpb-rewrite-field-grid'},BUILDER_STAGES.map((name,index)=>
-            action((index+1)+'. '+name,()=>move(index),busy,step===index?'primary':'tonal',{key:name,type:'button','aria-current':step===index?'step':undefined,'data-builder-go-to':index}))),
-        h('h3',{ref:stepHeading,tabIndex:-1},'Step '+(step+1)+' of '+BUILDER_STAGES.length+' · '+BUILDER_STAGES[step]),
+        h('div',{className:'wpb-rewrite-builder-stage-panel'},
+            h('div',{className:'wpb-rewrite-builder-stage-context'},
+                h('span',null,'Step '+(step+1)+' of '+BUILDER_STAGES.length),
+                h('span',null,'Draft choices')),
+            h('nav',{'aria-label':'Plan creation stages',className:'wpb-rewrite-builder-stages'},BUILDER_STAGES.map((name,index)=>
+                h(UiAction,{key:name,type:'button',variant:step===index?'primary':'tonal',disabled:busy,onClick:()=>move(index),
+                    'aria-label':'Step '+(index+1)+' of '+BUILDER_STAGES.length+': '+name,
+                    'aria-current':step===index?'step':undefined,'data-builder-go-to':index},
+                    h('span',{className:'wpb-rewrite-stage-number','aria-hidden':true},index+1),
+                    h('span',{className:'wpb-rewrite-stage-name','aria-hidden':true},name)))),
+            h('h3',{ref:stepHeading,tabIndex:-1},BUILDER_STAGES[step]),
+            h('p',{className:'wpb-rewrite-support'},[
+                'Choose what you want to train for.',
+                'Set a realistic schedule and available equipment.',
+                'Set muscle priorities and training options.',
+                'Choose required lifts and training blocks.',
+                'Check your choices before engine review.'
+            ][step])),
         group('Training direction',[
         h('label',null,'Plan name',h(UiField,{required:true,maxLength:80,value:q.name,disabled:busy,onChange:e=>update('name',e.target.value)})),
         choose('Training mode',q.operation,[{value:'create_program',label:'Program'},{value:'create_cycle',label:'Training cycle'},{value:'create_continuous',label:'Continuous training'}],setOperation),

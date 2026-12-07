@@ -122,6 +122,10 @@ export async function runBrowserWorkspacePilot(){
                 const stage=async index=>{
                     (await waitFor(()=>host.querySelector('[data-builder-go-to="'+index+'"]'),'builder stage '+index)).click();
                     await waitFor(()=>host.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(index),'visible stage '+index);
+                    const stages=[...host.querySelectorAll('[aria-label="Plan creation stages"] button')];
+                    check(stages.length===5&&stages.filter(b=>b.getAttribute('aria-current')==='step').length===1&&
+                        stages[index].getAttribute('aria-current')==='step'&&stages.every(b=>b.getAttribute('aria-label')?.startsWith('Step ')),
+                        'compact builder stage navigation retains complete accessible names and current state');
                 };
                 await stage(3);
                 change(field('Weeks'),2);

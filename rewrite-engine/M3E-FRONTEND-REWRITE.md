@@ -132,3 +132,6 @@ Coach now exposes supported future limits, draft status, reviewed save/discard a
 
 ### Repeat future-limit editing
 Future-only recipe recovery verifies canonical input/catalog/preferences hashes, identifies the exact historical executable recipe prefix or segment from saved block IDs, requires it to be completed, and independently re-audits the latest productive week. Its current caps must match the saved recipe for every edited field. This does not change the strict reconstruction authority: Optimize/Refresh still reject a stale full-plan execution fingerprint. Kernel coverage now requests a second change after accepted append, logs a real subsequent workout and reviews a second audited boundary without changing previous weeks. Nonmatching archived topology or caps remains a safe refusal, not a recipe repair.
+
+### Creation navigation polish
+The builder now uses a single Material-token stage surface with step context, compact numbered navigation on mobile, full labels on wider viewports, current-stage heading and short contextual guidance. All five stages remain directly reachable with complete accessible button names and the existing focus transition; choice state and final engine review remain unchanged. Browser assertion verifies the accessible selection contract. Actual 320/393/840 rendering still needs visual acceptance.

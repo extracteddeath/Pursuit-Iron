@@ -57,11 +57,11 @@ function validFutureBlockIntent(v){
             int(v.proposed[k],futureIntentFields[k].min,futureIntentFields[k].max)&&
             int(v.before[k],0,1440)&&v.before[k]!==v.proposed[k]);
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','configure_future_intent']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','configure_future_intent','advance_future_intent']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','configure_future_intent']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','configure_future_intent','advance_future_intent']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 export function validateWorkspace(w){
@@ -741,6 +741,87 @@ async function reviewFutureIntentDraft(workspace,request,source){
         futureIntentRequest:structuredClone(request),before:structuredClone(source.futureBlockIntent??null),
         proposed:structuredClone(next.futureBlockIntent??null),draftOnly:true,mayAffectRenewal:false});
 }
+// Apply a saved draft only as a distinct, athlete-approved productive
+// renewal. Ordinary coaching owns recovery, phase and evidence decisions.
+// Do not offer a replacement roster or reduce dose to meet a tighter cap.
+async function reviewFutureIntentBoundary(workspace,request,source){
+    const draft=source.futureBlockIntent;
+    if(workspace.activeWorkout||!validContinuous(source.continuous)||!validFutureBlockIntent(draft)||
+        request.targetPolicyVersion!==source.policyVersion||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
+        !key(request.blockId)||source.weeks.some(w=>w.status!=='completed'))
+        return fail('COMPLETED_FUTURE_INTENT_BOUNDARY_REQUIRED');
+    if(draft.sourceRecipeFingerprint!==await fingerprint(source.constructionRecipe??null)||
+        draft.sourcePreferencesFingerprint!==await fingerprint(source.preferences))
+        return fail('STALE_FUTURE_INTENT_DRAFT');
+    if(pendingLegacyQueue(workspace,source)&&!source.legacyQueuedRenewal)
+        return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED');
+    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
+    const inputs=await deriveBrowserRenewalInputs(source,catalog,request.blockId);
+    if(inputs.status!=='renewal_inputs_ready')return fail('FUTURE_INTENT_RENEWAL_INPUTS_REQUIRED',inputs);
+    const baseRequest={planId:source.id,expectedWorkspaceRevision:workspace.revision,
+        expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf:request.asOf,
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints};
+    // Use the normal orchestration, never invent assessment or coach consent.
+    const baseline=await reviewContinuousRenewal(workspace,baseRequest);
+    if(baseline.status!=='renewal_review_ready'||baseline.action!=='review_maintain_structure')
+        return fail('FUTURE_INTENT_DEFERRED_FOR_COACH_REVIEW',{action:baseline.action??null,reason:baseline.reason??null});
+    if(baseline.experimentOutcome&&baseline.experimentOutcome.status!=='no_volume_experiment')
+        return fail('FUTURE_INTENT_DEFERRED_FOR_VOLUME_EXPERIMENT');
+    const exit=source.weeks.at(-1),template=structuredClone(inputs.templates.review_maintain_structure);
+    const days=template.input.phases[0].days;
+    const applyLimits=rows=>{
+        for(const d of rows){
+            if(Object.hasOwn(draft.proposed,'minutes'))d.maximumSeconds=draft.proposed.minutes*60;
+            if(Object.hasOwn(draft.proposed,'barbellCap'))d.maxBarbellVisits=draft.proposed.barbellCap;
+        }
+    };
+    // A change in the actual productive predecessor's limits may not be
+    // silently flattened into the saved draft, even if recipe bytes match.
+    if(days.some(d=>Object.entries(draft.before).some(([k,v])=>
+        (k==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits)!==v)))
+        return fail('FUTURE_INTENT_PREDECESSOR_LIMITS_CHANGED');
+    applyLimits(days);
+    const reviewed=await reviewContinuousRenewal(workspace,{...baseRequest,
+        templates:{...baseRequest.templates,review_maintain_structure:template}});
+    if(reviewed.status!=='renewal_review_ready'||reviewed.action!=='review_maintain_structure')
+        return fail('FUTURE_INTENT_CONSTRUCTION_UNRESOLVED',reviewed);
+    const proposal=reviewed.review.proposal,old=planWeekHistory(source),all=planWeekHistory(proposal.plan),appended=all.slice(old.length);
+    const unchanged=planWeekHistory(baseline.review.proposal.plan).slice(old.length);
+    if(appended.length!==1||unchanged.length!==1||old.some((w,i)=>!same(w,all[i]))||
+        appended[0].audit?.status!=='pass'||appended[0].audit.workingSets!==exit.audit.workingSets||
+        !same(appended[0].sessions,unchanged[0].sessions)||
+        !same(appended[0].audit.ledgers,unchanged[0].audit.ledgers)||
+        !same(appended[0].protectedSlotIds,unchanged[0].protectedSlotIds))
+        return fail('FUTURE_INTENT_CHANGED_PRODUCTIVE_PROGRAMMING');
+    const limits=appended[0].constructionLimits?.days;
+    if(!Array.isArray(limits)||limits.length!==days.length||
+        limits.some(d=>Object.entries(draft.proposed).some(([k,v])=>
+            (k==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits)!==v)))
+        return fail('FUTURE_INTENT_EXECUTABLE_LIMIT_MISMATCH');
+    const next=structuredClone(proposal.plan);
+    next.preferences={...next.preferences,...draft.proposed};
+    // Keep the renewal strategy and its original execution fingerprint.
+    // The old full-cycle reconstruction is stale after any append; do
+    // not certify it as an exact replay of the now extended history.
+    const recipe=structuredClone(source.constructionRecipe);
+    if(recipe.kind==='automatic')applyLimits(recipe.input.days);
+    else for(const phase of recipe.input.phases)applyLimits(phase.days);
+    recipe.inputFingerprint=await fingerprint(recipe.input);
+    recipe.preferencesFingerprint=await fingerprint(next.preferences);
+    next.constructionRecipe=recipe;
+    delete next.futureBlockIntent;
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
+        return fail('INVALID_FUTURE_INTENT_RESULT');
+    const consent={draft:structuredClone(draft),priorWeekId:exit.id,appendedWeekId:appended[0].id,
+        limits:structuredClone(limits),workingSets:appended[0].audit.workingSets,
+        auditedDays:structuredClone(appended[0].audit.days)};
+    return envelopeReview(workspace,request,source,next,proposal.diff,null,{
+        ...proposal.transition,futureIntentBoundaryRequest:structuredClone(request),
+        futureIntentConsent:consent,futureIntentConsentFingerprint:await fingerprint(consent),
+        requiresSeparateFutureIntentConsent:true});
+}
 async function reviewPlanOperationOnce(workspace,request){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
@@ -752,6 +833,7 @@ async function reviewPlanOperationOnce(workspace,request){
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
         if(op==='configure_future_intent')return reviewFutureIntentDraft(workspace,request,source);
+        if(op==='advance_future_intent')return reviewFutureIntentBoundary(workspace,request,source);
         if(op==='edit_exercise_pair')return reviewExercisePairEdit(workspace,request,source);
         if(op==='advance_legacy_queued_round')return reviewLegacyQueuedRoundOperation(workspace,request,source);
         if(op==='swap_exercise'&&request.construction?.kind==='automatic')return reviewAutomaticRecipeSwap(workspace,request,source);
@@ -1557,10 +1639,16 @@ export async function applyPlanOperation(workspace,review,approval){
         if(updates.has(p.operation)){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
-            if(p.operation!=='advance_legacy_queued_round'&&!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
-            if(p.operation!=='configure_future_intent'&&!same(current.futureBlockIntent??null,p.plan.futureBlockIntent??null))
+            if(!['advance_legacy_queued_round','advance_future_intent'].includes(p.operation)&&!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
+            if(!['configure_future_intent','advance_future_intent'].includes(p.operation)&&!same(current.futureBlockIntent??null,p.plan.futureBlockIntent??null))
                 return fail('FUTURE_INTENT_DRAFT_PROTECTED');
-            if(p.operation==='configure_future_intent'){
+            if(p.operation==='advance_future_intent'){
+                if(approval.futureIntentConsentFingerprint!==p.transition?.futureIntentConsentFingerprint)
+                    return fail('EXACT_FUTURE_INTENT_CONSENT_REQUIRED');
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.futureIntentBoundaryRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('FUTURE_INTENT_BOUNDARY_REVIEW_CHANGED');
+            }else if(p.operation==='configure_future_intent'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.futureIntentRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                     return fail('FUTURE_INTENT_REVIEW_CHANGED');

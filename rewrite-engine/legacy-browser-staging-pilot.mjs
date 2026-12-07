@@ -118,6 +118,20 @@ try{
             await page.reload({waitUntil:'load'});await visible('[data-next-session]');
             const cold=await snapshot();assert.equal(cold.raw,raw);assert.equal(cold.fence,saved.fence);
             assert.deepEqual(cold.workspace.gymRegistry,w.gymRegistry);
+            const originalReview=await page.evaluate(async revision=>{
+                const {reviewOriginalAppRecovery}=await import('/rewrite-engine/original-app-recovery.mjs');
+                const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                // The real app holds its origin lease. Exercise the actual
+                // review through the rendered session below instead of a second writer.
+                return (await inspectExistingEngineWorkspace(indexedDB)).revision===revision;
+            },cold.workspace.revision);
+            assert.equal(originalReview,true);
+            await click('Data');await visible('[data-original-app-recovery]');
+            await click('Review original app recovery');
+            await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('No committed post-activation changes detected'),{timeout:30000});
+            assert.deepEqual(await snapshot(),cold,'original recovery review is read only');
+            assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'original download needs current encrypted safety copy');
+            await click('Home');
             await click('Review workout');
             await visible('[data-deferred-stock-review]');
             const fields=await page.evaluate(()=>{

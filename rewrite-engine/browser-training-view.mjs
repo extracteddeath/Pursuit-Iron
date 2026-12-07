@@ -770,14 +770,14 @@ function HistoryActualEditor({row,busy,onReview}){
             disabled:busy,defaultValue:row.actual.rir??''})),
         action('Review correction',undefined,busy,'tonal',{type:'submit'}));
 }
-function BackupDownload({bytes,name,onOffered}){
+function BackupDownload({bytes,name,onOffered,caption='Download encrypted backup'}){
     const [url,setUrl]=useState(null);
     useEffect(()=>{
         if(!bytes){setUrl(null);return;}
         const next=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
         setUrl(next);return ()=>URL.revokeObjectURL(next);
     },[bytes]);
-    return url?h('a',{href:url,download:name,onClick:onOffered},'Download encrypted backup'):null;
+    return url?h('a',{href:url,download:name,onClick:onOffered},caption):null;
 }
 function BackupSummary({summary}){
     return h('dl',null,Object.entries(summary).map(([key,value])=>h('div',{key},
@@ -844,7 +844,9 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
         [backup,setBackup]=useState(''),[restorePassword,setRestorePassword]=useState(''),
         [review,setReview]=useState(null),[safety,setSafety]=useState(null),[safetyPassword,setSafetyPassword]=useState(''),
         [offered,setOffered]=useState(false),[saved,setSaved]=useState(false),[fileError,setFileError]=useState('');
+    const [original,setOriginal]=useState(null),[backupOffered,setBackupOffered]=useState(false),[backupSaved,setBackupSaved]=useState(false);
     const revision=screen.workspaceRevision,locked=busy||screen.selectionLocked;
+    const originalExact=original?.summary?.revision===revision,backupExact=exported?.summary?.revision===revision;
     const resetReview=()=>{setReview(null);setSafety(null);setOffered(false);setSaved(false);};
     const exact=review?.proposal.currentRevision===revision;
     const selectedFileRead=useRef(0);
@@ -857,13 +859,23 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
             screen.selectionLocked&&h('p',null,'Finish your active workout before exporting or restoring a workspace.'),
             pass('Backup passphrase (12 or more characters)',password,setPassword),
             action('Prepare encrypted backup',()=>run(()=>session.exportBackup({workspaceRevision:revision,password}),result=>{
-                if(result.status==='encrypted_backup_ready'){setExported(result);setPassword('');}
+                if(result.status==='encrypted_backup_ready'){setExported(result);setPassword('');setBackupOffered(false);setBackupSaved(false);}
             }),locked||!validPassword(password),'primary'),
             exported&&h('div',{'data-encrypted-backup-ready':true},
                 h('p',null,'Encrypted snapshot of revision '+exported.summary.revision),
                 h(BackupSummary,{summary:exported.summary}),
-                h(BackupDownload,{bytes:exported.backup,name:'pursuit-iron-'+exported.summary.revision+'.json'}),
+                h(BackupDownload,{bytes:exported.backup,name:'pursuit-iron-'+exported.summary.revision+'.json',onOffered:()=>setBackupOffered(true)}),
                 action('Clear prepared backup',()=>setExported(null),busy)))),
+        section('Original app recovery',h('div',{'data-original-app-recovery':true},
+            h('p',null,'Review the preserved original archive and any training changes since activation. This does not switch engines or modify this installation.'),
+            action('Review original app recovery',()=>run(()=>session.reviewOriginalRecovery({workspaceRevision:revision}),setOriginal),busy),
+            originalExact&&h(BackupSummary,{summary:original.summary}),
+            originalExact&&h('p',{role:'status'},original.eligibleForIsolatedRestore?'No committed post-activation changes detected. The original archive is verified.':'The current workspace has changed since activation. Keep it intact; a reverse migration review is required.'),
+            original&&original.status!=='original_recovery_review'&&h('p',{role:'status'},label(original.reason)),
+            originalExact&&original.eligibleForIsolatedRestore&&h('div',null,
+                h('p',null,'First download your encrypted backup above. The original archive is unencrypted and is intended only for an independently verified isolated original-app installation, not this activated origin.'),
+                h('label',null,h(UiField,{type:'checkbox',disabled:busy||!backupExact||!backupOffered,checked:backupSaved,onChange:e=>setBackupSaved(e.target.checked)}),'I saved the current encrypted backup and know its passphrase.'),
+                backupExact&&backupSaved&&h(BackupDownload,{bytes:original.originalBackup,name:'pursuit-iron-original-archive-'+revision+'.json',caption:'Download verified original archive'})))),
         section('Restore encrypted backup',h('div',null,
             h('p',null,'Restore replaces this workspace rather than merging it. A verified replacement-engine backup from another device can be adopted only before this device has saved training or settings. Original migrated archives remain read-only.'),
             h('label',null,'Encrypted backup file',h(UiField,{type:'file',accept:'.json,application/json',disabled:locked,onChange:async e=>{

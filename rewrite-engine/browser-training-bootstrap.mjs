@@ -4,6 +4,7 @@ import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {fingerprint} from './plan-operations.mjs';
+import {reviewOriginalAppRecovery} from './original-app-recovery.mjs';
 import {legacyStockCompatible,deferredStockCompatible} from './load-inventory.mjs';
 
 const refused=(reason)=>({status:'rewrite_bootstrap_unresolved',reason,allowLegacy:false,allowRewrite:false});
@@ -44,7 +45,7 @@ export async function openAuthorizedRewriteTraining({storage,indexedDB,ownership
         if(authority.status!=='rewrite_authority_ready'||!guard()){
             store.close();return refused(authority.reason??'ENGINE_AUTHORITY_CHANGED_DURING_STARTUP');
         }
-        const controller=createBrowserTrainingController(store);
+        const controller=createBrowserTrainingController(store,{originalRecovery:expectedWorkspaceRevision=>reviewOriginalAppRecovery({store,storage,ownership,expectedWorkspaceRevision})});
         return {status:'rewrite_bootstrap_ready',allowLegacy:false,allowRewrite:true,
             selectedPlanId:workspace.legacyLibraryMaterialization?.selectedPlanId??null,
             controller,close:()=>store.close()};

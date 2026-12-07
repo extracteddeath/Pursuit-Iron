@@ -139,6 +139,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='operation_review')planReview={review:structuredClone(result),id:newId()};
             return result;
         }),
+        reviewOriginalRecovery:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||current.workspaceRevision!==workspaceRevision)return refuse('ORIGINAL_RECOVERY_VIEW_STALE');
+            return controller.reviewOriginalRecovery(workspaceRevision);
+        }),
         exportBackup:({workspaceRevision,password}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||

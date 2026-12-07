@@ -103,7 +103,9 @@ try {
     assert.deepEqual((await saved()).history, beforeNotes.history);
     assert.equal((await saved()).seenWhatsNew, releaseMilestone, 'replaying and closing notes preserves dismissal');
     await page.evaluate(snapshot => localStorage.setItem('wpb:live', JSON.stringify(snapshot)), live);
-    await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('.wpb-live-dock');
+    await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('[data-home-active-workout] .wpb-primary-action');
+    assert.equal(await page.$eval('[data-home-active-workout] .wpb-primary-action',el=>el.textContent.trim()),'Resume workout');
+    assert.equal(await page.$('.wpb-live-dock'),null,'Today owns the single resume surface');
 
     await openSettings(page);
     await page.waitForSelector('[data-theme-summary]');

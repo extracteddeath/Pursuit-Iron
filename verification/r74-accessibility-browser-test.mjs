@@ -239,8 +239,10 @@ try{
         if(width===393||width===1280){
           await page.evaluate(session=>localStorage.setItem('wpb:live',JSON.stringify(session)),live);
           await page.reload({waitUntil:'networkidle0'});
-          await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-          await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+          await page.waitForSelector('[data-home-active-workout] .wpb-primary-action');
+          assert.equal(await page.$eval('[data-home-active-workout] .wpb-primary-action',el=>el.textContent.trim()),'Resume workout');
+          assert.equal(await page.$('.wpb-live-dock'),null,'Today owns the single resume surface');
+          await page.click('[data-home-active-workout] .wpb-primary-action');
           await page.waitForSelector('[data-testid="set-0-0"] input[aria-label="weight"]');
           const values=await page.$$eval('[data-testid="set-0-0"] input',els=>els.map(el=>el.value));
           await page.click('button[aria-label^="Exercise info for "]');

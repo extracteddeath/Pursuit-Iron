@@ -44,10 +44,10 @@ for (const [name, workflow] of Object.entries(workflows)) {
 }
 
 assert.equal(packageJson.private, true, 'verification package must stay private');
-assert.equal(packageJson.devDependencies?.['puppeteer-core'], '25.12.0', 'Puppeteer must be an exact declared version');
+assert.equal(packageJson.devDependencies?.['puppeteer-core'], '25.19.0', 'Puppeteer must be an exact declared version');
 assert.equal(packageLock.lockfileVersion, 3, 'browser harness lockfile must use npm lockfile v3');
-assert.equal(packageLock.packages?.['']?.devDependencies?.['puppeteer-core'], '25.12.0', 'lock root must match package.json');
-assert.equal(packageLock.packages?.['node_modules/puppeteer-core']?.version, '25.12.0', 'locked Puppeteer version changed');
+assert.equal(packageLock.packages?.['']?.devDependencies?.['puppeteer-core'], '25.19.0', 'lock root must match package.json');
+assert.equal(packageLock.packages?.['node_modules/puppeteer-core']?.version, '25.19.0', 'locked Puppeteer version changed');
 
 for (const [name, record] of Object.entries(packageLock.packages ?? {})) {
     if (!name) continue;
@@ -64,5 +64,5 @@ assert.match(workflows.phone, /--no-fund/, 'browser harness install should suppr
 
 console.log(
     'PASS M237 CI supply chain: official actions are immutable SHA pins, checkout credentials are ephemeral, '
-    + 'Ubuntu is pinned to 24.04, and the Puppeteer 25.12.0 dependency graph is npm-lock/integrity pinned.'
+    + 'Ubuntu is pinned to 24.04, and the Puppeteer 25.19.0 dependency graph is npm-lock/integrity pinned.'
 );

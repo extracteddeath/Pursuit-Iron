@@ -71,8 +71,10 @@ const clickText = async (page, text) => { await page.bringToFront(); return page
 }, text); };
 const openWorkout = async page => {
     await page.bringToFront();
-    await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-    await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+    await page.waitForSelector('[data-home-active-workout] .wpb-primary-action');
+    assert.equal(await page.$eval('[data-home-active-workout] .wpb-primary-action',el=>el.textContent.trim()),'Resume workout');
+    assert.equal(await page.$('.wpb-live-dock'),null,'Today owns the single resume surface');
+    await page.click('[data-home-active-workout] .wpb-primary-action');
     await page.waitForSelector('.wpb-workout input[aria-label="reps"]');
 };
 // A PWA window and browser tab share both training and the live recovery key.
@@ -104,7 +106,7 @@ async function verifyStorageOwner(browser) {
                 'A stale second tab must never erase a workout completed in the first tab');
         }
         assert.ok(await second.$('[data-storage-busy]'), 'A second app is held before hydration or autosave');
-        assert.equal(await second.$('.wpb-live-dock'), null, 'The blocked tab cannot resume or discard another window’s workout');
+        assert.equal(await second.$('.wpb-live-dock, [data-home-active-workout]'), null, 'The blocked tab cannot resume or discard another window’s workout');
         assert.equal(await second.$('input[type="file"]'), null, 'The blocked tab cannot restore over the active owner');
         await second.evaluate(() => document.documentElement.style.fontSize = '200%');
         await second.screenshot({ path: path.join(root, 'verification/m375-storage-gate-phone.png') });
@@ -269,7 +271,7 @@ try {
     assert.ok(await snapshot(page), 'the recovery file deliberately survives interrupted cleanup');
     await page.reload({ waitUntil: 'networkidle0' });
     await page.waitForFunction(() => window.__pursuitMounted && !!document.querySelector('.wpb-home'));
-    assert.equal((await training(page)).history.length, 1); assert.equal(await page.$('.wpb-live-dock'), null);
+    assert.equal((await training(page)).history.length, 1); assert.equal(await page.$('.wpb-live-dock, [data-home-active-workout]'), null);
     assert.equal(await snapshot(page), null, 'cold startup recognizes the already-committed workout');
     await page.setOfflineMode(false);
 

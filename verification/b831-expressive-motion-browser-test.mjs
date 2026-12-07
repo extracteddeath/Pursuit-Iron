@@ -3098,14 +3098,63 @@ try {
         await context.close();
         console.log(`PASS expressive app motion, sheet drag, rapid navigation, reference/RIR persistence and reduced motion at ${width}px.`);
     }
-    // R25: true first-run storage, isolated from every saved-program and
-    // resumed-workout fixture. Inspect welcome paint and hitboxes only.
+    // Fresh origins now enter replacement authority, not incumbent
+    // onboarding. Check the real first-plan entry at both phone sizes.
+    for(const width of [320,430]){
+        const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
+        page.on('pageerror',e=>errors.push(e.message));
+        await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+        await page.goto('http://127.0.0.1:8794/',{waitUntil:'networkidle0'});
+        await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-rewrite-training button')]
+            .some(b=>b.textContent.trim()==='Create your first plan'&&!b.disabled));
+        const authority=await page.evaluate(()=>({fence:localStorage.getItem('wpb:engine-authority-v1'),
+            legacy:localStorage.getItem('wpb:v1'),live:localStorage.getItem('wpb:live')}));
+        assert.ok(authority.fence,'Fresh origin establishes durable replacement authority');
+        assert.equal(authority.legacy,null);assert.equal(authority.live,null);
+        for(const fontSize of ['', '20px']){
+            await page.evaluate(size=>{document.documentElement.style.fontSize=size;},fontSize);
+            const geometry=await page.$eval('.wpb-rewrite-training',screen=>{
+                const card=[...screen.querySelectorAll('.wpb-rewrite-card')].find(c=>
+                    [...c.querySelectorAll('button')].some(b=>b.textContent.trim()==='Create your first plan'));
+                const rgba=el=>{const style=getComputedStyle(el),canvas=document.createElement('canvas').getContext('2d');
+                    canvas.fillStyle=style.backgroundColor;canvas.fillRect(0,0,1,1);
+                    return {alpha:canvas.getImageData(0,0,1,1).data[3],image:style.backgroundImage};};
+                return {paint:rgba(screen),card:rgba(card),overflow:screen.scrollWidth>screen.clientWidth+1||
+                    card.scrollWidth>card.clientWidth+1,actions:[...card.querySelectorAll('button')].map(b=>({
+                    title:b.textContent.trim(),height:b.getBoundingClientRect().height,
+                    overflow:b.scrollWidth>b.clientWidth+1,touch:getComputedStyle(b).touchAction}))};
+            });
+            assert.ok(geometry.paint.alpha===255&&geometry.paint.image==='none'&&
+                geometry.card.alpha===255&&geometry.card.image==='none'&&!geometry.overflow,
+                'Fresh replacement entry keeps solid paint and no horizontal overflow: '+JSON.stringify(geometry));
+            assert.deepEqual(geometry.actions.map(a=>a.title),['Create your first plan','Set up gym','Backup and restore']);
+            assert.ok(geometry.actions.every(a=>a.height>=48-.01&&!a.overflow&&a.touch==='manipulation'),
+                'Fresh entry preserves shared 48px touch targets at normal/enlarged text: '+JSON.stringify(geometry));
+        }
+        await page.evaluate(()=>{document.documentElement.style.fontSize='';});
+        await page.locator('::-p-text(Create your first plan)').click();
+        await page.waitForSelector('.wpb-rewrite-builder');
+        assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:engine-authority-v1')),authority.fence);
+        assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:v1')),null);
+        assert.deepEqual(errors,[]);
+        console.log('PASS fresh replacement authority, first-plan entry and enlarged touch geometry at '+width+'px.');
+        await context.close();
+    }
+    // R25: the incumbent welcome remains available to existing legacy
+    // installations. Seed a genuine empty legacy record, never remove a
+    // replacement fence to force the retired writer. Keep the full
+    // original welcome paint, footer, hitbox and enlarged-text checks.
     for (const width of [320,430]) {
         const cleanContext=await browser.createBrowserContext();
         const welcome=await cleanContext.newPage();
         await welcome.setViewport({width,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
         const welcomeErrors=[];
         welcome.on('pageerror',error=>welcomeErrors.push(error.message));
+        await welcome.evaluateOnNewDocument(store=>{
+            if(localStorage.getItem('wpb:v1')===null)
+                localStorage.setItem('wpb:v1',JSON.stringify({...store,saved:[],cycles:[],history:[],perf:{},
+                    pinnedId:null,seenIntro:0,unitChosen:false}));
+        },initial);
         await welcome.goto('http://127.0.0.1:8794/',{waitUntil:'networkidle0'});
         await welcome.waitForSelector('.wpb-onboarding',{timeout:12000});
         const startR25=await welcome.$eval('.wpb-onboarding',screen=>{

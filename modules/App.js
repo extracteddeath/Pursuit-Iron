@@ -39,6 +39,7 @@ import { RoutinePickerSheet, routineList, ProgramSwitcherSheet, switchableTraini
 import { encodeShareCode, decodeShareCode, isShareCode } from './program-code.js';
 import { READINESS_CHOICES, readinessLabel, adjustWorkoutReadiness } from './workout-readiness.js';
 import { WorkoutExerciseNav, WorkingSetCountControl, SessionNoteEditor, WorkoutMachineInfoActions, selectNumericInput, dismissWorkoutNumericSelection } from './workout-session-controls.js';
+import { WorkoutRestActions } from './workout-rest-actions.js';
 import { machineStartingReference, machineHistory, historyForMachineRecommendation, resolveMachineVariant, LEGACY_MACHINE_ID } from './next-engine/machine-instances.js';
 import { chooseWorkoutPhysicalMachine, seedMachineReferenceRows, createWorkoutPhysicalMachine, associateLegacyWorkoutMachine, withGymMachineConfig } from './workout-machine-runtime.js';
 import { useMachineChartScope, MachineChartScopePicker } from './machine-chart-scope.js';
@@ -8728,17 +8729,6 @@ function suggestionLoadLabel(suggestion) {
 
 // Read-only navigation: the session continues to own set values and completion.
 // Both timer surfaces dispatch to the same wall-clock rest owner.
-function WorkoutRestActions({ paused, onBump, onReset, onPause, onSkip }) {
-    const action = (label, onClick, children) => _jsx(UiClickable, { type: "button", onClick,
-        "aria-label": label, className: "hit wpb-rest-action", children });
-    return _jsxs("div", { className: "wpb-rest-actions wpb-s956-display-flex wpb-s956-gap-6 wpb-s956-flexshrink-0", children: [
-        action("Reduce rest by 15 seconds", () => onBump(-15), "-15"),
-        action("Add 15 seconds to rest", () => onBump(15), "+15"),
-        action("Restart rest", onReset, _jsx(RefreshCw, { size: 15 })),
-        action(paused ? "Resume rest" : "Pause rest", onPause, _jsx(paused ? Play : Pause, { size: 15 })),
-        action("Skip rest", onSkip, _jsx(SkipForward, { size: 15 }))
-    ] });
-}
 
 /* B874 opt-in Material set-dock prototype. It reads the live set and existing
    timer only; it never owns progression, rest timing, or logging state. */

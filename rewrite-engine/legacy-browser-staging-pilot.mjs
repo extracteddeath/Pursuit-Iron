@@ -137,6 +137,27 @@ try{
                 for(const destination of ['Plan','Program','Progress','Exercises','Profile','Settings']){
                     await navigate(page,destination);
                     await capture(page,route+'-'+destination.toLowerCase());
+                    if(destination==='Plan'){
+                        await page.waitForSelector('[aria-label="Direct sets"] [role="meter"]',{timeout:30000});
+                        const expectedWeek=w.plans[0].weeks[0];
+                        const dose=await page.evaluate(async week=>{
+                            const {projectOriginalWeekVolume}=await import('/rewrite-engine/original-plan-read-model.mjs');
+                            const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                            const model=projectOriginalWeekVolume(week,EXERCISES);
+                            const values=group=>[...document.querySelectorAll('[aria-label="'+group+'"] [role="meter"]')].map(el=>Number(el.getAttribute('aria-valuenow')));
+                            return {status:model.status,workingSets:model.workingSets,
+                                expectedDirect:model.direct?.map(r=>r.sets),expectedCredited:model.credited?.map(r=>r.sets),
+                                direct:values('Direct sets'),credited:values('Estimated muscle credits')};
+                        },expectedWeek);
+                        assert.equal(dose.status,'ready');
+                        assert.equal(dose.workingSets,expectedWeek.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0));
+                        assert.deepEqual(dose.direct,dose.expectedDirect);
+                        assert.deepEqual(dose.credited,dose.expectedCredited);
+                        assert.ok(dose.direct.length>0&&dose.credited.length>0);
+                        await page.evaluate(()=>document.querySelector('[aria-label="Direct sets"]')?.scrollIntoView({block:'start'}));
+                        await capture(page,route+'-plan-volume');
+                        console.log('ORIGINAL_PLAN_VOLUME_ACCEPTANCE',JSON.stringify(dose));
+                    }
                 }
                 await navigate(page,'Home');
                 assert.deepEqual(await snapshot(),saved,'read-only public navigation preserves the exact migrated workspace and source');

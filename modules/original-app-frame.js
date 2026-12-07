@@ -1,5 +1,6 @@
 // Exact original App.js frame and StyleTag source, with an injected palette and search command.
 import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
+import {useLayoutEffect,useRef} from 'react';
 import {RootSearchContext} from './ui-primitives.js';
 import {THEMES} from './presentation-theme.js';
 
@@ -1544,9 +1545,27 @@ export function OriginalStyleTag({ theme, palette: C }) {
     ` }));
 }
 
+// Palette changes are atomic paint changes, not individual button interactions.
+ // Complete only color-related CSS transitions after the shared frame commits its
+ // new palette, before paint. Ordinary press, layout and spring animations stay live.
+export function settleThemePaint(root){
+    if(typeof root?.getAnimations!=='function')return;
+    const paint=/^(color|background(?:-color)?|border(?:-(?:top|right|bottom|left))?-color|outline-color|box-shadow|text-shadow|fill|stroke|filter)$/;
+    for(const animation of root.getAnimations({subtree:true})){
+        if(typeof animation.transitionProperty!=='string'||!paint.test(animation.transitionProperty))continue;
+        try{animation.finish();}catch{animation.cancel();}
+    }
+}
+
 export function OriginalAppFrame({theme,palette:C,search=null,children,rootProps={},frameClassName}){
+    const frameRef=useRef(null),previousTheme=useRef(theme);
+    useLayoutEffect(()=>{
+        if(previousTheme.current===theme)return;
+        previousTheme.current=theme;
+        settleThemePaint(frameRef.current);
+    },[theme]);
     return _jsx(RootSearchContext.Provider,{value:search,children:_jsxs("div",{
-        ...rootProps,className:["wpb",rootProps.className].filter(Boolean).join(" "),
+        ...rootProps,ref:frameRef,className:["wpb",rootProps.className].filter(Boolean).join(" "),
         style:{background:C.bg,color:C.text,height:"var(--app-h, 100dvh)",display:"flex",justifyContent:"center"},
         children:[_jsx(OriginalStyleTag,{theme,palette:C}),_jsx("div",{className:frameClassName,
             style:{width:"100%",maxWidth:"var(--pi-shell-max, 460px)",height:"var(--app-h, 100dvh)",position:"relative",background:C.bg,

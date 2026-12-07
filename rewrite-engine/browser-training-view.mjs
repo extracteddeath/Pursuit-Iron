@@ -12,6 +12,7 @@ import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
+import {WorkoutRestActions} from '../modules/workout-rest-actions.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
@@ -2351,9 +2352,8 @@ export function RewriteTrainingScreen({session}){
                 clock?.status==='workout_clock_ready'&&active.timer&&h('div',null,
                     !active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&
                         h('div',null,
-                        h('div',{className:'wpb-rest-actions'},
-                            action('−15',()=>adjustRest(Math.max(0,clock.remainingSeconds-15)),busy||clock.remainingSeconds===null,'tonal',{'aria-label':'Reduce rest by 15 seconds'}),
-                            action('+15',()=>adjustRest(Math.min(900,clock.remainingSeconds+15)),busy||clock.remainingSeconds===null,'tonal',{'aria-label':'Add 15 seconds to rest'})),
+                        h(WorkoutRestActions,{disabled:busy||clock.remainingSeconds===null,
+                            onBump:delta=>adjustRest(Math.max(0,Math.min(900,clock.remainingSeconds+delta)))}),
                         h('form',{key:JSON.stringify(active.timer),onSubmit:e=>{
                             e.preventDefault();
                             const value=new FormData(e.currentTarget).get('remainingSeconds');

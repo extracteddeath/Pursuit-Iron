@@ -207,13 +207,16 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
     const [sharedEffort,setSharedEffort]=useState('');
     const [recommendedReview,setRecommendedReview]=useState(false),[showTechnical,setShowTechnical]=useState(false);
+    // Programming exceptions do not revoke automatic equipment preservation.
+    // Only an explicit choice requests the legacy manual configuration UI.
+    const [manualSettings,setManualSettings]=useState(false);
     const [pairDiagnostics,setPairDiagnostics]=useState([]);
     const [archiveDrafts,setArchiveDrafts]=useState(false);
     const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
     const [reviewedIntent,setReviewedIntent]=useState(null);
     const [continuityIntent,setContinuityIntent]=useState(null),[settingsReview,setSettingsReview]=useState(null);
     const [settingsBusy,setSettingsBusy]=useState(false);
-    const clearSettings=()=>{setContinuityIntent(null);setSettingsReview(null);};
+    const clearSettings=()=>{setContinuityIntent(null);setSettingsReview(null);setManualSettings(false);};
     const resetContinuity=()=>{setCalendars({});setContinuity(null);setReviewedIntent(null);clearSettings();};
     const chooseCalendar=(s,field,value)=>{
         setCalendars(old=>({...old,[sourceKey(s)]:{...old[sourceKey(s)],[field]:value}}));
@@ -327,7 +330,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
     };
     const review=async()=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setSharedEffort('');setArchiveDrafts(false);setPairDiagnostics([]);setProgramming(null);resetContinuity();
+        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setSharedEffort('');setArchiveDrafts(false);setPairDiagnostics([]);setProgramming(null);setRecommendedReview(false);setShowTechnical(false);resetContinuity();
         const id=++request.current;
         try{
             const r=await readInventory();
@@ -386,12 +389,13 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
         });
         setProgramming(null);resetContinuity();
     };
-    if(isolated&&recommendedReview&&!showTechnical&&settingsReview?.status==='initial_transfer_settings_review'&&continuityIntent&&reviewAssembly&&saveAssembly)
+    if(isolated&&!showTechnical&&settingsReview?.status==='initial_transfer_settings_review'&&continuityIntent&&reviewAssembly&&saveAssembly)
         return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,'data-compact-upgrade-review':true,children:[
             _jsx('h2',{children:'Your upgrade is being prepared'}),
             _jsx('p',{children:'Saved programs, history, supported prescriptions and settings are preserved. Review only information that cannot be transferred safely.'}),
             _jsx('p',{'data-transfer-continuity-review':true,children:'Next workout continuity verified'}),
-            _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy,automaticReview:true},settingsReview.reviewFingerprint),
+            _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy,automaticReview:!manualSettings},settingsReview.reviewFingerprint+':'+manualSettings),
+            _jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>setManualSettings(x=>!x),children:manualSettings?'Use automatic equipment transfer':'Configure equipment manually instead'}),
             _jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>setShowTechnical(true),children:'Inspect detailed review'}),
             _jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:review,children:'Review again'})
         ]});
@@ -592,7 +596,9 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
                     ]:_jsx('p',{role:'alert',children:formatReason(continuity.reason)+(continuity.detail?.reason?' — '+formatReason(continuity.detail.reason):'')})})
                 ]}),
                 isolated&&settingsReview&&(settingsReview.status==='initial_transfer_settings_review'&&continuityIntent&&reviewAssembly&&saveAssembly?
-                    _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy,automaticReview:recommendedReview},settingsReview.reviewFingerprint):
+                    _jsxs(_Fragment,{children:[_jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy,automaticReview:!manualSettings},settingsReview.reviewFingerprint+':'+manualSettings),
+                        _jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>setManualSettings(x=>!x),children:manualSettings?'Use automatic equipment transfer':'Configure equipment manually instead'}),
+                        _jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>setShowTechnical(false),children:'Return to simple upgrade review'})]}):
                     _jsx('p',{role:'alert',children:formatReason(settingsReview.reason)}))
             ]}),
             _jsx('p',{children:'The current engine remains active. A separate reviewed authority assignment is required to activate the replacement.'})

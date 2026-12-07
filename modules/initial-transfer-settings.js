@@ -244,14 +244,18 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
     let exception=null;
     try{makeSettings();}catch(e){exception=String(e?.message??e);}
     const pendingStock=Object.values(gyms).reduce((n,g)=>n+g.stocks.filter(s=>validDeferredInventory(s.inventory)&&!s.inventory.scope.startsWith('limit:')).length,0);
-    const settingsFields=h('div',null,
-        p.blockers.map(x=>h('p',{key:x,role:'alert'},reason(x))),
+    let gymException=null;
+    try{compileGyms(p,gyms,defaultGym);}catch(e){gymException=String(e?.message??e);}
+    const profileException=profile.present&&(profile.needsProfileUnit&&!profileUnit||profile.needsBirthReview&&birthMode==='date'&&!birth||
+        profile.missingWeightUnits.some(r=>!weights[r.observedAt])||profile.missingMeasurementUnits.some(r=>!measurements[JSON.stringify([r.site,r.observedAt])]));
+    const gymFields=h('div',null,
         h('h4',null,'Gyms and equipment'),
         p.gym.gyms.length? h('div',null,
             select('Default gym',defaultGym,p.gym.gyms.map(g=>[g.gymId,g.label]),changeDefaultGym,locked||p.gym.defaultGymId!==null),
             p.gym.gyms.map(g=>h(GymReview,{key:g.gymId,source:g,gym:gyms[g.gymId],required:p.requiredMovements,
                 movements:p.movementChoices,isDefault:g.gymId===defaultGym,disabled:locked,onChange:next=>setGyms(old=>({...old,[g.gymId]:next}))})))
-            :h('p',null,'No saved gyms. Equipment must be configured before issuing a replacement workout.'),
+            :h('p',null,'No saved gyms. Equipment must be configured before issuing a replacement workout.'));
+    const profileFields=h('div',null,
         h('h4',null,'Injury history'),
         h('p',null,p.injuries.count+' saved injury records'+(p.injuries.count?' · Keep all':'') ),
         p.injuries.count>0&&select('Preserve injury history',injuries,[['yes','Keep all saved injury records']],setInjuries,locked),
@@ -272,8 +276,17 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
         automaticReview&&h('p',null,p.gym.gyms.length+' saved gyms · '+p.injuries.count+' injury records · '+profile.weightCount+' weigh-ins · '+profile.measurementCount+' measurements. Existing records are kept.'),
         automaticReview&&pendingStock>0&&h('p',{'data-deferred-stock-summary':true},pendingStock+' incomplete inventories can be configured later. No weights are invented; confirm actual loads at workout start.'),
         automaticReview&&exception?h('p',{role:'alert'},exception):null,
-        automaticReview&&!exception?h('details',{open:detailsOpen,onToggle:e=>setDetailsOpen(e.currentTarget.open)},
-            h('summary',null,'Optional detailed settings review'),detailsOpen&&settingsFields):settingsFields,
+        automaticReview?h('div',null,
+            p.blockers.map(x=>h('p',{key:x,role:'alert'},reason(x))),
+            profileException&&h('div',{'data-profile-exception-review':true},
+                profile.needsProfileUnit&&!profileUnit&&select('Current weight unit',profileUnit,[['lb','lb'],['kg','kg']],setProfileUnit,locked),
+                profile.needsBirthReview&&birthMode==='date'&&!birth&&field('Reviewed date',birth,setBirth,locked,'date'),
+                profile.missingWeightUnits.filter(r=>!weights[r.observedAt]).map(r=>h('div',{key:r.observedAt},select('Weigh-in '+safeDate(r.observedAt)+' · '+r.value,weights[r.observedAt],[['lb','lb'],['kg','kg']],unit=>setWeights(old=>({...old,[r.observedAt]:unit})),locked))),
+                profile.missingMeasurementUnits.filter(r=>!measurements[JSON.stringify([r.site,r.observedAt])]).map(r=>{const key=JSON.stringify([r.site,r.observedAt]);return h('div',{key},select(label(r.site)+' '+safeDate(r.observedAt)+' · '+r.value,measurements[key],[['in','inches'],['cm','cm']],unit=>setMeasurements(old=>({...old,[key]:unit})),locked));})),
+            gymException&&h('p',{'data-gym-exception-review':true},'Only an unresolved equipment detail needs attention: '+gymException),
+            h('details',{open:detailsOpen,onToggle:e=>setDetailsOpen(e.currentTarget.open)},
+                h('summary',null,gymException?'Resolve equipment exception':'Optional detailed settings review'),detailsOpen&&h('div',null,gymFields,profileFields))):
+            h('div',null,p.blockers.map(x=>h('p',{key:x,role:'alert'},reason(x))),gymFields,profileFields),
         error&&h('p',{role:'alert'},error),
         !assembly&&action(automaticReview&&busy?'Preparing upgrade…':'Review complete transfer',()=>run(false),busy||p.blockers.length>0,'primary'),
         assembly&&h('div',{'data-initial-assembly-review':true},h('h4',null,'Complete transfer ready for review'),

@@ -1175,7 +1175,13 @@ try{
                             for(const field of frame.contentDocument.querySelectorAll('[data-transfer-calendar-choices] fieldset select'))changeField(field,'flexible');
                             await click('Review calendar continuity');
                             await click('Review saved settings');
-                            const settings=await waitFrame(doc=>doc.querySelector('[data-initial-transfer-settings]'),'actual settings review');
+                            const automaticSettings=await waitFrame(doc=>doc.querySelector('[data-compact-upgrade-review] [data-initial-transfer-settings]'),'automatic settings after explicit programming choices');
+                            check(automaticSettings.textContent.includes('Your saved settings')&&automaticSettings.querySelector('[data-deferred-stock-summary]')&&
+                                !automaticSettings.querySelector('[data-transfer-machine]')&&automaticSettings.querySelector('[data-profile-exception-review]'),
+                                'manual programming review still uses compact automatic equipment settings; only missing measurement unit needs attention');
+                            console.log('REWRITE_MANUAL_PROGRAMMING_AUTOMATIC_SETTINGS',JSON.stringify({compact:true,technicalFormsUnmounted:true,profileExceptionOnly:true}));
+                            await click('Configure equipment manually instead');
+                            const settings=await waitFrame(doc=>{const p=doc.querySelector('[data-initial-transfer-settings]');return p?.querySelector('[data-transfer-gym]')?p:null;},'explicit manual settings review');
                             check(settings.textContent.includes('Migration fixture gym')&&settings.textContent.includes('1 saved injury records')&&
                                 settings.textContent.includes('1 measurements'),'populated source settings explicitly shown');
                             const labeled=(scope,name)=>[...scope.querySelectorAll('label')].find(l=>l.textContent.startsWith(name))?.querySelector('input,select');

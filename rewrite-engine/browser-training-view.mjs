@@ -1397,7 +1397,7 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
 }
 // Read-only athlete intent. Renewal consumes the verified saved recipe;
 // generic editing would require a separate reviewed recipe migration.
-function CoachPreferenceSummary({plan}){
+function CoachPreferenceSummary({plan,coaching=true}){
     const p=plan.preferences??{},focus=Array.isArray(p.focus)?p.focus:
         Object.entries(p.musclePriorities??{}).filter(([,value])=>['high','specialization','primary'].includes(value)).map(([id])=>id);
     const fields=[
@@ -1414,7 +1414,7 @@ function CoachPreferenceSummary({plan}){
         h('dl',{className:'wpb-rewrite-review-metrics'},fields.map(([name,value])=>h('div',{key:name},
             h('dt',null,name),h('dd',null,value??'Not recorded')))),
         plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal&&h('p',null,'A saved next-round configuration requires a separate review at the completed boundary.'),
-        h('p',{className:'wpb-rewrite-support'},'Coaching permissions can be reviewed below. General future-block preference editing is not yet connected to a reviewed reconstruction transaction.'));
+        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'General future-block preference editing is not yet connected to a reviewed reconstruction transaction.'));
 }
 function CoachSettings({mode,busy,onReview}){
     const [preset,setPreset]=useState(mode.preset);
@@ -1793,7 +1793,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     useEffect(()=>{
         if(page!=='Settings'||!settingsFocus||busy)return;
         const root=trainingRoot.current;
-        const selector=settingsFocus==='appearance'?'[data-rewrite-appearance]':'[data-rewrite-engine-management]';
+        const selector={appearance:'[data-rewrite-appearance]',engine:'[data-rewrite-engine-management]',
+            preferences:'[data-rewrite-training-preferences]',workout:'[data-rewrite-workout-preferences]',
+            about:'[data-rewrite-about]'}[settingsFocus];
+        if(!selector)return;
         const anchor=root?.querySelector(selector)?.closest('.wpb-rewrite-card')??root?.querySelector(selector);
         if(!anchor||!root)return;
         root.scrollTop=Math.max(0,root.scrollTop+anchor.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-12);
@@ -2340,14 +2343,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             onOpenSettings:key=>key==='data'?changePage('Data'):changePage('Settings',key),
             rowOptions:{
                 gyms:{disabled:busy,supporting:'Manage saved gyms and equipment','data-rewrite-destination':'Gyms'},
-                prefs:{disabled:true,supporting:'Training preferences are not yet connected'},
-                workout:{disabled:true,supporting:'Workout preferences are not yet connected'},
+                prefs:{disabled:busy,supporting:'Saved programming choices and review controls','data-original-settings-key':'preferences'},
+                workout:{disabled:busy,supporting:'Rest alerts and saved workout options','data-original-settings-key':'workout'},
                 injuries:{disabled:busy,supporting:'Log and track recovery','data-rewrite-destination':'Recovery'},
                 reminders:{disabled:true,supporting:'Reminders are not yet connected'},
                 appearance:{disabled:busy,'data-original-settings-key':'appearance'},
                 engine:{disabled:busy,supporting:'Rewritten engine active','data-original-settings-key':'engine'},
                 data:{disabled:busy,supporting:'Export or restore a training backup','data-rewrite-destination':'Data'},
-                about:{disabled:true,supporting:'About and diagnostics are not yet connected'},
+                about:{disabled:busy,supporting:'Workspace and engine information','data-original-settings-key':'about'},
                 all:{disabled:busy,'data-rewrite-destination':'Settings'}
             }
         }),
@@ -2676,12 +2679,40 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 review:gymChange?.proposal.workspaceRevision===screen?.workspaceRevision?gymChange:null,
                 onAccept:acceptGymChange,onCancel:()=>setGymChange(null),onPlate:calculatePlate,plate}):
             h('div',null,h('p',null,'Gyms have not been loaded.'),action('Load gyms',loadGyms,busy||!screen))),
+        page==='Settings'&&section('Training preferences',h('div',{'data-rewrite-training-preferences':true},
+            v?.plan?h('div',null,
+                h('h3',null,name??'Current training plan'),
+                h(CoachPreferenceSummary,{plan:v.plan,coaching:false}),
+                action('Manage program',()=>changePage('Program'),busy,'primary'),
+                v.mode?.coaching&&action('Open coaching workspace',()=>changePage('Coach'),busy,'tonal')):
+                h('div',null,h('p',null,'Create or select a training plan to see its saved preferences.'),
+                    action('Open programs',()=>changePage('Program'),busy,'tonal')))),
+        page==='Settings'&&section('During a workout',h('div',{'data-rewrite-workout-preferences':true},
+            h('h3',null,'Rest alerts'),
+            typeof globalThis.navigator?.vibrate==='function'?
+                h('label',null,h(UiField,{type:'checkbox',checked:restVibration,disabled:busy,onChange:e=>setRestVibration(e.target.checked)}),'Vibrate when rest ends'):
+                h('p',null,'This browser does not expose vibration support.'),
+            h('p',{className:'wpb-rewrite-support'},'Vibration is a session-only presentation preference. A closed or suspended browser cannot guarantee background alerts.'),
+            v?.plan&&h('dl',{className:'wpb-rewrite-review-metrics'},
+                ...[['Warm-ups','includeWarmups'],['Live target review','liveAdjustmentEnabled'],['Adaptive rest review','adaptiveRestEnabled']].map(([title,key])=>
+                    h('div',{key},h('dt',null,title),h('dd',null,typeof v.plan.preferences?.[key]==='boolean'?(v.plan.preferences[key]?'Enabled':'Disabled'):'Not recorded')))),
+            h('p',null,'Issued warm-up prescriptions and training adjustments remain under engine control. Editing all saved workout preferences is not yet supported.'),
+            active&&action('Return to workout',()=>changePage('Workout'),busy,'primary'))),
         page==='Settings'&&section('Training engine',h('div',{'data-rewrite-engine-management':true},
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Rewritten engine active'),h('span',null,v?.plan?.policyVersion??'rewrite-v1')),
             h('p',{className:'wpb-rewrite-support'},'Your current training workspace is using the rewritten engine. No engine upgrade is required to use this workspace.'),
             h('p',null,'Experimental engine: no separately verified candidate available.'),
             h('p',{className:'wpb-rewrite-support'},'Engine previews and switching will appear here only when a compatible, verified engine package is available. Your existing training data stays protected.'))),
         page==='Settings'&&h(AppearanceSettings,{onThemeChange:setFrameTheme}),
+        page==='Settings'&&section('About Pursuit Iron',h('div',{'data-rewrite-about':true},
+            h('p',null,'Pursuit Iron · Strength and hypertrophy training'),
+            h('dl',{className:'wpb-rewrite-review-metrics'},
+                h('div',null,h('dt',null,'Training authority'),h('dd',null,screen?'Rewritten engine':'Workspace loading')),
+                h('div',null,h('dt',null,'Policy version'),h('dd',null,v?.plan?.policyVersion??'No selected plan')),
+                h('div',null,h('dt',null,'Saved training plans'),h('dd',null,screen?.library?.length??'Not loaded')),
+                h('div',null,h('dt',null,'Workspace revision'),h('dd',null,screen?.workspaceRevision??'Not loaded'))),
+            action('Backup and restore',()=>changePage('Data'),busy,'tonal'),
+            h('p',{className:'wpb-rewrite-support'},'Diagnostics shown here are local and read-only. Support, changelog and diagnostic export are not yet connected.'))),
         ['Profile','Body'].includes(page)&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
             h(ProfileDashboard,{dashboard:profile,busy,bodyOnly:page==='Body',onReview:reviewProfileChange,
                 review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,

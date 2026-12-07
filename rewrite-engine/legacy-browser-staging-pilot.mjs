@@ -223,7 +223,7 @@ try{
                         });
                         assert.deepEqual(settings.headings,['Training','App']);
                         assert.deepEqual(settings.groups.map(g=>g.map(r=>r.title)),[['Gyms & equipment','Training preferences','During a workout','Injuries'],['Training reminders','Appearance','Training engine','Data & backup','About Pursuit Iron','All settings']]);
-                        assert.deepEqual(settings.groups.flat().filter(r=>r.disabled).map(r=>r.title),['Training preferences','During a workout','Training reminders','About Pursuit Iron']);
+                        assert.deepEqual(settings.groups.flat().filter(r=>r.disabled).map(r=>r.title),['Training reminders']);
                         await navigate(page,'Gyms');await page.waitForSelector('[data-gym-dashboard]');
                         await navigate(page,'Recovery');await page.waitForSelector('[data-injury-dashboard]');
                         await navigate(page,'Data');
@@ -234,6 +234,18 @@ try{
                         await navigate(page,'Profile');
                         await page.click('[data-original-settings-key="engine"]');
                         await page.waitForSelector('[data-rewrite-engine-management]');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="preferences"]');
+                        await page.waitForSelector('[data-rewrite-training-preferences] [data-coach-preference-summary]');
+                        assert.ok(await page.$eval('[data-rewrite-training-preferences]',el=>el.textContent.includes('Manage program')));
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="workout"]');
+                        await page.waitForSelector('[data-rewrite-workout-preferences]');
+                        assert.ok(await page.$eval('[data-rewrite-workout-preferences]',el=>el.textContent.includes('Rest alerts')));
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="about"]');
+                        await page.waitForSelector('[data-rewrite-about]');
+                        assert.ok(await page.$eval('[data-rewrite-about]',el=>el.textContent.includes('Workspace revision')));
                         await navigate(page,'Profile');
                         await navigate(page,'Settings');
                         assert.deepEqual(await snapshot(),saved,'original settings navigation is read-only');

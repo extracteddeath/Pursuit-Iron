@@ -695,6 +695,43 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
     return envelopeReview(workspace,request,source,next,diff,ids,
         {exerciseSwap:{status:'swap_review_ready',weekIds:ids,reviews},swapRequest:structuredClone(request),automaticRecipeSwap:true});
 }
+// Future-only limits may be edited after a continuous append. The
+// original recipe still identifies its exact historical executable
+// segment, but is NOT a valid reconstruction of the expanded plan.
+// Do not weaken restoreSavedConstruction or authorize Optimize/Refresh.
+async function restoreFutureIntentRecipe(plan,catalog){
+    const exact=await restoreSavedConstruction(plan,catalog);
+    if(exact.status==='saved_construction_ready')return exact;
+    if(exact.reason!=='SAVED_CONSTRUCTION_STALE'||!validContinuous(plan.continuous))
+        return exact;
+    const r=plan.constructionRecipe;
+    if(!r||r.schemaVersion!==1||!['automatic','explicit'].includes(r.kind)||!r.input||
+        r.policyVersion!==plan.policyVersion||r.catalogFingerprint!==await fingerprint(catalog)||
+        r.preferencesFingerprint!==await fingerprint(plan.preferences)||r.inputFingerprint!==await fingerprint(r.input))
+        return exact;
+    const history=planWeekHistory(plan),phases=r.input.phases;
+    if(!Array.isArray(phases)||!phases.length||phases.some(p=>!int(p.weeks,1,104)))return exact;
+    const keys=phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1]));
+    // Locate the original recipe endpoint via its distinct block IDs.
+    // For a migrated queued round the original hash includes its prefix;
+    // refuse if neither the exact historical prefix nor segment matches.
+    const start=history.findIndex(w=>w.blockId===keys[0][0]&&w.weekInBlock===1);
+    const end=start+keys.length;
+    if(start<0||end>=history.length||history.slice(start,end).some((w,i)=>
+        !same([w.blockId,w.phase,w.weekInBlock],keys[i]))||
+        history.slice(0,end).some(w=>w.status!=='completed'))return exact;
+    const matches=await fingerprint(history.slice(0,end).map(executable))===r.executionFingerprint||
+        await fingerprint(history.slice(start,end).map(executable))===r.executionFingerprint;
+    if(!matches)return exact;
+    const productive=history.findLast(w=>!['recovery','peak'].includes(w.phase));
+    if(!productive||productive.absoluteWeek<=history[end-1].absoluteWeek)return exact;
+    const audit=auditFixedSwapWeek(productive,catalog);
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(productive.audit)))return exact;
+    return {status:'saved_construction_ready',futureOnly:true,productive,
+        construction:{kind:r.kind,preferences:structuredClone(plan.preferences),
+            input:{...structuredClone(r.input),catalog:structuredClone(catalog)}}};
+}
 async function reviewFutureIntentDraft(workspace,request,source){
     if(workspace.activeWorkout||!validContinuous(source.continuous)||request.targetPolicyVersion!==source.policyVersion)
         return fail('INACTIVE_CONTINUOUS_FUTURE_INTENT_REQUIRED');
@@ -711,7 +748,7 @@ async function reviewFutureIntentDraft(workspace,request,source){
         if(source.legacyContinuousRehearsal&&!source.legacyQueuedRenewal)
             return fail('LEGACY_QUEUE_MUST_BE_REVIEWED_FIRST');
         const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
-        const saved=await restoreSavedConstruction(source,catalog);
+        const saved=await restoreFutureIntentRecipe(source,catalog);
         if(saved.status!=='saved_construction_ready')return fail('VERIFIED_FUTURE_RECIPE_REQUIRED',saved);
         const input=saved.construction.input;
         // Do not flatten nonuniform day or phase limits into a scalar.
@@ -725,6 +762,8 @@ async function reviewFutureIntentDraft(workspace,request,source){
             if(!int(q[field],range.min,range.max))return fail('INVALID_FUTURE_INTENT_VALUE',field);
             const prior=days.map(d=>field==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits);
             if(prior.some(v=>!int(v,0,1440)||v!==prior[0])||
+                (saved.futureOnly&&saved.productive.constructionLimits.days.some(d=>
+                    (field==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits)!==prior[0]))||
                 (source.preferences[field]!==undefined&&source.preferences[field]!==prior[0]))
                 return fail('NONUNIFORM_OR_CONFLICTING_FUTURE_LIMIT',field);
             if(q[field]!==prior[0]){before[field]=prior[0];proposed[field]=q[field];}

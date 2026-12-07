@@ -1513,4 +1513,23 @@ test('manual pair review creates reverses converts and removes exact unissued gr
     assert.deepEqual(applied.workspace.finishedWorkouts,staged.finishedWorkouts);
     assert.deepEqual(applied.workspace.coachingReceipts,staged.coachingReceipts);
     assert.equal((await restoreSavedConstruction(plan,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
+    const nextDraft=await reviewPlanOperation(applied.workspace,request(applied.workspace,'configure_future_intent',{
+        futureIntent:{action:'save_draft',minutes:75,barbellCap:1}}));
+    assert.equal(nextDraft.status,'operation_review',JSON.stringify(nextDraft));
+    assert.deepEqual(nextDraft.proposal.plan.futureBlockIntent.before,{minutes:60,barbellCap:2});
+    assert.deepEqual(nextDraft.proposal.plan.weeks,plan.weeks);
+    const stagedAgain=(await accept(applied.workspace,nextDraft)).workspace;
+    const completed=await completeVolumeFixtureWorkout(stagedAgain,'2026-12-29','future-first',w);
+    const nextBoundary=await reviewPlanOperation(completed,request(completed,'advance_future_intent',{
+        blockId:'future-reviewed-again',asOf:Date.parse('2026-12-29T23:00Z')}));
+    assert.equal(nextBoundary.status,'operation_review',JSON.stringify(nextBoundary));
+    const second=await applyPlanOperation(completed,nextBoundary,{accepted:true,fingerprint:nextBoundary.approvalFingerprint,
+        futureIntentConsentFingerprint:nextBoundary.proposal.transition.futureIntentConsentFingerprint});
+    assert.equal(second.status,'operation_applied_for_persistence',JSON.stringify(second));
+    assert.deepEqual(second.workspace.plans[0].weeks.slice(0,-1),completed.plans[0].weeks);
+    assert.equal(second.workspace.plans[0].weeks.at(-1).audit.workingSets,8);
+    assert.equal(second.workspace.plans[0].weeks.at(-1).constructionLimits.days[0].maximumSeconds,4500);
+    assert.equal(second.workspace.plans[0].preferences.barbellCap,1);
+    assert.equal((await restoreSavedConstruction(second.workspace.plans[0],EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
+    assert.deepEqual(second.workspace.finishedWorkouts,completed.finishedWorkouts);
 });

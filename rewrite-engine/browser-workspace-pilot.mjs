@@ -626,6 +626,17 @@ export async function runBrowserWorkspacePilot(){
             const initialDraft=JSON.stringify(await store.read());
             const repsDraft=loggingForm.elements.reps.value;
             const repsField=loggingForm.elements.reps,loadDraft=loggingForm.elements.load.value;
+            const stock=(await controller.readTrainingScreen({planId:p.id,today})).view.draftStock;
+            const loadChoices=stock.stocks[stock.byRowId[w.activeWorkout.rows[0].id]];
+            const loadUp=loggingForm.querySelector('[aria-label="Increase load"]'),loadDown=loggingForm.querySelector('[aria-label="Decrease load"]');
+            check(loadChoices?.length>1&&loadUp&&loadDown,'exact physical stock exposes weight steppers');
+            const loadField=loggingForm.elements.load;
+            loadField.value=String(loadChoices[0]/100);loadDown.click();check(Number(loadField.value)===loadChoices[0]/100,'stock lower bound');
+            loadUp.click();check(Number(loadField.value)===loadChoices[1]/100,'exact next available weight');
+            loadDown.click();check(Number(loadField.value)===loadChoices[0]/100,'exact previous available weight');
+            loadField.value=String(loadChoices.at(-1)/100);loadUp.click();check(Number(loadField.value)===loadChoices.at(-1)/100,'stock upper bound');
+            loadField.value='';loadUp.click();check(loadField.value==='','load stepper preserves partial numeric edit');
+            loadField.value=loadDraft;
             const repUp=loggingForm.querySelector('[aria-label="Increase reps"]'),repDown=loggingForm.querySelector('[aria-label="Decrease reps"]');
             check(repUp&&repDown&&repUp.getBoundingClientRect().height>=48&&repDown.getBoundingClientRect().height>=48,'original draft rep steppers have real touch targets');
             repsField.value='1';repDown.click();check(repsField.value==='1','rep stepper guards lower bound');

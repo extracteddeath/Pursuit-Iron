@@ -14,7 +14,7 @@ import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/pr
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail,WorkoutExerciseFooter} from '../modules/workout-exercise-rail.js';
 import {WorkoutRestActions} from '../modules/workout-rest-actions.js';
-import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools,OriginalRepDraftStepper} from '../modules/original-workout-set-table.js';
+import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools,OriginalRepDraftStepper,OriginalLoadDraftStepper} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
 import {OriginalLibraryFilters,OriginalLibraryRows,OriginalLibraryEmpty,OriginalLibraryTools} from '../modules/original-library-surfaces.js';
@@ -497,7 +497,7 @@ function WorkoutEffortDraft({initial,palette,busy}){
             'aria-label':'RIR (optional)',disabled:busy,value,onChange:e=>setValue(e.target.value)})),
         h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>setValue(String(v))}));
 }
-function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette}){
+function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,draftLoads=null}){
     const optionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
@@ -562,6 +562,7 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
                 'data-icon-only':true,'aria-label':done?'Save actual':'Complete set'},
                 h(done?Pencil:Check,{size:19,strokeWidth:2.5,'aria-hidden':true}))),
         h('div',{className:'wpb-m3-row-details',id:optionsId,hidden:!activeRow&&!optionsOpen},
+            row.kind!=='extension'&&h(OriginalLoadDraftStepper,{loads:draftLoads,disabled:busy}),
             h(OriginalRepDraftStepper,{disabled:busy}),
             h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
             h('div',{className:'wpb-m3-set-options'},
@@ -2979,7 +2980,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         editBlocked:row.kind!=='extension'&&active.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId),
                         undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
-                        lastLimited:screen.view.previousActuals?.limited===true}));
+                        lastLimited:screen.view.previousActuals?.limited===true,
+                        draftLoads:screen.view.draftStock?.stocks?.[screen.view.draftStock?.byRowId?.[row.id]]??null}));
             }),
             h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy))))),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),

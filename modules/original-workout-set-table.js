@@ -2,6 +2,7 @@
 import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
 import {RefreshCw} from 'lucide-react';
 import {UiClickable} from './ui-primitives.js';
+import {loadHundredths,loadAtOrBelow,nextLoadAbove} from '../rewrite-engine/load-inventory.mjs';
 export function OriginalSetHeader({targetMode, onToggle, unit, narrowSet, palette:C, disabled=false, expressive=false}){
     const target=targetMode === "target";
     if (expressive) return _jsxs("div", { className: "wpb-m3-set-header", children: [
@@ -47,5 +48,26 @@ export function OriginalRepDraftStepper({disabled=false}){
         _jsx('span',{children:'Adjust reps'}),
         _jsx(UiClickable,{type:'button',disabled,onClick:e=>step(e,-1),'aria-label':'Decrease reps',children:'−'}),
         _jsx(UiClickable,{type:'button',disabled,onClick:e=>step(e,1),'aria-label':'Increase reps',children:'+'})
+    ]});
+}
+
+// Verified stock is a read-only draft aid, never a prescription or actual.
+// Strict adjacency also supports an explicitly typed off-stock value.
+export function OriginalLoadDraftStepper({loads,disabled=false}){
+    const step=(event,direction)=>{
+        const input=event.currentTarget.closest('form')?.elements.namedItem('load');
+        if(!input||input.disabled||input.readOnly||input.value===''||!input.validity.valid)return;
+        const value=loadHundredths(input.valueAsNumber);
+        if(value===null||!Array.isArray(loads)||!loads.length)return;
+        const next=direction<0?loadAtOrBelow(loads,value-1):nextLoadAbove(loads,value);
+        if(next===null)return;
+        input.value=String(next/100);
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    if(!Array.isArray(loads)||!loads.length)return null;
+    return _jsxs('div',{className:'wpb-m3-rep-stepper','aria-label':'Adjust draft load using verified equipment stock',role:'group',children:[
+        _jsx('span',{children:'Adjust load'}),
+        _jsx(UiClickable,{type:'button',disabled,onClick:e=>step(e,-1),'aria-label':'Decrease load',children:'−'}),
+        _jsx(UiClickable,{type:'button',disabled,onClick:e=>step(e,1),'aria-label':'Increase load',children:'+'})
     ]});
 }

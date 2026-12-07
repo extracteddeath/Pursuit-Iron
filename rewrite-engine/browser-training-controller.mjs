@@ -12,7 +12,7 @@ import {exportSharedWeek,decodeSharedWeek,exportSharedCycle,decodeSharedCycle} f
 import {projectStrengthProfile} from './strength-profile.mjs';
 import {projectStrengthStandards,projectStrengthStandardsTrend,projectStrengthScoreAttribution} from './strength-standards.mjs';
 import {reviewPlanComparison} from './plan-comparison.mjs';
-import {reviewPlateLoading} from './load-inventory.mjs';
+import {reviewPlateLoading,resolveLoadInventory} from './load-inventory.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote} from './training-notes.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
@@ -103,6 +103,28 @@ function previousWorkoutActuals(w,active){
         coverage:referenceOnlyHistoryCoverage(w)};
 }
 
+// Load-draft controls consume only the exact verified stock for the physical row.
+// Resolve once per stock per screen snapshot, never on a clock tick. Deferred
+// stock is withheld rather than inferred from performed or issued loads.
+function workoutDraftStock(w,active){
+    const saved=readGymRegistry(w);
+    if(saved.status!=='gym_registry_ready')return {status:'unavailable',byRowId:{}};
+    const cache=new Map(),byRowId={};
+    for(const row of active.rows){
+        if(row.kind==='extension')continue;
+        const i=row.identity,g=saved.registry.gyms.find(v=>v.id===i.gymId&&v.active);
+        const m=g?.movements.find(v=>v.exerciseId===i.exerciseId);
+        const v=m?.variants.find(v=>v.id===i.equipmentInstanceId&&v.active&&v.attachments.includes(i.attachmentId));
+        const stock=g?.stocks.find(s=>s.id===v?.stockId);
+        if(!stock||stock.inventory.unit!==row.target.unit||stock.inventory.kind==='deferred')continue;
+        const key=JSON.stringify([g.id,stock.id]);
+        if(!cache.has(key))cache.set(key,resolveLoadInventory(stock.inventory));
+        const r=cache.get(key);
+        if(r.status==='inventory_ready'&&r.unit===row.target.unit)byRowId[row.id]=key;
+    }
+    return {status:'ready',byRowId,stocks:Object.fromEntries([...cache].filter(([,r])=>r.status==='inventory_ready').map(([key,r])=>[key,r.loads]))};
+}
+
 // The web UI's rewrite-side boundary. No numerical prescriptions are
 // synthesized here. All review and mutation commands delegate to the
 // existing owners; no incumbent fallback, automatic approval or rebase.
@@ -139,7 +161,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null}={})
         }
         const pinnedNotes=active?readPinnedWorkoutNotes(w,[...new Set(active.rows.map(r=>r.identity.exerciseId))]):null;
         const previousActuals=active?previousWorkoutActuals(w,active):null;
-        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,
+        const draftStock=active?workoutDraftStock(w,active):null;
+        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,draftStock,
             planRevision:plan.revision,plan:clone(plan),calendar,
             mode:trainingModeView(plan),
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,

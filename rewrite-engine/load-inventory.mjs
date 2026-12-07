@@ -120,3 +120,47 @@ export function legacyStockCompatible(stock,conventions){
     // It does not authorize use of archived actuals with an unknown basis.
     return ['exact','grid'].includes(i.kind);
 }
+
+/* Deferred stock is evidence of an incomplete saved configuration, not
+ * available weights. Only an explicitly confirmed workout-local exact
+ * list may become executable stock; nothing writes that list to the gym. */
+const deferredModes=['barbell_total','smith_total','dumbbell_per_hand','machine_stack','cable_stack','bodyweight','external_load'];
+export function validDeferredInventory(i){
+    return !!i&&i.kind==='deferred'&&(i.unit===null||['lb','kg'].includes(i.unit))&&
+        typeof i.scope==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(i.scope)&&
+        (i.convention===undefined||deferredModes.includes(i.convention))&&
+        ['minimum','maximum','increment'].every(k=>i[k]===undefined||amount(i[k])!==null)&&
+        (i.increment===undefined||i.increment>0)&&
+        (i.minimum===undefined||i.maximum===undefined||i.minimum<=i.maximum)&&
+        Object.keys(i).every(k=>['kind','unit','scope','convention','minimum','maximum','increment'].includes(k));
+}
+export function deferredStockCompatible(stock,conventions){
+    return validDeferredInventory(stock?.inventory)&&Array.isArray(conventions)&&
+        new Set(conventions).size<=1&&conventions.every(c=>deferredModes.includes(c)&&
+            (stock.inventory.convention===undefined||stock.inventory.convention===c));
+}
+export function confirmDeferredInventory(deferred,confirmed,convention,limits=[]){
+    if(!validDeferredInventory(deferred)||!deferredModes.includes(convention)||
+        (deferred.convention!==undefined&&deferred.convention!==convention)||
+        confirmed?.kind!=='exact'||!Array.isArray(confirmed.loads)||confirmed.loads.length>100||
+        Object.keys(confirmed).some(k=>!['kind','unit','loads'].includes(k)))
+        return failure('MANUAL_STOCK_CONFIRMATION_REQUIRED');
+    const r=resolveLoadInventory(confirmed);
+    if(r.status!=='inventory_ready'||deferred.unit!==null&&deferred.unit!==confirmed.unit||
+        !legacyStockCompatible({inventory:confirmed},[convention]))
+        return failure('MANUAL_STOCK_CONVENTION_OR_UNIT_MISMATCH');
+    const limitKey=({machine_stack:'machine',cable_stack:'machine',barbell_total:'barbell',dumbbell_per_hand:'dumbbell'})[convention];
+    const applicable=[deferred,...limits.filter(i=>validDeferredInventory(i)&&i.scope==='limit:'+limitKey)];
+    for(const i of applicable){
+        // A ceiling in an unconfirmed different unit is a real conflict,
+        // not permission to exceed it or silently relabel old stock.
+        if(i.unit!==null&&i.unit!==r.unit)return failure('MANUAL_STOCK_SAVED_LIMIT_UNIT_MISMATCH');
+        if(r.loads.some(n=>i.minimum!==undefined&&n<amount(i.minimum)||i.maximum!==undefined&&n>amount(i.maximum)))
+            return failure('MANUAL_STOCK_OUTSIDE_SAVED_BOUNDS');
+        if(i.increment!==undefined){
+            const base=i.minimum===undefined?r.loads[0]:amount(i.minimum);
+            if(r.loads.some(n=>(n-base)%amount(i.increment)!==0))return failure('MANUAL_STOCK_SAVED_INCREMENT_MISMATCH');
+        }
+    }
+    return {status:'inventory_ready',inventory:{kind:'exact',unit:r.unit,loads:r.loads.map(n=>n/100)}};
+}

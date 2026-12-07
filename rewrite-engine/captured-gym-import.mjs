@@ -1,7 +1,7 @@
 import {fingerprint} from './plan-operations.mjs';
 import {verifyLegacySettings,reviewLegacyGymStock} from './legacy-settings.mjs';
 import {reviewGymRegistryUpdate,applyGymRegistryUpdate,validGymRegistry,validGymWorkspace,retainsIdentities} from './gym-registry.mjs';
-import {resolveLoadInventory} from './load-inventory.mjs';
+import {resolveLoadInventory,validDeferredInventory} from './load-inventory.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 const canonicalIds=new Set(EXERCISES.map(e=>e.id));
 
@@ -61,6 +61,20 @@ async function checkCandidate(source,target,mappings,resolutions){
             if(!decision||!s||typeof decision.note!=='string'||!decision.note.trim()||decision.note.length>1000)
                 return fail('UNRESOLVED_LEGACY_STOCK_REVIEW',id);
             const inv=s.inventory;
+            if(validDeferredInventory(inv)){
+                // The source archive remains authoritative. A deferred stock
+                // records missing physical information, never asserts loadability.
+                if(issue.kind==='limit'){
+                    if(inv.scope!=='limit:'+issue.id||inv.unit!==issue.unit||inv.maximum!==issue.value)
+                        return fail('LEGACY_LOAD_LIMIT_NOT_PRESERVED',id);
+                }else if(issue.kind==='bar'){
+                    if(inv.scope!=='bar:'+issue.id||inv.unit!==(issue.savedUnit??null)||
+                        inv.convention!==(issue.id==='smith'?'smith_total':'barbell_total')||
+                        inv.minimum!==issue.savedMass)
+                        return fail('LEGACY_BAR_WEIGHT_NOT_PRESERVED',id);
+                }else return fail('INVALID_LEGACY_RACK_REQUIRES_SOURCE_REPAIR',id);
+                consumedResolutions.add(id);continue;
+            }
             if(issue.kind==='limit'){
                 const resolved=resolveLoadInventory(inv);
                 if(typeof issue.value!=='number'||!Number.isFinite(issue.value)||issue.value<0||

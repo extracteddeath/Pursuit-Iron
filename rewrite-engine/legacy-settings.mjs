@@ -1,5 +1,5 @@
 import {fingerprint} from './plan-operations.mjs';
-import {resolveLoadInventory,legacyStockCompatible} from './load-inventory.mjs';
+import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory} from './load-inventory.mjs';
 
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(s);
 const object=x=>x&&typeof x==='object'&&!Array.isArray(x);
@@ -87,13 +87,16 @@ export async function reviewLegacyGymStock(capture){
                             Number.isSafeInteger(count)&&count>=0)?
                         {unit,platePairs:Object.entries(pairs).map(([weight,pairs])=>({weight:Number(weight),pairs})).sort((a,b)=>a.weight-b.weight)}:null;
                     issues.push({kind:'bar',id:kind,reason:'EXPLICIT_SAME_UNIT_BAR_AND_PLATE_STOCK_REQUIRED',
-                        ...(partialBar?{partialBar}:{})});continue;
+                        ...(partialBar?{partialBar}:{}),...(units.includes(unit)?{savedUnit:unit}:{}),
+                        ...(units.includes(unit)&&Number.isFinite(mass)&&mass>=0?{savedMass:mass}:{})});continue;
                 }
                 const inventory={kind,unit,barWeight:mass,
                     platePairs:Object.entries(pairs).map(([weight,pairs])=>({weight:Number(weight),pairs}))
                         .sort((a,b)=>a.weight-b.weight)};
                 if(resolveLoadInventory(inventory).status!=='inventory_ready')
-                    issues.push({kind:'bar',id:kind,reason:'BAR_STOCK_PRECISION_OR_RANGE_REVIEW_REQUIRED'});
+                    issues.push({kind:'bar',id:kind,reason:'BAR_STOCK_PRECISION_OR_RANGE_REVIEW_REQUIRED',
+                        ...(units.includes(unit)?{savedUnit:unit}:{}),
+                        ...(units.includes(unit)&&Number.isFinite(mass)&&mass>=0?{savedMass:mass}:{})});
                 else stocks.push(stock('bar:'+kind,kind,inventory));
             }
             for(const [exerciseId,m] of Object.entries(g.machineVariants??{})){
@@ -120,52 +123,74 @@ export async function reviewLegacyGymStock(capture){
 // Deterministic read-only prefill. The incumbent has no physical attachment
 // identity; retain that unspecified scope, not an invented rope or handle.
 const legacyAttachment='legacy-unspecified';
-export function prepareAutomaticGymDraft(source,movementChoices,requiredMovements,canonicalId,sourceUnit){
+export function prepareAutomaticGymDraft(source,movementChoices,requiredMovements,canonicalId,sourceUnit,isDefault=true){
     const gym={id:source.gymId,label:source.label,equipment:clone(source.equipment),stocks:clone(source.stocks),
         machineChoices:{},resolutions:{},bindings:{}};
     const matches=source.machineVariants.map(m=>({legacy:m,exerciseId:canonicalId(m.exerciseId)}));
     const mapped=new Set();
     const addStock=s=>{
-        if(resolveLoadInventory(s.inventory).status!=='inventory_ready'||gym.stocks.some(x=>x.id===s.id))return null;
+        if(!validDeferredInventory(s.inventory)&&resolveLoadInventory(s.inventory).status!=='inventory_ready'||gym.stocks.some(x=>x.id===s.id))return null;
         gym.stocks.push(s);return s;
     };
     const namedStock=(ids,conventions)=>gym.stocks.find(s=>ids.includes(s.id)&&
         (!conventions?.length||legacyStockCompatible(s,conventions)));
-    for(const {legacy:m,exerciseId} of matches){
+    const defer=(id,label,scope,unit,extra={})=>addStock({id,label,inventory:{kind:'deferred',scope,unit:units.includes(unit)?unit:null,...extra}});
+    for(const [mi,{legacy:m,exerciseId}] of matches.entries()){
         if(!exerciseId||!movementChoices.some(x=>x.id===exerciseId)||matches.filter(x=>x.exerciseId===exerciseId).length!==1)continue;
         mapped.add(exerciseId);
         const c={exerciseId,variants:{}};
         gym.machineChoices[m.exerciseId]=c;
         const conventions=requiredMovements.find(x=>x.id===exerciseId)?.loadingConventions;
-        for(const v of m.instances){
+        for(const [vi,v] of m.instances.entries()){
             const l=v.loading??{},inventory={kind:'grid',unit:l.unit,minimum:l.minimum,maximum:l.maximum,increment:l.increment};
             // Complete per-instance overrides identify this stock; partial
             // overrides and gym-wide maxima do not prove a physical stack.
             const gridId='machine:'+m.exerciseId+':'+v.id;
             let stock=gridId.length<=160?addStock({id:gridId,label:v.label,inventory}):null;
-            if(!stock)stock=namedStock(['rack:'+v.id,...(m.instances.length===1?['rack:'+m.exerciseId]:[])],v.active===false?undefined:conventions);
+            if(!stock)stock=namedStock(['rack:'+v.id,...(m.instances.length===1?['rack:'+m.exerciseId]:[]),
+                ...(conventions?.length===1&&['machine_stack','cable_stack'].includes(conventions[0])?['rack:machine']:[])],v.active===false?undefined:conventions);
             if(stock&&((l.unit!==undefined&&stock.inventory.unit!==l.unit)||
                 ['minimum','maximum','increment'].some(k=>l[k]!==undefined&&stock.inventory[k]!==l[k])))stock=null;
             if(stock&&v.active!==false&&conventions?.length&&!legacyStockCompatible(stock,conventions))stock=null;
+            if(!stock)stock=defer('deferred:machine:'+mi+':'+vi,v.label,'machine',l.unit,{
+                ...Object.fromEntries(['minimum','maximum','increment'].filter(k=>l[k]!==undefined).map(k=>[k,l[k]])),
+                ...(conventions?.length===1?{convention:conventions[0]}:{})});
             c.variants[v.id]={attachment:legacyAttachment,...(stock?{stockId:stock.id}:{})};
         }
     }
     for(const issue of source.issues){
+        if(issue.kind==='bar'){
+            const s=defer('deferred:bar:'+issue.id,issue.id+' · configure later','bar:'+issue.id,issue.savedUnit,
+                {convention:issue.id==='smith'?'smith_total':'barbell_total',...(issue.savedMass!==undefined?{minimum:issue.savedMass}:{})});
+            if(s)gym.resolutions[JSON.stringify([issue.kind,issue.id])]={stockId:s.id,note:'Preserved original bar and plate evidence; exact stock deferred.'};
+            continue;
+        }
         if(issue.kind!=='limit'||!['lb','kg'].includes(issue.unit)||!Number.isFinite(issue.value)||issue.value<0)continue;
         const s=gym.stocks.find(s=>s.id==='rack:'+issue.id||s.id==='bar:'+issue.id);
         const resolved=resolveLoadInventory(s?.inventory);
         if(resolved.status==='inventory_ready'&&resolved.unit===issue.unit&&resolved.loads.at(-1)<=issue.value*100)
             gym.resolutions[JSON.stringify([issue.kind,issue.id])]={stockId:s.id,note:'Preserved saved inventory and compatible saved load ceiling.'};
+        else if(!s){
+            const pending=defer('deferred:limit:'+issue.id,issue.id+' · saved ceiling','limit:'+issue.id,issue.unit,{maximum:issue.value});
+            if(pending)gym.resolutions[JSON.stringify([issue.kind,issue.id])]={stockId:pending.id,note:'Saved load ceiling preserved; exact stock deferred.'};
+        }
     }
-    for(const m of requiredMovements){
-        if(mapped.has(m.id)||m.loadingConventions?.length!==1)continue;
+    for(const [index,m] of requiredMovements.entries()){
+        if(mapped.has(m.id)||!isDefault)continue;
+        if(m.loadingConventions?.length>1)continue;
         const mode=m.loadingConventions[0];
         let s=null;
         if(mode==='barbell_total')s=namedStock(['bar:barbell'],[mode]);
         if(mode==='smith_total')s=namedStock(['bar:smith'],[mode]);
         if(mode==='dumbbell_per_hand')s=namedStock(['rack:dumbbell'],[mode]);
+        if(['machine_stack','cable_stack'].includes(mode))s=namedStock(['rack:machine'],[mode]);
         if(mode==='bodyweight'&&['lb','kg'].includes(sourceUnit)){
             s=namedStock(['legacy:bodyweight'],[mode])??addStock({id:'legacy:bodyweight',label:'Bodyweight',inventory:{kind:'exact',unit:sourceUnit,loads:[0]}});
+        }
+        if(!s){
+            const bar=({barbell_total:'barbell',smith_total:'smith'})[mode];
+            s=bar?gym.stocks.find(s=>s.id==='deferred:bar:'+bar):null;
+            if(!s)s=defer('deferred:movement:'+index,m.name??m.id,'movement',null,mode?{convention:mode}:{});
         }
         if(s)gym.bindings[m.id]={stockId:s.id,name:s.label,attachment:legacyAttachment};
     }
@@ -198,6 +223,7 @@ export async function reviewInitialTransferSettings(storage,{ownership,baseCatal
             for(const w of r.candidate.plan.weeks)for(const s of w.sessions)for(const e of s.exercises){
                 if(!required.has(e.exerciseId))required.set(e.exerciseId,new Set());
                 if(e.prescription?.legacyLoadingConvention)required.get(e.exerciseId).add(e.prescription.legacyLoadingConvention);
+                else if(e.prescription?.loadingMode==='bodyweight')required.get(e.exerciseId).add('bodyweight');
             }
         const movementChoices=EXERCISES.map(e=>({id:e.id,name:e.name??e.id}));
         const requiredMovements=[...required.keys()].sort().map(id=>({

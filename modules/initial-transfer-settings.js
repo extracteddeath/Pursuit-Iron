@@ -1,7 +1,7 @@
 import {createElement as h,useState,useRef,useEffect} from 'react';
 import {UiAction,UiField} from './ui-primitives.js';
 import {exactCanonicalExerciseId} from './next-engine/shell-projection.js';
-import {resolveLoadInventory,legacyStockCompatible} from '../rewrite-engine/load-inventory.mjs';
+import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory,deferredStockCompatible} from '../rewrite-engine/load-inventory.mjs';
 import {prepareAutomaticGymDraft} from '../rewrite-engine/legacy-settings.mjs';
 
 const reason=x=>String(x??'Unknown reason').replaceAll('_',' ').toLowerCase();
@@ -16,7 +16,8 @@ const loads=x=>x.split(',').map(s=>s.trim()).filter(Boolean).map(Number);
 const num=x=>x.trim()===''?null:Number(x);
 const id=()=>crypto.randomUUID();
 const safeDate=t=>Number.isFinite(t)?new Date(t).toLocaleDateString():String(t??'Unknown date');
-const stockChoices=(g,conventions)=>g.stocks.filter(s=>!conventions?.length||legacyStockCompatible(s,conventions)).map(s=>[s.id,s.label+' ('+s.inventory.unit+' · '+label(s.inventory.kind)+')']);
+const compatible=(s,c)=>legacyStockCompatible(s,c)||deferredStockCompatible(s,c??[]);
+const stockChoices=(g,conventions)=>g.stocks.filter(s=>!conventions?.length||compatible(s,conventions)).map(s=>[s.id,s.label+(validDeferredInventory(s.inventory)?' · configure later':' ('+s.inventory.unit+' · '+label(s.inventory.kind)+')')]);
 const sharedLoadConventions=['barbell_total','dumbbell_per_hand','smith_total'];
 function SharedStockAssignment({gym,required,mapped,disabled,onApply}){
     const [convention,setConvention]=useState(''),[stockId,setStockId]=useState('');
@@ -44,6 +45,7 @@ function SharedStockAssignment({gym,required,mapped,disabled,onApply}){
 }
 function StockSummary({stock}){
     const i=stock.inventory;
+    if(validDeferredInventory(i))return h('p',null,stock.label+' · configure later; no weight inventory assumed');
     return h('p',null,stock.label+' · '+(i.kind==='grid'?i.minimum+'–'+i.maximum+' in '+i.increment+' increments':
         i.kind==='exact'?i.loads.join(', '):'bar '+i.barWeight+'; pairs '+i.platePairs.map(p=>p.weight+':'+p.pairs).join(', '))+' '+i.unit);
 }
@@ -88,7 +90,8 @@ function GymReview({source,gym,required,movements,disabled,onChange}){
     const unresolved=source.issues.filter(i=>!resolvedIssue(i)).length+source.machineVariants.filter(m=>!resolvedMachine(m)).length+required.filter(m=>!mapped.has(m.id)&&!resolvedBinding(m)).length;
     return h('details',{open:unresolved>0,'data-transfer-gym':source.gymId},h('summary',null,source.label+' · '+(unresolved?unresolved+' remaining equipment decisions':'Saved equipment ready')),
         h('p',null,'Matching saved equipment is selected automatically. An unspecified legacy attachment is kept as its original scope. Review only missing or conflicting information.'),
-        gym.stocks.map(s=>h(StockSummary,{key:s.id,stock:s})),
+        h('p',null,gym.stocks.filter(s=>validDeferredInventory(s.inventory)).length+' incomplete inventories will be configured later.'),
+        h('details',null,h('summary',null,'Saved inventory details'),gym.stocks.map(s=>h(StockSummary,{key:s.id,stock:s}))),
         h(NewStock,{disabled,onAdd:s=>update({stocks:[...gym.stocks,s]})}),
         source.issues.map(issue=>{
             const key=JSON.stringify([issue.kind,issue.id]),c=gym.resolutions[key]??{};
@@ -139,7 +142,7 @@ function compileGyms(p,drafts,defaultGymId){
                 const q=c.variants?.[v.id]??{},attachment=q.attachment?.trim();
                 if(!q.stockId||!attachment)throw Error('Choose inventory and attachment for '+v.label);
                 const remaining=p.requiredMovements.find(x=>x.id===c.exerciseId);
-                if(v.active!==false&&remaining&&!legacyStockCompatible(g.stocks.find(s=>s.id===q.stockId),remaining.loadingConventions))throw Error('Incompatible stock for '+v.label);
+                if(v.active!==false&&remaining&&!compatible(g.stocks.find(s=>s.id===q.stockId),remaining.loadingConventions))throw Error('Incompatible stock for '+v.label);
                 return {id:v.id,label:v.label,active:v.active!==false,stockId:q.stockId,attachments:[attachment],defaultAttachmentId:attachment};
             });
             movements.push({exerciseId:c.exerciseId,variants,defaultId:m.defaultId,legacyHistoryMachineId:m.legacyHistoryMachineId});
@@ -154,7 +157,7 @@ function compileGyms(p,drafts,defaultGymId){
             const c=g.bindings[m.id]??{},name=c.name?.trim(),attachment=c.attachment?.trim();
             if(!c.stockId&&!name&&!attachment&&g.id!==defaultGymId)continue;
             if(!c.stockId||!name||!attachment)throw Error('Configure '+m.name+' at '+g.label);
-            if(!legacyStockCompatible(g.stocks.find(s=>s.id===c.stockId),m.loadingConventions))throw Error('Incompatible stock for '+m.name+' at '+g.label);
+            if(!compatible(g.stocks.find(s=>s.id===c.stockId),m.loadingConventions))throw Error('Incompatible stock for '+m.name+' at '+g.label);
             movements.push({exerciseId:m.id,defaultId:'reviewed',variants:[{id:'reviewed',label:name,active:true,stockId:c.stockId,attachments:[attachment],defaultAttachmentId:attachment}]});
         }
         if(g.id===defaultGymId&&p.requiredMovements.some(m=>!movements.some(x=>x.exerciseId===m.id&&x.defaultId!==null)))
@@ -167,7 +170,7 @@ function compileGyms(p,drafts,defaultGymId){
 export function InitialTransferSettingsPanel({review,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange,automaticReview=false}){
     const p=review.proposal,profile=p.profile;
     const [gyms,setGyms]=useState(()=>Object.fromEntries(p.gym.gyms.map(g=>[g.gymId,
-        prepareAutomaticGymDraft(g,p.movementChoices,p.requiredMovements,exactCanonicalExerciseId,p.gym.sourceUnit)])));
+        prepareAutomaticGymDraft(g,p.movementChoices,p.requiredMovements,exactCanonicalExerciseId,p.gym.sourceUnit,g.gymId===(p.gym.defaultGymId??(p.gym.gyms.length===1?p.gym.gyms[0].gymId:null)))])));
     const [defaultGym,setDefaultGym]=useState(p.gym.defaultGymId??(p.gym.gyms.length===1?p.gym.gyms[0].gymId:''));
     // Preservation is the default, never a deletion choice. The exact
     // reviewed assembly and its explicit approval still own the write.

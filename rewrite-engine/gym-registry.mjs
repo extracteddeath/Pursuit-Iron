@@ -1,4 +1,4 @@
-import {resolveLoadInventory,legacyStockCompatible} from './load-inventory.mjs';
+import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {fingerprint} from './plan-operations.mjs';
 
 const key=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(s);
@@ -16,9 +16,9 @@ const stockFields={exact:['kind','unit','loads'],grid:['kind','unit','minimum','
     barbell:['kind','unit','barWeight','platePairs'],smith:['kind','unit','barWeight','platePairs']};
 function validStock(s){
     return fields(s,['id','label','inventory'])&&key(s.id)&&label(s.label)&&
-        Object.hasOwn(stockFields,s.inventory?.kind)&&fields(s.inventory,stockFields[s.inventory.kind])&&
+        (validDeferredInventory(s.inventory)||Object.hasOwn(stockFields,s.inventory?.kind)&&fields(s.inventory,stockFields[s.inventory.kind])&&
         (!s.inventory.platePairs||s.inventory.platePairs.every(p=>fields(p,['weight','pairs'])))&&
-        resolveLoadInventory(s.inventory).status==='inventory_ready';
+        resolveLoadInventory(s.inventory).status==='inventory_ready');
 }
 function validVariant(v,stockIds){
     return fields(v,['id','label','active','stockId','attachments','defaultAttachmentId'])&&key(v.id)&&
@@ -149,8 +149,19 @@ function resolveBinding(registry,request){
     const attachmentId=request.attachmentId??variant.defaultAttachmentId;
     if(!variant.attachments.includes(attachmentId))return fail('ATTACHMENT_NOT_CONFIGURED');
     const stock=gym.stocks.find(s=>s.id===variant.stockId);
+    const deferred=validDeferredInventory(stock.inventory);
     const binding={slotId:request.slotId,gymId:gym.id,equipmentInstanceId:variant.id,attachmentId,
         inventory:clone(stock.inventory)};
+    if(deferred){
+        if(request.manualInventory===undefined)return {status:'gym_binding_deferred',registryRevision:registry.revision,
+            exerciseId:movement.exerciseId,gymLabel:gym.label,equipmentLabel:variant.label,stockId:stock.id,binding,
+            reason:'CONFIRM_AVAILABLE_LOADS_FOR_THIS_WORKOUT',mayAutoApply:false};
+        const confirmed=confirmDeferredInventory(stock.inventory,request.manualInventory,request.loadingConvention,
+            gym.stocks.map(s=>s.inventory));
+        if(confirmed.status!=='inventory_ready')return fail(confirmed.reason,request.slotId);
+        binding.inventory=confirmed.inventory;
+        binding.manualInventory=clone(confirmed.inventory);
+    }else if(request.manualInventory!==undefined)return fail('VERIFIED_STOCK_CANNOT_BE_OVERRIDDEN',request.slotId);
     return {status:'gym_binding_ready',registryRevision:registry.revision,exerciseId:movement.exerciseId,
         gymLabel:gym.label,equipmentLabel:variant.label,stockId:stock.id,binding,
         // Legacy association is metadata for a separate migration review,
@@ -164,8 +175,10 @@ export function validateGymBindings(workspace,session,bindings){
         const b=bindings.find(x=>x.slotId===ex.slotId);
         if(!b||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))return fail('EXACT_GYM_BINDING_REQUIRED',ex.slotId);
         const r=resolveBinding(workspace.gymRegistry,{slotId:ex.slotId,exerciseId:ex.exerciseId,
-            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId});
-        if(r.status!=='gym_binding_ready')return r;
+            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,
+            ...(b.manualInventory!==undefined?{manualInventory:b.manualInventory,
+                loadingConvention:ex.prescription?.legacyLoadingConvention??(ex.prescription?.loadingMode==='bodyweight'?'bodyweight':'external_load')}: {})});
+        if(r.status!=='gym_binding_ready')return r.status==='gym_binding_deferred'?fail('MANUAL_STOCK_CONFIRMATION_REQUIRED',ex.slotId):r;
         if(!same(r.binding.inventory,b.inventory))return fail('GYM_STOCK_CHANGED_OR_UNREVIEWED',ex.slotId);
         // A migrated prescription retains its explicitly saved loading
         // basis. Do not allow a later gym edit or equipment switch to

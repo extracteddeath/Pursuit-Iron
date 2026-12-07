@@ -13,6 +13,8 @@ import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/pr
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
+import {OriginalPlanView} from '../modules/original-plan-view.js';
+import {projectOriginalPlan} from './original-plan-read-model.mjs';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -92,8 +94,8 @@ function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,children}){
                 h('span',{'data-active-program-name':true},name??'Saved training'),next?' · '+phaseTitle(next.phase)+' · Week '+next.absoluteWeek:''),
             h('div',{className:'wpb-preview-meta'},active?'Workout in progress · '+rows.filter(r=>r.status==='performed').length+' sets logged':
                 next.session.exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · about '+Math.ceil(seconds/60)+' min':''))),
-        active?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onResume},h(Play,{size:18,fill:'currentColor'}),' Resume workout'):
-            view.canStart?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onReview},h(Play,{size:18,fill:'currentColor'}),' Start workout'):
+        active?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onResume},h(Play,{size:18,fill:'currentColor'}),'Resume workout'):
+            view.canStart?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onReview},h(Play,{size:18,fill:'currentColor'}),'Start workout'):
                 h('p',{role:'status'},'Not scheduled for today'),
         !active&&next&&h('div',{className:'wpb-home-up-secondary'},action('Review workout',onReview,busy||!view.canStart,'text',{className:'wpb-home-preview-action'})),
         next&&h('div',{className:'wpb-home-session-preview'},h('section',{className:'wpb-home-session-outline','aria-label':'Session outline'},
@@ -1938,6 +1940,7 @@ export function RewriteTrainingScreen({session}){
         return {id:blockId,phase:weeks[0].phase,weeks};
     }):[];
     const selectedBlock=blocks.find(b=>b.id===week?.blockId);
+    const originalPlan=v&&page==='Plan'?projectOriginalPlan(v,name,sessionName,exerciseName,phaseTitle,phasePurpose):null;
     const libraryExpanded=libraryOpen||!selectedPlan;
     const libraryTerms=libraryQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const listedPlans=(screen?.library??[]).filter(p=>libraryTerms.every(term=>
@@ -1953,7 +1956,7 @@ export function RewriteTrainingScreen({session}){
         v&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
         v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan')},
             next&&h(PlannedPairActions,{session:next.session,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
-        h(DestinationRows,{page,onNavigate:changePage,busy}),
+        (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
         page==='Exercises'&&h(RewriteExerciseLibrary),
         page!=='Home'&&page!=='Workout'&&active&&h(UiCard,{className:'wpb-live-dock'},action('Resume workout',()=>changePage('Workout'),busy,'primary')),
         message&&h('p',{role:'status'},message),
@@ -1985,50 +1988,20 @@ export function RewriteTrainingScreen({session}){
             action('Set up gym',()=>changePage('Gyms'),busy),
             action('Backup and restore',()=>changePage('Data'),busy))),
         v&&page==='Home'&&h(GamePlan,{view:v}),
-        v&&page==='Plan'&&week&&h('section',{className:'wpb-plan-week-scope','aria-label':'Weekly training plan'},
-            blocks.length>1&&h('div',{'aria-label':'Training blocks','data-plan-block-switcher':true,className:'wpb-rewrite-block-choices'},
-                blocks.map((b,index)=>h(UiChoice,{key:b.id,selected:b.id===week.blockId,disabled:busy,
-                    onClick:()=>setPlanWeek(b.weeks.find(w=>w.id===next?.weekId)?.id??b.weeks[0].id),
-                    'aria-label':phaseTitle(b.phase)+' block '+(index+1)},phaseTitle(b.phase)))),
-            h('div',{className:'wpb-hscroll wpb-choice-rail wpb-plan-week-picker','data-plan-week-picker':true},
-                (selectedBlock?.weeks??v.plan.weeks).map(w=>h(UiChoice,{key:w.id,kind:'summary',className:'wpb-plan-week-chip',
-                    selected:w.id===week.id,disabled:busy,onClick:()=>setPlanWeek(w.id),label:'W'+w.absoluteWeek,
-                    caption:w.id===next?.weekId?'Now':w.status==='completed'?'Done':'Planned',
-                    'data-week-status':w.status,'aria-label':'Week '+w.absoluteWeek}))),
-            h(UiBanner,{className:'wpb-plan-phase-guidance',icon:Activity,title:phaseTitle(week.phase),'data-week-intent':phaseTitle(week.phase)},phasePurpose(week.phase)),
-            h('section',{className:'wpb-plan-selected-week','aria-label':'Selected week sessions'},
-                h(UiCard,{className:'wpb-rewrite-card'},
-                    h('h2',null,'Week '+week.absoluteWeek),
-                    h('p',{className:'wpb-rewrite-support'},phaseTitle(week.phase)+' · '+week.sessions.reduce((sum,d)=>sum+d.exercises.reduce((n,x)=>n+x.sets,0),0)+' working sets'),
-                    week.sessions.map((day,i)=>{
-                        const entry=v.plan.calendar?.entries.find(x=>x.weekId===week.id&&x.dayId===day.dayId);
-                        const isNext=next?.weekId===week.id&&next.session.dayId===day.dayId,done=entry?.status==='completed',skipped=entry?.status==='skipped';
-                        const seconds=week.audit?.days?.find(x=>x.dayId===day.dayId)?.seconds;
-                        return h('div',{key:day.dayId,className:'wpb-plan-session','data-plan-session':day.dayId,'data-upnext':String(isNext),'data-done':String(done),'data-skipped':String(skipped)},
-                            h(UiAction,{variant:'row',className:'pressable wpb-plan-session-link','data-next':String(isNext),disabled:busy,
-                                onClick:()=>{if(isNext&&!active&&v.canStart){changePage('Home');void reviewEquipment();}else setPlanSessionDetail(x=>x===day.dayId?null:day.dayId);},
-                                'aria-expanded':isNext&&!active&&v.canStart?undefined:planSessionDetail===day.dayId,'aria-label':sessionName(day)+', week '+week.absoluteWeek},
-                                h('span',{className:'wpb-plan-session-mark','aria-hidden':true},done?h(Check,{size:16}):skipped?h(Minus,{size:16}):i+1),
-                                h('span',{className:'wpb-plan-session-copy'},
-                                    h('span',{className:'wpb-plan-session-title'},h('span',{className:'wpb-plan-session-name'},sessionName(day)),isNext&&h(UiTag,{className:'wpb-plan-week-badge',tone:'accent'},'Next')),
-                                    h('span',{className:'mono wpb-plan-session-meta'},day.exercises.reduce((n,x)=>n+x.sets,0)+' sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''))),
-                                done||skipped?h('span',{className:'wpb-plan-session-state'},done?'Done':'Skipped'):h(ChevronRight,{size:18,'aria-hidden':true})),
-                            planSessionDetail===day.dayId&&h('div',{className:'wpb-plan-session-trains','data-rewrite-session-detail':day.dayId},
-                                h('p',null,entry?.status==='completed'?'Completed session':entry?.status==='skipped'?'Skipped session':entry?.date?'Scheduled '+entry.date:'Flexible scheduling'),
-                                h('p',null,day.exercises.length+' prescribed exercises · '+phaseTitle(week.phase)),
-                                h('p',null,'Saved prescription: '+phasePurpose(week.phase))),
-                            h(PlannedPairActions,{session:day,weekId:week.id,busy:busy||!!visibleSettings,editable:!active&&week.status==='planned',onReview:reviewSettings}),
-                            h('ul',{className:'wpb-plan-session-exercises','aria-label':sessionName(day)+' exercises'},day.exercises.map(x=>h('li',{key:x.slotId,'data-plan-slot':x.slotId},
-                                h('span',{className:'wpb-plan-ex-copy'},h('span',{className:'wpb-plan-ex-name'},exerciseName(x.exerciseId)),
-                                    week.status==='planned'&&['hypertrophy_isolation','hypertrophy_compound'].includes(x.prescription?.role)&&
-                                        action('Find alternatives',()=>loadAlternatives(week.id,day.dayId,x.slotId),busy||!!active,'text')),
-                                h('span',{className:'mono wpb-plan-ex-dose'},x.sets+' × '+(x.prescription?.reps?.join('–')??'Reviewed')+(x.prescription?.rir!=null?' @'+x.prescription.rir:''))))));
-                    }))),
-            h(UiCard,{className:'wpb-rewrite-card'},h(UiSectionTitle,null,'Schedule overview'),
-                h('dl',{className:'wpb-ui-stat-row wpb-plan-glance'},h(UiStatTile,{label:'Length',value:v.plan.weeks.length+' wk'}),
-                    h(UiStatTile,{label:'Sessions',value:week.sessions.length+'/wk'}),
-                    h(UiStatTile,{label:'Week sets',value:String(week.sessions.reduce((sum,d)=>sum+d.exercises.reduce((n,x)=>n+x.sets,0),0))})),
-                h(UiWavyProgress,{label:'Program completion',value:(v.plan.calendar?.entries??[]).filter(x=>x.status==='completed').length,max:Math.max(1,v.plan.calendar?.entries?.length??0)}))),
+        originalPlan&&week&&h(OriginalPlanView,{key:v.plan.id,...originalPlan,embedded:true,parentScroll:trainingRoot,busy,
+            selectedWeek:week.absoluteWeek,onPickWeek:n=>setPlanWeek(v.plan.weeks.find(w=>w.absoluteWeek===n)?.id??null),
+            onSwitchProgram:screen.library.length>1&&!active?()=>{setLibraryOpen(true);setLibraryQuery('');trainingRoot.current?.scrollTo({top:0});}:null,
+            onOpenProgram:()=>changePage('Program'),
+            onOpenDay:(id,n)=>{const chosen=v.plan.weeks.find(w=>w.absoluteWeek===n);if(next?.weekId===chosen?.id&&next.session.dayId===id&&!active&&v.canStart){changePage('Home');void reviewEquipment();}else setPlanSessionDetail(x=>x===id?null:id);},
+            blockNavigation:blocks.length>1&&h('div',{'aria-label':'Training blocks','data-plan-block-switcher':true,className:'wpb-rewrite-block-choices'},
+                blocks.map((b,i)=>h(UiChoice,{key:b.id,selected:b.id===week.blockId,disabled:busy,onClick:()=>setPlanWeek(b.weeks.find(w=>w.id===next?.weekId)?.id??b.weeks[0].id),'aria-label':phaseTitle(b.phase)+' block '+(i+1)},phaseTitle(b.phase)))),
+            renderSessionActions:(w,d)=>h('div',null,
+                planSessionDetail===d.dayId&&h('div',{className:'wpb-plan-session-trains','data-rewrite-session-detail':d.dayId},
+                    h('p',null,d.done?'Completed session':d.skipped?'Skipped session':d.entry?.date?'Scheduled '+d.entry.date:'Flexible scheduling'),
+                    h('ul',{className:'wpb-plan-session-exercises'},d.session.exercises.map(x=>h('li',{key:x.slotId},exerciseName(x.exerciseId)+' · '+x.sets+' × '+(x.prescription?.reps?.join('–')??'Reviewed'))))),
+                h(PlannedPairActions,{session:d.session,weekId:w.id,busy:busy||!!visibleSettings,editable:!active&&w.source.status==='planned',onReview:reviewSettings}),
+                w.source.status==='planned'&&d.session.exercises.filter(x=>['hypertrophy_isolation','hypertrophy_compound'].includes(x.prescription?.role)).map(x=>h('div',{key:x.slotId,'data-plan-slot':x.slotId},
+                    action('Find alternatives',()=>loadAlternatives(w.id,d.dayId,x.slotId),busy||!!active,'text',{'aria-label':'Find alternatives for '+exerciseName(x.exerciseId)}))))}),
         v&&page==='Program'&&section('Program and cycle',h('div',null,
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
                 v.mode.customized&&h(UiTag,null,'Custom permissions')),

@@ -163,3 +163,6 @@
 .wpb-rewrite-rest-card[data-idle="true"] .wpb-rewrite-rest-readout{font-size:var(--pi-type-support)}
 .wpb-rewrite-clock-digits{font-size:clamp(1.5rem,6vw,2.25rem);font-variant-numeric:tabular-nums}
 .wpb-rewrite-rest-card:has(.wpb-rewrite-clock-digits) .wpb-rewrite-rest-readout{font-size:var(--pi-type-support)}
+
+/* Embedded original Plan owns its presentation, while the app shell owns scroll. */
+#root .wpb-rewrite-training .wpb-original-plan-embedded,#root .wpb-rewrite-training .wpb-original-plan-embedded>.wpb-plan-view{height:auto;min-height:0;overflow:visible;display:block;padding:0}

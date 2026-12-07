@@ -1,0 +1,630 @@
+# Original frontend dependency inventory — first source audit
+
+Source: original build 1109 App.js as retained in this branch, with shared TabBar, PlanView wrapper and original component extraction. Generated from actual imports/function declarations and rewrite session public methods. Static inventory only; not a complete semantic call graph or claim of feature parity. All unchecked entries remain open until exact call sites, transitive dependencies, data/command disposition and browser evidence are recorded.
+
+## Direct incumbent engine-api imports (312)
+Every symbol must be dispositioned, including read-only helpers; no blanket incumbent compatibility bridge. Catalog/presentation-only helpers may be extracted after inspection. Training prescriptions/analysis/mutation must be rewrite-owned.
+
+- [ ] `addedMinutes`
+- [ ] `advanceLegacyFirstCycleBlock`
+- [ ] `ageFrom`
+- [ ] `ALL_EQUIP_IDS`
+- [ ] `ALL_PLATES`
+- [ ] `applyCustomProgramSettings`
+- [ ] `applyLiveAutoregulation`
+- [ ] `assertExerciseData`
+- [ ] `auditProgramWeek`
+- [ ] `auditSets`
+- [ ] `autoStyleDetail`
+- [ ] `availableFor`
+- [ ] `availPlatesFor`
+- [ ] `prepareGymLoadDraft`
+- [ ] `backupRecordImpact`
+- [ ] `barFor`
+- [ ] `BARS`
+- [ ] `baseSetsFor`
+- [ ] `betterTopSet`
+- [ ] `birthFromAge`
+- [ ] `blockChangeSummary`
+- [ ] `blockPlanFor`
+- [ ] `blockRetro`
+- [ ] `blockReview`
+- [ ] `buildLifterModel`
+- [ ] `buildUserAddedSlotPrescriptions`
+- [ ] `buildWeekPlan`
+- [ ] `BW_LOG_CAP`
+- [ ] `calibratedAnchorPerf`
+- [ ] `canUndoProgramSave`
+- [ ] `capHistory`
+- [ ] `clamp`
+- [ ] `clearUserPrescriptionOverride`
+- [ ] `cloneNextDayPrescriptions`
+- [ ] `coachFacts`
+- [ ] `completionRate`
+- [ ] `COMPOSITE_HEADS`
+- [ ] `compositeMrv`
+- [ ] `computeCell`
+- [ ] `computeLevel`
+- [ ] `computeMilestones`
+- [ ] `convertHistoryLoad`
+- [ ] `coverageGaps`
+- [ ] `coverageRelief`
+- [ ] `cuesFor`
+- [ ] `CUSTOM_CYCLE_PHASES`
+- [ ] `customFutureCycleSpecs`
+- [ ] `cycleConfigForStandaloneProgram`
+- [ ] `cycleProgress`
+- [ ] `dayMuscleBreakdown`
+- [ ] `dayMuscleVolume`
+- [ ] `decodeGallery`
+- [ ] `deloadAdvice`
+- [ ] `deriveArmCoverage`
+- [ ] `deriveFunctionalCoverage`
+- [ ] `describeRegionalWorkingWeekChange`
+- [ ] `detectWorkoutCsv`
+- [ ] `displayDayName`
+- [ ] `distributeVolBias`
+- [ ] `e1rm`
+- [ ] `effectiveRest`
+- [ ] `effortLabel`
+- [ ] `engHas`
+- [ ] `ENGINE_V`
+- [ ] `ENGINE_VERSION`
+- [ ] `engineInfo`
+- [ ] `ENGINES`
+- [ ] `EQUIP_CATS`
+- [ ] `EQUIPMENT`
+- [ ] `estimateMinutes`
+- [ ] `EX_BY_ID`
+- [ ] `EX_FAMILY`
+- [ ] `EX_METRIC_BY_ID`
+- [ ] `EX_METRICS`
+- [ ] `EX_WINDOWS`
+- [ ] `exerciseAt`
+- [ ] `exerciseProfile`
+- [ ] `EXERCISES`
+- [ ] `exerciseSeries`
+- [ ] `exerciseTrends`
+- [ ] `exMatches`
+- [ ] `EXP`
+- [ ] `expandEquipment`
+- [ ] `explainPrescription`
+- [ ] `exRecords`
+- [ ] `feedbackDelta`
+- [ ] `filterWorkoutHistory`
+- [ ] `fmtSets`
+- [ ] `FOCUS_CAVEAT`
+- [ ] `formatSetup`
+- [ ] `generateNextCycleForShell`
+- [ ] `generateNextProgramForShell`
+- [ ] `GENERATION_ROUTE`
+- [ ] `getNextShellCell`
+- [ ] `goalForDay`
+- [ ] `groupPctSets`
+- [ ] `groupSessionsByCycle`
+- [ ] `groupSessionsByMonth`
+- [ ] `growMyoSets`
+- [ ] `GYM_LIMIT_KEYS`
+- [ ] `GYM_PRESETS`
+- [ ] `gymById`
+- [ ] `historyDayIndex`
+- [ ] `historyForProgram`
+- [ ] `earlierPassIds`
+- [ ] `homeProgramGroups`
+- [ ] `INVENTORY_KEYS`
+- [ ] `isAssistedEx`
+- [ ] `isBarLike`
+- [ ] `isMachineLike`
+- [ ] `isRuntimeProgram`
+- [ ] `isStretchFocus`
+- [ ] `isWorkSet`
+- [ ] `landmarkFor`
+- [ ] `lastDayPerf`
+- [ ] `lastSetEffort`
+- [ ] `lengthUnitFor`
+- [ ] `liftBests`
+- [ ] `linearInc`
+- [ ] `liveCoachForContext`
+- [ ] `liveEffortFeedback`
+- [ ] `loadableAtOrBelow`
+- [ ] `loadingInventoryInUnit`
+- [ ] `loadStep`
+- [ ] `loggedSubVolume`
+- [ ] `loggedVolume`
+- [ ] `loggedWorkoutPerformance`
+- [ ] `snapshotIssuedShellRoster`
+- [ ] `makeMyoMini`
+- [ ] `markUserPrescriptionOverride`
+- [ ] `mavFor`
+- [ ] `mergedSetCount`
+- [ ] `mergeSessionData`
+- [ ] `mergeStandaloneIntoGeneratedCycle`
+- [ ] `mergeStores`
+- [ ] `prepareCycleRolloverRecords`
+- [ ] `autoCoachAdvanceSource`
+- [ ] `movePattern`
+- [ ] `MRV_GRAIN`
+- [ ] `muscleRecovery`
+- [ ] `MYO_MINI_SETS`
+- [ ] `newGymId`
+- [ ] `EXERCISE_MAP as NEXT_EXERCISE_MAP`
+- [ ] `nextCycleTemplatesForShell`
+- [ ] `nextDueDayId`
+- [ ] `nextEngineStyleFor`
+- [ ] `nextExerciseIdForShellExercise`
+- [ ] `nextSessionCursor`
+- [ ] `NextShellAdapterError`
+- [ ] `nextTMEvidence`
+- [ ] `nextWorkoutSuggestionForShell`
+- [ ] `nextWorkoutSuggestionFromPerformedShell`
+- [ ] `normalizeBwLog`
+- [ ] `normalizeCycleLinks`
+- [ ] `normalizeEditedHistoryEntry`
+- [ ] `normalizeGyms`
+- [ ] `normalizeHistoryDayIds`
+- [ ] `normalizeMeasureLog`
+- [ ] `nudgeWorkoutLoad`
+- [ ] `paceFactor`
+- [ ] `parseRIRNum`
+- [ ] `parseStoredData`
+- [ ] `PART_LABEL`
+- [ ] `PART_ORDER`
+- [ ] `PCT_SCHEMES`
+- [ ] `percentagePlanFor`
+- [ ] `perfAfterDelete`
+- [ ] `perfAfterHistoryReplace`
+- [ ] `personalMav`
+- [ ] `PHASE_ROT`
+- [ ] `phaseFor`
+- [ ] `phaseKind`
+- [ ] `pickActiveProgram`
+- [ ] `pickTopSet`
+- [ ] `plannedWeek`
+- [ ] `planOverviewMemo`
+- [ ] `planShorterSession`
+- [ ] `plateauOf`
+- [ ] `plateauOfLift`
+- [ ] `PLATES`
+- [ ] `platesPerSide`
+- [ ] `preferenceFloor`
+- [ ] `prescribedRIRof`
+- [ ] `prescribeSets`
+- [ ] `previewWorkoutTopBackoff`
+- [ ] `approveWorkoutTopBackoff`
+- [ ] `previousWorkoutSet`
+- [ ] `PROG_STYLES`
+- [ ] `programPrescriptionIssues`
+- [ ] `programSavePlan`
+- [ ] `projectNextTM`
+- [ ] `PV_PAD_TOP`
+- [ ] `RACK_PRESETS`
+- [ ] `rankSwapAlts`
+- [ ] `recommendedSplit`
+- [ ] `reconcilePendingRepTargets`
+- [ ] `REFERENCES`
+- [ ] `refreshPendingSetTargets`
+- [ ] `refusalFixes`
+- [ ] `RELEASE_DIAG_CAP`
+- [ ] `RELEASE_DIAG_FIELDS`
+- [ ] `RELEASE_DIAG_KEY`
+- [ ] `removeNextSlotPrescription`
+- [ ] `repairShellVolume`
+- [ ] `assertGeneratedRevisionPreservesIssuedTraining`
+- [ ] `repeatCycleOptions`
+- [ ] `queueAutoCoachNextRoundSettings`
+- [ ] `reviewRemainingProgramRefresh`
+- [ ] `programmingVersionFor`
+- [ ] `isRemainingRefreshNoop`
+- [ ] `cycleOptimizationGroupReason`
+- [ ] `reconcileOptimizedForecastTransition`
+- [ ] `reviewCompatibleProgramOptimization`
+- [ ] `endlessWaveBoundary`
+- [ ] `reviewWeekPrescriptionEdit`
+- [ ] `stageWorkoutSetReview`
+- [ ] `reviewScheduledDeloadRemoval`
+- [ ] `stageScheduledDeloadRemoval`
+- [ ] `stageRemainingRefreshRevision`
+- [ ] `refreshUndoBoundary`
+- [ ] `refreshUndoAllowed`
+- [ ] `combineRefreshUndoBoundaries`
+- [ ] `repRange`
+- [ ] `repsLow`
+- [ ] `resolveStyle`
+- [ ] `rirTrend`
+- [ ] `rmAt`
+- [ ] `rollbackLiveAutoregulation`
+- [ ] `roundTo`
+- [ ] `sameProgramContent`
+- [ ] `sanitizeRepsInput`
+- [ ] `sanitizeWeightInput`
+- [ ] `SCORE_PATTERN_LABEL`
+- [ ] `scoreAttribution`
+- [ ] `scoreLevelIdx`
+- [ ] `scoreTargetFor`
+- [ ] `scoreTo100`
+- [ ] `secondaryOf`
+- [ ] `SELF_TEST_FRAME_BUDGET_MS`
+- [ ] `SELF_TEST_HISTORY_LIMIT`
+- [ ] `SELF_TEST_SUPPORTED_ENGINES`
+- [ ] `SESSION_BOUNDS`
+- [ ] `SESSION_LENGTH_OPTIONS`
+- [ ] `sessionE1RM`
+- [ ] `sessionExercisePlan`
+- [ ] `SESSIONS`
+- [ ] `sessionSnapshotStatus`
+- [ ] `sessionSuggestion`
+- [ ] `SET_ROW_BLEED`
+- [ ] `setAvailPlates`
+- [ ] `setExLoadInc`
+- [ ] `setGymBarWeights`
+- [ ] `setGymLimits`
+- [ ] `setLoadInc`
+- [ ] `setRestScaleGlobal`
+- [ ] `setsOf`
+- [ ] `setupFieldsFor`
+- [ ] `simulateAndAudit`
+- [ ] `splitBuildability`
+- [ ] `splitContractGaps`
+- [ ] `SPLITS`
+- [ ] `splitSupportsTrainingDays`
+- [ ] `starvedRegions`
+- [ ] `STD_LEVELS`
+- [ ] `STORE_VERSION`
+- [ ] `strengthClubSnapshot`
+- [ ] `strengthLevel`
+- [ ] `strengthScore`
+- [ ] `strengthScoreHistory`
+- [ ] `strengthSnapshot`
+- [ ] `styleFor`
+- [ ] `styleOverride`
+- [ ] `SUB_LANDMARKS`
+- [ ] `SUBMUSCLE_LABEL`
+- [ ] `subRegionOf`
+- [ ] `daysInWeek`
+- [ ] `summarizeSession`
+- [ ] `summarizeSets`
+- [ ] `swapNextSlotPrescriptions`
+- [ ] `swapOverlapNames`
+- [ ] `syncSubSets`
+- [ ] `techExplain`
+- [ ] `techSetTag`
+- [ ] `TEMPLATE_CATS`
+- [ ] `templateConfig`
+- [ ] `templateIntent`
+- [ ] `TEMPLATES`
+- [ ] `tempoFor`
+- [ ] `todayISO`
+- [ ] `TOTAL_WEEKS`
+- [ ] `toUnit`
+- [ ] `trainingMaxForUnit`
+- [ ] `uid`
+- [ ] `underRecoveredWeekly`
+- [ ] `userOwnsRuntimeSet`
+- [ ] `VIEW_DEPTH`
+- [ ] `volumeAudit`
+- [ ] `volumeVerdicts`
+- [ ] `warmupRoutine`
+- [ ] `warmupSets`
+- [ ] `weekIntent`
+- [ ] `weeklyBodyweightTrend`
+- [ ] `weeklyRecap`
+- [ ] `weeklySubVolume`
+- [ ] `weeklyVolume`
+- [ ] `weeksOf`
+- [ ] `withManualProgramTargets`
+- [ ] `withTrainingMax`
+- [ ] `workoutCsvToStore`
+- [ ] `workoutPlanCoachFact`
+- [ ] `setLifterProfile`
+- [ ] `startingEstimateText`
+
+## Original direct imported module boundaries (64)
+Inspect transitive calls and module initialization side effects before importing from the activated route.
+
+- [ ] `./cycle-plan-surfaces.js`
+- [ ] `./gym-load-fields.js`
+- [ ] `./next-engine/method-policy.js`
+- [ ] `./next-engine/shell-projection.js`
+- [ ] `./exercise-variant-browse.js`
+- [ ] `./exercise-picker-sheet.js`
+- [ ] `./loading-calculator.js`
+- [ ] `./history-editor.js`
+- [ ] `./backup-restore-panel.js`
+- [ ] `./app-storage-ownership.js`
+- [ ] `./ui-disclosure.js`
+- [ ] `./global-search.js`
+- [ ] `./program-reference-surfaces.js`
+- [ ] `./release-notes.js`
+- [ ] `./ui-primitives.js`
+- [ ] `./ui-sheet.js`
+- [ ] `./training-tab-bar.js`
+- [ ] `./original-plan-view.js`
+- [ ] `./program-settings-sheet.js`
+- [ ] `./program-manual-targets.js`
+- [ ] `./program-load-wave.js`
+- [ ] `./program-share-sheet.js`
+- [ ] `./program-import-sheet.js`
+- [ ] `./program-exercise-options.js`
+- [ ] `./program-training-maxes.js`
+- [ ] `./ui-menu.js`
+- [ ] `./exercise-notes.js`
+- [ ] `./program-volume-surfaces.js`
+- [ ] `./program-schedule-sheet.js`
+- [ ] `./program-review-surfaces.js`
+- [ ] `./auto-coach-surfaces.js`
+- [ ] `./plan-session-surfaces.js`
+- [ ] `./session-choice-dialog.js`
+- [ ] `./home-week.js`
+- [ ] `./progress-overview.js`
+- [ ] `./pain-check.js`
+- [ ] `./routine-picker.js`
+- [ ] `./program-code.js`
+- [ ] `./workout-readiness.js`
+- [ ] `./workout-session-controls.js`
+- [ ] `./next-engine/machine-instances.js`
+- [ ] `./workout-machine-runtime.js`
+- [ ] `./machine-chart-scope.js`
+- [ ] `./workout-pr.js`
+- [ ] `./next-engine/workout-replay.js`
+- [ ] `./next-engine/loading.js`
+- [ ] `./session-plan.js`
+- [ ] `./engine-api.js`
+- [ ] `./cycle-setup-drafts.js`
+- [ ] `./injury-tools.js`
+- [ ] `./session-tools.js`
+- [ ] `./program-review.js`
+- [ ] `react/jsx-runtime`
+- [ ] `react`
+- [ ] `../vendor/react-dom.js`
+- [ ] `./mobile-lifecycle.js`
+- [ ] `./workout-context.js`
+- [ ] `./program-last-performance.js`
+- [ ] `./ui-motion.js`
+- [ ] `./generation-runtime.js`
+- [ ] `./program-duration.js`
+- [ ] `./legacy-research-data.js`
+- [ ] `lucide-react`
+- [ ] `./presentation-theme.js`
+
+## Named original source surfaces/helpers (179)
+Includes non-screen helpers; disposition by source owner and feature journey, not merely function name.
+
+- [ ] `applyTheme`
+- [ ] `isNativeApp`
+- [ ] `nativeNotifier`
+- [ ] `remindersAreReliable`
+- [ ] `scheduleNativeReminders`
+- [ ] `ensureNotifyPermission`
+- [ ] `setHapticsEnabled`
+- [ ] `hapticsSupported`
+- [ ] `buzz`
+- [ ] `wakeLockSupported`
+- [ ] `keepAwakePreferred`
+- [ ] `sortVisualLayers`
+- [ ] `openBackdrops`
+- [ ] `openDismissLayers`
+- [ ] `rememberBackdropOpener`
+- [ ] `syncBackdropAria`
+- [ ] `backdropTabStops`
+- [ ] `containBackdropFocus`
+- [ ] `closeTopBackdrop`
+- [ ] `syncBackdropLock`
+- [ ] `StyleTag`
+- [ ] `keepTitleSeparators`
+- [ ] `useHoldRepeat`
+- [ ] `selectFocusNumericInput`
+- [ ] `workoutNumericEnter`
+- [ ] `StepButton`
+- [ ] `useNarrow`
+- [ ] `templateFacets`
+- [ ] `templateEmphasis`
+- [ ] `publicTrainingCopy`
+- [ ] `variantMeta`
+- [ ] `movementFamilyOptions`
+- [ ] `movementFamilyTitle`
+- [ ] `movementFamilyDescription`
+- [ ] `attachmentLabel`
+- [ ] `variantDisplayName`
+- [ ] `friendlyEquipment`
+- [ ] `AttachmentGlyph`
+- [ ] `withLatestSkips`
+- [ ] `navPush`
+- [ ] `navPop`
+- [ ] `fitChip`
+- [ ] `fitChipFor`
+- [ ] `fitText`
+- [ ] `fitFont`
+- [ ] `wrapList`
+- [ ] `drawShareBrand`
+- [ ] `drawRecapCard`
+- [ ] `figurePose`
+- [ ] `assertFigureCoverage`
+- [ ] `programSetupChips`
+- [ ] `DayHits`
+- [ ] `summarizeProgram`
+- [ ] `volumeZone`
+- [ ] `partZone`
+- [ ] `loadStore`
+- [ ] `writeStoreText`
+- [ ] `saveStore`
+- [ ] `Radio`
+- [ ] `CheckBox`
+- [ ] `sheetDragRef`
+- [ ] `sessionChoicesFor`
+- [ ] `NoRackToggle`
+- [ ] `EquipmentRestriction`
+- [ ] `OptionCard`
+- [ ] `afterNextPaint`
+- [ ] `WizardReviewPane`
+- [ ] `Wizard`
+- [ ] `Heading`
+- [ ] `CustomCycleComposer`
+- [ ] `CycleAdaptSplitChoice`
+- [ ] `StepBody`
+- [ ] `Stepper`
+- [ ] `Exit`
+- [ ] `phaseTone`
+- [ ] `PlanView`
+- [ ] `NextWorkoutView`
+- [ ] `ProgramView`
+- [ ] `ContinuousWave`
+- [ ] `IconPickerSheet`
+- [ ] `SessionExerciseListSheet`
+- [ ] `variantSearchMatches`
+- [ ] `ExercisePickerSheet`
+- [ ] `SwapSheet`
+- [ ] `VolumeCard`
+- [ ] `AddSheet`
+- [ ] `beepContext`
+- [ ] `releaseBeepContext`
+- [ ] `unlockBeep`
+- [ ] `beep`
+- [ ] `StretchFocusNote`
+- [ ] `formVideoUrl`
+- [ ] `FormVideoLink`
+- [ ] `ExerciseFigure`
+- [ ] `LegacyRebuildReview`
+- [ ] `ExerciseAnimation`
+- [ ] `suggestionLoadLabel`
+- [ ] `WorkoutRestActions`
+- [ ] `SetAwareDockPrototype`
+- [ ] `HomeInjuryJournal`
+- [ ] `WorkoutSession`
+- [ ] `shareSession`
+- [ ] `shareStrengthScore`
+- [ ] `volumeAdvice`
+- [ ] `previewVolumeNudge`
+- [ ] `Sparkline`
+- [ ] `StrengthScoreTrend`
+- [ ] `ProgressChart`
+- [ ] `MetricChart`
+- [ ] `ExerciseCharts`
+- [ ] `StrengthComparisonCard`
+- [ ] `ProfileMiniForm`
+- [ ] `shareStrengthClub`
+- [ ] `ThousandClubCard`
+- [ ] `ProgressDetail`
+- [ ] `RecoveryTrendCard`
+- [ ] `trainingCalendarDate`
+- [ ] `calendarSessionSummary`
+- [ ] `TrainingHeatmap`
+- [ ] `EmptyStateAction`
+- [ ] `MeasurementDetail`
+- [ ] `ChartFavoritesManager`
+- [ ] `HistoryView`
+- [ ] `homeCardPlan`
+- [ ] `DeloadAdviceCard`
+- [ ] `MuscleRecoveryCard`
+- [ ] `StrengthSnapshotCard`
+- [ ] `changelogEntry`
+- [ ] `capWords`
+- [ ] `ChangelogSheet`
+- [ ] `WhatsNewCard`
+- [ ] `InstallPromptCard`
+- [ ] `LegacyProgramsCard`
+- [ ] `ConvertProgramToCycleSheet`
+- [ ] `homePhaseIdentity`
+- [ ] `HomePrograms`
+- [ ] `Home`
+- [ ] `ConfirmButton`
+- [ ] `UiNotice`
+- [ ] `selfTestClock`
+- [ ] `yieldSelfTestThread`
+- [ ] `runSelfTest`
+- [ ] `StorageStatusCard`
+- [ ] `AchievementDetailSheet`
+- [ ] `normalizeProfilePrefs`
+- [ ] `readProfilePrefs`
+- [ ] `profileCardRows`
+- [ ] `ProfileShareCard`
+- [ ] `ProfileCardCustomization`
+- [ ] `ProfileEditSheet`
+- [ ] `shareCustomProfileCard`
+- [ ] `YouSettingsHub`
+- [ ] `ProfileView`
+- [ ] `ForceRefreshRow`
+- [ ] `GymsSheet`
+- [ ] `ThemePicker`
+- [ ] `SettingsSwitch`
+- [ ] `settingsPageOf`
+- [ ] `settingsPageTree`
+- [ ] `SettingsView`
+- [ ] `CompareView`
+- [ ] `CycleBlockRows`
+- [ ] `CycleBlockNav`
+- [ ] `CycleDoseTransition`
+- [ ] `CycleWeekOutlook`
+- [ ] `CycleBlockPreview`
+- [ ] `AutoCoachControlCenter`
+- [ ] `CycleDetail`
+- [ ] `BlockReviewView`
+- [ ] `CyclesView`
+- [ ] `LibraryView`
+- [ ] `Splash`
+- [ ] `StorageRecovery`
+- [ ] `readReleaseDiagnostics`
+- [ ] `recordReleaseDiag`
+- [ ] `GalleryView`
+- [ ] `refusalMessage`
+- [ ] `GenerationProgress`
+- [ ] `App`
+
+## Available rewrite session methods (52)
+These are candidate authoritative boundaries, not proof each original UI feature is wired.
+
+- `read`
+- `select`
+- `reviewPlanSettings`
+- `readVolumeExperiment`
+- `reviewVolumeChange`
+- `exportProgramShare`
+- `reviewProgramShare`
+- `exportBackup`
+- `reviewRestore`
+- `acceptRestore`
+- `reviewCreatePlan`
+- `reviewReconstruction`
+- `reviewNextBlock`
+- `acceptPlanSettings`
+- `undoPlanSettings`
+- `readPerformanceDashboard`
+- `reviewSavedExerciseSwap`
+- `readExerciseAlternatives`
+- `readWorkoutEquipment`
+- `reviewWorkoutEquipment`
+- `acceptWorkoutEquipment`
+- `readWorkoutNotes`
+- `saveWorkoutNote`
+- `saveWorkoutFeedback`
+- `readInjuryDashboard`
+- `reviewInjuryChange`
+- `acceptInjuryChange`
+- `reviewInjuryWorkoutChange`
+- `acceptInjuryWorkoutChange`
+- `readGymDashboard`
+- `reviewGymChange`
+- `acceptGymChange`
+- `reviewPlateCalculator`
+- `readProfileDashboard`
+- `reviewProfileChange`
+- `acceptProfileChange`
+- `readStrengthDashboard`
+- `readHistory`
+- `reviewHistoryCorrection`
+- `acceptHistoryCorrection`
+- `comparePlan`
+- `reviewArchivedLoad`
+- `acceptArchivedLoad`
+- `reviewStart`
+- `acceptStart`
+- `reviewClock`
+- `acknowledgeRestAlert`
+- `reviewWorkoutAdvice`
+- `acceptWorkoutAdvice`
+- `event`
+- `adjustRest`
+- `recoverClock`
+
+## Initial implemented boundary
+- OriginalPlanView: original PlanView layout, week browsing state, original Material controls, actual session summary and schedule overview extracted. Original wrapper injects incumbent-only projection. Rewrite projection reads actual plan, civil calendar, next session and prescribed sets; no writes. Commands go through existing session adapters. Original volume card and full day-detail/preview still blocked; no fabricated compatibility data.
+- Shared original TabBar, HomeWeekStrip and WorkoutExerciseRail: presentation only. Full original app source shell, logger, builder, progress, profile and all other feature dependencies still open.

@@ -596,7 +596,7 @@ export async function runBrowserWorkspacePilot(){
             check((await visual.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
                 rowId:clockRow.id,actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}})).reason==='WORKOUT_VIEW_STALE','stale screen command refused');
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
-            await waitFor(()=>host.querySelector('[data-plan-session]'),'visual plan from same persisted workspace');
+            await waitFor(()=>host.querySelector('.wpb-original-plan-embedded [data-plan-session]'),'original Plan view from same persisted workspace');
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
             (await waitFor(()=>button('Compare training blocks'),'block comparison action')).click();
             const comparison=await waitFor(()=>host.querySelector('[data-block-comparison]'),'rendered block comparison');

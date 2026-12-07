@@ -744,6 +744,9 @@ export async function runBrowserWorkspacePilot(){
             uiSample=sample(2000);
             await waitFor(()=>timerText()===(initialClock.remainingSeconds-1)+' seconds remaining','rendered countdown advances without a workout write');
             check(same(saved,await store.read()),'countdown presentation is read only');
+            const restCard=host.querySelector('[data-rest-card]');
+            check(restCard&&restCard.parentElement===host.querySelector('[data-workout-navigation]')&&restCard.querySelector('.wpb-rest-ring svg'),'original rest card is docked above workout navigation with retained countdown ring');
+            check(!host.querySelector('.wpb-m3-workout-logger [data-rest-card]'),'rest card does not scroll with exercise rows');
             const originalRestActions=host.querySelector('.wpb-rest-actions');
             check(originalRestActions&&['Reduce rest by 15 seconds','Add 15 seconds to rest','Restart rest','Pause rest','Skip rest'].every(name=>{
                 const control=originalRestActions.querySelector('button[aria-label="'+name+'"]');

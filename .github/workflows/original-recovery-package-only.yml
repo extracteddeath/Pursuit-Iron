@@ -1,0 +1,62 @@
+name: Original app recovery package only
+on:
+  push:
+    branches: [draft/recovery-1109-package-only]
+permissions:
+  contents: read
+jobs:
+  recovery-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '4954ce5b8012cdc0d78922b4e45a21dba09b8bb7'
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Finalize accepted recovery checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '4954ce5b8012cdc0d78922b4e45a21dba09b8bb7'
+          node scripts/finalize-release.mjs --next-build
+          PURSUIT_RELEASE_BASE=eba1257d6d1a5e779f0dadf06cf7b1f5ea6c660e node scripts/verify-release.mjs
+          git diff --name-only > "$RUNNER_TEMP/recovery-changes.txt"
+          cat "$RUNNER_TEMP/recovery-changes.txt"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import crypto from 'node:crypto';
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          const source=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+          const changes=execFileSync('git',['diff','--name-only'],{encoding:'utf8'}).trim().split('\n');
+          const allowed=['BUILD_PROFILE.json','RELEASE_MANIFEST.json','index.html','modules/App.js','sw.js'].sort();
+          assert.deepEqual(changes.sort(),allowed);
+          const manifest=JSON.parse(fs.readFileSync('RELEASE_MANIFEST.json','utf8'));
+          assert.equal(manifest.build,1110);
+          const shell=JSON.parse(fs.readFileSync('sw.js','utf8').match(/const SHELL=(\[[\s\S]*?\]);/)[1]);
+          const files=[...new Set([...shell.map(x=>x.slice(2)),'sw.js','BUILD_PROFILE.json','RELEASE_MANIFEST.json','CHANGELOG.md'])].sort();
+          assert.ok(files.includes('rewrite-engine/original-app-recovery.mjs'));
+          const out=path.join(process.env.RUNNER_TEMP,'recovery-release');
+          const hashes={};
+          for(const file of files){
+            const bytes=fs.readFileSync(file);
+            const dst=path.join(out,'site',file);
+            fs.mkdirSync(path.dirname(dst),{recursive:true});fs.writeFileSync(dst,bytes);
+            hashes[file]=crypto.createHash('sha256').update(bytes).digest('hex');
+          }
+          const descriptor={source,base:'eba1257d6d1a5e779f0dadf06cf7b1f5ea6c660e',build:manifest.build,changes,files:hashes};
+          fs.writeFileSync(path.join(out,'descriptor.json'),JSON.stringify(descriptor,null,2)+'\n');
+          const digest=crypto.createHash('sha256').update(fs.readFileSync(path.join(out,'descriptor.json'))).digest('hex');
+          console.log('RECOVERY_RELEASE_PACKAGE',JSON.stringify({source,build:manifest.build,digest,files:files.length,changes,cache:manifest.cache}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-release-1110
+          path: ${{ runner.temp }}/recovery-release
+          if-no-files-found: error
+          retention-days: 14

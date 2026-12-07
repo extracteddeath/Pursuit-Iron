@@ -31,9 +31,43 @@
 .wpb-rewrite-header-context {font-size:var(--pi-type-support);color:var(--pi-color-on-muted);margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wpb-rewrite-block-choices {display:flex;gap:var(--pi-space-2);overflow-x:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;padding-block:var(--pi-space-1);align-items:center}
 .wpb-rewrite-block-choices>button {flex:0 0 auto;white-space:nowrap;min-height:var(--pi-control-touch,48px)}
-/* OriginalAppFrame owns viewport dimensions, safe areas and responsive shell width. */
-#root .wpb-rewrite-shell .wpb-tabbar {flex-shrink:0}
-#root .wpb-rewrite-shell .wpb-tabbar .wpb-tab {min-height:48px;min-width:48px}
+/* The frame supplies viewport insets. One grid positions the same navigation, content and resume action. */
+.wpb-rewrite-tab-shell{
+  box-sizing:border-box;display:grid;align-content:stretch;max-width:1280px;
+  grid-template-areas:"training" "resume" "navigation";
+  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;
+}
+.wpb-rewrite-tab-shell>.wpb-rewrite-training{grid-area:training}
+.wpb-rewrite-navigation{grid-area:navigation;min-width:0;min-height:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation>.wpb-tabbar{
+  background:var(--pi-m3-surface-container);border-block-start:1px solid var(--pi-m3-outline-variant);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation .wpb-tab{
+  min-height:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);
+}
+.wpb-rewrite-resume{
+  grid-area:resume;padding:var(--pi-m3-space-8) var(--pi-m3-space-16);text-align:center;
+  background:var(--pi-m3-surface-container);border-block-start:1px solid var(--pi-m3-outline-variant);
+}
+.wpb-rewrite-resume>button{width:min(100%,26rem);min-height:var(--pi-m3-touch-min);white-space:normal}
+@media(min-width:600px){
+  .wpb-rewrite-tab-shell{
+    grid-template-areas:"navigation training" "navigation resume";
+    grid-template-columns:minmax(6rem,max-content) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  }
+  .wpb-rewrite-navigation{overflow-y:auto;overscroll-behavior:contain;background:var(--pi-m3-surface-container)}
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation>.wpb-tabbar{
+    box-sizing:border-box;min-height:100%;flex-direction:column;flex-wrap:nowrap;align-items:stretch;
+    padding:var(--pi-m3-space-8);border-block-start:0;border-inline-end:1px solid var(--pi-m3-outline-variant);
+  }
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation .wpb-tab{
+    flex:0 0 auto;min-height:var(--pi-m3-space-64);
+  }
+  .wpb-rewrite-resume{padding-block-end:max(var(--pi-m3-space-8),env(safe-area-inset-bottom))}
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation>.wpb-tabbar,.wpb-rewrite-resume{background:Canvas;border-color:CanvasText}
+}
 #root .wpb-rewrite-training>.wpb-home-hero {margin-block:var(--pi-space-3)}
 #root .wpb-rewrite-training>.wpb-rewrite-card {margin-block:var(--pi-space-3)}
 .wpb-rewrite-training .wpb-rewrite-card {min-width:0;overflow-wrap:anywhere}

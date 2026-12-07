@@ -59,12 +59,13 @@ try{
             await page.evaluate(t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t&&!b.disabled).click(),title);
         };
         const visible=s=>page.waitForSelector(s,{visible:true,timeout:30000});
+        const workoutViewport=(width,height=852)=>page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         const snapshot=()=>page.evaluate(async()=>{
             const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
             return {workspace:await inspectExistingEngineWorkspace(indexedDB),fence:localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY),raw:localStorage.getItem('wpb:v1')};
         });
         try{
-            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await workoutViewport(393);
             await page.goto(origin+'/',{waitUntil:'load'});
             const raw=await page.evaluate(async route=>{
                 const api=await import('/modules/engine-api.js');
@@ -343,7 +344,7 @@ try{
                 });
                 const layouts=[];
                 for(const width of [393,320,840]){
-                    await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    await workoutViewport(width);
                     const layout=await measure();
                     assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader,JSON.stringify({width,layout}));
                     assert.ok(layout.firstFour.every(offset=>offset<=1)&&layout.minimumTouch>=48,JSON.stringify({width,layout}));
@@ -351,7 +352,7 @@ try{
                     layouts.push({width,...layout});
                     if(width===320)await capture(page,route+'-active-workout-320');
                 }
-                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await workoutViewport(393);
                 await page.click('.wpb-m3-set-reference-toggle');await visible('[data-last-performance]');
                 await page.click('.wpb-m3-set-reference-toggle');
                 const option='[data-row-status="pending"] .wpb-m3-set-index[aria-expanded]';
@@ -362,6 +363,45 @@ try{
                 await page.waitForFunction(id=>document.getElementById(id).hidden,{},optionPanel);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
                 console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
+
+                const layoutOf=()=>page.evaluate(async()=>{
+                    const {m3eLayout}=await import('/modules/m3e-foundation.js');
+                    const main=document.querySelector('[data-rewrite-page]');
+                    const nav=document.querySelector('[role="navigation"][aria-label="Primary"]');
+                    const resume=document.querySelector('.wpb-rewrite-resume');
+                    const a=main.getBoundingClientRect(),b=nav.getBoundingClientRect(),c=resume?.getBoundingClientRect();
+                    return {expected:m3eLayout(innerWidth,innerHeight).navigation,
+                        actual:b.top>=a.bottom-1?'bar':b.right<=a.left+1?'rail':'overlap',page:main.dataset.rewritePage,
+                        navCount:document.querySelectorAll('[role="navigation"][aria-label="Primary"]').length,
+                        destination:nav.querySelector('[aria-current="page"]')?.dataset.tab,
+                        resumeInFlow:!c||c.top>=a.bottom-1&&(b.top>=c.bottom-1||b.right<=c.left+1),
+                        visibleDestinations:[...nav.querySelectorAll('[data-tab]')].filter(el=>{
+                            const r=el.getBoundingClientRect();return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1;
+                        }).length};
+                });
+                const loggerField=await page.$('[data-row-id] input[name="reps"]');
+                await loggerField.focus();
+                const adaptive=[];
+                for(const [width,height] of [[599,852],[600,852],[840,852],[844,390],[1200,852],[393,852]]){
+                    await workoutViewport(width,height);
+                    const result=await layoutOf();
+                    assert.equal(result.actual,result.expected,JSON.stringify({width,height,result}));
+                    assert.equal(result.navCount,1);assert.equal(result.destination,'home');
+                    assert.equal(result.page,'Workout');assert.equal(result.visibleDestinations,5);
+                    assert.equal(await loggerField.evaluate(el=>el.isConnected&&el===document.activeElement),true,'resize retains the active workout input');
+                    adaptive.push({width,height,navigation:result.actual});
+                }
+                await navigate(page,'Plan');
+                for(const width of [393,600]){
+                    await workoutViewport(width);
+                    const result=await layoutOf();
+                    assert.ok(result.resumeInFlow&&result.actual===result.expected,JSON.stringify(result));
+                    assert.equal(result.destination,'plan');
+                }
+                await click('Resume workout');await visible('[data-row-id]');
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'adaptive navigation resumes the identical workout without writing');
+                await workoutViewport(393);
+                console.log('M3E_ADAPTIVE_SHELL',JSON.stringify({adaptive,inputFocusRetained:true,workoutUnchanged:true,resumeInFlow:true}));
             }
             await page.reload({waitUntil:'load'});await visible('[data-row-id]');
             const recovered=await snapshot();

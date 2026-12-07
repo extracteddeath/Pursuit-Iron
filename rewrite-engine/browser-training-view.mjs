@@ -2090,7 +2090,7 @@ export function RewriteTrainingScreen({session}){
     const listedPlans=(screen?.library??[]).filter(p=>libraryTerms.every(term=>
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
     const parentPage={Program:'Plan',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
-    return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
+    return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
         h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
             h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage&&!PROGRESS_PAGES[page]?()=>changePage(parentPage):null,
@@ -2127,7 +2127,6 @@ export function RewriteTrainingScreen({session}){
             }
         }),
         page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
-        page!=='Home'&&page!=='Workout'&&active&&h(UiCard,{className:'wpb-live-dock'},action('Resume workout',()=>changePage('Workout'),busy,'primary')),
         message&&h('p',{role:'status'},message),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),
         dueRestAlert&&h(UiCard,{className:'wpb-rewrite-card','data-rest-alert':true},
@@ -2591,6 +2590,9 @@ export function RewriteTrainingScreen({session}){
             }),
             h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy))))),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),
-        h(TabBar,{view:PRIMARY_TAB[page]??'home',disabled:busy,onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}}));
+        page!=='Home'&&page!=='Workout'&&active&&h('div',{className:'wpb-rewrite-resume'},
+            action('Resume workout',()=>changePage('Workout'),busy,'primary')),
+        h('div',{className:'wpb-rewrite-navigation'},
+            h(TabBar,{view:PRIMARY_TAB[page]??'home',disabled:busy,onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}})));
 
 }

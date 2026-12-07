@@ -1557,7 +1557,7 @@ export function settleThemePaint(root){
     }
 }
 
-export function OriginalAppFrame({theme,palette:C,search=null,children,rootProps={},frameClassName}){
+export function OriginalAppFrame({theme,palette:C,search=null,children,rootProps={},frameClassName,adaptive=false}){
     const frameRef=useRef(null),previousTheme=useRef(theme);
     useLayoutEffect(()=>{
         if(previousTheme.current===theme)return;
@@ -1568,8 +1568,9 @@ export function OriginalAppFrame({theme,palette:C,search=null,children,rootProps
         ...rootProps,ref:frameRef,className:["wpb",rootProps.className].filter(Boolean).join(" "),
         style:{background:C.bg,color:C.text,height:"var(--app-h, 100dvh)",display:"flex",justifyContent:"center"},
         children:[_jsx(OriginalStyleTag,{theme,palette:C}),_jsx("div",{className:frameClassName,
-            style:{width:"100%",maxWidth:"var(--pi-shell-max, 460px)",height:"var(--app-h, 100dvh)",position:"relative",background:C.bg,
-                display:"flex",flexDirection:"column",overflow:"hidden",borderLeft:`1px solid ${C.borderSoft}`,borderRight:`1px solid ${C.borderSoft}`,
+            style:{width:"100%",height:"var(--app-h, 100dvh)",position:"relative",background:C.bg,overflow:"hidden",
+                ...(!adaptive&&{maxWidth:"var(--pi-shell-max, 460px)",display:"flex",flexDirection:"column",
+                    borderLeft:`1px solid ${C.borderSoft}`,borderRight:`1px solid ${C.borderSoft}`}),
                 paddingTop:"env(safe-area-inset-top)",paddingLeft:"env(safe-area-inset-left)",paddingRight:"env(safe-area-inset-right)"},
             children})]})});
 }

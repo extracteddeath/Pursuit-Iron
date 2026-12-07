@@ -8,7 +8,7 @@ import "./wizard-stability.js";
 import { appStorageOwnership, reviewIncumbentStartup, inspectExistingEngineWorkspace, ENGINE_AUTHORITY_FENCE_KEY } from "./app-storage-ownership.js";
 import { installAppMotion } from "./ui-motion.js";
 import { installNoticeLayout } from "./ui-layout.js";
-import { UiAction } from "./ui-primitives.js";
+import { UiAction, UiField } from "./ui-primitives.js";
 import {readPresentationTheme,applyPresentationTheme} from "./presentation-theme.js";
 /* Startup is not complete when createRoot().render() RETURNS — React/Preact may commit later.
    M44 marked __pursuitMounted too early, which could suppress the pre-mount fallback while the
@@ -115,7 +115,7 @@ function OriginalAppRestore(){
     return _jsxs('section',{className:'wpb wpb-storage-gate','data-original-isolated-restore':true,children:[
         _jsx('h1',{children:'Restore original Pursuit Iron'}),
         _jsx('p',{children:'Use a separate empty browser profile or independent site. Keep the activated installation and encrypted backup intact. Do not train in both installations.'}),
-        _jsxs('label',{children:['Verified original archive file',_jsx('input',{type:'file',accept:'.json,application/json',disabled:busy,onChange:select})]}),
+        _jsxs('label',{children:['Verified original archive file',_jsx(UiField,{bare:true,type:'file',accept:'.json,application/json',disabled:busy,onChange:select})]}),
         review&&_jsxs('div',{'data-original-restore-summary':true,children:[
             _jsx('p',{children:review.programs+' programs · '+review.cycles+' cycles · '+review.history+' history records · '+review.gyms+' gyms'}),
             _jsx(UiAction,{variant:'primary',disabled:busy,onClick:restore,children:'Restore original archive in this installation'})

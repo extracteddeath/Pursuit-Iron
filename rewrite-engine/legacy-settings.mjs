@@ -79,7 +79,15 @@ export async function reviewLegacyGymStock(capture){
                 if(!units.includes(unit)||typeof mass!=='number'||!object(pairs)||
                     Object.entries(pairs).some(([weight,count])=>!/^\d+(\.\d+)?$/.test(weight)||
                         !Number.isSafeInteger(count)||count<0)){
-                    issues.push({kind:'bar',id:kind,reason:'EXPLICIT_SAME_UNIT_BAR_AND_PLATE_STOCK_REQUIRED'});continue;
+                    // An incomplete bar record may still contain exact plate counts.
+                    // Expose only saved evidence, never synthesize an effective mass.
+                    const partialBar=mass===undefined&&units.includes(unit)&&object(pairs)&&
+                        Object.keys(pairs).length>0&&Object.entries(pairs).every(([weight,count])=>
+                            /^\d+(\.\d+)?$/.test(weight)&&Number.isFinite(Number(weight))&&Number(weight)>0&&
+                            Number.isSafeInteger(count)&&count>=0)?
+                        {unit,platePairs:Object.entries(pairs).map(([weight,pairs])=>({weight:Number(weight),pairs})).sort((a,b)=>a.weight-b.weight)}:null;
+                    issues.push({kind:'bar',id:kind,reason:'EXPLICIT_SAME_UNIT_BAR_AND_PLATE_STOCK_REQUIRED',
+                        ...(partialBar?{partialBar}:{})});continue;
                 }
                 const inventory={kind,unit,barWeight:mass,
                     platePairs:Object.entries(pairs).map(([weight,pairs])=>({weight:Number(weight),pairs}))

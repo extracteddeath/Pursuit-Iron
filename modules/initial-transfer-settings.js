@@ -60,6 +60,17 @@ function NewStock({onAdd,disabled}){
             field('Plate weight : number of pairs, comma separated',raw,setRaw,disabled)),
         action('Add reviewed inventory',()=>{onAdd({id:id(),label:name.trim(),inventory});setName('');setKind('');setUnit('');setMin('');setMax('');setInc('');setRaw('');setBar('');},disabled||!ready));
 }
+function MissingBarWeight({issue,disabled,onConfirm}){
+    const [mass,setMass]=useState('');
+    const inventory={kind:issue.id,unit:issue.partialBar.unit,barWeight:num(mass),
+        platePairs:structuredClone(issue.partialBar.platePairs)};
+    const ready=mass.trim()!==''&&resolveLoadInventory(inventory).status==='inventory_ready';
+    return h('div',{'data-transfer-partial-bar':issue.id},
+        h('p',null,'Saved plate counts: '+inventory.platePairs.map(p=>p.weight+':'+p.pairs).join(', ')+' '+inventory.unit+'. No effective bar weight was saved.'),
+        field('Actual effective '+issue.id+' weight ('+inventory.unit+')',mass,setMass,disabled,'number',{min:0,step:'.01'}),
+        action('Use confirmed bar weight and saved plate counts',()=>onConfirm({id:id(),label:issue.id+' · reviewed',inventory}),
+            disabled||!ready));
+}
 function GymReview({source,gym,required,movements,disabled,onChange}){
     const update=patch=>onChange({...gym,...patch});
     const changeMapping=(oldId,patch)=>update({machineChoices:{...gym.machineChoices,[oldId]:{...gym.machineChoices[oldId],...patch}}});
@@ -77,6 +88,8 @@ function GymReview({source,gym,required,movements,disabled,onChange}){
             const change=patch=>update({resolutions:{...gym.resolutions,[key]:{...c,...patch}}});
             return h('fieldset',{key,'data-transfer-stock-issue':issue.kind+':'+issue.id},h('legend',null,label(issue.kind)+' · '+issue.id),
                 h('p',null,reason(issue.reason)+(issue.value!==undefined?' · '+issue.value+' '+(issue.unit??''):'')),
+                issue.partialBar&&!c.stockId&&h(MissingBarWeight,{issue,disabled,onConfirm:s=>update({
+                    stocks:[...gym.stocks,s],resolutions:{...gym.resolutions,[key]:{...c,stockId:s.id}}})}),
                 select('Reviewed inventory',c.stockId,stockChoices(gym),stockId=>change({stockId}),disabled),
                 field('How you verified the stock',c.note??'',note=>change({note}),disabled));
         }),

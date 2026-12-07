@@ -49,3 +49,17 @@ test('explicit null legacy bar weights are absent evidence, not invented stock',
     assert.equal(result.gyms[0].source.barWeights,null);
     assert.equal(storage.getItem('wpb:v1'),raw);
 });
+
+test('incomplete bar retains only known plate counts for explicit missing-mass review',async()=>{
+    const data={gyms:[{id:'gym',name:'Gym',equipment:['barbell','smith'],barWeights:{unit:'lb',smith:15},
+        platePairs:{lb:{'5':2,'25':1,'45':0}}}],activeGymId:'gym',unit:'lb'};
+    const raw=JSON.stringify(data),storage={getItem:k=>k==='wpb:v1'?raw:null,setItem(){throw Error('Read only');}};
+    const capture=await captureLegacySettings(storage),review=await reviewLegacyGymStock(capture);
+    assert.equal(review.status,'legacy_gym_stock_review');
+    const gym=review.gyms[0];
+    assert.equal(gym.stocks.some(s=>s.id==='bar:barbell'),false);
+    assert.deepEqual(gym.issues.find(i=>i.id==='barbell').partialBar,{unit:'lb',platePairs:[
+        {weight:5,pairs:2},{weight:25,pairs:1},{weight:45,pairs:0}]});
+    assert.equal(gym.stocks.find(s=>s.id==='bar:smith').inventory.barWeight,15);
+    assert.equal(storage.getItem('wpb:v1'),raw);
+});

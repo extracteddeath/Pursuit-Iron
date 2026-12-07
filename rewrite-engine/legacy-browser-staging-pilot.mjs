@@ -1213,7 +1213,7 @@ try{
                             await setLabel(settingsScope,'Preserve profile and history','yes');
                             await click('Review complete transfer');
                             await waitFrame(doc=>[...doc.querySelectorAll('[data-initial-transfer-settings] [role="alert"]')].some(n=>
-                                n.textContent.includes('Choose every missing historical measurement unit')),'missing historical unit refusal');
+                                n.textContent.includes('Choose the units for the saved weigh-ins or measurements shown below.')),'missing historical unit refusal');
                             await setLabel(settingsScope,'waist ','in');
                             const newStock=await waitFrame(()=>[...gymScope().querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent==='Add actual available load inventory'),'add stock');
                             newStock.open=true;

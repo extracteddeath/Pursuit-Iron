@@ -137,6 +137,39 @@ try{
                 for(const destination of ['Plan','Program','Progress','Exercises','Profile','Settings']){
                     await navigate(page,destination);
                     await capture(page,route+'-'+destination.toLowerCase());
+                    if(destination==='Exercises'){
+                        await page.waitForSelector('.wpb-library-filter-strip--muscles button',{timeout:30000});
+                        const filters=await page.evaluate(async()=>{
+                            const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                            const scope=document.querySelector('.wpb-library');
+                            const rows=()=>Array.from(scope.querySelectorAll('[data-exercise-id]')).map(e=>e.dataset.exerciseId).sort();
+                            const tick=()=>new Promise(r=>setTimeout(r,50));
+                            const choose=async(strip,title)=>{
+                                const b=Array.from(scope.querySelectorAll('.wpb-library-filter-strip--'+strip+' button')).find(e=>e.textContent.trim()===title);
+                                if(!b)throw Error('Missing original library '+title+' control');
+                                b.click();await tick();
+                            };
+                            const initial=rows();
+                            await choose('muscles','Chest');await choose('equipment','Barbell');
+                            const actual=rows(),expected=EXERCISES.filter(e=>e.muscles?.chest?.role==='primary'&&e.equipment?.includes('barbell')).map(e=>e.id).sort();
+                            const segments=Array.from(scope.querySelectorAll('[data-exercise-id]')).map(e=>e.dataset.seg);
+                            const selected=Array.from(scope.querySelectorAll('.wpb-library-filter-strip [aria-pressed="true"]')).map(e=>e.textContent.trim());
+                            await choose('muscles','All muscles');await choose('equipment','Any equipment');
+                            const reset=rows();
+                            return {initial,actual,expected,segments,selected,reset,canonical:EXERCISES.map(e=>e.id).sort()};
+                        });
+                        assert.deepEqual(filters.initial,filters.canonical);
+                        assert.deepEqual(filters.actual,filters.expected);
+                        assert.ok(filters.actual.length>1&&filters.actual.length<filters.initial.length);
+                        assert.deepEqual(filters.selected,['Chest','Barbell']);
+                        assert.equal(filters.segments[0],'start');assert.equal(filters.segments.at(-1),'end');
+                        assert.deepEqual(filters.reset,filters.initial);
+                        await page.type('input[aria-label="Search exercises"]','zz-no-matching-exercise-zz');
+                        await page.waitForSelector('.wpb-library-empty-action',{timeout:10000});
+                        await page.click('.wpb-library-empty-action');
+                        await page.waitForFunction(count=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===count,{},filters.initial.length);
+                        console.log('ORIGINAL_LIBRARY_FILTER_ACCEPTANCE',JSON.stringify({catalog:filters.initial.length,filtered:filters.actual.length,segments:filters.segments,selected:filters.selected,reset:true}));
+                    }
                     if(destination==='Plan'){
                         await page.waitForSelector('[aria-label="Direct sets"] [role="meter"]',{timeout:30000});
                         const expectedWeek=w.plans[0].weeks[0];

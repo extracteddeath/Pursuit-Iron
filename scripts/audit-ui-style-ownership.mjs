@@ -9,7 +9,8 @@ const frame=fs.readFileSync('modules/original-app-frame.js','utf8');
 const nav=fs.readFileSync('modules/training-tab-bar.js','utf8');
 const table=fs.readFileSync('modules/original-workout-set-table.js','utf8');
 const rest=fs.readFileSync('modules/workout-rest-actions.js','utf8');
-const originalAppSource=[app,plan,frame,nav,table,rest].join('\n');
+const library=fs.readFileSync('modules/original-library-surfaces.js','utf8');
+const originalAppSource=[app,plan,frame,nav,table,rest,library].join('\n');
 const css=fs.readFileSync('app.css','utf8');
 const primitives=fs.readFileSync('modules/ui-primitives.js','utf8');
 const count=(s,re)=>(s.match(re)||[]).length;
@@ -32,7 +33,7 @@ const slice=(from,to)=>{const start=app.indexOf(from);if(start<0)return '';
  return app.slice(start,end>start?end:undefined);
 };
 const screens=Object.fromEntries(blocks.map(([name,from,to])=>{
- const s=name==='Plan'?plan:slice(from,to);
+ const s=name==='Plan'?plan:name==='Library'?slice(from,to)+'\n'+library:slice(from,to);
  const literalClasses=new Set([...s.matchAll(/className:\s*"([^"]+)"/g)]
   .flatMap(m=>m[1].split(/\s+/)).filter(Boolean));
  return [name,{present:!!s,sourceCharacters:s.length,staticClassTokens:literalClasses.size,

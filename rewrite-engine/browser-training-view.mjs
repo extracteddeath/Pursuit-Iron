@@ -16,6 +16,7 @@ import {WorkoutRestActions} from '../modules/workout-rest-actions.js';
 import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
+import {OriginalLibraryFilters,OriginalLibraryRows,OriginalLibraryEmpty} from '../modules/original-library-surfaces.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 
@@ -117,19 +118,39 @@ function DestinationRows({page,onNavigate,busy}){
         h(UiListItem,{key:target,disabled:busy,onClick:()=>onNavigate(target),'data-rewrite-destination':target,
             leading:h(Icon,{size:20,'aria-hidden':true}),headline:title,trailing:h(ChevronRight,{size:18,'aria-hidden':true})})));
 }
-function RewriteExerciseLibrary(){
-    const [query,setQuery]=useState(''),[detail,setDetail]=useState(null);
+// Canonical catalog projection, not a legacy exercise/store adapter. A multi-primary
+// movement appears once; selecting one of its primary muscles retains that movement.
+const libraryPrimary=e=>Object.keys(e.muscles??{}).filter(id=>e.muscles[id].role==='primary');
+function RewriteExerciseLibrary({palette}){
+    const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
+    const searchRef=useRef(null);
+    const parts=useMemo(()=>{
+        const ids=new Set(EXERCISES.flatMap(libraryPrimary));
+        if(EXERCISES.some(e=>libraryPrimary(e).length===0))ids.add('unclassified');
+        return [...BUILDER_MUSCLES.filter(id=>ids.delete(id)),...Array.from(ids).sort()];
+    },[]);
+    const partLabels=useMemo(()=>Object.fromEntries(parts.map(id=>[id,label(id)])),[parts]);
+    const equipment=useMemo(()=>Array.from(new Set(EXERCISES.flatMap(e=>e.equipment??[]))).filter(id=>id!=='bodyweight').sort().map(id=>({id,label:label(id)})),[]);
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const rows=EXERCISES.filter(e=>terms.every(t=>[e.name,e.id,...(e.equipment??[]),...Object.keys(e.muscles??{})].join(' ').toLowerCase().includes(t)));
+    const list=EXERCISES.filter(e=>(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
+        (equip==='all'||(equip==='bodyweight'?e.flags?.bodyweight===true:(e.equipment??[]).includes(equip)))&&
+        terms.every(t=>[e.name,e.id,...(e.equipment??[]),...Object.keys(e.muscles??{})].join(' ').toLowerCase().includes(t)))
+        .map(e=>({id:e.id,name:e.name,part:part==='all'?(libraryPrimary(e)[0]??'unclassified'):part,
+            type:e.flags?.compound===true?'compound':e.flags?.compound===false?'isolation':'',
+            equip:e.equipment??[],custom:e.custom===true}))
+        .sort((a,b)=>parts.indexOf(a.part)-parts.indexOf(b.part)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
     if(detail){const e=EXERCISES.find(x=>x.id===detail);if(e)return h(UiCard,{className:'wpb-rewrite-card'},
         action('Back to exercises',()=>setDetail(null),false,'text'),h('h2',null,e.name),
         h('p',null,(e.equipment??[]).map(label).join(' · ')),
         h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role)))))}
+    const reset=()=>{setQuery('');setPart('all');setEquip('all');};
     return h('section',{className:'wpb-library','aria-label':'Exercise catalog'},
-        h(UiSearchField,{type:'search',value:query,placeholder:'Search exercises','aria-label':'Search exercises',onChange:e=>setQuery(e.target.value),onClear:()=>setQuery('')}),
-        h('p',{role:'status'},rows.length+' exercises'),h('div',{className:'wpb-library-results'},rows.map(e=>
-            h(UiListItem,{key:e.id,className:'wpb-library-row',onClick:()=>setDetail(e.id),headline:e.name,
-                supporting:(e.equipment??[]).map(label).join(' · '),trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))));
+        h('div',{className:'wpb-library-results'},
+            h(OriginalLibraryFilters,{query,setQuery,part,setPart,equip,setEquip,searchRef,catalogCount:EXERCISES.length,parts,partLabels,equipment}),
+            h('p',{className:'wpb-library-result-count',role:'status'},list.length+' exercises'),
+            h('p',{className:'wpb-rewrite-support'},'Catalog browsing · history, goals and banned filters are not yet connected to this library.'),
+            list.length?h(OriginalLibraryRows,{list,partLabels,equipment,palette,onOpen:setDetail,detailId:detail}):
+                h(OriginalLibraryEmpty,{palette,onClear:reset})));
 }
 // Unpairing a planned workout uses the same revision-bound review as
 // the Program editor. The short action never edits or removes exercises.
@@ -1985,7 +2006,7 @@ export function RewriteTrainingScreen({session}){
         v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan')},
             next&&h(PlannedPairActions,{session:next.session,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
         (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
-        page==='Exercises'&&h(RewriteExerciseLibrary),
+        page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette}),
         page!=='Home'&&page!=='Workout'&&active&&h(UiCard,{className:'wpb-live-dock'},action('Resume workout',()=>changePage('Workout'),busy,'primary')),
         message&&h('p',{role:'status'},message),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),

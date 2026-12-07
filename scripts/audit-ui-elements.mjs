@@ -88,7 +88,7 @@ export function auditUiElements(root=process.cwd()){
   perFile[file]={elements:0,native:0,shared:0,dynamicClass:0};
   for(const hit of source.matchAll(JSX)){
    const tag=hit[2]||hit[3],isNative=!!hit[2];
-   const screen=name==='App.js'?ranges.find(r=>hit.index>=r.start&&hit.index<r.end)?.screen||'App auxiliary composition':name==='original-plan-view.js'?'Plan':file;
+   const screen=name==='App.js'?ranges.find(r=>hit.index>=r.start&&hit.index<r.end)?.screen||'App auxiliary composition':name==='original-plan-view.js'?'Plan':name==='original-library-surfaces.js'?'Library':file;
    let component='module scope';
    for(const fn of functions){if(fn.start>hit.index)break;component=fn.name;}
    const componentName=file+':'+component;

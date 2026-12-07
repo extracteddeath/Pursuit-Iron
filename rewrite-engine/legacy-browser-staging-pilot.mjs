@@ -131,6 +131,50 @@ try{
             await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('No committed post-activation changes detected'),{timeout:30000});
             assert.deepEqual(await snapshot(),cold,'original recovery review is read only');
             assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'original download needs current encrypted safety copy');
+            if(route==='recommended'){
+                const recoveryPassword='original restore fixture safety copy';
+                await page.evaluate(password=>{
+                    const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Backup passphrase (12 or more characters)').querySelector('input');
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,password);
+                    field.dispatchEvent(new Event('input',{bubbles:true}));
+                },recoveryPassword);
+                await click('Prepare encrypted backup');await visible('[data-encrypted-backup-ready] a[download]');
+                await page.click('[data-encrypted-backup-ready] a[download]');
+                await page.click('[data-original-app-recovery] input[type=checkbox]');
+                await visible('[data-original-app-recovery] a[download]');
+                const archive=await page.$eval('[data-original-app-recovery] a[download]',async el=>(await fetch(el.href)).text());
+                assert.equal(archive,raw,'actual offered original archive is byte exact');
+                const isolated=await browser.createBrowserContext(),target=await isolated.newPage();
+                try{
+                    await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    await target.goto(origin+'/startup/index.html#restore-original-app',{waitUntil:'load'});
+                    await target.waitForSelector('[data-original-isolated-restore] input[type=file]',{visible:true,timeout:30000});
+                    await target.evaluate(bytes=>{
+                        const transfer=new DataTransfer();transfer.items.add(new File([bytes],'original-archive.json',{type:'application/json'}));
+                        const input=document.querySelector('[data-original-isolated-restore] input[type=file]');
+                        input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                    },archive);
+                    await target.waitForSelector('[data-original-restore-summary]',{visible:true,timeout:30000});
+                    assert.equal(await target.evaluate(()=>localStorage.getItem('wpb:v1')),null,'preview does not save');
+                    await target.click('[data-original-restore-summary] button');
+                    await target.waitForSelector('[data-tab="home"]',{visible:true,timeout:30000});
+                    const readOriginal=()=>target.evaluate(async()=>{
+                        const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                        return {data:JSON.parse(localStorage.getItem('wpb:v1')),fence:localStorage.getItem('wpb:engine-authority-v1'),workspace:await inspectExistingEngineWorkspace(indexedDB)};
+                    });
+                    const restored=await readOriginal(),expected=JSON.parse(raw);
+                    assert.equal(restored.fence,null);assert.equal(restored.workspace,null);
+                    assert.equal(restored.data.pinnedId,expected.pinnedId);
+                    assert.deepEqual(restored.data.saved.map(p=>p.id),expected.saved.map(p=>p.id));
+                    assert.deepEqual(restored.data.history,expected.history);
+                    await target.reload({waitUntil:'load'});await target.waitForSelector('[data-tab="home"]',{visible:true,timeout:30000});
+                    const coldOriginal=await readOriginal();
+                    assert.equal(coldOriginal.data.pinnedId,expected.pinnedId);assert.deepEqual(coldOriginal.data.history,expected.history);
+                    assert.equal(coldOriginal.fence,null);assert.equal(coldOriginal.workspace,null);
+                    assert.deepEqual(await snapshot(),cold,'separate restored app leaves activated source intact');
+                    console.log('ORIGINAL_ISOLATED_RESTORE',JSON.stringify({byteExactArchive:true,safetyCopyOffered:true,originalMounted:true,selectedProgramPreserved:true,coldReopen:true,sourceUnchanged:true}));
+                }finally{await isolated.close();}
+            }
             await click('Home');
             await click('Review workout');
             await visible('[data-deferred-stock-review]');
@@ -165,6 +209,10 @@ try{
             const recovered=await snapshot();
             assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);
             assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
+            await page.goto(origin+'/startup/index.html#restore-original-app',{waitUntil:'load'});
+            await visible('[data-row-id]');
+            assert.equal(await page.$('[data-original-isolated-restore]'),null,'activated origin never mounts original restore');
+            assert.deepEqual(await snapshot(),recovered,'restore URL cannot bypass activated authority');
             console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({route,fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
                 coldAuthority:true,confirmedLoadsOnly:true,registryUnchanged:true}));
         }catch(e){

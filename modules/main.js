@@ -5,7 +5,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "./wizard-stability.js";
-import { appStorageOwnership, reviewIncumbentStartup, ENGINE_AUTHORITY_FENCE_KEY } from "./app-storage-ownership.js";
+import { appStorageOwnership, reviewIncumbentStartup, inspectExistingEngineWorkspace, ENGINE_AUTHORITY_FENCE_KEY } from "./app-storage-ownership.js";
 import { installAppMotion } from "./ui-motion.js";
 import { installNoticeLayout } from "./ui-layout.js";
 import { UiAction } from "./ui-primitives.js";
@@ -74,6 +74,55 @@ function AuthorityRecovery({reason,onRetry}) {
 // incumbent writer alongside it, and never carry an old in-memory review
 // across navigation. A fence always takes precedence over this route.
 const transferReviewRequested=()=>globalThis.location.hash==="#engine-transfer-review";
+const originalRestoreRequested=()=>globalThis.location.hash==="#restore-original-app";
+// Explicit empty-partition restore only. Existing authority always wins.
+async function assertEmptyOriginalDestination(){
+    if(!appStorageOwnership.writable()||localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY)!==null||
+        localStorage.getItem('wpb:v1')!==null||localStorage.getItem('wpb:live')!==null||
+        await inspectExistingEngineWorkspace(indexedDB)!==null||
+        !appStorageOwnership.writable()||localStorage.getItem('wpb:v1')!==null||localStorage.getItem('wpb:live')!==null)
+        throw Error('Original-app restore requires a separate empty browser storage partition.');
+}
+function OriginalAppRestore(){
+    const [review,setReview]=React.useState(null),[error,setError]=React.useState(''),[busy,setBusy]=React.useState(false);
+    const epoch=React.useRef(0),flight=React.useRef(false);
+    async function select(event){
+        const id=++epoch.current,file=event.target.files?.[0];setReview(null);setError('');
+        if(!file)return;
+        try{
+            if(file.size>20*1024*1024)throw Error('Archive exceeds supported size.');
+            const raw=await file.text(),d=JSON.parse(raw);
+            const {parseStoredData,STORE_VERSION}=await import('./engine-api.js');
+            if(d.v!==STORE_VERSION||!Array.isArray(d.saved)||!Array.isArray(d.history))throw Error('Choose the original archive exported by the recovery review.');
+            const checked=parseStoredData(raw);
+            if(checked.saved?.length!==d.saved.length||checked.history?.length!==d.history.length||
+                (checked.cycles??[]).length!==(d.cycles??[]).length||
+                checked.pinnedId!==d.pinnedId)throw Error('Compatibility review changed the training inventory or selection.');
+            await assertEmptyOriginalDestination();
+            if(id===epoch.current)setReview({raw,programs:d.saved.length,history:d.history.length,cycles:(d.cycles??[]).length,gyms:(d.gyms??[]).length});
+        }catch(e){if(id===epoch.current)setError(e.message);}
+    }
+    async function restore(){
+        if(!review||flight.current)return;flight.current=true;setBusy(true);setError('');
+        try{
+            await assertEmptyOriginalDestination();
+            localStorage.setItem('wpb:v1',review.raw);
+            if(localStorage.getItem('wpb:v1')!==review.raw)throw Error('Original archive could not be verified after saving.');
+            await appStorageOwnership.release();
+            const url=new URL(location.href);url.hash='';location.replace(url.href);
+        }catch(e){setError(e.message);setBusy(false);flight.current=false;}
+    }
+    return _jsxs('section',{className:'wpb wpb-storage-gate','data-original-isolated-restore':true,children:[
+        _jsx('h1',{children:'Restore original Pursuit Iron'}),
+        _jsx('p',{children:'Use a separate empty browser profile or independent site. Keep the activated installation and encrypted backup intact. Do not train in both installations.'}),
+        _jsxs('label',{children:['Verified original archive file',_jsx('input',{type:'file',accept:'.json,application/json',disabled:busy,onChange:select})]}),
+        review&&_jsxs('div',{'data-original-restore-summary':true,children:[
+            _jsx('p',{children:review.programs+' programs · '+review.cycles+' cycles · '+review.history+' history records · '+review.gyms+' gyms'}),
+            _jsx(UiAction,{variant:'primary',disabled:busy,onClick:restore,children:'Restore original archive in this installation'})
+        ]}),
+        error&&_jsx('p',{role:'alert',children:error})
+    ]});
+}
 function leaveTransferReview(){
     const url=new URL(globalThis.location.href);
     url.hash="";
@@ -174,7 +223,7 @@ let bootPending=false;
 async function boot(){
     if(bootPending)return;
     bootPending=true;
-    let RootApp,reason,replacement,TransferInventory,transfer;
+    let RootApp,reason,replacement,TransferInventory,transfer,originalRestore=false;
     try{
         // A present fence, including a malformed one, is never an
         // invitation to open the incumbent. The replacement route must
@@ -184,6 +233,11 @@ async function boot(){
             const opened=await openRewriteScreenRoute();
             if(opened.status==="rewrite_screen_ready")replacement=opened;
             else reason=opened.reason;
+        }else if(originalRestoreRequested()){
+            await appStorageOwnership.acquire();
+            await assertEmptyOriginalDestination();
+            originalRestore=true;
+            globalThis.addEventListener('pagehide',()=>{void appStorageOwnership.release();},{once:true});
         }else if(!transferReviewRequested()&&globalThis.localStorage.getItem('wpb:v1')===null&&
             globalThis.localStorage.getItem('wpb:live')===null){
             // Only an empty origin may initialize new rewrite authority.
@@ -227,14 +281,14 @@ async function boot(){
         }else reason=decision.reason;
         }
     }catch(error){reason=error?.code??error?.message??"ENGINE_STARTUP_UNRESOLVED";}
-    if(!RootApp)await appStorageOwnership.release();
+    if(!RootApp&&!originalRestore)await appStorageOwnership.release();
     if(!RootApp&&!replacement)applyPresentationTheme(readPresentationTheme());
     if(!TransferInventory)await transfer?.close();
     else globalThis.addEventListener("pagehide",()=>{void transfer.close();},{once:true});
     if(replacement)globalThis.addEventListener("pagehide",()=>{void replacement.close();},{once:true});
     bootPending=false;
     root.render(_jsxs(React.StrictMode,{children:[
-        replacement?replacement.element:TransferInventory?_jsx(TransferReviewPage,{Inventory:TransferInventory,transfer}):RootApp?_jsx(RootApp,{}):_jsx(AuthorityRecovery,{reason,onRetry:retryBoot}),
+        replacement?replacement.element:originalRestore?_jsx(OriginalAppRestore,{}):TransferInventory?_jsx(TransferReviewPage,{Inventory:TransferInventory,transfer}):RootApp?_jsx(RootApp,{}):_jsx(AuthorityRecovery,{reason,onRetry:retryBoot}),
         _jsx(BootCommit,{})]}));
 }
 function retryBoot(){boot().catch(err=>{

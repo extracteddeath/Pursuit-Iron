@@ -572,8 +572,19 @@ export async function runBrowserWorkspacePilot(){
                 const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===slots[i]&&r.kind==='working');
                 return b.querySelector('.wpb-ex-nav-count')?.textContent===rows.filter(r=>r.status==='performed').length+'/'+rows.length;
             }),'original exercise navigation shows exact issued working set counts');
-            const inputs=host.querySelector('.wpb-rewrite-set-inputs');
-            check(inputs&&inputs.querySelectorAll('input').length===3&&['load','reps','rir'].every(name=>inputs.querySelector('[name="'+name+'"]')),'compact logging retains all three exact input fields');
+            const inputs=host.querySelector('.wpb-rewrite-set-inputs'),loggingForm=inputs?.closest('form');
+            check(inputs&&loggingForm&&loggingForm.querySelectorAll('input[type=number]').length===3&&
+                ['load','reps','rir'].every(name=>{const el=loggingForm.elements.namedItem(name);return el&&!el.disabled&&el.getBoundingClientRect().width>0&&el.getBoundingClientRect().height>0;})&&
+                ['load','reps'].every(name=>inputs.querySelector('[name="'+name+'"]'))&&loggingForm.querySelector('[data-effort-picker] [aria-label="RIR (optional)"]'),
+                'compact logging retains all three exact visible input fields in one form, with effort below the original row');
+            const initialDraft=JSON.stringify(await store.read());
+            const repsDraft=loggingForm.elements.reps.value;
+            const effortChoice=loggingForm.querySelector('[data-effort-picker] button[aria-label="2 reps left"]');
+            check(effortChoice,'original effort choice is available');
+            effortChoice.click();
+            await waitFor(()=>loggingForm.elements.rir.value==='2','effort choice updates exact draft');
+            check(loggingForm.elements.reps.value===repsDraft&&JSON.stringify(await store.read())===initialDraft,
+                'effort draft changes neither reps nor durable state until logging');
             const progress=host.querySelector('.wpb-rewrite-workout-progress progress');
             check(progress&&progress.max===Math.max(1,w.activeWorkout.rows.filter(r=>r.kind==='working').length)&&progress.value===w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status!=='pending').length,'workout progress uses exact resolved working rows');
             check(host.querySelectorAll('[data-prescription-explanation]').length===w.activeWorkout.issuance.exercises.length,'issued workout explanations visible');

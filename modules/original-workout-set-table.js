@@ -8,3 +8,11 @@ export function OriginalSetHeader({targetMode, onToggle, unit, narrowSet, palett
 export function OriginalSetControls({narrowSet,warm=false,sub=false,done=false,palette:C,className='',children}){
     return _jsxs("div", { className: "wpb-set-controls"+(className?" "+className:""), style: { display: "flex", alignItems: "flex-start", flexWrap: "nowrap", gap: narrowSet ? 7 : 8, paddingTop: 2, paddingBottom: 2, paddingRight: 2, paddingLeft: sub ? 8 : 2, opacity: (warm || sub) && !done ? 0.85 : 1, borderLeft: sub ? `2px solid ${C.accentDim}` : "none" }, children });
 }
+
+// Original normal-mode effort choices; an exact numeric editor may accompany them.
+export function OriginalEffortChoices({value,onChoose,palette:C,disabled=false,capped=true}){
+    return _jsx("div", { className: "wpb-effort-scale wpb-s956-display-flex wpb-s956-gap-6 wpb-s960-flexwrap-nowrap", children: [0, 1, 2, 3, 4].map(v => {
+                                                    const on = value === v;
+                                                    return (_jsx(UiClickable, { type: "button", disabled, onClick: () => onChoose(v), className: "hit", title: v === 0 ? "Failure" : `${v} rep${v === 1 ? "" : "s"} in reserve`, "aria-label": v === 0 ? "Failure, no reps left" : `${v === 4 && capped ? "4 or more" : v} rep${v === 1 ? "" : "s"} left`, "aria-pressed": on, style: { minWidth: 32, minHeight: 36, padding: "6px 8px", borderRadius: 12, border: `1px solid ${on ? C.muted : C.border}`, background: on ? C.cardHi : C.bg2, color: on ? C.text : C.muted, fontSize: 14, fontWeight: 700, cursor: "pointer" }, children: v === 4 && capped ? "4+" : v }, v));
+                                                }) });
+}

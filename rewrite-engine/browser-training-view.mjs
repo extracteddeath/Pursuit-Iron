@@ -13,7 +13,7 @@ import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/pr
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
 import {WorkoutRestActions} from '../modules/workout-rest-actions.js';
-import {OriginalSetHeader,OriginalSetControls} from '../modules/original-workout-set-table.js';
+import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
@@ -328,6 +328,16 @@ function ReviewedWeekRoster({week}){
             })),
             s.executionGroups?.length>0&&h('p',null,'Fixed execution groups: '+s.executionGroups.map(g=>label(g.kind)+' ('+g.optionIds.map(label).join(' + ')+')').join(' · ')))));
 }
+// These are transient form drafts. Only explicit form submission sends the
+// reviewed actual through the revision-bound workout event; selecting a chip or
+// applying a previous load cannot mutate an issued prescription or its history.
+function WorkoutEffortDraft({initial,palette,busy}){
+    const [value,setValue]=useState(initial??'');
+    return h('div',{'data-effort-picker':true,className:'wpb-b962-layout-09'},
+        h('label',null,'Reps left (optional)',h(UiField,{bare:true,className:'mono wpb-num-input',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
+            'aria-label':'RIR (optional)',disabled:busy,value,onChange:e=>setValue(e.target.value)})),
+        h(OriginalEffortChoices,{palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>setValue(String(v))}));
+}
 function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette}){
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
     const displayed=showLast&&row.kind==='working'?last?.actual:row.target;
@@ -370,8 +380,13 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
             className:'wpb-rewrite-set-inputs'},
             h('span',{className:'mono wpb-set-index','aria-label':row.kind==='working'?'Set '+row.position:label(row.kind)},row.kind==='warmup'?'W'+row.position:row.kind==='extension'?'+'+row.stage:row.position),
             h('div',{'data-pi-reference':true},
-                h('span',{className:'mono wpb-set-reference'},displayed?displayed.load:'—'),
-                h('span',{className:'wpb-target-reps'},displayed?'×'+displayed.reps:'No match'),
+                displayed&&!done&&row.kind!=='extension'&&Number.isFinite(displayed.load)&&displayed.unit===row.target.unit?
+                    h(UiAction,{type:'button',variant:'text',disabled:busy,className:'mono wpb-set-reference wpb-set-target-action',
+                        'data-reference-action':showLast&&row.kind==='working'?'last':'target',
+                        'aria-label':(showLast&&row.kind==='working'?'Apply previous weight ':'Use target ')+displayed.load+' '+row.target.unit+' to set '+row.position,
+                        onClick:e=>{const input=e.currentTarget.closest('form')?.elements.namedItem('load');if(input&&!input.disabled&&!input.readOnly)input.value=String(displayed.load);}},
+                        h('span',null,displayed.load),h('span',{className:'wpb-target-reps'},'×'+displayed.reps)):
+                    h('span',{className:'mono wpb-set-reference'},displayed?displayed.load+' × '+displayed.reps:'— No match'),
                 !showLast&&row.target.rir!=null&&h('small',{'data-target-effort':true},row.target.rir+' RIR')),
             h('div',{className:'wpb-b965-layout-19'},
                 h(UiField,{bare:true,className:'mono wpb-num-input',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
@@ -382,8 +397,7 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
             h('div',{className:'wpb-set-actions wpb-b965-layout-20'},
                 h(UiAction,{variant:'primary',className:'wpb-set-complete wpb-rewrite-log-submit',type:'submit',disabled:busy,'aria-label':done?'Save actual':'Complete set'},
                     h(Check,{size:17,strokeWidth:3,'aria-hidden':true}),h('span',{className:'wpb-rewrite-log-action-label'},done?'Save actual':'Complete set')))),
-        h('label',null,'RIR',h(UiField,{bare:true,className:'mono wpb-num-input',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
-            'aria-label':'RIR (optional)',disabled:busy,defaultValue:(row.actual??row.target).rir??''})),
+        h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
         h('details',null,h('summary',null,'Set feedback'),
             actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
         ),

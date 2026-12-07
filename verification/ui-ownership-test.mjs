@@ -822,10 +822,12 @@ for(const cls of b956Classes)assert.ok(css.includes("."+cls+","),"Missing B956 C
 // B1097: shared confirm dialogs replace hand-built dialog markup, lowering static utility use.
 const b956Program=app.split("function ProgramView(")[1].split(String.fromCharCode(10)+"function ")[0];
 const b956Workout=app.split("function WorkoutSession(")[1].split(String.fromCharCode(10)+"function ")[0];
+const extractedSetTable=fs.readFileSync('modules/original-workout-set-table.js','utf8');
+assert.ok(b956Workout.includes('_jsx(OriginalSetHeader,')&&b956Workout.includes('_jsxs(OriginalSetControls,')&&b956Workout.includes('_jsx(OriginalEffortChoices,'),'Original WorkoutSession retains shared header, row and effort owners');
 // Dedicated phase guidance now lives on Plan.
 assert.equal((b956Program.match(/className: "wpb-s956-/g)||[]).length,34,"Program CSS ownership regression (B1097: the exercise info sheet header became UiSheet's)");
 // B1056: the Coach body owns its own grid instead of three utility classes.
-assert.equal((b956Workout.match(/className: "wpb-s956-/g)||[]).length,56,"Workout CSS ownership regression");
+assert.equal(([b956Workout,extractedSetTable].join("\n").match(/className: "wpb-s956-/g)||[]).length,56,"Workout CSS ownership regression across actual extracted presentation");
 // B957/B960: keep these shared classes and all migrated destinations; B960 adds reuse without removing B957 ownership.
 const b957NewOwners=["wpb-s957-letterspacing-0-3","wpb-s957-padding-0-2px","wpb-s957-gap-2","wpb-s957-gap-16","wpb-s957-padding-3-5px-0","wpb-s957-height-100","wpb-s957-padding-14px-16px-6px","wpb-s957-margintop-4","wpb-s957-lineheight-1-5","wpb-s957-texttransform-capitalize"];
 assert.equal(b957NewOwners.length,10);

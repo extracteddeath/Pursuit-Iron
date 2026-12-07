@@ -40,7 +40,7 @@ import { encodeShareCode, decodeShareCode, isShareCode } from './program-code.js
 import { READINESS_CHOICES, readinessLabel, adjustWorkoutReadiness } from './workout-readiness.js';
 import { WorkoutExerciseNav, WorkingSetCountControl, SessionNoteEditor, WorkoutMachineInfoActions, selectNumericInput, dismissWorkoutNumericSelection } from './workout-session-controls.js';
 import { WorkoutRestActions } from './workout-rest-actions.js';
-import { OriginalSetHeader, OriginalSetControls } from './original-workout-set-table.js';
+import { OriginalSetHeader, OriginalSetControls, OriginalEffortChoices } from './original-workout-set-table.js';
 import { machineStartingReference, machineHistory, historyForMachineRecommendation, resolveMachineVariant, LEGACY_MACHINE_ID } from './next-engine/machine-instances.js';
 import { chooseWorkoutPhysicalMachine, seedMachineReferenceRows, createWorkoutPhysicalMachine, associateLegacyWorkoutMachine, withGymMachineConfig } from './workout-machine-runtime.js';
 import { useMachineChartScope, MachineChartScopePicker } from './machine-chart-scope.js';
@@ -11215,10 +11215,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
                                         // Only the latest unanswered set or a deliberately reopened set shows a picker.
                                         // The compact edit control stays directly under logged reps in the control grid.
                                         const loggable = s.done && !s.warm && !s.sub && parseFloat(s.weight) > 0;
-                                        return (_jsx(MotionReveal, { open: loggable && (isEffort || !!effortOpen[effKey]), children: _jsxs("div", { "data-effort-picker": true, className: "wpb-b962-layout-09", children: [_jsx("span", { style: { ...eyebrow(), marginRight: 1 }, children: "Reps left" }), _jsx("div", { className: "wpb-effort-scale wpb-s956-display-flex wpb-s956-gap-6 wpb-s960-flexwrap-nowrap", children: [0, 1, 2, 3, 4].map(v => {
-                                                    const on = s.actualRIR === v;
-                                                    return (_jsx(UiClickable, { onClick: () => recordEffort(ei, si, v), className: "hit", title: v === 0 ? "Failure" : `${v} rep${v === 1 ? "" : "s"} in reserve`, "aria-label": v === 0 ? "Failure, no reps left" : `${v === 4 ? "4 or more" : v} rep${v === 1 ? "" : "s"} left`, "aria-pressed": on, style: { minWidth: 32, minHeight: 36, padding: "6px 8px", borderRadius: 12, border: `1px solid ${on ? C.muted : C.border}`, background: on ? C.cardHi : C.bg2, color: on ? C.text : C.muted, fontSize: 14, fontWeight: 700, cursor: "pointer" }, children: v === 4 ? "4+" : v }, v));
-                                                }) }), _jsx("span", { className: "wpb-type-caption-faint", "data-effort-feedback": true, children: liveEffortFeedback(e.sets, si) })] }) }));
+                                        return (_jsx(MotionReveal, { open: loggable && (isEffort || !!effortOpen[effKey]), children: _jsxs("div", { "data-effort-picker": true, className: "wpb-b962-layout-09", children: [_jsx("span", { style: { ...eyebrow(), marginRight: 1 }, children: "Reps left" }), _jsx(OriginalEffortChoices, { value: s.actualRIR, onChoose: v => recordEffort(ei, si, v), palette: C }), _jsx("span", { className: "wpb-type-caption-faint", "data-effort-feedback": true, children: liveEffortFeedback(e.sets, si) })] }) }));
                                     })()] }, si));
                         }), !focus && pl && pl.plates.length > 0 && (_jsxs(UiClickable, { type: "button", onClick: () => setCalc({ bar, weight: plateSet?.weight || "" }),
   className: "pressable wpb-workout-plate-strip", "aria-label": `Open plate calculator for ${plateSet?.weight} ${unit}`,

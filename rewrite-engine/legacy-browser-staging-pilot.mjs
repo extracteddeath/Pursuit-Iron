@@ -42,6 +42,106 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+    // Real mobile shell: no physical stock list, one final consent, exact
+    // source archive, deferred machine identity and cold workout recovery.
+    if(verifyStartup){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const origin='http://127.0.0.1:'+server.address().port;
+        const click=async title=>{
+            await page.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===t&&!b.disabled),{timeout:30000},title);
+            await page.evaluate(t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t&&!b.disabled).click(),title);
+        };
+        const visible=s=>page.waitForSelector(s,{visible:true,timeout:30000});
+        const snapshot=()=>page.evaluate(async()=>{
+            const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
+            return {workspace:await inspectExistingEngineWorkspace(indexedDB),fence:localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY),raw:localStorage.getItem('wpb:v1')};
+        });
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto(origin+'/',{waitUntil:'load'});
+            const raw=await page.evaluate(async()=>{
+                const api=await import('/modules/engine-api.js');
+                const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
+                const p=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
+                    config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
+                    makeId:ids('automatic-stock-upgrade')}).program;
+                const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],drafts:{},custom:[],
+                    pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',seenIntro:999,seenWhatsNew:999,
+                    activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
+                        limitUnit:'lb',limits:{machine:200},barWeights:{unit:'lb'},platePairs:{lb:{5:2,25:1}},
+                        machineVariants:{'seated-curl':{defaultId:'saved-curl-A',legacyHistoryMachineId:'saved-curl-A',
+                            instances:[{id:'saved-curl-A',label:'Saved curl A',active:true}]}}}]});
+                localStorage.setItem('wpb:v1',bytes);return bytes;
+            });
+            await page.goto(origin+'/startup/index.html#engine-transfer-review',{waitUntil:'load'});
+            await visible('[data-exclusive-transfer-review]');
+            await click('Review saved training');
+            await click('Review recommended upgrade');
+            await visible('[data-deferred-stock-summary]');
+            await visible('[data-initial-assembly-review]');
+            const before=await snapshot();
+            assert.equal(before.raw,raw);assert.equal(before.fence,null);assert.equal(before.workspace,null);
+            assert.equal(await page.evaluate(()=>[...document.querySelectorAll('[data-transfer-machine]')].some(el=>el.getClientRects().length>0)),false,'technical machine form stays collapsed');
+            await click('Upgrade engine');
+            await visible('[data-next-session]');
+            const saved=await snapshot(),w=saved.workspace;
+            assert.equal(saved.raw,raw);assert.ok(saved.fence);assert.equal(w.engineAuthority.owner,'rewrite');
+            assert.ok(w.initialTransferAssembly&&w.plans.length===1);
+            const gym=w.gymRegistry.gyms.find(g=>g.id==='automatic-gym');
+            const curl=gym.movements.find(m=>m.exerciseId==='seated_leg_curl');
+            assert.equal(curl.defaultId,'saved-curl-A');assert.equal(curl.legacyHistoryMachineId,'saved-curl-A');
+            const inventory=gym.stocks.find(s=>s.id===curl.variants[0].stockId).inventory;
+            assert.equal(inventory.kind,'deferred');assert.equal(inventory.loads,undefined);
+            assert.ok(gym.stocks.some(s=>s.inventory.kind==='deferred'&&s.inventory.scope==='bar:barbell'));
+            assert.equal(await page.evaluate(async w=>{
+                const {verifyLegacyGymArchive}=await import('/rewrite-engine/captured-gym-import.mjs');
+                return verifyLegacyGymArchive(w);
+            },w),true);
+            console.log('REWRITE_AUTOMATIC_UPGRADE',JSON.stringify({oneConfirmation:true,sourceUnchanged:true,archiveVerified:true,
+                machineIdentity:curl.defaultId,deferredStocks:gym.stocks.filter(s=>s.inventory.kind==='deferred').length}));
+            await page.reload({waitUntil:'load'});await visible('[data-next-session]');
+            const cold=await snapshot();assert.equal(cold.raw,raw);assert.equal(cold.fence,saved.fence);
+            assert.deepEqual(cold.workspace.gymRegistry,w.gymRegistry);
+            await click('Review workout');
+            await visible('[data-deferred-stock-review]');
+            const fields=await page.evaluate(()=>{
+                const form=[...document.querySelectorAll('form')].find(f=>f.querySelector('[name="sessionDuration"]'));
+                if(!form)throw Error('Missing workout form');
+                const set=(el,value)=>{
+                    const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+                    Object.getOwnPropertyDescriptor(proto,'value').set.call(el,value);
+                    el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
+                };
+                const deferred=[...form.querySelectorAll('[data-deferred-stock-review]')];
+                // This disposable gym fixture explicitly confirms 10 and
+                // 20 lb available for each exercise. No user data is guessed.
+                for(const d of deferred){
+                    const unit=d.querySelector('select');if(unit)set(unit,'lb');
+                    const extra=d.querySelector('input');if(extra)set(extra,'10, 20');
+                }
+                const starts=[...form.querySelectorAll('input[type="number"]')];
+                for(const el of starts)set(el,'20');
+                return {deferred:deferred.length,starts:starts.length};
+            });
+            assert.ok(fields.deferred>0&&fields.starts>0);
+            await click('Review prescribed sets');await visible('[data-preview-row]');
+            assert.deepEqual((await snapshot()).workspace,cold.workspace,'preview has no training write');
+            await click('Start reviewed workout');await visible('[data-row-id]');
+            const started=await snapshot();
+            assert.equal(started.raw,raw);assert.deepEqual(started.workspace.gymRegistry,w.gymRegistry);
+            assert.ok(started.workspace.activeWorkout?.rows.some(r=>r.kind==='working'));
+            assert.ok(started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>[10,20].includes(r.target.load)));
+            await page.reload({waitUntil:'load'});await visible('[data-row-id]');
+            const recovered=await snapshot();
+            assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);
+            assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
+            console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
+                coldAuthority:true,confirmedLoadsOnly:true,registryUnchanged:true}));
+        }catch(e){
+            const diagnostic=await page.evaluate(()=>({url:location.href,text:document.body.innerText.slice(-8000)})).catch(()=>null);
+            console.error('REWRITE_AUTOMATIC_UPGRADE_DIAGNOSTIC',JSON.stringify(diagnostic));throw e;
+        }finally{await context.close();}
+    }
     // Independent real IndexedDB runtime and plan transaction journey.
     {
         const context=await browser.createBrowserContext(),page=await context.newPage();

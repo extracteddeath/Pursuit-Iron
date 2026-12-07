@@ -1,7 +1,7 @@
 import {createElement as h,useEffect,useRef,useState} from 'react';
-import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField} from '../modules/ui-primitives.js';
+import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
-import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy} from 'lucide-react';
+import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
@@ -11,6 +11,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
+import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -46,7 +47,7 @@ const section=(title,children)=>h(UiCard,{as:'section',className:'wpb-rewrite-ca
     h(UiSectionTitle,null,title),children);
 // Presentation of controller-owned prescriptions; no legacy calculation or inferred loads.
 const exerciseName=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
-const sessionName=session=>session?.label&&session.label!==session.dayId?session.label:(session?.intent?label(session.intent)+' workout':'Training session');
+const sessionName=session=>session?.label&&session.label!==session.dayId?session.label:(session?.intent?label(session.intent):'Training session');
 function sessionOutline(session){
     return h('ul',{className:'wpb-home-outline-list'},session.exercises.map(e=>h('li',{key:e.slotId,className:'wpb-m3-outline-row'},
         h('span',null,exerciseName(e.exerciseId)),h('strong',null,e.sets+'×'+(e.prescription?.reps?.join('–')??'reviewed')))));
@@ -301,7 +302,7 @@ function WorkoutRow({row,busy,onEvent,last=null,previous=null,showLast=false,las
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
     return h(UiCard,{as:'section','data-row-id':row.id,'data-row-status':row.status,className:'wpb-rewrite-card'},
-        h('h3',null,label(row.identity.exerciseId)+' · '+(row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.position??row.kind)),
+        h('h3',null,exerciseName(row.identity.exerciseId)+' · '+(row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.position??row.kind)),
         row.kind==='extension'&&h('p',{'data-extension-protocol':true},'Optional extension · '+row.target.repRange.join('–')+' reps · '+label(row.target.rangeOfMotion)+' · '+row.restBeforeSeconds+'s rest before this stage. Stop if pain or technique breakdown occurs.'),
         row.kind==='extension'&&baseActual&&h('p',{'data-extension-base':true},'Based on final actual working set: '+target(baseActual)+'.'),
         row.extensionResolution&&h('p',{'data-extension-resolution':true},'Amplifier: '+label(row.extensionResolution)),
@@ -1474,7 +1475,7 @@ function QueuedRoundConsent({review,busy,onApply}){
 export function RewriteTrainingScreen({session}){
     const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
         [busy,setBusy]=useState(false),[message,setMessage]=useState(''),
-        [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),
+        [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),[planSessionDetail,setPlanSessionDetail]=useState(null),[railSlot,setRailSlot]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),[volumeCandidates,setVolumeCandidates]=useState(null),
         [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),
@@ -1497,6 +1498,7 @@ export function RewriteTrainingScreen({session}){
     const pendingExtension=active?.rows.find(r=>r.kind==='extension'&&r.status==='pending');
     const focusGroup=focusRow?groupFor(active,focusRow.id):null;
     const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
+    const railRows=active?[...new Set(active.rows.map(r=>r.identity.slotId))].map(slot=>{const rows=active.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working');const first=active.rows.find(r=>r.identity.slotId===slot);return {id:slot,name:exerciseName(first.identity.exerciseId),workingSets:rows.length,completedSets:rows.filter(r=>r.status==='performed').length};}):[];
     function run(command,after,resultIsScreen=false){
         if(pending.current)return pending.current.promise;
         const token=generation.current,job={promise:null};
@@ -1706,7 +1708,7 @@ export function RewriteTrainingScreen({session}){
     });
     const changePage=name=>{
         setLibraryOpen(false);setLibraryQuery('');
-        setPage(name);if(name==='Plan')setPlanWeek(null);setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
+        setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
         if(name==='Progress'&&screen){setDashboard(null);void loadDashboard();}
@@ -1915,7 +1917,7 @@ export function RewriteTrainingScreen({session}){
     const parentPage={Program:'Plan',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h('div',{className:'wpb wpb-rewrite-shell','data-rewrite-app-shell':true},
         h('div',{className:'wpb-rewrite-tab-shell'},
-        h('main',{ref:trainingRoot,className:'wpb-rewrite-training','aria-busy':busy,'data-rewrite-page':page},
+        h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':''),'aria-busy':busy,'data-rewrite-page':page},
         h('div',{className:'wpb-rewrite-chrome'},
             h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage?()=>changePage(parentPage):null})),
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
@@ -1954,22 +1956,46 @@ export function RewriteTrainingScreen({session}){
             action('Set up gym',()=>changePage('Gyms'),busy),
             action('Backup and restore',()=>changePage('Data'),busy))),
         v&&page==='Home'&&h(GamePlan,{view:v}),
-        v&&page==='Plan'&&week&&section('Weekly training plan',h('div',null,
+        v&&page==='Plan'&&week&&h('section',{className:'wpb-plan-week-scope','aria-label':'Weekly training plan'},
             blocks.length>1&&h('div',{'aria-label':'Training blocks','data-plan-block-switcher':true,className:'wpb-rewrite-block-choices'},
                 blocks.map((b,index)=>h(UiChoice,{key:b.id,selected:b.id===week.blockId,disabled:busy,
                     onClick:()=>setPlanWeek(b.weeks.find(w=>w.id===next?.weekId)?.id??b.weeks[0].id),
                     'aria-label':phaseTitle(b.phase)+' block '+(index+1)},phaseTitle(b.phase)))),
-            h('label',null,'Training week',h(UiField,{as:'select',value:week.id,disabled:busy,onChange:e=>setPlanWeek(e.target.value)},
-                (selectedBlock?.weeks??v.plan.weeks).map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase))))),
-            h('h3',null,'Week '+week.absoluteWeek+' · '+phaseTitle(week.phase)),
-            h('p',{className:'wpb-rewrite-support'},phasePurpose(week.phase)),
-            week.sessions.map(day=>h('section',{key:day.dayId,'data-plan-session':day.dayId},
-                h('h4',null,label(day.dayId)),
-                h(PlannedPairActions,{session:day,weekId:week.id,busy:busy||!!visibleSettings,editable:!active&&week.status==='planned',onReview:reviewSettings}),
-                h('ul',null,day.exercises.map(e=>h('li',{key:e.slotId,'data-plan-slot':e.slotId},
-                    label(e.exerciseId)+' · '+e.sets+' sets',
-                    week.status==='planned'&&['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
-                        action('Find alternatives',()=>loadAlternatives(week.id,day.dayId,e.slotId),busy||!!active)))))))),
+            h('div',{className:'wpb-hscroll wpb-choice-rail wpb-plan-week-picker','data-plan-week-picker':true},
+                (selectedBlock?.weeks??v.plan.weeks).map(w=>h(UiChoice,{key:w.id,kind:'summary',className:'wpb-plan-week-chip',
+                    selected:w.id===week.id,disabled:busy,onClick:()=>setPlanWeek(w.id),label:'W'+w.absoluteWeek,
+                    caption:w.id===next?.weekId?'Now':w.status==='completed'?'Done':'Planned',
+                    'data-week-status':w.status,'aria-label':'Week '+w.absoluteWeek}))),
+            h(UiBanner,{className:'wpb-plan-phase-guidance',icon:Activity,title:phaseTitle(week.phase),'data-week-intent':phaseTitle(week.phase)},phasePurpose(week.phase)),
+            h('section',{className:'wpb-plan-selected-week','aria-label':'Selected week sessions'},
+                h(UiCard,{className:'wpb-rewrite-card'},
+                    h('h2',null,'Week '+week.absoluteWeek),
+                    h('p',{className:'wpb-rewrite-support'},phaseTitle(week.phase)+' · '+week.sessions.reduce((sum,d)=>sum+d.exercises.reduce((n,x)=>n+x.sets,0),0)+' working sets'),
+                    week.sessions.map((day,i)=>{
+                        const entry=v.plan.calendar?.entries.find(x=>x.weekId===week.id&&x.dayId===day.dayId);
+                        const isNext=next?.weekId===week.id&&next.session.dayId===day.dayId,done=entry?.status==='completed',skipped=entry?.status==='skipped';
+                        const seconds=week.audit?.days?.find(x=>x.dayId===day.dayId)?.seconds;
+                        return h('div',{key:day.dayId,className:'wpb-plan-session','data-plan-session':day.dayId,'data-upnext':String(isNext),'data-done':String(done),'data-skipped':String(skipped)},
+                            h(UiAction,{variant:'row',className:'pressable wpb-plan-session-link','data-next':String(isNext),disabled:busy,
+                                onClick:()=>{if(isNext&&!active&&v.canStart){changePage('Home');void reviewEquipment();}else setPlanSessionDetail(x=>x===day.dayId?null:day.dayId);},
+                                'aria-label':sessionName(day)+', week '+week.absoluteWeek},
+                                h('span',{className:'wpb-plan-session-mark','aria-hidden':true},done?h(Check,{size:16}):skipped?h(Minus,{size:16}):i+1),
+                                h('span',{className:'wpb-plan-session-copy'},
+                                    h('span',{className:'wpb-plan-session-title'},h('span',{className:'wpb-plan-session-name'},sessionName(day)),isNext&&h(UiTag,{className:'wpb-plan-week-badge',tone:'accent'},'Next')),
+                                    h('span',{className:'mono wpb-plan-session-meta'},day.exercises.reduce((n,x)=>n+x.sets,0)+' sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''))),
+                                done||skipped?h('span',{className:'wpb-plan-session-state'},done?'Done':'Skipped'):h(ChevronRight,{size:18,'aria-hidden':true})),
+                            h(PlannedPairActions,{session:day,weekId:week.id,busy:busy||!!visibleSettings,editable:!active&&week.status==='planned',onReview:reviewSettings}),
+                            h('ul',{className:'wpb-plan-session-exercises','aria-label':sessionName(day)+' exercises'},day.exercises.map(x=>h('li',{key:x.slotId,'data-plan-slot':x.slotId},
+                                h('span',{className:'wpb-plan-ex-copy'},h('span',{className:'wpb-plan-ex-name'},exerciseName(x.exerciseId)),
+                                    week.status==='planned'&&['hypertrophy_isolation','hypertrophy_compound'].includes(x.prescription?.role)&&
+                                        action('Find alternatives',()=>loadAlternatives(week.id,day.dayId,x.slotId),busy||!!active,'text')),
+                                h('span',{className:'mono wpb-plan-ex-dose'},x.sets+' × '+(x.prescription?.reps?.join('–')??'Reviewed')+(x.prescription?.rir!=null?' @'+x.prescription.rir:''))))));
+                    }))),
+            h(UiCard,{className:'wpb-rewrite-card'},h(UiSectionTitle,null,'Schedule overview'),
+                h('dl',{className:'wpb-ui-stat-row wpb-plan-glance'},h(UiStatTile,{label:'Length',value:v.plan.weeks.length+' wk'}),
+                    h(UiStatTile,{label:'Sessions',value:week.sessions.length+'/wk'}),
+                    h(UiStatTile,{label:'Week sets',value:String(week.sessions.reduce((sum,d)=>sum+d.exercises.reduce((n,x)=>n+x.sets,0),0))})),
+                h(UiWavyProgress,{label:'Program completion',value:(v.plan.calendar?.entries??[]).filter(x=>x.status==='completed').length,max:Math.max(1,v.plan.calendar?.entries?.length??0)}))),
         v&&page==='Program'&&section('Program and cycle',h('div',null,
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
                 v.mode.customized&&h(UiTag,null,'Custom permissions')),
@@ -2288,6 +2314,10 @@ export function RewriteTrainingScreen({session}){
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',null,
+            h(WorkoutExerciseRail,{data:railRows,exIdx:Math.max(0,railRows.findIndex(r=>r.id===(railSlot??focusRow?.identity.slotId))),disabled:busy,onSelect:i=>{
+                const slot=railRows[i]?.id;if(!slot)return;setRailSlot(slot);setFocusMode(false);
+                requestAnimationFrame(()=>{const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]')??[])].find(el=>el.dataset.workoutSlot===slot);if(root&&row)root.scrollTop+=row.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-8;});
+            }}),
             section('Workout progress',h('div',{className:'wpb-rewrite-workout-progress'},
                 h('strong',null,active.rows.filter(r=>r.kind==='working'&&r.status==='performed').length+' working sets completed'),
                 h('progress',{value:active.rows.filter(r=>r.kind==='working'&&r.status!=='pending').length,max:Math.max(1,active.rows.filter(r=>r.kind==='working').length),'aria-label':'Working sets resolved, including omissions'}),
@@ -2335,7 +2365,7 @@ export function RewriteTrainingScreen({session}){
                 const issued=active.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId);
                 const firstSlot=visibleRows.find(r=>r.identity.slotId===row.identity.slotId)?.id===row.id;
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
-                return h('div',{key:row.id},
+                return h('div',{key:row.id,'data-workout-slot':row.identity.slotId},
                     first&&h('div',{'data-workout-exercise-notes':id},
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text))),

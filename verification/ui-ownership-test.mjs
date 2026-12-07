@@ -879,8 +879,11 @@ assert.ok(primitives.includes('export const UiCard = forwardRef(function UiCard(
 assert.ok(!settingsView.includes('style: { background: C.card, borderRadius: 16, overflow: "hidden"'), 'No unnamed legacy row cards remain');
 
 // M270: shared shell roles cannot silently regain per-screen typography or aliases.
-const navigation = app.slice(app.indexOf('function TabBar('), app.indexOf('// In-app diagnostics:'));
-const notice = app.slice(app.indexOf('function UiNotice('), app.indexOf('function TabBar('));
+const navigation = fs.readFileSync('modules/training-tab-bar.js','utf8');
+const notice = app.slice(app.indexOf('function UiNotice('), app.indexOf('// In-app diagnostics:'));
+assert.ok(app.includes("import { TabBar } from './training-tab-bar.js'") &&
+    fs.readFileSync('rewrite-engine/browser-training-view.mjs','utf8').includes("import {TabBar} from '../modules/training-tab-bar.js'"),
+    'Both authorities use the same original navigation presentation owner');
 assert.ok(!navigation.includes('style:') && !navigation.includes('compactLabels'), 'Navigation has one class-owned full-name layout');
 assert.ok(!notice.includes('style:') && notice.includes('role: "status"'), 'Notices share class-owned accessible presentation');
 for (const owner of ['Home','ProfileView','SettingsView','HistoryView','PlanView']) {

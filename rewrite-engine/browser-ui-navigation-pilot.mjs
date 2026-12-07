@@ -12,8 +12,12 @@ export async function navigateTrainingPage(doc,destination){
     const current=()=>doc.querySelector('[data-rewrite-page]');
     if(current()?.dataset.rewritePage===destination){await wait(()=>current()?.getAttribute('aria-busy')==='false');return;}
     const visible=selector=>wait(()=>{const el=doc.querySelector(selector);return el&&!el.disabled&&el.getBoundingClientRect().width>0&&el.getBoundingClientRect().height>0?el:null;});
-    const primary=await visible('.wpb-tabbar [data-tab="'+route[0]+'"]');
-    primary.click();
+    const parent={home:'Home',plan:'Plan',progress:'Progress',library:'Exercises',profile:'Profile'}[route[0]];
+    if(current()?.dataset.rewritePage!==parent){
+        const primary=await visible('.wpb-tabbar [data-tab="'+route[0]+'"]');
+        primary.click();
+    }
+    await wait(()=>current()?.dataset.rewritePage===parent&&current()?.getAttribute('aria-busy')==='false');
     if(route[1]){const child=await visible('[data-rewrite-destination="'+route[1]+'"]');child.click();}
     await wait(()=>current()?.dataset.rewritePage===destination&&current()?.getAttribute('aria-busy')==='false');
 }

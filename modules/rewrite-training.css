@@ -1,7 +1,7 @@
 /* Replacement screen layout only. Shared UI primitives own paint and control
    anatomy; this file provides the scroll boundary and mobile composition.
    The boot palette preserves the incumbent theme during first cutover. */
-#root .wpb-rewrite-training {
+#root .wpb-rewrite-shell {
   --pi-color-canvas:var(--wpb-theme-bg,var(--boot-bg));
   --pi-color-card:var(--wpb-theme-card);
   --pi-color-control:var(--wpb-theme-card-high);
@@ -14,7 +14,10 @@
   --pi-ui-primary-ink:var(--pi-color-on-active);
   color:var(--wpb-theme-text,var(--boot-fg));
   background:var(--pi-color-canvas);
-  flex:1 1 0;height:auto;min-height:0;min-width:0;
+}
+#root .wpb-rewrite-training {
+  color:var(--wpb-theme-text,var(--boot-fg));background:var(--pi-color-canvas);
+  display:block;flex:1 1 0;height:auto;min-height:0;min-width:0;
   overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
   scroll-padding-top:84px;
   padding:0 var(--pi-page-inset) calc(env(safe-area-inset-bottom) + var(--pi-space-6));

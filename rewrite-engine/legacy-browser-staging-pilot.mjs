@@ -626,7 +626,9 @@ try{
             await builderStep(1);
             const stageGeometry=[];
             for(const width of [320,393,840]){
-                await page.setViewport({width,height:852});
+                // Keep mobile/touch emulation unchanged: changing those
+                // flags can reload Chromium and exit the open draft.
+                await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 await builderStep(2);await builderStep(1);
                 const g=await page.$eval('.wpb-rewrite-builder',form=>{
                     const buttons=[...form.querySelectorAll('[data-builder-go-to]')];
@@ -636,7 +638,7 @@ try{
                 assert.equal(g.controls,5);assert.equal(g.current,1);assert.ok(g.minimumTouch>=48);assert.equal(g.noOverflow,true);
                 stageGeometry.push(g);
             }
-            await page.setViewport({width:393,height:852});
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             console.log('M3E_BUILDER_STAGE_GEOMETRY',JSON.stringify(stageGeometry));
             await capture(page,'fresh-plan-creation');
             await builderStep(2);

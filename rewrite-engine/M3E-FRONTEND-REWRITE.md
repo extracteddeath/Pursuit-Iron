@@ -144,3 +144,6 @@ Migration job 146936223952 timed out on the stage-3 click immediately after the 
 
 ### Profile display identity
 Restore editable display name using the existing presentation-only profile-layout key, preserving favorite/share preferences and every training/legacy workspace byte. Explicit save/cancel, blank reset and failed-storage feedback; no new training store. The real migration browser exercises save, remount retention, reset and exact workspace equality. Profile sharing, goals and richer achievement/strength features remain distinct incomplete items.
+
+### Viewport acceptance harness correction
+Migration 146950366014 failed on the first geometry loop at stage 2, before any pointer assertion. Its new setViewport call omitted the existing mobile/touch/device-scale flags; Chromium may reload when those emulation flags change. Keep the exact same mobile flags as the prior successful workout geometry harness. Retain actual clicks, enabled-state and hit-test checks, widths and original feasibility assertions. This is a harness correction, not evidence that geometry has passed.

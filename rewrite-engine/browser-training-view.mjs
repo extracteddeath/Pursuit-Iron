@@ -24,7 +24,7 @@ import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
-import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs} from '../modules/original-you-settings.js';
+import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs,saveProfileCardName} from '../modules/original-you-settings.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -787,7 +787,14 @@ function ProfileObservationForm({row=null,kind,defaultUnit='lb',busy,onReview}){
 }
 // Original profile presentation uses only revision-matched read models.
 function RewriteProfileOverview({dashboard,strength,palette,busy,onEdit,onStrength,onReload}){
-    const [prefs]=useState(readProfilePrefs),[showAchievements,setShowAchievements]=useState(false),[detail,setDetail]=useState(null);
+    const [prefs,setPrefs]=useState(readProfilePrefs),[showAchievements,setShowAchievements]=useState(false),[detail,setDetail]=useState(null);
+    const [editingName,setEditingName]=useState(false),[draftName,setDraftName]=useState(prefs.cardName),[nameError,setNameError]=useState('');
+    const submitName=e=>{
+        e.preventDefault();if(busy)return;
+        const result=saveProfileCardName(draftName);
+        if(result.persisted){setPrefs(result.value);setEditingName(false);setNameError('');}
+        else setNameError('Could not save your display name. The previous name is unchanged.');
+    };
     const p=dashboard.profile,a=strength?.achievements,standard=strength?.standards;
     const score=standard?.status==='strength_standards_ready'&&Number.isFinite(standard.overall)
         ?{overall:standard.overall,level:standard.overallLevel}:null;
@@ -795,7 +802,14 @@ function RewriteProfileOverview({dashboard,strength,palette,busy,onEdit,onStreng
     return h('section',{className:'wpb-profile wpb-profile-inner','aria-label':'Your profile','data-original-profile':true},
         h(OriginalProfileIdentity,{cardName:prefs.cardName,bodyLabel:p.bodyWeight?profileMass(p.bodyWeight):'Bodyweight not set',
             ageLabel:Number.isFinite(p.age)&&p.age>0?'Age '+Math.round(p.age):null,onEdit,editLabel:'Edit body details',editDialog:false,disabled:busy||dashboard.activeWorkout}),
-        h('p',{className:'wpb-profile-card-caption'},'Name editing and profile sharing are not yet connected.'),
+        editingName?h('form',{'data-profile-name-editor':true,onSubmit:submitName},
+            h('label',null,'Display name',h(UiField,{value:draftName,maxLength:60,disabled:busy,onChange:e=>setDraftName(e.target.value)})),
+            h('p',{className:'wpb-profile-card-caption'},'Saved on this device only. Leave blank to use Your profile. Training data is not changed.'),
+            nameError&&h('p',{role:'status'},nameError),
+            action('Save display name',undefined,busy,'primary',{type:'submit'}),
+            action('Cancel name edit',()=>{setEditingName(false);setNameError('');},busy,'text',{type:'button'})):
+            action('Edit display name',()=>{setDraftName(prefs.cardName);setNameError('');setEditingName(true);},busy,'text'),
+        h('p',{className:'wpb-profile-card-caption'},'Profile sharing is not yet connected.'),
         h(OriginalProfileStrength,{hasBodyweight:!!p.bodyWeight,sscore:score,onSettings:onEdit,onStrength,disabled:busy,
             unavailableReason:standard?.reason?label(standard.reason):undefined}),
         a?.status==='achievements_ready'&&ms&&a.level

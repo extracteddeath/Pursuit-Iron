@@ -141,3 +141,6 @@ Use the existing revision-bound replay performance dashboard on explicit load (n
 
 ### Creation stage pointer correction
 Migration job 146936223952 timed out on the stage-3 click immediately after the superset review was cancelled. The full repeated future-cap kernel subtest passed before the kernel was cancelled. Stage focus now retains the panel's scroll position below sticky chrome; narrow stage navigation can scroll internally. The browser must wait for the settled screen, scroll the real button into view and prove a 48px pointer hit at its center before an ordinary click. Additional geometry and real transitions at 320/393/840 verify current-stage uniqueness and no form overflow; the original feasibility journey and exact workspace equality remain intact. No engine behavior changed.
+
+### Profile display identity
+Restore editable display name using the existing presentation-only profile-layout key, preserving favorite/share preferences and every training/legacy workspace byte. Explicit save/cancel, blank reset and failed-storage feedback; no new training store. The real migration browser exercises save, remount retention, reset and exact workspace equality. Profile sharing, goals and richer achievement/strength features remain distinct incomplete items.

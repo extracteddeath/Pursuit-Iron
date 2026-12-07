@@ -57,6 +57,18 @@ function readProfilePrefs() {
     catch { return normalizeProfilePrefs(null); }
 }
 
+// The existing presentation-only key is the sole owner of display-name
+// edits. Merge current preferences, including old sharing/favorite choices.
+// A failed write leaves the displayed saved name unchanged.
+export function saveProfileCardName(name,storage=globalThis.localStorage){
+    if(typeof name!=='string'||name.trim().length>60)return {persisted:false,reason:'INVALID_DISPLAY_NAME'};
+    try{
+        const current=normalizeProfilePrefs(JSON.parse(storage.getItem(PROFILE_PREFERENCE_KEY)||'null'));
+        const value={...current,cardName:name.trim()};
+        storage.setItem(PROFILE_PREFERENCE_KEY,JSON.stringify(value));
+        return {persisted:true,value};
+    }catch{return {persisted:false,reason:'DISPLAY_NAME_STORAGE_UNAVAILABLE'};}
+}
 export {PROFILE_SHARE_CHOICES,PROFILE_PREFERENCE_KEY,normalizeProfilePrefs,readProfilePrefs};
 
 // Actual original identity, score and achievement surfaces; caller owns evidence and edits.

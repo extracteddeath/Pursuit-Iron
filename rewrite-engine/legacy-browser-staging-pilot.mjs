@@ -198,6 +198,21 @@ try{
                         });
                         assert.ok(identity.name&&identity.strength&&identity.shareDisabled);
                         assert.equal(identity.level,1);assert.equal(identity.earned,0);assert.equal(identity.total,identity.expected);
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-original-profile] button')].find(b=>b.textContent==='Edit display name').click());
+                        await page.waitForSelector('[data-profile-name-editor] input');
+                        await page.type('[data-profile-name-editor] input','Pursuit Test Athlete');
+                        await page.click('[data-profile-name-editor] button[type=submit]');
+                        await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Pursuit Test Athlete');
+                        assert.deepEqual(await snapshot(),saved,'display name must not change training or legacy authority');
+                        await navigate(page,'Plan');await navigate(page,'Profile');
+                        await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Pursuit Test Athlete');
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-original-profile] button')].find(b=>b.textContent==='Edit display name').click());
+                        await page.$eval('[data-profile-name-editor] input',el=>{
+                            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'');
+                            el.dispatchEvent(new Event('input',{bubbles:true}));
+                        });
+                        await page.click('[data-profile-name-editor] button[type=submit]');
+                        await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Your profile');
                         await page.click('.wpb-profile-edit');
                         assert.equal(await page.evaluate(()=>!!document.activeElement?.closest('[data-profile-settings]')),true);
                         await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-glance').click());

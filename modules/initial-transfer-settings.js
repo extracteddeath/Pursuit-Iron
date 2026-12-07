@@ -76,7 +76,7 @@ function MissingBarWeight({issue,disabled,onConfirm}){
         action('Use confirmed bar weight and saved plate counts',()=>onConfirm({id:id(),label:issue.id+' · reviewed',inventory}),
             disabled||!ready));
 }
-function GymReview({source,gym,required,movements,disabled,onChange}){
+function GymReview({source,gym,required,movements,disabled,onChange,isDefault}){
     const update=patch=>onChange({...gym,...patch});
     const changeMapping=(oldId,patch)=>update({machineChoices:{...gym.machineChoices,[oldId]:{...gym.machineChoices[oldId],...patch}}});
     const changeVariant=(oldId,variantId,patch)=>{
@@ -87,7 +87,7 @@ function GymReview({source,gym,required,movements,disabled,onChange}){
     const resolvedIssue=issue=>{const c=gym.resolutions[JSON.stringify([issue.kind,issue.id])];return !!(c?.stockId&&c.note?.trim());};
     const resolvedMachine=m=>{const c=gym.machineChoices[m.exerciseId];return !!c?.exerciseId&&m.instances.every(v=>c.variants?.[v.id]?.stockId&&c.variants[v.id].attachment?.trim());};
     const resolvedBinding=m=>{const c=gym.bindings[m.id];return !!(c?.stockId&&c.name?.trim()&&c.attachment?.trim());};
-    const unresolved=source.issues.filter(i=>!resolvedIssue(i)).length+source.machineVariants.filter(m=>!resolvedMachine(m)).length+required.filter(m=>!mapped.has(m.id)&&!resolvedBinding(m)).length;
+    const unresolved=source.issues.filter(i=>!resolvedIssue(i)).length+source.machineVariants.filter(m=>!resolvedMachine(m)).length+required.filter(m=>isDefault&&!mapped.has(m.id)&&!resolvedBinding(m)).length;
     return h('details',{open:unresolved>0,'data-transfer-gym':source.gymId},h('summary',null,source.label+' · '+(unresolved?unresolved+' remaining equipment decisions':'Saved equipment ready')),
         h('p',null,'Matching saved equipment is selected automatically. An unspecified legacy attachment is kept as its original scope. Review only missing or conflicting information.'),
         h('p',null,gym.stocks.filter(s=>validDeferredInventory(s.inventory)).length+' incomplete inventories will be configured later.'),
@@ -158,7 +158,8 @@ function compileGyms(p,drafts,defaultGymId){
             if(!c.stockId&&!name&&!attachment&&g.id!==defaultGymId)continue;
             if(!c.stockId||!name||!attachment)throw Error('Configure '+m.name+' at '+g.label);
             if(!compatible(g.stocks.find(s=>s.id===c.stockId),m.loadingConventions))throw Error('Incompatible stock for '+m.name+' at '+g.label);
-            movements.push({exerciseId:m.id,defaultId:'reviewed',variants:[{id:'reviewed',label:name,active:true,stockId:c.stockId,attachments:[attachment],defaultAttachmentId:attachment}]});
+            const instance=c.variantId??'reviewed';
+            movements.push({exerciseId:m.id,defaultId:instance,variants:[{id:instance,label:name,active:true,stockId:c.stockId,attachments:[attachment],defaultAttachmentId:attachment}]});
         }
         if(g.id===defaultGymId&&p.requiredMovements.some(m=>!movements.some(x=>x.exerciseId===m.id&&x.defaultId!==null)))
             throw Error('Every remaining movement needs an active default binding.');
@@ -169,9 +170,31 @@ function compileGyms(p,drafts,defaultGymId){
 }
 export function InitialTransferSettingsPanel({review,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange,automaticReview=false}){
     const p=review.proposal,profile=p.profile;
-    const [gyms,setGyms]=useState(()=>Object.fromEntries(p.gym.gyms.map(g=>[g.gymId,
-        prepareAutomaticGymDraft(g,p.movementChoices,p.requiredMovements,exactCanonicalExerciseId,p.gym.sourceUnit,g.gymId===(p.gym.defaultGymId??(p.gym.gyms.length===1?p.gym.gyms[0].gymId:null)))])));
-    const [defaultGym,setDefaultGym]=useState(p.gym.defaultGymId??(p.gym.gyms.length===1?p.gym.gyms[0].gymId:''));
+    const defaultId=p.gym.defaultGymId??(p.gym.gyms.length===1?p.gym.gyms[0].gymId:'');
+    const automaticDraft=(g,isDefault)=>prepareAutomaticGymDraft(g,p.movementChoices,p.requiredMovements,
+        exactCanonicalExerciseId,p.gym.sourceUnit,isDefault);
+    const [gyms,setGyms]=useState(()=>Object.fromEntries(p.gym.gyms.map(g=>{
+        const draft=automaticDraft(g,g.gymId===defaultId);
+        if(automaticReview)return [g.gymId,draft];
+        // Advanced/manual review remains explicit. In particular, do not
+        // replace a user's manually verified inventory or attachment.
+        return [g.gymId,{...draft,stocks:structuredClone(g.stocks),
+            machineChoices:Object.fromEntries(Object.entries(draft.machineChoices).map(([id,c])=>[id,{exerciseId:c.exerciseId}])),
+            resolutions:{},bindings:{}}];
+    })));
+    const [defaultGym,setDefaultGym]=useState(defaultId);
+    const changeDefaultGym=value=>{
+        if(automaticReview){
+            const source=p.gym.gyms.find(g=>g.gymId===value);
+            if(source){
+                const fresh=automaticDraft(source,true);
+                setGyms(old=>({...old,[value]:{...old[value],
+                    stocks:[...old[value].stocks,...fresh.stocks.filter(s=>!old[value].stocks.some(x=>x.id===s.id))],
+                    bindings:{...fresh.bindings,...old[value].bindings}}}));
+            }
+        }
+        setDefaultGym(value);
+    };
     // Preservation is the default, never a deletion choice. The exact
     // reviewed assembly and its explicit approval still own the write.
     const [injuries,setInjuries]=useState(p.injuries.count===0?'none':'yes'),[profileConsent,setProfileConsent]=useState(profile.present?'yes':'none');
@@ -215,17 +238,18 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
         }catch(e){setError(String(e?.message??e));}
         finally{running.current=false;setBusy(false);onBusyChange?.(false);}
     };
-    // Automatically assemble only when the existing compiler can resolve every
-    // saved setting without asking the athlete for unknown physical equipment.
     const attemptedAutomatic=useRef(false);
     useEffect(()=>{if(!automaticReview||attemptedAutomatic.current)return;attemptedAutomatic.current=true;try{makeSettings();}catch{return;}void run(false);},[automaticReview]);
-    return h('section',{'data-initial-transfer-settings':true},h('h3',null,'Review saved settings'),
+    let exception=null;
+    try{makeSettings();}catch(e){exception=String(e?.message??e);}
+    const pendingStock=Object.values(gyms).reduce((n,g)=>n+g.stocks.filter(s=>validDeferredInventory(s.inventory)&&!s.inventory.scope.startsWith('limit:')).length,0);
+    const settingsFields=h('div',null,
         p.blockers.map(x=>h('p',{key:x,role:'alert'},reason(x))),
         h('h4',null,'Gyms and equipment'),
         p.gym.gyms.length? h('div',null,
-            select('Default gym',defaultGym,p.gym.gyms.map(g=>[g.gymId,g.label]),setDefaultGym,locked||p.gym.defaultGymId!==null),
+            select('Default gym',defaultGym,p.gym.gyms.map(g=>[g.gymId,g.label]),changeDefaultGym,locked||p.gym.defaultGymId!==null),
             p.gym.gyms.map(g=>h(GymReview,{key:g.gymId,source:g,gym:gyms[g.gymId],required:p.requiredMovements,
-                movements:p.movementChoices,disabled:locked,onChange:next=>setGyms(old=>({...old,[g.gymId]:next}))})))
+                movements:p.movementChoices,isDefault:g.gymId===defaultGym,disabled:locked,onChange:next=>setGyms(old=>({...old,[g.gymId]:next}))})))
             :h('p',null,'No saved gyms. Equipment must be configured before issuing a replacement workout.'),
         h('h4',null,'Injury history'),
         h('p',null,p.injuries.count+' saved injury records'+(p.injuries.count?' · Keep all':'') ),
@@ -242,9 +266,14 @@ export function InitialTransferSettingsPanel({review,continuityIntent,reviewAsse
                 unit=>setWeights(old=>({...old,[r.observedAt]:unit})),locked))),
             profile.missingMeasurementUnits.map(r=>{const key=JSON.stringify([r.site,r.observedAt]);return h('div',{key},select(label(r.site)+' '+safeDate(r.observedAt)+' · '+r.value,measurements[key],[['in','inches'],['cm','cm']],
                 unit=>setMeasurements(old=>({...old,[key]:unit})),locked));}),
-            select('Preserve profile and history',profileConsent,[['yes','Keep all reviewed profile and measurement data']],setProfileConsent,locked)):h('p',null,'No saved profile records.'),
+            select('Preserve profile and history',profileConsent,[['yes','Keep all reviewed profile and measurement data']],setProfileConsent,locked)):h('p',null,'No saved profile records.'));
+    return h('section',{'data-initial-transfer-settings':true},h('h3',null,automaticReview?'Your saved settings':'Review saved settings'),
+        automaticReview&&h('p',null,p.gym.gyms.length+' saved gyms · '+p.injuries.count+' injury records · '+profile.weightCount+' weigh-ins · '+profile.measurementCount+' measurements. Existing records are kept.'),
+        automaticReview&&pendingStock>0&&h('p',{'data-deferred-stock-summary':true},pendingStock+' incomplete inventories can be configured later. No weights are invented; confirm actual loads at workout start.'),
+        automaticReview&&exception?h('p',{role:'alert'},exception):null,
+        automaticReview&&!exception?h('details',null,h('summary',null,'Optional detailed settings review'),settingsFields):settingsFields,
         error&&h('p',{role:'alert'},error),
-        !assembly&&action('Review complete transfer',()=>run(false),busy||p.blockers.length>0,'primary'),
+        !assembly&&action(automaticReview&&busy?'Preparing upgrade…':'Review complete transfer',()=>run(false),busy||p.blockers.length>0,'primary'),
         assembly&&h('div',{'data-initial-assembly-review':true},h('h4',null,'Complete transfer ready for review'),
             h('p',null,assembly.proposal.planCount+' plans · '+assembly.proposal.archivedHistoryCount+' archived history records'),
             assembly.activationSummary&&h('div',null,

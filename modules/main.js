@@ -160,7 +160,7 @@ function SavedTransferRecovery({transfer}){
 function TransferReviewPage({Inventory,transfer}){
     const [working,setWorking]=React.useState(false);
     return _jsxs("main",{className:"wpb wpb-transfer-review","data-exclusive-transfer-review":true,children:[
-        _jsxs("header",{className:"wpb-transfer-header",children:[_jsx("h1",{className:"wpb-screen-title",children:"Upgrade training engine"}),_jsx("p",{children:"Review → save transfer → activate"})]}),
+        _jsxs("header",{className:"wpb-transfer-header",children:[_jsx("h1",{className:"wpb-screen-title",children:"Upgrade training engine"}),_jsx("p",{children:"Review your saved training → confirm upgrade"})]}),
         _jsxs("div",{className:"wpb-scroll wpb-transfer-content wpb-backup",tabIndex:0,"aria-label":"Engine transfer steps",children:[
             _jsx("p",{children:"Training is paused in this window while you review the saved data. The current engine has not been replaced."}),
             transfer.savedTransfer?_jsx(SavedTransferRecovery,{transfer}):

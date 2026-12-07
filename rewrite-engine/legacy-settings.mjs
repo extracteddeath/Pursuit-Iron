@@ -127,6 +127,11 @@ export function prepareAutomaticGymDraft(source,movementChoices,requiredMovement
     const gym={id:source.gymId,label:source.label,equipment:clone(source.equipment),stocks:clone(source.stocks),
         machineChoices:{},resolutions:{},bindings:{}};
     const matches=source.machineVariants.map(m=>({legacy:m,exerciseId:canonicalId(m.exerciseId)}));
+    const scopesFor=exerciseId=>(source.historyScopes??[]).filter(s=>canonicalId(s.legacyExerciseId)===exerciseId);
+    const knownAttachment=(exerciseId,instanceId)=>{
+        const exact=[...new Set(scopesFor(exerciseId).filter(s=>s.instanceId===instanceId).map(s=>s.attachmentId))];
+        return exact.length===1?exact[0]:legacyAttachment;
+    };
     const mapped=new Set();
     const addStock=s=>{
         if(!validDeferredInventory(s.inventory)&&resolveLoadInventory(s.inventory).status!=='inventory_ready'||gym.stocks.some(x=>x.id===s.id))return null;
@@ -155,7 +160,7 @@ export function prepareAutomaticGymDraft(source,movementChoices,requiredMovement
             if(!stock)stock=defer('deferred:machine:'+mi+':'+vi,v.label,'machine',l.unit,{
                 ...Object.fromEntries(['minimum','maximum','increment'].filter(k=>l[k]!==undefined).map(k=>[k,l[k]])),
                 ...(conventions?.length===1?{convention:conventions[0]}:{})});
-            c.variants[v.id]={attachment:legacyAttachment,...(stock?{stockId:stock.id}:{})};
+            c.variants[v.id]={attachment:knownAttachment(exerciseId,v.id),...(stock?{stockId:stock.id}:{})};
         }
     }
     for(const issue of source.issues){
@@ -192,7 +197,12 @@ export function prepareAutomaticGymDraft(source,movementChoices,requiredMovement
             s=bar?gym.stocks.find(s=>s.id==='deferred:bar:'+bar):null;
             if(!s)s=defer('deferred:movement:'+index,m.name??m.id,'movement',null,mode?{convention:mode}:{});
         }
-        if(s)gym.bindings[m.id]={stockId:s.id,name:s.label,attachment:legacyAttachment};
+        if(s){
+            const exact=scopesFor(m.id).filter(x=>!mode||x.loadingConvention===mode);
+            const instances=[...new Set(exact.map(x=>x.instanceId))];
+            const variantId=instances.length===1?instances[0]:'reviewed';
+            gym.bindings[m.id]={stockId:s.id,name:s.label,variantId,attachment:knownAttachment(m.id,variantId)};
+        }
     }
     return gym;
 }
@@ -252,9 +262,30 @@ export async function reviewInitialTransferSettings(storage,{ownership,baseCatal
             blockers.push('LEGACY_PROFILE_DISPLAY_UNIT_SOURCE_REPAIR_REQUIRED');
         if(stock.gyms.some(g=>g.issues.some(i=>i.kind==='rack')))
             blockers.push('LEGACY_RACK_SOURCE_REPAIR_REQUIRED');
+        // Identity-only observations. These are not verified progression
+        // receipts or available stock. Exact old attachment scope is reused
+        // only when completed sets consistently recorded that scope.
+        const scopeKey=s=>key(s)&&!['__legacy_machine__','__unknown_gym__'].includes(s);
+        const historyScopes=new Map();
+        for(const record of Array.isArray(data.history)?data.history:[]){
+            for(const [legacyExerciseId,perf] of Object.entries(object(record?.perf)?record.perf:{})){
+                for(const set of Array.isArray(perf?.sets)?perf.sets:[]){
+                    if(set?.done!==true||set.warm||set.sub)continue;
+                    const values=xs=>[...new Set(xs.filter(v=>v!==undefined&&v!==null))];
+                    const gymIds=values([record.gymId,perf.gymId,set.gymId]),attachments=values([perf.attachmentId,set.attachmentId,perf.prescription?.attachmentId]),
+                        modes=values([perf.loadingMode,set.loadingMode,perf.prescription?.loadingMode]);
+                    const instanceId=set.machineInstanceId??perf.machineInstanceId;
+                    if(gymIds.length!==1||!scopeKey(gymIds[0])||!scopeKey(instanceId)||attachments.length!==1||
+                        !scopeKey(attachments[0])||modes.length!==1||!key(modes[0])||!key(legacyExerciseId))continue;
+                    const scope={legacyExerciseId,instanceId,attachmentId:attachments[0],loadingConvention:modes[0]};
+                    const list=historyScopes.get(gymIds[0])??new Map();
+                    list.set(JSON.stringify(scope),scope);historyScopes.set(gymIds[0],list);
+                }
+            }
+        }
         const proposal={schemaVersion:1,sourceFingerprint:captured.packet.sourceFingerprint,continuityFingerprint,
             gym:{defaultGymId:stock.defaultGymId,sourceUnit:captured.packet.unit,gyms:stock.gyms.map(({gymId,label,equipment,stocks,machineVariants,issues})=>
-                ({gymId,label,equipment,stocks,machineVariants,issues}))},
+                ({gymId,label,equipment,stocks,machineVariants,issues,historyScopes:[...(historyScopes.get(gymId)?.values()??[])]}))},
             requiredMovements,movementChoices,
             injuries:{count:captured.packet.injuryLog.length},
             profile:{present:profilePresent,currentWeight:empty(data.bodyweight)?null:{value:data.bodyweight,unit:data.unit??null},

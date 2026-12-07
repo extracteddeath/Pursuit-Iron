@@ -73,7 +73,10 @@ test('automatic equipment draft preserves exact evidence and leaves only real un
         instances:[{id:'curl-A',label:'Seated Curl',active:true}]};
     const raw=JSON.stringify(data),storage={getItem:k=>k==='wpb:v1'?raw:null,setItem(){throw Error('read-only');}};
     const captured=await captureLegacySettings(storage),review=await reviewLegacyGymStock(captured);
-    const source=review.gyms[0],before=JSON.stringify(source);
+    const source={...review.gyms[0],historyScopes:[
+        {legacyExerciseId:'machine-press',instanceId:'A',attachmentId:'none',loadingConvention:'machine_stack'},
+        {legacyExerciseId:'seated-curl',instanceId:'curl-A',attachmentId:'none',loadingConvention:'machine_stack'}
+    ]},before=JSON.stringify(source);
     const ids={'machine-press':'machine_press','seated-curl':'seated_leg_curl'};
     const movementChoices=['machine_press','seated_leg_curl','barbell_bench','incline_smith','db_curl','pullup','cable_curl'].map(id=>({id,name:id}));
     const requiredMovements=movementChoices.map((m,i)=>({...m,loadingConventions:[['machine_stack','machine_stack','barbell_total','smith_total','dumbbell_per_hand','bodyweight','cable_stack'][i]]}));
@@ -82,7 +85,8 @@ test('automatic equipment draft preserves exact evidence and leaves only real un
     assert.equal(press.exerciseId,'machine_press');
     assert.equal(press.variants.A.stockId,'machine:machine-press:A');
     assert.deepEqual(draft.stocks.find(s=>s.id===press.variants.A.stockId).inventory,{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5});
-    assert.equal(press.variants.A.attachment,'legacy-unspecified');
+    assert.equal(press.variants.A.attachment,'none','Exact recorded attachment remains comparable');
+    assert.equal(press.variants.B.attachment,'legacy-unspecified');
     assert.equal(draft.stocks.find(s=>s.id===press.variants.B.stockId).inventory.kind,'deferred','Retain retired identity without inventing stock');
     assert.equal(draft.stocks.find(s=>s.id===draft.machineChoices['seated-curl'].variants['curl-A'].stockId).inventory.kind,'deferred','No fabricated seated curl inventory');
     assert.equal(draft.bindings.barbell_bench.stockId,'bar:barbell');

@@ -206,7 +206,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
     const [entryError,setEntryError]=useState(null),[continuousReviews,setContinuousReviews]=useState({});
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
     const [sharedEffort,setSharedEffort]=useState('');
-    const [recommendedReview,setRecommendedReview]=useState(false);
+    const [recommendedReview,setRecommendedReview]=useState(false),[showTechnical,setShowTechnical]=useState(false);
     const [pairDiagnostics,setPairDiagnostics]=useState([]);
     const [archiveDrafts,setArchiveDrafts]=useState(false);
     const [calendars,setCalendars]=useState({}),[continuity,setContinuity]=useState(null);
@@ -231,7 +231,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
     ]});
     const preview=async(recommended=false)=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setRecommendedReview(recommended===true);setProgramming(null);resetContinuity();
+        running.current=true;setBusy(true);setRecommendedReview(recommended===true);setShowTechnical(false);setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
             const intent={inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
@@ -386,6 +386,15 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
         });
         setProgramming(null);resetContinuity();
     };
+    if(isolated&&recommendedReview&&!showTechnical&&settingsReview?.status==='initial_transfer_settings_review'&&continuityIntent&&reviewAssembly&&saveAssembly)
+        return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,'data-compact-upgrade-review':true,children:[
+            _jsx('h2',{children:'Your upgrade is being prepared'}),
+            _jsx('p',{children:'Saved programs, history, supported prescriptions and settings are preserved. Review only information that cannot be transferred safely.'}),
+            _jsx('p',{'data-transfer-continuity-review':true,children:'Next workout continuity verified'}),
+            _jsx(InitialTransferSettingsPanel,{review:settingsReview,continuityIntent,reviewAssembly,saveAssembly,onSaved,onBusyChange:setSettingsBusy,automaticReview:true},settingsReview.reviewFingerprint),
+            _jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:()=>setShowTechnical(true),children:'Inspect detailed review'}),
+            _jsx(UiAction,{variant:'text',disabled:reviewLocked,onClick:review,children:'Review again'})
+        ]});
     return _jsxs('div',{className:'wpb-backup-device-note','data-engine-transfer-inventory':true,children:[
         _jsx('strong',{children:isolated?'Review your upgrade':'Training engine'}),
         _jsx('p',{children:isolated?'Check your saved training and any choices that need your attention. Nothing changes until you approve.':'A newer training engine is available. Review what will carry over before you switch.'}),

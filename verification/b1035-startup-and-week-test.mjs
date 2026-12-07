@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { staticModuleGraph, startupModuleGraph, withPreloads, PRELOAD_START } from '../scripts/module-graph.mjs';
+import { staticModuleGraph, startupModuleGraph, releaseRuntimeFiles, withPreloads, PRELOAD_START } from '../scripts/module-graph.mjs';
 // B1035: startup and consistency.
 const index = fs.readFileSync('index.html', 'utf8');
 const app = fs.readFileSync('modules/App.js', 'utf8');
@@ -11,9 +11,13 @@ const css = fs.readFileSync('app.css', 'utf8');
 const bootGraph = staticModuleGraph(index);
 assert.ok(!bootGraph.includes('modules/App.js'), 'Incumbent evaluation stays behind the authority gate');
 const graph = startupModuleGraph(index);
-assert.ok(graph.includes('modules/App.js'), 'Guarded application is fetched in parallel');
-for (const file of staticModuleGraph(index, 'modules/App.js'))
-    assert.ok(graph.includes(file), 'Guarded application dependency preloaded: ' + file);
+assert.ok(!graph.includes('modules/App.js'), 'Incumbent stays out of replacement startup preload');
+assert.ok(!index.includes('<link rel="modulepreload" href="./modules/App.js">'), 'No eager incumbent fetch after handoff');
+for (const file of staticModuleGraph(index, 'rewrite-engine/browser-training-entry.mjs'))
+    assert.ok(graph.includes(file), 'Replacement dependency preloaded: ' + file);
+const runtime = new Set(releaseRuntimeFiles(index));
+for (const file of staticModuleGraph(index, 'modules/App.js').filter(f=>f!=='modules/App.js'))
+    assert.ok(runtime.has(file), 'Guarded incumbent dependency retained for offline recovery: ' + file);
 assert.ok(graph.length > 100 && graph[0] === 'modules/main.js', 'graph starts at main.js and covers the app');
 assert.equal(withPreloads(index), index, 'modulepreload list matches the current import graph');
 for (const file of graph) assert.ok(index.includes(`<link rel="modulepreload" href="./${file}">`), 'preloaded: ' + file);

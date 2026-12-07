@@ -2888,7 +2888,7 @@ try {
             return {alpha:ctx.getImageData(0,0,1,1).data[3],
                 image:paint.backgroundImage,
                 doneHeight:done?.getBoundingClientRect().height||0,
-                rows:rows.length,activeDisabled:active?.disabled,
+                rows:rows.length,activeDisabled:active?.disabled,activeLabel:active?.getAttribute('aria-label'),
                 availableDisabled:available?.disabled,
                 minRowHeight:Math.min(...rows.map(x=>x.getBoundingClientRect().height)),
                 titleWhiteSpace:longTitle?getComputedStyle(longTitle).whiteSpace:null,
@@ -2897,10 +2897,17 @@ try {
         });
         assert.ok(switcherR21.alpha===255 && switcherR21.image==='none' &&
             switcherR21.doneHeight>=44 && switcherR21.rows===7 &&
-            switcherR21.activeDisabled===true && switcherR21.availableDisabled===false &&
+            switcherR21.activeDisabled===false && /currently active\. View current training$/.test(switcherR21.activeLabel??'') && switcherR21.availableDisabled===false &&
             switcherR21.minRowHeight>=70-.001 && switcherR21.titleWhiteSpace==='normal' &&
             switcherR21.titleTextOverflow!=='ellipsis' && !switcherR21.clipped,
             'R21 switcher retains working program-state semantics with readable names: '+JSON.stringify(switcherR21));
+        const beforeActiveChoice=await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('wpb:v1'));return {saved:s.saved,cycles:s.cycles??[],history:s.history??[]};});
+        await page.click('.wpb-switcher-row[data-state="active"]');
+        await page.waitForSelector('.wpb-switcher-sheet',{hidden:true});
+        assert.deepEqual(await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('wpb:v1'));return {saved:s.saved,cycles:s.cycles??[],history:s.history??[]};}),beforeActiveChoice,
+            'Viewing current training cannot change saved programming, cycle position or workout history');
+        await page.click('button[aria-label="Switch program"]');
+        await page.waitForSelector('.wpb-switcher-sheet .wpb-switcher-row');
         if (width===430) await page.screenshot({path:path.join(root,'verification/b831-m3-program-switcher-phone.png')});
         await page.$eval('.wpb-switcher-sheet',sheet=>{
             const sizes=[sheet,...sheet.querySelectorAll('*')].filter(el=>el instanceof HTMLElement)

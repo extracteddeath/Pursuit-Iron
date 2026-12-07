@@ -1311,7 +1311,7 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
     const completed=blockWeeks.filter(w=>w.status==='completed').length;
     const boundary=plan.weeks.every(w=>w.status==='completed');
     const evidence=comparison?.blocks.find(b=>b.blockId===week?.blockId);
-    return h(UiCard,{as:'section',className:'wpb-rewrite-card','data-coach-workspace':mode.preset},
+    return h(UiCard,{as:'section',className:'wpb-rewrite-card','data-coach-workspace':mode.preset,'data-coach-evidence':evidence?'reviewed':'not_reviewed'},
         h('div',{className:'wpb-rewrite-setting-summary'},h('h2',null,mode.presetTitle),mode.customized&&h(UiTag,null,'Custom permissions')),
         h('p',{className:'wpb-rewrite-support'},mode.preset==='auto_coach'?'Evidence-led continuation within your reviewed permissions.':'Continue training with future changes under your direction.'),
         h('h3',null,phaseTitle(week?.phase)),

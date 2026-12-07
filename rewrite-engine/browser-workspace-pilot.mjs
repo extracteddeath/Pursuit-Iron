@@ -1081,11 +1081,14 @@ export async function runBrowserAutoCoachPilot(){
             check(intent.textContent.includes('Split')&&intent.textContent.includes('Volume approach'),'coach displays saved preferences separately from permissions');
             const beforeEvidence=structuredClone(await store.read());
             (await waitFor(()=>button('Review training evidence'),'review coach evidence')).click();
-            await waitFor(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false','coach evidence read settled');
+            await waitFor(()=>host.querySelector('[data-coach-evidence="reviewed"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','coach evidence read settled with current comparison');
             check(same(beforeEvidence,await store.read()),'evidence read cannot modify training');
             await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
             check(host.querySelector('[data-coach-summary]').textContent.includes('Next assessment at a completed training boundary.'),'unassessed plan does not claim assessment');
-            const permissionGrid=await waitFor(()=>host.querySelector('.wpb-rewrite-permission-grid'),'coach permission controls');
+            const permissionGrid=await waitFor(()=>{
+                const grid=host.querySelector('.wpb-rewrite-permission-grid'),boxes=grid?[...grid.querySelectorAll('input[type="checkbox"]')]:[];
+                return boxes.length&&boxes.every(b=>!b.disabled)?grid:null;
+            },'interactive coach permission controls');
             const toggles=[...permissionGrid.querySelectorAll('input[type="checkbox"]')];
             const checked=toggles.map(x=>x.checked);
             toggles[0].click();

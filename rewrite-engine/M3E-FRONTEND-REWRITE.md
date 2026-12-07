@@ -109,3 +109,5 @@ Artifact 16067830192 from accepted 9eebbb6 contains 20 inspected screenshots: or
 
 ### Authored strength intent during creation
 The split and day-count controls previously reset all lift anchors. Topology editing now retains authored day numbers and set prescriptions, reports missing days and blocks actual construction until explicitly reassigned or removed. Invalid partial assignments remain resumable in the tab draft. Review displays placements, including day intent. No engine authority or progression changes. General future-block preference editing must use a separate revision-bound queue plus reviewed construction/acceptance; do not alter the current plan's preference fingerprint or completed prescriptions.
+
+At 09c31ad the migration browser stopped at `custom permission choice` after the newly added evidence read. The pilot had waited only for the previous idle DOM, not the actual comparison result; the next click could target a disabled checkbox. The correction requires a current block comparison marker plus settled command and enabled permission controls, with the original state-change and exact undo assertions retained.

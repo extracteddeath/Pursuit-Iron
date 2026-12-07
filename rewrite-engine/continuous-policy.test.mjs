@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
-import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint,validateWorkspace} from './plan-operations.mjs';
+import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 const preferences={split:'upper_lower',focus:['triceps']};
 const config=(preset='guided',overrides={})=>continuousPreset(preset,overrides).configuration;
 const construction=(id='h1',sets=3,phase='hypertrophy_accumulation')=>({
@@ -163,4 +164,48 @@ test('authorized optional pairs carry into a continuous renewal without touching
     assert.ok(advisory.weeks.every(x=>x.sessions[0].pairs.length===1));
     assert.equal((await accept(existing,r)).status,'operation_applied_for_persistence');
     assert.deepEqual(existing,before);
+});
+
+ test('future limit draft is a reviewed durable metadata transaction and cannot change present programming',async()=>{
+    const initial=empty(),r=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:config('auto_coach'),
+        construction:construction(),recordConstructionRecipe:true});
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const w=(await accept(initial,r)).workspace,before=structuredClone(w);
+    const draftRequest=update(w,'configure_future_intent',{futureIntent:{action:'save_draft',minutes:60,barbellCap:2}});
+    const review=await reviewPlanOperation(w,draftRequest);
+    assert.equal(review.status,'operation_review',JSON.stringify(review));
+    assert.equal(review.proposal.transition.mayAffectRenewal,false);
+    assert.deepEqual(review.proposal.plan.futureBlockIntent.before,{minutes:30,barbellCap:0});
+    assert.deepEqual(review.proposal.plan.futureBlockIntent.proposed,{minutes:60,barbellCap:2});
+    assert.deepEqual(w,before);
+    assert.deepEqual(review.proposal.plan.weeks,w.plans[0].weeks);
+    assert.deepEqual(review.proposal.plan.preferences,w.plans[0].preferences);
+    assert.deepEqual(review.proposal.plan.constructionRecipe,w.plans[0].constructionRecipe);
+    const forged=structuredClone(review);forged.proposal.plan.weeks[0].sessions[0].exercises[0].sets=1;
+    forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.equal((await accept(w,forged)).reason,'FUTURE_INTENT_REVIEW_CHANGED');
+    const unsupported=await reviewPlanOperation(w,{...draftRequest,futureIntent:{action:'save_draft',split:'ppl'}});
+    assert.equal(unsupported.reason,'UNSUPPORTED_FUTURE_INTENT_FIELD');
+    const stale={...w,revision:w.revision+1};assert.equal((await accept(stale,review)).reason,'STALE_REVIEW');
+    let saved=structuredClone(w);
+    const store={read:async()=>structuredClone(saved),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==saved.revision||expected.fingerprint!==await fingerprint(saved))return false;
+        saved=structuredClone(next);return true;
+    }};
+    const committed=await commitPlanReview(store,review,{accepted:true,fingerprint:review.approvalFingerprint},'future-draft');
+    assert.equal(committed.status,'transaction_committed',JSON.stringify(committed));
+    assert.equal(validateWorkspace(saved),true);
+    assert.deepEqual(saved.plans[0].weeks,w.plans[0].weeks);
+    const discard=await reviewPlanOperation(saved,update(saved,'configure_future_intent',{futureIntent:{action:'discard_draft'}}));
+    assert.equal(discard.status,'operation_review');
+    assert.equal(discard.proposal.plan.futureBlockIntent,undefined);
+    const removed=await commitPlanReview(store,discard,{accepted:true,fingerprint:discard.approvalFingerprint},'discard-draft');
+    assert.equal(removed.status,'transaction_committed');
+    assert.equal(saved.plans[0].futureBlockIntent,undefined);
+    const undone=await undoPlanCommit(store,{operationId:'discard-draft',undoId:'undo-draft-discard',accepted:true,expectedWorkspaceRevision:saved.revision});
+    assert.equal(undone.status,'transaction_undone');
+    assert.deepEqual(saved.plans[0].futureBlockIntent,review.proposal.plan.futureBlockIntent);
+    assert.deepEqual(saved.plans[0].weeks,w.plans[0].weeks);
+    assert.deepEqual(saved.history,w.history);
 });

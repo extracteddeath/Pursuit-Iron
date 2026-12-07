@@ -6509,8 +6509,6 @@ background:var(--pi-color-card)!important;
    one primary action with its two quiet alternatives side by side. */
 #root .wpb .wpb-home .wpb-home-hero .wpb-home-session-summary{display:block;width:100%;min-height:0;padding:0;border:0;background:none;color:inherit;font-weight:400;text-align:left;justify-content:flex-start;}
 #root .wpb .wpb-home .wpb-home-hero .wpb-home-up-kicker{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
-#root .wpb .wpb-home .wpb-home-hero .wpb-home-workout-title{margin:0 0 4px;font-size:1.75rem;line-height:1.15;font-weight:750;overflow-wrap:anywhere;}
-#root .wpb .wpb-home .wpb-home-hero .wpb-home-workout-context{margin:0 0 6px;color:var(--wpb-theme-text);opacity:.8;font-size:.8125rem;line-height:1.35;font-weight:600;overflow-wrap:anywhere;}
 #root .wpb .wpb-home .wpb-home-hero .wpb-home-up-block{display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:0 10px;border-radius:999px;background:var(--pi-m3e-secondary-container,var(--wpb-theme-accent-dim));color:var(--pi-m3e-on-secondary-container,var(--wpb-theme-accent-ink));font-size:0.75rem;font-weight:700;}
 #root .wpb .wpb-home .wpb-home-hero .wpb-home-up-muscles{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0;padding:0;list-style:none;}
 #root .wpb .wpb-home .wpb-home-hero .wpb-home-up-muscles>li{min-height:28px;display:inline-flex;align-items:center;padding:0 12px;border-radius:999px;background:color-mix(in srgb,var(--wpb-theme-text) 9%,transparent);font-size:0.8125rem;font-weight:650;}

@@ -6,7 +6,7 @@ import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {addCalendarDays,dayNumber} from './training-calendar.mjs';
-import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
@@ -1535,7 +1535,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
     const days=builderDays(q.split,q.count);
     const currentRequest=normalizeBuilderChoices(q);
     const failure=failedReview?.key===JSON.stringify(currentRequest)?failedReview.report:null;
-    const setSplit=split=>setQ(old=>({...old,split,count:BUILDER_SPLITS[split].includes(old.count)?old.count:BUILDER_SPLITS[split][0],anchors:[]}));
+    const unassigned=unresolvedBuilderAnchors(q);
+    const setSplit=split=>setQ(old=>editBuilderTopology(old,split,BUILDER_SPLITS[split].includes(old.count)?old.count:BUILDER_SPLITS[split][0]));
     const setOperation=operation=>setQ(old=>({...old,operation,goal:operation==='create_continuous'?old.goal:'manual',phases:operation==='create_program'?old.phases.slice(0,1):old.phases}));
     const strategy=coachPhaseOptions().find(x=>x.goal===q.goal);
     const rotation=q.operation==='create_continuous'&&!!strategy;
@@ -1554,6 +1555,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         const normalized=normalizeBuilderChoices(q);
         if(normalized.status!=='builder_ready'){
             const message=!q.name.trim()?'Enter a plan name in Direction.':
+                unassigned.length?'Reassign the '+unassigned.length+' required lift exposures in Lifts & blocks. No lifts were removed.':
                 !Number.isInteger(q.minutes)||q.minutes<40||q.minutes>240?'Choose 40–240 minutes per workout in Schedule & equipment.':
                 !Number.isInteger(q.barbellCap)||q.barbellCap<0||q.barbellCap>12?'Choose 0–12 barbell exercises per day in Schedule & equipment.':
                 !q.equipment.length?'Select available equipment in Schedule & equipment.':
@@ -1580,7 +1582,9 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         group('Weekly schedule',[
         grid(
         choose('Weekly split',q.split,Object.keys(BUILDER_SPLITS).map(value=>({value,label:publicSplitName(value)})),setSplit),
-        choose('Days per week',q.count,BUILDER_SPLITS[q.split].map(n=>({value:n,label:String(n)})),v=>setQ(old=>({...old,count:Number(v),anchors:[]})))),
+        choose('Days per week',q.count,BUILDER_SPLITS[q.split].map(n=>({value:n,label:String(n)})),v=>setQ(old=>editBuilderTopology(old,old.split,Number(v))))),
+        q.anchors.length>0&&h('p',{className:'wpb-rewrite-support'},'Your '+q.anchors.length+' required lift exposures remain assigned to their saved day numbers. Check their placement under Lifts & blocks after changing your schedule.'),
+        unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},unassigned.length+' required lift exposures need a new training day. None have been removed.'),
         h('div',{className:'wpb-rewrite-day-sequence','aria-label':'Weekly workout order'},days.map((d,i)=>h('div',{key:d.id},h('small',null,'Day '+(i+1)),h('strong',null,label(d.intent))))),
         grid(num('Maximum minutes per workout',q.minutes,40,240,v=>update('minutes',v)),
         num('Maximum barbell exercises per day',q.barbellCap,0,12,v=>update('barbellCap',v)))]),
@@ -1611,6 +1615,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             action('Remove exclusion',()=>update('excludedExerciseIds',q.excludedExerciseIds.filter(x=>x!==id)),busy)))]),
         group('Required strength lifts',[
         h('p',null,'Choose exact lift exposures by training day. Unlisted lifts are not required anchors.'),
+        unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},'Reassign or explicitly remove the '+unassigned.length+' exposures whose saved days are no longer in the schedule.'),
         choose('Strength style',q.strengthStyle,values(['straight_curve','top_backoff']),v=>update('strengthStyle',v)),
         choose('Training day',days.some(d=>d.id===lift.dayId)?lift.dayId:days[0]?.id,days.map(d=>({value:d.id,label:d.id+' · '+label(d.intent)})),v=>setLift(old=>({...old,dayId:v}))),
         choose('Exercise',lift.exerciseId,[{value:'',label:'Choose a lift'},...lifts],v=>setLift(old=>({...old,exerciseId:v}))),
@@ -1618,8 +1623,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         choose('Exposure role',lift.role,values(['primary_strength','secondary_strength']),v=>setLift(old=>({...old,role:v}))),
         action('Add lift exposure',()=>update('anchors',[...q.anchors,{...lift,dayId:days.some(d=>d.id===lift.dayId)?lift.dayId:days[0].id}]),
             busy||!lift.exerciseId||q.excludedExerciseIds.includes(lift.exerciseId)||!Number.isSafeInteger(lift.sets)||lift.sets<1||lift.sets>8||q.anchors.some(a=>a.dayId===(days.some(d=>d.id===lift.dayId)?lift.dayId:days[0]?.id)&&a.exerciseId===lift.exerciseId)),
-        q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'),
-            choose('Move '+label(a.exerciseId)+' exposure',a.dayId,days.filter(d=>d.id===a.dayId||!q.anchors.some((b,j)=>j!==i&&b.dayId===d.id&&b.exerciseId===a.exerciseId)).map(d=>({value:d.id,label:d.id+' · '+label(d.intent)})),
+        q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day')),
+            choose('Move '+label(a.exerciseId)+' exposure',a.dayId,[...(!days.some(d=>d.id===a.dayId)?[{value:a.dayId,label:'Choose a new day ('+a.dayId+' unavailable)'}]:[]),...days.filter(d=>d.id===a.dayId||!q.anchors.some((b,j)=>j!==i&&b.dayId===d.id&&b.exerciseId===a.exerciseId)).map(d=>({value:d.id,label:d.id+' · '+label(d.intent)}))],
                 v=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,dayId:v}:b))),
             action('Remove exposure',()=>update('anchors',q.anchors.filter((_,j)=>i!==j)),busy)))]),
         group('Training blocks',[
@@ -1638,6 +1643,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 h('div',null,h('dt',null,'Weekly split'),h('dd',null,publicSplitName(q.split))),
                 h('div',null,h('dt',null,'Equipment types'),h('dd',null,q.equipment.length)),
                 h('div',null,h('dt',null,'Required lift exposures'),h('dd',null,q.anchors.length))),
+            unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},'Required lift assignments need review before construction.'),
+            q.anchors.length>0&&h('details',null,h('summary',null,'Required lift placements'),h('ul',null,q.anchors.map(a=>h('li',{key:a.dayId+':'+a.exerciseId},a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day'))))),
             h('h4',null,'Training blocks'),h('ul',null,q.phases.map((p,i)=>h('li',{key:i},phaseTitle(p.phase)+' · '+(p.weeks===''?'Weeks not set':p.weeks+' weeks')))),
             h('p',null,'Focused muscles: '+(Object.entries(q.musclePriorities).filter(([,priority])=>['high','specialization','primary'].includes(priority)).map(([id])=>label(id)).join(', ')||'No explicit focus')),
             h('p',null,'Excluded exercises: '+q.excludedExerciseIds.length+' · '+(q.automaticPairing==='none'?'No automatic pairing':label(q.automaticPairing))),

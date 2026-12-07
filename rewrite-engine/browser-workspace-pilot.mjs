@@ -135,6 +135,13 @@ export async function runBrowserWorkspacePilot(){
                 await chooseLift('d1','back_squat');
                 await chooseLift('d2','incline_db_press');
                 await chooseLift('d3','back_squat');
+                await stage(1);
+                change(field('Days per week'),4);
+                await waitFor(()=>field('Days per week').value==='4','expanded schedule');
+                change(field('Days per week'),3);
+                await waitFor(()=>field('Days per week').value==='3','restored schedule');
+                await stage(3);
+                check([...host.querySelectorAll('.wpb-rewrite-builder button')].filter(el=>el.textContent==='Remove exposure').length===4,'schedule edits retain authored lift exposures');
                 await navigateTrainingPage(document,'Home');
                 await navigateTrainingPage(document,'Program');
                 await waitFor(()=>field('Plan name')?.value==='Browser automatic plan','builder choices survive a route change');

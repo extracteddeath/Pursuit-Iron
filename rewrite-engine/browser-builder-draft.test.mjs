@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {openBuilderDraftStore,PLAN_BUILDER_DRAFT_KEY} from './browser-builder-draft.mjs';
-import {normalizeBuilderChoices} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 
 const inMemoryStorage=()=>{
     const entries=new Map();
@@ -57,4 +57,20 @@ test('guided creation stage persists without authorizing construction or crossin
     assert.equal(store.write({...draft,step:5}),false);
     assert.equal(store.write({...draft,step:-1}),false);
     assert.deepEqual(store.read(),draft);
+});
+
+ test('schedule edits never silently remove authored strength exposure and require reassignment before construction',()=>{
+    const ready={...choices,name:'Bench and squat',minutes:90,equipment:['barbell','bench','rack'],phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[...choices.anchors,{dayId:'d5',exerciseId:'back_squat',sets:3,role:'primary_strength'}]};
+    assert.equal(normalizeBuilderChoices(ready).status,'builder_ready');
+    const reduced=editBuilderTopology(ready,'upper_lower',4);
+    assert.deepEqual(reduced.anchors,ready.anchors);
+    assert.deepEqual(unresolvedBuilderAnchors(reduced),[ready.anchors[1]]);
+    assert.equal(normalizeBuilderChoices(reduced).reason,'INVALID_LIFT_SELECTION');
+    const storage=inMemoryStorage(),scope='workspace-a',draft={choices:reduced,lift,step:3};
+    assert.equal(openBuilderDraftStore({scope,storage}).write(draft),true);
+    assert.deepEqual(openBuilderDraftStore({scope,storage}).read(),draft);
+    const reassigned={...reduced,anchors:reduced.anchors.map(a=>a.dayId==='d5'?{...a,dayId:'d4'}:a)};
+    assert.deepEqual(unresolvedBuilderAnchors(reassigned),[]);
+    assert.equal(normalizeBuilderChoices(reassigned).status,'builder_ready');
+    assert.equal(ready.anchors[1].dayId,'d5');
 });

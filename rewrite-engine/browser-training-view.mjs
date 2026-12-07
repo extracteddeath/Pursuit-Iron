@@ -1,7 +1,7 @@
 import {createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
-import {Play,Pause,Timer,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp} from 'lucide-react';
+import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
@@ -13,7 +13,7 @@ import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
-import {WorkoutRestActions} from '../modules/workout-rest-actions.js';
+import {OriginalRestCard} from '../modules/workout-rest-actions.js';
 import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
@@ -3017,27 +3017,18 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         page!=='Home'&&page!=='Workout'&&active&&h('div',{className:'wpb-rewrite-resume'},
             action('Resume workout',()=>changePage('Workout'),busy,'primary')),
         page==='Workout'&&active?h('footer',{className:'wpb-m3-workout-dock','data-workout-navigation':true,'aria-label':'Workout actions'},
-            (active.timer||clock?.status==='workout_clock_unresolved')&&h('section',{className:'wpb-rest-card wpb-rewrite-rest-card','data-rest-card':true,'aria-label':'Rest timer','data-idle':String(!active.timer),'data-paused':String(clock?.paused===true),'data-ending':String(clock?.status==='workout_clock_ready'&&!clock.paused&&clock.remainingSeconds!==null&&clock.remainingSeconds<=10)},
-                h('div',{className:'wpb-rest-top wpb-m3-rest-readout'},
-                clock?.status==='workout_clock_ready'&&clock.remainingSeconds!==null&&h('span',{className:'wpb-rest-ring','aria-hidden':true},
-                    h('svg',{viewBox:'0 0 36 36'},h('circle',{className:'wpb-rest-ring-track',cx:18,cy:18,r:15,fill:'none',strokeWidth:3}),
-                        active.timer?.control?.maximumMs>0&&h('circle',{cx:18,cy:18,r:15,fill:'none',stroke:'currentColor',strokeWidth:3,pathLength:100,strokeDasharray:100,strokeDashoffset:100-100*Math.min(1,clock.remainingSeconds*1000/active.timer.control.maximumMs),strokeLinecap:'round'})),
-                    h(clock.paused?Pause:Timer,{size:15})),
-                h('div',{className:'wpb-m3-rest-value'},h('h3',null,clock?.paused?'REST PAUSED':clock?.status==='workout_clock_ready'&&clock.remainingSeconds!==null&&clock.remainingSeconds<=10?'NEXT SET SOON':'REST'),
-                clock?.status==='workout_clock_ready'&&clock.remainingSeconds!==null&&h('strong',{className:'mono wpb-rewrite-clock-digits','aria-hidden':true},Math.floor(clock.remainingSeconds/60)+':'+String(clock.remainingSeconds%60).padStart(2,'0'))),
-                h('p',{'data-rest-timer':true,className:'wpb-rewrite-rest-readout'},clock?.status==='workout_clock_ready'?
-                    (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'+(clock.paused?' · Paused':'')):
-                    (clock?.reason?label(clock.reason):'Clock review required'))),
-                clock?.status==='workout_clock_ready'&&active.timer&&h('div',null,
-                    h(WorkoutRestActions,{disabled:busy||clock.remainingSeconds===null,paused:clock.paused===true,
-                        onReset:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')?
-                            ()=>adjustRest(undefined,false,'restart'):undefined,
-                        onPause:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&clock.remainingSeconds>0?
-                            ()=>adjustRest(undefined,false,clock.paused?'resume':'pause'):undefined,
-                        onBump:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')?
-                            delta=>adjustRest(Math.max(0,Math.min(900,clock.remainingSeconds+delta))):undefined,
-                        onSkip:()=>adjustRest(undefined,true)}),
-                    !active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&
+            clock?.status==='workout_clock_ready'&&active.timer&&clock.remainingSeconds!==null?h(OriginalRestCard,{
+                rest:clock.remainingSeconds,restMax:Math.ceil((active.timer.control?.maximumMs??(active.timer.deadline-active.timer.startedAt))/1000),
+                paused:clock.paused===true,focus:focusMode,narrowSet:true,palette:THEMES[frameTheme].palette,
+                formattedTime:Math.floor(clock.remainingSeconds/60)+':'+String(clock.remainingSeconds%60).padStart(2,'0'),
+                exactCountdown:true,disabled:busy,
+                onReset:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')?
+                    ()=>adjustRest(undefined,false,'restart'):undefined,
+                onPause:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&clock.remainingSeconds>0?
+                    ()=>adjustRest(undefined,false,clock.paused?'resume':'pause'):undefined,
+                onBump:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')?
+                    delta=>adjustRest(Math.max(0,Math.min(900,clock.remainingSeconds+delta))):undefined,
+                onSkip:()=>adjustRest(undefined,true)},!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&
                         h('details',null,h('summary',null,'Set rest time'),
                         h('form',{key:JSON.stringify(active.timer),onSubmit:e=>{
                             e.preventDefault();
@@ -3046,9 +3037,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         }},
                         h('label',null,'Set remaining rest (seconds)',h(UiField,{name:'remainingSeconds',type:'number',
                             min:0,max:900,step:1,required:true,disabled:busy,defaultValue:clock.remainingSeconds})),
-                        action('Apply rest time',undefined,busy,'tonal',{type:'submit'})))),
-                clock?.status==='workout_clock_ready'&&clock.remainingSeconds!==null&&active.timer?.control?.maximumMs>0&&h('div',{className:'wpb-m3-original-rest-track',role:'progressbar','aria-label':'Rest remaining','aria-valuemin':0,'aria-valuemax':Math.ceil(active.timer.control.maximumMs/1000),'aria-valuenow':Math.min(clock.remainingSeconds,Math.ceil(active.timer.control.maximumMs/1000))},h('div',{style:{width:100*Math.min(1,clock.remainingSeconds*1000/active.timer.control.maximumMs)+'%'}})),
-                clock?.status==='workout_clock_unresolved'&&h('div',null,
+                        action('Apply rest time',undefined,busy,'tonal',{type:'submit'})))):
+                (active.timer||clock?.status==='workout_clock_unresolved')&&h('section',{className:'wpb-rewrite-rest-card','aria-label':'Rest timer'},
+                    h('p',{'data-rest-timer':true},clock?.reason?label(clock.reason):'Clock review required'),
+                    clock?.status==='workout_clock_unresolved'&&h('div',null,
                     h('p',null,label(clock.reason)),
                     action('Restart remaining rest',()=>recover('restart_remaining'),busy),
                     active.rows.some(r=>r.kind==='extension'&&r.status==='pending')||active.timer?.executionGroupId&&active.timer.nextRowId?

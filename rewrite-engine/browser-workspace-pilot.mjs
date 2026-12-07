@@ -750,7 +750,7 @@ export async function runBrowserWorkspacePilot(){
             const originalRestActions=host.querySelector('.wpb-rest-actions');
             check(originalRestActions&&['Reduce rest by 15 seconds','Add 15 seconds to rest','Restart rest','Pause rest','Skip rest'].every(name=>{
                 const control=originalRestActions.querySelector('button[aria-label="'+name+'"]');
-                return control&&!control.disabled&&control.getBoundingClientRect().width>0;
+                return control&&!control.disabled&&control.getBoundingClientRect().width>=47.9&&control.getBoundingClientRect().height>=47.9;
             }),'original rest actions expose the guarded adjustment and dismissal commands');
             const restInput=await waitFor(()=>[...host.querySelectorAll('input')].find(i=>i.name==='remainingSeconds'&&!i.disabled),'rendered manual rest adjustment');
             restInput.value='75';restInput.form.requestSubmit();

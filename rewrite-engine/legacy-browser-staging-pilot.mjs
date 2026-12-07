@@ -389,12 +389,25 @@ try{
                     // optional Focus footer; use the existing working-set owner.
                     if(await target.$('.wpb-workout[data-focus-mode="true"] [aria-label="Exit focused mode"]'))
                         await target.click('[aria-label="Exit focused mode"]');
+                    // Close the real initial readiness and per-session warm-up surfaces using
+                    // their public controls, without permanently hiding the warm-up preference.
+                    // This disposable original workspace is isolated from the activated source.
+                    if(await target.$('.wpb-readiness-skip')){
+                        await target.click('.wpb-readiness-skip');
+                        await target.waitForSelector('.wpb-readiness-dialog',{hidden:true,timeout:30000});
+                    }
+                    if(await target.$('.wpb-warmup-finish')){
+                        await target.click('.wpb-warmup-finish');
+                        await target.waitForSelector('.wpb-warmup-card',{hidden:true,timeout:30000});
+                    }
                     // Capture the actual isolated original using the same recovered archive
                     // and viewport flags as the activated comparison. No mock UI.
                     if(screenshotDir){
                         for(const width of [393,320,840]){
                             await target.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                             await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
+                            assert.equal(await target.$('.wpb-readiness-dialog'),null,'readiness must not obscure comparison');
+                            assert.equal(await target.$('.wpb-warmup-card'),null,'session warm-up must not obscure the set table');
                             await capture(target,'recovered-original-workout-'+width);
                         }
                         await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -421,6 +434,15 @@ try{
                         const sets=(w?.data??[]).flatMap(e=>e.sets??[]).filter(s=>s.done&&!s.warm&&!s.sub);
                         return sets.length===n&&sets.some(s=>Number(s.weight)===20&&Number(s.reps)===8);
                     },{timeout:30000},logged);
+                    if(screenshotDir){
+                        await target.waitForSelector('.wpb-rest-card',{visible:true,timeout:30000});
+                        for(const width of [393,320,840]){
+                            await target.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                            await target.waitForSelector('.wpb-rest-card',{visible:true,timeout:30000});
+                            await capture(target,'recovered-original-rest-'+width);
+                        }
+                        await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    }
                     const savedOriginalWorkout=await durable();
                     assert.equal(savedOriginalWorkout.programId,expected.pinnedId);
                     await target.reload({waitUntil:'load'});
@@ -574,6 +596,42 @@ try{
             assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes withhold original archive');
             assert.deepEqual(await snapshot(),recovered,'refused recovery does not modify active workout');
             console.log('ORIGINAL_POST_ACTIVATION_REFUSAL',JSON.stringify({activeWorkout:true,archiveWithheld:true,sourceUnchanged:true}));
+            if(route==='recommended'){
+                // The earlier equality/refusal assertions remain intact. Now log one actual set
+                // in this disposable activated fixture for a like-state active-rest comparison.
+                await navigate(page,'Home');await click('Resume workout');await visible('[data-row-id]');
+                const first='[data-row-status="pending"][data-row-kind="working"][data-active="1"]';
+                await visible(first+' button[aria-label="Complete set"]');
+                await page.$eval(first+' input[name="reps"]',el=>{
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'8');
+                    el.dispatchEvent(new Event('input',{bubbles:true}));
+                });
+                await page.click(first+' button[aria-label="Complete set"]');
+                await visible('[data-workout-navigation] [data-rest-card]');
+                const logged=await snapshot();
+                assert.equal(logged.raw,raw);assert.deepEqual(logged.workspace.gymRegistry,recovered.workspace.gymRegistry);
+                assert.equal(logged.workspace.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,1);
+                assert.equal(logged.workspace.activeWorkout.rows.find(r=>r.status==='performed'&&r.kind==='working').actual.reps,8);
+                const restLayouts=[];
+                for(const width of [393,320,840]){
+                    await workoutViewport(width);
+                    const layout=await page.evaluate(()=>{
+                        const dock=document.querySelector('[data-workout-navigation]'),card=dock?.querySelector('[data-rest-card]');
+                        const main=document.querySelector('main'),box=el=>el.getBoundingClientRect();
+                        const actions=[...(card?.querySelectorAll('.wpb-rest-actions button')??[])];
+                        return {cardInDock:!!card&&card.parentElement===dock,ring:!!card?.querySelector('.wpb-rest-ring svg'),
+                            controls:actions.length,minimumTouch:Math.min(...actions.map(el=>Math.min(box(el).width,box(el).height))),
+                            inside:actions.every(el=>box(el).left>=-1&&box(el).right<=innerWidth+1&&box(el).bottom<=innerHeight+1),
+                            dockInFlow:box(dock).top>=box(main).bottom-1&&box(dock).bottom<=innerHeight+1};
+                    });
+                    assert.ok(layout.cardInDock&&layout.ring&&layout.controls===5&&layout.minimumTouch>=47.9&&layout.inside&&layout.dockInFlow,JSON.stringify({width,layout}));
+                    restLayouts.push({width,...layout});
+                    await capture(page,'recommended-active-rest-'+width);
+                }
+                await workoutViewport(393);
+                assert.deepEqual((await snapshot()).workspace,logged.workspace,'active rest layout and timer ticks do not write training state');
+                console.log('M3E_ACTIVE_REST_GEOMETRY',JSON.stringify(restLayouts));
+            }
             console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({route,fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
                 coldAuthority:true,confirmedLoadsOnly:true,registryUnchanged:true}));
         }catch(e){

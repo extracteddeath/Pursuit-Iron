@@ -8,16 +8,18 @@ const old=fs.readFileSync('modules/workout-rest-actions.js','utf8');
 const table=fs.readFileSync('modules/original-workout-set-table.js','utf8');
 assert.ok(app.includes('_jsx(OriginalSetHeader,')&&app.includes('_jsxs(OriginalSetControls,'),'Workout uses the shared original table');
 assert.match(old,/wpb-rest-action/);
-assert.ok(!old.includes('style: {')&&!old.includes('tinyBtn()'),'Rest actions must not own inline geometry');
+const actionsZone=old.slice(0,old.indexOf('export function OriginalRestCard'));
+assert.ok(!actionsZone.includes('style: {')&&!actionsZone.includes('tinyBtn()'),'Rest actions must not own inline geometry');
+assert.ok(app.includes('_jsx(OriginalRestCard,')&&fs.readFileSync('rewrite-engine/browser-training-view.mjs','utf8').includes('h(OriginalRestCard,'),'Both logger routes use the extracted original rest card');
 const zone=app.slice(app.indexOf('function WorkoutSession('),app.indexOf('function shareSession('));
 for(const owner of ['wpb-load-reference','wpb-set-head','wpb-target-reps','wpb-set-tech-tag','wpb-rest-card','wpb-rest-ring']){
-  const occurrence=(owner==='wpb-set-head'?table:zone).match(new RegExp('className: "'+owner+'"[^}\n]{0,240}', 'g'))||[];
+  const occurrence=(owner==='wpb-set-head'?table:['wpb-rest-card','wpb-rest-ring'].includes(owner)?old:zone).match(new RegExp('className: "'+owner+'"[^}\n]{0,240}', 'g'))||[];
   assert.ok(occurrence.length,'Missing JSX owner: '+owner);
   assert.ok(occurrence.every(s=>!s.includes('style:')),'Duplicate static style: '+owner);
   assert.ok(css.includes('.'+owner+'{'),'Missing CSS owner '+owner);
 }
-assert.match(zone, /"data-paused": paused \? "true" : "false"/);
-assert.match(zone, /"data-ending": !paused && rest <= 10/);
+assert.match(old, /"data-paused": paused \? "true" : "false"/);
+assert.match(old, /"data-ending": !paused && rest <= 10/);
 const scope=css.slice(css.indexOf('/* B982: consolidate'));
 assert.ok(scope.length>2000,'B982 CSS must be present');
 assert.ok(!scope.includes('!important'),'No new CSS priority overrides');

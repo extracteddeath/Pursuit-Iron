@@ -1986,3 +1986,56 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
             actualReceipt:receipt.receiptId,replayed:true,sourceMethodPreserved:true}));
     }
 });
+
+
+test('reviewed legacy method-only ownership preserves lengthened partials through scheduled logging and replay',async()=>{
+    const {reviewLegacyTechnique}=await import('./legacy-technique-bridge.mjs');
+    const {reviewManualPrescriptionIssuance}=await import('./manual-prescription-issuance.mjs');
+    const w=setup(),plan=w.plans[0],week=plan.weeks[0],session=week.sessions[0],e=session.exercises[0];
+    const phase=week.phase,role=e.prescription.role,ownership={progressionStyle:'user'};
+    const catalog=EXERCISES.find(x=>x.id==='oh-cable-ext');
+    const saved={exerciseId:catalog.id,role,sets:4,protected:true,ownership,progressionStyle:'dynamic',
+        sourceTechnique:{type:'lengthened_partials',appliesTo:'last_set'}};
+    const options={mode:'reviewed_replacement',exercise:catalog,phase,experience:'advanced',rir:2};
+    const technique=reviewLegacyTechnique(saved,options);
+    assert.equal(technique.status,'legacy_technique_ready');
+    assert.equal(reviewLegacyTechnique({...saved,ownership:{...ownership,reps:'user'}},options).status,'legacy_technique_unresolved');
+    const incline=EXERCISES.find(x=>x.id==='inc-curl');
+    assert.equal(compileTechnique(incline,role,phase,'advanced','lengthened_partials').status,'technique_compiled');
+    e.exerciseId=catalog.id;e.sets=4;
+    e.prescription={...e.prescription,reps:[10,15],progressionMethod:'dynamic',loadingMode:'external_load',ownership,
+        policyVersion:'legacy-exact-baseline-v1',advancedTechnique:technique.protocol,
+        techniqueContext:{source:'authored',phase,experience:'advanced'}};
+    week.protectedSlotIds=[e.slotId];plan.preferences.includeWarmups=false;
+    const request=startReq(w),binding=request.equipment[0],identity={exerciseId:e.exerciseId,slotId:e.slotId,
+        gymId:binding.gymId,equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId};
+    const targets=[50,50,50,40].map((load,i)=>({position:i+1,load,unit:'lb',reps:10,rir:2}));
+    const args={workspaceRevision:w.revision,plan,week,session,exercise:e,identity,inventory:binding.inventory,targets,issuedAt:request.issuedAt};
+    const reviewed=reviewManualPrescriptionIssuance(args);
+    assert.equal(reviewed.status,'manual_issuance_review');
+    assert.equal(reviewManualPrescriptionIssuance({...args,exercise:{...e,prescription:{...e.prescription,ownership:{...ownership,sets:'user'}}}}).status,'manual_issuance_unresolved');
+    binding.manualPrescription={accepted:true,targets,review:reviewed};
+    const before=structuredClone(w),started=startScheduledWorkout(w,request);
+    assert.equal(started.status,'training_ready',JSON.stringify(started));assert.deepEqual(w,before);
+    let current=started.workspace;
+    for(const row of current.activeWorkout.rows.filter(r=>r.kind==='working')){
+        const result=applyScheduledWorkoutEvent(current,event(current,'complete',{rowId:row.id,actual:{load:row.target.load,reps:10,rir:2,unit:'lb'}}));
+        assert.equal(result.status,'training_ready',JSON.stringify(result));current=result.workspace;
+        if(row.position<4)assert.equal(current.activeWorkout.rows.some(r=>r.kind==='extension'),false);
+    }
+    const extension=current.activeWorkout.rows.find(r=>r.kind==='extension');
+    assert.equal(extension.target.load,40);
+    assert.equal(restoreWorkout(JSON.parse(JSON.stringify(current.activeWorkout))).status,'session_ready');
+    const logged=applyScheduledWorkoutEvent(current,event(current,'complete',{rowId:extension.id,actual:{load:40,reps:5,rir:0,unit:'lb'}}));
+    assert.equal(logged.status,'training_ready');current=logged.workspace;
+    const finished=applyScheduledWorkoutEvent(current,event(current,'finish'));
+    assert.equal(finished.status,'training_ready',JSON.stringify(finished));
+    const final=finished.workspace;
+    assert.equal(final.coachingReceipts[0].sets.length,4);
+    assert.equal(final.coachingReceipts[0].progressionContext.method,'dynamic');
+    assert.equal(final.extensionReceipts.length,1);
+    assert.equal(final.extensionReceipts[0].actual.load,40);
+    assert.equal(restoreWorkout(JSON.parse(JSON.stringify(final.finishedWorkouts[0]))).status,'session_ready');
+    assert.deepEqual(final.history,before.history);
+    console.log('OWNED_LEGACY_AMPLIFIER_SCHEDULED_REPLAY',JSON.stringify({working:4,extensions:1,method:'dynamic',lastLoad:40,coldReplay:true}));
+});

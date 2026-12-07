@@ -2,6 +2,7 @@ import {reviewProgression} from './double-progression.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
+import {validTechniqueProtocol} from './technique-runtime.mjs';
 
 const fail=reason=>({status:'manual_issuance_unresolved',reason});
 const methods=new Set(['double','dynamic','linear','ladder']);
@@ -13,13 +14,26 @@ const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
 export const requiresManualPrescriptionReview=p=>!!p&&!p.legacyAdvancedProgression&&!p.legacyRepRangeException&&!p.legacyPercentageReference&&
     (p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.legacyEffortProfile!==undefined);
 
+// An owned progression method does not own or change the optional extension.
+// Limit this combined path to reviewed legacy authored protocols and method-only
+// ownership. Positional effort, manual dose and other schemes stay fenced.
+export const reviewableOwnedLegacyTechnique=p=>!!p?.advancedTechnique&&
+    p.policyVersion==='legacy-exact-baseline-v1'&&p.techniqueContext?.source==='authored'&&
+    p.loadingMode==='external_load'&&p.owner!=='manual'&&p.ownership?.progressionStyle==='user'&&
+    Object.entries(p.ownership).every(([k,v])=>v!=='user'||k==='progressionStyle')&&
+    p.manualRirRange===undefined&&p.legacyEffortProfile===undefined&&
+    ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
+    ['hypertrophy_accumulation','mixed_accumulation'].includes(p.techniqueContext.phase)&&
+    ['intermediate','advanced'].includes(p.techniqueContext.experience)&&
+    ['double','dynamic','linear'].includes(p.progressionMethod)&&validTechniqueProtocol(p.advancedTechnique);
+
 // Ordinary owned prescription: explicit set targets, no automated load
 // recommendation, no bypass of the saved set count or rep/RIR contract.
 // Advanced schemes, pairs and temporary/recovery adjustments are separate.
 export function reviewManualPrescriptionIssuance({workspaceRevision,plan,week,session,exercise,identity,inventory,targets,issuedAt}={}){
     const p=exercise?.prescription;
     if(!p||!(p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.legacyEffortProfile!==undefined)||
-        !methods.has(p.progressionMethod)||week?.phase==='recovery'||p.advancedTechnique||p.percentageProtocol||
+        !methods.has(p.progressionMethod)||week?.phase==='recovery'||(p.advancedTechnique&&(!reviewableOwnedLegacyTechnique(p)||p.techniqueContext.phase!==week.phase||p.rir>3))||p.percentageProtocol||
         p.strengthScheme||p.straightCurve||p.repFlex||
         (session?.executionGroups??[]).some(g=>g.kind!=='ordered_sequence'&&g.optionIds.includes(exercise.slotId)))
         return fail('MANUAL_PRESCRIPTION_CONTEXT_UNSUPPORTED');

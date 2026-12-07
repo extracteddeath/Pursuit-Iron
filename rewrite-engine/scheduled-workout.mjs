@@ -294,7 +294,8 @@ function startWorkout(workspace,request,shadow){
             timingExercises.push({...e,setupSeconds});
             exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
                 progressionContext:reviewed.context,...(reviewed.manualEffort?{manualEffort:structuredClone(reviewed.manualEffort)}:{}),
-                targets:[...warmups.targets,...targets]});
+                targets:[...warmups.targets,...targets],...(p.advancedTechnique?{technique:{
+                    protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
             reviews.push({slotId:e.slotId,reason:'MANUAL_TARGETS_PRESERVED',referenceId:null});
             continue;
         }

@@ -13,7 +13,10 @@ export function reviewLegacyTechnique(row,{mode,exercise,phase,experience,rir,pa
     const old=row.sourceTechnique,type=old?.type;
     if(mode!=='reviewed_replacement'||!old||old.appliesTo!=='last_set'||
         !['myo_reps','drop_set','lengthened_partials'].includes(type)||
-        row.protected||row.effortProfile||(row.supersetGroup&&pairMigrationMode!=='reviewed_sequential')||!Number.isSafeInteger(row.sets)||row.sets<1||row.sets>20||
+        // Method-only ownership is orthogonal to the reviewed extension.
+        // Keep every other owned prescription combination fenced.
+        (row.protected&&!(row.ownership?.progressionStyle==='user'&&
+            Object.entries(row.ownership).every(([k,v])=>v!=='user'||k==='progressionStyle')))||row.effortProfile||(row.supersetGroup&&pairMigrationMode!=='reviewed_sequential')||!Number.isSafeInteger(row.sets)||row.sets<1||row.sets>20||
         !['double','dynamic','linear'].includes(row.progressionStyle)||
         !Number.isSafeInteger(rir)||rir<0||rir>3)
         return {...fail('LEGACY_TECHNIQUE_CONTEXT_REVIEW_REQUIRED'),detail:{

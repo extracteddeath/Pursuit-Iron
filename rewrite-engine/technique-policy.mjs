@@ -1,6 +1,6 @@
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow} from './load-inventory.mjs';
 
-const LENGTHENED=new Set(['cable_fly','preacher_curl','overhead_cable_triceps',
+const LENGTHENED=new Set(['cable_fly','preacher_curl','inc-curl','overhead_cable_triceps','oh-cable-ext',
     'seated_leg_curl','calf_raise','cable_lateral_raise']);
 const PHASES=new Set(['hypertrophy_accumulation','mixed_accumulation']);
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;

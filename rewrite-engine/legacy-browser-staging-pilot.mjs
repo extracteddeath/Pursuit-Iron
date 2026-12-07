@@ -178,12 +178,26 @@ try{
                         await page.type('#calculator-orm-weight','200');await page.type('#calculator-orm-reps','8');
                         await page.waitForSelector('[data-estimated-max]');
                         assert.equal(await page.$eval('[data-estimated-max]',el=>Number(el.dataset.estimatedMax)),253);
-                        assert.equal(await page.$eval('[data-rir-load]',els=>els.length),24);
+                        assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-rir-load]').length),24);
                         await capture(page,route+'-calculator-rir');
                         await page.click('[aria-label="Close Calculators"]');
                         await page.waitForSelector('.wpb-loading-calculator',{hidden:true});
                         console.log('ORIGINAL_DEFERRED_CALCULATOR_ACCEPTANCE',JSON.stringify({deferredRefused:true,estimatedMax:253,rirCells:24,workspaceReadOnly:true}));
                         console.log('ORIGINAL_LIBRARY_FILTER_ACCEPTANCE',JSON.stringify({catalog:filters.initial.length,filtered:filters.actual.length,segments:filters.segments,selected:filters.selected,reset:true}));
+                    }
+                    if(destination==='Progress'){
+                        const tabs=await page.evaluate(()=>[...document.querySelectorAll('[aria-label="Progress sections"] [role="tab"]')].map(e=>e.textContent.trim()));
+                        assert.deepEqual(tabs,['Overview','History','Lifts','Volume','Body']);
+                        await navigate(page,'Volume');
+                        await page.waitForSelector('[data-logged-volume]');
+                        assert.equal(await page.$eval('[data-logged-volume]',el=>Number(el.dataset.loggedVolume)),0);
+                        await navigate(page,'Body');
+                        await page.waitForSelector('[data-profile-dashboard]');
+                        await navigate(page,'Lifts');
+                        await page.waitForSelector('[data-performance-dashboard]');
+                        await navigate(page,'History');
+                        await navigate(page,'Progress');
+                        console.log('ORIGINAL_PROGRESS_TABS_ACCEPTANCE',JSON.stringify({tabs,emptyVerifiedVolume:0,body:true,lifts:true,history:true}));
                     }
                     if(destination==='Plan'){
                         await page.waitForSelector('[aria-label="Direct sets"] [role="meter"]',{timeout:30000});

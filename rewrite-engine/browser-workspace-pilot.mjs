@@ -308,6 +308,10 @@ export async function runBrowserWorkspacePilot(){
         check(finished.status==='training_ready',JSON.stringify(finished));w=await store.read();
         check(w.activeWorkout===null&&w.finishedWorkouts.length===1&&w.coachingReceipts.length===2,'atomic mixed equipment finish');
         check(same(w.coachingReceipts.map(r=>r.sets.filter(s=>s.status==='performed').map(s=>s.load)),[[40],[25,25]]),'separate actual load receipts');
+        const loggedVolume=await controller.readPerformanceDashboard({volumeAsOf:w.finishedWorkouts[0].finishedAt+1000,catalog:EXERCISES});
+        check(loggedVolume.loggedVolume?.status==='ready'&&loggedVolume.loggedVolume.workingSets===3&&
+            loggedVolume.loggedVolume.workouts===1&&loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps')?.sets===3&&
+            same(w,await store.read()),'logged Progress volume uses three actual sets across both physical machines, no writes');
         const exerciseScope={kind:'exercise',exerciseId:'overhead_cable_triceps'};
         const note=await controller.saveNote({operationId:'browser-note',noteId:'browser-pinned',action:'save',
             scope:exerciseScope,text:'Controlled eccentric',pinned:true,expectedWorkspaceRevision:w.revision,
@@ -951,7 +955,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

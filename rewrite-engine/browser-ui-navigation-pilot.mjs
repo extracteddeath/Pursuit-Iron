@@ -1,6 +1,6 @@
 // Browser acceptance helper: use visible public controls, never injected route state.
 const paths={Home:['home'],Plan:['plan'],Progress:['progress'],Exercises:['library'],Profile:['profile'],
-    Program:['plan','Program'],History:['progress','History'],Strength:['progress','Strength'],
+    Program:['plan','Program'],History:['progress','History'],Lifts:['progress','Lifts'],Volume:['progress','Volume'],Body:['progress','Body'],Strength:['progress','Strength'],
     Settings:['profile','Settings'],Gyms:['profile','Gyms'],Recovery:['profile','Recovery'],Data:['profile','Data']};
 export async function navigateTrainingPage(doc,destination){
     const route=paths[destination];if(!route)throw Error('Unknown destination '+destination);

@@ -7,6 +7,7 @@ const css = fs.readFileSync('app.css', 'utf8');
 const app = fs.readFileSync('modules/App.js', 'utf8');
 const originalPlan=fs.readFileSync('modules/original-plan-view.js','utf8');
 const originalLibrary=fs.readFileSync('modules/original-library-surfaces.js','utf8');
+const originalProgress=fs.readFileSync('modules/original-progress-surfaces.js','utf8');
 const originalFrame=fs.readFileSync('modules/original-app-frame.js','utf8');
 const originalNavigation=fs.readFileSync('modules/training-tab-bar.js','utf8');
 const programReview = fs.readFileSync('modules/program-review-surfaces.js', 'utf8');
@@ -31,7 +32,7 @@ const historyEditor = fs.readFileSync('modules/history-editor.js', 'utf8');
 const loadingCalculator = fs.readFileSync('modules/loading-calculator.js','utf8');
 const gymLoadFields = fs.readFileSync('modules/gym-load-fields.js','utf8');
 const autoCoachSurfaces = fs.readFileSync('modules/auto-coach-surfaces.js','utf8');
-const presentationSource = autoCoachSurfaces + '\n' + loadingCalculator + '\n' + gymLoadFields + '\n' + disclosures + '\n' + programReference + '\n' + releaseNotes + '\n' + primitives + '\n' + [app,originalPlan,originalFrame,originalNavigation,originalLibrary].join('\n') + '\n' + programReview + '\n' + programSchedule + '\n' + programSettings + '\n' + backupPanel + '\n' + programVolume + '\n' + loadWave + '\n' + programShare + '\n' + exerciseOptions + '\n' + exerciseNotes + '\n' + trainingMaxes + '\n' + contextMenus + '\n' + historyEditor + '\n' + manualTargets;
+const presentationSource = autoCoachSurfaces + '\n' + loadingCalculator + '\n' + gymLoadFields + '\n' + disclosures + '\n' + programReference + '\n' + releaseNotes + '\n' + primitives + '\n' + [app,originalPlan,originalFrame,originalNavigation,originalLibrary,originalProgress].join('\n') + '\n' + programReview + '\n' + programSchedule + '\n' + programSettings + '\n' + backupPanel + '\n' + programVolume + '\n' + loadWave + '\n' + programShare + '\n' + exerciseOptions + '\n' + exerciseNotes + '\n' + trainingMaxes + '\n' + contextMenus + '\n' + historyEditor + '\n' + manualTargets;
 const MAX_IMPORTANT = 2027; // Design audit: measured CSS priority limit after shared Workout set-option focus.
 const MAX_APP_IMPORTANT = 1001; // Design audit: retire duplicate Settings jump geometry/paint; measured runtime ceiling.
 const MAX_REPEAT_IMPORTANT = 0; // M387: remove a competing menu border owner.
@@ -1089,7 +1090,7 @@ assert.ok(!embeddedProfileStyles.includes('.wpb-profile'),'Profile styling may n
 
 
 // M292: Progress keeps only calculated chart dimensions and data-derived ink inline.
-const progressPresentation=app.slice(app.indexOf('function HistoryView('),app.indexOf('\nfunction ',app.indexOf('function HistoryView(')+12));
+const progressPresentation=app.slice(app.indexOf('function HistoryView('),app.indexOf('\nfunction ',app.indexOf('function HistoryView(')+12))+'\n'+originalProgress;
 assert.equal((progressPresentation.match(/style:\s*\{/g)||[]).length,5,'Only five data-derived Progress chart objects remain inline');
 assert.equal((progressPresentation.match(/"--pi-progress-chart-ink":/g)||[]).length,3,'Chart ink remains explicitly derived from chart data');
 assert.ok(progressPresentation.includes('height: h')&&progressPresentation.includes('width: `${r.pct}%`'),

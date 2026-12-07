@@ -22,6 +22,7 @@ import {reviewPlateLoading} from './load-inventory.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
+import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -110,8 +111,10 @@ function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,children}){
         children);
 }
 const PRIMARY_PAGE={home:'Home',plan:'Plan',progress:'Progress',library:'Exercises',profile:'Profile'};
-const PRIMARY_TAB={Home:'home',Plan:'plan',Program:'plan',Workout:'home',Progress:'progress',History:'progress',Strength:'progress',Exercises:'library',Alternatives:'plan',Profile:'profile',Settings:'profile',Gyms:'profile',Recovery:'profile',Data:'profile',Notes:'home','Workout equipment':'home'};
-const PAGE_TITLE={Home:'Today',Profile:'You'};
+const PRIMARY_TAB={Home:'home',Plan:'plan',Program:'plan',Workout:'home',Progress:'progress',History:'progress',Lifts:'progress',Volume:'progress',Body:'progress',Strength:'progress',Exercises:'library',Alternatives:'plan',Profile:'profile',Settings:'profile',Gyms:'profile',Recovery:'profile',Data:'profile',Notes:'home','Workout equipment':'home'};
+const PAGE_TITLE={Home:'Today',Profile:'You',History:'Progress',Lifts:'Progress',Volume:'Progress',Body:'Progress',Strength:'Progress'};
+const PROGRESS_PAGES={Progress:'overview',History:'sessions',Lifts:'progress',Volume:'volume',Body:'body',Strength:'strength'};
+const PROGRESS_DESTINATIONS={overview:'Progress',sessions:'History',progress:'Lifts',volume:'Volume',body:'Body'};
 function DestinationRows({page,onNavigate,busy}){
     const routes={Plan:[['Program','Program and cycles',Layers]],Progress:[['History','Training history',HistoryIcon],['Strength','Strength standards',Trophy]],
         Profile:[['Settings','Settings',Settings2],['Gyms','Gyms and equipment',Dumbbell],['Recovery','Injuries and recovery',Activity],['Data','Backup and restore',HardDrive]],
@@ -677,7 +680,7 @@ function ProfileObservationForm({row=null,kind,defaultUnit='lb',busy,onReview}){
         row&&h('p',null,'Original observation: '+new Date(row.observedAt).toLocaleString()),
         action(row?'Review observation correction':isWeight?'Review weigh-in':'Review measurement',undefined,busy,'tonal',{type:'submit'}));
 }
-function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,onUnit}){
+function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,onUnit,bodyOnly=false}){
     const p=d.profile,locked=busy||!!review||d.activeWorkout;
     const observed=(r,kind)=>h('div',{key:r.measurementId,'data-profile-observation-id':r.measurementId},
         h('p',null,new Date(r.observedAt).toLocaleString()+' · '+(r.site?label(r.site)+' · ':'')+profileMass(r.mass??r.measurement)),
@@ -686,7 +689,7 @@ function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,on
             action('Review removal',()=>onReview('remove_'+kind,{measurementId:r.measurementId},r.eventId),locked)));
     return h('div',{'data-profile-dashboard':true},
         d.activeWorkout&&h('p',null,'Finish the active workout before changing profile data.'),
-        section('Athlete profile',h('div',null,
+        !bodyOnly&&section('Athlete profile',h('div',null,
             h('p',{'data-current-bodyweight':true},'Current bodyweight: '+profileMass(p.bodyWeight)),
             h('p',null,'Source: '+label(p.bodyWeightSource??'Not recorded')),
             h(ProfileSettingsForm,{key:p.profileEventId??'new',profile:p,busy:locked,onReview}))),
@@ -1720,8 +1723,8 @@ export function RewriteTrainingScreen({session}){
         workspaceRevision:screen.workspaceRevision,offset,archiveOffset}),result=>{
         setHistory(result.status==='training_history_ready'?result:null);setHistoryCorrection(null);
     });
-    const loadDashboard=(scope=null)=>run(()=>session.readPerformanceDashboard({
-        workspaceRevision:screen.workspaceRevision,scope}),result=>{
+    const loadDashboard=(scope=null,volume=false)=>run(()=>session.readPerformanceDashboard({
+        workspaceRevision:screen.workspaceRevision,scope,volume}),result=>{
         setDashboard(result.status==='performance_dashboard_ready'?result:null);
     });
     const loadStrength=(choices={})=>run(()=>session.readStrengthDashboard({
@@ -1830,9 +1833,9 @@ export function RewriteTrainingScreen({session}){
         setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
-        if(name==='Progress'&&screen){setDashboard(null);void loadDashboard();}
+        if(['Progress','Lifts','Volume'].includes(name)&&screen){setDashboard(null);void loadDashboard(null,name==='Volume');}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
-        if(name==='Profile'&&screen){setProfile(null);void loadProfile();}
+        if(['Profile','Body'].includes(name)&&screen){setProfile(null);void loadProfile();}
         if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
         if(name==='Recovery'&&screen){setInjuries(null);void loadInjuries();}
     };
@@ -2037,9 +2040,11 @@ export function RewriteTrainingScreen({session}){
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
     const parentPage={Program:'Plan',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
-        h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':''),'aria-busy':busy,'data-rewrite-page':page,'data-focus-mode':page==='Workout'?'false':undefined},
+        h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
-            h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage?()=>changePage(parentPage):null})),
+            h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage&&!PROGRESS_PAGES[page]?()=>changePage(parentPage):null}),
+            PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
+                setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
             h('span',{className:'wpb-home-date'},new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})))),
         v&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
@@ -2365,17 +2370,23 @@ export function RewriteTrainingScreen({session}){
             h('p',null,'Experimental engine: no separately verified candidate available.'),
             h('p',{className:'wpb-rewrite-support'},'Engine previews and switching will appear here only when a compatible, verified engine package is available. Your existing training data stays protected.'))),
         page==='Settings'&&h(AppearanceSettings,{onThemeChange:setFrameTheme}),
-        page==='Profile'&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
-            h(ProfileDashboard,{dashboard:profile,busy,onReview:reviewProfileChange,
+        ['Profile','Body'].includes(page)&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
+            h(ProfileDashboard,{dashboard:profile,busy,bodyOnly:page==='Body',onReview:reviewProfileChange,
                 review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,
                 onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null),onUnit:loadProfile}):
             h('div',null,h('p',null,'Profile has not been loaded.'),action('Load profile',()=>loadProfile(),busy||!screen))),
         page==='Strength'&&(strength&&strength.workspaceRevision===screen?.workspaceRevision?
             h(StrengthDashboard,{dashboard:strength,busy,onReview:loadStrength}):
             h('div',null,h('p',null,'Strength has not been loaded.'),action('Load strength dashboard',()=>loadStrength(),busy||!screen))),
-        page==='Progress'&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
-            h(PerformancePanel,{dashboard,busy,onScope:loadDashboard}):
+        ['Progress','Lifts'].includes(page)&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
+            (page==='Progress'&&dashboard.historyCoverage.scope==='available_replay_history'&&dashboard.historyCoverage.replayedWorkouts===0?
+                h('div',{'data-performance-dashboard':true},h(OriginalProgressEmpty,{palette:THEMES[frameTheme].palette},
+                    next&&action('Start '+sessionName(next.session),()=>changePage('Home'),busy,'primary'))):
+                h(PerformancePanel,{dashboard,busy,onScope:loadDashboard})):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
+        page==='Volume'&&(dashboard?.workspaceRevision===screen?.workspaceRevision?
+            h(OriginalLoggedVolume,{model:dashboard?.loggedVolume,label}):
+            action('Load logged volume',()=>loadDashboard(null,true),busy||!screen)),
         page==='Data'&&screen&&h(ProgramSharePanel,{key:screen.selectedPlanId??'no-plan',session,screen,busy,run,onImported:result=>{
             setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setPlanWeek(null);
             setMessage('Shared program imported.');setPage('Program');

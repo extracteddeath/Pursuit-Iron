@@ -542,8 +542,13 @@ try{
                     return [...form.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value===String(value);
                 },{timeout:30000},{title,value});
             };
-            await setBuilderField('Plan name','Constrained high volume review');
             await setBuilderField('Experience','advanced');
+            await page.click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
+            await clickText('Resume plan draft');
+            await visible('.wpb-rewrite-builder');
+            assert.equal(await page.$eval('.wpb-rewrite-builder',form=>
+                [...form.querySelectorAll('label')].find(label=>label.firstChild?.textContent==='Experience').querySelector('select').value),'advanced');
+            await setBuilderField('Plan name','Constrained high volume review');
             await setBuilderField('Volume approach','high_volume');
             await setBuilderField('Weekly split','ppl');
             await setBuilderField('Days per week','3');
@@ -551,10 +556,13 @@ try{
             assert.ok(await page.evaluate(()=>{
                 const builder=document.querySelector('.wpb-rewrite-builder'),summary=builder?.querySelector('[data-builder-summary]');
                 const groups=[...builder?.querySelectorAll('legend')??[]].map(x=>x.textContent);
+                const split=[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Weekly split');
                 return groups.length===8&&groups.includes('Weekly schedule')&&groups.includes('Required strength lifts')&&
+                    split.querySelector('select').selectedOptions[0].textContent==='PPL'&&
                     summary?.textContent.includes('3 days/week · 40 min/workout')&&builder.querySelectorAll('.wpb-rewrite-day-sequence>div').length===3&&
                     builder.scrollWidth<=builder.clientWidth+2;
             }),'compact builder groups, exact selected summary, weekly sequence and no horizontal overflow');
+            await capture(page,'fresh-plan-creation');
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
             await clickText('Review new plan');
@@ -601,9 +609,26 @@ try{
             await page.waitForFunction(()=>!document.querySelector('[data-builder-feasibility]'));
             assert.equal(await page.evaluate(()=>[...document.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Maximum minutes per workout').querySelector('input').value),'55');
             assert.deepEqual(await probe(),genesis);
-            await clickText('Close builder');await clickText('Create plan');
-            await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
-            console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({constrainedReview:true,cancelUnchanged:true,actualHardFailure:true,explicitTimeChange:true,trainingUnchanged:true}));
+            await page.click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
+            await clickText('Resume plan draft');
+            await visible('[data-plan-creation]');
+            assert.deepEqual(await page.evaluate(()=>{
+                const builder=document.querySelector('.wpb-rewrite-builder');
+                return {minutes:[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Maximum minutes per workout').querySelector('input').value,
+                    lifts:[...builder.querySelectorAll('button')].filter(b=>b.textContent==='Remove exposure').length};
+            }),{minutes:'55',lifts:2});
+            await page.click('.wpb-rewrite-draft-discard>summary');
+            await clickText('Discard plan draft');
+            await clickText('Create plan');
+            await visible('[data-plan-creation]');
+            assert.deepEqual(await page.evaluate(()=>{
+                const builder=document.querySelector('.wpb-rewrite-builder');
+                return {name:[...builder.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input').value,
+                    lifts:[...builder.querySelectorAll('button')].filter(b=>b.textContent==='Remove exposure').length};
+            }),{name:'',lifts:0});
+            assert.deepEqual(await probe(),genesis);
+            console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({constrainedReview:true,cancelUnchanged:true,actualHardFailure:true,explicitTimeChange:true,
+                resumedDraft:true,explicitDiscard:true,trainingUnchanged:true}));
             await page.evaluate(()=>{
                 const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Fresh install verification');

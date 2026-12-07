@@ -111,6 +111,7 @@ export async function runBrowserWorkspacePilot(){
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:recipeUI}));
                 const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+                const creationBack=()=>host.querySelector('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
                 await navigateTrainingPage(document,'Program');
                 (await waitFor(()=>button('Create plan'),'open real builder')).click();
                 change(await waitFor(()=>field('Plan name'),'name field'),'Browser automatic plan');
@@ -132,7 +133,8 @@ export async function runBrowserWorkspacePilot(){
                 await navigateTrainingPage(document,'Home');
                 await navigateTrainingPage(document,'Program');
                 await waitFor(()=>field('Plan name')?.value==='Browser automatic plan','builder choices survive a route change');
-                (await waitFor(()=>button('Close builder'),'close unfinished builder')).click();
+                check(!host.querySelector('[data-training-library]')&&!button('Compare training blocks'),'creation has its own workspace without program management');
+                (await waitFor(creationBack,'close unfinished builder')).click();
                 (await waitFor(()=>button('Resume plan draft'),'reopen unfinished builder')).click();
                 await waitFor(()=>field('Plan name')?.value==='Browser automatic plan','draft name survives reopening');
                 check(field('Weekly split').value==='full_body'&&field('Days per week').value==='3'&&field('Weeks').value==='2'&&
@@ -162,7 +164,7 @@ export async function runBrowserWorkspacePilot(){
                 await waitFor(()=>!button('Undo last settings change')&&button('Create plan'),'builder undo');
                 button('Create plan').click();
                 await waitFor(()=>field('Plan name')?.value==='','completed creation clears draft');
-                button('Close builder').click();
+                (await waitFor(creationBack,'return from fresh builder')).click();
                 w=await store.read();p=w.plans[0];
                 check(w.plans.length===1&&same(w.plans[0],baseline.plans[0]),'builder undo restores original library');
                 // Reuse the existing unissued explicit cable block and UI

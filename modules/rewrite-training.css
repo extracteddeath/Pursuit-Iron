@@ -112,6 +112,14 @@
 /* Group long training forms without changing their inputs or defaults. */
 .wpb-rewrite-builder-group{min-width:0;margin:0;padding:var(--pi-space-3);border:1px solid var(--pi-color-divider);border-radius:var(--pi-shape-action,20px);display:grid;gap:var(--pi-space-2)}
 .wpb-rewrite-builder-group legend{padding-inline:var(--pi-space-2);font-weight:600;color:var(--pi-color-on-control)}
+.wpb-rewrite-creation{padding-block:var(--pi-m3-space-16)}
+.wpb-rewrite-creation .wpb-rewrite-builder-group{
+  padding:var(--pi-m3-space-16);border-color:var(--pi-m3-outline-variant);border-radius:var(--pi-m3-shape-large);
+  background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);
+}
+.wpb-rewrite-draft-discard{margin-block-start:var(--pi-m3-space-12);border-block-start:1px solid var(--pi-m3-outline-variant)}
+.wpb-rewrite-draft-discard>summary{min-height:var(--pi-m3-touch-min);align-content:center;cursor:pointer}
+.wpb-rewrite-draft-discard>summary:focus-visible{outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px}
 .wpb-rewrite-field-grid,.wpb-rewrite-record-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));gap:var(--pi-space-2)}
 .wpb-rewrite-field-grid>*{min-width:0}
 .wpb-rewrite-coach-choice,.wpb-rewrite-builder-block{background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px);padding:var(--pi-space-3);min-width:0}

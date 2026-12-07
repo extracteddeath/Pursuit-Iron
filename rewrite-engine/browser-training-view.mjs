@@ -8,6 +8,7 @@ import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from '.
 import {addCalendarDays,dayNumber} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
@@ -1454,12 +1455,12 @@ function MigratedPlanReview({busy,onReview}){
         ['optimize','refresh'].map(operation=>action('Review '+label(operation),()=>onReview(operation,{
             volumeApproach,allowTricepsOnLower:triceps==='yes'}),busy||!volumeApproach||!triceps,'tonal',{key:operation})));
 }
-const newBuilderChoices=()=>({name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
+const DEFAULT_BUILDER_CHOICES={name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
     volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
     musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,automaticPairing:'none',
     liveAdjustmentEnabled:false,adaptiveRestEnabled:false,
-    strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]});
-const newBuilderLift=()=>({dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'});
+    strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]};
+const DEFAULT_BUILDER_LIFT={dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'};
 
 function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,setLift}){
     const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
@@ -1505,7 +1506,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         choose('Volume approach',q.volumeApproach,values(['minimalist','balanced','high_volume']),v=>update('volumeApproach',v)))]),
         group('Weekly schedule',[
         grid(
-        choose('Weekly split',q.split,values(Object.keys(BUILDER_SPLITS)),setSplit),
+        choose('Weekly split',q.split,Object.keys(BUILDER_SPLITS).map(value=>({value,label:publicSplitName(value)})),setSplit),
         choose('Days per week',q.count,BUILDER_SPLITS[q.split].map(n=>({value:n,label:String(n)})),v=>setQ(old=>({...old,count:Number(v),anchors:[]})))),
         h('div',{className:'wpb-rewrite-day-sequence','aria-label':'Weekly workout order'},days.map((d,i)=>h('div',{key:d.id},h('small',null,'Day '+(i+1)),h('strong',null,label(d.intent))))),
         grid(num('Maximum minutes per workout',q.minutes,40,240,v=>update('minutes',v)),
@@ -1633,8 +1634,6 @@ export function RewriteTrainingScreen({session}){
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const trainingRoot=useRef(null),reviewAnchor=useRef(null);
-    // The canonical tab shell owns navigation; one viewport owns page scrolling.
-    useEffect(()=>{if(trainingRoot.current)trainingRoot.current.scrollTop=0;},[page]);
     useEffect(()=>{
         if(page!=='Settings'||!settingsFocus||busy)return;
         const root=trainingRoot.current;
@@ -1647,14 +1646,21 @@ export function RewriteTrainingScreen({session}){
     const [restVibration,setRestVibration]=useState(false);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
-    const [builderChoices,setBuilderChoices]=useState(newBuilderChoices);
-    const [builderLift,setBuilderLift]=useState(newBuilderLift);
+    const [builderChoices,setBuilderChoices]=useState(null);
+    const [builderLift,setBuilderLift]=useState(null);
+    const hasBuilderDraft=builderChoices!==null||builderLift!==null;
+    function showBuilder(open){
+        setBuilderOpen(open);setSettingsReview(null);setBuilderFailure(null);
+    }
     function resetBuilderDraft(){
-        setBuilderOpen(false);setBuilderFailure(null);
-        setBuilderChoices(newBuilderChoices());setBuilderLift(newBuilderLift());
+        showBuilder(false);setBuilderChoices(null);setBuilderLift(null);
     }
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
+    const creatingPlan=page==='Program'&&builderOpen&&!!screen&&!active;
+    const managingProgram=page==='Program'&&!creatingPlan;
+    // Management and creation share a scroll viewport, but open at their own headings.
+    useEffect(()=>{if(trainingRoot.current)trainingRoot.current.scrollTop=0;},[page,creatingPlan]);
     const workingRows=active?.rows.filter(row=>row.kind==='working')??[];
     const remainingWorking=workingRows.filter(row=>row.status==='pending').length;
     const completedWorking=workingRows.filter(row=>row.status==='performed').length;
@@ -2100,9 +2106,10 @@ export function RewriteTrainingScreen({session}){
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
     const parentPage={Program:'Plan',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
-        h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-focus-mode':page==='Workout'?'false':undefined},
+        h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
-            h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage&&!PROGRESS_PAGES[page]?()=>changePage(parentPage):null,
+            h(UiRootHeader,{title:creatingPlan?'New plan':PAGE_TITLE[page]??page,
+                onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>changePage(parentPage):null,
                 actions:page==='Workout'&&active?h(UiAction,{className:'wpb-m3-finish',variant:'primary',onClick:()=>event('finish'),
                     disabled:!canFinishWorkout,'aria-label':'Finish workout'},'Finish',h('span',null,' workout')):null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
@@ -2143,7 +2150,7 @@ export function RewriteTrainingScreen({session}){
                 'Next: '+label(active.rows.find(r=>r.id===dueRestAlert.nextRowId).identity.exerciseId):'Ready for your next set')),
             action('Acknowledge rest alert',acknowledgeRest,busy,'primary')),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&screen.library?.length>0&&['Home','Plan','Program'].includes(page)&&
+        screen&&screen.library?.length>0&&!creatingPlan&&['Home','Plan','Program'].includes(page)&&
             (page!=='Plan'||!originalPlan||libraryExpanded)&&section('Training library',
             h('div',{className:'wpb-rewrite-library','data-training-library':true},
                 selectedPlan&&h('div',{className:'wpb-rewrite-current-plan'},
@@ -2162,7 +2169,7 @@ export function RewriteTrainingScreen({session}){
                     !listedPlans.length&&h('p',null,'No matching programs.')))),
         screen&&page==='Home'&&screen.library?.length===0&&section('Start training',h('div',null,
             h('p',null,'Create your first training plan, configure your gym, or restore a compatible backup.'),
-            action('Create your first plan',()=>{changePage('Program');setBuilderOpen(true);},busy,'primary'),
+            action(hasBuilderDraft?'Resume plan draft':'Create your first plan',()=>{changePage('Program');showBuilder(true);},busy,'primary'),
             action('Set up gym',()=>changePage('Gyms'),busy),
             action('Backup and restore',()=>changePage('Data'),busy))),
         v&&page==='Home'&&h(GamePlan,{view:v}),
@@ -2181,7 +2188,7 @@ export function RewriteTrainingScreen({session}){
                 h(PlannedPairActions,{session:d.session,weekId:w.id,busy:busy||!!visibleSettings,editable:!active&&w.source.status==='planned',onReview:reviewSettings}),
                 w.source.status==='planned'&&d.session.exercises.filter(x=>['hypertrophy_isolation','hypertrophy_compound'].includes(x.prescription?.role)).map(x=>h('div',{key:x.slotId,'data-plan-slot':x.slotId},
                     action('Find alternatives',()=>loadAlternatives(w.id,d.dayId,x.slotId),busy||!!active,'text',{'aria-label':'Find alternatives for '+exerciseName(x.exerciseId)}))))}),
-        v&&page==='Program'&&section('Program and cycle',h('div',null,
+        v&&managingProgram&&section('Program and cycle',h('div',null,
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
                 v.mode.customized&&h(UiTag,null,'Custom permissions')),
             v.mode.coaching&&h('div',{className:'wpb-rewrite-coach-summary','data-coach-summary':true},
@@ -2206,12 +2213,17 @@ export function RewriteTrainingScreen({session}){
                     h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
-        screen&&page==='Program'&&section('Create training plan',h('div',null,
-            action(builderOpen?'Close builder':builderChoices.name.trim()?'Resume plan draft':'Create plan',()=>{setBuilderOpen(!builderOpen);setSettingsReview(null);setBuilderFailure(null);},busy||!!active,'primary'),
-            builderOpen&&!active&&h(BuilderForm,{busy:busy||!!visibleSettings,onReview:reviewCreation,failedReview:builderFailure,
-                choices:builderChoices,setChoices:setBuilderChoices,lift:builderLift,setLift:setBuilderLift}))),
-        v&&page==='Program'&&week?.status==='planned'&&section('Exercise pairing',h(ExercisePairEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
-        v&&page==='Program'&&section('Program management',h('div',null,
+        screen&&managingProgram&&section('Create training plan',
+            action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary')),
+        creatingPlan&&h('div',{className:'wpb-rewrite-creation'},
+            !visibleSettings&&h(BuilderForm,{busy,onReview:reviewCreation,failedReview:builderFailure,
+                choices:builderChoices??DEFAULT_BUILDER_CHOICES,setChoices:update=>setBuilderChoices(current=>update(current??DEFAULT_BUILDER_CHOICES)),
+                lift:builderLift??DEFAULT_BUILDER_LIFT,setLift:update=>setBuilderLift(current=>update(current??DEFAULT_BUILDER_LIFT))}),
+            hasBuilderDraft&&!visibleSettings&&h('details',{className:'wpb-rewrite-draft-discard'},
+                h('summary',null,'Discard draft'),h('p',null,'Clear the choices for this unfinished plan?'),
+                action('Discard plan draft',resetBuilderDraft,busy,'text'))),
+        v&&managingProgram&&week?.status==='planned'&&section('Exercise pairing',h(ExercisePairEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
+        v&&managingProgram&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
                 h('div',null,
                     h('p',{className:'wpb-rewrite-support'},'Review programming without changing completed or issued workouts.'),
@@ -2228,24 +2240,24 @@ export function RewriteTrainingScreen({session}){
                 screen.hasArchivedConstructionReference?
                     h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
                     h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
-        v&&page==='Program'&&screen.hasArchivedLoadReference&&section('Original archived plan',
+        v&&managingProgram&&screen.hasArchivedLoadReference&&section('Original archived plan',
             h(ArchivedRestartReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction})),
-        v&&page==='Program'&&finalRecovery&&section('Final deload',h('div',null,
+        v&&managingProgram&&finalRecovery&&section('Final deload',h('div',null,
             h('p',null,'Review removal of the final unissued recovery block. Completed training stays intact; dependent or protected work cannot be removed.'),
             action('Review final deload removal',()=>reviewSettings({kind:'remove_planned_deload',
                 deload:{blockId:lastPlanWeek.blockId,reason:'Athlete chose to remove the final deload'}}),
                 busy||!!active||!!visibleSettings,'tonal'))),
-        v&&page==='Program'&&section('Training schedule',h(ScheduleSettings,{
+        v&&managingProgram&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
-        v&&page==='Program'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
+        v&&managingProgram&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
             section('Next training block',h('div',null,
                 h('p',null,'Review your actual completed training before continuing. Recovery and phase changes require approval.'),
                 v.plan.legacyContinuousRehearsal&&v.plan.continuous.preset==='auto_coach'&&!v.plan.legacyQueuedRenewal?
                     h(QueuedTopologyReview,{key:v.plan.id+':'+v.plan.revision,busy,onReview:reviewNextBlock}):
                     action('Review next training block',()=>reviewNextBlock(),busy,'primary'))),
-        v&&page==='Program'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
+        v&&managingProgram&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
-        v&&page==='Program'&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
+        v&&managingProgram&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
             section('Volume experiment',h(VolumeExperimentPanel,{key:v.plan.id+':'+v.plan.revision,
                 report:volumeReport?.revision===screen.workspaceRevision&&volumeReport.planId===v.plan.id?volumeReport.result:null,
                 busy:busy||!!visibleSettings,onRead:()=>run(()=>session.readVolumeExperiment({workspaceRevision:screen.workspaceRevision}),result=>
@@ -2363,7 +2375,7 @@ export function RewriteTrainingScreen({session}){
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
                 action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
-        ['Program','Plan','Home'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
+        !creatingPlan&&['Program','Plan','Home'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(page==='Program'?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart,onChange:()=>{setPreview(null);setArchivedReview(null);}},
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&

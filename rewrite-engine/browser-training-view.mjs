@@ -1461,11 +1461,39 @@ export function RewriteTrainingScreen({session}){
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
+    // The incumbent App.js update listener is not mounted on this route.
+    const [updateWorker,setUpdateWorker]=useState(null),[updateApplying,setUpdateApplying]=useState(false);
+    const updateFlight=useRef(false);
+    useEffect(()=>{
+        const sw=globalThis.navigator?.serviceWorker;
+        if(!sw)return;
+        let live=true;
+        const check=()=>sw.getRegistration().then(reg=>{
+            if(live)setUpdateWorker(reg?.waiting??null);
+        }).catch(()=>{});
+        const ready=event=>{if(live)setUpdateWorker(event.detail?.waiting??null);};
+        globalThis.addEventListener('wpb:update-ready',ready);
+        globalThis.document.addEventListener('visibilitychange',check);
+        sw.addEventListener('controllerchange',check);
+        void check();
+        return ()=>{live=false;globalThis.removeEventListener('wpb:update-ready',ready);
+            globalThis.document.removeEventListener('visibilitychange',check);sw.removeEventListener('controllerchange',check);};
+    },[]);
+    function applyAppUpdate(){
+        if(!screen||active||screen.selectionLocked||pending.current||busy||updateFlight.current)return;
+        if(updateWorker?.state!=='installed'){setUpdateWorker(null);return;}
+        updateFlight.current=true;setUpdateApplying(true);setBusy(true);
+        try{
+            globalThis.__pursuitUpdateRequested=true;
+            updateWorker.postMessage({type:'SKIP_WAITING'});
+        }catch{globalThis.__pursuitUpdateRequested=false;updateFlight.current=false;setUpdateApplying(false);setBusy(false);setMessage('Update could not start. Reopen the app and try again.');}
+    }
     const focusRow=nextWorkoutFocusRow(active);
     const pendingExtension=active?.rows.find(r=>r.kind==='extension'&&r.status==='pending');
     const focusGroup=focusRow?groupFor(active,focusRow.id):null;
     const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
     function run(command,after,resultIsScreen=false){
+        if(updateFlight.current)return Promise.resolve();
         if(pending.current)return pending.current.promise;
         const token=generation.current,job={promise:null};
         pending.current=job;setBusy(true);setMessage('');
@@ -1886,6 +1914,9 @@ export function RewriteTrainingScreen({session}){
                 (selectedPlan.split?' · '+label(selectedPlan.split):''))),
             h('nav',{ref:trainingNav,'aria-label':'Training screens',className:'wpb-rewrite-nav'},['Home','Plan','Program','Workout','History','Progress','Strength','Profile','Gyms','Recovery','Data'].map(n=>
                 h(UiChoice,{key:n,kind:'tab',selected:page===n,disabled:busy,onClick:()=>changePage(n)},n)))),
+        updateWorker&&h(UiCard,{className:'wpb-rewrite-card','data-rewrite-app-update':true},
+            h('p',{role:'status'},active?'App update ready. Finish your workout before restarting.':'App update ready. Restart to install it.'),
+            action(updateApplying?'Restarting…':'Restart to update',applyAppUpdate,!screen||!!active||!!screen?.selectionLocked||busy||updateApplying,'primary')),
         message&&h('p',{role:'status'},message),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),
         dueRestAlert&&h(UiCard,{className:'wpb-rewrite-card','data-rest-alert':true},

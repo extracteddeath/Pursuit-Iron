@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1110-r76480354184500ad";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1111-rc726c950a339cc14";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -294,9 +294,55 @@ const SHELL=[
   "./vendor/react.js"
 ];
 const RESCUE_CACHE='pursuit-iron-production-m100';
-self.addEventListener('install',e=>{e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'})));const keys=await caches.keys();if(keys.includes(RESCUE_CACHE))await self.skipWaiting();})());});
+// Builds 1109/1110 did not expose Restart in the replacement UI. Only
+// these exact caches may bypass the waiting state. Existing documents
+// retain their old shell until a real navigation, not an automatic reload.
+const UPDATE_BRIDGE_CACHES=[
+  'pursuit-iron-production-v4-0-0-m234-candidate-selection-b1109-r079f153e135cbf94',
+  'pursuit-iron-production-v4-0-0-m234-candidate-selection-b1110-r76480354184500ad'
+];
+// A later normal release must not mistake a retained bridge cache for
+// the active predecessor. The presence of another modern shell disables
+// the exceptional automatic activation path.
+const previousBridgeCache=keys=>keys.some(k=>k!==CACHE&&PURSUIT_CACHE.test(k)&&Number(k.match(/-b(\d+)-r/)?.[1]??0)>=1111)?null:
+  UPDATE_BRIDGE_CACHES.find(k=>keys.includes(k));
+const pinUrl=id=>new URL('./__update_bridge_client__/'+encodeURIComponent(id),self.registration.scope).href;
+self.addEventListener('install',e=>{e.waitUntil((async()=>{
+  const c=await caches.open(CACHE);await c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'})));
+  const keys=await caches.keys();
+  if(keys.includes(RESCUE_CACHE)||previousBridgeCache(keys))await self.skipWaiting();
+})());});
 self.addEventListener('message',e=>{if(e.data&&e.data.type==='SKIP_WAITING')e.waitUntil(self.skipWaiting());});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE&&(PURSUIT_CACHE.test(k)||/^wpb-shell-/.test(k))).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('activate',e=>{e.waitUntil((async()=>{
+  const keys=await caches.keys();
+  // If 1109 is active and 1110 is waiting, both caches may exist; 1109
+  // takes precedence because normal activation removes older caches.
+  const previous=previousBridgeCache(keys);
+  if(previous){
+    const current=await caches.open(CACHE);
+    const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    for(const client of clients.filter(c=>c.url.startsWith(self.registration.scope)))
+      await current.put(pinUrl(client.id),new Response(previous));
+  }
+  await Promise.all(keys.filter(k=>k!==CACHE&&k!==previous&&(PURSUIT_CACHE.test(k)||/^wpb-shell-/.test(k))).map(k=>caches.delete(k)));
+  await self.clients.claim();
+})());});
+async function shellForRequest(e){
+  const current=await caches.open(CACHE);
+  if(e.request.mode==='navigate'){
+    // The new document receives the new shell even on reload of a pinned tab.
+    if(e.resultingClientId)await current.delete(pinUrl(e.resultingClientId));
+    return current;
+  }
+  if(e.clientId){
+    const pin=await current.match(pinUrl(e.clientId));
+    if(pin){
+      const name=await pin.text();
+      if(UPDATE_BRIDGE_CACHES.includes(name))return caches.open(name);
+    }
+  }
+  return current;
+}
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;
 // Android checks this stable manifest URL independently of our in-app update prompt.
 // Always offer the current network manifest, while retaining the certified offline copy.
@@ -308,8 +354,8 @@ if(requestUrl.origin===manifestUrl.origin&&requestUrl.pathname===manifestUrl.pat
 if(r.mode==='navigate'){
   // Known documents (including the privacy policy) keep their own content.
   // Unmatched app routes retain the installed shell as their offline fallback.
-  e.respondWith(caches.open(CACHE).then(async c=>(await c.match(r,{ignoreSearch:true}))||(await c.match('./index.html'))||fetch(r)));
+  e.respondWith(shellForRequest(e).then(async c=>(await c.match(r,{ignoreSearch:true}))||(await c.match('./index.html'))||fetch(r)));
   return;
 }
-e.respondWith(caches.open(CACHE).then(c=>c.match(r,{ignoreSearch:true}).then(x=>x||fetch(r).then(res=>{if(res&&res.status===200&&res.type==='basic')c.put(r,res.clone()).catch(()=>{});return res;}))));});
+e.respondWith(shellForRequest(e).then(c=>c.match(r,{ignoreSearch:true}).then(x=>x||fetch(r).then(res=>{if(res&&res.status===200&&res.type==='basic')c.put(r,res.clone()).catch(()=>{});return res;}))));});
 

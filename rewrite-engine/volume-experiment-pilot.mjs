@@ -86,7 +86,10 @@ export async function runVolumeExperimentBrowserPilot(){
             today:()=>new Date(asOf).toISOString().slice(0,10),clock:()=>({wallMs:asOf,timebaseId:'volume-browser',elapsedMs:0}),
             newId:()=> 'volume-browser-'+(++serial)});
         root.render(createElement(RewriteTrainingScreen,{session:ui}));
-        await click('Program');await wait(()=>settled()&&panel(),'volume panel');
+        await click('Plan');
+        await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Plan"]'),'Plan settled');
+        (await wait(()=>host.querySelector('main[data-rewrite-page="Plan"] [data-rewrite-destination="Program"]:not(:disabled)'),'Open full program')).click();
+        await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Program"]')&&panel(),'volume panel');
     };
     const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
     const reopen=async()=>{unmount();store.close();store=await open();await mount();};

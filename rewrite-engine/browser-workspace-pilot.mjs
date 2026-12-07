@@ -1534,6 +1534,21 @@ export async function runBrowserAutoCoachPilot(){
                     e.metric==='totalReps'&&e.value===flexPerformance.events.find(x=>x.workoutId===later.workoutId&&x.metric==='totalReps').value-1),
                     'corrected actual rebuilds genuine rep PR without rewriting issuance');
                 check(!host.querySelector('[data-workout-completion]'),'historical correction does not announce a new completion PR');
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
+                (await wait(()=>button('Load verified exercise history'),'library history read')).click();
+                const filter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled) option[value="verified"]')?.parentElement,'verified library filter');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(filter,'verified');
+                filter.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>filter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'verified exercise rows');
+                const expected=[...new Set(Object.keys(reviewed.records).map(id=>JSON.parse(id)[0]))].sort();
+                const known=expected.filter(id=>EXERCISES.some(e=>e.id===id));
+                check(same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),known),'library history filter uses exact verified catalog scopes');
+                host.querySelector('[data-exercise-id="db_curl"]').click();
+                const scope=await wait(()=>host.querySelector('[data-library-performance-scope] option')&&host.querySelector('[data-library-performance-scope]'),'exercise equipment scopes');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(scope,flexScope);
+                scope.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>host.querySelector('[data-library-verified-records]'),'exact equipment records');
+                check(host.querySelector('[data-library-verified-records]').textContent.includes('Heaviest load')&&same(after,await store.read()),'exercise history is exact-scope and read only');
                 w=after;
             }finally{root.unmount();host.remove();}
         }

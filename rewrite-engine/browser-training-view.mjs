@@ -128,8 +128,12 @@ function DestinationRows({page,onNavigate,busy}){
 // Canonical catalog projection, not a legacy exercise/store adapter. A multi-primary
 // movement appears once; selecting one of its primary muscles retains that movement.
 const libraryPrimary=e=>Object.keys(e.muscles??{}).filter(id=>e.muscles[id].role==='primary');
-function RewriteExerciseLibrary({palette,onCalc}){
+function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerformance}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
+    const [filter,setFilter]=useState('all');
+    const exclusions=Array.isArray(plan?.preferences?.excludedExerciseIds)?plan.preferences.excludedExerciseIds:null;
+    const trained=new Set((performance?.scopes??[]).map(scope=>scope.exerciseId));
+    const selectedFilter=filter==='verified'&&!performance||['included','excluded'].includes(filter)&&!exclusions?'all':filter;
     const searchRef=useRef(null);
     const parts=useMemo(()=>{
         const ids=new Set(EXERCISES.flatMap(libraryPrimary));
@@ -141,23 +145,50 @@ function RewriteExerciseLibrary({palette,onCalc}){
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const list=EXERCISES.filter(e=>(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
         (equip==='all'||(equip==='bodyweight'?e.flags?.bodyweight===true:(e.equipment??[]).includes(equip)))&&
+        (selectedFilter==='all'||selectedFilter==='verified'&&trained.has(e.id)||
+            selectedFilter==='included'&&!exclusions.includes(e.id)||selectedFilter==='excluded'&&exclusions.includes(e.id))&&
         terms.every(t=>[e.name,e.id,...(e.equipment??[]),...Object.keys(e.muscles??{})].join(' ').toLowerCase().includes(t)))
         .map(e=>({id:e.id,name:e.name,part:part==='all'?(libraryPrimary(e)[0]??'unclassified'):part,
             type:e.flags?.compound===true?'compound':e.flags?.compound===false?'isolation':'',
             equip:e.equipment??[],custom:e.custom===true}))
         .sort((a,b)=>parts.indexOf(a.part)-parts.indexOf(b.part)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
-    if(detail){const e=EXERCISES.find(x=>x.id===detail);if(e)return h(UiCard,{className:'wpb-rewrite-card'},
-        action('Back to exercises',()=>setDetail(null),false,'text'),h('h2',null,e.name),
-        h('p',null,(e.equipment??[]).map(label).join(' · ')),
-        h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role)))))}
-    const reset=()=>{setQuery('');setPart('all');setEquip('all');};
+    if(detail){const e=EXERCISES.find(x=>x.id===detail);if(e){
+        const scopes=performance?.scopes.filter(s=>s.exerciseId===detail)??[];
+        const selected=performance?.selected?.exerciseId===detail?performance.selected:null;
+        return h('div',{'data-library-exercise-detail':detail},
+            h(UiCard,{className:'wpb-rewrite-card'},
+                action('Back to exercises',()=>setDetail(null),busy,'text'),h('h2',null,e.name),
+                h('p',null,(e.equipment??[]).map(label).join(' · ')),
+                exclusions?.includes(detail)&&h(UiTag,null,'Excluded by selected plan'),
+                h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role))))),
+            section('Verified training history',h('div',{'data-library-performance':true},
+                h('p',{className:'wpb-rewrite-support'},'Equipment and attachment histories remain separate. Archived reference records are not counted as verified performance.'),
+                !performance?action('Load verified exercise history',()=>onReadPerformance(null),busy||!onReadPerformance,'tonal'):
+                !scopes.length?h('p',null,'No verified completed performance for this exercise.'):
+                    h('label',null,'Exact equipment history',h(UiField,{as:'select',value:selected?.id??'',disabled:busy,
+                        'data-library-performance-scope':true,onChange:event=>onReadPerformance(event.target.value||null)},
+                        h('option',{value:''},'Choose gym, machine and attachment'),
+                        scopes.map(s=>h('option',{key:s.id,value:s.id},s.gymId+' / '+s.equipmentInstanceId+' / '+s.attachmentId+' · '+s.unit)))),
+                selected&&h('div',{'data-library-verified-records':true},
+                    h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(performance.records).filter(([key])=>['heaviestLoad','estimated1RM','totalReps','workingSets'].includes(key)).map(([key,r])=>
+                        h('div',{key},h('dt',null,recordMetric(key,selected.unit)),h('dd',null,recordValue(key,r.value,selected.unit))))),
+                    h(StrengthEvidenceChart,{points:performance.strengthEvidence,unit:selected.unit})))));
+    }}
+    const reset=()=>{setQuery('');setPart('all');setEquip('all');setFilter('all');};
     return h('section',{className:'wpb-library','aria-label':'Exercise catalog'},
         h('div',{className:'wpb-library-results'},
             h(OriginalLibraryFilters,{query,setQuery,part,setPart,equip,setEquip,searchRef,catalogCount:EXERCISES.length,parts,partLabels,equipment}),
-            !query&&part==='all'&&equip==='all'&&onCalc&&h(OriginalLibraryTools,{onCalc}),
+            h('div',{'data-library-saved-filters':true},
+                h('label',null,'Exercise list',h(UiField,{as:'select',value:selectedFilter,disabled:busy,onChange:e=>setFilter(e.target.value)},
+                    h('option',{value:'all'},'All exercises'),
+                    exclusions&&h('option',{value:'included'},'Not excluded by selected plan'),
+                    exclusions&&h('option',{value:'excluded'},'Excluded by selected plan'),
+                    performance&&h('option',{value:'verified'},'With verified training history'))),
+                !performance&&onReadPerformance&&action('Load verified exercise history',()=>onReadPerformance(null),busy,'text'),
+                h('p',{className:'wpb-rewrite-support'},'Exclusions apply only to the selected plan. History uses replay-verified actuals; exercise goals are not yet connected.')),
+            !query&&part==='all'&&equip==='all'&&selectedFilter==='all'&&onCalc&&h(OriginalLibraryTools,{onCalc}),
             h('p',{className:'wpb-library-result-count',role:'status'},list.length+' exercises'),
-            h('p',{className:'wpb-rewrite-support'},'Catalog browsing · history, goals and banned filters are not yet connected to this library.'),
-            list.length?h(OriginalLibraryRows,{list,partLabels,equipment,palette,onOpen:setDetail,detailId:detail}):
+            list.length?h(OriginalLibraryRows,{list,partLabels,equipment,palette,banned:exclusions,onOpen:setDetail,detailId:detail}):
                 h(OriginalLibraryEmpty,{palette,onClear:reset})));
 }
 // The original calculator presentation consumes an explicit read-only saved gym
@@ -2415,7 +2446,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 all:{disabled:busy,'data-rewrite-destination':'Settings'}
             }
         }),
-        page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
+        page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,plan:v?.plan,busy,
+            performance:dashboard?.workspaceRevision===screen?.workspaceRevision?dashboard:null,
+            onReadPerformance:screen?scope=>loadDashboard(scope):null,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
         message&&h('p',{role:'status'},message),
         draftStorageIssue&&(page==='Program'||page==='Home'&&screen?.library?.length===0)&&h('p',{role:'status'},draftStorageIssue),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),

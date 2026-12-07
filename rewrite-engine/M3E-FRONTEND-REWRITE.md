@@ -135,3 +135,6 @@ Future-only recipe recovery verifies canonical input/catalog/preferences hashes,
 
 ### Creation navigation polish
 The builder now uses a single Material-token stage surface with step context, compact numbered navigation on mobile, full labels on wider viewports, current-stage heading and short contextual guidance. All five stages remain directly reachable with complete accessible button names and the existing focus transition; choice state and final engine review remain unchanged. Browser assertion verifies the accessible selection contract. Actual 320/393/840 rendering still needs visual acceptance.
+
+### Creation stage pointer correction
+Migration job 146936223952 timed out on the stage-3 click immediately after the superset review was cancelled. The full repeated future-cap kernel subtest passed before the kernel was cancelled. Stage focus now retains the panel's scroll position below sticky chrome; narrow stage navigation can scroll internally. The browser must wait for the settled screen, scroll the real button into view and prove a 48px pointer hit at its center before an ordinary click. Additional geometry and real transitions at 320/393/840 verify current-stage uniqueness and no form overflow; the original feasibility journey and exact workspace equality remain intact. No engine behavior changed.

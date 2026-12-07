@@ -1619,7 +1619,13 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
     const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
     const stepHeading=useRef(null),focusStep=useRef(false);
     const move=next=>{if(!busy&&next!==step){focusStep.current=true;setError('');setStep(next);}};
-    useLayoutEffect(()=>{if(focusStep.current){focusStep.current=false;stepHeading.current?.focus();}},[step]);
+    useLayoutEffect(()=>{
+        if(!focusStep.current)return;
+        focusStep.current=false;
+        const heading=stepHeading.current,panel=heading?.closest('.wpb-rewrite-builder-stage-panel');
+        heading?.focus({preventScroll:true});
+        panel?.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+    },[step]);
     const update=(k,value)=>setQ(old=>({...old,[k]:value}));
     const choose=(title,value,options,onChange)=>h('label',null,title,h(UiField,{as:'select',value,disabled:busy,
         onChange:e=>onChange(e.target.value)},options.map(o=>h('option',{key:o.value,value:o.value},o.label))));

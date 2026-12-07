@@ -555,8 +555,16 @@ try{
                 },{timeout:30000},{title,value});
             };
             const builderStep=async step=>{
-                await page.click('[data-builder-go-to="'+step+'"]');
-                await page.waitForFunction(step=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(step),{timeout:30000},step);
+                const selector='[data-builder-go-to="'+step+'"]';
+                await page.waitForSelector(selector+':not(:disabled)');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                await page.$eval(selector,el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+                await page.waitForFunction(selector=>{
+                    const b=document.querySelector(selector),r=b?.getBoundingClientRect();
+                    return r?.width>=48&&r.height>=48&&!b.disabled&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                },{timeout:10000},selector);
+                await page.click(selector);
+                await page.waitForFunction(step=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(step),{timeout:10000},step);
             };
             await setBuilderField('Experience','advanced');
             await page.click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
@@ -601,6 +609,20 @@ try{
                     builder.scrollWidth<=builder.clientWidth+2;
             }),'compact builder groups, exact selected summary, weekly sequence and no horizontal overflow');
             await builderStep(1);
+            const stageGeometry=[];
+            for(const width of [320,393,840]){
+                await page.setViewport({width,height:852});
+                await builderStep(2);await builderStep(1);
+                const g=await page.$eval('.wpb-rewrite-builder',form=>{
+                    const buttons=[...form.querySelectorAll('[data-builder-go-to]')];
+                    return {width:window.innerWidth,controls:buttons.length,minimumTouch:Math.min(...buttons.map(b=>Math.min(b.getBoundingClientRect().width,b.getBoundingClientRect().height))),
+                        current:buttons.filter(b=>b.getAttribute('aria-current')==='step').length,noOverflow:form.scrollWidth<=form.clientWidth+2};
+                });
+                assert.equal(g.controls,5);assert.equal(g.current,1);assert.ok(g.minimumTouch>=48);assert.equal(g.noOverflow,true);
+                stageGeometry.push(g);
+            }
+            await page.setViewport({width:393,height:852});
+            console.log('M3E_BUILDER_STAGE_GEOMETRY',JSON.stringify(stageGeometry));
             await capture(page,'fresh-plan-creation');
             await builderStep(2);
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])

@@ -276,7 +276,9 @@
    competing full-width cards. Accessible names remain complete at all widths. */
 .wpb-rewrite-builder-stage-panel{display:grid;gap:var(--pi-m3-space-8);min-width:0;padding:var(--pi-m3-space-12);border-radius:var(--pi-m3-shape-large);background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface-container)}
 .wpb-rewrite-builder-stage-context{display:flex;justify-content:space-between;flex-wrap:wrap;gap:var(--pi-m3-space-4);font-size:var(--pi-m3-type-label-medium-size);color:var(--pi-m3-on-surface-variant)}
-.wpb-rewrite-builder-stages{display:grid;grid-template-columns:repeat(5,minmax(48px,1fr));gap:var(--pi-m3-space-4)}
+.wpb-rewrite-builder-stages{display:grid;grid-template-columns:repeat(5,minmax(48px,1fr));gap:var(--pi-m3-space-4);overflow-x:auto;scrollbar-width:thin;scroll-padding-inline:4px}
+.wpb-rewrite-builder-stage-panel{scroll-margin-top:8px}
+.wpb-rewrite-builder-stages>button{scroll-margin-block:8px}
 .wpb-rewrite-builder-stages>button{display:flex;flex-direction:column;justify-content:center;min-width:48px;min-height:var(--pi-m3-touch-min);padding:var(--pi-m3-space-4);gap:var(--pi-m3-space-4);white-space:normal}
 .wpb-rewrite-stage-number{font-variant-numeric:tabular-nums;font-weight:600}
 .wpb-rewrite-stage-name{display:none;font-size:var(--pi-m3-type-label-small-size);line-height:1.25;text-align:center}

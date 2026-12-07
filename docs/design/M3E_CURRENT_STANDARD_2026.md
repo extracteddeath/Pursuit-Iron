@@ -1,3 +1,7 @@
+# Current reference update — 2026-12-07
+
+Stable Compose Material 3 is **1.5.0**, confirmed by the December 2 official release table; 1.6.0-alpha02 is preview, not the baseline. See https://developer.android.com/jetpack/androidx/releases/compose-material3 and https://developer.android.com/blog/posts/jetpack-compose-november-2026-release. Material 3 Expressive frontend rewrite scope and web/Compose mapping: [M3E-FRONTEND-REWRITE.md](../../rewrite-engine/M3E-FRONTEND-REWRITE.md). Historical October reference below is retained for context, not current dependency guidance.
+
 # Pursuit Iron — Material 3 Expressive reference baseline
 
 **Checked:** 2026-10-31. **Platform:** responsive web/PWA with Android wrapper; not a Jetpack Compose application.

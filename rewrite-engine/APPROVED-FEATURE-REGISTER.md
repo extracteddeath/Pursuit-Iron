@@ -44,3 +44,6 @@ When a feature is approved or user says continue on a proposed set, add it here 
 See OFFLINE-COACHING-ACCEPTANCE.md for evidence and offline constraints.
 
 Web-first acceptance addendum (2026-12-04): [WEB-RELEASE-ACCEPTANCE.md](WEB-RELEASE-ACCEPTANCE.md) records exact combined comparative evidence, open programming concerns Q01–Q06 and a web delivery gate for every F01–F22. All rows remain open; F21 native is deferred to its own release, not removed. Isolated IndexedDB persistence verified at cdede25 (47367473189, six jobs). Recovery reassessment verified at 342c3f9 (47362077880). Web app must pass its own full feature/quality/compatibility gates before release. No production defaults changed by this audit.
+
+
+Frontend rewrite authorization (2026-12-07): [M3E-FRONTEND-REWRITE.md](M3E-FRONTEND-REWRITE.md) defines the complete replacement interface and route coverage. All F01–F22 remain open until their actual lifecycle and release gates pass; no visual-baseline or historical test waiver permits feature loss. Preserve this register and the original dependency audit as the detailed backlog.

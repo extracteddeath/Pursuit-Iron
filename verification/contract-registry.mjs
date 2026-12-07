@@ -111,6 +111,7 @@ export const contractGroups = Object.freeze({
         'css-superseded-priority-retirement-test.mjs',
         'plan-choice-ownership-test.mjs',
         'ui-ownership-test.mjs',
+        'm3e-frontend-foundation-test.mjs',
         'b960-static-presentation-test.mjs',
         'b972-context-owners-test.mjs',
         'b973-panel-owner-test.mjs',

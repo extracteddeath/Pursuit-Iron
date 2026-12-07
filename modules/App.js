@@ -38,7 +38,7 @@ import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { HomeWeekStrip, HomeRecapCard as WeeklyRecapCard } from './home-week.js';
 import { ProgressOverview } from './progress-overview.js';
 import { OriginalProgressTabs, OriginalProgressEmpty } from './original-progress-surfaces.js';
-import { SettingsTitle, YouSettingsHub } from './original-you-settings.js';
+import { SettingsTitle, YouSettingsHub, OriginalProfileIdentity, OriginalProfileStrength, OriginalProfileMilestones, AchievementDetailSheet, PROFILE_SHARE_CHOICES, PROFILE_PREFERENCE_KEY, normalizeProfilePrefs, readProfilePrefs } from './original-you-settings.js';
 import { PainCheckSheet } from './pain-check.js';
 import { RoutinePickerSheet, routineList, ProgramSwitcherSheet, switchableTrainingRows } from './routine-picker.js';
 import { encodeShareCode, decodeShareCode, isShareCode } from './program-code.js';
@@ -15075,82 +15075,6 @@ function StorageStatusCard() {
 // than having a lifter piece their standing together from three different corners of Progress.
 // Tap target for an achievement tile — a `title` tooltip is invisible on touch, so this is the only
 // way to actually read a locked badge's description on a phone.
-function AchievementDetailSheet({ m, onClose }) {
-    if (!m) return null;
-    const fmt = (v, target) =>
-        target <= 5
-            ? (Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, "") || "0"
-            : v >= 1000
-              ? `${Math.round(v / 1000)}k`
-              : String(Math.round(v));
-    return _jsx(UiSheet, { id: "achievement-detail", titleId: "profile-achievement-detail-title", title: m.label, kicker: m.cat, onClose, closeLabel: "Close",
-        sheetDragRef, className: "wpb-profile-achievement-backdrop", panelClassName: "wpb-achievement-sheet", children: [
-            _jsxs("div", { className: "wpb-profile-detail-head", children: [
-                _jsx("div", { className: "wpb-achievement-icon", "data-earned": m.done ? "1" : "0", children: m.icon }),
-                _jsx("p", { className: "wpb-profile-detail-description", children: m.desc })
-            ] }),
-            m.done
-                    ? _jsxs("div", {
-                          className: "wpb-achievement-earned",
-                          children: [_jsx(Check, { size: 16, strokeWidth: 3 }), " Earned"]
-                      })
-                    : _jsxs("div", {
-                          children: [
-                              _jsxs("div", {
-                                  className: "wpb-profile-detail-progress-head",
-                                  children: [
-                                      _jsx("span", {
-                                          className: "wpb-profile-detail-progress-label",
-                                          children: "Progress"
-                                      }),
-                                      _jsxs("span", {
-                                          className: "mono wpb-profile-detail-progress-value",
-                                          children: [fmt(m.value, m.target), " / ", fmt(m.target, m.target)]
-                                      })
-                                  ]
-                              }),
-                              _jsx("div", {
-                                  className: "wpb-profile-detail-progress-track",
-                                  role: "progressbar",
-                                  "aria-label": `${m.label} progress`,
-                                  "aria-valuemin": 0,
-                                  "aria-valuemax": 100,
-                                  "aria-valuenow": Math.round(m.progress * 100),
-                                  children: _jsx("div", {
-                                      className: "wpb-profile-progress-fill",
-                                      style: { width: `${Math.round(m.progress * 100)}%` }
-                                  })
-                              })
-                          ]
-                      })
-        ] });
-}
-
-/* B892: Presentation-only Profile preferences. No history or training prescription mutation. */
-const PROFILE_SHARE_CHOICES = Object.freeze([
-    { id: "level", label: "Level" },
-    { id: "strength", label: "Strength Score" },
-    { id: "club", label: "Thousand Pound Club" },
-    { id: "prs", label: "Personal records" },
-    { id: "achievements", label: "Achievements" },
-    { id: "streak", label: "Best streak" },
-    { id: "favorites", label: "Favorite lifts" }
-]);
-const PROFILE_PREFERENCE_KEY = "wpb:profile-layout-v1";
-function normalizeProfilePrefs(raw) {
-    // B1030: Profile sections are fixed (card, strength link, achievements); a stored order or
-    // hidden list from the old arrangeable Profile is read and dropped.
-    const shareAvailable = PROFILE_SHARE_CHOICES.map(x => x.id);
-    let share = [...new Set(Array.isArray(raw?.share) ? raw.share.filter(x => shareAvailable.includes(x)) : ["strength", "streak"])];
-    if (!share.length) share = [shareAvailable[0]];
-    const cardName = typeof raw?.cardName === "string" ? raw.cardName.slice(0, 60) : "";
-    const favorites = [...new Set(Array.isArray(raw?.favorites) ? raw.favorites.filter(x => typeof x === "string" && x.length <= 100) : [])].slice(0, 3);
-    return { share, cardName, favorites };
-}
-function readProfilePrefs() {
-    try { return normalizeProfilePrefs(JSON.parse(localStorage.getItem(PROFILE_PREFERENCE_KEY) || "null")); }
-    catch { return normalizeProfilePrefs(null); }
-}
 // One content model supplies both the on-screen card and its exported image.
 function profileCardRows({ history, unit, score, level, milestones, prefs }) {
     const rows = [];
@@ -15291,21 +15215,6 @@ function ProfileView({ onGyms = null, history, bodyweight, sex, age, birth, unit
             /* offline storage unavailable */
         }
     };
-    const earned = ms.filter((m) => m.done);
-    const fmt = (v, target) =>
-        target <= 5
-            ? (Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, "") || "0"
-            : v >= 1000
-              ? `${Math.round(v / 1000)}k`
-              : String(Math.round(v));
-    const next = ms.filter((m) => !m.done).sort((a, b) => b.progress - a.progress || a.target - b.target)[0];
-    const groups = [];
-    ms.forEach((m) => {
-        const g = groups.find((x) => x.cat === m.cat);
-        if (g) g.items.push(m);
-        else groups.push({ cat: m.cat, items: [m] });
-    });
-    const remainingXp = Math.max(0, Math.round(lvl.xpForLevel - lvl.xpIntoLevel));
     const bodyLabel = bw > 0 ? `${(Math.round(bw * 10) / 10).toString()} ${unit}` : "Bodyweight not set";
     const ageLabel = Number(age) > 0 ? `Age ${Math.round(Number(age))}` : null;
     const cardRows = profileCardRows({
@@ -15316,216 +15225,6 @@ function ProfileView({ onGyms = null, history, bodyweight, sex, age, birth, unit
         milestones: ms,
         prefs: profilePrefs
     });
-    // Build each section once per render; ordering/visibility only selects its existing element.
-    const sectionContent = {
-        level: _jsx(UiCard, { className: "wpb-profile-hero",
-            children: _jsxs("div", {
-                className: "wpb-profile-level-row",
-                children: [
-                    _jsx("div", {
-                        className: "wpb-profile-level-mark",
-                        children: _jsx("span", {
-                            className: "mono wpb-profile-level-value",
-                            children: lvl.level
-                        })
-                    }),
-                    _jsxs("div", {
-                        className: "wpb-profile-level-copy",
-                        children: [
-                            _jsx("div", { className: "wpb-profile-level-title", children: lvl.title }),
-                            _jsxs("div", {
-                                className: "wpb-profile-level-meta",
-                                children: [
-                                    "Level ",
-                                    lvl.level,
-                                    " \u00B7 ",
-                                    remainingXp
-                                        ? `${remainingXp} XP to level ${lvl.level + 1}`
-                                        : `Level ${lvl.level + 1} ready`
-                                ]
-                            }),
-                            _jsx(UiWavyProgress, { className: "wpb-profile-level-progress", label: `Level ${lvl.level} progress`, value: lvl.progress })
-                        ]
-                    })
-                ]
-            })
-        }),
-        achievements: _jsxs("section", {
-            className: "wpb-profile-section wpb-profile-achievements",
-            "aria-labelledby": "profile-achievements-title",
-            children: [
-                _jsxs("div", {
-                    className: "wpb-profile-achievement-head",
-                    children: [
-                        _jsx("div", {
-                            className: "wpb-profile-achievement-mark",
-                            children: _jsx(Trophy, { size: 16, color: C.accentInk })
-                        }),
-                        _jsxs("div", {
-                            className: "wpb-profile-copy",
-                            children: [
-                                _jsxs("div", {
-                                    className: "wpb-profile-title-row",
-                                    children: [
-                                        _jsx("span", {
-                                            className: "wpb-profile-section-label",
-                                            id: "profile-achievements-title",
-                                            role: "heading",
-                                            "aria-level": 2,
-                                            children: "Achievements"
-                                        }),
-                                        _jsxs("span", {
-                                            className: "mono wpb-profile-achievement-total",
-                                            children: [earned.length, "/", ms.length]
-                                        })
-                                    ]
-                                }),
-                                _jsx("div", {
-                                    className: "wpb-profile-achievement-progress",
-                                    role: "progressbar",
-                                    "aria-label": "Achievement progress",
-                                    "aria-valuemin": "0",
-                                    "aria-valuemax": ms.length || 1,
-                                    "aria-valuenow": earned.length,
-                                    children: _jsx("div", {
-                                        className: "wpb-profile-progress-fill",
-                                        style: {
-                                            width: `${ms.length ? Math.round((earned.length / ms.length) * 100) : 0}%`
-                                        }
-                                    })
-                                })
-                            ]
-                        })
-                    ]
-                }),
-                next &&
-                    _jsxs(UiClickable, { onClick: () => setDetail(next),
-                        className: "wpb-profile-next-achievement",
-                        children: [
-                            _jsx("div", { className: "wpb-profile-next-mark", children: next.icon }),
-                            _jsxs("div", {
-                                className: "wpb-profile-copy",
-                                children: [
-                                    _jsx("div", {
-                                        className: "wpb-profile-target-caption",
-                                        children: "Next target"
-                                    }),
-                                    _jsxs("div", {
-                                        className: "wpb-profile-next-title-row",
-                                        children: [
-                                            _jsx("span", {
-                                                className: "wpb-profile-target-name",
-                                                children: next.label
-                                            }),
-                                            _jsxs("span", {
-                                                className: "mono wpb-profile-target-value",
-                                                children: [
-                                                    fmt(next.value, next.target),
-                                                    "/",
-                                                    fmt(next.target, next.target)
-                                                ]
-                                            })
-                                        ]
-                                    }),
-                                    _jsx("div", {
-                                        className: "wpb-profile-target-progress",
-                                        role: "progressbar",
-                                        "aria-label": `${next.label} progress`,
-                                        "aria-valuemin": 0,
-                                        "aria-valuemax": 100,
-                                        "aria-valuenow": Math.round(next.progress * 100),
-                                        children: _jsx("div", {
-                                            className: "wpb-profile-progress-fill",
-                                            style: { width: `${Math.round(next.progress * 100)}%` }
-                                        })
-                                    })
-                                ]
-                            }),
-                            _jsx(ChevronRight, {
-                                className: "wpb-profile-fixed-icon",
-                                size: 15,
-                                color: C.faint
-                            })
-                        ]
-                    }),
-                _jsxs(UiClickable, { "data-has-next": !!next,
-                    onClick: () => setShowAchievements((v) => !v),
-                    className: "wpb-profile-achievement-toggle",
-                    "aria-expanded": showAchievements,
-                    children: [
-                        showAchievements ? "Hide achievements" : `View all ${ms.length}`,
-                        " ",
-                        _jsx(ChevronDown, { className: "wpb-profile-toggle-chevron", size: 14 })
-                    ]
-                }),
-                showAchievements &&
-                    _jsx("div", {
-                        className: "wpb-profile-achievement-board",
-                        children: groups.map((g) => {
-                            const gEarned = g.items.filter((m) => m.done).length;
-                            return _jsxs(
-                                "div",
-                                {
-                                    className: "wpb-profile-achievement-group",
-                                    children: [
-                                        _jsxs("div", {
-                                            className: "wpb-profile-group-head",
-                                            children: [
-                                                _jsx("span", {
-                                                    className: "wpb-profile-eyebrow",
-                                                    children: g.cat
-                                                }),
-                                                _jsxs("span", {
-                                                    "data-complete": gEarned === g.items.length,
-                                                    className: "mono wpb-profile-group-total",
-                                                    children: [gEarned, "/", g.items.length]
-                                                })
-                                            ]
-                                        }),
-                                        _jsx("div", {
-                                            className: "wpb-profile-achievement-grid",
-                                            children: g.items.map((m) =>
-                                                _jsxs(
-                                                    UiClickable,
-                                                    {
-                                                        "data-earned": m.done ? "1" : "0",
-                                                        onClick: () => setDetail(m),
-                                                        className: "wpb-profile-achievement-tile",
-                                                        "aria-label": `${m.label}${m.done ? ", earned" : ", locked"}`,
-                                                        children: [
-                                                            _jsx("div", {
-                                                                className: "wpb-profile-badge-mark",
-                                                                children: m.icon
-                                                            }),
-                                                            _jsx("div", {
-                                                                className: "wpb-profile-badge-label",
-                                                                children: m.label
-                                                            }),
-                                                            !m.done &&
-                                                                _jsxs("div", {
-                                                                    className:
-                                                                        "mono wpb-profile-badge-progress",
-                                                                    children: [
-                                                                        fmt(m.value, m.target),
-                                                                        "/",
-                                                                        fmt(m.target, m.target)
-                                                                    ]
-                                                                })
-                                                        ]
-                                                    },
-                                                    m.id
-                                                )
-                                            )
-                                        })
-                                    ]
-                                },
-                                g.cat
-                            );
-                        })
-                    })
-            ]
-        })
-    };
     return _jsxs("div", {
         className: "wpb-page-shell wpb-profile",
         children: [
@@ -15542,60 +15241,14 @@ function ProfileView({ onGyms = null, history, bodyweight, sex, age, birth, unit
                         children: [
                             // B1091: the native You — who you are with one edit link and share, the strength
                             // score as the hero, then level and achievements side by side.
-                            _jsxs("header", {
-                                className: "wpb-profile-person",
-                                children: [
-                                    _jsx("span", { className: "wpb-profile-avatar", "aria-hidden": true, children: (profilePrefs.cardName.trim()[0] || "Y").toUpperCase() }),
-                                    _jsxs("div", { className: "wpb-profile-person-copy", children: [
-                                        // The name leads; without one, the call to add it leads and the stats follow it.
-                                        _jsx("h2", { className: "wpb-profile-name", children: profilePrefs.cardName.trim() || "Your profile" }),
-                                        _jsx("p", { className: "wpb-profile-card-caption", children: [bodyLabel, ageLabel].filter(Boolean).join(" \u00B7 ") }),
-                                        _jsx(UiClickable, { type: "button", className: "wpb-profile-edit", "aria-haspopup": "dialog", "aria-expanded": showShareCustomize,
-                                            onClick: () => setShowShareCustomize(true), children: profilePrefs.cardName.trim() ? "Edit about you" : "Add your name and details" })
-                                    ] }),
-                                    _jsx(UiIconAction, { type: "button", className: "wpb-profile-share-action", "aria-label": "Share profile",
-                                        onClick: () => shareCustomProfileCard({ history, unit, score: sscore, level: lvl, milestones: ms, prefs: profilePrefs, theme: C }),
-                                        children: _jsx(Share2, { size: 20, "aria-hidden": true }) })
-                                ]
-                            }),
+                            _jsx(OriginalProfileIdentity, {cardName:profilePrefs.cardName,bodyLabel,ageLabel,showShareCustomize,onEdit:()=>setShowShareCustomize(true),onShare:()=>shareCustomProfileCard({ history, unit, score: sscore, level: lvl, milestones: ms, prefs: profilePrefs, theme: C })}),
                             // Until bodyweight is set the score cannot exist, so the hero is the setup step.
-                            !(bw > 0) && onSettings
-                                ? _jsx(UiListItem, {
-                                    className: "wpb-profile-strength-link wpb-profile-setup",
-                                    onClick: onSettings,
-                                    "aria-label": "Add bodyweight",
-                                    leading: _jsx(Award, { size: 18, "aria-hidden": true }),
-                                    headline: "Strength Score",
-                                    supporting: "Add bodyweight to unlock",
-                                    trailing: _jsx(ChevronRight, { size: 18, "aria-hidden": true })
-                                })
-                                : onStrength && _jsxs(UiClickable, { type: "button",
-                                    className: "wpb-profile-strength-link wpb-profile-score-hero",
-                                    onClick: onStrength,
-                                    "aria-label": sscore ? `Strength standards. Strength score ${sscore.overall}, ${sscore.level}` : "Strength standards",
-                                    children: [
-                                        _jsxs("span", { className: "wpb-profile-score-ring", "aria-hidden": true, children: [
-                                            _jsx(UiWavyRing, { value: sscore ? sscore.overall : 0 }),
-                                            _jsx("b", { className: "mono", children: sscore ? sscore.overall : "\u2013" })] }),
-                                        _jsxs("span", { className: "wpb-profile-score-copy", children: [
-                                            _jsx(UiOverline, { as: "span", className: "wpb-profile-score-kicker", children: "Strength score" }),
-                                            _jsx("span", { className: "wpb-profile-score-level", children: sscore ? sscore.level : "Strength standards" }),
-                                            _jsx("span", { className: "wpb-profile-score-caption", children: sscore ? (sscore.weakest && sscore.strongest && sscore.weakest.key !== sscore.strongest.key ? `Strongest: ${sscore.strongest.label} \u00B7 build ${sscore.weakest.label}` : "Score history and the 1,000\u00A0lb club") : "Log a weighted set for a supported lift" })] }),
-                                        _jsx(ChevronRight, { size: 18, "aria-hidden": true })
-                                    ]
-                                }),
-                            _jsxs("div", { className: "wpb-profile-glance", children: [
-                                _jsxs("div", { className: "wpb-profile-glance-item wpb-profile-level-glance", children: [sectionContent.level] }),
-                                _jsxs(UiClickable, { type: "button", className: "wpb-profile-glance-item wpb-profile-achievement-glance", "aria-expanded": showAchievements, onClick: () => setShowAchievements(v => !v),
-                                    "aria-label": `Achievements: ${earned.length} of ${ms.length}. ${showAchievements ? "Hide" : "Show"} all`, children: [
-                                    _jsxs("span", { className: "mono wpb-profile-glance-value", children: [earned.length, _jsx("small", { children: ` / ${ms.length}` })] }),
-                                    _jsx("span", { className: "wpb-profile-glance-label", children: next ? `Achievements \u00B7 next: ${next.label}` : "Achievements" })] })
-                            ] }),
-                            sectionContent.achievements,
+                            _jsx(OriginalProfileStrength,{hasBodyweight:bw>0,sscore,onSettings,onStrength}),
+                            _jsx(OriginalProfileMilestones,{ms,lvl,palette:C,showAchievements,setShowAchievements,setDetail}),
                             _jsx(YouSettingsHub, { onGyms, onOpenSettings, onInjuries, injuryCount, gymName, gymCount, unit, loadMode, lastBackup })
                         ]
                     }),
-                    _jsx(AchievementDetailSheet, { m: detail, onClose: () => setDetail(null) }),
+                    _jsx(AchievementDetailSheet, { m: detail, onClose: () => setDetail(null), sheetDragRef }),
                     showShareCustomize && _jsx(ProfileEditSheet, { cardRows, prefs: profilePrefs, onChange: saveProfilePrefs, onClose: () => setShowShareCustomize(false),
                         bodyweight, setBodyweight, sex, setSex, birth, setBirth, unit })
                 ]

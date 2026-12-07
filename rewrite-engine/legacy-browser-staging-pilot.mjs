@@ -186,6 +186,29 @@ try{
                         console.log('ORIGINAL_LIBRARY_FILTER_ACCEPTANCE',JSON.stringify({catalog:filters.initial.length,filtered:filters.actual.length,segments:filters.segments,selected:filters.selected,reset:true}));
                     }
                     if(destination==='Profile'){
+                        await page.waitForSelector('[data-original-profile] [data-profile-level]');
+                        const identity=await page.evaluate(async()=>{
+                            const {ACHIEVEMENT_DEFINITIONS}=await import('/rewrite-engine/achievements.mjs');
+                            const root=document.querySelector('[data-original-profile]'),level=root.querySelector('[data-profile-level]');
+                            return {name:root.querySelector('.wpb-profile-name').textContent,level:Number(level.dataset.profileLevel),
+                                earned:Number(level.dataset.profileMilestoneEarned),total:Number(level.dataset.profileMilestoneTotal),
+                                expected:ACHIEVEMENT_DEFINITIONS.length,shareDisabled:root.querySelector('[aria-label="Share profile"]').disabled,
+                                strength:!!root.querySelector('.wpb-profile-strength-link')};
+                        });
+                        assert.ok(identity.name&&identity.strength&&identity.shareDisabled);
+                        assert.equal(identity.level,1);assert.equal(identity.earned,0);assert.equal(identity.total,identity.expected);
+                        await page.click('.wpb-profile-edit');
+                        assert.equal(await page.evaluate(()=>!!document.activeElement?.closest('[data-profile-settings]')),true);
+                        await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-glance').click());
+                        await page.waitForSelector('.wpb-profile-achievement-board .wpb-profile-achievement-tile');
+                        await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-tile').click());
+                        await page.waitForSelector('[role="dialog"][aria-labelledby="profile-achievement-detail-title"]');
+                        await page.click('[role="dialog"][aria-labelledby="profile-achievement-detail-title"] [aria-label="Close"]');
+                        await page.waitForSelector('[role="dialog"][aria-labelledby="profile-achievement-detail-title"]',{hidden:true});
+                        await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-glance').click());
+                        await page.evaluate(()=>document.querySelector('[data-rewrite-page]').scrollTop=0);
+                        await capture(page,route+'-original-profile');
+                        console.log('ORIGINAL_PROFILE_ACCEPTANCE',JSON.stringify({...identity,detail:true,edit:true}));
                         const settings=await page.evaluate(()=>{
                             const hub=document.querySelector('.wpb-you-settings');
                             return {headings:[...hub.querySelectorAll('[role="heading"]')].map(e=>e.textContent.trim()),

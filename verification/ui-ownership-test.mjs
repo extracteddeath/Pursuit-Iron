@@ -725,7 +725,7 @@ assert.ok(!action.includes('style: {') && !action.includes('C.accent'),
 for(const str of ['className: "wpb-profile-share-card"','className: "wpb-custom-cycle"',
   'wpb-ui-control','wpb-ui-field wpb-profile-card-field','wpb-ui-stack wpb-custom-cycle-list',
   'className: "wpb-profile-person-copy"'])
-  assert.ok(app.includes(str),'Migrated screen must continue to use shared primitive: '+str);
+  assert.ok((app+'\n'+originalYou).includes(str),'Migrated screen must continue to use shared primitive: '+str);
 // Cohesion 16: creation controls may not reinject static geometry or theme paint.
 const wizardOption=app.slice(app.indexOf('function OptionCard('),app.indexOf('/* ============================== WIZARD'));
 const wizardHeading=app.slice(app.indexOf('function Heading('),app.indexOf('/* B893:'));
@@ -879,7 +879,7 @@ console.log('PASS UI ownership: important ' + report.important + '/' + MAX_IMPOR
 // Cohesion 20: class-owned Settings groups and Profile club; runtime progress stays explicit.
 const settingsRow = app.slice(app.indexOf('const SettingsRow ='), app.indexOf('// Browser persistence'));
 assert.ok(!settingsRow.includes('style:'), 'Settings row has no inline presentation');
-assert.ok(app.includes('className: "wpb-settings-title", children:'), 'Settings title has a CSS owner');
+assert.ok(originalYou.includes('className: "wpb-settings-title", children:') && app.includes('SettingsTitle, YouSettingsHub') && css.includes('.wpb-settings-title'),'Original Settings title has a shared CSS owner');
 // B1030: Profile no longer repeats the 1,000 lb club; Progress → Strength owns it.
 assert.ok(!app.includes('function ProfileStrengthClub('), 'Profile does not duplicate the Strength Club');
 const settingsView = app.slice(app.indexOf('function SettingsView('), app.indexOf('/* ============================== CYCLES VIEW'));
@@ -1048,7 +1048,8 @@ for(const suffix of ['.wpb-profile-strength','.wpb-profile-strength-grid',
         'Retired Strength presentation owner cannot return: '+suffix);
 
 // M291: Profile has three data-derived progress widths and no fixed JSX presentation.
-const profilePresentation=app.slice(app.indexOf('function ProfileView('),app.indexOf('// The app shell',app.indexOf('function ProfileView(')));
+const profilePresentation=originalYou.slice(originalYou.indexOf('function OriginalProfileMilestones('),originalYou.indexOf('function AchievementDetailSheet('));
+assert.ok(app.includes('_jsx(OriginalProfileMilestones,') && app.includes('_jsx(OriginalProfileIdentity,') && app.includes('_jsx(OriginalProfileStrength,'),'Incumbent and activated Profile share actual original surfaces');
 assert.ok(profilePresentation.length>500,'The existing Profile view remains present');
 // B1028: the level bar is a UiWavyProgress, leaving two calculated widths inline.
 assert.equal((profilePresentation.match(/style:\s*\{/g)||[]).length,2,'Only two calculated Profile progress widths remain inline');
@@ -1063,7 +1064,7 @@ assert.ok(![app,originalFrame].some(source=>source.includes('.wpb-profile-level-
 // M291: Profile presentation uses class/state owners. Chart ink and dimensions
 // remain data-derived; generic chart helpers do not embed fixed geometry.
 function presentationFunction(name){const start=app.indexOf('function '+name+'(');return app.slice(start,app.indexOf('\nfunction ',start+12));}
-const achievementDetails=presentationFunction('AchievementDetailSheet');
+const achievementDetails=originalYou.slice(originalYou.indexOf('function AchievementDetailSheet('));
 assert.equal((achievementDetails.match(/style:\s*\{/g)||[]).length,1,'Only the canonical detail progress width remains inline');
 assert.ok(achievementDetails.includes('_jsx(UiSheet')&&achievementDetails.includes('profile-achievement-detail-title'),
     'Achievement detail is a shared UiSheet named by its stable title id');

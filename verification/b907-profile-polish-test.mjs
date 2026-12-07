@@ -5,7 +5,8 @@ const app=fs.readFileSync('modules/App.js','utf8');
 // B1030: Profile is identity — the share card (with level), one link to the strength record in
 // Progress, and achievements. The reorderable section stack, the lifetime strip, the strength
 // grid and the 1,000 lb club were second copies of Progress and are gone.
-const profileView = app.slice(app.indexOf('function ProfileView('), app.indexOf('\nfunction ',app.indexOf('function ProfileView(')+12));
+const original=fs.readFileSync('modules/original-you-settings.js','utf8');
+const profileView = app.slice(app.indexOf('function ProfileView('), app.indexOf('\nfunction ',app.indexOf('function ProfileView(')+12))+'\n'+original.slice(original.indexOf('function OriginalProfileIdentity('),original.indexOf('function AchievementDetailSheet('));
 // B1055: level sits with the person (name, details, level), above one Edit and one Share; the card is the share preview.
 // B1091: level is a tile beside achievements under the score hero; the share-card preview lives in
 // Edit profile, next to the controls that change it.
@@ -31,8 +32,9 @@ assert.ok(b912.includes('border-radius:var(--pi-shape-card)!important'),'Profile
 const shared=css.slice(css.indexOf('/* Cohesion 06 —'),css.indexOf('/* R61 — shared Home/Plan'));
 assert.ok(shared.includes('[data-action="tonal"]')&&shared.includes('[aria-pressed="true"]'),'shared editor controls own tonal and selected paint');
 // B1091: You's edit is a text link beside the name (native); the sheet's choices keep the shared filter chips.
-for(const [name,token] of [['ProfileView','_jsx(UiClickable, { type: "button", className: "wpb-profile-edit"'],['ProfileCardCustomization','kind: "filter"'],['ProfileEditSheet','kind: "filter"']]){
- const start=app.indexOf('function '+name+'('),end=app.indexOf('\nfunction ',start+12);
- assert.ok(app.slice(start,end).includes(token),name+' uses the shared primitive: '+token);
+for(const [name,token] of [['OriginalProfileIdentity','_jsx(UiClickable, { type: "button", className: "wpb-profile-edit"'],['ProfileCardCustomization','kind: "filter"'],['ProfileEditSheet','kind: "filter"']]){
+ const source=name==='OriginalProfileIdentity'?original:app;
+ const start=source.indexOf('function '+name+'('),end=source.indexOf(name==='OriginalProfileIdentity'?'\nexport function ':'\nfunction ',start+12);
+ assert.ok(source.slice(start,end).includes(token),name+' uses the shared primitive: '+token);
 }
 console.log('PASS B907 Profile: identity card, one link to the strength record, shared controls, reduced-motion/high-contrast.');

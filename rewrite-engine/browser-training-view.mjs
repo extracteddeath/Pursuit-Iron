@@ -23,7 +23,7 @@ import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
-import {YouSettingsHub} from '../modules/original-you-settings.js';
+import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs} from '../modules/original-you-settings.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -679,6 +679,24 @@ function ProfileObservationForm({row=null,kind,defaultUnit='lb',busy,onReview}){
         !row&&h('label',null,'Observation date (optional; otherwise now)',h(UiField,{type:'date',value:day,disabled:busy,onChange:e=>setDay(e.target.value)})),
         row&&h('p',null,'Original observation: '+new Date(row.observedAt).toLocaleString()),
         action(row?'Review observation correction':isWeight?'Review weigh-in':'Review measurement',undefined,busy,'tonal',{type:'submit'}));
+}
+// Original profile presentation uses only revision-matched read models.
+function RewriteProfileOverview({dashboard,strength,palette,busy,onEdit,onStrength,onReload}){
+    const [prefs]=useState(readProfilePrefs),[showAchievements,setShowAchievements]=useState(false),[detail,setDetail]=useState(null);
+    const p=dashboard.profile,a=strength?.achievements,standard=strength?.standards;
+    const score=standard?.status==='strength_standards_ready'&&Number.isFinite(standard.overall)
+        ?{overall:standard.overall,level:standard.overallLevel}:null;
+    const ms=a?.milestones?.map(m=>({...m,cat:m.category,desc:m.description}));
+    return h('section',{className:'wpb-profile wpb-profile-inner','aria-label':'Your profile','data-original-profile':true},
+        h(OriginalProfileIdentity,{cardName:prefs.cardName,bodyLabel:p.bodyWeight?profileMass(p.bodyWeight):'Bodyweight not set',
+            ageLabel:Number.isFinite(p.age)&&p.age>0?'Age '+Math.round(p.age):null,onEdit,editLabel:'Edit body details',editDialog:false,disabled:busy}),
+        h('p',{className:'wpb-profile-card-caption'},'Name editing and profile sharing are not yet connected.'),
+        h(OriginalProfileStrength,{hasBodyweight:!!p.bodyWeight,sscore:score,onSettings:onEdit,onStrength,disabled:busy,
+            unavailableReason:standard?.reason?label(standard.reason):undefined}),
+        a?.status==='achievements_ready'&&ms&&a.level
+            ?h(OriginalProfileMilestones,{ms,lvl:a.level,palette,showAchievements,setShowAchievements,setDetail,coverage:a.coverage})
+            :h('div',null,h('p',{role:'status'},'Verified level and achievements have not been loaded.'),action('Load strength and achievements',onReload,busy)),
+        h(AchievementDetailSheet,{m:detail,onClose:()=>setDetail(null)}));
 }
 function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,onUnit,bodyOnly=false}){
     const p=d.profile,locked=busy||!!review||d.activeWorkout;
@@ -1740,9 +1758,19 @@ export function RewriteTrainingScreen({session}){
         workspaceRevision:screen.workspaceRevision,...choices}),result=>{
         if(result.status==='strength_dashboard_ready')setStrength(result);
     });
-    const loadProfile=(displayUnit='lb')=>run(()=>session.readProfileDashboard({
-        workspaceRevision:screen.workspaceRevision,displayUnit}),result=>{
-        if(result.status==='profile_dashboard_ready')setProfile(result);
+    const loadProfile=(displayUnit='lb',includeStrength=page==='Profile')=>run(async()=>{
+        const request={workspaceRevision:screen.workspaceRevision,displayUnit};
+        const result=await session.readProfileDashboard(request);
+        if(result.status==='profile_dashboard_ready'&&includeStrength){
+            const profileStrength=await session.readStrengthDashboard(request);
+            return {...result,profileStrength};
+        }
+        return result;
+    },result=>{
+        if(result.status==='profile_dashboard_ready'){
+            setProfile(result);
+            if(includeStrength)setStrength(result.profileStrength?.status==='strength_dashboard_ready'?result.profileStrength:null);
+        }
     });
     const reviewProfileChange=(type,value,previousEventId)=>run(()=>session.reviewProfileChange({
         workspaceRevision:screen.workspaceRevision,type,value,previousEventId}),result=>{
@@ -1845,7 +1873,7 @@ export function RewriteTrainingScreen({session}){
         if(name==='History'&&screen){setHistory(null);void loadHistory();}
         if(['Progress','Lifts','Volume'].includes(name)&&screen){setDashboard(null);void loadDashboard(null,name==='Volume');}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
-        if(['Profile','Body'].includes(name)&&screen){setProfile(null);void loadProfile();}
+        if(['Profile','Body'].includes(name)&&screen){setProfile(null);if(name==='Profile')setStrength(null);void loadProfile('lb',name==='Profile');}
         if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
         if(name==='Recovery'&&screen){setInjuries(null);void loadInjuries();}
     };
@@ -2061,6 +2089,12 @@ export function RewriteTrainingScreen({session}){
         v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan')},
             next&&h(PlannedPairActions,{session:next.session,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
         (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
+        page==='Profile'&&profile?.workspaceRevision===screen?.workspaceRevision&&h(RewriteProfileOverview,{
+            key:profile.workspaceRevision,dashboard:profile,strength:strength?.workspaceRevision===screen?.workspaceRevision?strength:null,
+            palette:THEMES[frameTheme].palette,busy,onStrength:()=>changePage('Strength'),onReload:()=>loadStrength(),
+            onEdit:()=>{const root=trainingRoot.current,form=root?.querySelector('[data-profile-settings]');
+                if(!form)return;const first=form.querySelector('select,input,button');form.scrollIntoView({block:'center'});first?.focus({preventScroll:true});}
+        }),
         page==='Profile'&&h(YouSettingsHub,{
             onGyms:()=>changePage('Gyms'),onInjuries:()=>changePage('Recovery'),
             onOpenSettings:key=>key==='data'?changePage('Data'):changePage('Settings',key),

@@ -471,6 +471,9 @@ try{
             }
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await clickText('Fresh install verification');
+            await page.waitForFunction(()=>document.querySelector('main[aria-busy="false"] [data-active-program-name]')?.textContent==='Fresh install verification'&&!document.querySelector('[data-program-chooser]'),{timeout:30000});
+            await navigate(page,'Home');
+            await visible('[data-next-session]');
             await page.waitForFunction(()=>document.querySelector('main[data-rewrite-page="Home"] [data-active-program-name]')?.textContent==='Fresh install verification',{timeout:30000});
             const selected=await probe();
             assert.equal(selected.workspace.selectedTrainingPlanId,saved.workspace.plans[0].id);

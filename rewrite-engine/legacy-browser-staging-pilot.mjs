@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
 const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
+const screenshotDir=process.env.PURSUIT_UI_PARITY_SCREENSHOTS;
+if(screenshotDir)await mkdir(screenshotDir,{recursive:true});
+const navigate=(page,destination)=>page.evaluate(async destination=>{
+    const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+    await navigateTrainingPage(document,destination);
+},destination);
+const capture=(page,name)=>screenshotDir?page.screenshot({path:resolve(screenshotDir,name+'.png')}):Promise.resolve();
 let startupNetworkBlocked=false;
 const server=createServer(async(req,res)=>{
     try{
@@ -74,6 +81,23 @@ try{
                             instances:[{id:'saved-curl-A',label:'Machine A',active:true,loading:{increment:5}}]}}}]});
                 localStorage.setItem('wpb:v1',bytes);return bytes;
             },route);
+            // Capture the incumbent on a separate disposable origin with the same input bytes.
+            if(screenshotDir&&route==='recommended'){
+                const baseline=await browser.createBrowserContext();
+                try{
+                    const original=await baseline.newPage();
+                    await original.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    await original.goto(origin+'/',{waitUntil:'load'});
+                    await original.evaluate(bytes=>localStorage.setItem('wpb:v1',bytes),raw);
+                    await original.goto(origin+'/startup/index.html',{waitUntil:'load'});
+                    await original.waitForSelector('.wpb-tabbar [data-tab="home"]',{visible:true,timeout:30000});
+                    for(const tab of ['home','plan','progress','library','profile']){
+                        await original.click('.wpb-tabbar [data-tab="'+tab+'"]');
+                        await original.waitForFunction(tab=>document.querySelector('.wpb-tabbar [data-tab="'+tab+'"]')?.getAttribute('aria-current')==='page',{timeout:30000},tab);
+                        await capture(original,'incumbent-'+tab);
+                    }
+                }finally{await baseline.close();}
+            }
             await page.goto(origin+'/startup/index.html#engine-transfer-review',{waitUntil:'load'});
             await visible('[data-exclusive-transfer-review]');
             await click('Review saved training');
@@ -101,6 +125,23 @@ try{
             await click('Upgrade engine');
             await visible('[data-next-session]');
             const saved=await snapshot(),w=saved.workspace;
+            const navigation=await page.evaluate(async()=>{
+                const {inspectOriginalNavigation}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+                return inspectOriginalNavigation(document);
+            });
+            assert.deepEqual(navigation.labels,['Today','Plan','Progress','Exercises','You']);
+            assert.equal(navigation.selected,'home');
+            assert.ok(navigation.noPrototypeStrip&&navigation.icons&&navigation.visible&&navigation.belowContent,JSON.stringify(navigation));
+            await capture(page,route+'-activated-today');
+            if(route==='recommended'){
+                for(const destination of ['Plan','Program','Progress','Exercises','Profile','Settings']){
+                    await navigate(page,destination);
+                    await capture(page,route+'-'+destination.toLowerCase());
+                }
+                await navigate(page,'Home');
+                assert.deepEqual(await snapshot(),saved,'read-only public navigation preserves the exact migrated workspace and source');
+                console.log('ORIGINAL_APP_NAVIGATION_ACCEPTANCE',JSON.stringify({...navigation,readOnlyNavigation:true}));
+            }
             assert.equal(saved.raw,raw);assert.ok(saved.fence);assert.equal(w.engineAuthority.owner,'rewrite');
             assert.ok(w.initialTransferAssembly&&w.plans.length===1);
             const gym=w.gymRegistry.gyms.find(g=>g.id==='automatic-gym');
@@ -143,6 +184,7 @@ try{
             await click('Review prescribed sets');await visible('[data-preview-row]');
             assert.deepEqual((await snapshot()).workspace,cold.workspace,'preview has no training write');
             await click('Start reviewed workout');await visible('[data-row-id]');
+            await capture(page,route+'-active-workout');
             const started=await snapshot();
             assert.equal(started.raw,raw);assert.deepEqual(started.workspace.gymRegistry,w.gymRegistry);
             assert.ok(started.workspace.activeWorkout?.rows.some(r=>r.kind==='working'));
@@ -206,7 +248,7 @@ try{
         // isolation. Limit this audit to the installed shell's navigation
         // and program chooser; other controls retain separate acceptance.
         const mobileControls=()=>page.evaluate(()=>{
-            const main=document.querySelector('.wpb-rewrite-training'),nav=main.querySelector('.wpb-rewrite-nav');
+            const main=document.querySelector('.wpb-rewrite-training'),nav=document.querySelector('.wpb-tabbar');
             const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
             const ctx=canvas.getContext('2d',{willReadFrequently:true});
             const rgba=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
@@ -214,11 +256,12 @@ try{
             const blend=(f,b)=>f.slice(0,3).map((v,i)=>v*f[3]+b[i]*(1-f[3]));
             const lum=rgb=>rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;})
                 .reduce((v,c,i)=>v+c*[.2126,.7152,.0722][i],0);
-            const controls=[...main.querySelectorAll('.wpb-rewrite-nav button, [data-program-chooser] button, [data-program-chooser] input[type=search]')]
+            const controls=[...nav.querySelectorAll('button'),...main.querySelectorAll('[data-program-chooser] button, [data-program-chooser] input[type=search]')]
                 .filter(el=>!el.disabled&&el.getBoundingClientRect().height>0).map(el=>{
                     const chain=[];for(let p=el;p;p=p.parentElement)chain.unshift(p);
                     const bg=chain.reduce((b,p)=>blend(rgba(getComputedStyle(p).backgroundColor),b),[255,255,255]);
-                    const fg=blend(rgba(getComputedStyle(el).color),bg),a=lum(fg),b=lum(bg),rect=el.getBoundingClientRect();
+                    const ink=el.matches('.wpb-tab')?el.querySelector('.wpb-tab-label-full'):el;
+                    const fg=blend(rgba(getComputedStyle(ink).color),bg),a=lum(fg),b=lum(bg),rect=el.getBoundingClientRect();
                     const style=getComputedStyle(el);
                     return {label:el.textContent.trim()||el.placeholder,width:rect.width,height:rect.height,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),
                         ink:style.color,fill:style.backgroundColor,fg,bg,transition:style.transitionProperty,
@@ -226,14 +269,14 @@ try{
                         roles:Object.fromEntries(['--pi-color-control','--pi-color-on-control','--pi-color-active','--pi-color-on-active','--wpb-theme-text','--wpb-theme-card-high'].map(k=>[k,style.getPropertyValue(k)])),
                         ancestors:chain.map(p=>({tag:p.tagName,fill:getComputedStyle(p).backgroundColor,opacity:getComputedStyle(p).opacity}))};
                 });
-            const selected=nav.querySelector('[aria-pressed=true]')?.getBoundingClientRect(),bounds=nav.getBoundingClientRect();
+            const selected=nav.querySelector('[aria-current=page]')?.getBoundingClientRect(),bounds=nav.getBoundingClientRect();
             return {width:innerWidth,theme:document.documentElement.style.colorScheme,controls,
                 selectedVisible:!!selected&&selected.left>=bounds.left-1&&selected.right<=bounds.right+1,
                 fit:main.scrollWidth<=main.clientWidth+1};
         });
         const checkMobileControls=async()=>{
             const sample=await mobileControls();
-            assert.ok(sample.controls.length>=11,'mobile controls measured');
+            assert.ok(sample.controls.length>=5,'mobile controls measured');
             assert.ok(sample.fit&&sample.selectedVisible,JSON.stringify(sample));
             assert.ok(sample.controls.every(c=>c.width>=47.9&&c.height>=47.9),JSON.stringify(sample));
             assert.ok(sample.controls.every(c=>c.contrast>=4.5),JSON.stringify(sample));
@@ -258,14 +301,14 @@ try{
             // workspace. Verify actual document paint, no legacy source changes,
             // and use a non-neon default for a pristine origin.
             assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'graphite');
-            await clickText('Profile');
+            await navigate(page,'Settings');
             await visible('[data-rewrite-appearance]');
             await page.click('[data-rewrite-theme-option="clay"]');
             await page.waitForFunction(()=>document.documentElement.style.colorScheme==='light'&&
                 document.querySelector('[data-rewrite-theme-option="clay"]').getAttribute('aria-pressed')==='true',{timeout:30000});
             assert.deepEqual(await probe(),genesis);
             assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'clay');
-            await clickText('Home');
+            await navigate(page,'Home');
             await clickText('Create your first plan');
             await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
             // An exact high-volume, short-session request cannot silently
@@ -445,7 +488,7 @@ try{
                 await visible('[data-next-session]');
                 assert.equal(await page.evaluate(()=>document.documentElement.style.colorScheme),'light');
                 assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.wpb-rewrite-training')).backgroundColor),'rgb(242, 237, 225)');
-                await clickText('Profile');await visible('[data-rewrite-appearance]');
+                await navigate(page,'Settings');await visible('[data-rewrite-appearance]');
                 await page.click('[data-rewrite-theme-option="graphite"]');
                 await page.waitForFunction(()=>document.documentElement.style.colorScheme==='dark',{timeout:30000});
                 assert.deepEqual(await probe(),selected);
@@ -461,13 +504,14 @@ try{
                 await page.evaluate(()=>{
                     const main=document.querySelector('.wpb-rewrite-training');
                     main.scrollTop=main.scrollHeight;
-                    const nav=main.querySelector('.wpb-rewrite-nav');nav.scrollLeft=nav.scrollWidth;
                 });
-                await page.tap('.wpb-rewrite-nav button:last-child');
+                await page.tap('.wpb-tabbar [data-tab="profile"]');
+                await visible('[data-rewrite-destination="Data"]');
+                await page.tap('[data-rewrite-destination="Data"]');
                 await visible('[data-workspace-backup]');
                 await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-training').scrollTop<=1);
                 mobileSamples.push(await checkMobileControls());
-                await clickText('Home');
+                await navigate(page,'Home');
                 await visible('[data-next-session]');
                 await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-training').scrollTop<=1);
                 mobileSamples.push(await checkMobileControls());
@@ -504,7 +548,7 @@ try{
                 const before=await read();
                 assert.equal(before.workspace.revision,0);
                 assert.notEqual(before.workspace.engineAuthority.operationId,selected.workspace.engineAuthority.operationId);
-                await click('Data');await wait('[data-workspace-backup]');
+                await navigate(target,'Data');await wait('[data-workspace-backup]');
                 await target.evaluate(bytes=>{
                     const input=document.querySelector('[data-workspace-backup] input[type=file]');
                     const transfer=new DataTransfer();
@@ -1746,9 +1790,8 @@ try{
                                         !offlineModules.some(p=>p.endsWith('/modules/App.js'))&&!frame.contentDocument.querySelector('[data-view-frame]'),
                                         'offline cold authority never imports retired incumbent application');
                                     const doc=frame.contentDocument;
-                                    const historyTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='History');
-                                    check(historyTab&&!historyTab.disabled,'offline canonical History tab');
-                                    historyTab.click();
+                                    const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+                                    await navigateTrainingPage(doc,'History');
                                     const historyDeadline=performance.now()+10000;
                                     while(!doc.querySelector('[data-training-history]')&&performance.now()<historyDeadline)
                                         await new Promise(r=>setTimeout(r,30));
@@ -1837,9 +1880,7 @@ try{
                                     check(doc.querySelector('[data-performance-coverage]').innerText.includes('not verified lifetime PRs'),
                                         'archive coverage explicitly limits PR claims');
                                     check(JSON.stringify(await probe())===JSON.stringify(corrected),'progress reads do not mutate history');
-                                    const strengthTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Strength');
-                                    check(strengthTab&&!strengthTab.disabled,'strength tab available offline');
-                                    strengthTab.click();
+                                    await navigateTrainingPage(doc,'Strength');
                                     await waitReady(()=>doc.querySelector('[data-strength-dashboard]'));
                                     const {reviewAchievements}=await import('/rewrite-engine/achievements.mjs');
                                     const expectedLevel=reviewAchievements(corrected.finishedWorkouts,{
@@ -1854,8 +1895,7 @@ try{
                                         'missing reference and archived history remain explicit');
                                     check(JSON.stringify(await probe())===JSON.stringify(corrected),'strength and achievement projections are read-only');
                                     const clickTab=async(name,selector)=>{
-                                        const tab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
-                                        check(tab&&!tab.disabled,name+' tab available');tab.click();
+                                        await navigateTrainingPage(doc,name);
                                         await waitReady(()=>doc.querySelector(selector));
                                     };
                                     const changeField=(field,value)=>{
@@ -2058,7 +2098,7 @@ try{
                                     expectedRestore.revision=feedbackSaved.revision+1;
                                     check(JSON.stringify(restored)===JSON.stringify(expectedRestore),'offline restore recovers exact earlier workspace with a new revision');
                                     const buttonNamed=name=>[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
-                                    buttonNamed('Program').click();
+                                    await navigateTrainingPage(doc,'Program');
                                     await waitReady(()=>buttonNamed('Create plan'));
                                     buttonNamed('Create plan').click();
                                     await waitReady(()=>buttonNamed('Review new plan'));
@@ -2358,7 +2398,7 @@ try{
             },title);
             const before=await read();
             assert.equal(before.workspace.revision,0);
-            await click('Data');
+            await navigate(target,'Data');
             await target.waitForSelector('[data-workspace-backup]');
             await target.evaluate(bytes=>{
                 const input=document.querySelector('[data-workspace-backup] input[type=file]');
@@ -2711,7 +2751,7 @@ try{
                             clock:()=>({timebaseId:'browser-endless-clock',wallMs:Date.parse('2026-12-20T15:00Z'),elapsedMs:0}),
                             newId:ids('browser-endless-renewal')});
                         root.render(reviewElement(RewriteTrainingScreen,{session}));
-                        (await wait(()=>button('Program'))).click();
+                        await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                         (await wait(()=>button('Review next training block'))).click();
                         await wait(()=>host.querySelector('[data-settings-review]'));
                         check(await fingerprint(await store.read())===completedHash,'rendered renewal review is read-only');
@@ -2957,7 +2997,7 @@ try{
                         // old Endless screen's still-mounted Program tab.
                         await wait(()=>host.querySelector('main[aria-busy="false"]')&&
                             host.textContent.includes('10 weeks')&&host.textContent.includes('No remaining workouts'),'queued screen mounted');
-                        (await wait(()=>button('Program'),'queued Program tab')).click();
+                        await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                         const topology=await wait(()=>host.querySelector('[data-queued-topology-review]'),'queued topology panel');
                         for(const checkbox of topology.querySelectorAll('input[type=checkbox]'))checkbox.click();
                         (await wait(()=>button('Review saved next round'))).click();

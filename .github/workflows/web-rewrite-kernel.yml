@@ -111,4 +111,12 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs
-          PURSUIT_VERIFY_APP_STARTUP=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+          PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/original-app-ui" PURSUIT_VERIFY_APP_STARTUP=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Retain actual incumbent and activated mobile screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: original-app-mobile-comparison
+          path: ${{ runner.temp }}/original-app-ui/
+          if-no-files-found: warn
+          retention-days: 7

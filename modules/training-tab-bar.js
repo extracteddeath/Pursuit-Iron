@@ -4,7 +4,7 @@ import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
 import {useRef,useLayoutEffect} from 'react';
 import {Home as HomeIcon,Calendar,TrendingUp,Dumbbell,User} from 'lucide-react';
 import {UiClickable} from './ui-primitives.js';
-export function TabBar({ view, onNav }) {
+export function TabBar({ view, onNav, disabled = false }) {
     const railRef = useRef(null);
     // A fixed 72px offset let the minimized workout dock cover the first 50px
     // of the responsive bottom navigation. The nav can exceed 120px at phone
@@ -43,7 +43,7 @@ export function TabBar({ view, onNav }) {
     const tabs = [["home", "Today", HomeIcon], ["plan", "Plan", Calendar], ["progress", "Progress", TrendingUp], ["library", "Exercises", Dumbbell], ["profile", "You", User]];
     const current = view === "settings" ? "profile" : view;
     return _jsx("div", { ref: railRef, className: "wpb-tabbar", role: "navigation", "aria-label": "Primary", children: tabs.map(([id, label, Icon]) =>
-        _jsxs(UiClickable, { className: "wpb-tab", onClick: () => onNav(id), "aria-label": label,
+        _jsxs(UiClickable, { className: "wpb-tab", disabled, onClick: () => onNav(id), "aria-label": label,
             "data-tab": id, "aria-current": current === id ? "page" : undefined, children: [
                 _jsx(Icon, { size: 21, strokeWidth: current === id ? 2.6 : 2, "aria-hidden": true }),
                 _jsx("span", { className: "wpb-tab-label-full", children: label })

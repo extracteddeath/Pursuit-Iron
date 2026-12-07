@@ -46,14 +46,14 @@ const section=(title,children)=>h(UiCard,{as:'section',className:'wpb-rewrite-ca
     h(UiSectionTitle,null,title),children);
 // Presentation of controller-owned prescriptions; no legacy calculation or inferred loads.
 const exerciseName=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
-const sessionName=session=>session?.label|| (session?.intent?label(session.intent)+' workout':'Training session');
+const sessionName=session=>session?.label&&session.label!==session.dayId?session.label:(session?.intent?label(session.intent)+' workout':'Training session');
 function sessionOutline(session){
     return h('ul',{className:'wpb-home-outline-list'},session.exercises.map(e=>h('li',{key:e.slotId,className:'wpb-m3-outline-row'},
         h('span',null,exerciseName(e.exerciseId)),h('strong',null,e.sets+'×'+(e.prescription?.reps?.join('–')??'reviewed')))));
 }
 function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,children}){
     const next=view.nextSession,active=view.activeWorkout;
-    if(!next&&!active)return null;
+    if(!next&&!active)return h(UiCard,{className:'wpb-hero wpb-home-hero'},h('h2',null,'No remaining workouts'),action('Open program and cycles',onPlan,busy,'primary'));
     const week=next&&view.plan.weeks.find(w=>w.id===next.weekId);
     const seconds=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
     const rows=active?.rows.filter(r=>r.kind==='working');
@@ -2358,7 +2358,7 @@ export function RewriteTrainingScreen({session}){
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true}));
             }),
-            action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary'))),
-        h(TabBar,{view:PRIMARY_TAB[page]??'home',onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}})));
+            action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary')))),
+        h(TabBar,{view:PRIMARY_TAB[page]??'home',disabled:busy,onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}})));
 
 }

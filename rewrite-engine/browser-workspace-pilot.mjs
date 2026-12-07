@@ -540,6 +540,8 @@ export async function runBrowserWorkspacePilot(){
             await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
             releaseRead();
             const game=await waitFor(()=>host.querySelector('[data-game-plan]'),'game plan from actual saved week');
+            const strip=host.querySelector('[data-home-week-strip]');
+            check(strip&&strip.querySelectorAll('.wpb-home-strip-day').length===7&&strip.querySelectorAll('[data-today="true"]').length===1,'original calendar strip renders seven civil days and exactly one today');
             const savedWeek=beforeMount.plans.find(p=>p.id===clockPreview.issuance.planId).weeks.find(w=>w.id===clockPreview.issuance.weekId);
             const savedDay=savedWeek.sessions.find(s=>s.dayId===clockPreview.issuance.dayId);
             check(Number(game.querySelector('[data-game-plan-working-sets]').dataset.gamePlanWorkingSets)===savedDay.exercises.reduce((n,e)=>n+e.sets,0),'game plan exact prescribed sets');
@@ -564,6 +566,12 @@ export async function runBrowserWorkspacePilot(){
             check(same(w.workoutClockAnchor,clockPreview.clockAnchor)&&same(w.activeWorkout.rows,clockPreview.rows),
                 'visual equipment review and consent issue the exact canonical targets');
             check(host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'visual workout shows exact issued row count');
+            const rail=[...host.querySelectorAll('.wpb-ex-nav-step')];
+            const slots=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];
+            check(rail.length===slots.length&&rail.every((b,i)=>{
+                const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===slots[i]&&r.kind==='working');
+                return b.querySelector('.wpb-ex-nav-count')?.textContent===rows.filter(r=>r.status==='performed').length+'/'+rows.length;
+            }),'original exercise navigation shows exact issued working set counts');
             const inputs=host.querySelector('.wpb-rewrite-set-inputs');
             check(inputs&&inputs.querySelectorAll('input').length===3&&['load','reps','rir'].every(name=>inputs.querySelector('[name="'+name+'"]')),'compact logging retains all three exact input fields');
             const progress=host.querySelector('.wpb-rewrite-workout-progress progress');

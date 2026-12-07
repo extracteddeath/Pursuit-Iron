@@ -155,3 +155,11 @@
 .wpb-rewrite-rest-card{margin-block:var(--pi-space-2)}
 .wpb-rewrite-rest-card h3{margin:0;font-size:var(--pi-type-support)}
 .wpb-rewrite-rest-card .wpb-rewrite-rest-readout{margin:var(--pi-space-1) 0}
+
+/* Restore the original calendar surface and keep workout logging in the first viewport. */
+#root .wpb-rewrite-training>.wpb-home-strip{margin-block:var(--pi-space-3)}
+.wpb-rewrite-workout-progress{padding-block:var(--pi-space-2)}
+.wpb-rewrite-workout-progress p{margin:0;font-size:var(--pi-type-support)}
+.wpb-rewrite-rest-card[data-idle="true"] .wpb-rewrite-rest-readout{font-size:var(--pi-type-support)}
+.wpb-rewrite-clock-digits{font-size:clamp(1.5rem,6vw,2.25rem);font-variant-numeric:tabular-nums}
+.wpb-rewrite-rest-card:has(.wpb-rewrite-clock-digits) .wpb-rewrite-rest-readout{font-size:var(--pi-type-support)}

@@ -5,13 +5,14 @@ import {Play,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardD
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
-import {addCalendarDays} from './training-calendar.mjs';
+import {addCalendarDays,dayNumber} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
+import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -51,6 +52,30 @@ const sessionName=session=>session?.label&&session.label!==session.dayId?session
 function sessionOutline(session){
     return h('ul',{className:'wpb-home-outline-list'},session.exercises.map(e=>h('li',{key:e.slotId,className:'wpb-m3-outline-row'},
         h('span',null,exerciseName(e.exerciseId)),h('strong',null,e.sets+'×'+(e.prescription?.reps?.join('–')??'reviewed')))));
+}
+// Civil calendar projection of the selected rewrite plan. Flexible training never invents a weekday assignment.
+function RewriteHomeWeek({view,onOpenPlan}){
+    const today=view.calendar.today,day=dayNumber(today);
+    if(day===null)return null;
+    const monday=n=>n-((n+3)%7+7)%7;
+    const first=monday(day),entries=view.plan.calendar.entries;
+    const trained=entries.filter(e=>e.status==='completed').map(e=>dayNumber(e.completedOn??e.date)).filter(n=>n!==null&&n<=day);
+    const scheduled=new Set(entries.filter(e=>['planned','issued'].includes(e.status)&&e.date!==null).map(e=>e.date));
+    const completedDays=new Set(trained),completedWeeks=new Set(trained.map(monday));
+    let streak=0,cursor=completedWeeks.has(first)?first:first-7;
+    while(completedWeeks.has(cursor)){streak++;cursor-=7;}
+    const labels=['M','T','W','T','F','S','S'];
+    const days=labels.map((label,i)=>{
+        const n=first+i,date=addCalendarDays(today,n-day),d=new Date(n*86400000);
+        return {t:n,label,date:d.getUTCDate(),name:d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'}),
+            trained:completedDays.has(n),scheduled:scheduled.has(date),today:n===day,future:n>day};
+    });
+    const week=view.plan.weeks.find(w=>w.id===view.nextSession?.weekId);
+    const strict=view.calendar.mode==='strict';
+    const planned=strict?entries.filter(e=>e.status!=='skipped'&&dayNumber(e.date)!==null&&dayNumber(e.date)>=first&&dayNumber(e.date)<=first+6).length:week?.sessions.length??0;
+    return h(HomeWeekStripSurface,{strip:{days,streak,atRisk:!completedWeeks.has(first)&&streak>0,trainedThisWeek:days.filter(d=>d.trained).length},
+        planned,weekLabel:week?'Week '+week.absoluteWeek+' of '+view.plan.weeks.length:'Training week',
+        onOpenPlan,flexible:!strict,coverageLabel:strict?'Selected plan · calendar records':'Selected plan · flexible schedule'});
 }
 function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,children}){
     const next=view.nextSession,active=view.activeWorkout;
@@ -335,7 +360,7 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
             for(const [key] of actualFlags){if(f.has(key))actual[key]=true;else delete actual[key];}
             onEvent(done?'edit_actual':'complete',row.id,actual);
         }},
-        h('div',{className:'wpb-rewrite-log-grid'},
+        h('div',{className:'wpb-rewrite-set-inputs wpb-rewrite-log-grid'},
             h('label',null,row.target.unit.toUpperCase(),h(UiField,{bare:true,className:'mono wpb-num-input',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
                 'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',defaultValue:(row.actual??row.target).load})),
             h('label',null,'Reps',h(UiField,{bare:true,className:'mono wpb-num-input',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
@@ -1925,6 +1950,7 @@ export function RewriteTrainingScreen({session}){
             h(UiRootHeader,{title:PAGE_TITLE[page]??page,onBack:parentPage?()=>changePage(parentPage):null})),
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
             h('span',{className:'wpb-home-date'},new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})))),
+        v&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
         v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan')},
             next&&h(PlannedPairActions,{session:next.session,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
         h(DestinationRows,{page,onNavigate:changePage,busy}),
@@ -2325,25 +2351,26 @@ export function RewriteTrainingScreen({session}){
                 const slot=railRows[i]?.id;if(!slot)return;setRailSlot(slot);setFocusMode(false);
                 requestAnimationFrame(()=>{const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]')??[])].find(el=>el.dataset.workoutSlot===slot);if(root&&row)root.scrollTop+=row.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-8;});
             }}),
-            section('Workout progress',h('div',{className:'wpb-rewrite-workout-progress'},
+            h('div',{className:'wpb-rewrite-workout-progress'},
                 h('strong',null,active.rows.filter(r=>r.kind==='working'&&r.status==='performed').length+' working sets completed'),
                 h('progress',{value:active.rows.filter(r=>r.kind==='working'&&r.status!=='pending').length,max:Math.max(1,active.rows.filter(r=>r.kind==='working').length),'aria-label':'Working sets resolved, including omissions'}),
-                h('p',{className:'wpb-rewrite-support'},active.rows.filter(r=>r.kind==='working'&&r.status==='pending').length+' working sets remaining · '+active.rows.filter(r=>r.kind==='working'&&r.status==='skipped').length+' skipped or omitted'))),
-            h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),
-            action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy)),
+                h('p',{className:'wpb-rewrite-support'},active.rows.filter(r=>r.kind==='working'&&r.status==='pending').length+' working sets remaining · '+active.rows.filter(r=>r.kind==='working'&&r.status==='skipped').length+' skipped or omitted')),
+            
             h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display'},
                 action(focusMode?'Show all exercises':'Focus mode',()=>setFocusMode(v=>!v),busy,'tonal',{'aria-pressed':focusMode}),
                 action(showLast?'Show targets':'Show last performance',()=>setShowLast(v=>!v),busy,'tonal',{'aria-pressed':showLast}),
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
-            h(UiCard,{as:'section',className:'wpb-rewrite-rest-card','aria-label':'Rest timer'},h('div',null,h('h3',null,'Rest timer'),
+            h(UiCard,{as:'section',className:'wpb-rewrite-rest-card','aria-label':'Rest timer','data-idle':String(!active.timer)},h('div',null,h('h3',null,'Rest timer'),
+                clock?.status==='workout_clock_ready'&&clock.remainingSeconds!==null&&h('strong',{className:'wpb-rewrite-clock-digits','aria-hidden':true},Math.floor(clock.remainingSeconds/60)+':'+String(clock.remainingSeconds%60).padStart(2,'0')),
                 h('p',{'data-rest-timer':true,className:'wpb-rewrite-rest-readout'},clock?.status==='workout_clock_ready'?
-                    (clock.remainingSeconds===null?'No countdown':Math.floor(clock.remainingSeconds/60)+':'+String(clock.remainingSeconds%60).padStart(2,'0')+' · '+clock.remainingSeconds+' seconds remaining'):
+                    (clock.remainingSeconds===null?'No countdown':clock.remainingSeconds+' seconds remaining'):
                     (clock?.reason?label(clock.reason):'Clock review required')),
-                typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
-                    ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
-                h('details',null,h('summary',null,'Rest alert information'),h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.')),
+                h('details',null,h('summary',null,'Rest alert settings'),
+                    typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
+                        ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
+                    h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.')),
                 clock?.status==='workout_clock_ready'&&active.timer&&h('div',null,
                     !active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&
                         h('div',null,
@@ -2400,6 +2427,7 @@ export function RewriteTrainingScreen({session}){
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true}));
             }),
+            h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy)),
             action('Finish workout',()=>event('finish'),busy||active.rows.some(r=>r.status==='pending'),'primary')))),
         h(TabBar,{view:PRIMARY_TAB[page]??'home',disabled:busy,onNav:id=>{if(!busy)changePage(PRIMARY_PAGE[id]);}})));
 

@@ -206,7 +206,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
     const [entryError,setEntryError]=useState(null),[continuousReviews,setContinuousReviews]=useState({});
     const [choices,setChoices]=useState({}),[programming,setProgramming]=useState(null);
     const [sharedEffort,setSharedEffort]=useState('');
-    const [recommendedReview,setRecommendedReview]=useState(false),[showTechnical,setShowTechnical]=useState(false);
+    const [showTechnical,setShowTechnical]=useState(false);
     // Programming exceptions do not revoke automatic equipment preservation.
     // Only an explicit choice requests the legacy manual configuration UI.
     const [manualSettings,setManualSettings]=useState(false);
@@ -234,7 +234,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
     ]});
     const preview=async(recommended=false)=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setRecommendedReview(recommended===true);setShowTechnical(false);setProgramming(null);resetContinuity();
+        running.current=true;setBusy(true);setShowTechnical(false);setProgramming(null);resetContinuity();
         const id=++request.current;
         try{
             const intent={inventoryFingerprint:result.inventoryFingerprint,choices:result.sources.map(s=>{
@@ -330,7 +330,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
     };
     const review=async()=>{
         if(running.current)return;
-        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setSharedEffort('');setArchiveDrafts(false);setPairDiagnostics([]);setProgramming(null);setRecommendedReview(false);setShowTechnical(false);resetContinuity();
+        running.current=true;setBusy(true);setResult(null);setContinuousReviews({});setChoices({});setSharedEffort('');setArchiveDrafts(false);setPairDiagnostics([]);setProgramming(null);setShowTechnical(false);resetContinuity();
         const id=++request.current;
         try{
             const r=await readInventory();

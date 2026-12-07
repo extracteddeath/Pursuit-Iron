@@ -44,7 +44,7 @@ try{
         headless:true,protocolTimeout:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
     // Real mobile shell: no physical stock list, one final consent, exact
     // source archive, deferred machine identity and cold workout recovery.
-    if(verifyStartup){
+    if(verifyStartup)for(const route of ['recommended','reviewed-programming']){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         const origin='http://127.0.0.1:'+server.address().port;
         const click=async title=>{
@@ -59,7 +59,7 @@ try{
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto(origin+'/',{waitUntil:'load'});
-            const raw=await page.evaluate(async()=>{
+            const raw=await page.evaluate(async route=>{
                 const api=await import('/modules/engine-api.js');
                 const {config,ids}=await import('/verification/m265-generation-fixture.mjs');
                 const p=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
@@ -67,16 +67,32 @@ try{
                     makeId:ids('automatic-stock-upgrade')}).program;
                 const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],drafts:{},custom:[],
                     pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',seenIntro:999,seenWhatsNew:999,
+                    ...(route==='reviewed-programming'?{bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
                     activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
                         limitUnit:'lb',limits:{machine:200},barWeights:{unit:'lb'},platePairs:{lb:{5:2,25:1}},
                         machineVariants:{'seated-curl':{defaultId:'saved-curl-A',legacyHistoryMachineId:'saved-curl-A',
-                            instances:[{id:'saved-curl-A',label:'Saved curl A',active:true}]}}}]});
+                            instances:[{id:'saved-curl-A',label:'Machine A',active:true,loading:{increment:5}}]}}}]});
                 localStorage.setItem('wpb:v1',bytes);return bytes;
-            });
+            },route);
             await page.goto(origin+'/startup/index.html#engine-transfer-review',{waitUntil:'load'});
             await visible('[data-exclusive-transfer-review]');
             await click('Review saved training');
-            await click('Review recommended upgrade');
+            if(route==='recommended')await click('Review recommended upgrade');
+            else{
+                await page.waitForFunction(()=>[...document.querySelectorAll('[data-engine-transfer-inventory] fieldset select')].some(e=>e.parentElement.textContent.startsWith('Engine effort ranges')),{timeout:30000});
+                await page.evaluate(()=>{
+                    const fields=[...document.querySelectorAll('[data-engine-transfer-inventory] fieldset select')];
+                    const set=(label,value)=>{const el=fields.find(e=>e.parentElement.textContent.startsWith(label));if(!el)throw Error('Missing '+label);
+                        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,value);
+                        el.dispatchEvent(new Event('change',{bubbles:true}));};
+                    set('Engine effort ranges','upper');set('Warm-up checklist','no');
+                });
+                await click('Review candidate programming');
+                await click('Use flexible scheduling for remaining unreviewed plans');
+                await click('Review calendar continuity');
+                await click('Review saved settings');
+            }
+            await visible('[data-compact-upgrade-review]');
             await visible('[data-deferred-stock-summary]');
             await visible('[data-initial-assembly-review]');
             const before=await snapshot();
@@ -97,7 +113,7 @@ try{
                 const {verifyLegacyGymArchive}=await import('/rewrite-engine/captured-gym-import.mjs');
                 return verifyLegacyGymArchive(w);
             },w),true);
-            console.log('REWRITE_AUTOMATIC_UPGRADE',JSON.stringify({oneConfirmation:true,sourceUnchanged:true,archiveVerified:true,
+            console.log('REWRITE_AUTOMATIC_UPGRADE',JSON.stringify({route,oneConfirmation:true,sourceUnchanged:true,archiveVerified:true,
                 machineIdentity:curl.defaultId,deferredStocks:gym.stocks.filter(s=>s.inventory.kind==='deferred').length}));
             await page.reload({waitUntil:'load'});await visible('[data-next-session]');
             const cold=await snapshot();assert.equal(cold.raw,raw);assert.equal(cold.fence,saved.fence);
@@ -135,7 +151,7 @@ try{
             const recovered=await snapshot();
             assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);
             assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
-            console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
+            console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({route,fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
                 coldAuthority:true,confirmedLoadsOnly:true,registryUnchanged:true}));
         }catch(e){
             const diagnostic=await page.evaluate(()=>({url:location.href,text:document.body.innerText.slice(-8000)})).catch(()=>null);

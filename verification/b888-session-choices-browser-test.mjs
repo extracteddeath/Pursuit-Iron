@@ -28,6 +28,24 @@ try {
  const getLive=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
  const getStore=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:v1')));
  await page.goto('http://127.0.0.1:8798/index.html',{waitUntil:'networkidle0'});await page.waitForSelector('.wpb-home');
+ // Today owns the active card, not a duplicate floating control.
+ for(const width of [320,393]){
+  await page.setViewport({width,height:850,isMobile:true,hasTouch:true});
+  await page.waitForSelector('[data-home-active-workout] button[aria-label="Resume workout"]');
+  assert.equal(await page.$('.wpb-live-dock'),null,'Today cannot duplicate the resume owner');
+  const geometry=await page.$eval('[data-home-active-workout]',card=>{
+   const rail=document.querySelector('.wpb-tabbar');
+   const buttons=['Resume workout','Discard in-progress workout'].map(label=>card.querySelector('button[aria-label="'+label+'"]'));
+   const rect=el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
+   return {card:rect(card),buttons:buttons.map(rect),rail:rail?rect(rail):null,armed:buttons[1].textContent.includes('Confirm discard')};
+  });
+  assert.equal(geometry.armed,false,'Discard requires explicit confirmation');
+  assert.ok(geometry.card.left>=0&&geometry.card.right<=width,'Today card fits phone');
+  for(const rect of geometry.buttons)assert.ok(rect.width>=44&&rect.height>=44,'Today active workout actions have 44px targets');
+  if(geometry.rail)assert.ok(geometry.buttons.every(rect=>rect.bottom<=geometry.rail.top+1),'Today actions clear navigation');
+ }
+ // Preserve the original floating dock geometry and contrast audit on a non-Today screen.
+ await page.click('[data-tab="progress"]');await page.waitForSelector('.wpb-live-dock');
  // B975: minimized workout remains touch-accessible and never covers the nav rail.
  for(const width of [320,393]){
   await page.setViewport({width,height:850,isMobile:true,hasTouch:true});
@@ -51,13 +69,14 @@ try {
   assert.equal(layout.resumeColor,layout.surfaceColor,'resume glyph must inherit accessible surface contrast');
  }
  await page.setViewport({width:393,height:850,isMobile:true,hasTouch:true});
- console.log('PASS B975: minimized workout dock has aligned 44px actions and clears navigation at 320/393px.');
+ console.log('PASS B975: Today and non-Today dock have 44px actions and clear navigation at 320/393px.');
+ await page.click('[data-tab="home"]');await page.waitForSelector('[data-home-active-workout]');
  await openInjuries(page);await page.waitForSelector('[aria-label="Injury muscle"]'); // B1080: injuries live in You
  await page.select('[aria-label="Injury muscle"]','biceps'); await page.type('[aria-label="Injury details"]','Elbow discomfort on curls');
  await clickText('Save injury'); await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:v1')).injuryLog?.length===1);
  assert.equal((await getStore()).history.length,0,'injury logging does not advance the workout rotation');
  await page.click('[aria-label="Close Injury log"]');
- await page.click('.wpb-live-dock button[aria-label="Resume workout"]');await page.waitForSelector('[data-testid="set-0-2"]');
+ await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');await page.waitForSelector('[data-testid="set-0-2"]');
  assert.ok(await page.$eval('[data-exercise-tags]',n=>n.textContent.includes('Key lift')));
  await page.click('[aria-label="Change exercise progression"]');await page.click('[data-progression-choice="dynamic"]');
  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:live')).sessionProgressions?.['bb-bench']==='dynamic');
@@ -70,7 +89,7 @@ try {
  await page.type('.wpb-session-note-editor:nth-child(2) textarea','Pause on chest');
  await page.select('[aria-label="Barbell bench press note repetition"]','once').catch(async()=>{await page.$$eval('.wpb-session-note-editor select',els=>{els[1].value='once';els[1].dispatchEvent(new Event('change',{bubbles:true}));});});
  await page.click('[aria-label="Close Session notes"]');
- await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+ await page.reload({waitUntil:'networkidle0'});await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  await page.waitForSelector('[data-testid="set-0-2"]');snap=await getLive();assert.deepEqual(snap.sessionProgressionOrigins['bb-bench'],firstOrigin);assert.equal(snap.sessionProgressions['bb-bench'],'dynamic');assert.equal(snap.sessionNote,'Try an earlier session');assert.equal(snap.data[0].note,'Pause on chest');
   // B970: the compact icon is the sole visible per-exercise note action.
   assert.equal(await page.$$eval('.wpb-exercise-heading .wpb-session-choice',els=>els.length),0,
@@ -110,7 +129,7 @@ try {
  // Completing the repeated session consumes its reminder without erasing the archived note.
  await page.evaluate(()=>document.querySelector('[data-testid^="set-0-"][data-warm="0"] [aria-label="Mark set done"]').click());
  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:live')).data[0].sets.some(s=>s.done&&!s.warm));
- await page.reload({waitUntil:'networkidle0'});await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+ await page.reload({waitUntil:'networkidle0'});await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  await page.waitForSelector('.wpb-workout');await page.click('[aria-label="Finish workout"]');
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Save & finish'));await clickText('Save & finish');
  await page.waitForSelector('.wpb-home .wpb-primary-action');await page.click('.wpb-home .wpb-primary-action');await page.waitForSelector('.wpb-workout');await clickText('Skip');
@@ -122,7 +141,7 @@ try {
   await light.setViewport({width,height:width===900?480:850,isMobile:width<600,hasTouch:width<600});
   await light.evaluateOnNewDocument((store,live)=>{localStorage.setItem('wpb:v1',JSON.stringify({...store,theme:'rosewater'}));localStorage.setItem('wpb:live',JSON.stringify(live));},store,live);
   await light.goto('http://127.0.0.1:8798/index.html',{waitUntil:'networkidle0'});
-  await light.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');await light.click('.wpb-live-dock button[aria-label="Resume workout"]');
+  await light.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');await light.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
   await light.waitForSelector('.wpb-workout');if(await light.$('[aria-label="Focused mode"]'))await light.click('[aria-label="Focused mode"]');
   assert.equal(await light.$$eval('.wpb-session-context button',els=>els.some(b=>b.textContent.includes('Session notes'))),false,'Focus keeps session notes out of the exercise heading');
   await light.click('[aria-label="Workout options"]');
@@ -144,7 +163,7 @@ try {
   await added.evaluateOnNewDocument((store,live)=>{if(!sessionStorage.getItem('b903-seeded')){localStorage.setItem('wpb:v1',JSON.stringify(store));localStorage.setItem('wpb:live',JSON.stringify(live));sessionStorage.setItem('b903-seeded','1');}},store,live);
   const click=async text=>assert.ok(await added.evaluate(t=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t);b?.click();return !!b;},text),text);
   await added.goto('http://127.0.0.1:8798/index.html',{waitUntil:'networkidle0'});
-  await added.click('.wpb-live-dock button[aria-label="Resume workout"]');await added.waitForSelector('.wpb-workout');
+  await added.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');await added.waitForSelector('.wpb-workout');
   await added.click('[aria-label="Workout options"]');await added.waitForSelector('.wpb-workout-options-sheet');await added.evaluate(()=>[...document.querySelectorAll('.wpb-workout-options-sheet button')].find(b=>b.textContent.includes('Add exercise')).click());
   await added.type('input[placeholder^="Search "]','Reverse EZ bar curl');
   await added.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('Reverse EZ-Bar Curl')));
@@ -154,7 +173,7 @@ try {
   await added.click('[aria-label="Adjust working sets for Reverse EZ-Bar Curl"]');await added.waitForSelector('[aria-label="Working sets"]');
   await added.click('[aria-label="Decrease Working sets"]');await click('Apply set count');
   await added.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:live')).data.at(-1)?.sets.length===2);
-  await added.reload({waitUntil:'networkidle0'});await added.click('.wpb-live-dock button[aria-label="Resume workout"]');await added.waitForSelector('.wpb-workout');
+  await added.reload({waitUntil:'networkidle0'});await added.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');await added.waitForSelector('.wpb-workout');
   assert.equal(await added.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')).data.at(-1).sets.length),2);
   await added.click('[aria-label="Finish workout"]');await added.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Save & finish'));await click('Save & finish');
   await added.waitForSelector('[aria-label="Update program?"]');
@@ -199,7 +218,7 @@ try {
   },{...store,saved:[pp,program],pinnedId:pp.id,history:originalHistory,theme:width===320?'amethyst':'rosewater'},pl);
   const click=async text=>assert.ok(await paired.evaluate(t=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t);b?.click();return !!b;},text),text);
   await paired.goto('http://127.0.0.1:8798/index.html',{waitUntil:'networkidle0'});
-  await paired.click('.wpb-live-dock button[aria-label="Resume workout"]');
+  await paired.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
   await paired.waitForSelector('[data-testid="set-0-2"]');
   await paired.$eval('.wpb-add-set',button=>button.click());
   await paired.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:live')).data[0].sets.filter(s=>!s.warm&&!s.sub).length===4);

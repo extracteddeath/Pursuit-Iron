@@ -77,8 +77,8 @@ try{
      await button('Update my program');
  };
  await page.goto(loc,{waitUntil:'networkidle0'});
- await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
- await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+ await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+ await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  await page.waitForSelector('[data-testid="set-0-1"]');
  await openSwap();
  await page.waitForFunction(()=>{const s=JSON.parse(localStorage.getItem('wpb:v1')),live=JSON.parse(localStorage.getItem('wpb:live'));return s.saved?.[0]?.days?.[0]?.exercises?.[0]!=='bb-bench' && live?.data?.[0]?.id===s.saved?.[0]?.days?.[0]?.exercises?.[0];});
@@ -98,8 +98,8 @@ try{
  assert.equal(snap.store.saved[0].edited,current.edited,'Undo restores the original edited-state value, including absence');
  assert.equal(snap.store.history.length,0);
  await page.reload({waitUntil:'networkidle0'});
- await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
- await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+ await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+ await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
  await page.waitForSelector('[data-testid="set-0-1"]');
  assert.equal((await read()).live.data[0].id,'bb-bench','Undo persists through resume');
  await openSwap();
@@ -142,7 +142,7 @@ try{
          }
      },{...store,history,theme:width===900?'rosewater':'amethyst'},swapped);
      await swapPage.goto(loc,{waitUntil:'networkidle0'});
-     await swapPage.click('.wpb-live-dock button[aria-label="Resume workout"]');
+     await swapPage.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
      await swapPage.waitForSelector('[data-testid="set-0-2"]');
      assert.equal(await swapPage.$('.wpb-load-reference'),null,'replacement does not display source-lift recommendation');
      await swapPage.click('[aria-label="Change exercise progression"]');
@@ -157,7 +157,7 @@ try{
      assert.equal(state.data[1].sets[0].weight,'25','other exercise remains untouched');
      assert.equal(await swapPage.$('.wpb-load-reference'),null);
      await swapPage.reload({waitUntil:'networkidle0'});
-     await swapPage.click('.wpb-live-dock button[aria-label="Resume workout"]');
+     await swapPage.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
      await swapPage.waitForSelector('[data-testid="set-0-2"]');
      state=await swapPage.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
      assert.equal(state.data[0].sets[2].weight,'');

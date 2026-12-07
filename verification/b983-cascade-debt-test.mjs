@@ -296,7 +296,7 @@ const b1009Contract=[
   ],
   [
     "pi-t-caption-mt2",
-    3, // B1030: the Plan phase archive header that used one was removed
+    7, // Three prior owners and four Today shared-typography uses; no new CSS.
     "style: { fontSize: 11, color: C.muted, marginTop: 2 }"
   ],
   [
@@ -360,6 +360,8 @@ const b1009Contract=[
     "style: { fontSize: 11, color: C.faint, marginTop: 2 }"
   ]
 ];
+const todayHero=app.slice(app.indexOf('showToday && (sessionActive || upNext) && _jsxs(UiCard'),app.indexOf('// Portaled: Home is its own stacking context'));
+assert.equal((todayHero.match(/\bpi-t-caption-mt2\b/g)||[]).length,4,'Four new caption uses belong to the single Today card, not duplicated CSS');
 assert.ok((app.match(/style: \{/g)||[]).length<=874,'B1009 never restores retired inline text paint');
 for(const [role,count,retired] of b1009Contract){
   // Count the extracted card in its actual presentation owner, without relaxing any role count.

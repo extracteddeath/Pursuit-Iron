@@ -26,7 +26,7 @@ const live = { schemaVersion: 2, programId: program.id, dayId: 'lower', weekInde
         { sub: true, kind: 'drop', weight: '150', reps: '8', done: false, target: { w: '150', reps: 'to failure' } },
         { sub: true, kind: 'drop', weight: '112.5', reps: '8', done: false, target: { w: '112.5', reps: 'to failure' } }
     ] }] };
-const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const mime = { '.js': 'text/javascript', '.mjs':'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {
     const file = path.resolve(root, '.' + (new URL(req.url, 'http://localhost').pathname.replace(/^\/$/, '/index.html')));
     if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
@@ -48,8 +48,8 @@ try {
             localStorage.setItem('b875-seeded','1'); localStorage.setItem('wpb:v1',JSON.stringify(store)); localStorage.setItem('wpb:live',JSON.stringify(snapshot));
         }, { ...initial, theme }, live);
         await page.goto(url, { waitUntil: 'networkidle0' });
-        await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-        await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+        await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+        await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
         await page.waitForSelector('.wpb-workout');
         const option = async label => {
             await page.click('button[aria-label="Workout options"]');
@@ -241,8 +241,8 @@ try {
         // A stale write must not resurrect the removed injury on a real resume.
         if (width <= 393) {
             await page.reload({waitUntil:'networkidle0'});
-            await page.waitForSelector('.wpb-live-dock button[aria-label="Resume workout"]');
-            await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+            await page.waitForSelector(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
+            await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
             await page.waitForSelector('.wpb-workout');
             const restored = await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')));
             assert.equal(restored.injuryReports?.length ?? 0,0,'Undo remains persisted after offline-style resume');
@@ -251,7 +251,7 @@ try {
         await option('Report an injury'); await page.waitForSelector('.wpb-injury-reduce'); await page.click('.wpb-injury-reduce');
         await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:live')).injuryReports?.length===1);
         await page.reload({waitUntil:'networkidle0'});
-        await page.click('.wpb-live-dock button[aria-label="Resume workout"]');
+        await page.click(':is(.wpb-live-dock, [data-home-active-workout]) button[aria-label="Resume workout"]');
         await page.waitForSelector('.wpb-workout');
         assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:live')).injuryReports.length),1);
         assert.equal(await page.$('.wpb-tech-cue'),null);

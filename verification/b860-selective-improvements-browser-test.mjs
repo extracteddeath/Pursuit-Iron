@@ -9,7 +9,7 @@ const program = { id:'b860-preview',name:'Full Body Review — Strength and Hype
  days:[{id:'bench',label:'Full Body — Bench focus',primaryIndex:0,exercises:['bb-bench','inc-curl']},{id:'squat',label:'Full Body — Squat focus',primaryIndex:0,exercises:['back-squat','leg-press']}],
  overrides:{'bench:0':{sets:2,reps:'6-8',rir:'2'},'bench:1':{sets:3,reps:'10-15',rir:'2'},'squat:0':{sets:2,reps:'6-8',rir:'2'},'squat:1':{sets:3,reps:'10-15',rir:'2'}} };
 const initial = theme => ({v:13,savedAt:1,saved:[program],cycles:[],history:[],perf:{},drafts:{},tombs:{},seenIntro:999,seenWhatsNew:999,pinnedId:program.id,theme,unit:'lb',unitChosen:true,experience:'intermediate',bodyweight:185,installDismissedAt:Date.now(),lastBackup:Date.now()});
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
+const mime={'.js':'text/javascript', '.mjs':'text/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{const name=new URL(req.url,'http://localhost').pathname;const file=path.resolve(root,'.'+(name==='/'?'/index.html':name));if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',mime[path.extname(file)]||'application/octet-stream');res.end(fs.readFileSync(file));});
 await new Promise(resolve=>server.listen(8806,'127.0.0.1',resolve));
 let browser;

@@ -1467,6 +1467,8 @@ export async function runBrowserWorkspacePilot(){
             // Use the same program and actual Settings route; no test-only
             // controls. Save permissions without touching executable weeks.
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Settings');
+            (await waitOrder(()=>orderHost.querySelector('[data-settings-directory-key="workout"]:not(:disabled)'),'workout settings directory row')).click();
+            await waitOrder(()=>orderHost.querySelector('[data-rewrite-workout-preferences]'),'workout settings destination');
             const permissionsBefore=await store.read(),permissionsPlan=permissionsBefore.plans.find(p=>p.id===orderPlan.id);
             const submitPermissions=async()=>{
                 const f=await waitOrder(()=>orderHost.querySelector('[data-workout-review-preferences]'),'workout permissions form');
@@ -2191,7 +2193,7 @@ export async function runBrowserWorkspacePilot(){
                         check((await controller.saveGyms({request,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}})).status==='gym_registry_update_ready','phase roster stock registered');
                         live=await store.read();
                     }
-                    const startDay=Date.parse(phaseNow+'T15:00Z')+86400000,actualReceipts=[];
+                    const startDay=Date.parse(phaseNow+'T15:00Z')+86400000,actualReceipts=[],restorationStarts=[];
                     for(let i=0;i<count;i++){
                         phaseNow=new Date(startDay+(Math.floor(i/3)*7+i%3*2)*86400000).toISOString().slice(0,10);
                         live=await store.read();plan=live.plans.find(p=>p.id===phasePlanId);
@@ -2203,8 +2205,37 @@ export async function runBrowserWorkspacePilot(){
                             equipment.push({...binding.binding,calibrationLoad:25});
                         }
                         const workoutId='personal-powerbuilding-'+phasePairKind+'-'+phase+'-'+namespace+i;
-                        const started=await controller.start({expectedWorkspaceRevision:live.revision,expectedPlanRevision:plan.revision,planId:plan.id,
-                            sessionId:next.id,workoutId,today:phaseNow,issuedAt:Date.parse(phaseNow+'T15:00Z'),equipment});
+                        const startRequest={expectedWorkspaceRevision:live.revision,expectedPlanRevision:plan.revision,planId:plan.id,
+                            sessionId:next.id,workoutId,today:phaseNow,issuedAt:Date.parse(phaseNow+'T15:00Z'),equipment};
+                        let started;
+                        if(namespace==='restored-'){
+                            // The actual UI calls reviewStart before accepting issuance.
+                            // The original direct call deliberately lacks the exact receipt pair.
+                            const refused=await controller.start(startRequest);
+                            check(refused.status==='training_unresolved'&&refused.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'&&
+                                same(live,await store.read()),'unreviewed restoration cannot issue '+JSON.stringify(refused).slice(0,4000));
+                            const preview=await controller.reviewStart(startRequest);
+                            check(preview.status==='workout_start_review'&&preview.mayAutoApply===false&&same(live,await store.read()),
+                                'actual read-only restoration start preview '+JSON.stringify(preview).slice(0,8000));
+                            const approvals=preview.request.equipment.filter(b=>b.restoration?.approved===true);
+                            const first=approvals.find(b=>b.slotId===refused.detail.slotId);
+                            check(approvals.length>0&&first&&same(first.restoration,refused.detail.restoration)&&
+                                approvals.every(b=>live.coachingReceipts.some(r=>r.receiptId===b.restoration.recoveryReceiptId&&r.planId===plan.id)&&
+                                    live.coachingReceipts.some(r=>r.receiptId===b.restoration.productiveReceiptId&&r.planId===plan.id)),
+                                'restoration preview binds actual reviewed receipt pairs');
+                            const forged=structuredClone(preview.request);
+                            forged.equipment.find(b=>b.slotId===first.slotId).restoration.productiveReceiptId='forged-productive-receipt';
+                            const rejected=await controller.start(forged);
+                            check(rejected.status!=='training_ready'&&same(live,await store.read()),'forged productive receipt cannot issue');
+                            // Fixture explicitly accepts the exact reviewed request. Do
+                            // not substitute the prior weight or manufacture readiness.
+                            started=await controller.start(preview.request);
+                            check(started.status==='training_ready'&&same(preview.rows,started.workspace.activeWorkout.rows),
+                                'accepted restoration issuance equals reviewed rows '+JSON.stringify(started).slice(0,8000));
+                            restorationStarts.push({review:true,unreviewedRefused:true,forgeryRefused:true,exactRows:true,approvals:approvals.length,
+                                firstSlot:refused.detail.slotId,priorFirstLoad:refused.detail.reviewed.evidence.priorFirstLoad,
+                                reviewedFirstLoad:refused.detail.reviewed.evidence.selectedFirstLoad});
+                        }else started=await controller.start(startRequest);
                         check(started.status==='training_ready','actual '+phase+' start '+JSON.stringify(started).slice(0,8000));live=await store.read();
                         const event=async(type,extra={})=>{
                             const active=live.activeWorkout,result=await controller.event({expectedWorkspaceRevision:live.revision,today:phaseNow,
@@ -2222,7 +2253,7 @@ export async function runBrowserWorkspacePilot(){
                     const state=await store.read(),completed=state.plans.find(p=>p.id===phasePlanId);
                     check(completed.weeks.every(w=>w.status==='completed')&&actualReceipts.length>0&&
                         (await restoreSavedConstruction(completed,EXERCISES)).status==='saved_construction_ready','actual '+phase+' completed and recipe ready');
-                    return {state,plan:completed,receipts:actualReceipts.length};
+                    return {state,plan:completed,receipts:actualReceipts.length,restorationStarts};
                 };
             if(peakSource){
                 check(phaseSource.weeks.at(-1).sessions.some(day=>day.exercises.some(e=>e.exerciseId==='incline_db_press'&&e.prescription.role==='secondary_strength')),
@@ -2518,6 +2549,8 @@ export async function runBrowserWorkspacePilot(){
                 };
                 await reconstruct(restoredSaved,restoredWeek,'restoration');
                 const restoredDone=await executeBlock('strength_accumulation',3,{namespace:'restored-'});
+                check(restoredDone.restorationStarts.length===3&&restoredDone.restorationStarts.every(x=>x.review&&x.unreviewedRefused&&x.forgeryRefused&&x.exactRows),
+                    'all three restored strength workouts have explicit exact start reviews');
                 const bridge=await session.reviewNextBlock({workspaceRevision:restoredDone.state.revision});
                 check(bridge.status==='renewal_review_ready'&&bridge.action==='review_evidence_maintenance'&&same(restoredDone.state,await store.read()),
                     'strength post-recovery evidence bridge '+JSON.stringify(bridge).slice(0,16000));
@@ -2534,7 +2567,7 @@ export async function runBrowserWorkspacePilot(){
                     same(undone.finishedWorkouts,restoredDone.state.finishedWorkouts)&&same(undone.coachingReceipts,restoredDone.state.coachingReceipts),'exact bridge undo');
                 return {hardWindowWorkouts:6,totalStrengthWorkouts:9,recoveryWorkouts:3,restoredWorkouts:3,
                     receipts:hard.receipts+recoveryDone.receipts+restoredDone.receipts,sets:[baseline.audit.workingSets,week.audit.workingSets,restoredWeek.audit.workingSets],
-                    recoveryRir:5,reviewedFractionalStock:true,reducedStrength,accessoryMinimum:2,exactGroups:true,exactProductiveRows:true,recipeReady:true,historyUnchanged:true,evidenceBridge:true,undo:true,replays};
+                    recoveryRir:5,reviewedFractionalStock:true,reducedStrength,accessoryMinimum:2,exactGroups:true,exactProductiveRows:true,recipeReady:true,historyUnchanged:true,evidenceBridge:true,undo:true,replays,restorationStarts:restoredDone.restorationStarts};
             });
             // Separate reviewed maintenance from phase advancement.
             const off=await phaseSession.reviewPlanSettings({workspaceRevision:completedStrength.state.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});

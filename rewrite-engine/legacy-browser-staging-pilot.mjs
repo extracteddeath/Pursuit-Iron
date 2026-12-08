@@ -343,6 +343,25 @@ try{
                         ]);
                         assert.equal(await page.$('[data-rewrite-appearance]'),null);
                         assert.equal(await page.$('[data-rewrite-workout-preferences]'),null);
+                        const originalViewport=page.viewport(),settingsGeometry=[];
+                        for(const width of [320,393,840]){
+                            await page.setViewport({...originalViewport,width});
+                            const geometry=await page.evaluate(()=>{
+                                const root=document.querySelector('[data-rewrite-page="Settings"]'),host=root.querySelector('[data-rewrite-settings-directory]');
+                                const bounds=host.getBoundingClientRect();
+                                return {viewport:innerWidth,scrollWidth:root.scrollWidth,clientWidth:root.clientWidth,
+                                    rows:[...host.querySelectorAll('[data-settings-directory-key]')].map(row=>{
+                                        const r=row.getBoundingClientRect();
+                                        return {key:row.dataset.settingsDirectoryKey,width:r.width,height:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1};
+                                    })};
+                            });
+                            assert.equal(geometry.rows.length,9);
+                            assert.ok(geometry.scrollWidth<=geometry.clientWidth+1&&geometry.rows.every(r=>r.inside&&r.width>=48&&r.height>=48),JSON.stringify(geometry));
+                            settingsGeometry.push({width,minHeight:Math.min(...geometry.rows.map(r=>r.height)),overflow:false});
+                            await capture(page,route+'-settings-directory-'+width);
+                        }
+                        await page.setViewport(originalViewport);
+                        console.log('M3E_SETTINGS_DIRECTORY_GEOMETRY',JSON.stringify(settingsGeometry));
                         await page.click('[data-settings-directory-key="appearance"]');
                         await page.waitForSelector('[data-rewrite-appearance]');
                         assert.equal(await page.$('[data-rewrite-about]'),null);

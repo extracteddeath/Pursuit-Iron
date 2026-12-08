@@ -185,6 +185,12 @@ test('authorized optional pairs carry into a continuous renewal without touching
     const forged=structuredClone(review);forged.proposal.plan.weeks[0].sessions[0].exercises[0].sets=1;
     forged.approvalFingerprint=await fingerprint(forged.proposal);
     assert.equal((await accept(w,forged)).reason,'FUTURE_INTENT_REVIEW_CHANGED');
+    const cap=await reviewPlanOperation(w,{...draftRequest,futureIntent:{action:'save_draft',maxVisits:3}});
+    assert.equal(cap.status,'operation_review',JSON.stringify(cap));
+    assert.deepEqual(cap.proposal.plan.futureBlockIntent.before,{maxVisits:4});
+    assert.deepEqual(cap.proposal.plan.futureBlockIntent.proposed,{maxVisits:3});
+    assert.deepEqual(cap.proposal.plan.weeks,w.plans[0].weeks);
+    for(const value of [0,13,2.5,'3',null])assert.equal((await reviewPlanOperation(w,{...draftRequest,futureIntent:{action:'save_draft',maxVisits:value}})).reason,'INVALID_FUTURE_INTENT_VALUE');
     const unsupported=await reviewPlanOperation(w,{...draftRequest,futureIntent:{action:'save_draft',split:'ppl'}});
     assert.equal(unsupported.reason,'UNSUPPORTED_FUTURE_INTENT_FIELD');
     const stale={...w,revision:w.revision+1};assert.equal((await accept(stale,review)).reason,'STALE_REVIEW');

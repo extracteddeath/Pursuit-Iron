@@ -1968,6 +1968,7 @@ function CoachPreferenceSummary({plan,coaching=true}){
         ['Session time limit',Number.isFinite(p.minutes)?p.minutes+' min':null],
         ['Volume approach',typeof p.volumeApproach==='string'?label(p.volumeApproach):null],
         ['Barbell exercises per day',Number.isInteger(p.barbellCap)?String(p.barbellCap):null],
+        ['Maximum exercises per workout',Number.isInteger(p.maxVisits)?String(p.maxVisits):null],
         ['Allow supersets',typeof p.allowSupersets==='boolean'?(p.allowSupersets?'Yes':'No'):null],
         ['Allow triceps on lower days',typeof p.allowTricepsOnLower==='boolean'?(p.allowTricepsOnLower?'Yes':'No'):null],
         ['Automatic pairing',typeof p.automaticPairing==='string'?label(p.automaticPairing):null],
@@ -1981,25 +1982,30 @@ function CoachPreferenceSummary({plan,coaching=true}){
         h('dl',{className:'wpb-rewrite-review-metrics'},fields.map(([name,value])=>h('div',{key:name},
             h('dt',null,name),h('dd',null,value??'Not recorded')))),
         plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal&&h('p',null,'A saved next-round configuration requires a separate review at the completed boundary.'),
-        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'Future session time, barbell limits, bodyweight eligibility and exercise exclusions can be reviewed in Coach. Other programming preferences require further support.'));
+        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'Future session time, exercise and barbell limits, bodyweight eligibility and exercise exclusions can be reviewed in Coach. Other programming preferences require further support.'));
 }
-const futureFieldLabel={minutes:'Maximum minutes per workout',barbellCap:'Maximum barbell exercises per day',allowBodyweight:'Allow bodyweight exercises',excludedExerciseIds:'Excluded exercises'};
+const futureFieldLabel={minutes:'Maximum minutes per workout',barbellCap:'Maximum barbell exercises per day',maxVisits:'Maximum exercises per workout',allowBodyweight:'Allow bodyweight exercises',excludedExerciseIds:'Excluded exercises'};
 const futureValueText=v=>typeof v==='boolean'?(v?'Allowed':'Not allowed'):Array.isArray(v)?(v.length?v.map(exerciseName).join(', '):'None'):String(v);
 function FutureIntentEditor({plan,busy,onReview,onBoundary}){
     const draft=plan.futureBlockIntent,recipe=plan.constructionRecipe;
     const [minutes,setMinutes]=useState(String(draft?.proposed.minutes??''));
     const [barbellCap,setBarbellCap]=useState(String(draft?.proposed.barbellCap??''));
+    const [maxVisits,setMaxVisits]=useState(String(draft?.proposed.maxVisits??''));
     const [bodyweight,setBodyweight]=useState(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight));
     const [editExclusions,setEditExclusions]=useState(Array.isArray(draft?.proposed.excludedExerciseIds));
     const [exclusions,setExclusions]=useState(()=>[...(draft?.proposed.excludedExerciseIds??recipe?.input?.excludedExerciseIds??[])]);
     const [query,setQuery]=useState('');
-    const fields=[['minutes',minutes,setMinutes,40,240],['barbellCap',barbellCap,setBarbellCap,0,12]];
+    const fields=[['minutes',minutes,setMinutes,40,240],['barbellCap',barbellCap,setBarbellCap,0,12],['maxVisits',maxVisits,setMaxVisits,1,12]];
     const initialExclusions=draft?.proposed.excludedExerciseIds??recipe?.input?.excludedExerciseIds??[];
-    const recorded=k=>draft?.before?.[k]??plan.preferences?.[k]??(['allowBodyweight','excludedExerciseIds'].includes(k)?recipe?.input?.[k]:undefined);
-    const localChanged=minutes!==String(draft?.proposed.minutes??'')||barbellCap!==String(draft?.proposed.barbellCap??'')||
+    const recordedDay=k=>{const input=recipe?.input;
+        const days=recipe?.kind==='automatic'?(input?.phases?.some(p=>p.days!==undefined)?[]:input?.days??[]):input?.phases?.flatMap(p=>p.days??[])??[];
+        const vals=days.map(d=>k==='minutes'?d.maximumSeconds/60:k==='barbellCap'?d.maxBarbellVisits:d.maxVisits);
+        return vals.length&&vals.every(v=>Number.isInteger(v)&&v===vals[0])?vals[0]:undefined;};
+    const recorded=k=>draft?.before?.[k]??plan.preferences?.[k]??(['allowBodyweight','excludedExerciseIds'].includes(k)?recipe?.input?.[k]:recordedDay(k));
+    const localChanged=minutes!==String(draft?.proposed.minutes??'')||barbellCap!==String(draft?.proposed.barbellCap??'')||maxVisits!==String(draft?.proposed.maxVisits??'')||
         bodyweight!==(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight))||
         editExclusions!==Array.isArray(draft?.proposed.excludedExerciseIds)||JSON.stringify(exclusions)!==JSON.stringify(initialExclusions);
-    const resetLocal=()=>{setMinutes(String(draft?.proposed.minutes??''));setBarbellCap(String(draft?.proposed.barbellCap??''));
+    const resetLocal=()=>{setMinutes(String(draft?.proposed.minutes??''));setBarbellCap(String(draft?.proposed.barbellCap??''));setMaxVisits(String(draft?.proposed.maxVisits??''));
         setBodyweight(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight));
         setEditExclusions(Array.isArray(draft?.proposed.excludedExerciseIds));setExclusions([...initialExclusions]);setQuery('');};
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -2021,7 +2027,7 @@ function FutureIntentEditor({plan,busy,onReview,onBoundary}){
             h('dl',{className:'wpb-rewrite-review-metrics','data-future-recorded-values':true},Object.keys(futureFieldLabel).map(k=>h('div',{key:k},
                 h('dt',null,futureFieldLabel[k]),h('dd',null,recorded(k)===undefined?'Not recorded':futureValueText(recorded(k)))))),
             h('p',{className:'wpb-rewrite-support'},'Recorded preferences above are context only. The engine verifies exact uniform limits and roster compatibility during review.'),
-            fields.map(([key,value,set,min,max])=>h('label',{key},futureFieldLabel[key],h(UiField,{type:'number',min,max,step:1,value,disabled:busy,onChange:e=>set(e.target.value)}))),
+            fields.map(([key,value,set,min,max])=>h('label',{key},futureFieldLabel[key],h(UiField,{type:'number',name:key,min,max,step:1,value,disabled:busy,onChange:e=>set(e.target.value)}))),
             h('label',null,'Future bodyweight eligibility',h(UiField,{as:'select',name:'futureBodyweight',value:bodyweight,disabled:busy,onChange:e=>setBodyweight(e.target.value)},
                 h('option',{value:''},'Leave unchanged'),h('option',{value:'true'},'Allow bodyweight'),h('option',{value:'false'},'Do not allow bodyweight'))),
             h('label',null,h(UiField,{type:'checkbox',name:'futureEditExclusions',checked:editExclusions,disabled:busy,onChange:e=>setEditExclusions(e.target.checked)}),'Review future exercise exclusions'),

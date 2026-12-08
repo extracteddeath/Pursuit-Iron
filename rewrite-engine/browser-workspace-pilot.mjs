@@ -1647,6 +1647,10 @@ export async function runBrowserAutoCoachPilot(){
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'Back Squat');
             search.dispatchEvent(new Event('input',{bubbles:true}));
             (await waitFor(()=>button('Exclude Back Squat'),'exact future exclusion')).click();
+            const visitCap=intentForm.elements.maxVisits;
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(visitCap,'3');
+            visitCap.dispatchEvent(new Event('input',{bubbles:true}));
+            await waitFor(()=>host.querySelector('[data-future-local-proposal]')?.textContent.includes('4 → 3'),'exercise limit local comparison');
             await waitFor(()=>host.querySelector('[data-future-local-proposal]')?.textContent.includes('Back Squat'),'exact exercise name in unreviewed draft');
             (await waitFor(()=>button('Review future preferences'),'future eligibility review')).click();
             await waitFor(()=>host.querySelector('[data-future-intent-draft-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','future eligibility review rendered');
@@ -1655,7 +1659,7 @@ export async function runBrowserAutoCoachPilot(){
             (await waitFor(()=>button('Apply reviewed settings'),'save future eligibility draft')).click();
             await waitFor(()=>host.querySelector('[data-saved-future-intent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','future eligibility draft saved');
             const intentSaved=await store.read(),intentPlan=intentSaved.plans[0];
-            check(same(intentPlan.futureBlockIntent.proposed,{allowBodyweight:true,excludedExerciseIds:['back_squat']})&&
+            check(same(intentPlan.futureBlockIntent.proposed,{maxVisits:3,allowBodyweight:true,excludedExerciseIds:['back_squat']})&&
                 same(intentPlan.weeks,w.plans[0].weeks)&&same(intentPlan.preferences,w.plans[0].preferences)&&same(intentSaved.coachingReceipts,w.coachingReceipts),'draft keeps exact current programming');
             const savedForm=await waitFor(()=>host.querySelector('[data-future-intent-editor] form'),'saved future intent editor');
             savedForm.elements.futureBodyweight.value='false';savedForm.elements.futureBodyweight.dispatchEvent(new Event('change',{bubbles:true}));
@@ -1669,7 +1673,7 @@ export async function runBrowserAutoCoachPilot(){
             const intentRestored=await store.read();
             check(same(intentRestored.plans[0].weeks,w.plans[0].weeks)&&same(intentRestored.plans[0].preferences,w.plans[0].preferences)&&same(intentRestored.coachingReceipts,w.coachingReceipts),'discard protects current training');
             w=intentRestored;
-            futureEligibilityEvidence={review:true,saved:true,discard:true,exactExclusion:'back_squat',bodyweight:true,sourceUnchanged:true,recordedContext:true,localComparison:true,resetUnsaved:true,resetToSaved:true};
+            futureEligibilityEvidence={review:true,saved:true,discard:true,exactExclusion:'back_squat',bodyweight:true,sourceUnchanged:true,recordedContext:true,localComparison:true,resetUnsaved:true,resetToSaved:true,exerciseCap:3};
             const beforeEvidence=structuredClone(await store.read());
             (await waitFor(()=>button('Review training evidence'),'review coach evidence')).click();
             await waitFor(()=>host.querySelector('[data-coach-evidence="reviewed"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','coach evidence read settled with current comparison');

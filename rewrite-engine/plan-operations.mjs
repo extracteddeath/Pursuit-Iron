@@ -47,12 +47,12 @@ export async function fingerprint(v){
 }
 // A saved future intent is a draft, not a prescription or a renewal
 // authorization. Scope the first slice to exact uniform recipe caps.
-const futureIntentFields={minutes:{min:40,max:240},barbellCap:{min:0,max:12},allowBodyweight:{policy:true},excludedExerciseIds:{policy:true}};
+const futureIntentFields={minutes:{min:40,max:240},barbellCap:{min:0,max:12},maxVisits:{min:1,max:12},allowBodyweight:{policy:true},excludedExerciseIds:{policy:true}};
 const futurePolicyField=k=>futureIntentFields[k]?.policy===true;
 const validFutureValue=(k,v,prior=false)=>k==='allowBodyweight'?typeof v==='boolean':k==='excludedExerciseIds'?
     Array.isArray(v)&&v.length<=600&&v.every(key)&&new Set(v).size===v.length:
     int(v,prior?0:futureIntentFields[k].min,prior?1440:futureIntentFields[k].max);
-const futureDayValue=(d,k)=>k==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits;
+const futureDayValue=(d,k)=>k==='minutes'?d.maximumSeconds/60:k==='maxVisits'?d.maxVisits:d.maxBarbellVisits;
 function validFutureBlockIntent(v){
     if(v?.schemaVersion!==1||v.status!=='draft_only'||v.effectiveBoundary!=='future_review_only'||
         !/^[a-f0-9]{64}$/.test(v.sourceRecipeFingerprint)||! /^[a-f0-9]{64}$/.test(v.sourcePreferencesFingerprint)||
@@ -964,6 +964,7 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         for(const d of rows){
             if(Object.hasOwn(draft.proposed,'minutes'))d.maximumSeconds=draft.proposed.minutes*60;
             if(Object.hasOwn(draft.proposed,'barbellCap'))d.maxBarbellVisits=draft.proposed.barbellCap;
+            if(Object.hasOwn(draft.proposed,'maxVisits'))d.maxVisits=draft.proposed.maxVisits;
         }
     };
     // A change in the actual productive predecessor's limits may not be
@@ -980,7 +981,10 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     if(exit.sessions.some(s=>s.exercises.some(e=>policyAfter.excludedExerciseIds.includes(e.exerciseId)||
         !policyAfter.allowBodyweight&&catalog.find(x=>x.id===e.exerciseId)?.flags?.bodyweight)))
         return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
+    if(Object.hasOwn(draft.proposed,'maxVisits')&&exit.sessions.some(s=>s.exercises.length>draft.proposed.maxVisits))
+        return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
     applyLimits(days);applyPolicy(template.input);
+    if(days.some(d=>d.minVisits>d.maxVisits))return fail('FUTURE_INTENT_INCOMPATIBLE_VISIT_LIMIT');
     const reviewed=await reviewContinuousRenewal(workspace,{...baseRequest,
         templates:{...baseRequest.templates,review_maintain_structure:template}});
     if(reviewed.status!=='renewal_review_ready'||reviewed.action!=='review_maintain_structure')

@@ -2076,7 +2076,10 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.equal(baseReview.status,'operation_review',JSON.stringify(baseReview));
     let branch=(await applyPlanOperation(w,baseReview,{accepted:true,fingerprint:baseReview.approvalFingerprint})).workspace;
     const sourcePlan=structuredClone(branch.plans[0]),sourceBranch=structuredClone(branch);
-    const adapter=createBrowserTrainingController({async read(){return structuredClone(branch);}});
+    const adapter=createBrowserTrainingController({async read(){return structuredClone(branch);},async compareAndSwap(expected,next){
+        if(expected.revision!==branch.revision||expected.fingerprint!==await fingerprint(branch)||next.revision!==branch.revision+1)return false;
+        branch=structuredClone(next);return true;
+    }});
     const swapRequest={workspaceRevision:branch.revision,planId:sourcePlan.id,weekId:sourcePlan.weeks[0].id,dayId:'upper',slotId:slot,catalog:EXERCISES,asOf:Date.parse('2026-12-01T12:00Z'),gymId:'g'};
     const alternatives=await adapter.readExerciseAlternatives(swapRequest);
     assert.equal(alternatives.status,'swap_review_ready',JSON.stringify(alternatives));
@@ -2085,13 +2088,19 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     const replacement=await adapter.reviewSavedExerciseSwap({...swapRequest,exerciseId:id});
     assert.equal(replacement.status,'operation_review',JSON.stringify(replacement));
     assert.deepEqual(branch,sourceBranch);
-    const replaced=await applyPlanOperation(branch,replacement,{accepted:true,fingerprint:replacement.approvalFingerprint});
-    assert.equal(replaced.status,'operation_applied_for_persistence',JSON.stringify(replaced));
-    branch=replaced.workspace;
+    const replaced=await adapter.acceptPlan(replacement,{accepted:true,fingerprint:replacement.approvalFingerprint},'planned-custom-swap');
+    assert.equal(replaced.status,'transaction_committed',JSON.stringify(replaced));
+    assert.deepEqual(branch,replaced.workspace);
     assert.ok(branch.plans[0].weeks.every((x,i)=>x.audit.workingSets===sourcePlan.weeks[i].audit.workingSets&&x.sessions[0].exercises[0].exerciseId===id));
     assert.equal((await restoreSavedConstruction(branch.plans[0],EXERCISES)).status,'saved_construction_ready');
     assert.deepEqual(branch.history,sourceBranch.history);
-    console.log('PLANNED_CUSTOM_REPLACEMENT_ACCEPTANCE',JSON.stringify({review:true,applied:true,sets:3,weeks:branch.plans[0].weeks.length,recipeReady:true,historyUnchanged:true}));
+    const swappedWeeks=branch.plans[0].weeks.length;
+    const undone=await adapter.undoPlan({operationId:'planned-custom-swap',undoId:'planned-custom-swap-undo',expectedWorkspaceRevision:branch.revision,accepted:true});
+    assert.equal(undone.status,'transaction_undone',JSON.stringify(undone));
+    assert.deepEqual(branch.plans[0].weeks,sourcePlan.weeks);
+    assert.equal(branch.plans[0].customCatalogSnapshots,undefined);
+    assert.deepEqual(branch.history,sourceBranch.history);
+    console.log('PLANNED_CUSTOM_REPLACEMENT_ACCEPTANCE',JSON.stringify({review:true,applied:true,undo:true,sets:3,weeks:swappedWeeks,recipeReady:true,historyUnchanged:true}));
     forged.construction.input.catalog.at(-1).name='Forged';
     assert.equal((await reviewPlanOperation(w,forged)).reason,'EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
     const review=await reviewPlanOperation(w,req);assert.equal(review.status,'operation_review',JSON.stringify(review));

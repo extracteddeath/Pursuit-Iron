@@ -797,9 +797,9 @@ export async function runBrowserWorkspacePilot(){
             const warmButton=await waitFor(()=>visibleSlotRows()[0]?.querySelector('[data-workout-tool="warm"]:not(:disabled)'),'available ordinary warm-up editor');
             warmButton.click();const warmForm=await waitFor(()=>host.querySelector('[data-manual-warmup-form]'),'manual warm-up form');
             check(same(w,await store.read()),'warm-up review does not write');
-            const q={workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'edit_manual_warmup',
+            const warmupCommand={workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'edit_manual_warmup',
                 warmupChange:{slotId:clockRow.identity.slotId,action:'add',target:{load:0.01,reps:5,rir:null,unit:'lb',restSeconds:60}}};
-            const refusedWarm=await visual.event(q);
+            const refusedWarm=await visual.event(warmupCommand);
             check(refusedWarm.reason==='MANUAL_WARMUP_REQUIRES_VERIFIED_STOCK'&&same(w,await store.read()),'unverified warm-up weight refused: '+JSON.stringify(refusedWarm));
             warmForm.requestSubmit();
             await waitFor(()=>host.querySelector('[data-remove-added-warmup]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','added manual warm-up');

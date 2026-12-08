@@ -308,6 +308,26 @@ try{
                         await page.click('[data-original-settings-key="about"]');
                         await page.waitForSelector('[data-rewrite-about]');
                         assert.ok(await page.$eval('[data-rewrite-about]',el=>el.textContent.includes('Workspace revision')));
+                        const diagnostics=await page.evaluate(async()=>{
+                            const host=document.querySelector('[data-local-diagnostics]');
+                            [...host.querySelectorAll('button')].find(b=>b.textContent==='Prepare diagnostic report').click();
+                            let link=null;
+                            const deadline=performance.now()+5000;
+                            while(performance.now()<deadline&&!link){
+                                link=host.querySelector('a[download="pursuit-iron-diagnostics.json"]');
+                                if(!link)await new Promise(r=>setTimeout(r,20));
+                            }
+                            if(!link)throw Error('diagnostic download missing');
+                            const report=await (await fetch(link.href)).json();
+                            [...host.querySelectorAll('button')].find(b=>b.textContent==='Discard report').click();
+                            return report;
+                        });
+                        assert.deepEqual(Object.keys(diagnostics).sort(),['schemaVersion','product','authority','workspaceRevision','policyVersion','counts','activeWorkout','selectedPlan','archiveReference'].sort());
+                        assert.equal(diagnostics.authority,'rewritten');
+                        assert.ok(Number.isSafeInteger(diagnostics.workspaceRevision));
+                        assert.deepEqual(Object.keys(diagnostics.counts).sort(),['plans','plannedWeeks','issuedWeeks','completedWeeks'].sort());
+                        await page.waitForFunction(()=>!document.querySelector('[data-diagnostic-report-ready]'));
+                        console.log('M3E_LOCAL_DIAGNOSTICS_ACCEPTANCE',JSON.stringify({actualBlob:true,allowlist:true,discard:true}));
                         await navigate(page,'Profile');
                         await navigate(page,'Settings');
                         assert.deepEqual(await snapshot(),saved,'original settings navigation is read-only');

@@ -2456,6 +2456,24 @@ export async function runBrowserWorkspacePilot(){
                 }
             };
             const strengthRecovery=await withStrengthFork('recovery',after,strengthStartDate,async(session)=>{
+                // The prior 2.5 lb grid can straddle both the conservative
+                // boundary ceiling and the minimum continuity ratio.
+                // Review fractional fixture stock before any new issuance.
+                // Retain every existing weight, stock/variant identity and
+                // completed receipt; never change the load authority.
+                const original=await store.read(),registry=original.gymRegistry;
+                const gym=registry.gyms.find(g=>g.id===phaseGymId);
+                const replacement={...gym,stocks:gym.stocks.map(s=>s.id==='coach-stock'?
+                    {...s,inventory:{kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5}}:s)};
+                const request={operationId:'strength-recovery-fine-stock-'+phasePairKind,
+                    expectedWorkspaceRevision:original.revision,expectedRegistryRevision:registry.revision,
+                    defaultGymId:registry.defaultGymId,gyms:registry.gyms.map(g=>g.id===phaseGymId?replacement:g)};
+                const stock=await controller.reviewGyms(request);
+                check(stock.status==='gym_registry_review'&&same(original,await store.read()),'reviewed recovery fixture fractional stock');
+                check((await controller.saveGyms({request,review:stock,approval:{accepted:true,fingerprint:stock.approvalFingerprint}})).status==='gym_registry_update_ready','fractional recovery fixture stock saved');
+                const saved=await store.read();
+                check(same(saved.finishedWorkouts,original.finishedWorkouts)&&same(saved.coachingReceipts,original.coachingReceipts)&&
+                    same(saved.plans,original.plans),'stock update retains actual history and plans');
                 const hard=await executeBlock('strength_accumulation',9,{namespace:'hard-',missFrom:3}),baseline=hard.plan.weeks.at(-1);
                 const review=await session.reviewNextBlock({workspaceRevision:hard.state.revision});
                 check(review.status==='renewal_review_ready'&&review.action==='review_recovery_week'&&same(hard.state,await store.read()),
@@ -2511,7 +2529,7 @@ export async function runBrowserWorkspacePilot(){
                     same(undone.finishedWorkouts,restoredDone.state.finishedWorkouts)&&same(undone.coachingReceipts,restoredDone.state.coachingReceipts),'exact bridge undo');
                 return {hardWindowWorkouts:6,totalStrengthWorkouts:9,recoveryWorkouts:3,restoredWorkouts:3,
                     receipts:hard.receipts+recoveryDone.receipts+restoredDone.receipts,sets:[baseline.audit.workingSets,week.audit.workingSets,restoredWeek.audit.workingSets],
-                    recoveryRir:5,exactGroups:true,exactProductiveRows:true,recipeReady:true,historyUnchanged:true,evidenceBridge:true,undo:true,replays};
+                    recoveryRir:5,reviewedFractionalStock:true,exactGroups:true,exactProductiveRows:true,recipeReady:true,historyUnchanged:true,evidenceBridge:true,undo:true,replays};
             });
             // Separate reviewed maintenance from phase advancement.
             const off=await phaseSession.reviewPlanSettings({workspaceRevision:completedStrength.state.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});

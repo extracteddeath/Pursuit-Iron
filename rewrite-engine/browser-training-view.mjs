@@ -1567,6 +1567,32 @@ function BackupDownload({bytes,name,onOffered,caption='Download encrypted backup
     },[bytes]);
     return url?h('a',{href:url,download:name,onClick:onOffered},caption):null;
 }
+// Explicitly allowlisted local support metadata. No names, exercise
+// prescriptions, workout IDs, receipts, loads, backup bytes or device IDs.
+// Reuse the existing download lifecycle; no network or training write.
+function LocalDiagnostics({screen,busy}){
+    const [prepared,setPrepared]=useState(null);
+    const revision=screen?.workspaceRevision;
+    const current=prepared?.revision===revision?prepared:null;
+    const prepare=()=>{
+        if(!screen||!Number.isSafeInteger(revision))return;
+        const plans=screen.library??[],view=screen.view;
+        const report={schemaVersion:1,product:'Pursuit Iron',authority:'rewritten',
+            workspaceRevision:revision,policyVersion:view?.plan?.policyVersion??null,
+            counts:{plans:plans.length,plannedWeeks:plans.reduce((n,p)=>n+p.plannedWeeks,0),
+                issuedWeeks:plans.reduce((n,p)=>n+p.issuedWeeks,0),completedWeeks:plans.reduce((n,p)=>n+p.completedWeeks,0)},
+            activeWorkout:screen.selectionLocked===true,selectedPlan:!!screen.selectedPlanId,
+            archiveReference:screen.hasArchivedConstructionReference===true};
+        setPrepared({revision,bytes:JSON.stringify(report,null,2)});
+    };
+    return h('div',{'data-local-diagnostics':true},
+        h('h3',null,'Local diagnostics'),
+        h('p',{className:'wpb-rewrite-support'},'Export workspace status and counts for troubleshooting. This report excludes exercise names, workout history, loads, account information and backup contents. Nothing is sent automatically.'),
+        action('Prepare diagnostic report',prepare,busy||!screen,'tonal'),
+        current&&h('div',{'data-diagnostic-report-ready':true},
+            h(BackupDownload,{bytes:current.bytes,name:'pursuit-iron-diagnostics.json',caption:'Download diagnostic report'}),
+            action('Discard report',()=>setPrepared(null),busy,'text')));
+}
 function BackupSummary({summary}){
     return h('dl',null,Object.entries(summary).map(([key,value])=>h('div',{key},
         h('dt',null,label(key)),h('dd',null,typeof value==='boolean'?(value?'Yes':'No'):String(value)))));
@@ -3795,7 +3821,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('div',null,h('dt',null,'Saved training plans'),h('dd',null,screen?.library?.length??'Not loaded')),
                 h('div',null,h('dt',null,'Workspace revision'),h('dd',null,screen?.workspaceRevision??'Not loaded'))),
             action('Backup and restore',()=>changePage('Data'),busy,'tonal'),
-            h('p',{className:'wpb-rewrite-support'},'Diagnostics shown here are local and read-only. Support, changelog and diagnostic export are not yet connected.'))),
+            h(LocalDiagnostics,{screen,busy}),
+            h('p',{className:'wpb-rewrite-support'},'Support and changelog are not yet connected.'))),
         ['Profile','Body'].includes(page)&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
             h(ProfileDashboard,{dashboard:profile,busy,bodyOnly:page==='Body',onReview:reviewProfileChange,
                 review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,

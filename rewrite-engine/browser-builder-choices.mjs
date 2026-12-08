@@ -70,7 +70,14 @@ export function normalizeBuilderChoices(q){
     if(!Array.isArray(q.excludedExerciseIds)||q.excludedExerciseIds.some(id=>typeof id!=='string'||!id)||
         new Set(q.excludedExerciseIds).size!==q.excludedExerciseIds.length)return fail('INVALID_EXCLUSIONS');
     if(q.anchors.some(a=>q.excludedExerciseIds.includes(a.exerciseId)))return fail('REQUIRED_LIFT_EXCLUDED');
+    const personalExerciseIds=q.personalExerciseIds??[];
+    if(!Array.isArray(personalExerciseIds)||personalExerciseIds.length>30||new Set(personalExerciseIds).size!==personalExerciseIds.length||
+        personalExerciseIds.some(id=>typeof id!=='string'||!id.startsWith('custom:')||id.length>80)||
+        personalExerciseIds.length&&(q.operation==='create_continuous'||q.automaticPairing&&q.automaticPairing!=='none'||
+            !q.phases.some(p=>['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(p.phase))))
+        return fail('PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED');
     const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
+        ...(personalExerciseIds.length?{personalExerciseIds:[...personalExerciseIds]}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),
         equipment:[...q.equipment],barbellCap:q.barbellCap,allowBodyweight:q.allowBodyweight,

@@ -152,6 +152,15 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const byDay=new Map(days.map(d=>[d.id,d]));
     if(byId.size!==catalog.length||byDay.size!==days.length)return fail('DUPLICATE_IDENTITY');
     const excluded=new Set(input.excludedExerciseIds);
+    // A personal preference is a physical replacement of a canonical
+    // optional visit, never another ranked candidate or added dose.
+    const personal=input.personalExerciseChoices??[];
+    if(!Array.isArray(personal)||personal.length>30||new Set(personal.map(x=>x?.baseExerciseId)).size!==personal.length||
+        personal.some(x=>!x||!byId.has(x.baseExerciseId)||byId.get(x.baseExerciseId).flags?.compound!==false||
+            byId.get(x.exerciseId)?.custom!==true||excluded.has(x.baseExerciseId)||excluded.has(x.exerciseId)))
+        return fail('INVALID_PERSONAL_EXERCISE_CHOICES');
+    const personalByBase=new Map(['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase.phase)?
+        personal.map(x=>[x.baseExerciseId,x.exerciseId]):[]);
     // A once-weekly PPL split has only one leg and one push day.
     // Core and lateral-delt isolation can also follow pulling work; shoulder flexion
     // isolation is not another vertical press. Preserve the same
@@ -307,6 +316,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
             const row=visit(ex,day,0,phase.maximumAccessorySets??4);
             if(!row)continue;
+            if(personalByBase.has(ex.id))row.exerciseId=personalByBase.get(ex.id);
             const group=family(ex),rows=groups.get(group)??[];
             rows.push(row);groups.set(group,rows);
         }

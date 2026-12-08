@@ -641,7 +641,7 @@ function ReviewedProgrammingChanges({diff,week,prior}){
         amp?.added?.length>0&&h('ul',null,amp.added.map((a,i)=>h('li',{key:a.slotId+':'+i},
             'Added '+label(a.type)+' · '+label(a.slotId)))));
 }
-function ReviewedWeekRoster({week}){
+function ReviewedWeekRoster({week,plan}){
     if(!week)return null;
     return h('details',{'data-reviewed-week':week.absoluteWeek},
         h('summary',null,label(week.phase)+' · View workouts'),
@@ -653,7 +653,7 @@ function ReviewedWeekRoster({week}){
                 const p=e.prescription??{};
                 const band=Array.isArray(p.reps)?p.reps.join('–')+' reps':null;
                 return h('li',{key:e.slotId,'data-reviewed-slot':e.slotId,'data-reviewed-exercise':e.exerciseId},
-                    h('strong',null,EXERCISES.find(x=>x.id===e.exerciseId)?.name??label(e.exerciseId)),
+                    h('strong',null,planExerciseName(plan,e.exerciseId)),
                     h('p',{'data-reviewed-core':true},[e.sets+' working sets',band,Number.isFinite(p.rir)?p.rir+' RIR':null,
                         Number.isFinite(p.restSeconds)?p.restSeconds+'s rest':null,p.progressionMethod?label(p.progressionMethod):null].filter(Boolean).join(' · ')),
                     p.strengthScheme&&h('p',null,'Top/back-off scheme · '+p.strengthScheme.rows.map(r=>label(r.kind)+' '+r.reps.join('–')+' reps @ '+r.rir+' RIR').join(' · ')),
@@ -2363,13 +2363,13 @@ const DEFAULT_BUILDER_CHOICES={name:'',operation:'create_program',preset:'auto_c
     volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
     musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,automaticPairing:'none',
     liveAdjustmentEnabled:false,adaptiveRestEnabled:false,scheduleMode:'flexible',scheduleAnchor:'',scheduleOffsets:{},
-    strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]};
+    strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[],personalExerciseIds:[]};
 const DEFAULT_BUILDER_LIFT={dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'};
 const CREATION_OPERATIONS=['create_program','create_cycle','create_continuous'];
 const BUILDER_STAGES=['Direction','Schedule & equipment','Priorities & preferences','Lifts & blocks','Review choices'];
-const BUILDER_GROUP_STAGE={'Training direction':0,'Weekly schedule':1,'Available equipment':1,'Training preferences':2,'Muscle priorities':2,'Excluded exercises':2,'Required strength lifts':3,'Training blocks':3};
+const BUILDER_GROUP_STAGE={'Training direction':0,'Weekly schedule':1,'Available equipment':1,'Training preferences':2,'Muscle priorities':2,'Excluded exercises':2,'Personal exercise preferences':2,'Required strength lifts':3,'Training blocks':3};
 
-function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,setLift,step,setStep,today}){
+function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,setLift,step,setStep,today,personalOptions=[]}){
     const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
     const stepHeading=useRef(null),focusStep=useRef(false);
     const move=next=>{if(!busy&&next!==step){focusStep.current=true;setError('');setStep(next);}};
@@ -2493,6 +2493,16 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 busy||q.anchors.some(a=>a.exerciseId===e.id),'tonal',{key:e.id}))),
         q.excludedExerciseIds.map(id=>h('div',{key:id},h('span',null,EXERCISES.find(e=>e.id===id)?.name??label(id)),
             action('Remove exclusion',()=>update('excludedExerciseIds',q.excludedExerciseIds.filter(x=>x!==id)),busy)))]),
+        group('Personal exercise preferences',[
+        h('p',null,'Choose registered personal isolation exercises to replace their matching reference movements when selected in productive blocks. Working sets and time are still determined by the engine. If a choice cannot be programmed, review it before saving.'),
+        q.operation==='create_continuous'&&h('p',null,'Personal exercise preferences are not yet supported for continuous renewal.'),
+        !personalOptions.length&&h('p',null,'No eligible personal exercises with exact registered default gym equipment. Create a personal exercise and register its equipment first.'),
+        ...personalOptions.map(x=>h('label',{key:x.entry.id},h(UiField,{type:'checkbox','data-builder-personal-exercise':x.entry.id,
+            checked:(q.personalExerciseIds??[]).includes(x.entry.id),disabled:busy||q.operation==='create_continuous'&&!(q.personalExerciseIds??[]).includes(x.entry.id),
+            onChange:e=>update('personalExerciseIds',e.target.checked?[...(q.personalExerciseIds??[]),x.entry.id]:(q.personalExerciseIds??[]).filter(id=>id!==x.entry.id))}),
+            x.entry.name+' · '+exerciseName(x.definition.baseExerciseId))),
+        ...(q.personalExerciseIds??[]).filter(id=>!personalOptions.some(x=>x.entry.id===id)).map(id=>h('p',{key:id,role:'status'},'Saved personal choice is no longer available: '+id+' ',action('Remove unavailable choice',()=>update('personalExerciseIds',q.personalExerciseIds.filter(x=>x!==id)),busy))),
+        (q.personalExerciseIds??[]).length>0&&h('p',null,'Use no automatic pairing for this reviewed personal exercise path. Only compatible productive-block rows may use these choices.')]),
         group('Required strength lifts',[
         h('p',null,'Choose exact lift exposures by training day. Unlisted lifts are not required anchors.'),
         unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},'Reassign or explicitly remove the '+unassigned.length+' exposures whose saved days are no longer in the schedule.'),
@@ -2530,6 +2540,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             h('h4',null,'Training blocks'),h('ul',null,q.phases.map((p,i)=>h('li',{key:i},phaseTitle(p.phase)+' · '+(p.weeks===''?'Weeks not set':p.weeks+' weeks')))),
             h('p',null,'Focused muscles: '+(Object.entries(q.musclePriorities).filter(([,priority])=>['high','specialization','primary'].includes(priority)).map(([id])=>label(id)).join(', ')||'No explicit focus')),
             h('p',null,'Excluded exercises: '+q.excludedExerciseIds.length+' · '+(q.automaticPairing==='none'?'No automatic pairing':label(q.automaticPairing))),
+            (q.personalExerciseIds??[]).length>0&&h('p',{'data-builder-personal-summary':true},'Personal exercise preferences: '+q.personalExerciseIds.map(id=>personalOptions.find(x=>x.entry.id===id)?.entry.name??id).join(' · ')),
             h('p',{className:'wpb-rewrite-support'},'These are your requested choices, not generated training. Review new plan constructs the actual proposal.')),
         step===4&&failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
             h('h3',null,'Training constraints need review'),
@@ -3414,7 +3425,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         screen&&managingProgram&&section('Create training plan',
             action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary')),
         creatingPlan&&h('div',{className:'wpb-rewrite-creation'},
-            !visibleSettings&&h(BuilderForm,{busy,onReview:reviewCreation,failedReview:builderFailure,today:v?.calendar?.today,
+            !visibleSettings&&h(BuilderForm,{busy,onReview:reviewCreation,failedReview:builderFailure,today:v?.calendar?.today,personalOptions:screen.personalExerciseOptions??[],
                 choices:builderDraft?.choices??DEFAULT_BUILDER_CHOICES,setChoices:update=>editBuilderDraft('choices',DEFAULT_BUILDER_CHOICES,update),
                 lift:builderDraft?.lift??DEFAULT_BUILDER_LIFT,setLift:update=>editBuilderDraft('lift',DEFAULT_BUILDER_LIFT,update),
                 step:builderDraft?.step??0,setStep:next=>editBuilderDraft('step',0,()=>next)}),
@@ -3577,7 +3588,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,(fresh?'':d.previousSets+' → ')+d.proposedSets+' working sets'),
                     h('p',null,(d.added?.length??0)+' added · '+(d.removed?.length??0)+' removed · '+(d.changed?.length??0)+' changed slots'),
                     h(ReviewedTimeAndProtection,{week:reviewedWeek,prior}),
-                    h(ReviewedWeekRoster,{week:reviewedWeek}),
+                    h(ReviewedWeekRoster,{week:reviewedWeek,plan:visibleSettings.proposal.plan}),
                     h(ReviewedProgrammingChanges,{diff:d,week:reviewedWeek,prior}),
                     d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
                         h(ReviewedDoseComparison,{comparison:d.doseComparison}));

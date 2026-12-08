@@ -187,6 +187,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         const validId=id=>w.plans.some(p=>p.id===id)?id:null;
         const requested=activeId??validId(planId)??validId(w.selectedTrainingPlanId)??
             validId(w.legacyLibraryMaterialization?.selectedPlanId)??(w.plans.length===1?w.plans[0].id:null);
+        const personalExerciseOptions=activeId?[]:(liveCustomExerciseSnapshots(w)??[]).filter(s=>s.entry.flags?.compound===false&&
+            reviewGymBinding(w,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id}).status==='gym_binding_ready');
         const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
             name:p.preferences?.name??p.name??p.id,split:p.preferences?.split??null,
             weeks:p.weeks.length,plannedWeeks:p.weeks.filter(w=>w.status==='planned').length,
@@ -194,12 +196,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             mode:trainingModeView(p)}));
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library};
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
-        return {status:'training_screen_ready',workspaceRevision:w.revision,library,
+        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),

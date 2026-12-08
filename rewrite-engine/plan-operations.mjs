@@ -1480,6 +1480,13 @@ async function reviewPlanOperationOnce(workspace,request){
         const customScope=reviewPlannedCustomCatalog(workspace,source,request.construction);
         if(customScope.status!=='custom_scope_ready'||customScope.snapshots&&(!['create_program','create_cycle','optimize','refresh','swap_exercise'].includes(op)||request.recordConstructionRecipe!==true))
             return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
+        if(!source&&customScope.snapshots&&request.construction.kind==='automatic'){
+            const choices=request.construction.input.personalExerciseChoices;
+            if(!['create_program','create_cycle'].includes(op)||preferences.automaticPairing&&preferences.automaticPairing!=='none'||
+                !same(preferences.personalExerciseIds,choices.map(x=>x.exerciseId))||
+                choices.some(x=>reviewGymBinding(workspace,{slotId:'builder:'+x.exerciseId,exerciseId:x.exerciseId}).status!=='gym_binding_ready'))
+                return fail('EXACT_BUILDER_PERSONAL_EQUIPMENT_REQUIRED');
+        }
         const customReplacement=op==='swap_exercise'&&!!customScope.snapshots;
         if(customReplacement){
             const q=request.exerciseSwap,snapshot=customScope.snapshots[0];
@@ -2050,7 +2057,14 @@ async function reviewPlanOperationOnce(workspace,request){
             }))}:{})};
         if(customScope.snapshots){
             plan.customCatalogSnapshots=customScope.snapshots;
-            if(!validPlannedCustomRows(plan))return fail('CUSTOM_PLANNED_PRESCRIPTION_UNSUPPORTED');
+            if(!validPlannedCustomRows(plan))return fail('CUSTOM_PLANNED_PRESCRIPTION_UNSUPPORTED_OR_UNUSED');
+            if(!source&&request.construction.kind==='automatic'){
+                for(const w of plan.weeks){
+                    const personal=w.sessions.flatMap(s=>s.exercises.filter(e=>e.exerciseId.startsWith('custom:')));
+                    w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...personal.map(e=>e.slotId)])].sort(order);
+                    w.exerciseSwapSelections=[...(w.exerciseSwapSelections??[]),...personal.map(e=>({policyVersion:'exercise-swap-selection-v1',slotId:e.slotId,exerciseId:e.exerciseId}))];
+                }
+            }
             if(source&&!customReplacement){
                 const customRoster=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.exerciseId.startsWith('custom:')).map(e=>[s.dayId,e.slotId,e.exerciseId]));
                 if(source.weeks.some((w,i)=>!same(customRoster(w),customRoster(plan.weeks[i]))))

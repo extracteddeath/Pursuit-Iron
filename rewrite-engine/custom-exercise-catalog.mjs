@@ -51,13 +51,28 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     const input=construction?.input,catalog=input?.catalog;
     if(!Array.isArray(catalog))return {status:'custom_scope_unresolved'};
     const ids=catalog.filter(e=>customId(e?.id)).map(e=>e.id);
-    if(!ids.length&&!source?.customCatalogSnapshots)return {status:'custom_scope_ready',snapshots:null};
+    if(!ids.length&&!source?.customCatalogSnapshots)return input.personalExerciseChoices?.length?
+        {status:'custom_scope_unresolved'}:{status:'custom_scope_ready',snapshots:null};
     if(construction.kind==='automatic'){
         // Automatic intent never ranks personal definitions. Existing
         // reviewed protected rows are the only automatic reconstruction source.
-        const snapshots=source?.customCatalogSnapshots;
-        if(!snapshots||source.continuous||workspace.activeWorkout||!validPlannedCustomRows(source)||
-            !equal(planCustomCatalog(source),catalog))return {status:'custom_scope_unresolved'};
+        if(source){
+            const snapshots=source.customCatalogSnapshots;
+            if(!snapshots||source.continuous||workspace.activeWorkout||!validPlannedCustomRows(source)||
+                !equal(planCustomCatalog(source),catalog)||
+                !equal(input.personalExerciseChoices??[],source.constructionRecipe?.input.personalExerciseChoices??[]))
+                return {status:'custom_scope_unresolved'};
+            return {status:'custom_scope_ready',snapshots:structuredClone(snapshots)};
+        }
+        const choices=input.personalExerciseChoices,available=liveCustomExerciseSnapshots(workspace);
+        if(workspace.activeWorkout||!Array.isArray(choices)||!choices.length||choices.length>30||
+            !available||new Set(choices.map(x=>x?.baseExerciseId)).size!==choices.length||
+            !equal(choices.map(x=>x?.exerciseId),ids))return {status:'custom_scope_unresolved'};
+        const snapshots=choices.map(x=>available.find(s=>s.entry.id===x?.exerciseId&&s.definition.baseExerciseId===x?.baseExerciseId));
+        if(snapshots.some(x=>!x)||!equal(planCustomCatalog({customCatalogSnapshots:snapshots}),catalog)||
+            choices.some(x=>Object.keys(x).sort().join(',')!=='baseExerciseId,exerciseId'||
+                input.excludedExerciseIds?.some(id=>id===x.baseExerciseId||id===x.exerciseId)))
+            return {status:'custom_scope_unresolved'};
         return {status:'custom_scope_ready',snapshots:structuredClone(snapshots)};
     }
     if(construction.kind!=='explicit'||workspace.activeWorkout||!ids.length||

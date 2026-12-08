@@ -206,9 +206,15 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('NORMALIZED_CREATION_CHOICES_REQUIRED');
             if(calendar.mode==='strict'&&(dayNumber(calendar.anchorDate)===null||dayNumber(today())===null||calendar.anchorDate<today()))
                 return refuse('CREATION_SCHEDULE_START_MUST_NOT_PRECEDE_TODAY');
+            const ids=preferences.personalExerciseIds??[];
+            if(!Array.isArray(ids)||ids.length>30||new Set(ids).size!==ids.length)return refuse('INVALID_PERSONAL_EXERCISE_CHOICES');
+            const snapshots=ids.map(id=>screen.personalExerciseOptions?.find(x=>x.entry.id===id));
+            if(ids.length&&(kind!=='automatic'||operation==='create_continuous'||snapshots.some(x=>!x)))
+                return refuse('EXACT_BUILDER_PERSONAL_EQUIPMENT_REQUIRED');
             const request={operation,expectedWorkspaceRevision:workspaceRevision,targetPolicyVersion:'rewrite-v1',
                 newPlanId:newId(),preferences:structuredClone(preferences),
-                construction:{kind,preferences:structuredClone(preferences),input:{...structuredClone(input),catalog:EXERCISES}},
+                construction:{kind,preferences:structuredClone(preferences),input:{...structuredClone(input),catalog:ids.length?[...EXERCISES,...snapshots.map(x=>x.entry)]:EXERCISES,
+                    ...(ids.length?{personalExerciseChoices:snapshots.map(x=>({exerciseId:x.entry.id,baseExerciseId:x.definition.baseExerciseId}))}:{})}},
                 calendar:structuredClone(calendar),recordConstructionRecipe:true,
                 ...(operation==='create_continuous'?{configuration:structuredClone(configuration)}:{})};
             const review=await controller.reviewPlan(request);

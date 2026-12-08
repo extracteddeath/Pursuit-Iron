@@ -1749,6 +1749,33 @@ export async function runBrowserWorkspacePilot(){
             }
             personalEvidence.reconstruction=commits;
             console.log('M3E_PLANNED_CUSTOM_SCOPED_RECONSTRUCTION',JSON.stringify(commits));
+            // Use the real builder with the same proven automatic intent.
+            const draftChoices={name:'Personal builder cycle',operation:'create_cycle',preset:'auto_coach',goal:'manual',experience:automaticFixture.preferences.experience,
+                volumeApproach:automaticFixture.preferences.volumeApproach,split:automaticFixture.preferences.split,count:automaticFixture.preferences.days,minutes:automaticFixture.preferences.minutes,
+                barbellCap:automaticFixture.preferences.barbellCap,equipment:automaticFixture.preferences.equipment,musclePriorities:automaticFixture.preferences.musclePriorities,
+                allowBodyweight:automaticFixture.preferences.allowBodyweight,allowTricepsOnLower:automaticFixture.preferences.allowTricepsOnLower,allowSupersets:false,includeWarmups:true,
+                automaticPairing:'none',liveAdjustmentEnabled:false,adaptiveRestEnabled:false,scheduleMode:'flexible',strengthStyle:automaticFixture.preferences.strengthStyle,
+                phases:automaticFixture.input.phases.map(p=>({phase:p.phase,weeks:p.weeks})),anchors:automaticFixture.preferences.anchors,excludedExerciseIds:automaticFixture.preferences.excludedExerciseIds};
+            const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+            const normalized=normalizeBuilderChoices({...draftChoices,personalExerciseIds:[personalId]});
+            check(normalized.status==='builder_ready','personal builder choices normalize');
+            const builderBefore=await store.read(),builderSession=createTrainingScreenSession(controller,{today:()=>personalDate,clock:()=>({timebaseId:'personal-builder',wallMs:personalAt,elapsedMs:0}),newId:()=> 'personal-builder-ui-'+(++visualIds)});
+            await builderSession.select(personalPlanId);
+            const builderBase=await store.read();
+            const builderReview=await builderSession.reviewCreatePlan({workspaceRevision:builderBase.revision,...normalized});
+            check(builderReview.status==='operation_review','actual personal builder cycle review '+JSON.stringify(builderReview).slice(0,7000));
+            const builderPlan=builderReview.proposal.plan;
+            check(builderPlan.customCatalogSnapshots?.[0]?.entry.id===personalId&&builderPlan.weeks.every(w=>w.audit.status==='pass')&&
+                builderPlan.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.exerciseId===personalId&&w.protectedSlotIds.includes(e.slotId))))&&
+                same(builderBase,await store.read()),'builder actual protected personal prescriptions and read-only review');
+            const builderApplied=await builderSession.acceptPlanSettings({accepted:true,fingerprint:builderReview.approvalFingerprint});
+            check(builderApplied.status==='transaction_committed','personal builder cycle committed '+JSON.stringify(builderApplied).slice(0,2500));
+            const builderSaved=await store.read(),savedCycle=builderSaved.plans.find(p=>p.id===builderPlan.id);
+            check((await restoreSavedConstruction(savedCycle,EXERCISES)).status==='saved_construction_ready'&&same(builderSaved.finishedWorkouts,builderBase.finishedWorkouts)&&same(builderSaved.coachingReceipts,builderBase.coachingReceipts),'personal builder cycle recipe and history');
+            const builderUndo=await builderSession.undoPlanSettings({accepted:true,workspaceRevision:builderSaved.revision});
+            check(builderUndo.status==='transaction_undone'&&same((await store.read()).plans,builderBase.plans),'personal builder cycle undo');
+            personalEvidence.builder={review:true,applied:true,undo:true,recipeReady:true,historyUnchanged:true,weeks:builderPlan.weeks.length,sets:builderPlan.weeks.map(w=>w.audit.workingSets)};
+            console.log('M3E_PLANNED_CUSTOM_BUILDER',JSON.stringify(personalEvidence.builder));
         }finally{personalRoot.unmount();personalHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);

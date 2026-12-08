@@ -75,8 +75,12 @@ try{
                 const p=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
                     config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
                     makeId:ids('automatic-stock-upgrade')}).program;
+                // Disposable reviewed-programming fixture: use canonical movement IDs
+                // so whichever ordinary exercise is issued has an original goal.
+                const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                const goals=route==='reviewed-programming'?Object.fromEntries(EXERCISES.map(e=>[e.id,45])):{db_curl:45};
                 const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],drafts:{},custom:[],
-                    pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,goals:{db_curl:45},
+                    pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,goals,
                     ...(route==='reviewed-programming'?{bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
                     activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
                         limitUnit:'lb',limits:{machine:200},barWeights:{unit:'lb'},platePairs:{lb:{5:2,25:1}},
@@ -779,6 +783,66 @@ try{
             console.log('ORIGINAL_POST_ACTIVATION_REFUSAL',JSON.stringify({activeWorkout:true,archiveWithheld:true,sourceUnchanged:true}));
             console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({route,fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
                 coldAuthority:true,confirmedLoadsOnly:true,registryUnchanged:true}));
+            if(route==='reviewed-programming'){
+                // Do this only after the existing cold-active and recovery
+                // refusal evidence has been captured. Finish via actual UI,
+                // never insert synthetic receipt or fabricate a machine scope.
+                await click('Resume workout');await visible('[data-row-id]');
+                await page.waitForFunction(()=>document.querySelector('[data-workout-session-age]')?.dataset.workoutSessionAge!=='unavailable'||
+                    [...document.querySelectorAll('button')].some(b=>b.textContent==='Restart remaining rest'&&!b.disabled),{timeout:30000});
+                const needsRecovery=await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Restart remaining rest'&&!b.disabled));
+                if(needsRecovery)await click('Restart remaining rest');
+                await page.waitForFunction(()=>document.querySelector('[data-workout-session-age]')?.dataset.workoutSessionAge!=='unavailable'&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                const pending=recovered.workspace.activeWorkout.rows.filter(r=>r.status==='pending').length;
+                for(let i=0;i<pending;i++){
+                    await page.waitForFunction(()=>!!document.querySelector('[data-row-status="pending"][data-active="1"] form button[aria-label="Complete set"]:not(:disabled)'),{timeout:30000});
+                    const id=await page.evaluate(()=>{
+                        const row=document.querySelector('[data-row-status="pending"][data-active="1"]'),form=row.querySelector('form');
+                        form.requestSubmit();return row.dataset.rowId;
+                    });
+                    await page.waitForFunction(id=>[...document.querySelectorAll('[data-row-id]')].some(r=>r.dataset.rowId===id&&r.dataset.rowStatus==='performed')&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000},id);
+                }
+                await page.waitForFunction(()=>document.querySelector('button[aria-label="Finish workout"]:not(:disabled)'),{timeout:30000});
+                await page.evaluate(()=>document.querySelector('button[aria-label="Finish workout"]:not(:disabled)').click());
+                await visible('[data-workout-completion]');
+                const finished=await snapshot();
+                assert.equal(finished.raw,raw);assert.equal(finished.fence,saved.fence);assert.equal(finished.workspace.activeWorkout,null);
+                const receipt=finished.workspace.coachingReceipts.find(r=>r.workoutId===recovered.workspace.activeWorkout.workoutId&&r.sets.some(s=>s.status==='performed'));
+                assert.ok(receipt,'completed migrated workout must produce verified actual scope');
+                const exerciseId=receipt.identity.exerciseId,scope=JSON.stringify([exerciseId,receipt.identity.gymId,receipt.identity.equipmentInstanceId,receipt.identity.attachmentId,receipt.unit]);
+                assert.equal(receipt.unit,'lb');assert.equal(JSON.parse(raw).goals[exerciseId],45);
+                await navigate(page,'Exercises');
+                await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await page.waitForSelector('[data-library-exercise-detail]',{timeout:30000});
+                if(await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Load verified exercise history'&&!b.disabled)))await click('Load verified exercise history');
+                await page.waitForFunction(scope=>[...document.querySelectorAll('[data-library-performance-scope] option')].some(o=>o.value===scope),{timeout:30000},scope);
+                await page.select('[data-library-performance-scope]',scope);
+                await visible('[data-copy-archived-goal]');
+                await page.click('[data-copy-archived-goal]');
+                await visible('[data-exercise-goal-review]');
+                assert.deepEqual(await snapshot(),finished,'copy review leaves migrated history and archive unchanged');
+                await click('Cancel goal review');await page.waitForSelector('[data-exercise-goal-review]',{hidden:true});
+                assert.deepEqual(await snapshot(),finished,'cancel copy review is read only');
+                await page.click('[data-copy-archived-goal]');await visible('[data-exercise-goal-review]');
+                await click('Confirm exercise goal');
+                await page.waitForFunction(()=>document.querySelector('[data-exercise-goal]')?.dataset.goalLoad==='45'&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                const copied=await snapshot(),event=copied.workspace.profileEvents.at(-1);
+                assert.equal(event.type,'exercise_goal');assert.deepEqual(event.value,{scope,targetLoad:45});
+                assert.equal(copied.workspace.revision,finished.workspace.revision+1);
+                const protectedFields=({revision,profileEvents,...rest})=>rest;
+                assert.deepEqual(protectedFields(copied.workspace),protectedFields(finished.workspace));
+                assert.equal(copied.raw,raw);assert.equal(copied.fence,saved.fence);assert.equal(await page.$('[data-copy-archived-goal]'),null);
+                await page.reload({waitUntil:'load'});await navigate(page,'Exercises');
+                await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                if(await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Load verified exercise history'&&!b.disabled)))await click('Load verified exercise history');
+                await page.waitForFunction(scope=>[...document.querySelectorAll('[data-library-performance-scope] option')].some(o=>o.value===scope),{timeout:30000},scope);
+                await page.select('[data-library-performance-scope]',scope);
+                await page.waitForFunction(()=>document.querySelector('[data-exercise-goal]')?.dataset.goalLoad==='45',{timeout:30000});
+                assert.equal(await page.$('[data-copy-archived-goal]'),null);assert.deepEqual(await snapshot(),copied);
+                console.log('M3E_MIGRATED_GOAL_COPY',JSON.stringify({scope,load:45,review:true,cancel:true,confirmed:true,existingGoalProtected:true,coldRecovery:true,sourceUnchanged:true}));
+            }
         }catch(e){
             const diagnostic=await page.evaluate(()=>({url:location.href,text:document.body.innerText.slice(-8000)})).catch(()=>null);
             console.error('REWRITE_AUTOMATIC_UPGRADE_DIAGNOSTIC',JSON.stringify(diagnostic));throw e;

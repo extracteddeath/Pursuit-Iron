@@ -288,6 +288,7 @@ test('live whole exercise omission and restoration retain original rows, replay 
     assert.deepEqual(restoreWorkout(omitted).state,omitted);
     const restored=apply(omitted,'edit_live_roster',{approved:true,rosterChange:{slotId:'a',action:'restore'}});assert.deepEqual(restored.rows,s.rows);assert.deepEqual(restoreWorkout(restored).state,restored);
     const started=apply(s,'complete',{rowId:s.rows[0].id,actual:actual(20,8,2)});assert.equal(reviewLiveRosterOmission(started,q).reason,'LIVE_ROSTER_REQUIRES_UNSTARTED_SLOT_AND_RETAINED_WORK');
+    const paired=apply(s,'edit_live_sequence',{approved:true,sequenceChange:{slotId:'a',action:'add'}});assert.equal(reviewLiveRosterOmission(paired,q).reason,'LIVE_ROSTER_PROTECTED_SLOT');
     let done=omitted;for(const r of omitted.rows.filter(r=>r.status==='pending'))done=apply(done,'complete',{rowId:r.id,actual:actual(r.target.load,r.target.reps,r.target.rir)});
     done=apply(done,'finish');const receipts=workoutReceipts(done);assert.equal(receipts.status,'receipts_ready');assert.equal(receipts.receipts.reduce((n,r)=>n+r.plannedWorkingSets,0),5);assert.equal(receipts.receipts.flatMap(r=>r.sets).filter(r=>r.status==='skipped').length,3);assert.equal(receipts.warmupReceipts[0].status,'skipped');assert.deepEqual(restoreWorkout(done).state,done);
 });

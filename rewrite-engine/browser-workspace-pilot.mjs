@@ -1252,7 +1252,7 @@ export async function runBrowserWorkspacePilot(){
         await orderSession.select('browser-manual-order');
         const orderBefore=await store.read(),orderPlan=orderBefore.plans.find(p=>p.id==='browser-manual-order'),orderWeek=orderPlan.weeks[0],originalRows=orderWeek.sessions[0].exercises;
         const orderHost=document.createElement('div');document.body.append(orderHost);const orderRoot=createRoot(orderHost);
-        const waitOrder=async(fn,msg)=>{const until=performance.now()+8000;while(performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+orderHost.textContent);};
+        const waitOrder=async(fn,msg)=>{const until=globalThis.performance.now()+8000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+orderHost.textContent);};
         const orderButton=t=>[...orderHost.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
         let orderEvidence;
         try{
@@ -1266,7 +1266,7 @@ export async function runBrowserWorkspacePilot(){
             await waitOrder(()=>!orderHost.querySelector('[data-exercise-order-review]'),'order review cancelled');
             check(same(orderBefore,await store.read()),'cancel no write');
             (await choose()).click();(await waitOrder(()=>orderButton('Apply reviewed settings'),'apply exact order')).click();
-            await waitOrder(()=>orderButton('Undo last settings change'),'manual order applied');
+            await waitOrder(()=>orderButton('Undo last settings change')&&!orderHost.querySelector('[data-exercise-order-review]')&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','manual order applied');
             const orderSaved=await store.read(),savedPlan=orderSaved.plans.find(p=>p.id===orderPlan.id);
             check(same(savedPlan.weeks[0].sessions[0].exercises,[originalRows[1],originalRows[0]])&&same(savedPlan.weeks[0].audit,orderWeek.audit)&&
                 same(savedPlan.weeks[1],orderPlan.weeks[1])&&same(orderSaved.finishedWorkouts,orderBefore.finishedWorkouts)&&same(orderSaved.coachingReceipts,orderBefore.coachingReceipts),

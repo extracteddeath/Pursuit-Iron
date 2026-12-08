@@ -591,25 +591,11 @@ try{
                 await workoutViewport(393);
                 console.log('M3E_ADAPTIVE_SHELL',JSON.stringify({adaptive,inputFocusRetained:true,workoutUnchanged:true,resumeInFlow:true}));
             }
-            await page.reload({waitUntil:'load'});await visible('[data-row-id]');
-            const recovered=await snapshot();
-            assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);
-            assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
-            await page.evaluate(()=>history.replaceState(null,'','#restore-original-app'));
-            await page.reload({waitUntil:'load'});
-            await visible('[data-row-id]');
-            assert.equal(await page.$('[data-original-isolated-restore]'),null,'activated origin never mounts original restore');
-            assert.deepEqual(await snapshot(),recovered,'restore URL cannot bypass activated authority');
-            await navigate(page,'Data');await visible('[data-original-app-recovery]');
-            await click('Review original app recovery');
-            await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('current workspace has changed since activation'),{timeout:30000});
-            assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes withhold original archive');
-            assert.deepEqual(await snapshot(),recovered,'refused recovery does not modify active workout');
-            console.log('ORIGINAL_POST_ACTIVATION_REFUSAL',JSON.stringify({activeWorkout:true,archiveWithheld:true,sourceUnchanged:true}));
             if(route==='recommended'){
-                // The earlier equality/refusal assertions remain intact. Now log one actual set
-                // in this disposable activated fixture for a like-state active-rest comparison.
-                await navigate(page,'Home');await click('Resume workout');await visible('[data-row-id]');
+                // Capture live rest on the same valid clock timebase as issuance. A cold
+                // navigation may require explicit clock review; never log through that safeguard.
+                await page.waitForFunction(()=>{const el=document.querySelector('[data-workout-session-age]');return el&&el.dataset.workoutSessionAge!=='unavailable';},{timeout:30000});
+                await visible('[data-row-id]');
                 const first='[data-row-status="pending"][data-row-kind="working"][data-active="1"]';
                 await visible(first+' button[aria-label="Complete set"]');
                 await page.$eval(first+' input[name="reps"]',el=>{
@@ -619,7 +605,7 @@ try{
                 await page.click(first+' button[aria-label="Complete set"]');
                 await visible('[data-workout-navigation] [data-rest-card]');
                 const logged=await snapshot();
-                assert.equal(logged.raw,raw);assert.deepEqual(logged.workspace.gymRegistry,recovered.workspace.gymRegistry);
+                assert.equal(logged.raw,raw);assert.deepEqual(logged.workspace.gymRegistry,started.workspace.gymRegistry);
                 assert.equal(logged.workspace.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,1);
                 assert.equal(logged.workspace.activeWorkout.rows.find(r=>r.status==='performed'&&r.kind==='working').actual.reps,8);
                 const restLayouts=[];
@@ -642,6 +628,26 @@ try{
                 assert.deepEqual((await snapshot()).workspace,logged.workspace,'active rest layout and timer ticks do not write training state');
                 console.log('M3E_ACTIVE_REST_GEOMETRY',JSON.stringify(restLayouts));
             }
+            const beforeCold=await snapshot();
+            await page.reload({waitUntil:'load'});await visible('[data-row-id]');
+            const recovered=await snapshot();
+            assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);
+            assert.deepEqual(recovered.workspace.activeWorkout.rows,beforeCold.workspace.activeWorkout.rows);
+            assert.deepEqual(recovered.workspace.activeWorkout.timer,beforeCold.workspace.activeWorkout.timer,'cold reopen preserves durable timer identity and control state');
+            if(route==='recommended')assert.equal(recovered.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,1,'logged set survives cold reopen');
+            else assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
+            console.log('REWRITE_ACTIVE_REST_COLD_ACCEPTANCE',JSON.stringify({route,logged:recovered.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,timerPreserved:true,sourceUnchanged:true}));
+            await page.evaluate(()=>history.replaceState(null,'','#restore-original-app'));
+            await page.reload({waitUntil:'load'});
+            await visible('[data-row-id]');
+            assert.equal(await page.$('[data-original-isolated-restore]'),null,'activated origin never mounts original restore');
+            assert.deepEqual(await snapshot(),recovered,'restore URL cannot bypass activated authority');
+            await navigate(page,'Data');await visible('[data-original-app-recovery]');
+            await click('Review original app recovery');
+            await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('current workspace has changed since activation'),{timeout:30000});
+            assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes withhold original archive');
+            assert.deepEqual(await snapshot(),recovered,'refused recovery does not modify active workout');
+            console.log('ORIGINAL_POST_ACTIVATION_REFUSAL',JSON.stringify({activeWorkout:true,archiveWithheld:true,sourceUnchanged:true}));
             console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({route,fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
                 coldAuthority:true,confirmedLoadsOnly:true,registryUnchanged:true}));
         }catch(e){

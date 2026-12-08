@@ -438,7 +438,17 @@ try{
                         await target.waitForSelector('.wpb-rest-card',{visible:true,timeout:30000});
                         for(const width of [393,320,840]){
                             await target.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
-                            await target.waitForSelector('.wpb-rest-card',{visible:true,timeout:30000});
+                            // On wide production layouts the contextual dock intentionally owns active rest.
+                            // Capture its real default, then use its public Close action for footer parity.
+                            if(width===840){
+                                await target.waitForSelector('.wpb-set-dock-prototype[data-mode="rest"]',{visible:true,timeout:30000});
+                                await capture(target,'recovered-original-rest-dock-840');
+                                await target.click('.wpb-set-dock-prototype [aria-label="Close set dock prototype"]');
+                                await target.waitForSelector('.wpb-set-dock-prototype',{hidden:true,timeout:30000});
+                            }
+                            await target.waitForSelector('.wpb-workout-footer .wpb-rest-card',{visible:true,timeout:30000});
+                            assert.equal(await target.$('.wpb-readiness-dialog'),null);
+                            assert.equal(await target.$('.wpb-warmup-card'),null);
                             await capture(target,'recovered-original-rest-'+width);
                         }
                         await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});

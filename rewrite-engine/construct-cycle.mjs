@@ -204,7 +204,11 @@ export function constructCycle(input){
                     thisOrder!==JSON.stringify(protectedBaseline.sessions.map(s=>[s.dayId,s.intent??null])))
                     return fail('PROTECTED_ADAPTATION_TOPOLOGY_MISMATCH',where,completed);
                 const ids=new Set(protectedBaseline.protectedSlotIds??[]);
-                for(const s of protectedBaseline.sessions)for(const e of s.exercises)if(isOwned(e))ids.add(e.slotId);
+                // Same-structure maintenance may reserve every previous
+                // ordinary row for this construction only. The source
+                // plan's actual protection metadata remains unchanged.
+                for(const s of protectedBaseline.sessions)for(const e of s.exercises)
+                    if(isOwned(e)||input.retainExactMaintenancePredecessor===true)ids.add(e.slotId);
                 if(ids.size){
                     const exact={...protectedBaseline,protectedSlotIds:[...ids],
                         sessions:protectedBaseline.sessions.map(s=>({...s,

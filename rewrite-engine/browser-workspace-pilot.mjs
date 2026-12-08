@@ -1934,13 +1934,16 @@ export async function runBrowserWorkspacePilot(){
             const renewedState=await store.read(),renewedPlan=renewedState.plans.find(p=>p.id===coachPlan.id);
             check(renewedPlan.weeks.length===3&&same(renewedPlan.weeks.slice(0,2),completedPlan.weeks)&&
                 same(renewedPlan.customCatalogSnapshots,completedPlan.customCatalogSnapshots)&&
+                same(renewedPlan.weeks[2].sessions,completedPlan.weeks[1].sessions)&&
+                same(renewedPlan.weeks[2].protectedSlotIds,completedPlan.weeks[1].protectedSlotIds)&&
+                renewedPlan.weeks[2].audit.workingSets===completedPlan.weeks[1].audit.workingSets&&
                 same(renewedState.finishedWorkouts,completed.finishedWorkouts)&&same(renewedState.coachingReceipts,completed.coachingReceipts)&&
                 (await restoreSavedConstruction(renewedPlan,EXERCISES)).status==='saved_construction_ready','personal automatic Coach exact renewal and recipe');
             (await waitPersonal(()=>personalButton('Undo last settings change'),'personal Coach actual undo')).click();
             await waitPersonal(()=>!personalButton('Undo last settings change')&&personalHost.querySelector('main')?.getAttribute('aria-busy')==='false','personal Coach undo settled');
             const coachReverted=await store.read(),coachRestored=coachReverted.plans.find(p=>p.id===coachPlan.id);
             check(same({...coachRestored,revision:completedPlan.revision},completedPlan)&&same(coachReverted.finishedWorkouts,completed.finishedWorkouts)&&same(coachReverted.coachingReceipts,completed.coachingReceipts),'personal Coach exact undo and immutable actuals');
-            personalEvidence.mountedCoach={builder:true,actualWorkouts:6,review:true,cancel:true,committed:true,undo:true,recipeReady:true,historyUnchanged:true,sets:renewedPlan.weeks.map(w=>w.audit.workingSets)};
+            personalEvidence.mountedCoach={builder:true,actualWorkouts:6,review:true,cancel:true,committed:true,undo:true,recipeReady:true,historyUnchanged:true,exactPrescriptions:true,originalLocksOnly:true,sets:renewedPlan.weeks.map(w=>w.audit.workingSets)};
             console.log('M3E_PLANNED_CUSTOM_CONTINUOUS_BUILDER',JSON.stringify(personalEvidence.mountedCoach));
         }finally{personalRoot.unmount();personalHost.remove();}
         const finalAuto=await store.read();

@@ -94,7 +94,7 @@ const executable=w=>({blockId:w.blockId,phase:w.phase,weekInBlock:w.weekInBlock,
 // construction path (swap, deload removal, renewal) invalidates reuse.
 async function captureConstructionRecipe(plan,construction){
     const {catalog,...input}=structuredClone(construction.input);
-    for(const key of ['predecessorWeek','retentionWeeks','lockedWeeks','retainProtectedPredecessor','swapRetentionWeeks','carryPairPredecessor'])
+    for(const key of ['predecessorWeek','retentionWeeks','lockedWeeks','retainProtectedPredecessor','retainExactMaintenancePredecessor','swapRetentionWeeks','carryPairPredecessor'])
         delete input[key];
     return {schemaVersion:1,kind:construction.kind,policyVersion:plan.policyVersion,
         catalogFingerprint:await fingerprint(catalog),preferencesFingerprint:await fingerprint(plan.preferences),
@@ -1651,7 +1651,7 @@ async function reviewPlanOperationOnce(workspace,request){
         }else if(request.exerciseSwap!==undefined)return fail('INVALID_SWAP_SCOPE');
         delete constructionInput.predecessorWeek;
         delete constructionInput.retentionWeeks;delete constructionInput.lockedWeeks;
-        delete constructionInput.retainProtectedPredecessor;delete constructionInput.carryPairPredecessor;
+        delete constructionInput.retainProtectedPredecessor;delete constructionInput.retainExactMaintenancePredecessor;delete constructionInput.carryPairPredecessor;
         delete constructionInput.swapRetentionWeeks;
         // A compatible exact swap changes the movement, not the existing
         // prescription metadata (including its rep-range provenance).
@@ -1731,8 +1731,11 @@ async function reviewPlanOperationOnce(workspace,request){
             // An observed same-phase adaptation must reserve the complete
             // protected predecessor rows before construction. Never trust a
             // caller-supplied retention source or bypass final protection.
-            if(adaptation&&first?.phase===constructionInput.predecessorWeek.phase)
+            if(adaptation&&first?.phase===constructionInput.predecessorWeek.phase){
                 constructionInput.retainProtectedPredecessor=true;
+                if(customScope.snapshots&&adaptation.action==='review_maintain_structure')
+                    constructionInput.retainExactMaintenancePredecessor=true;
+            }
         }
         if(coverage){
             // Retention arrays are local to the round's compiled phases;
@@ -1962,10 +1965,19 @@ async function reviewPlanOperationOnce(workspace,request){
                 // bind the exact appended execution. Renewal derives its
                 // next explicit template from the verified productive exit.
                 const priorRecipe=await restoreSavedConstruction(source,constructionInput.catalog);
+                const prior=source.weeks.at(-1);
                 if(priorRecipe.status!=='saved_construction_ready'||!validPlannedCustomRows(next)||
                     !same(source.customCatalogSnapshots,next.customCatalogSnapshots)||
-                    appended.some(w=>!same(w.sessions,source.weeks.at(-1).sessions)))
-                    return fail('CUSTOM_CONTINUOUS_EXACT_MAINTENANCE_REQUIRED');
+                    appended.some(w=>!same(w.sessions,prior.sessions)||!same(w.protectedSlotIds,prior.protectedSlotIds)||
+                        w.audit.workingSets!==prior.audit.workingSets||
+                        !same(w.audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>order(a[0],b[0])),
+                            prior.audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>order(a[0],b[0])))))
+                    return fail('CUSTOM_CONTINUOUS_EXACT_MAINTENANCE_REQUIRED',{
+                        recipe:priorRecipe.status,validRows:validPlannedCustomRows(next),
+                        catalogUnchanged:same(source.customCatalogSnapshots,next.customCatalogSnapshots),
+                        sessionsUnchanged:appended.every(w=>same(w.sessions,prior.sessions)),
+                        protectionUnchanged:appended.every(w=>same(w.protectedSlotIds,prior.protectedSlotIds)),
+                        sets:appended.map(w=>w.audit.workingSets),priorSets:prior.audit.workingSets});
                 next.constructionRecipe=await captureConstructionRecipe(next,priorRecipe.construction);
                 transition.customMaintenanceRequest=structuredClone(request);
             }

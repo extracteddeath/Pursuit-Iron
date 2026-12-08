@@ -1957,7 +1957,7 @@ function CycleBlockList({blocks,currentWeekId,busy,onOpen}){
 // supply observed volume. No adaptation or prescription is computed here.
 // Historical blocks are immutable completed weeks in the existing plan
 // read model. Their inspector never makes them a current editable week.
-function ArchivedBlockInspector({block}){
+function ArchivedBlockInspector({block,plan}){
     const [weekId,setWeekId]=useState(block.weeks[0]?.id);
     const week=block.weeks.find(w=>w.id===weekId)??block.weeks[0];
     return h('details',{'data-archived-cycle-block':block.blockId},
@@ -1967,7 +1967,7 @@ function ArchivedBlockInspector({block}){
             block.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek)))),
         h('div',{'data-archived-week-inspector':week.id},
             h('p',null,week.audit?.status==='pass'?week.audit.workingSets+' planned working sets':'Planned set audit not available'),
-            h(ReviewedWeekRoster,{week})));
+            h(ReviewedWeekRoster,{week,plan})));
 }
 function ScopedBlockComparison({plan,currentBlockId,blocks,busy,comparison,onCompare,onClear,children}){
     const archived=(plan.archivedBlocks??[]).map(b=>({id:b.blockId,phase:b.weeks[0].phase,weeks:b.weeks,archived:true}));
@@ -3411,7 +3411,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onOpen:id=>{changePage('Plan');setPlanWeek(id);}}),
             (v.plan.archivedBlocks??[]).length>0&&h('details',{'data-archived-cycle-history':true},
                 h('summary',null,'Completed block history ('+v.plan.archivedBlocks.length+')'),
-                v.plan.archivedBlocks.map(b=>h(ArchivedBlockInspector,{key:b.blockId,block:b}))),
+                v.plan.archivedBlocks.map(b=>h(ArchivedBlockInspector,{key:b.blockId,block:b,plan:v.plan}))),
             h(ScopedBlockComparison,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,blocks,currentBlockId:blocks.find(b=>b.weeks.some(w=>w.id===(active?.issuance?.weekId??next?.weekId)))?.id??blocks.at(-1)?.id,
                 busy,comparison:compared,onCompare:reviewComparison,onClear:()=>setComparison(null)},
             compared&&h('div',{'data-block-comparison':true},

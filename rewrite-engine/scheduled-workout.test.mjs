@@ -2062,7 +2062,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:[...EXERCISES,snapshot.entry],
         equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],
         athleteDoseBounds:[{id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3}],
-        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
+        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:5,doseCurve:{entryPermille:1000,exitPermille:1000},
             days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
             visits:[{id:slot,exerciseId:id,dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}],
             minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]}};
@@ -2089,7 +2089,15 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.equal(first.status,'training_ready',JSON.stringify(first));
     assert.deepEqual(first.workspace.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
     assert.equal(restoreWorkout(first.workspace.activeWorkout).status,'session_ready');
-    w=complete(first.workspace).result.workspace;
+    const context=first.workspace.activeWorkout.issuance.exercises[0].progressionContext;
+    assert.deepEqual(plan.weeks[0].sessions[0].exercises[0].prescription.reps,plan.weeks[1].sessions[0].exercises[0].prescription.reps);
+    assert.equal(plan.weeks[0].sessions[0].exercises[0].prescription.rir,plan.weeks[1].sessions[0].exercises[0].prescription.rir);
+    w=first.workspace;
+    for(const row of w.activeWorkout.rows){
+        const logged=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:25,reps:context.reps[1],rir:context.rir,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged));w=logged.workspace;
+    }
+    const finish=applyScheduledWorkoutEvent(w,event(w,'finish'));assert.equal(finish.status,'training_ready',JSON.stringify(finish));w=finish.workspace;
     const receipt=w.coachingReceipts[0];assert.equal(receipt.identity.exerciseId,id);assert.ok(receipt.progressionContext);assert.ok(receipt.sets.every(x=>!x.nonComparable&&x.load===25));
     const second=startScheduledWorkout(w,issue(w,'2026-12-08','custom-two'));
     assert.equal(second.status,'training_ready',JSON.stringify(second));

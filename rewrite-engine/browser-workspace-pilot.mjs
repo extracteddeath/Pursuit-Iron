@@ -2061,12 +2061,14 @@ export async function runBrowserWorkspacePilot(){
             // actual completed unpaired personal source. It must never
             // imply phase readiness or write an executable plan.
             const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
+            const destinationEvidence=[];
+            const probeDestination=async(completedPlan,phases)=>{
             const verifiedPersonalRecipe=await restoreSavedConstruction(completedPlan,EXERCISES);
             check(verifiedPersonalRecipe.status==='saved_construction_ready','verified source recipe for destination probe');
             const sourceWeek=completedPlan.weeks.at(-1),personalRows=sourceWeek.sessions.flatMap(s=>s.exercises.filter(e=>e.exerciseId===personalId).map(e=>({dayId:s.dayId,e})));
-            const destinationEvidence=[],beforeDestination=await store.read();
+            const beforeDestination=await store.read();
             check(personalRows.length>0&&sourceWeek.status==='completed','actual completed personal source');
-            for(const phase of ['strength_accumulation','peak']){
+            for(const phase of phases){
                 const intent=structuredClone(verifiedPersonalRecipe.construction.input),sourcePhase=intent.phases[0];
                 intent.phases=[{...sourcePhase,id:'personal-destination-'+phase,phase,weeks:phase==='peak'?2:3}];
                 const compiled=compileAutomaticIntent(intent,{personalPhaseSource:sourceWeek});
@@ -2084,15 +2086,25 @@ export async function runBrowserWorkspacePilot(){
                 destinationEvidence.push({phase,sourceWeekId:sourceWeek.id,actualCompletedSource:true,slots:selected.map(v=>v.id),
                     sets:selected.map(v=>v.requiredSets),sourceProtected:true,forgedRefused:true,excludedRefused:true,readOnly:true});
             }
-            personalEvidence.destinationCompiler=destinationEvidence;
-            console.log('M3E_PERSONAL_DESTINATION_COMPILER',JSON.stringify(destinationEvidence));
+            };
+            await probeDestination(completedPlan,['strength_accumulation']);
+            const incompatibleRecipe=await restoreSavedConstruction(completedPlan,EXERCISES);
+            const incompatibleIntent=structuredClone(incompatibleRecipe.construction.input);
+            incompatibleIntent.phases=[{...incompatibleIntent.phases[0],id:'incompatible-personal-peak',phase:'peak',weeks:2}];
+            const incompatibleBefore=await store.read(),incompatible=compileAutomaticIntent(incompatibleIntent,{personalPhaseSource:completedPlan.weeks.at(-1)});
+            check(incompatible.reason==='ANCHOR_PRESCRIPTION_UNAVAILABLE'&&incompatible.detail?.exerciseId==='incline_db_press'&&
+                incompatible.detail?.role==='primary_strength'&&same(incompatibleBefore,await store.read()),
+                'incompatible primary peak anchor explicitly refused '+JSON.stringify(incompatible).slice(0,4000));
+            personalEvidence.incompatiblePeakAnchorRefused=true;
             // Separate actual four-week automatic phase fixture; no
             // synthetic completed-week status or receipt injection.
             const pairedPhaseEvidence=[];
-            for(const phasePairKind of ['ordered_sequence','superset']){
+            for(const phasePairKind of ['ordered_sequence','superset','unpaired_peak_source']){
+            const peakSource=phasePairKind==='unpaired_peak_source';
             const phaseChoices={...coachChoices,name:'Personal hypertrophy rotation '+phasePairKind,goal:'hypertrophy',preset:'auto_coach',allowSupersets:phasePairKind==='superset',
+                ...(peakSource?{anchors:coachChoices.anchors.map(a=>a.exerciseId==='incline_db_press'?{...a,role:'secondary_strength'}:{...a})}:{}),
                 personalExerciseIds:[personalId],phases:[{phase:'hypertrophy_accumulation',weeks:4}]};
-            const phaseDate=new Date(Date.parse(coachReviewDate+'T15:00Z')+(phasePairKind==='superset'?30:1)*86400000).toISOString().slice(0,10);
+            const phaseDate=new Date(Date.parse(coachReviewDate+'T15:00Z')+(peakSource?59:phasePairKind==='superset'?30:1)*86400000).toISOString().slice(0,10);
             let phaseNow=phaseDate,phaseSerial=0;
             const phaseSession=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'personal-phase',wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'personal-phase-'+phasePairKind+'-'+(++phaseSerial)});
             await phaseSession.select(coachPlan.id);
@@ -2105,6 +2117,7 @@ export async function runBrowserWorkspacePilot(){
             const phasePlanId=phaseCreation.proposal.plan.id;
             let phaseState=await store.read(),phasePlan=phaseState.plans.find(p=>p.id===phasePlanId);
             check(phasePlan.weeks.length===4&&phasePlan.preferences.goal==='hypertrophy'&&phasePlan.continuous.permissions.phase&&phasePlan.weeks.every(w=>w.audit.status==='pass'),'four productive audited weeks');
+            if(!peakSource){
             const phaseExit=phasePlan.weeks.at(-1);let pairProposal=null;
             // Choose a compatible actual personal row using the engine's
             // independent reviewed pair gate, not a hard-coded catalog alias.
@@ -2121,8 +2134,9 @@ export async function runBrowserWorkspacePilot(){
             check(pairProposal&&same(phaseState,await store.read()),'eligible personal phase pair '+phasePairKind);
             check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:pairProposal.approvalFingerprint})).status==='transaction_committed','personal phase pair committed');
             phaseState=await store.read();phasePlan=phaseState.plans.find(p=>p.id===phasePlanId);
+            }
             const sourceGroups=phasePlan.weeks.at(-1).sessions.flatMap(s=>s.executionGroups??[]);
-            check(sourceGroups.length===1&&sourceGroups[0].kind===phasePairKind,'reviewed personal exit pair');
+            check(peakSource?sourceGroups.length===0:sourceGroups.length===1&&sourceGroups[0].kind===phasePairKind,'reviewed personal exit group scope');
             const phaseGymId='personal-phase-gym-'+phasePairKind,phaseRegistry=phaseState.gymRegistry,phaseMovements=[...new Set(phasePlan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
             const phaseGym={...coachGym,id:phaseGymId,label:'Personal phase gym',movements:phaseMovements.map(id=>({exerciseId:id,defaultId:id,variants:[{id,label:id,active:true,stockId:'coach-stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
             const phaseGymRequest={operationId:'personal-phase-gym-'+phasePairKind,expectedWorkspaceRevision:phaseState.revision,expectedRegistryRevision:phaseRegistry.revision,
@@ -2157,6 +2171,12 @@ export async function runBrowserWorkspacePilot(){
             phaseNow=new Date(Date.parse(phaseNow+'T15:00Z')+86400000).toISOString().slice(0,10);
             const phaseCompleted=await store.read(),phaseSource=phaseCompleted.plans.find(p=>p.id===phasePlanId);
             check(phaseSource.weeks.every(w=>w.status==='completed')&&phaseCompleted.finishedWorkouts.filter(w=>w.issuance.planId===phasePlanId).length===12,'actual twelve phase evidence workouts');
+            if(peakSource){
+                check(phaseSource.weeks.at(-1).sessions.some(day=>day.exercises.some(e=>e.exerciseId==='incline_db_press'&&e.prescription.role==='secondary_strength')),
+                    'compatible source anchor authored before any execution');
+                await probeDestination(phaseSource,['peak']);
+                continue;
+            }
             const disabled=await phaseSession.reviewPlanSettings({workspaceRevision:phaseCompleted.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});
             check(disabled.status==='operation_review','separate phase permission review '+JSON.stringify(disabled).slice(0,2500));
             check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:disabled.approvalFingerprint})).status==='transaction_committed','phase permission off');
@@ -2197,7 +2217,9 @@ export async function runBrowserWorkspacePilot(){
             pairedPhaseEvidence.push({kind:phasePairKind,actualWorkouts:12,phasePermission:true,review:true,committed:true,undo:true,protectedPersonalRows:true,exactGroups:true,historyUnchanged:true,recipeReady:true,reconstruction:reconstructionEvidence,sets:phaseRenewed.weeks.map(w=>w.audit.workingSets)});
             }
             personalEvidence.pairedPhaseStrategy=pairedPhaseEvidence;
+            personalEvidence.destinationCompiler=destinationEvidence;
             console.log('M3E_PERSONAL_PAIRED_PHASE_ACCEPTANCE',JSON.stringify(pairedPhaseEvidence));
+            console.log('M3E_PERSONAL_DESTINATION_COMPILER',JSON.stringify(destinationEvidence));
         }finally{personalRoot.unmount();personalHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);

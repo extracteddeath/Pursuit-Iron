@@ -62,10 +62,11 @@ const section=(title,children)=>h(UiCard,{as:'section',className:'wpb-rewrite-ca
     h(UiSectionTitle,null,title),children);
 // Presentation of controller-owned prescriptions; no legacy calculation or inferred loads.
 const exerciseName=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
+const planExerciseName=(plan,id)=>plan?.customCatalogSnapshots?.find(s=>s.entry.id===id)?.entry.name??exerciseName(id);
 const sessionName=session=>session?.label&&session.label!==session.dayId?session.label:(session?.intent?label(session.intent):'Training session');
-function sessionOutline(session){
+function sessionOutline(session,plan=null){
     return h('ul',{className:'wpb-home-outline-list'},session.exercises.map(e=>h('li',{key:e.slotId,className:'wpb-m3-outline-row'},
-        h('span',null,exerciseName(e.exerciseId)),h('strong',null,e.sets+'×'+(e.prescription?.reps?.join('–')??'reviewed')))));
+        h('span',null,planExerciseName(plan,e.exerciseId)),h('strong',null,e.sets+'×'+(e.prescription?.reps?.join('–')??'reviewed')))));
 }
 // Civil calendar projection of the selected rewrite plan. Flexible training never invents a weekday assignment.
 function RewriteHomeWeek({view,onOpenPlan}){
@@ -111,7 +112,7 @@ function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,children}){
                 h('p',{role:'status'},'Not scheduled for today'),
         !active&&next&&h('div',{className:'wpb-home-up-secondary'},action('Review workout',onReview,busy||!view.canStart,'text',{className:'wpb-home-preview-action'})),
         next&&h('div',{className:'wpb-home-session-preview'},h('section',{className:'wpb-home-session-outline','aria-label':'Session outline'},
-            h('h3',null,'Session outline'),sessionOutline(next.session))),
+            h('h3',null,'Session outline'),sessionOutline(next.session,view.plan))),
         children);
 }
 const PRIMARY_PAGE={home:'Home',plan:'Plan',progress:'Progress',library:'Exercises',profile:'Profile'};
@@ -1704,7 +1705,7 @@ function WorkoutAdvicePanel({review,busy,onAccept,onClose}){
 }
 function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,review,onAccept,onCancel}){
     const [query,setQuery]=useState('');
-    const name=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
+    const name=id=>d.candidateNames?.[id]??exerciseName(id);
     const matches=d.candidates.filter(c=>name(c.exerciseId).toLowerCase().includes(query.toLowerCase()));
     return h('div',{'data-exercise-alternatives':true},
         action('Back to plan',onBack,busy),
@@ -1718,6 +1719,7 @@ function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,revie
             h('p',null,matches.length+' compatible alternatives · '+d.rejected.length+' excluded by policy'),
             matches.map(c=>h(UiCard,{key:c.exerciseId,className:'wpb-rewrite-card','data-alternative-id':c.exerciseId},
                 h('h4',null,name(c.exerciseId)),
+                c.exerciseId.startsWith('custom:')&&h(UiTag,null,'Personal exercise'),
                 h('p',null,'Retains '+c.preservedWorkingSets+' working sets · '+label(c.history.status)),
                 h('p',null,d.registeredCandidateIds.includes(c.exerciseId)?'Registered equipment at selected gym':'Equipment setup required'),
                 h('p',null,c.history.exposures+' comparable exposures · '+c.reportedFeedback.reportedExposures+' reported feedback entries'),
@@ -3375,10 +3377,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             renderSessionActions:(w,d)=>h('div',null,
                 planSessionDetail===d.dayId&&h('div',{className:'wpb-plan-session-trains','data-rewrite-session-detail':d.dayId},
                     h('p',null,d.done?'Completed session':d.skipped?'Skipped session':d.entry?.date?'Scheduled '+d.entry.date:'Flexible scheduling'),
-                    h('ul',{className:'wpb-plan-session-exercises'},d.session.exercises.map(x=>h('li',{key:x.slotId},exerciseName(x.exerciseId)+' · '+x.sets+' × '+(x.prescription?.reps?.join('–')??'Reviewed'))))),
+                    h('ul',{className:'wpb-plan-session-exercises'},d.session.exercises.map(x=>h('li',{key:x.slotId},planExerciseName(v.plan,x.exerciseId)+' · '+x.sets+' × '+(x.prescription?.reps?.join('–')??'Reviewed'))))),
                 h(PlannedPairActions,{session:d.session,weekId:w.id,busy:busy||!!visibleSettings,editable:!active&&w.source.status==='planned',onReview:reviewSettings}),
                 w.source.status==='planned'&&d.session.exercises.filter(x=>['hypertrophy_isolation','hypertrophy_compound'].includes(x.prescription?.role)).map(x=>h('div',{key:x.slotId,'data-plan-slot':x.slotId},
-                    action('Find alternatives',()=>loadAlternatives(w.id,d.dayId,x.slotId),busy||!!active,'text',{'aria-label':'Find alternatives for '+exerciseName(x.exerciseId)}))))}),
+                    action('Find alternatives',()=>loadAlternatives(w.id,d.dayId,x.slotId),busy||!!active,'text',{'aria-label':'Find alternatives for '+planExerciseName(v.plan,x.exerciseId)}))))}),
         page==='Coach'&&v?.mode.coaching&&h(CoachWorkspaceOverview,{view:v,comparison:compared,busy,onCompare:reviewComparison,
             onPlan:()=>changePage('Plan'),onProgram:()=>changePage('Program'),onWorkout:()=>changePage('Workout')}),
         page==='Coach'&&v&&!v.mode.coaching&&section('Continuous coaching',h('div',null,

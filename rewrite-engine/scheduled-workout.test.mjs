@@ -2068,6 +2068,30 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
             minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]}};
     const req={operation:'create_program',expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',newPlanId:'custom-plan',preferences,construction,calendar:{},recordConstructionRecipe:true};
     const before=structuredClone(w),forged=structuredClone(req);
+    // Actual Program alternatives use the same construction and commit authority.
+    const baseReq=structuredClone(req);baseReq.newPlanId='base-plan';
+    baseReq.construction.input.catalog=EXERCISES;
+    baseReq.construction.input.phases[0].visits[0].exerciseId='cable_curl';
+    const baseReview=await reviewPlanOperation(w,baseReq);
+    assert.equal(baseReview.status,'operation_review',JSON.stringify(baseReview));
+    let branch=(await applyPlanOperation(w,baseReview,{accepted:true,fingerprint:baseReview.approvalFingerprint})).workspace;
+    const sourcePlan=structuredClone(branch.plans[0]),sourceBranch=structuredClone(branch);
+    const adapter=createBrowserTrainingController({async read(){return structuredClone(branch);}});
+    const swapRequest={workspaceRevision:branch.revision,planId:sourcePlan.id,weekId:sourcePlan.weeks[0].id,dayId:'upper',slotId:slot,catalog:EXERCISES,asOf:Date.parse('2026-12-01T12:00Z'),gymId:'g'};
+    const alternatives=await adapter.readExerciseAlternatives(swapRequest);
+    assert.equal(alternatives.status,'swap_review_ready',JSON.stringify(alternatives));
+    assert.equal(alternatives.candidateNames[id],'Personal cable curl');
+    assert.ok(alternatives.candidates.some(x=>x.exerciseId===id));
+    const replacement=await adapter.reviewSavedExerciseSwap({...swapRequest,exerciseId:id});
+    assert.equal(replacement.status,'operation_review',JSON.stringify(replacement));
+    assert.deepEqual(branch,sourceBranch);
+    const replaced=await applyPlanOperation(branch,replacement,{accepted:true,fingerprint:replacement.approvalFingerprint});
+    assert.equal(replaced.status,'operation_applied_for_persistence',JSON.stringify(replaced));
+    branch=replaced.workspace;
+    assert.ok(branch.plans[0].weeks.every((x,i)=>x.audit.workingSets===sourcePlan.weeks[i].audit.workingSets&&x.sessions[0].exercises[0].exerciseId===id));
+    assert.equal((await restoreSavedConstruction(branch.plans[0],EXERCISES)).status,'saved_construction_ready');
+    assert.deepEqual(branch.history,sourceBranch.history);
+    console.log('PLANNED_CUSTOM_REPLACEMENT_ACCEPTANCE',JSON.stringify({review:true,applied:true,sets:3,weeks:branch.plans[0].weeks.length,recipeReady:true,historyUnchanged:true}));
     forged.construction.input.catalog.at(-1).name='Forged';
     assert.equal((await reviewPlanOperation(w,forged)).reason,'EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
     const review=await reviewPlanOperation(w,req);assert.equal(review.status,'operation_review',JSON.stringify(review));
@@ -2090,11 +2114,12 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.deepEqual(first.workspace.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
     assert.equal(restoreWorkout(first.workspace.activeWorkout).status,'session_ready');
     const context=first.workspace.activeWorkout.issuance.exercises[0].progressionContext;
+    assert.ok(context.repFlex?.max>=context.reps[1]+3);
     assert.deepEqual(plan.weeks[0].sessions[0].exercises[0].prescription.reps,plan.weeks[1].sessions[0].exercises[0].prescription.reps);
     assert.equal(plan.weeks[0].sessions[0].exercises[0].prescription.rir,plan.weeks[1].sessions[0].exercises[0].prescription.rir);
     w=first.workspace;
     for(const row of w.activeWorkout.rows){
-        const logged=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:25,reps:context.reps[1],rir:context.rir,unit:'lb'}}));
+        const logged=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:25,reps:context.repFlex.max,rir:context.rir+1,unit:'lb'}}));
         assert.equal(logged.status,'training_ready',JSON.stringify(logged));w=logged.workspace;
     }
     const finish=applyScheduledWorkoutEvent(w,event(w,'finish'));assert.equal(finish.status,'training_ready',JSON.stringify(finish));w=finish.workspace;
@@ -2102,12 +2127,13 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     const second=startScheduledWorkout(w,issue(w,'2026-12-08','custom-two'));
     assert.equal(second.status,'training_ready',JSON.stringify(second));
     assert.equal(second.reviews[0].referenceId,receipt.receiptId);
-    assert.equal(second.reviews[0].reason,'ALL_SETS_EARNED_NEXT_INCREMENT');
-    assert.ok(second.workspace.activeWorkout.rows.every(x=>x.target.load===30));
+    assert.equal(second.reviews[0].reason,'REP_RANGE_BRIDGE');
+    assert.ok(second.workspace.activeWorkout.rows.every(x=>x.target.load===30&&x.target.repBridge?.kind==='capacity_supported_increment'));
+    assert.equal(restoreWorkout(second.workspace.activeWorkout).status,'session_ready');
     const different=startScheduledWorkout(w,issue(w,'2026-12-08','custom-other','B'));
     assert.equal(different.status,'training_ready',JSON.stringify(different));
     assert.equal(different.reviews[0].reason,'EXPLICIT_CALIBRATION');
     assert.ok(different.workspace.activeWorkout.rows.every(x=>x.target.load===25));
     assert.equal(await fingerprint(EXERCISES),canonical);assert.deepEqual(w.history,before.history);
-    console.log('PLANNED_CUSTOM_PROGRESSION_ACCEPTANCE',JSON.stringify({sets:3,firstLoad:25,nextLoad:30,otherEquipmentLoad:25,recipeReady:true,optimizeNoop:true,forgedRefused:true,coldReplay:true,canonicalUnchanged:true}));
+    console.log('PLANNED_CUSTOM_PROGRESSION_ACCEPTANCE',JSON.stringify({sets:3,firstLoad:25,nextLoad:30,otherEquipmentLoad:25,bridge:'capacity_supported_increment',recipeReady:true,optimizeNoop:true,forgedRefused:true,coldReplay:true,canonicalUnchanged:true}));
 });

@@ -1,3 +1,4 @@
+import {reviewGymBinding} from './gym-registry.mjs';
 import {planCustomCatalog,reviewPlannedCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
 import {compileArchivedRestart} from './archived-restart.mjs';
 import {compileSharedProgramImport,compileSharedCycleImport} from './program-sharing.mjs';
@@ -1453,8 +1454,19 @@ async function reviewPlanOperationOnce(workspace,request){
         if(!preferences||typeof preferences!=='object'||
             !same(preferences,request.construction.preferences))return fail('PREFERENCE_SNAPSHOT_MISMATCH');
         const customScope=reviewPlannedCustomCatalog(workspace,source,request.construction);
-        if(customScope.status!=='custom_scope_ready'||customScope.snapshots&&(!['create_program','create_cycle','optimize','refresh'].includes(op)||request.recordConstructionRecipe!==true))
+        if(customScope.status!=='custom_scope_ready'||customScope.snapshots&&(!['create_program','create_cycle','optimize','refresh','swap_exercise'].includes(op)||request.recordConstructionRecipe!==true))
             return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
+        const customReplacement=op==='swap_exercise'&&!!customScope.snapshots;
+        if(customReplacement){
+            const q=request.exerciseSwap,snapshot=customScope.snapshots[0];
+            const priorRow=source?.weeks.find(w=>w.id===(q?.weekIds??[q?.weekId])[0])?.sessions.find(s=>s.dayId===q?.dayId)?.exercises.find(e=>e.slotId===q?.slotId);
+            const binding=q?.bindings?.find(b=>b.exerciseId===q.exerciseId);
+            const reviewed=binding&&reviewGymBinding(workspace,{slotId:q.slotId,exerciseId:q.exerciseId,gymId:binding.gymId,equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId});
+            if(source.customCatalogSnapshots||customScope.snapshots.length!==1||snapshot.entry.id!==q?.exerciseId||
+                snapshot.definition.baseExerciseId!==priorRow?.exerciseId||reviewed?.status!=='gym_binding_ready'||
+                reviewed.binding.inventory.unit!==binding.unit)
+                return fail('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED');
+        }
         let constructionInput={...request.construction.input},adaptation=null,phaseSelection=null;
         // Reviewed bounds are athlete-owned saved preferences, not transient
         // construction overrides. Bind the normalized automatic input to
@@ -2015,7 +2027,7 @@ async function reviewPlanOperationOnce(workspace,request){
         if(customScope.snapshots){
             plan.customCatalogSnapshots=customScope.snapshots;
             if(!validPlannedCustomRows(plan))return fail('CUSTOM_PLANNED_PRESCRIPTION_UNSUPPORTED');
-            if(source){
+            if(source&&!customReplacement){
                 const customRoster=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.exerciseId.startsWith('custom:')).map(e=>[s.dayId,e.slotId,e.exerciseId]));
                 if(source.weeks.some((w,i)=>!same(customRoster(w),customRoster(plan.weeks[i]))))
                     return fail('CUSTOM_PLANNED_ROSTER_CHANGED');
@@ -2036,13 +2048,14 @@ async function reviewPlanOperationOnce(workspace,request){
             // template reproduces the modified executable history.
             const q=request.exerciseSwap,ids=q.weekIds??[q.weekId],block=source.weeks.find(w=>w.id===ids[0])?.blockId;
             const blockWeeks=source.weeks.filter(w=>w.blockId===block);
-            const prior=await restoreSavedConstruction(source,request.construction.input.catalog);
+            const prior=await restoreSavedConstruction(source,customReplacement?request.construction.input.catalog.filter(e=>!e.id.startsWith('custom:')):request.construction.input.catalog);
             if(prior.status!=='saved_construction_ready'||prior.construction.kind!=='explicit'||
                 !blockWeeks.length||!same(blockWeeks.map(w=>w.id),ids)||blockWeeks.some(w=>w.status!=='planned'))
                 return fail('SWAP_RECIPE_REQUIRES_ENTIRE_UNISSUED_EXPLICIT_BLOCK');
             const expected=structuredClone(prior.construction),visit=expected.input.phases.find(p=>p.id===block)?.visits.find(v=>v.id===q.slotId&&v.dayId===q.dayId);
             if(!visit||q.prescriptionMode!==undefined)return fail('SWAP_RECIPE_EXACT_VISIT_REQUIRED');
             visit.exerciseId=q.exerciseId;
+            if(customReplacement)expected.input.catalog=structuredClone(request.construction.input.catalog);
             if(!same(expected,request.construction))return fail('SWAP_RECIPE_CHANGED_UNRELATED_CONSTRUCTION');
             plan.constructionRecipe=await captureConstructionRecipe(plan,request.construction);
         }else if(request.recordConstructionRecipe===true&&op!=='swap_exercise')

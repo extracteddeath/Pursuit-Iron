@@ -482,11 +482,15 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 return v&&stock?[{exerciseId:m.exerciseId,gymId:gym.id,equipmentInstanceId:v.id,
                     attachmentId:v.defaultAttachmentId,unit:stock.inventory.unit}]:[];
             }):[];
-            const review=reviewExerciseAlternatives({workspace:w,planId,weekId,dayId,slotId,catalog,
+            const fullBlock=p.weeks.filter(x=>x.blockId===week.blockId);
+            const personal=saved.construction.kind==='explicit'&&!p.customCatalogSnapshots&&fullBlock.every(x=>x.status==='planned'&&['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(x.phase)&&x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId&&e.sets>=2))?
+                (liveCustomExerciseSnapshots(w)??[]).filter(s=>s.definition.baseExerciseId===row.exerciseId&&s.entry.flags?.compound===false&&bindings.some(b=>b.exerciseId===s.entry.id&&reviewGymBinding(w,{slotId,exerciseId:b.exerciseId,gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId}).status==='gym_binding_ready')):[];
+            const scopedCatalog=[...input.catalog,...personal.map(s=>s.entry)];
+            const review=reviewExerciseAlternatives({workspace:w,planId,weekId,dayId,slotId,catalog:scopedCatalog,
                 equipment,allowBodyweight:input.allowBodyweight,excludedExerciseIds:input.excludedExerciseIds??[],bindings,asOf,
                 ...(canReplaceRecordedSwap(row,week,row.exerciseId)?{replaceRecordedExerciseId:row.exerciseId}:{})});
             if(review.status!=='swap_review_ready')return review;
-            return {...review,gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),
+            return {...review,candidateNames:Object.fromEntries(scopedCatalog.filter(e=>e.id.startsWith('custom:')).map(e=>[e.id,e.name])),gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),
                 gymId:gym?.id??null,registeredCandidateIds:bindings.map(b=>b.exerciseId),
                 sourceWorkingSets:row.sets,prescription:clone(row.prescription),
                 replacementScope:(saved.construction.kind==='automatic'?
@@ -519,6 +523,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     attachmentId:v.defaultAttachmentId,unit:stock.inventory.unit}]:[];
             }):[];
             const recorded=weeks.every(x=>canReplaceRecordedSwap(x.sessions.find(s=>s.dayId===dayId)?.exercises.find(e=>e.slotId===slotId),x,row.exerciseId));
+            if(exerciseId.startsWith('custom:')){
+                const custom=(liveCustomExerciseSnapshots(w)??[]).find(s=>s.entry.id===exerciseId&&s.definition.baseExerciseId===row.exerciseId&&s.entry.flags?.compound===false);
+                if(automatic||p.customCatalogSnapshots||!custom||!bindings.some(b=>b.exerciseId===exerciseId))return refused('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED');
+                construction.input.catalog=[...construction.input.catalog,custom.entry];
+            }
             if(!automatic)visit.exerciseId=exerciseId;
             const weekIds=weeks.map(x=>x.id);
             return reviewPlanOperation(w,{operation:'swap_exercise',sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,

@@ -176,7 +176,9 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             !['hypertrophy_accumulation','strength_accumulation','peak'].includes(phase.phase)||
             personalPhaseSource.phase===phase.phase||
             !Array.isArray(personalPhaseSource.sessions)||
-            personalPhaseSource.sessions.some(s=>s.executionGroups?.length))
+            personalPhaseSource.sessions.some(s=>s.executionGroups?.length)&&
+                !(personalPhaseSource.phase==='hypertrophy_accumulation'&&phase.phase==='strength_accumulation'&&
+                    personalPhaseSource.reviewedPairEdit===true&&input.carryPairPredecessor===true))
             return fail('PERSONAL_PHASE_PRODUCTIVE_SOURCE_REQUIRED');
         const chosen=new Map(personal.map(x=>[x.exerciseId,x.baseExerciseId]));
         for(const s of personalPhaseSource.sessions)for(const e of s.exercises){

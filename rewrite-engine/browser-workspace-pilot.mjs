@@ -2098,7 +2098,7 @@ export async function runBrowserWorkspacePilot(){
             personalEvidence.incompatiblePeakAnchorRefused=true;
             // Separate actual four-week automatic phase fixture; no
             // synthetic completed-week status or receipt injection.
-            const pairedPhaseEvidence=[];
+            const pairedPhaseEvidence=[],pairedStrengthEvidence=[];
             for(const phasePairKind of ['ordered_sequence','superset','unpaired_peak_source']){
             const peakSource=phasePairKind==='unpaired_peak_source';
             const phaseChoices={...coachChoices,name:'Personal hypertrophy rotation '+phasePairKind,goal:'hypertrophy',preset:'auto_coach',allowSupersets:phasePairKind==='superset',
@@ -2362,8 +2362,51 @@ export async function runBrowserWorkspacePilot(){
             const phaseUndone=await store.read();
             check(same({...phaseUndone.plans.find(p=>p.id===phasePlanId),revision:phasePrior.revision},phasePrior)&&same(phaseUndone.finishedWorkouts,phaseBoundary.finishedWorkouts)&&same(phaseUndone.coachingReceipts,phaseBoundary.coachingReceipts),'personal phase exact undo');
             pairedPhaseEvidence.push({kind:phasePairKind,actualWorkouts:12,phasePermission:true,review:true,committed:true,undo:true,protectedPersonalRows:true,exactGroups:true,historyUnchanged:true,recipeReady:true,reconstruction:reconstructionEvidence,sets:phaseRenewed.weeks.map(w=>w.audit.workingSets)});
+            // Reuse the actual completed paired boundary after verified undo.
+            // No synthesized receipts, source prescriptions or replacement
+            // groups. Peak remains fenced for paired plans in this batch.
+            const strategy=await phaseSession.reviewPlanSettings({workspaceRevision:phaseUndone.revision,
+                kind:'configure_phase_strategy',phaseStrategy:{goal:'powerbuilding',phases:[{phase:'hypertrophy_accumulation',weeks:4},
+                    {phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}]}});
+            check(strategy.status==='operation_review'&&same(phaseUndone,await store.read()),'paired powerbuilding strategy '+JSON.stringify(strategy).slice(0,8000));
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:strategy.approvalFingerprint})).status==='transaction_committed','paired powerbuilding strategy commit');
+            const before=await store.read(),prior=before.plans.find(p=>p.id===phasePlanId),exit=prior.weeks.at(-1);
+            const strength=await phaseSession.reviewNextBlock({workspaceRevision:before.revision});
+            check(strength.status==='renewal_review_ready'&&strength.action==='review_next_phase','paired personal strength review '+JSON.stringify(strength).slice(0,16000));
+            const strengthWeeks=strength.review.proposal.plan.weeks.slice(4);
+            const {samePairIntentAfterDoseChange}=await import('./pair-policy.mjs');
+            const personal=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.exerciseId===personalId).map(e=>[s.dayId,e.slotId,e.exerciseId,e.sets])).sort();
+            check(strengthWeeks.length===3&&strengthWeeks.every(w=>w.phase==='strength_accumulation'&&w.audit.status==='pass'&&w.reviewedPairEdit===true&&
+                same(w.protectedSlotIds,exit.protectedSlotIds)&&same(personal(w),personal(exit))&&
+                exit.sessions.every(s=>samePairIntentAfterDoseChange(s,w.sessions.find(x=>x.dayId===s.dayId),{allowPhaseTimingChange:true})))&&
+                same(strength.review.proposal.plan.weeks.slice(0,4),prior.weeks)&&same(before,await store.read()),
+                'paired strength exact group intent, independent timing and productive dose');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:strength.review.approvalFingerprint})).status==='transaction_committed','paired strength commit');
+            const after=await store.read(),strengthPlan=after.plans.find(p=>p.id===phasePlanId);
+            check((await restoreSavedConstruction(strengthPlan,EXERCISES)).status==='saved_construction_ready'&&
+                same(after.finishedWorkouts,before.finishedWorkouts)&&same(after.coachingReceipts,before.coachingReceipts),'paired strength immutable history and recipe');
+            const reconstructions=[];
+            for(const [operation,index] of [['optimize',4],['refresh',6]]){
+                const command=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'paired-strength-reconstruction',
+                    wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'paired-strength-reconstruct-'+phasePairKind+'-'+(++phaseSerial)});
+                check((await command.read()).selectedPlanId===phasePlanId,'paired strength reconstruction selected');
+                const reconstructed=await command.reviewReconstruction({workspaceRevision:after.revision,operation,fromWeekId:strengthPlan.weeks[index].id});
+                check(reconstructed.status==='operation_unchanged'&&reconstructed.evidence?.phase==='strength_accumulation'&&
+                    reconstructed.evidence.productiveBaselineWeekId===exit.id&&reconstructed.evidence.weekIds.length===7-index&&
+                    same(after,await store.read()),'paired strength '+operation+' actual replay '+JSON.stringify(reconstructed).slice(0,8000));
+                reconstructions.push({operation,scope:7-index,actualReplay:true,noOp:true});
+            }
+            check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:after.revision})).status==='transaction_undone','paired strength undo');
+            const undone=await store.read();
+            check(same({...undone.plans.find(p=>p.id===phasePlanId),revision:prior.revision},prior)&&same(undone.finishedWorkouts,before.finishedWorkouts)&&
+                same(undone.coachingReceipts,before.coachingReceipts),'paired strength exact undo');
+            pairedStrengthEvidence.push({kind:phasePairKind,actualSourceWorkouts:12,review:true,committed:true,undo:true,
+                exactPersonalIdentity:true,exactGroupIntent:true,auditedDose:true,historyUnchanged:true,recipeReady:true,reconstructions,
+                sets:strengthPlan.weeks.map(w=>w.audit.workingSets)});
             }
             personalEvidence.pairedPhaseStrategy=pairedPhaseEvidence;
+            personalEvidence.pairedStrength=pairedStrengthEvidence;
+            console.log('M3E_PERSONAL_PAIRED_STRENGTH',JSON.stringify(pairedStrengthEvidence));
             personalEvidence.destinationCompiler=destinationEvidence;
             console.log('M3E_PERSONAL_PAIRED_PHASE_ACCEPTANCE',JSON.stringify(pairedPhaseEvidence));
             console.log('M3E_PERSONAL_DESTINATION_COMPILER',JSON.stringify(destinationEvidence));

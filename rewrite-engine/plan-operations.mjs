@@ -643,7 +643,8 @@ async function reviewRenewedPersonalPhaseReconstruction(workspace,request,source
     const baseline=decision.fromPhase==='peak'?
         prefix.find(w=>w.id===compiled.evidence.productiveAnchorWeekId):prior;
     if(!baseline||baseline.status!=='completed'||['peak','recovery'].includes(baseline.phase)||
-        crossPhase&&(prior.sessions.some(s=>s.executionGroups?.length)||baseline.sessions.some(s=>s.executionGroups?.length)))
+        crossPhase&&(prior.sessions.some(s=>s.executionGroups?.length)||baseline.sessions.some(s=>s.executionGroups?.length))&&
+            !(decision.fromPhase==='hypertrophy_accumulation'&&decision.nextPhase==='strength_accumulation'&&prior.reviewedPairEdit===true))
         return refuse('RENEWED_PHASE_PRODUCTIVE_BASELINE_REQUIRED');
     const input={...compiled.input,predecessorWeek:baseline,
         ...(samePhase?{retainProtectedPredecessor:true}:{}),
@@ -1382,7 +1383,7 @@ async function reviewPhaseStrategyChange(workspace,request,source){
     const q=request.phaseStrategy;
     if(source.customCatalogSnapshots&&q?.goal!=='hypertrophy'&&
         !(q?.goal==='powerbuilding'&&source.weeks.at(-1).phase==='hypertrophy_accumulation'&&
-            source.weeks.at(-1).sessions.every(s=>!s.executionGroups?.length)&&q.phases?.find(p=>p.phase==='peak')?.weeks>=2))
+            (source.weeks.at(-1).sessions.every(s=>!s.executionGroups?.length)||source.weeks.at(-1).reviewedPairEdit===true)&&q.phases?.find(p=>p.phase==='peak')?.weeks>=2))
         return fail('PERSONAL_PHASE_STRATEGY_REVIEW_REQUIRED');
     if(!q||Object.keys(q).sort().join(',')!=='goal,phases')
         return fail('EXACT_PHASE_STRATEGY_REQUIRED');
@@ -1470,7 +1471,8 @@ async function reviewPlanOperationOnce(workspace,request){
             const exit=source.weeks.at(-1),saved=await restoreSavedConstruction(source,request.construction.input.catalog);
             if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||
                 !(source.preferences.goal==='hypertrophy'?exit.phase==='hypertrophy_accumulation':['hypertrophy_accumulation','strength_accumulation','peak'].includes(exit.phase))||
-                source.preferences.goal==='powerbuilding'&&exit.sessions.some(s=>s.executionGroups?.length)||
+                source.preferences.goal==='powerbuilding'&&exit.sessions.some(s=>s.executionGroups?.length)&&
+                    !(exit.phase==='hypertrophy_accumulation'&&exit.reviewedPairEdit===true)||
                 request.recoveryConstraints!==undefined||request.restorationConstraints!==undefined)
                 return fail('PERSONAL_PHASE_EXACT_PRODUCTIVE_REVIEW_REQUIRED');
             // The pure renewal-input derivation owns exact reviewed recipe

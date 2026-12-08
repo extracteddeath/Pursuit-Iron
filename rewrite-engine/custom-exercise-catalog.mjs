@@ -1,6 +1,6 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {trainingProfileIndex} from './training-profile.mjs';
-import {normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
+import {normalizePairs,validateCatalogPairs,samePairIntentAfterDoseChange} from './pair-policy.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
 // Scope custom mappings to reviewed live additions, never global recipes.
@@ -171,14 +171,20 @@ export function validPlannedCustomRows(plan){
             boundary=history[history.indexOf(block[0])-1];
         if(!plan.continuous||decision?.policyVersion!=='coach-phase-decision-v1'||
             decision.sourceWeekId!==boundary?.id||boundary.status!=='completed'||decision.fromPhase!==boundary.phase||
-            decision.nextPhase!==w.phase||boundary.sessions.some(d=>d.executionGroups?.length)||
-            s.executionGroups?.length||!isPersonalSelection(e,w))return false;
+            decision.nextPhase!==w.phase||!isPersonalSelection(e,w))return false;
+        const hasGroups=boundary.sessions.some(d=>d.executionGroups?.length)||w.sessions.some(d=>d.executionGroups?.length);
+        const pairedStrength=hasGroups&&boundary.phase==='hypertrophy_accumulation'&&w.phase==='strength_accumulation'&&
+            boundary.reviewedPairEdit===true&&w.reviewedPairEdit===true&&boundary.sessions.every(d=>{
+                const next=w.sessions.find(x=>x.dayId===d.dayId);
+                return next&&samePairIntentAfterDoseChange(d,next,{allowPhaseTimingChange:true});
+            })&&boundary.sessions.length===w.sessions.length;
+        if(hasGroups&&!pairedStrength)return false;
         // Restoration is based on the last completed productive strength
         // block, never on the temporarily tapered personal dose.
         const prior=boundary.phase==='peak'&&w.phase==='hypertrophy_accumulation'?
             history.slice(0,history.findIndex(p=>p.blockId===boundary.blockId)).findLast(p=>p.phase!=='recovery'):boundary;
         const source=prior?.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(x=>x.slotId===e.slotId);
-        return !!prior&&prior.status==='completed'&&prior.sessions.every(d=>!d.executionGroups?.length)&&
+        return !!prior&&prior.status==='completed'&&(pairedStrength||prior.sessions.every(d=>!d.executionGroups?.length))&&
             reviewedPersonalStrengthRow(source,prior,e,w,block.length,catalog.get(e.exerciseId));
     };
     return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&

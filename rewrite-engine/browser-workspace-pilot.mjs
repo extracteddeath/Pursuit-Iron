@@ -1554,15 +1554,25 @@ export async function runBrowserWorkspacePilot(){
             additionRoot.render(createElement(RewriteTrainingScreen,{session:additionSession}));
             const resume=await waitAdd(()=>additionButton('Resume workout')||additionHost.querySelector('[data-live-addition-open]'),'active addition screen');if(resume.textContent==='Resume workout')resume.click();
             (await waitAdd(()=>additionHost.querySelector('[data-live-addition-open]:not(:disabled)'),'open add exercise')).click();
-            const select=await waitAdd(()=>additionHost.querySelector('[data-live-addition-option]'),'exact addition options');
+            // A dashboard may be rendered by the command callback before
+            // its final screen refresh settles. A disabled native form
+            // cannot accept the real click; await the interactive state.
+            const additionSettled=()=>additionHost.querySelector('main')?.getAttribute('aria-busy')==='false';
+            const select=await waitAdd(()=>additionSettled()&&additionHost.querySelector('[data-live-addition-option]:not(:disabled)'),'exact enabled addition options');
             const option=[...select.options].find(o=>o.textContent.includes(customCase?'Personal dumbbell curl':'Dumbbell Curl')&&o.textContent.includes(customCase?'Custom Dumbbell A':'Dumbbell A'));
             check(!!option,'registered distinct movement option');
             select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));
             const submit=async()=>{
-                const form=await waitAdd(()=>additionHost.querySelector('[data-live-addition-form]'),'addition form');
+                const form=await waitAdd(()=>{
+                    const candidate=additionHost.querySelector('[data-live-addition-form]');
+                    return additionSettled()&&candidate&&candidate.querySelector('button[type="submit"]:not(:disabled)')&&
+                        [...candidate.elements].filter(x=>x.name).every(x=>!x.disabled)?candidate:null;
+                },'enabled addition form');
                 form.elements.load.value='25';form.elements.reps.value='12';form.elements.rir.value='2';
-                check(form.checkValidity(),'exact addition form valid');form.querySelector('button[type="submit"]').click();
+                check(form.checkValidity()&&form.elements.load.value==='25'&&form.elements.reps.value==='12'&&form.elements.rir.value==='2','exact addition form valid');
+                form.querySelector('button[type="submit"]').click();
                 await waitAdd(()=>additionHost.querySelector('[data-live-addition-review]'),'addition review');
+                await waitAdd(additionSettled,'addition review command settled');
             };
             await submit();check(same(addOriginal,await store.read()),'addition preview read only');
             (await waitAdd(()=>additionButton('Cancel addition review'),'cancel addition review')).click();await waitAdd(()=>!additionHost.querySelector('[data-live-addition-review]')&&additionHost.querySelector('main')?.getAttribute('aria-busy')==='false','addition cancelled');

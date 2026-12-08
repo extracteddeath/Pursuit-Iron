@@ -1246,7 +1246,10 @@ export async function runBrowserWorkspacePilot(){
             scopedReconstructionEvidence={selectedWeek:lastWeek.absoluteWeek,reviewed:scopedResults,invalidRefused:true,sourceUnchanged:true};
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             (await waitAuto(()=>autoButton('Undo last plan change'),'automatic swap undo')).click();
-            await waitAuto(()=>!autoButton('Undo last plan change'),'automatic swap restored');
+            // A disabled Undo button is not evidence of completion. Wait for
+            // the current command to settle and the actual Undo control to leave.
+            await waitAuto(()=>autoHost.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                ![...autoHost.querySelectorAll('button')].some(b=>b.textContent==='Undo last plan change'),'automatic swap restored and command settled');
             const undone=await store.read(),restored=undone.plans.find(p=>p.id===plan.id);
             check(same({...restored,revision:autoPlan.revision},autoPlan)&&same(undone.finishedWorkouts,autoBefore.finishedWorkouts),
                 'automatic swap undo restores exact original recipe and history');
@@ -1258,6 +1261,31 @@ export async function runBrowserWorkspacePilot(){
             const reapplied=await autoSession.acceptPlanSettings({fingerprint:replay.approvalFingerprint,accepted:true});
             check(reapplied.status==='transaction_committed','repeat exact automatic swap committed');
             let reconstructionState=await store.read();
+            const scopedCommits=[];
+            for(const operation of ['optimize','refresh']){
+                const before=structuredClone(reconstructionState),source=before.plans.find(p=>p.id===plan.id);
+                const suffix=source.weeks.at(-1),outside=source.weeks.slice(0,-1);
+                const review=await autoSession.reviewReconstruction({workspaceRevision:before.revision,operation,fromWeekId:suffix.id});
+                check(review.status==='operation_review','actual scoped '+operation+' review '+JSON.stringify(review).slice(0,4000));
+                check(same(review.proposal.plan.weeks.slice(0,-1),outside)&&same(before,await store.read()),'scoped '+operation+' exact outside weeks and read-only review');
+                const accepted=await autoSession.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+                check(accepted.status==='transaction_committed','scoped '+operation+' commit '+JSON.stringify(accepted).slice(0,4000));
+                const committed=await store.read(),saved=committed.plans.find(p=>p.id===plan.id);
+                check(same(saved.weeks,review.proposal.plan.weeks)&&same(saved.weeks.slice(0,-1),outside)&&verifyChoice(saved)&&
+                    (await restoreSavedConstruction(saved,EXERCISES)).status==='saved_construction_ready'&&
+                    same(committed.plans.filter(p=>p.id!==plan.id),before.plans.filter(p=>p.id!==plan.id))&&
+                    same(committed.finishedWorkouts,before.finishedWorkouts)&&same(committed.coachingReceipts,before.coachingReceipts),
+                    'scoped '+operation+' durable proposed weeks, intact recipe, protected history and other plans');
+                const undoneScope=await autoSession.undoPlanSettings({accepted:true,workspaceRevision:committed.revision});
+                check(undoneScope.status==='transaction_undone','scoped '+operation+' undo '+JSON.stringify(undoneScope).slice(0,4000));
+                reconstructionState=await store.read();
+                const restoredScope=reconstructionState.plans.find(p=>p.id===plan.id);
+                check(same({...restoredScope,revision:source.revision},source)&&
+                    same(reconstructionState.finishedWorkouts,before.finishedWorkouts)&&same(reconstructionState.coachingReceipts,before.coachingReceipts),
+                    'scoped '+operation+' undo restores exact prior plan and history');
+                scopedCommits.push({operation,week:suffix.absoluteWeek,committed:true,undo:true,outsideUnchanged:true,recipeReady:true,historyUnchanged:true});
+            }
+            scopedReconstructionEvidence.commits=scopedCommits;
             const committedReconstructions=[];
             for(const operation of ['optimize','refresh']){
                 const reviewed=await autoSession.reviewReconstruction({workspaceRevision:reconstructionState.revision,operation});

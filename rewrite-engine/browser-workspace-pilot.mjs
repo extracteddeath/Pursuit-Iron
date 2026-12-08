@@ -1384,7 +1384,7 @@ export async function runBrowserWorkspacePilot(){
         const makeAddSession=()=>createTrainingScreenSession(controller,{today:()=>today,clock:()=>addClock,newId:()=> 'browser-add-ui-'+(++visualIds)});
         let additionSession=makeAddSession();await additionSession.select(addPlan.id);
         const additionHost=document.createElement('div');document.body.append(additionHost);const additionRoot=createRoot(additionHost);
-        const waitAdd=async(fn,msg)=>{const until=performance.now()+10000;while(performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+additionHost.innerText.slice(-6000));};
+        const waitAdd=async(fn,msg)=>{const until=globalThis.performance.now()+10000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+additionHost.innerText.slice(-6000));};
         const additionButton=t=>[...additionHost.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
         let addedSlot;
         try{

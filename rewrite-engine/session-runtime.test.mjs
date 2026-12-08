@@ -189,3 +189,18 @@ test('ordinary pending target editor validates exact stock, restricts specialize
     const protectedState=structuredClone(s);protectedState.issuance.exercises[0].strengthScheme={};
     assert.equal(reviewOrdinaryPendingTarget(protectedState,row.id,q,stock).reason,'PENDING_TARGET_REQUIRES_SPECIALIZED_REVIEW');
 });
+
+
+test('ordinary warm-up target edits retain issued ramp and preserve separate working prescriptions',()=>{
+    const s=start(),row=s.rows[0],stock={unit:'lb',loads:[2000,2500,3500]};
+    assert.equal(row.kind,'warmup');
+    const q={load:25,reps:6,rir:4,unit:'lb',restSeconds:45};
+    assert.equal(reviewOrdinaryPendingTarget(s,row.id,q,stock).status,'pending_target_review');
+    const edited=apply(s,'edit_pending',{rowId:row.id,target:q});
+    assert.deepEqual(edited.issuance,s.issuance);assert.deepEqual(edited.rows[0].issuedTarget,row.issuedTarget);
+    assert.equal(edited.rows[0].target.owner,'manual');assert.deepEqual(edited.rows.slice(1),s.rows.slice(1));
+    assert.deepEqual(restoreWorkout(edited).state,edited);
+    const performed=apply(edited,'complete',{rowId:row.id,actual:actual(25,6,4)});
+    assert.deepEqual(performed.rows.slice(1),s.rows.slice(1));
+    assert.equal(reviewOrdinaryPendingTarget(performed,row.id,q,stock).reason,'PENDING_TARGET_REQUIRES_SPECIALIZED_REVIEW');
+});

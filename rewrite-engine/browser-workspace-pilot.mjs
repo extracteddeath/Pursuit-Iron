@@ -930,14 +930,23 @@ export async function runBrowserWorkspacePilot(){
             (await waitFor(()=>rowElement(pending.id)?.querySelector('[data-pending-target-editor] button:not(:disabled)'),'reopen pending target editor')).click();
             const validForm=await waitFor(()=>rowElement(pending.id)?.querySelector('[data-pending-target-form]'),'reopened target form');
             validForm.elements.targetReps.value=String(pending.target.reps===100?99:pending.target.reps+1);
+            const expectedReps=pending.target.reps===100?99:pending.target.reps+1;
             validForm.requestSubmit();
-            await waitFor(()=>rowElement(pending.id)?.textContent.includes('Manual target')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','committed manual pending target');
+            // The editor's explanatory paragraph contains "Manual targets".
+            // Never mistake that transient draft for a committed row.
+            await waitFor(()=>{const el=rowElement(pending.id);return el?.dataset.targetOwner==='manual'&&Number(el.dataset.targetReps)===expectedReps&&
+                !el.querySelector('[data-pending-target-form]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false';},'committed manual pending target');
             const edited=await store.read(),newRow=edited.activeWorkout.rows.find(r=>r.id===pending.id);
-            check(edited.revision===resumed.revision+1&&newRow.target.owner==='manual'&&newRow.target.reps===(pending.target.reps===100?99:pending.target.reps+1)&&
-                same(newRow.issuedTarget,pending.issuedTarget)&&same(edited.activeWorkout.issuance,resumed.activeWorkout.issuance)&&
-                same(edited.activeWorkout.rows.filter(r=>r.id!==pending.id),resumed.activeWorkout.rows.filter(r=>r.id!==pending.id))&&
-                same(edited.activeWorkout.timer,resumed.activeWorkout.timer)&&same(edited.plans,resumed.plans)&&same(edited.coachingReceipts,resumed.coachingReceipts),
-                'one pending manual target, original issuance and protected data unchanged');
+            const protection={revision:edited.revision===resumed.revision+1,event:edited.activeWorkout.events.at(-1)?.type==='edit_pending',
+                target:newRow.target.owner==='manual'&&newRow.target.reps===expectedReps,issuedTarget:same(newRow.issuedTarget,pending.issuedTarget),
+                issuance:same(edited.activeWorkout.issuance,resumed.activeWorkout.issuance),
+                otherRows:same(edited.activeWorkout.rows.filter(r=>r.id!==pending.id),resumed.activeWorkout.rows.filter(r=>r.id!==pending.id)),
+                timer:same(edited.activeWorkout.timer,resumed.activeWorkout.timer),plans:same(edited.plans,resumed.plans),
+                receipts:same(edited.coachingReceipts,resumed.coachingReceipts),
+                finished:same(edited.finishedWorkouts,resumed.finishedWorkouts),
+                extensions:same(edited.extensionReceipts,resumed.extensionReceipts),warmups:same(edited.warmupReceipts,resumed.warmupReceipts)};
+            check(Object.values(protection).every(Boolean),'pending edit protection: '+JSON.stringify(protection));
+            console.log('M3E_PENDING_TARGET_PROTECTION',JSON.stringify(protection));
             pendingEditEvidence={rowId:pending.id,originalPreserved:true,otherRowsUnchanged:true,timerUnchanged:true,stockRefused:true,invalidRefused:true,staleRefused:true,cancelled:true,sourceUnchanged:true};
         }finally{root.unmount();host.remove();}
 

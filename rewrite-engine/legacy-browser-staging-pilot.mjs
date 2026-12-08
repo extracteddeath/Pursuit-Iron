@@ -1271,6 +1271,19 @@ try{
             await page.waitForFunction(()=>document.querySelector('[data-program-chooser]')?.textContent.includes('No matching programs.'));
             await clickText('Clear search');
             await page.waitForFunction(()=>document.querySelectorAll('[data-program-chooser] .wpb-rewrite-program-option').length===2);
+            const modes='[data-library-mode-filter]',statuses='[data-library-status-filter]';
+            await page.select(modes,'continuous');
+            await page.waitForFunction(()=>document.querySelector('[data-program-chooser]')?.textContent.includes('No matching programs.'));
+            await page.select(modes,'all');
+            await page.select(statuses,'completed');
+            await page.waitForFunction(()=>document.querySelector('[data-program-chooser]')?.textContent.includes('No matching programs.'));
+            await page.select(statuses,'remaining');
+            await page.waitForFunction(()=>document.querySelectorAll('[data-program-chooser] .wpb-rewrite-program-option').length===2);
+            const labels=await page.$eval('[data-library-plan-progress]',els=>els.map(e=>e.textContent));
+            assert.equal(labels.length,2);assert.ok(labels.every(t=>t.includes('0 of ')&&t.includes('current weeks complete')&&t.includes('Unissued weeks available')));
+            await clickText('Clear program filters');
+            assert.deepEqual((await probe()).workspace,second.workspace);
+            console.log('M3E_PROGRAM_LIBRARY_FILTERS',JSON.stringify({mode:true,status:true,progress:true,readOnly:true}));
             const mobileSamples=[];
             for(const width of [360,430]){
                 await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});

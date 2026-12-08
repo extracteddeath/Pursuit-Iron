@@ -2225,10 +2225,19 @@ export async function runBrowserAutoCoachPilot(){
                 await chooseCalendar('[data-history-calendar-month]','2028-02');
                 (await wait(()=>button('Show calendar month'),'calendar leap month action')).click();
                 await wait(()=>settledHistory(0,'2028-02-01','2028-02-29'),'leap month exact civil bounds');
+                (await wait(()=>button('Next month'),'next calendar month')).click();
+                await wait(()=>settledHistory(0,'2028-03-01','2028-03-31'),'next calendar month exact range');
+                (await wait(()=>button('Previous month'),'previous calendar month')).click();
+                await wait(()=>settledHistory(0,'2028-02-01','2028-02-29'),'previous calendar month retains leap bounds');
+                await chooseCalendar('[data-history-calendar-day]','2028-02-29');
+                (await wait(()=>button('Next day'),'next calendar day')).click();
+                await wait(()=>settledHistory(0,'2028-03-01','2028-03-01'),'calendar day advances across leap month');
+                (await wait(()=>button('Previous day'),'previous calendar day')).click();
+                await wait(()=>settledHistory(0,'2028-02-29','2028-02-29'),'calendar day returns across leap month');
                 (await wait(()=>button('All dates in selected program'),'clear calendar dates only')).click();
                 await wait(()=>settledHistory(count,'',''),'calendar dates cleared, program retained');
                 check(same(after,await store.read()),'calendar queries never write training or archive');
-                historyCalendarEvidence={day:actualDay,dayCount,month:actualMonth,monthCount,leapMonth:true,programRetained:true,sourceUnchanged:true};
+                historyCalendarEvidence={day:actualDay,dayCount,month:actualMonth,monthCount,leapMonth:true,dayStep:true,monthStep:true,programRetained:true,sourceUnchanged:true};
                 const dateFields=host.querySelectorAll('[data-history-filter] input[type=date]');
                 for(const field of dateFields){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'2099-01-01');field.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(resolve=>requestAnimationFrame(resolve));}
                 (await wait(()=>button('Apply history filters'),'apply empty future date range')).click();
@@ -2267,6 +2276,12 @@ export async function runBrowserAutoCoachPilot(){
                 }
                 check(libraryDoseEvidence?.weeks>0,'exercise dose fixture must actually inspect a nonempty saved program');
                 const currentFilter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled)'),'current catalog filter after detail');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(currentFilter,'unplanned');
+                currentFilter.dispatchEvent(new Event('change',{bubbles:true}));
+                const remainingIds=new Set(selectedPlan.weeks.filter(w=>w.status==='planned').flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))));
+                await wait(()=>currentFilter.value==='unplanned'&&same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),EXERCISES.filter(e=>!remainingIds.has(e.id)).map(e=>e.id).sort()),'unprogrammed catalog complement matches exact saved roster');
+                check(same(after,await store.read()),'unprogrammed catalog filter is read only');
+                libraryDoseEvidence.unprogrammedComplement=true;
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(currentFilter,'verified');
                 currentFilter.dispatchEvent(new Event('change',{bubbles:true}));
                 await wait(()=>currentFilter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'verified exercise rows');

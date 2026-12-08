@@ -185,7 +185,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             validId(w.legacyLibraryMaterialization?.selectedPlanId)??(w.plans.length===1?w.plans[0].id:null);
         const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
             name:p.preferences?.name??p.name??p.id,split:p.preferences?.split??null,
-            weeks:p.weeks.length,mode:trainingModeView(p)}));
+            weeks:p.weeks.length,plannedWeeks:p.weeks.filter(w=>w.status==='planned').length,
+            issuedWeeks:p.weeks.filter(w=>w.status==='issued').length,completedWeeks:p.weeks.filter(w=>w.status==='completed').length,
+            mode:trainingModeView(p)}));
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
             return {status:'training_screen_selection_required',workspaceRevision:w.revision,library};

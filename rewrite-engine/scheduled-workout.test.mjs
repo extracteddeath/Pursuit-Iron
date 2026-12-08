@@ -2354,7 +2354,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     console.log('PLANNED_CUSTOM_CONTINUOUS_RECOVERY_ACCEPTANCE',JSON.stringify({actualWorkouts:6,sets:restoredPlan.weeks.map(w=>w.audit.workingSets),recovery:true,restoration:true,exactProductiveRows:true,recipeReady:true,undo:true,historyUnchanged:true}));
     // Continuous personal pairing: exercise both authored execution modes
     // through the same production command adapter and actual receipts.
-    const continuousPairEvidence=[];
+    const continuousPairEvidence=[],continuousPairRecoveryEvidence=[];
     for(const pairKind of ['ordered_sequence','superset']){
         let state=structuredClone(pairStock.workspace);
         const gridGym=structuredClone(pairedGym);
@@ -2416,6 +2416,9 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
             }
             const ended=applyScheduledWorkoutEvent(state,event(state,'finish'));assert.equal(ended.status,'training_ready',JSON.stringify(ended));state=ended.workspace;
         };
+        // Fork only the isolated test fixture, never a live workspace.
+        // A separate chronological evidence window exercises hard misses.
+        const pairedStartingState=structuredClone(state);
         for(const day of ['2026-12-01','2026-12-03','2026-12-08','2026-12-10'])actual(day,false);
         now='2026-12-15';
         const maintenanceBase=structuredClone(state),maintenance=await ss.reviewNextBlock({workspaceRevision:state.revision});
@@ -2432,7 +2435,55 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.equal((await ss.undoPlanSettings({accepted:true,workspaceRevision:state.revision})).status,'transaction_undone');
         assert.deepEqual({...state.plans[0],revision:maintenanceBase.plans[0].revision},maintenanceBase.plans[0]);
         continuousPairEvidence.at(-1).undo=true;
+
+        state=structuredClone(pairedStartingState);
+        now='2026-12-01';
+        for(const day of ['2026-12-01','2026-12-03','2026-12-08','2026-12-10'])actual(day,true);
+        now='2026-12-15';
+        const hardMissBase=structuredClone(state),recovery=await ss.reviewNextBlock({workspaceRevision:state.revision});
+        assert.equal(recovery.status,'renewal_review_ready',JSON.stringify(recovery));
+        assert.equal(recovery.action,'review_recovery_week');assert.deepEqual(state,hardMissBase);
+        assert.equal((await ss.acceptPlanSettings({accepted:true,fingerprint:recovery.review.approvalFingerprint})).status,'transaction_committed');
+        const recoveryPlan=state.plans[0],recoveryWeek=recoveryPlan.weeks.at(-1),productiveWeek=hardMissBase.plans[0].weeks.at(-1);
+        const groupIntent=week=>week.sessions.map(day=>[day.dayId,day.executionGroups.map(g=>[g.id,g.kind,g.optionIds])]);
+        assert.equal(recoveryWeek.phase,'recovery');assert.equal(recoveryWeek.audit.workingSets,8);
+        assert.deepEqual(groupIntent(recoveryWeek),groupIntent(productiveWeek));
+        assert.deepEqual(recoveryWeek.protectedSlotIds,productiveWeek.protectedSlotIds);
+        assert.ok(recoveryWeek.sessions.every(day=>day.exercises.every(e=>e.sets===2&&e.prescription.rir===5)));
+        assert.deepEqual(recoveryPlan.weeks.slice(0,2),hardMissBase.plans[0].weeks);
+        assert.deepEqual(state.finishedWorkouts,hardMissBase.finishedWorkouts);
+        assert.deepEqual(state.coachingReceipts,hardMissBase.coachingReceipts);
+        assert.equal((await restoreSavedConstruction(recoveryPlan,EXERCISES)).status,'saved_construction_ready');
+        const protectedRecovery=structuredClone(state);
+        const refusal=await ss.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_exercise_pair',
+            pairEdit:{action:'remove',weekId:recoveryWeek.id,scope:'week',dayId:recoveryWeek.sessions[0].dayId,
+                groupId:recoveryWeek.sessions[0].executionGroups[0].id}});
+        assert.equal(refusal.reason,'EXACT_PERSONAL_PAIR_SCOPE_REQUIRED',JSON.stringify(refusal));
+        assert.deepEqual(state,protectedRecovery);
+        actual('2026-12-15',false);actual('2026-12-17',false);
+        now='2026-12-22';
+        const recoveryBase=structuredClone(state),restoration=await ss.reviewNextBlock({workspaceRevision:state.revision});
+        assert.equal(restoration.status,'renewal_review_ready',JSON.stringify(restoration));
+        assert.equal(restoration.action,'review_productive_restoration');assert.deepEqual(state,recoveryBase);
+        assert.equal((await ss.acceptPlanSettings({accepted:true,fingerprint:restoration.review.approvalFingerprint})).status,'transaction_committed');
+        const restored=state.plans[0],restoredWeek=restored.weeks.at(-1);
+        assert.deepEqual(restoredWeek.sessions,productiveWeek.sessions);
+        assert.deepEqual(restoredWeek.protectedSlotIds,productiveWeek.protectedSlotIds);
+        assert.deepEqual(restored.weeks.slice(0,3),recoveryBase.plans[0].weeks);
+        assert.deepEqual(restored.customCatalogSnapshots,hardMissBase.plans[0].customCatalogSnapshots);
+        assert.deepEqual(state.finishedWorkouts,recoveryBase.finishedWorkouts);
+        assert.deepEqual(state.coachingReceipts,recoveryBase.coachingReceipts);
+        assert.equal(state.finishedWorkouts.length-pairedStartingState.finishedWorkouts.length,6);
+        assert.equal(state.coachingReceipts.length-pairedStartingState.coachingReceipts.length,12);
+        assert.equal((await restoreSavedConstruction(restored,EXERCISES)).status,'saved_construction_ready');
+        assert.equal((await ss.undoPlanSettings({accepted:true,workspaceRevision:state.revision})).status,'transaction_undone');
+        assert.deepEqual({...state.plans[0],revision:recoveryBase.plans[0].revision},recoveryBase.plans[0]);
+        assert.deepEqual(state.finishedWorkouts,recoveryBase.finishedWorkouts);
+        assert.deepEqual(state.coachingReceipts,recoveryBase.coachingReceipts);
+        continuousPairRecoveryEvidence.push({kind:pairKind,actualWorkouts:6,receipts:12,sets:restored.weeks.map(w=>w.audit.workingSets),
+            recoveryRir:5,groupIntent:true,protectedRecoveryEditRefused:true,exactProductiveRows:true,recipeReady:true,historyUnchanged:true,undo:true,coldReplay:true});
     }
     console.log('PLANNED_CUSTOM_CONTINUOUS_PAIR_MAINTENANCE_ACCEPTANCE',JSON.stringify(continuousPairEvidence));
+    console.log('PLANNED_CUSTOM_CONTINUOUS_PAIR_RECOVERY_ACCEPTANCE',JSON.stringify(continuousPairRecoveryEvidence));
 
 });

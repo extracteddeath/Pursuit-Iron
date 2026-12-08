@@ -2858,12 +2858,30 @@ try{
                                     changeField(gymForm.querySelector('[name="gymName"]'),'Offline secondary gym');
                                     await new Promise(r=>setTimeout(r,50));gymForm.requestSubmit();
                                     await waitReady(()=>doc.querySelector('[data-gym-select]')?.selectedOptions[0]?.textContent==='Offline secondary gym');
+                                    const gymSection=async key=>{
+                                        const button=doc.querySelector('[data-gym-section="'+key+'"]');
+                                        check(button&&!button.disabled,'gym section available '+key);
+                                        button.click();
+                                        await waitReady(()=>button.getAttribute('aria-pressed')==='true'&&
+                                            !doc.querySelector('[data-gym-panel="'+key+'"]')?.hidden);
+                                        check([...doc.querySelectorAll('[data-gym-panel]')].filter(p=>!p.hidden).length===1,
+                                            'one visible gym section '+key);
+                                    };
+                                    await gymSection('loads');
                                     const addStock=doc.querySelector('[data-add-stock]');
                                     changeField(addStock.querySelector('[name="stockName"]'),'Offline bar');
                                     changeField(addStock.querySelector('[name="stockKind"]'),'barbell');
                                     await waitReady(()=>[...addStock.querySelectorAll('button')].some(b=>b.textContent==='Add inventory'&&!b.disabled));
+                                    await gymSection('machines');
+                                    await gymSection('loads');
+                                    check(addStock.querySelector('[name="stockName"]').value==='Offline bar'&&
+                                        addStock.querySelector('[name="stockKind"]').value==='barbell','stock editor draft retained across sections');
                                     addStock.requestSubmit();
                                     await waitReady(()=>doc.querySelector('[data-stock-editor]'));
+                                    await gymSection('details');
+                                    await gymSection('loads');
+                                    check(doc.querySelector('[data-gym-unsaved]')&&doc.querySelector('[data-stock-editor]')&&
+                                        JSON.stringify(await probe())===JSON.stringify(measured),'section changes preserve gym draft without writes');
                                     const reviewGymButton=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review gym changes');
                                     check(reviewGymButton&&!reviewGymButton.disabled,'gym draft can be reviewed');reviewGymButton.click();
                                     await waitReady(()=>doc.querySelector('[data-gym-review]'));
@@ -2881,6 +2899,7 @@ try{
                                     check(addedGym.stocks.length===1&&addedGym.stocks[0].inventory.kind==='barbell'&&
                                         addedGym.stocks[0].inventory.barWeight===45,'reviewed bar inventory persisted');
                                     changeField(doc.querySelector('[data-gym-select]'),addedGym.id);
+                                    await gymSection('plates');
                                     await waitReady(()=>[...doc.querySelector('[data-plate-stock]').options].some(o=>o.value===addedGym.stocks[0].id));
                                     changeField(doc.querySelector('[data-plate-stock]'),addedGym.stocks[0].id);
                                     changeField(doc.querySelector('[data-plate-target]'),'45');
@@ -2891,6 +2910,7 @@ try{
                                     check(doc.querySelector('[data-plate-result]').innerText.includes('Exact load available')&&
                                         doc.querySelector('[data-plate-result]').innerText.includes('45 lb'),'saved bar calculator returns exact physical load');
                                     check(JSON.stringify(await probe())===JSON.stringify(gymSaved),'plate calculation does not mutate training');
+                                    console.log('M3E_GYM_SECTIONS_ACCEPTANCE',JSON.stringify({sections:['details','loads','machines','plates'],oneVisible:true,formDraftRetained:true,reviewedCommit:true,offline:true,plateReadOnly:true,historyUnchanged:true}));
                                     await clickTab('Recovery','[data-injury-dashboard]');
                                     const injuryForm=doc.querySelector('[data-injury-form="new"]');
                                     changeField(injuryForm.querySelector('[name="region"]'),'elbow');

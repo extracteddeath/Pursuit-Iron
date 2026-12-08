@@ -409,6 +409,23 @@ export function constructCycle(input){
                 }
                 if(retained.size)return fail('RETAINED_REALIZATION_MISSING',where,completed);
             }
+            // Full exact maintenance/restoration reserves every source row.
+            // The realization sorter may put a valid authored pair later
+            // in the session. Retain the actual reviewed session sequence
+            // only after proving identical rows and group contracts. Never
+            // reorder a newly allocated or phase-changing roster this way.
+            if(input.retainExactMaintenancePredecessor===true&&protectedBaseline&&!source){
+                const exact=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+                for(const session of realized.sessions){
+                    const before=protectedBaseline.sessions.find(s=>s.dayId===session.dayId);
+                    const rows=new Map(session.exercises.map(e=>[e.slotId,e]));
+                    if(!before||rows.size!==session.exercises.length||rows.size!==before.exercises.length||
+                        before.exercises.some(e=>!exact(e,rows.get(e.slotId)))||
+                        !exact(before.executionGroups??[],session.executionGroups??[]))
+                        return fail('EXACT_MAINTENANCE_SESSION_ORDER_UNRESOLVED',{...where,dayId:session.dayId},completed);
+                    session.exercises=before.exercises.map(e=>rows.get(e.slotId));
+                }
+            }
             const selected=new Map(result.proposal.rows.map(row=>[row.optionId,currentOptions.get(row.optionId)]));
             const rosterChanges=rosterPredecessor===null?null:{
                 retained:[...selected.values()].filter(identityMatches).map(o=>o.id),

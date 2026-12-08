@@ -62,11 +62,11 @@ function validFutureBlockIntent(v){
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
             validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!same(v.before[k],v.proposed[k]));
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent','advance_future_topology']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent','advance_future_topology']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 export function validateWorkspace(w){
@@ -1026,6 +1026,106 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         futureIntentConsent:consent,futureIntentConsentFingerprint:await fingerprint(consent),
         requiresSeparateFutureIntentConsent:true});
 }
+// Separate athlete-directed topology review. It cannot reuse the
+// maintenance draft authority, because actual sessions and dose may change.
+// First supported scope: verified ordinary flexible automatic hypertrophy,
+// with no custom anchor reassignment or phase strategy migration.
+async function reviewFutureTopologyBoundary(workspace,request,source){
+    const q=request.futureTopology,history=planWeekHistory(source),exit=history.at(-1);
+    if(workspace.activeWorkout||!validContinuous(source.continuous)||request.targetPolicyVersion!==source.policyVersion||
+        !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!key(request.blockId)||history.some(w=>w.status!=='completed')||
+        history.some(w=>w.blockId===request.blockId)||exit?.phase!=='hypertrophy_accumulation'||source.calendar?.mode!=='flexible'||
+        source.futureBlockIntent||source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.peakEvent||
+        source.archivedBlocks?.length||source.trainingMaxBases?.length||source.preferences.phaseStrategy||
+        source.preferences.reviewedDoseBounds?.length||source.preferences.reviewedStrengthContinuity||
+        source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none'||
+        exit.sessions.some(s=>s.executionGroups?.length||s.exercises.some(e=>e.prescription.advancedTechnique||e.prescription.percentageProtocol)))
+        return fail('FUTURE_TOPOLOGY_SCOPE_REVIEW_REQUIRED');
+    if(!q||Object.keys(q).sort().join(',')!=='days,musclePriorities,split'||!q.musclePriorities||
+        typeof q.musclePriorities!=='object'||Array.isArray(q.musclePriorities))return fail('EXACT_FUTURE_TOPOLOGY_REQUIRED');
+    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const {builderDays}=await import('./browser-builder-choices.mjs');
+    const {referenceAthleteBounds}=await import('./automatic-intent.mjs');
+    const desiredDays=builderDays(q.split,q.days);
+    if(!desiredDays.length)return fail('INVALID_FUTURE_TOPOLOGY');
+    const saved=await restoreFutureIntentRecipe(source,catalog);
+    if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic')
+        return fail('VERIFIED_AUTOMATIC_TOPOLOGY_RECIPE_REQUIRED');
+    const input=structuredClone(saved.construction.input),phase=input.phases?.[0];
+    if(input.phases?.length!==1||phase?.phase!==exit.phase||phase.days!==undefined||phase.automaticTechniques||
+        phase.recoveryBudgets?.length||phase.muscleWindowBudgets?.length||
+        input.athlete?.reviewedDoseBounds?.length||input.reviewedStrengthContinuity||
+        !Array.isArray(input.days)||!input.days.length||source.preferences.split!==input.split||
+        source.preferences.days!==input.days.length||!same(source.preferences.musclePriorities??null,input.athlete?.musclePriorities??null))
+        return fail('FUTURE_TOPOLOGY_RECIPE_MAPPING_REQUIRED');
+    const before={split:input.split,days:input.days.length,musclePriorities:structuredClone(input.athlete.musclePriorities)};
+    if(same(before,q))return {status:'operation_unchanged',reason:'FUTURE_TOPOLOGY_UNCHANGED',proposal:null};
+    const schedule=rows=>rows.map(d=>[d.id??d.dayId,d.intent??null]);
+    const topologyChanged=!same(schedule(input.days),schedule(desiredDays));
+    if(topologyChanged&&(phase.anchors?.length||source.preferences.anchors?.length))
+        return fail('FUTURE_TOPOLOGY_AUTHORED_ANCHOR_MAPPING_REQUIRED');
+    if(!same(schedule(input.days),schedule(exit.sessions)))return fail('FUTURE_TOPOLOGY_PREDECESSOR_SCHEDULE_MISMATCH');
+    const {id:ignoredId,intent:ignoredIntent,...dayLimits}=input.days[0];
+    if(input.days.some(({id,intent,...d})=>!same(d,dayLimits))||
+        Object.keys(dayLimits).some(k=>!['maximumSeconds','overheadSeconds','minVisits','maxVisits','maxBarbellVisits','equipmentOverride'].includes(k)))
+        return fail('FUTURE_TOPOLOGY_NONUNIFORM_DAY_MAPPING_REQUIRED');
+    const actual=exit.constructionLimits;
+    if(!Array.isArray(actual?.days)||actual.days.length!==input.days.length||
+        actual.days.some((d,i)=>d.dayId!==input.days[i].id||
+            ['maximumSeconds','overheadSeconds','maxVisits','maxBarbellVisits'].some(k=>d[k]!==dayLimits[k])||
+            dayLimits.minVisits!==undefined&&d.minVisits!==dayLimits.minVisits))
+        return fail('FUTURE_TOPOLOGY_PREDECESSOR_LIMITS_CHANGED');
+    const athlete={...input.athlete,musclePriorities:structuredClone(q.musclePriorities)};
+    if(referenceAthleteBounds(athlete).status!=='bounds_ready')return fail('INVALID_FUTURE_MUSCLE_PRIORITIES');
+    // Recovery, phase and active experiment decisions retain priority.
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
+    const inputs=await deriveBrowserRenewalInputs(source,catalog,request.blockId);
+    if(inputs.status!=='renewal_inputs_ready')return fail('FUTURE_TOPOLOGY_RENEWAL_INPUTS_REQUIRED',inputs);
+    const baseline=await reviewContinuousRenewal(workspace,{planId:source.id,expectedWorkspaceRevision:workspace.revision,
+        expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf:request.asOf,
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    if(baseline.status!=='renewal_review_ready'||baseline.action!=='review_maintain_structure'||baseline.experimentOutcome)
+        return fail('FUTURE_TOPOLOGY_DEFERRED_FOR_COACH_REVIEW',{action:baseline.action??null,reason:baseline.reason??null});
+    const nextInput={...input,athlete,split:q.split,days:desiredDays.map(d=>({...d,...structuredClone(dayLimits)})),
+        phases:[{...structuredClone(phase),id:request.blockId,weeks:1,allowSplitChangeFromPrevious:topologyChanged}],
+        predecessorWeek:exit};
+    const built=planAutomaticCycle(nextInput,{allowConstrainedReview:false});
+    if(built.status!=='cycle_constructed_for_review'||built.proposal.weeks.length!==1)
+        return fail('FUTURE_TOPOLOGY_CONSTRUCTION_UNRESOLVED',built);
+    const w={...structuredClone(built.proposal.weeks[0]),absoluteWeek:history.length+1,
+        id:source.id+':week:'+(history.length+1),status:'planned',protectedSlotIds:[]};
+    if(w.phase!==exit.phase||w.audit?.status!=='pass'||w.prescriptionStatus!=='prescribed_for_review'||!bySlot(w)||
+        !same(schedule(w.sessions),schedule(desiredDays)))
+        return fail('FUTURE_TOPOLOGY_EXECUTABLE_AUDIT_REQUIRED');
+    const conflict=checkProtection(exit,w);
+    if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',conflict);
+    w.protectedSlotIds=protectedSlots(exit);
+    const selections=inheritedSwapSelections(w,exit);if(selections.length)w.exerciseSwapSelections=selections;
+    if(w.audit.workingSets<exit.audit.workingSets)return fail('FUTURE_TOPOLOGY_WORKING_VOLUME_LOSS',{before:exit.audit.workingSets,after:w.audit.workingSets});
+    if(w.sessions.some(s=>s.exercises.some(e=>e.prescription.advancedTechnique||e.sets===1&&!e.prescription.role?.endsWith('_strength'))))
+        return fail('FUTURE_TOPOLOGY_ACCESSORY_OR_AMPLIFIER_REVIEW_REQUIRED');
+    const transition=reviewContinuousTransition({configuration:source.continuous,previous:exit,weeks:[w],
+        userDirectedChanges:['split','frequency','exercises','volume']});
+    if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
+    const diff=summarize(exit,w,catalog);
+    if(diff.doseComparison?.status!=='dose_comparison_ready')return fail('FUTURE_TOPOLOGY_DOSE_COMPARISON_REQUIRED');
+    const rolling=appendContinuousWeeks(source,[w]);
+    if(rolling.status!=='history_ready'||rolling.archivedThisAppend.length)return fail('FUTURE_TOPOLOGY_ARCHIVE_REVIEW_REQUIRED');
+    const preferences={...structuredClone(source.preferences),...structuredClone(q),
+        focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m]))};
+    const next={...structuredClone(source),revision:source.revision+1,preferences,weeks:rolling.weeks};
+    const calendar=extendCalendar(source,next);
+    if(calendar.status!=='calendar_ready')return fail('FUTURE_TOPOLOGY_CALENDAR_UNRESOLVED',calendar);
+    if(calendar.calendar!==undefined)next.calendar=calendar.calendar;
+    next.constructionRecipe=await captureConstructionRecipe(next,{kind:'automatic',input:nextInput});
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
+        return fail('INVALID_FUTURE_TOPOLOGY_RESULT');
+    const consent={before,after:structuredClone(q),priorWeekId:exit.id,appendedWeekId:w.id,workingSets:{before:diff.previousSets,after:diff.proposedSets},
+        dose:diff.doseComparison,transition:transition.changes};
+    return envelopeReview(workspace,request,source,next,[diff],null,{futureTopologyRequest:structuredClone(request),
+        futureTopologyConsent:consent,futureTopologyConsentFingerprint:await fingerprint(consent),requiresSeparateFutureTopologyConsent:true});
+}
 // These two opt-in flags affect only the existing reviewed live-policy
 // issuer, not construction, weekly dose or load progression. Never
 // invalidate a separately queued preference decision or bless stale recipe
@@ -1090,6 +1190,7 @@ async function reviewPlanOperationOnce(workspace,request){
             return fail('STALE_OR_MISSING_SOURCE');
         if(op==='configure_future_intent')return reviewFutureIntentDraft(workspace,request,source);
         if(op==='advance_future_intent')return reviewFutureIntentBoundary(workspace,request,source);
+        if(op==='advance_future_topology')return reviewFutureTopologyBoundary(workspace,request,source);
         if(op==='edit_exercise_pair')return reviewExercisePairEdit(workspace,request,source);
         if(op==='reorder_exercises')return reviewExerciseOrder(workspace,request,source);
         if(op==='edit_program_rest')return reviewProgramRest(workspace,request,source);
@@ -1905,10 +2006,14 @@ export async function applyPlanOperation(workspace,review,approval){
         if(updates.has(p.operation)){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
-            if(!['advance_legacy_queued_round','advance_future_intent','configure_workout_reviews','rename_program'].includes(p.operation)&&!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
+            if(!['advance_legacy_queued_round','advance_future_intent','advance_future_topology','configure_workout_reviews','rename_program'].includes(p.operation)&&!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
             if(!['configure_future_intent','advance_future_intent'].includes(p.operation)&&!same(current.futureBlockIntent??null,p.plan.futureBlockIntent??null))
                 return fail('FUTURE_INTENT_DRAFT_PROTECTED');
-            if(p.operation==='advance_future_intent'){
+            if(p.operation==='advance_future_topology'){
+                if(approval.futureTopologyConsentFingerprint!==p.transition?.futureTopologyConsentFingerprint)return fail('EXACT_FUTURE_TOPOLOGY_CONSENT_REQUIRED');
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.futureTopologyRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('FUTURE_TOPOLOGY_REVIEW_CHANGED');
+            }else if(p.operation==='advance_future_intent'){
                 if(approval.futureIntentConsentFingerprint!==p.transition?.futureIntentConsentFingerprint)
                     return fail('EXACT_FUTURE_INTENT_CONSENT_REQUIRED');
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.futureIntentBoundaryRequest);

@@ -1600,3 +1600,58 @@ test('authored progression continuity through actual issuance, changed-method bo
     console.log('AUTHORED_PROGRESSION_RENEWAL',JSON.stringify({actualWorkouts:complete.finishedWorkouts.length,receipts:complete.coachingReceipts.length,
         previousMethod:'double',authoredMethod:'dynamic',conservativeBoundary:true,renewal:renewal.action,retained:true,historyUnchanged:true}));
 });
+
+
+test('reviewed future topology requires a completed verified automatic recipe and exact separate consent',async()=>{
+    const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+    const normalized=normalizeBuilderChoices({name:'Topology fixture',operation:'create_continuous',experience:'novice',volumeApproach:'minimalist',
+        split:'full_body',count:3,minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:false,automaticPairing:'none',
+        strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:2}],anchors:[],excludedExerciseIds:[],preset:'auto_coach',goal:'manual'});
+    assert.equal(normalized.status,'builder_ready');
+    const empty={revision:0,plans:[]};
+    const created=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'topology',
+        preferences:normalized.preferences,construction:{kind:'automatic',preferences:normalized.preferences,input:{...normalized.input,catalog:EXERCISES}},
+        configuration:normalized.configuration,calendar:normalized.calendar,recordConstructionRecipe:true});
+    assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,3000));
+    let w=(await accept(empty,created)).workspace;
+    const q=()=>({operation:'advance_future_topology',expectedWorkspaceRevision:w.revision,sourcePlanId:'topology',expectedPlanRevision:w.plans[0].revision,
+        targetPolicyVersion:'rewrite-v1',asOf:Date.parse('2026-12-13T12:00Z'),blockId:'topology-next',
+        futureTopology:{split:'upper_lower',days:4,musclePriorities:{biceps:'high'}}});
+    assert.equal((await reviewPlanOperation(w,q())).reason,'FUTURE_TOPOLOGY_SCOPE_REVIEW_REQUIRED');
+    // Actual issued sessions and completed receipts, never synthetic week flags.
+    for(const [i,today] of ['2026-12-01','2026-12-03','2026-12-05','2026-12-08','2026-12-10','2026-12-12'].entries()){
+        const p=w.plans[0],session=calendarToday(p,today).next,week=p.weeks.find(x=>x.id===session.weekId);
+        const day=week.sessions.find(x=>x.dayId===session.dayId);
+        const start=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:session.id,workoutId:'topology-workout-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:500,increment:2.5},calibrationLoad:50}))});
+        assert.equal(start.status,'training_ready',JSON.stringify(start).slice(0,3000));w=start.workspace;
+        const event=(type,extra={})=>{const a=w.activeWorkout;
+            const result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{id:'topology-'+i+'-'+a.revision,type,
+                workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,3000));w=result.workspace;};
+        for(const row of w.activeWorkout.rows)event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+        event('finish');
+    }
+    const before=structuredClone(w);
+    assert.equal((await reviewPlanOperation(w,{...q(),futureTopology:{split:'pplul',days:3,musclePriorities:{}}})).reason,'INVALID_FUTURE_TOPOLOGY');
+    const r=await reviewPlanOperation(w,q());
+    assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,8000));
+    assert.deepEqual(w,before);
+    assert.equal((await accept(w,r)).reason,'EXACT_FUTURE_TOPOLOGY_CONSENT_REQUIRED');
+    const consent=r.proposal.transition.futureTopologyConsentFingerprint;
+    const forged=structuredClone(r);forged.proposal.plan.weeks[0].sessions[0].exercises[0].sets=99;forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.equal((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint,futureTopologyConsentFingerprint:consent})).reason,'FUTURE_TOPOLOGY_REVIEW_CHANGED');
+    const applied=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint,futureTopologyConsentFingerprint:consent});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,4000));
+    const p=applied.workspace.plans[0],next=p.weeks.at(-1);
+    assert.equal(next.sessions.length,4);assert.equal(p.preferences.split,'upper_lower');
+    assert.equal(p.preferences.musclePriorities.biceps,'high');assert.equal(next.audit.status,'pass');
+    assert.ok(next.audit.workingSets>=before.plans[0].weeks.at(-1).audit.workingSets);
+    assert.deepEqual(p.weeks.slice(0,-1),before.plans[0].weeks);assert.deepEqual(applied.workspace.finishedWorkouts,before.finishedWorkouts);
+    assert.deepEqual(applied.workspace.coachingReceipts,before.coachingReceipts);
+    assert.equal((await restoreSavedConstruction(p,EXERCISES)).status,'saved_construction_ready');
+    console.log('FUTURE_TOPOLOGY_ENGINE_ACCEPTANCE',JSON.stringify({sessions:next.sessions.length,split:p.preferences.split,priority:p.preferences.musclePriorities.biceps,previousSets:before.plans[0].weeks.at(-1).audit.workingSets,nextSets:next.audit.workingSets,finishedWorkouts:before.finishedWorkouts.length}));
+});

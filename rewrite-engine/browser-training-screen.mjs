@@ -307,7 +307,21 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint,futureIntentConsentFingerprint}={})=>exclusive(async()=>{
+        reviewFutureTopology:({workspaceRevision,futureTopology}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            await read();
+            if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
+                return refuse('FUTURE_TOPOLOGY_VIEW_STALE');
+            if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
+            const p=screen.view.plan;
+            const review=await controller.reviewPlan({operation:'advance_future_topology',
+                expectedWorkspaceRevision:screen.workspaceRevision,sourcePlanId:p.id,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                asOf:clock().wallMs,blockId:'topology-'+newId(),futureTopology:structuredClone(futureTopology)});
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
+        acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint,futureIntentConsentFingerprint,futureTopologyConsentFingerprint}={})=>exclusive(async()=>{
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
             const {review,id}=planReview;
@@ -318,9 +332,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const future=review.proposal.operation==='advance_future_intent';
             if(future&&futureIntentConsentFingerprint!==review.proposal.transition.futureIntentConsentFingerprint)
                 return refuse('EXACT_FUTURE_INTENT_CONSENT_REQUIRED');
+            const topology=review.proposal.operation==='advance_future_topology';
+            if(topology&&futureTopologyConsentFingerprint!==review.proposal.transition.futureTopologyConsentFingerprint)
+                return refuse('EXACT_FUTURE_TOPOLOGY_CONSENT_REQUIRED');
             const result=await controller.acceptPlan(review,{accepted:true,fingerprint,
                 ...(queued?{queuedPreferenceFingerprint,queuedDoseLossFingerprint}:{}),
-                ...(future?{futureIntentConsentFingerprint}:{})},id,{selectPlan:true});
+                ...(future?{futureIntentConsentFingerprint}:{}),...(topology?{futureTopologyConsentFingerprint}:{})},id,{selectPlan:true});
             if(['transaction_committed','transaction_already_applied'].includes(result.status)){
                 lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
                 selected=result.receipt.planId;

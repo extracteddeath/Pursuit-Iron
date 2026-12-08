@@ -2061,6 +2061,51 @@ function FutureIntentEditor({plan,busy,onReview,onBoundary}){
             h('p',{className:'wpb-rewrite-support'},'Leave a field blank to omit it from this replacement draft. Nonuniform limits require a separate review.'),
             action('Review future preferences',undefined,busy||!valid,'tonal',{type:'submit'})));
 }
+const topologyPriorityOptions=['maintenance','normal','high','specialization','primary'];
+const topologyDefaultPriority=m=>['traps','forearms','adductors','abductors','neck','lower_back'].includes(m)?'maintenance':'normal';
+function FutureTopologyEditor({plan,busy,onReview}){
+    const p=plan.preferences,recipe=plan.constructionRecipe;
+    const original={split:p.split,days:p.days,musclePriorities:p.musclePriorities??{}};
+    const [split,setSplit]=useState(original.split??''),[days,setDays]=useState(original.days??0);
+    const [priorities,setPriorities]=useState(()=>({...original.musclePriorities}));
+    const eligible=recipe?.kind==='automatic'&&recipe.input?.phases?.length===1&&
+        recipe.input.phases[0].phase==='hypertrophy_accumulation'&&plan.calendar?.mode==='flexible'&&
+        !!BUILDER_SPLITS[original.split]?.includes(original.days)&&p.musclePriorities!==undefined;
+    const completed=plan.weeks.every(w=>w.status==='completed'),choices=BUILDER_SPLITS[split]??[];
+    const changed=split!==original.split||days!==original.days||BUILDER_MUSCLES.some(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m)));
+    const updateSplit=v=>{setSplit(v);const options=BUILDER_SPLITS[v]??[];if(!options.includes(days))setDays(options[0]??0);};
+    return h('details',{'data-future-topology-editor':true},h('summary',null,'Split, frequency and muscle priorities'),
+        h('p',null,'Review new training at a completed productive block. This reconstructs future prescriptions; it never rewrites completed workouts. Recovery and phase reviews take priority.'),
+        !eligible?h('p',null,'This first reviewed reconstruction path requires a verified single-phase automatic hypertrophy recipe and flexible scheduling. Other configurations need a separate mapping review.'):
+        h('form',{onSubmit:e=>{e.preventDefault();if(completed&&changed&&choices.includes(days)&&!busy)onReview({split,days,musclePriorities:priorities});}},
+            !completed&&h('p',null,'Finish all current workouts before requesting reconstruction.'),
+            h('label',null,'Future weekly split',h(UiField,{as:'select',name:'topologySplit',value:split,disabled:busy,onChange:e=>updateSplit(e.target.value)},
+                Object.keys(BUILDER_SPLITS).map(k=>h('option',{key:k,value:k},publicSplitName(k))))),
+            h('label',null,'Future days per week',h(UiField,{as:'select',name:'topologyDays',value:String(days),disabled:busy,onChange:e=>setDays(Number(e.target.value))},
+                choices.map(n=>h('option',{key:n,value:String(n)},n)))),
+            h('div',{className:'wpb-rewrite-field-grid'},BUILDER_MUSCLES.map(m=>h('label',{key:m},label(m)+' priority',
+                h(UiField,{as:'select',name:'priority-'+m,value:priorities[m]??topologyDefaultPriority(m),disabled:busy,onChange:e=>setPriorities(old=>({...old,[m]:e.target.value}))},
+                    topologyPriorityOptions.map(k=>h('option',{key:k,value:k},label(k))))))),
+            changed&&h('div',{'data-topology-local-comparison':true},
+                h('p',null,publicSplitName(original.split)+' · '+original.days+' days → '+publicSplitName(split)+' · '+days+' days'),
+                BUILDER_MUSCLES.filter(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m))).map(m=>
+                    h('p',{key:m},label(m)+': '+label(original.musclePriorities[m]??topologyDefaultPriority(m))+' → '+label(priorities[m]??topologyDefaultPriority(m))))),
+            changed&&action('Reset topology choices',()=>{setSplit(original.split);setDays(original.days);setPriorities({...original.musclePriorities});},busy,'text',{type:'button'}),
+            action('Review future programming',undefined,busy||!completed||!changed||!choices.includes(days),'tonal',{type:'submit'})));
+}
+function FutureTopologyConsent({review,busy,onApply}){
+    const [accepted,setAccepted]=useState(false);
+    const t=review.proposal.transition,c=t.futureTopologyConsent;
+    return h('div',{'data-future-topology-consent':true},
+        h('h3',null,'Approve reconstructed future training'),
+        h('p',null,publicSplitName(c.before.split)+' · '+c.before.days+' days → '+publicSplitName(c.after.split)+' · '+c.after.days+' days'),
+        BUILDER_MUSCLES.filter(m=>(c.before.musclePriorities[m]??topologyDefaultPriority(m))!==(c.after.musclePriorities[m]??topologyDefaultPriority(m))).map(m=>
+            h('p',{key:m},label(m)+': '+label(c.before.musclePriorities[m]??topologyDefaultPriority(m))+' → '+label(c.after.musclePriorities[m]??topologyDefaultPriority(m)))),
+        h('p',{'data-topology-working-sets':true},c.workingSets.before+' → '+c.workingSets.after+' audited working sets'),
+        h('p',null,'Review the actual exercise roster, session times, direct and fractional muscle dose above. Completed training is retained.'),
+        h('label',null,h(UiField,{type:'checkbox',name:'futureTopologyConsent',checked:accepted,disabled:busy,onChange:e=>setAccepted(e.target.checked)}),'I approve the reviewed future programming and dose changes.'),
+        action('Apply reviewed future programming',()=>onApply({futureTopologyConsentFingerprint:t.futureTopologyConsentFingerprint}),busy||!accepted,'primary'));
+}
 function FutureIntentConsent({review,busy,onApply}){
     const [accepted,setAccepted]=useState(false);
     const t=review.proposal.transition,consent=t.futureIntentConsent;
@@ -3028,6 +3073,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             else setMessage(label(result.reason??'Future training requires review'));
         });
     };
+    const reviewFutureTopology=futureTopology=>{
+        setSettingsReview(null);
+        return run(()=>session.reviewFutureTopology({workspaceRevision:screen.workspaceRevision,futureTopology}),result=>{
+            if(result.status==='operation_review')setSettingsReview(result);
+            else setMessage(label(result.reason??'Future programming requires review'));
+        });
+    };
     const reviewCreation=choices=>{
         setSettingsReview(null);setBuilderFailure(null);
         return run(()=>session.reviewCreatePlan({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
@@ -3072,7 +3124,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     });
     const visibleSettings=settingsReview?.proposal.workspaceRevision===screen?.workspaceRevision&&
         (settingsReview?.proposal.sourcePlanId===screen?.selectedPlanId||settingsReview?.proposal.sourcePlanId===null)?settingsReview:null;
-    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','restart_archived','create_program','create_cycle','create_continuous','advance_continuous','advance_legacy_queued_round','advance_future_intent'].includes(visibleSettings.proposal.operation);
+    const reconstruction=visibleSettings&&['optimize','refresh','restart','duplicate','restart_archived','create_program','create_cycle','create_continuous','advance_continuous','advance_legacy_queued_round','advance_future_intent','advance_future_topology'].includes(visibleSettings.proposal.operation);
     const removalReview=visibleSettings?.proposal.operation==='remove_planned_deload';
     const volumeDecisionReview=visibleSettings?.proposal.operation==='resolve_volume_experiment';
     const queuedReview=visibleSettings?.proposal.operation==='advance_legacy_queued_round';
@@ -3339,6 +3391,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             ),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Future training preferences',h(FutureIntentEditor,{
             key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings,onBoundary:reviewFutureBoundary})),
+        v&&page==='Coach'&&v.mode.canConfigure&&section('Future programming',h(FutureTopologyEditor,{
+            key:'topology:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewFutureTopology})),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Coach'&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
@@ -3424,7 +3478,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 // Before rows are only shown when the matching source week is
                 // explicitly known for an in-place Optimize/Refresh.
                 const prior=['optimize','refresh'].includes(proposal.operation)&&v?.plan.id===proposal.sourcePlanId?
-                    v.plan.weeks.find(w=>w.absoluteWeek===d.week):null;
+                    v.plan.weeks.find(w=>w.absoluteWeek===d.week):proposal.operation==='advance_future_topology'?v?.plan.weeks.at(-1):null;
                 const fresh=['create_program','create_cycle','create_continuous'].includes(proposal.operation);
                 return h(UiCard,{key:d.week,className:'wpb-rewrite-card','data-reviewed-week-card':d.week,tabIndex:-1},
                     h('h3',null,'Week '+d.week+(reviewedWeek?' · '+phaseTitle(reviewedWeek.phase):'')),
@@ -3479,6 +3533,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
                             (d.availability?' · '+label(d.availability):'')))))),
             visibleSettings.proposal.transition?.adaptation?.action==='review_evidence_maintenance'&&h('p',{'data-evidence-maintenance-review':true},'This is a maintenance week with the same productive prescriptions. Two completed comparable productive weeks are still required before adaptive coaching. Review and approve this week to continue.'),
+            visibleSettings.proposal.operation==='advance_future_topology'?h(FutureTopologyConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
             visibleSettings.proposal.operation==='advance_future_intent'?h(FutureIntentConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
                 action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),

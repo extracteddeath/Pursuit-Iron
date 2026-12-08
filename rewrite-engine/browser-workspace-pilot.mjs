@@ -2648,8 +2648,80 @@ export async function runBrowserAutoCoachPilot(){
         check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action!=='add_superset').length===3&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
         check(liveSupersetEvidence&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='superset'),'alternating superset survives completed cold replay');liveSupersetEvidence.coldRecovery=true;
         check(liveRosterEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_roster').length===2,'whole exercise omission and restore events survive completed cold replay');liveRosterEvidence.coldRecovery=true;
+        const futureTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday});
         w=coachFinished;
-        return {coachJourney:true,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_HISTORY_CALENDAR:historyCalendarEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_FUTURE_TOPOLOGY:futureTopologyEvidence,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_HISTORY_CALENDAR:historyCalendarEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
+}
+
+
+// Real persisted review/consent journey using the accepted six-workout topology fixture.
+async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday}){
+    const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+    const n=normalizeBuilderChoices({name:'Topology fixture',operation:'create_continuous',experience:'novice',volumeApproach:'minimalist',
+        split:'full_body',count:3,minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:false,automaticPairing:'none',
+        strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:2}],anchors:[],excludedExerciseIds:[],preset:'auto_coach',goal:'manual'});
+    check(n.status==='builder_ready','topology builder fixture');
+    let w=await store.read();const planId='browser-topology';
+    const made=await controller.reviewPlan({operation:'create_continuous',expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',newPlanId:planId,
+        preferences:n.preferences,configuration:n.configuration,construction:{kind:'automatic',preferences:n.preferences,input:{...n.input,catalog:EXERCISES}},
+        calendar:n.calendar,recordConstructionRecipe:true});
+    check(made.status==='operation_review','topology create '+JSON.stringify(made).slice(0,3000));
+    check((await controller.acceptPlan(made,{accepted:true,fingerprint:made.approvalFingerprint},'browser-topology-create')).status==='transaction_committed','topology plan committed');
+    w=await store.read();
+    for(const [i,today] of ['2026-12-01','2026-12-03','2026-12-05','2026-12-08','2026-12-10','2026-12-12'].entries()){
+        const p=w.plans.find(p=>p.id===planId),next=calendarToday(p,today).next,day=p.weeks.find(x=>x.id===next.weekId).sessions.find(x=>x.dayId===next.dayId);
+        const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:next.id,
+            workoutId:'browser-topology-workout-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'topology-gym',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:500,increment:2.5},calibrationLoad:50}))});
+        check(started.status==='training_ready','topology workout start '+JSON.stringify(started).slice(0,3000));w=await store.read();
+        const event=async(type,extra={})=>{const a=w.activeWorkout,r=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
+            id:'browser-topology-'+i+'-'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            check(r.status==='training_ready','topology event '+JSON.stringify(r).slice(0,3000));w=await store.read();};
+        for(const row of w.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+        await event('finish');
+    }
+    let serial=0;
+    const ui=createTrainingScreenSession(controller,{today:()=> '2026-12-13',clock:()=>({timebaseId:'topology-ui',wallMs:Date.parse('2026-12-13T12:00Z'),elapsedMs:0}),newId:()=> 'topology-ui-'+(++serial)});
+    await ui.select(planId);const before=await store.read(),p=before.plans.find(p=>p.id===planId);
+    const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+    const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
+    const wait=async(fn,msg)=>{const end=performance.now()+20000;while(performance.now()<end){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-6000));};
+    const select=(el,v)=>{el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));};
+    try{
+        root.render(createElement(RewriteTrainingScreen,{session:ui}));
+        await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+        (await wait(()=>button('Open coaching workspace'),'open topology Coach')).click();
+        const editor=await wait(()=>host.querySelector('[data-future-topology-editor]'),'topology editor');editor.open=true;
+        const form=editor.querySelector('form');check(form,'eligible topology form');
+        const edit=async()=>{select(form.elements.topologySplit,'upper_lower');await wait(()=>form.elements.topologySplit.value==='upper_lower','split edit');
+            select(form.elements.topologyDays,'4');select(form.elements['priority-biceps'],'high');
+            await wait(()=>host.querySelector('[data-topology-local-comparison]')?.textContent.includes('Biceps: Normal → High'),'local priority comparison');};
+        await edit();(await wait(()=>button('Reset topology choices'),'reset topology')).click();
+        await wait(()=>!host.querySelector('[data-topology-local-comparison]'),'local topology reset');
+        check(same(before,await store.read()),'topology local edits read only');
+        await edit();
+        const review=async()=>{(await wait(()=>button('Review future programming'),'review topology')).click();
+            await wait(()=>host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','topology reviewed');};
+        await review();check(same(before,await store.read()),'topology review read only');
+        check(host.querySelector('[data-topology-working-sets]').textContent.includes('51 → 55')&&host.querySelector('[data-reviewed-week-card]'),'exact executable topology comparison');
+        check(!button('Apply reviewed future programming'),'topology separate consent required');
+        (await wait(()=>button('Cancel review'),'cancel topology')).click();await wait(()=>!host.querySelector('[data-future-topology-consent]'),'cancel settled');
+        check(same(before,await store.read()),'topology cancellation read only');
+        await review();host.querySelector('input[name="futureTopologyConsent"]').click();
+        (await wait(()=>button('Apply reviewed future programming'),'apply topology')).click();
+        await wait(()=>button('Undo last settings change')&&!host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','topology applied');
+        const after=await store.read(),next=after.plans.find(p=>p.id===planId);
+        check(next.preferences.split==='upper_lower'&&next.preferences.days===4&&next.preferences.musclePriorities.biceps==='high'&&next.weeks.at(-1).audit.workingSets===55&&
+            same(next.weeks.slice(0,-1),p.weeks)&&same(after.finishedWorkouts,before.finishedWorkouts)&&same(after.coachingReceipts,before.coachingReceipts)&&
+            same(after.plans.filter(x=>x.id!==planId),before.plans.filter(x=>x.id!==planId)),'topology actual apply and exact history');
+        (await wait(()=>button('Undo last settings change'),'undo topology')).click();
+        await wait(()=>!button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','topology undo settled');
+        const undone=await store.read(),restored=undone.plans.find(p=>p.id===planId);
+        check(same(restored.preferences,p.preferences)&&same(restored.weeks,p.weeks)&&same(restored.constructionRecipe,p.constructionRecipe)&&same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'topology exact undo');
+        const evidence={review:true,cancel:true,consent:true,applied:true,undo:true,historyUnchanged:true,previousSets:51,nextSets:55,days:4,localReset:true};
+        console.log('M3E_FUTURE_TOPOLOGY',JSON.stringify(evidence));return evidence;
+    }finally{root.unmount();host.remove();}
 }

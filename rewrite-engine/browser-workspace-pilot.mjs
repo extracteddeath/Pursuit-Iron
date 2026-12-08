@@ -1194,6 +1194,19 @@ export async function runBrowserWorkspacePilot(){
             // Exercise the actual management UI on the already swapped plan,
             // with no extra reconstruction loop. Inspect the review and cancel.
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const jumpLinks=await waitAuto(()=>autoHost.querySelector('[data-program-section-directory]'),'program section directory');
+            const jumpKeys=[...jumpLinks.querySelectorAll('[data-program-section-link]')].map(b=>b.dataset.programSectionLink);
+            check(['cycle','week','management','schedule','create'].every(k=>jumpKeys.includes(k))&&
+                new Set(jumpKeys).size===jumpKeys.length,'exact available program section shortcuts');
+            for(const key of jumpKeys){
+                const link=jumpLinks.querySelector('[data-program-section-link="'+key+'"]');
+                const target=autoHost.querySelector('[data-program-section="'+key+'"]');
+                check(target&&link&&!link.disabled,'program navigation has real destination '+key);
+                link.click();
+                await waitAuto(()=>document.activeElement===target,'program jump focus '+key);
+                check(same(swapped,await store.read()),'program section navigation is read-only');
+            }
+            console.log('M3E_PROGRAM_SECTION_NAVIGATION',JSON.stringify({sections:jumpKeys,focus:true,readOnly:true,allEditorsMounted:true}));
             const weekSelector=await waitAuto(()=>autoHost.querySelector('[data-program-edit-week]:not(:disabled)'),'program week editor selector');
             const alternatives=[...weekSelector.options].filter(o=>o.value!==weekSelector.value&&plan.weeks.some(w=>w.id===o.value&&w.status==='planned'));
             if(alternatives.length){

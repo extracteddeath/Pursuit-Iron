@@ -59,7 +59,8 @@ function ManualTargetFields({exercise,unit,busy}){
         }));
 }
 const target=t=>t?`${t.load} ${t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
-const section=(title,children)=>h(UiCard,{as:'section',className:'wpb-rewrite-card'},
+const section=(title,children,sectionKey)=>h(UiCard,{as:'section',className:'wpb-rewrite-card',
+    ...(typeof sectionKey==='string'?{'data-program-section':sectionKey,tabIndex:-1,'aria-label':title}:{})},
     h(UiSectionTitle,null,title),children);
 // Presentation of controller-owned prescriptions; no legacy calculation or inferred loads.
 const exerciseName=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
@@ -3373,6 +3374,24 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(destination)changePage(destination,'directory');
         else if(key!=='reminders'&&Object.hasOwn(SETTINGS_TITLES,key))changePage('Settings',key);
     };
+    const programSections=[
+        ...(v?.mode.coaching?[['coach','Continuous coaching','Future blocks and coaching permissions',Activity]]:[]),
+        ...(v?[['cycle','Program and cycle','Inspect blocks and compare planned volume',Layers],
+            ['week','Edit a training week','Exercise order, prescriptions, rest and pairing',Pencil],
+            ['management','Program management','Rename, Optimize, Refresh or copy',Settings2],
+            ...(screen.hasArchivedLoadReference?[['archive','Original archived plan','Review archived restart options',HistoryIcon]]:[]),
+            ...(finalRecovery?[['deload','Final deload','Review removal of the unissued recovery block',Clock]]:[]),
+            ['schedule','Training schedule','Availability and scheduling preferences',Clock]]:[]),
+        ['create',hasBuilderDraft?'Resume plan draft':'Create training plan','Build a separate program or cycle',Target]
+    ];
+    const jumpProgramSection=key=>{
+        const root=trainingRoot.current,anchor=root?.querySelector('[data-program-section="'+key+'"]');
+        if(!anchor||busy||visibleSettings)return;
+        const chrome=root.querySelector('.wpb-rewrite-chrome');
+        root.scrollTop=Math.max(0,root.scrollTop+anchor.getBoundingClientRect().top-root.getBoundingClientRect().top-
+            (chrome?.getBoundingClientRect().height??0)-12);
+        anchor.focus({preventScroll:true});
+    };
     const parentPage=settingsPanel||fromSettingsDirectory?'Settings':{Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
         h('main',{ref:trainingRoot,onPointerDownCapture:page==='Workout'?dismissWorkoutNumericSelection:undefined,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
@@ -3520,9 +3539,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             onPlan:()=>changePage('Plan'),onProgram:()=>changePage('Program'),onWorkout:()=>changePage('Workout')}),
         page==='Coach'&&v&&!v.mode.coaching&&section('Continuous coaching',h('div',null,
             h('p',null,'This plan does not have an active continuous coaching configuration.'),action('Program management',()=>changePage('Program'),busy))),
+        screen&&managingProgram&&h(UiCard,{className:'wpb-you-settings-group','data-program-section-directory':true,'aria-label':'Program sections'},
+            programSections.map(([key,headline,supporting,Icon])=>h(UiListItem,{key,className:'wpb-you-settings-row',
+                disabled:busy||!!visibleSettings,'data-program-section-link':key,onClick:()=>jumpProgramSection(key),
+                leading:h(Icon,{size:18,'aria-hidden':true}),headline,supporting,
+                trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))),
         v&&managingProgram&&v.mode.coaching&&section(v.mode.presetTitle,h('div',null,
             h('p',null,'Review your training evidence, future block decisions and coaching permissions in one place.'),
-            action('Open coaching workspace',()=>changePage('Coach'),busy,'primary',{'data-rewrite-destination':'Coach'}))),
+            action('Open coaching workspace',()=>changePage('Coach'),busy,'primary',{'data-rewrite-destination':'Coach'})),'coach'),
         v&&managingProgram&&section('Program and cycle',h('div',null,
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
                 v.mode.customized&&h(UiTag,null,'Custom permissions')),
@@ -3543,9 +3567,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         'Observed: '+b.observedAverageWorkingSets+' working sets/week'),
                     h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
-                        .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week')))))))))),
+                        .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week')))))))),'cycle'),
         screen&&managingProgram&&section('Create training plan',
-            action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary')),
+            action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary'),'create'),
         creatingPlan&&h('div',{className:'wpb-rewrite-creation'},
             !visibleSettings&&h(BuilderForm,{busy,onReview:reviewCreation,failedReview:builderFailure,today:v?.calendar?.today,personalOptions:screen.personalExerciseOptions??[],
                 choices:builderDraft?.choices??DEFAULT_BUILDER_CHOICES,setChoices:update=>editBuilderDraft('choices',DEFAULT_BUILDER_CHOICES,update),
@@ -3574,7 +3598,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 v.plan.continuous&&v.plan.customCatalogSnapshots&&week.phase==='recovery'?
                     h('p',{'data-personal-continuous-pairing-protected':true},'Recovery pairing follows the reviewed productive baseline. Finish recovery before editing future productive groups.'):
                     h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})):
-                h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.'))),
+                h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.')),'week'),
         v&&managingProgram&&section('Program management',h('div',null,
             h(ProgramNameEditor,{key:'name:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
             v.plan.constructionRecipe?
@@ -3590,16 +3614,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             action(label(op),()=>reviewReconstruction(op),busy||!!active||!!visibleSettings,'tonal',{key:op}))))):
                 screen.hasArchivedConstructionReference?
                     h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
-                    h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.'))),
+                    h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.')),'management'),
         v&&managingProgram&&screen.hasArchivedLoadReference&&section('Original archived plan',
-            h(ArchivedRestartReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction})),
+            h(ArchivedRestartReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction}),'archive'),
         v&&managingProgram&&finalRecovery&&section('Final deload',h('div',null,
             h('p',null,'Review removal of the final unissued recovery block. Completed training stays intact; dependent or protected work cannot be removed.'),
             action('Review final deload removal',()=>reviewSettings({kind:'remove_planned_deload',
                 deload:{blockId:lastPlanWeek.blockId,reason:'Athlete chose to remove the final deload'}}),
-                busy||!!active||!!visibleSettings,'tonal'))),
+                busy||!!active||!!visibleSettings,'tonal')),'deload'),
         v&&managingProgram&&section('Training schedule',h(ScheduleSettings,{
-            key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
+            key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'schedule'),
         v&&page==='Coach'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
             section('Next training block',h('div',null,
                 h('p',null,'Review your actual completed training before continuing. Recovery and phase changes require approval.'),

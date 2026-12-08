@@ -614,6 +614,9 @@ export async function runBrowserWorkspacePilot(){
             check(host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'visual workout shows exact issued row count');
             const rail=[...host.querySelectorAll('.wpb-ex-nav-step')];
             const slots=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];
+            const visibleSlotRows=()=>[...host.querySelectorAll('[data-workout-slot]:not([hidden])')];
+            check(visibleSlotRows().length===w.activeWorkout.rows.filter(r=>r.identity.slotId===slots[0]).length&&
+                visibleSlotRows().every(el=>el.dataset.workoutSlot===slots[0]),'normal workout shows exactly the selected exercise');
             check(rail.length===slots.length&&rail.every((b,i)=>{
                 const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===slots[i]&&r.kind==='working');
                 return b.querySelector('.wpb-ex-nav-count')?.textContent===rows.filter(r=>r.status==='performed').length+'/'+rows.length;
@@ -662,17 +665,23 @@ export async function runBrowserWorkspacePilot(){
                 const next=await waitFor(()=>host.querySelector('[data-workout-next-exercise]:not(:disabled)'),'workout dock next exercise');
                 check(next.textContent.includes(railButtons[manuallySelected].querySelector('.wpb-ex-nav-name')?.textContent?.trim()??'Next exercise'),'dock exposes the upcoming exercise');
                 next.click();
-                await waitFor(()=>railButtons[manuallySelected].getAttribute('aria-current')==='step','manual exercise selection');
+                await waitFor(()=>railButtons[manuallySelected].getAttribute('aria-current')==='step'&&
+                    visibleSlotRows().length>0&&visibleSlotRows().every(el=>el.dataset.workoutSlot===slotOrder[manuallySelected]),'manual exercise selection');
+                railButtons[focusedIndex].click();
+                await waitFor(()=>visibleSlotRows().every(el=>el.dataset.workoutSlot===clockRow.identity.slotId)&&loggingForm.elements.rir.value==='2','return restores unsaved effort draft');
+                check(loggingForm.isConnected,'ordinary exercise selection retains the exact mounted form');
+                railButtons[manuallySelected].click();
+                await waitFor(()=>railButtons[manuallySelected].getAttribute('aria-current')==='step','browse second exercise again');
             }
             (await waitFor(()=>button('Focus mode'),'focus control')).click();
-            await waitFor(()=>button('Show all exercises')&&host.querySelector('[data-workout-focus="focused"]'),'focused workout');
+            await waitFor(()=>button('Exit focus mode')&&host.querySelector('[data-workout-focus="focused"]'),'focused workout');
             check([...exerciseRail.querySelectorAll('button')].findIndex(b=>b.getAttribute('aria-current')==='step')===focusedIndex,
                 'focus highlights executable slot even after manually browsing another exercise');
             check([...host.querySelectorAll('[data-row-id]')].every(e=>w.activeWorkout.rows.find(r=>r.id===e.dataset.rowId)?.identity.slotId===clockRow.identity.slotId),
                 'focus displays only current slot without changing issuance');
             check(host.querySelector('[data-workout-dock-log]')?.textContent==='Log set','focus dock exposes the existing native set submit path');
-            (await waitFor(()=>button('Show all exercises'),'exit focus')).click();
-            await waitFor(()=>host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'all rows restored');
+            (await waitFor(()=>button('Exit focus mode'),'exit focus')).click();
+            await waitFor(()=>host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'normal canvas drafts restored');
             if(manuallySelected>=0)check([...exerciseRail.querySelectorAll('button')].findIndex(b=>b.getAttribute('aria-current')==='step')===manuallySelected,
                 'leaving focus restores the previous browsed exercise');
             check(same(w,await store.read()),'focus mode is presentation only');
@@ -681,7 +690,9 @@ export async function runBrowserWorkspacePilot(){
             check(tools.every(t=>t.querySelector('[data-workout-tool="warm"]').disabled&&t.querySelector('[data-workout-tool="ss"]').disabled&&
                 !t.querySelector('[data-workout-tool="pin"]').disabled&&!t.querySelector('[data-workout-tool="session-note"]').disabled),
                 'unsupported live edits remain disabled and original notes stay available');
-            const firstTools=tools[0];
+            exerciseRail.querySelectorAll('button')[focusedIndex].click();
+            await waitFor(()=>visibleSlotRows().length>0&&visibleSlotRows().every(el=>el.dataset.workoutSlot===clockRow.identity.slotId),'return to first exercise tools');
+            const firstTools=visibleSlotRows()[0].querySelector('.wpb-workout-tools');
             firstTools.querySelector('[data-workout-tool="pin"]').click();
             await waitFor(()=>host.querySelector('[data-workout-notes]')&&host.querySelector('[data-note-scope]')?.value===w.activeWorkout.rows[0].identity.exerciseId,'original exercise note opens exact scope');
             (await waitFor(()=>button('Back to workout'),'return from original exercise notes')).click();
@@ -1407,7 +1418,7 @@ export async function runBrowserAutoCoachPilot(){
             check(!pairRow(pairOrder[1])?.querySelector('form')&&pairRow(pairOrder[1])?.querySelector('[data-group-order-blocked]'),
                 'out of sequence member blocked before first set');
             (await pairWait(()=>pairButton('Focus mode'),'paired focus')).click();
-            await pairWait(()=>pairButton('Show all exercises'),'focus enabled');
+            await pairWait(()=>pairButton('Exit focus mode'),'focus enabled');
             tick(35000);
             const firstPair=await submit(pairOrder[0]);
             await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'focus alternates to second exercise');

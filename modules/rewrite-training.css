@@ -373,3 +373,10 @@
 .wpb-rewrite-library-result-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--pi-m3-space-8);flex-wrap:wrap}
 .wpb-rewrite-library-result-bar>button{min-height:var(--pi-m3-touch-min)}
 @media(forced-colors:active){.wpb-rewrite-cycle-row[data-current-block="true"]{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* Original WorkoutSession presents one exercise at a time. Hidden issued
+   rows retain their uncontrolled drafts but never participate in layout. */
+#root .wpb .wpb-rewrite-workout-rows>.wpb-rewrite-logger-item[hidden]{display:none!important}
+.wpb-rewrite-workout-progress>progress{order:-1;flex-basis:100%}
+.wpb-rewrite-workout-progress{padding-block:var(--pi-m3-space-4)}
+.wpb-rewrite-workout-display{margin-block:var(--pi-m3-space-4)}

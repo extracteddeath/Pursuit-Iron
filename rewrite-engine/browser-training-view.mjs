@@ -2005,6 +2005,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const omittedWorking=workingRows.length-remainingWorking-completedWorking;
     const canFinishWorkout=active&&!busy&&!active.rows.some(row=>row.status==='pending');
     const focusRow=nextWorkoutFocusRow(active);
+    // A resolved set may change the next executable slot (including paired
+    // sequences). Follow that controller projection, not an index increment.
+    // Manual browsing remains stable while the executable row is unchanged.
+    useLayoutEffect(()=>{if(focusRow)setRailSlot(null);},[active?.workoutId,focusRow?.id]);
     // Keep view-only focus state scoped to the actual workout. Never
     // scroll or reset a draft in response to a clock tick or a revision.
     useLayoutEffect(()=>{
@@ -2034,13 +2038,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const focusGroup=focusRow?groupFor(active,focusRow.id):null;
     const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
     const railRows=active?[...new Set(active.rows.map(r=>r.identity.slotId))].map(slot=>{const rows=active.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working');const first=active.rows.find(r=>r.identity.slotId===slot);return {id:slot,name:exerciseName(first.identity.exerciseId),workingSets:rows.length,completedSets:rows.filter(r=>r.status==='performed').length};}):[];
-    const selectedWorkoutIndex=Math.max(0,railRows.findIndex(r=>r.id===(focusMode?focusRow?.identity.slotId:(railRows.some(row=>row.id===railSlot)?railSlot:focusRow?.identity.slotId))));
+    const automaticSlot=focusRow?.identity.slotId??railRows.at(-1)?.id;
+    const selectedWorkoutIndex=Math.max(0,railRows.findIndex(r=>r.id===(focusMode?automaticSlot:(railRows.some(row=>row.id===railSlot)?railSlot:automaticSlot))));
+    const selectedWorkoutSlot=railRows[selectedWorkoutIndex]?.id;
     const chooseWorkoutExercise=index=>{
         if(!active||busy||pending.current)return;
         const slot=railRows[index]?.id;if(!slot)return;
         fullWorkoutPosition.current=null;pendingFocusScroll.current=null;setRailSlot(slot);setFocusMode(false);
         requestAnimationFrame(()=>{
-            const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]')??[])].find(el=>el.dataset.workoutSlot===slot);
+            const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]:not([hidden])')??[])].find(el=>el.dataset.workoutSlot===slot);
             if(root&&row)root.scrollTop+=row.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-8;
         });
     };
@@ -2974,14 +2980,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',{className:'wpb-m3-workout-logger'},
-            h(WorkoutExerciseRail,{data:railRows,exIdx:selectedWorkoutIndex,disabled:busy,onSelect:chooseWorkoutExercise}),
             h('div',{className:'wpb-rewrite-workout-progress'},
                 h('strong',null,completedWorking+' of '+workingRows.length+' working sets logged'),
                 h('p',null,remainingWorking+' remaining'+(omittedWorking?' · '+omittedWorking+' skipped or omitted':'')),
                 h('progress',{value:workingRows.length-remainingWorking,max:Math.max(1,workingRows.length),'aria-label':'Working sets resolved, including omissions'})),
-            
+            h(WorkoutExerciseRail,{data:railRows,exIdx:selectedWorkoutIndex,disabled:busy,onSelect:chooseWorkoutExercise}),
             h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display','data-workout-focus':focusMode?'focused':'all'},
-                action(focusMode?'Show all exercises':'Focus mode',toggleWorkoutFocus,busy,'tonal',{'aria-pressed':focusMode}),
+                action(focusMode?'Exit focus mode':'Focus mode',toggleWorkoutFocus,busy,'tonal',{'aria-pressed':focusMode}),
                 h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length),
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
@@ -2989,18 +2994,21 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             screen.view.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
             h('div',{className:'wpb-workout-scroll wpb-rewrite-workout-canvas'},
                 !focusMode&&h(OriginalWorkoutLineup,{data:railRows,exIdx:selectedWorkoutIndex,doneSets:completedWorking,totalSets:workingRows.length,onSelect:chooseWorkoutExercise,disabled:busy}),
-                h('div',{className:'wpb-rewrite-workout-rows'},visibleRows.map((row,index)=>{
-                const id=row.identity.exerciseId,first=visibleRows.findIndex(r=>r.identity.exerciseId===id)===index;
+                h('div',{className:'wpb-rewrite-workout-rows','data-selected-workout-slot':selectedWorkoutSlot},visibleRows.map((row,index)=>{
+                const id=row.identity.exerciseId;
                 const previous=row.kind==='working'?active.rows.find(r=>r.kind==='working'&&r.status==='performed'&&
                     r.position===row.position-1&&r.identity.slotId===row.identity.slotId&&
                     r.identity.gymId===row.identity.gymId&&r.identity.equipmentInstanceId===row.identity.equipmentInstanceId&&
                     r.identity.attachmentId===row.identity.attachmentId&&r.target.unit===row.target.unit):null;
-                const notes=first?(screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===id):[];
                 const issued=active.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId);
                 const firstSlot=visibleRows.find(r=>r.identity.slotId===row.identity.slotId)?.id===row.id;
+                const notes=firstSlot?(screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===id):[];
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
-                return h('div',{key:row.id,'data-workout-slot':row.identity.slotId,className:'wpb-rewrite-logger-item'},
-                    (index===0||visibleRows[index-1]?.identity.slotId!==row.identity.slotId)&&h('h2',{className:'wpb-rewrite-logger-exercise'},exerciseName(id)),
+                // Normal mode keeps other exact row drafts mounted but hidden from
+                // layout, keyboard and accessibility. Only the selected exercise is visible,
+                // as in production WorkoutSession. The engine still owns all issued rows.
+                return h('div',{key:row.id,'data-workout-slot':row.identity.slotId,hidden:row.identity.slotId!==selectedWorkoutSlot,className:'wpb-rewrite-logger-item'},
+                    firstSlot&&h('h2',{className:'wpb-rewrite-logger-exercise'},exerciseName(id)),
                     firstSlot&&h('p',{className:'wpb-m3-workout-slot-context'},(()=>{const rows=active.rows.filter(r=>r.identity.slotId===row.identity.slotId&&r.kind==='working');const next=rows.find(r=>r.status==='pending');return next?'Set '+next.position+' of '+rows.length+' · '+rows.filter(r=>r.status==='performed').length+' logged':rows.filter(r=>r.status==='performed').length+' of '+rows.length+' working sets logged';})()),
                     firstSlot&&h(OriginalWorkoutTools,{disabled:busy,tools:[
                         {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:true,unavailableReason:'Issued warm-up editing is not yet connected'},
@@ -3012,7 +3020,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         {k:'progression',label:'Review workout coaching',icon:TrendingUp,hidden:!issued?.livePolicy||!pendingWorking,on:()=>loadWorkoutAdvice(row.identity.slotId)},
                         {k:'plates',label:'Plates',icon:Dumbbell,hidden:!pendingWorking||!(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)),on:()=>openCalculator('plates',pendingWorking)}
                     ]}),
-                    first&&h('div',{'data-workout-exercise-notes':id},
+                    firstSlot&&notes.length>0&&h('div',{'data-workout-exercise-notes':id},
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text)))),
                     firstSlot&&issued&&h('details',{className:'wpb-rewrite-logger-guidance'},h('summary',null,'Why this prescription?'),h(PrescriptionExplanation,{exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)})),

@@ -515,7 +515,11 @@ try{
                         ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button'),...dock.querySelectorAll('button')];
                     const lineup=logger.querySelector('.wpb-workout-side');
                     const lineupShown=!!lineup&&getComputedStyle(lineup).display!=='none';
-                    return {lineupShown,lineupInside:!lineupShown||box(lineup).right<=innerWidth+1,
+                    const canvas=logger.querySelector('[data-selected-workout-slot]');
+                    const shown=[...canvas.querySelectorAll('[data-workout-slot]')].filter(el=>box(el).height>0);
+                    return {singleExercise:shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot),
+                        hiddenRows:[...canvas.querySelectorAll('[data-workout-slot][hidden]')].every(el=>box(el).height===0),
+                        lineupShown,lineupInside:!lineupShown||box(lineup).right<=innerWidth+1,
                         lineupMatches:!!lineup&&lineup.querySelectorAll('button').length===logger.querySelectorAll('.wpb-ex-nav-step').length&&lineup.querySelector('[aria-current="step"]')?.getAttribute('aria-label')?.includes('working sets completed'),
                         firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
                         undersizedControls:controls.filter(el=>Math.min(box(el).width,box(el).height)<48).map(el=>({name:el.getAttribute('aria-label')||el.name||el.textContent,classes:el.className,width:box(el).width,height:box(el).height})),
@@ -536,6 +540,7 @@ try{
                     assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader&&layout.clockInHeader&&layout.compactHeader&&layout.noIdleRest&&layout.nextExerciseNamed&&layout.dockInFlow&&layout.noCompetingPrimaryNav,JSON.stringify({width,layout}));
                     assert.ok(layout.firstFour.every(offset=>offset<=1)&&layout.minimumTouch>=48,JSON.stringify({width,layout}));
                     assert.ok(layout.lineupMatches&&layout.lineupInside&&layout.lineupShown===(width>=800),JSON.stringify({width,layout}));
+                    assert.ok(layout.singleExercise&&layout.hiddenRows,JSON.stringify({width,layout}));
                     assert.ok(layout.firstSetBottom<=layout.viewportHeight,JSON.stringify({width,layout}));
                     layouts.push({width,...layout});
                     if(width!==393)await capture(page,route+'-active-workout-'+width);
@@ -551,6 +556,23 @@ try{
                 await page.waitForFunction(id=>document.getElementById(id).hidden,{},optionPanel);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
                 console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
+                const exerciseRail='[aria-label="Workout exercises"]';
+                const railCount=await page.$eval(exerciseRail+' button',nodes=>nodes.length);
+                if(railCount>1){
+                    const initial=await page.$eval(exerciseRail+' [aria-current="step"]',el=>[...el.parentElement.children].indexOf(el));
+                    const alternate=initial===0?1:0;
+                    await page.click(exerciseRail+' button:nth-child('+(alternate+1)+')');
+                    await page.waitForFunction((selector,index)=>{
+                        const rail=document.querySelector(selector),selected=rail.querySelector('[aria-current="step"]');
+                        const canvas=document.querySelector('[data-selected-workout-slot]');
+                        return [...rail.children].indexOf(selected)===index&&[...canvas.querySelectorAll('[data-workout-slot]:not([hidden])')].every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot&&el.getBoundingClientRect().height>0);
+                    },{},exerciseRail,alternate);
+                    await capture(page,'recommended-selected-exercise');
+                    await page.click(exerciseRail+' button:nth-child('+(initial+1)+')');
+                    await page.waitForFunction((selector,index)=>[...document.querySelector(selector).children].indexOf(document.querySelector(selector+' [aria-current="step"]'))===index,{},exerciseRail,initial);
+                    assert.deepEqual((await snapshot()).workspace,started.workspace,'ordinary exercise selection changes no issued rows or clock');
+                    console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount,selection:true,sourceUnchanged:true}));
+                }
 
                 const layoutOf=()=>page.evaluate(async()=>{
                     const {m3eLayout}=await import('/modules/m3e-foundation.js');

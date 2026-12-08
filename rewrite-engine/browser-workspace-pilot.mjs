@@ -2239,12 +2239,21 @@ export async function runBrowserWorkspacePilot(){
                             forged.equipment.find(b=>b.slotId===first.slotId).restoration.productiveReceiptId='forged-productive-receipt';
                             const rejected=await controller.start(forged);
                             check(rejected.status!=='training_ready'&&same(live,await store.read()),'forged productive receipt cannot issue');
+                            const customApprovals=approvals.filter(b=>day.exercises.some(e=>e.slotId===b.slotId&&e.exerciseId.startsWith('custom:')));
+                            for(const custom of customApprovals){
+                                const invalid=structuredClone(preview.request);
+                                invalid.equipment.find(b=>b.slotId===custom.slotId).restoration.recoveryReceiptId='forged-custom-recovery-receipt';
+                                const denied=await controller.start(invalid);
+                                check(denied.reason==='CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH'&&same(live,await store.read()),
+                                    'custom restoration forged recovery receipt refused '+JSON.stringify(denied).slice(0,3000));
+                            }
                             // Fixture explicitly accepts the exact reviewed request. Do
                             // not substitute the prior weight or manufacture readiness.
                             started=await controller.start(preview.request);
                             check(started.status==='training_ready'&&same(preview.rows,started.workspace.activeWorkout.rows),
                                 'accepted restoration issuance equals reviewed rows '+JSON.stringify(started).slice(0,8000));
                             restorationStarts.push({review:true,unreviewedRefused:true,forgeryRefused:true,exactRows:true,approvals:approvals.length,
+                                customApprovals:customApprovals.length,customForgeryRefused:true,
                                 firstSlot:refused.detail.slotId,priorFirstLoad:refused.detail.reviewed.evidence.priorFirstLoad,
                                 reviewedFirstLoad:refused.detail.reviewed.evidence.selectedFirstLoad});
                         }else started=await controller.start(startRequest);
@@ -2573,8 +2582,9 @@ export async function runBrowserWorkspacePilot(){
                 const restoredDone=await executeBlock('strength_accumulation',3,{namespace:'restored-',allowCapacityRefusal});
                 if(restoredDone.capacityRefusal)return {capacityRefusal:restoredDone.capacityRefusal,hardWindowWorkouts:6,
                     recoveryWorkouts:3,sets:[baseline.audit.workingSets,week.audit.workingSets,restoredWeek.audit.workingSets],replays};
-                check(restoredDone.restorationStarts.length===3&&restoredDone.restorationStarts.every(x=>x.review&&x.unreviewedRefused&&x.forgeryRefused&&x.exactRows),
-                    'all three restored strength workouts have explicit exact start reviews');
+                check(restoredDone.restorationStarts.length===3&&restoredDone.restorationStarts.every(x=>x.review&&x.unreviewedRefused&&x.forgeryRefused&&x.exactRows&&x.customForgeryRefused)&&
+                    restoredDone.restorationStarts.some(x=>x.customApprovals>0),
+                    'all three restored strength workouts have explicit exact start reviews, including personal exercise approval');
                 const bridge=await session.reviewNextBlock({workspaceRevision:restoredDone.state.revision});
                 check(bridge.status==='renewal_review_ready'&&bridge.action==='review_evidence_maintenance'&&same(restoredDone.state,await store.read()),
                     'strength post-recovery evidence bridge '+JSON.stringify(bridge).slice(0,16000));

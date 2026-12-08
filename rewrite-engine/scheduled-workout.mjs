@@ -228,7 +228,10 @@ function startWorkout(workspace,request,shadow){
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
         const customCatalog=source.customCatalogSnapshots?.find(x=>x.entry.id===e.exerciseId);
-        if(customCatalog&&(b.manualPrescription!==undefined||b.manualInventory!==undefined||b.restoration!==undefined||b.strengthBasis!==undefined))
+        const customRestorationRequested=!!customCatalog&&b.restoration!==undefined;
+        if(customCatalog&&(b.manualPrescription!==undefined||b.manualInventory!==undefined||b.strengthBasis!==undefined||
+            customRestorationRequested&&(!plan.continuous||week.coachRecoveryDecision?.policyVersion!=='coach-recovery-decision-v1'||
+                week.coachRecoveryDecision.action!=='review_productive_restoration')))
             return fail('CUSTOM_PLANNED_ORDINARY_EXACT_STOCK_REQUIRED',e.slotId);
         const legacyAdvanced=p?.legacyRepRangeException!==undefined||p?.legacyAdvancedProgression!==undefined;
         if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'&&!legacyAdvanced||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
@@ -401,7 +404,8 @@ function startWorkout(workspace,request,shadow){
         // recovery exposure on this stock. Offer that pair in the read-only
         // start preview; do not grant arbitrary or cross-plan restoration.
         const decision=week.coachRecoveryDecision;
-        if(b.restoration===undefined&&decision?.action==='review_productive_restoration'&&
+        let reviewedCustomRestoration=null;
+        if((b.restoration===undefined||customRestorationRequested)&&decision?.action==='review_productive_restoration'&&
             returnHistory.status==='ordinary_history'&&!accessoryBoundary&&!returning&&!temporaryRequest&&!request.shortSession){
             const matching=history.filter(r=>r.unit===inventory.unit&&
                 ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity?.[k]===identity[k]))
@@ -414,22 +418,33 @@ function startWorkout(workspace,request,shadow){
                 recovery.completedAt>productive.completedAt&&recovery.completedAt<=decision.asOf&&
                 matching[1]?.completedAt!==recovery.completedAt&&
                 [recovery,productive].every(r=>workspace.finishedWorkouts?.some(w=>w.workoutId===r.workoutId)&&
-                    !checkKnownEvidence(identity,inventory.unit,r.receiptId))){
+                    !checkKnownEvidence(identity,inventory.unit,r.receiptId))&&
+                (!customCatalog||plan.continuous&&decision.policyVersion==='coach-recovery-decision-v1'&&
+                    decision.fromPhase==='recovery'&&decision.nextPhase===week.phase&&
+                    [recovery,productive].every(r=>r.dayId===session.dayId&&
+                        workspace.finishedWorkouts.some(w=>w.workoutId===r.workoutId&&
+                            w.issuance?.exercises.some(x=>Object.keys(identity).every(k=>x.identity?.[k]===identity[k])&&
+                                JSON.stringify(x.customCatalog)===JSON.stringify(customCatalog)))))){
                 const restoration={approved:true,recoveryReceiptId:recovery.receiptId,productiveReceiptId:productive.receiptId};
+                if(customRestorationRequested&&JSON.stringify(b.restoration)!==JSON.stringify(restoration))
+                    return fail('CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH',e.slotId);
                 const reviewed=reviewBoundaryLoads({identity,context:progressionContext,scheme:p.strengthScheme,
                     inventory:b.inventory,history,asOf:request.issuedAt,restoration,
                     loadingMode:p.loadingMode??'external_load',role:p.role});
-                if(reviewed.status==='progression_review')
+                if(reviewed.status!=='progression_review'){
+                    // The exact source pair exists, but no safe load does.
+                    return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
+                }
+                if(!customRestorationRequested)
                     return fail('EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
-                // The exact source pair was found, but the underlying boundary
-                // policy refused the load. Do not hide that refusal behind a
-                // second generic missing-approval result or issue anyway.
-                return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
+                reviewedCustomRestoration=reviewed;
             }
         }
+        if(customRestorationRequested&&!reviewedCustomRestoration)
+            return fail('CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH',e.slotId);
         const legacyExit=!accessoryBoundary&&!p.strengthScheme&&!curve&&returnHistory.status==='ordinary_history'?reviewLegacyAdvancedExit({workspace,plan,week,exercise:e,identity,inventory:b.inventory,
             issuedAt:request.issuedAt,calibrationLoad:b.calibrationLoad,verifyReceipt:id=>checkKnownEvidence(identity,inventory.unit,id)}):null;
-        let reviewed=accessoryBoundary??legacyExit??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
+        let reviewed=reviewedCustomRestoration??accessoryBoundary??legacyExit??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
             inventory:b.inventory,basis:b.strengthBasis,history,asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,

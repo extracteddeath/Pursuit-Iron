@@ -659,7 +659,8 @@ function PerformancePanel({dashboard,busy,onScope}){
     const scopeText=v=>exerciseName(v.exerciseId)+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit;
     const matchingScopes=d.scopes.filter(v=>terms.every(term=>scopeText(v).toLowerCase().includes(term)));
     // Keep an existing selected scope visible even when the search excludes it.
-    const offeredScopes=s&&!matchingScopes.some(v=>v.id===s.id)?[s,...matchingScopes]:matchingScopes;
+    const retainedScope=s&&!matchingScopes.some(v=>v.id===s.id)?s:null;
+    const offeredScopes=retainedScope?[retainedScope,...matchingScopes]:matchingScopes;
     const date=v=>new Date(v).toLocaleDateString();
     return h('div',{'data-performance-dashboard':true},
         section('Training progress',h('div',null,
@@ -669,12 +670,13 @@ function PerformancePanel({dashboard,busy,onScope}){
             h('p',null,d.historyCoverage.replayedWorkouts+' verified workouts'),
             d.scopes.length>0&&h('div',{'data-performance-scope-search':true},
                 h('label',null,'Find movement or equipment',h(UiField,{type:'search',value:scopeSearch,disabled:busy,onChange:e=>setScopeSearch(e.target.value)})),
-                h('p',{role:'status'},matchingScopes.length+' of '+d.scopes.length+' matching equipment histories'),
+                h('p',{role:'status','data-performance-search-count':matchingScopes.length},matchingScopes.length+' of '+d.scopes.length+' matching equipment histories'),
+                retainedScope&&h('p',{className:'wpb-rewrite-support','data-retained-performance-scope':retainedScope.id},'Current history remains selected while you search.'),
                 scopeSearch&&action('Clear history search',()=>setScopeSearch(''),busy,'text')),
             h('label',null,'Movement and equipment',h(UiField,{as:'select',value:s?.id??'',disabled:busy,
                 'data-performance-scope':true,onChange:e=>onScope(e.target.value||null)},
                 h('option',{value:''},'Choose exact movement and equipment'),
-                offeredScopes.map(v=>h('option',{key:v.id,value:v.id},scopeText(v))))),
+                offeredScopes.map(v=>h('option',{key:v.id,value:v.id},scopeText(v)+(retainedScope?.id===v.id?' (current selection)':''))))),
             !d.scopes.length&&h('p',null,'Complete a workout to begin tracking performance.'))),
         s&&section('Best verified performances',h('div',null,
             h('dl',{className:'wpb-rewrite-record-grid'},Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>

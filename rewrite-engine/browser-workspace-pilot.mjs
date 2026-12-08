@@ -1630,6 +1630,23 @@ export async function runBrowserAutoCoachPilot(){
                 scope.dispatchEvent(new Event('change',{bubbles:true}));
                 await wait(()=>host.querySelector('[data-library-verified-records]'),'exact equipment records');
                 check(host.querySelector('[data-library-verified-records]').textContent.includes('Heaviest load')&&same(after,await store.read()),'exercise history is exact-scope and read only');
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Progress');
+                const progressScope=await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)'),'verified Progress scope selector');
+                const originalOptions=[...progressScope.options].filter(o=>o.value).map(o=>o.value);
+                check(originalOptions.includes(flexScope),'Progress offers exact known equipment scope');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(progressScope,flexScope);
+                progressScope.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)')?.value===flexScope&&host.querySelector('[data-performance-metric]'),'selected Progress history ready');
+                const recordTexts=[...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent);
+                const search=await wait(()=>host.querySelector('[data-performance-scope-search] input:not(:disabled)'),'Progress exact history search');
+                const setSearch=value=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,value);search.dispatchEvent(new Event('input',{bubbles:true}));};
+                setSearch('no-match-verified-scope-987654321');
+                await wait(()=>host.querySelector('[data-performance-search-count="0"]')&&host.querySelector('[data-retained-performance-scope]')?.dataset.retainedPerformanceScope===flexScope,'current scope retained when search has no match');
+                check(host.querySelector('[data-performance-scope]').value===flexScope&&same([...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent),recordTexts)&&same(after,await store.read()),'search does not change selected scope, records or training');
+                (await wait(()=>button('Clear history search'),'clear Progress history search')).click();
+                await wait(()=>host.querySelector('[data-performance-search-count]')?.dataset.performanceSearchCount===String(originalOptions.length)&&!host.querySelector('[data-retained-performance-scope]'),'all verified scopes restored');
+                check(same([...host.querySelector('[data-performance-scope]').options].filter(o=>o.value).map(o=>o.value),originalOptions)&&same(after,await store.read()),'clear search restores exact scope list without writing training');
+                console.log('M3E_PROGRESS_EXACT_SCOPE_SEARCH',JSON.stringify({scopes:originalOptions.length,selectionPreserved:true,recordsPreserved:true,sourceUnchanged:true}));
                 w=after;
             }finally{root.unmount();host.remove();}
         }

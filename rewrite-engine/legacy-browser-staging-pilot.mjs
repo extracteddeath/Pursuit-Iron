@@ -344,6 +344,9 @@ try{
                         assert.deepEqual(dose.direct,dose.expectedDirect);
                         assert.deepEqual(dose.credited,dose.expectedCredited);
                         assert.ok(dose.direct.length>0&&dose.credited.length>0);
+                        const names=await page.evaluate(()=>[...document.querySelectorAll('.wpb-original-plan-embedded .wpb-plan-ex-name')].filter(e=>e.getClientRects().length&&e.clientWidth>0).map(e=>({name:e.textContent,wrap:getComputedStyle(e).whiteSpace,inside:e.scrollWidth<=e.clientWidth+1})));
+                        assert.ok(names.length>0&&names.every(e=>e.wrap==='normal'&&e.inside),'full Plan exercise names wrap without horizontal clipping');
+                        console.log('M3E_PLAN_EXERCISE_NAMES',JSON.stringify({route,names}));
                         await page.evaluate(()=>document.querySelector('[aria-label="Direct sets"]')?.scrollIntoView({block:'start'}));
                         await capture(page,route+'-plan-volume');
                         console.log('ORIGINAL_PLAN_VOLUME_ACCEPTANCE',JSON.stringify(dose));

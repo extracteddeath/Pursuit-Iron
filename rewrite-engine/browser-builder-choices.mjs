@@ -1,5 +1,6 @@
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
+import {dayNumber} from './training-calendar.mjs';
 
 // Normalize athlete-owned choices, never choose exercises or dose here.
 // Stable day identities and explicit anchors enter the same automatic
@@ -50,6 +51,17 @@ export function normalizeBuilderChoices(q){
     const days=builderDays(q.split,q.count).map(d=>({...d,maximumSeconds:q.minutes*60,
         overheadSeconds:420,maxVisits:12,maxBarbellVisits:q.barbellCap}));
     if(!days.length)return fail('INVALID_SPLIT_FREQUENCY');
+    const scheduleMode=q.scheduleMode??'flexible';
+    if(!['flexible','strict'].includes(scheduleMode))return fail('INVALID_BUILDER_SCHEDULE_MODE');
+    let calendar={mode:'flexible'};
+    if(scheduleMode==='strict'){
+        const offsets=q.scheduleOffsets;
+        if(dayNumber(q.scheduleAnchor)===null||!offsets||typeof offsets!=='object'||Array.isArray(offsets)||
+            Object.entries(offsets).some(([k,n])=>!/^d[1-6]$/.test(k)||!integer(n,0,6)))return fail('BUILDER_STRICT_DATES_REQUIRED');
+        const patterns=days.map(d=>({dayId:d.id,offset:offsets[d.id]}));
+        if(patterns.some((p,i)=>!integer(p.offset,0,6)||i>0&&p.offset<=patterns[i-1].offset))return fail('BUILDER_STRICT_ORDER_REQUIRED');
+        calendar={mode:'strict',anchorDate:q.scheduleAnchor,patterns,minimumGapDays:1};
+    }
     if(!Array.isArray(q.anchors)||q.anchors.some(a=>!days.some(d=>d.id===a.dayId)||
         typeof a.exerciseId!=='string'||!a.exerciseId||!integer(a.sets,1,8)||
         !['primary_strength','secondary_strength'].includes(a.role))||
@@ -92,7 +104,7 @@ export function normalizeBuilderChoices(q){
         if(r.status!=='continuous_ready')return r;
         configuration=r.configuration;
     }
-    return {status:'builder_ready',operation:q.operation,kind:'automatic',preferences,input,configuration,calendar:{mode:'flexible'}};
+    return {status:'builder_ready',operation:q.operation,kind:'automatic',preferences,input,configuration,calendar};
 }
 
 

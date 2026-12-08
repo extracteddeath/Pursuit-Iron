@@ -2,6 +2,7 @@
 // decisions live here. All numerical targets come from the controller.
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
+import {dayNumber} from './training-calendar.mjs';
 import {restoreSavedConstruction} from './plan-operations.mjs';
 import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
@@ -199,6 +200,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(!['create_program','create_cycle','create_continuous'].includes(operation)||
                 !['automatic','explicit'].includes(kind)||!preferences||!input||!calendar)
                 return refuse('NORMALIZED_CREATION_CHOICES_REQUIRED');
+            if(calendar.mode==='strict'&&(dayNumber(calendar.anchorDate)===null||dayNumber(today())===null||calendar.anchorDate<today()))
+                return refuse('CREATION_SCHEDULE_START_MUST_NOT_PRECEDE_TODAY');
             const request={operation,expectedWorkspaceRevision:workspaceRevision,targetPolicyVersion:'rewrite-v1',
                 newPlanId:newId(),preferences:structuredClone(preferences),
                 construction:{kind,preferences:structuredClone(preferences),input:{...structuredClone(input),catalog:EXERCISES}},

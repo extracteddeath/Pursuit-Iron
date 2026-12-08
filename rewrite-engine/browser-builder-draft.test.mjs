@@ -74,3 +74,24 @@ test('guided creation stage persists without authorizing construction or crossin
     assert.equal(normalizeBuilderChoices(reassigned).status,'builder_ready');
     assert.equal(ready.anchors[1].dayId,'d5');
 });
+
+test('strict creation intent is explicit, ordered, backward compatible and survives tab draft recovery',()=>{
+    const ready={...choices,name:'Bench and squat',minutes:90,equipment:['barbell','bench','rack'],
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],split:'full_body',count:3};
+    assert.deepEqual(normalizeBuilderChoices(ready).calendar,{mode:'flexible'});
+    const strict={...ready,scheduleMode:'strict',scheduleAnchor:'2026-12-02',scheduleOffsets:{d1:0,d2:2,d3:4}};
+    const r=normalizeBuilderChoices(strict);assert.equal(r.status,'builder_ready');
+    assert.deepEqual(r.calendar,{mode:'strict',anchorDate:'2026-12-02',patterns:[{dayId:'d1',offset:0},{dayId:'d2',offset:2},{dayId:'d3',offset:4}],minimumGapDays:1});
+    assert.equal(normalizeBuilderChoices({...strict,scheduleAnchor:'2026-02-30'}).reason,'BUILDER_STRICT_DATES_REQUIRED');
+    for(const offsets of [{d1:0,d2:0,d3:4},{d1:0,d2:4,d3:2},{d1:0,d2:2}])
+        assert.equal(normalizeBuilderChoices({...strict,scheduleOffsets:offsets}).reason,'BUILDER_STRICT_ORDER_REQUIRED');
+    const expanded=editBuilderTopology(strict,'full_body',4);
+    assert.deepEqual(expanded.scheduleOffsets,strict.scheduleOffsets);
+    assert.equal(normalizeBuilderChoices(expanded).reason,'BUILDER_STRICT_ORDER_REQUIRED');
+    const storage=inMemoryStorage(),scope='workspace-a',d={choices:strict,lift,step:1};
+    assert.equal(openBuilderDraftStore({scope,storage}).write(d),true);
+    assert.deepEqual(openBuilderDraftStore({scope,storage}).read(),d);
+    assert.deepEqual(normalizeBuilderChoices({...strict,scheduleMode:'flexible'}).calendar,{mode:'flexible'});
+    assert.equal(openBuilderDraftStore({scope,storage}).write({...d,choices:{...strict,scheduleOffsets:{d1:8}}}),false);
+    assert.deepEqual(openBuilderDraftStore({scope,storage}).read(),d);
+});

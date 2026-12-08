@@ -144,6 +144,11 @@ export async function runBrowserWorkspacePilot(){
                 await waitFor(()=>field('Days per week').value==='4','expanded schedule');
                 change(field('Days per week'),3);
                 await waitFor(()=>field('Days per week').value==='3','restored schedule');
+                change(field('Scheduling mode'),'strict');
+                await waitFor(()=>field('First training week'),'strict creation fields');
+                change(field('First training week'),'2026-12-02');
+                for(const [i,n] of [[1,0],[2,2],[3,4]])change(field('Day '+i+' date offset'),n);
+                await waitFor(()=>field('Day 3 date offset')?.value==='4','explicit strict date offsets');
                 await stage(3);
                 check([...host.querySelectorAll('.wpb-rewrite-builder button')].filter(el=>el.textContent==='Remove exposure').length===4,'schedule edits retain authored lift exposures');
                 await navigateTrainingPage(document,'Home');
@@ -157,6 +162,7 @@ export async function runBrowserWorkspacePilot(){
                     field('Exercise').value==='back_squat'&&host.textContent.includes('d2 · Incline Db Press')&&
                     [...host.querySelectorAll('.wpb-rewrite-builder button')].filter(el=>el.textContent==='Remove exposure').length===4,
                     'draft preserves schedule, blocks and authored lift exposures');
+                check(field('Scheduling mode').value==='strict'&&field('First training week').value==='2026-12-02'&&field('Day 2 date offset').value==='2'&&field('Day 3 date offset').value==='4','strict schedule choices survive route and builder reopen');
                 check(same(baseline,await store.read()),'builder draft leaves persisted training intact');
                 await stage(4);
                 check(host.querySelector('[data-builder-choice-details]')?.textContent.includes('Browser automatic plan'),'review stage reflects draft choices');
@@ -172,6 +178,9 @@ export async function runBrowserWorkspacePilot(){
                     host.querySelector('[data-reviewed-session-minutes]'),'actual creation review includes block dose and audited time');
                 check(dose?.querySelector('[data-review-dose-kind="direct"]')&&dose.querySelector('[data-review-dose-kind="fractional"]'),
                     'direct work and fractional credits have distinct tables');
+                const exactDates=['2026-12-02','2026-12-04','2026-12-06','2026-12-09','2026-12-11','2026-12-13'];
+                const calendarReview=host.querySelector('[data-reviewed-creation-calendar]');
+                check(calendarReview?.textContent.includes(exactDates[0])&&calendarReview.textContent.includes(exactDates[1])&&calendarReview.textContent.includes(exactDates[2])&&calendarReview.textContent.includes(exactDates.at(-1)),'actual reviewed strict creation dates');
                 check(same(baseline,await store.read()),'builder review does not write');
                 (await waitFor(()=>button('Apply reviewed plan'),'apply builder review')).click();
                 await waitFor(()=>button('Undo last settings change'),'builder commit');
@@ -181,6 +190,8 @@ export async function runBrowserWorkspacePilot(){
                     plan.preferences.experience==='novice'&&plan.preferences.volumeApproach==='minimalist'&&
                     same(created.plans.find(x=>x.id===p.id),p),
                     'actual builder persists audited automatic plan without modifying original');
+                check(plan.calendar.mode==='strict'&&same(plan.calendar.entries.map(e=>e.date),exactDates)&&calendarToday(plan,today).issueEligible===false&&calendarToday(plan,exactDates[0]).issueEligible===true,'exact strict dates persisted, no early issuance');
+                console.log('M3E_BUILDER_STRICT_SCHEDULE',JSON.stringify({dates:exactDates,review:true,draftRetention:true,earlyIssueRefused:true,sourceUnchanged:true}));
                 const automaticSaved=await restoreSavedConstruction(plan,EXERCISES);
                 check(automaticSaved.status==='saved_construction_ready','builder recipe supports reconstruction');
                 automaticFixture=automaticSaved.construction;

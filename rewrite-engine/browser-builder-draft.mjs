@@ -32,7 +32,15 @@ function copyChoices(choices){
         !choices.phases.every(phase=>isRecord(phase)&&BUILDER_PHASES.includes(phase.phase)&&draftNumber(phase.weeks))||
         !Array.isArray(choices.anchors)||!choices.anchors.every(lift=>validLift(lift))||
         !Array.isArray(choices.excludedExerciseIds)||!choices.excludedExerciseIds.every(isId))return null;
+    // Optional v1 extension: old drafts are read exactly as before. New
+    // scheduling fields are intent only, never a persisted calendar/proposal.
+    if(choices.scheduleMode!==undefined&&!['flexible','strict'].includes(choices.scheduleMode)||
+        choices.scheduleAnchor!==undefined&&(typeof choices.scheduleAnchor!=='string'||choices.scheduleAnchor.length>10)||
+        choices.scheduleOffsets!==undefined&&(!isRecord(choices.scheduleOffsets)||Object.entries(choices.scheduleOffsets).some(([k,n])=>!/^d[1-6]$/.test(k)||!Number.isInteger(n)||n<0||n>6)))return null;
     return {name:choices.name,count:choices.count,minutes:choices.minutes,barbellCap:choices.barbellCap,
+        ...(choices.scheduleMode!==undefined?{scheduleMode:choices.scheduleMode}:{}),
+        ...(choices.scheduleAnchor!==undefined?{scheduleAnchor:choices.scheduleAnchor}:{}),
+        ...(choices.scheduleOffsets!==undefined?{scheduleOffsets:{...choices.scheduleOffsets}}:{}),
         ...Object.fromEntries([...Object.keys(choicesByField),...toggles].map(field=>[field,choices[field]])),
         equipment:[...choices.equipment],musclePriorities:{...choices.musclePriorities},
         phases:choices.phases.map(({phase,weeks})=>({phase,weeks})),anchors:choices.anchors.map(copyLift),

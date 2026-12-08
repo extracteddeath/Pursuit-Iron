@@ -2,6 +2,43 @@
 import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
 import {RefreshCw} from 'lucide-react';
 import {UiClickable} from './ui-primitives.js';
+
+// Actual incumbent numeric input behavior, without legacy training dependencies.
+export function selectNumericInput(event) {
+    const input = event.currentTarget;
+    if (!input.readOnly && !input.disabled)
+        input.select();
+}
+
+/** Dismiss a numeric editor's native selection when tapping a non-editor
+ * workout control. Do not prevent the gesture, alter values, or intercept
+ * intentional selection and keyboard navigation inside text fields. */
+export function dismissWorkoutNumericSelection(event) {
+    const root = event.currentTarget;
+    const input = root?.ownerDocument?.activeElement;
+    const numeric = 'input[inputmode="decimal"],input[inputmode="numeric"]';
+    if (!input?.matches?.(numeric) || !root.contains(input)) return;
+    if (event.target?.closest?.('input,textarea,select,[contenteditable]')) return;
+    if (typeof input.selectionEnd === 'number')
+        input.setSelectionRange(input.selectionEnd,input.selectionEnd);
+    input.blur();
+}
+
+export function workoutNumericEnter(event, nextLabel, rowSelector='[data-testid^="set-"]') {
+    if (event.key !== "Enter" || event.isComposing || event.nativeEvent?.isComposing ||
+        event.nativeEvent?.keyCode === 229 || event.currentTarget.readOnly || event.currentTarget.disabled)
+        return;
+    const target = nextLabel && event.currentTarget.closest(rowSelector)
+        ?.querySelector(`input[aria-label="${nextLabel}"]`);
+    event.preventDefault();
+    if (target && !target.readOnly && !target.disabled) {
+        target.focus();
+        target.select();
+    } else {
+        event.currentTarget.blur();
+    }
+}
+
 export function OriginalSetHeader({targetMode, onToggle, unit, narrowSet, palette:C, disabled=false, expressive=false}){
     const target=targetMode === "target";
     if (expressive) return _jsxs("div", { className: "wpb-m3-set-header", children: [

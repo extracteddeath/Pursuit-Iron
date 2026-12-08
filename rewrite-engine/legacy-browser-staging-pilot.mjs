@@ -546,6 +546,16 @@ try{
                     if(width!==393)await capture(page,route+'-active-workout-'+width);
                 }
                 await workoutViewport(393);
+                // Original keyboard Next and Done must never implicitly submit an issued set.
+                const numeric='[data-workout-slot]:not([hidden]) [data-row-id][data-active="1"]';
+                const loadSelector=numeric+' input[name="load"]',repsSelector=numeric+' input[name="reps"]';
+                await page.focus(loadSelector);
+                await page.keyboard.press('Enter');
+                await page.waitForFunction(selector=>document.activeElement===document.querySelector(selector),{},repsSelector);
+                await page.keyboard.press('Enter');
+                await page.waitForFunction(selector=>document.activeElement!==document.querySelector(selector),{},repsSelector);
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'numeric Next and Done do not log or edit a set');
+                console.log('M3E_WORKOUT_NUMERIC_KEYBOARD',JSON.stringify({sameRow:true,doneDismissed:true,sourceUnchanged:true}));
                 await page.click('.wpb-m3-set-reference-toggle');await visible('[data-last-performance]');
                 await page.click('.wpb-m3-set-reference-toggle');
                 const option='[data-row-status="pending"] .wpb-m3-set-index[aria-expanded]';
@@ -575,6 +585,7 @@ try{
                         const shown=[...canvas.querySelectorAll('[data-workout-slot]:not([hidden])')];
                         return [...rail.children].indexOf(selected)===index&&shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot&&el.getBoundingClientRect().height>0);
                     },{},exerciseRail,alternate);
+                    await page.waitForFunction(selector=>{const rail=document.querySelector(selector),main=rail.closest('main'),chrome=main.querySelector('.wpb-rewrite-chrome');return rail.getBoundingClientRect().top>=chrome.getBoundingClientRect().bottom-1&&rail.getBoundingClientRect().bottom<=main.getBoundingClientRect().bottom+1;},{},exerciseRail);
                     await capture(page,'recommended-selected-exercise');
                     await page.click(exerciseRail+' button:nth-child('+(initial+1)+')');
                     await page.waitForFunction((selector,index)=>{

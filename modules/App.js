@@ -46,7 +46,7 @@ import { READINESS_CHOICES, readinessLabel, adjustWorkoutReadiness } from './wor
 import { WorkoutExerciseNav, WorkingSetCountControl, SessionNoteEditor, WorkoutMachineInfoActions, selectNumericInput, dismissWorkoutNumericSelection } from './workout-session-controls.js';
 import { WorkoutRestActions, OriginalRestCard } from './workout-rest-actions.js';
 import { OriginalWorkoutLineup, OriginalWorkoutTimerFace } from './workout-exercise-rail.js';
-import { OriginalSetHeader, OriginalSetControls, OriginalEffortChoices, OriginalWorkoutTools } from './original-workout-set-table.js';
+import { OriginalSetHeader, OriginalSetControls, OriginalEffortChoices, OriginalWorkoutTools, workoutNumericEnter } from './original-workout-set-table.js';
 import { machineStartingReference, machineHistory, historyForMachineRecommendation, resolveMachineVariant, LEGACY_MACHINE_ID } from './next-engine/machine-instances.js';
 import { chooseWorkoutPhysicalMachine, seedMachineReferenceRows, createWorkoutPhysicalMachine, associateLegacyWorkoutMachine, withGymMachineConfig } from './workout-machine-runtime.js';
 import { useMachineChartScope, MachineChartScopePicker } from './machine-chart-scope.js';
@@ -720,20 +720,7 @@ function selectFocusNumericInput(event) {
 // Keep the logger's existing IME action hints truthful without changing set values.
 // Weight's Next moves to reps in the SAME set; reps' Done dismisses the keyboard.
 // Composition/readonly inputs are left entirely to the browser.
-function workoutNumericEnter(event, nextLabel) {
-    if (event.key !== "Enter" || event.isComposing || event.nativeEvent?.isComposing ||
-        event.nativeEvent?.keyCode === 229 || event.currentTarget.readOnly || event.currentTarget.disabled)
-        return;
-    const target = nextLabel && event.currentTarget.closest('[data-testid^="set-"]')
-        ?.querySelector(`input[aria-label="${nextLabel}"]`);
-    event.preventDefault();
-    if (target && !target.readOnly && !target.disabled) {
-        target.focus();
-        target.select();
-    } else {
-        event.currentTarget.blur();
-    }
-}
+// Numeric keyboard behavior is shared with the rewritten workout route.
 
 function StepButton({ onStep, label, glyph, sx }) {
     const hold = useHoldRepeat(onStep);

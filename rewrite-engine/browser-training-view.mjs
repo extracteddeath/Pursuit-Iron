@@ -14,7 +14,7 @@ import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/pr
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail,OriginalWorkoutLineup,OriginalWorkoutTimerFace} from '../modules/workout-exercise-rail.js';
 import {OriginalRestCard} from '../modules/workout-rest-actions.js';
-import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools} from '../modules/original-workout-set-table.js';
+import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools,selectNumericInput as selectWorkoutNumericInput,dismissWorkoutNumericSelection,workoutNumericEnter} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
 import {OriginalLibraryFilters,OriginalLibraryRows,OriginalLibraryEmpty,OriginalLibraryTools} from '../modules/original-library-surfaces.js';
@@ -526,7 +526,7 @@ function WorkoutEffortDraft({initial,palette,busy}){
     const [value,setValue]=useState(initial??'');
     return h('div',{'data-effort-picker':true,className:'wpb-m3-effort'},
         h('label',null,'Reps left',h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
-            'aria-label':'RIR (optional)',disabled:busy,value,onChange:e=>setValue(e.target.value)})),
+            'aria-label':'RIR (optional)',disabled:busy,value,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,null,'form'),onChange:e=>setValue(e.target.value)})),
         h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>setValue(String(v))}));
 }
 function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette}){
@@ -586,10 +586,10 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
                     h('span',{className:'mono wpb-m3-set-reference'},displayed?displayed.load+' × '+displayed.reps:'—')),
             h('div',null,
                 h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
-                    'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',defaultValue:(row.actual??row.target).load})),
+                    'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',enterKeyHint:'next',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,'Reps','form'),defaultValue:(row.actual??row.target).load})),
             h('div',null,
                 h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
-                    'aria-label':'Reps',disabled:busy,defaultValue:(row.actual??row.target).reps})),
+                    'aria-label':'Reps',disabled:busy,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,null,'form'),defaultValue:(row.actual??row.target).reps})),
             h(UiAction,{variant:activeRow?'primary':'tonal',className:'wpb-rewrite-log-submit',type:'submit',disabled:busy,
                 'data-icon-only':true,'aria-label':done?'Save actual':'Complete set'},
                 h(done?Pencil:Check,{size:19,strokeWidth:2.5,'aria-hidden':true}))),
@@ -654,6 +654,12 @@ function StrengthEvidenceChart({points,unit}){
 }
 function PerformancePanel({dashboard,busy,onScope}){
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
+    const [scopeSearch,setScopeSearch]=useState('');
+    const terms=scopeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const scopeText=v=>exerciseName(v.exerciseId)+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit;
+    const matchingScopes=d.scopes.filter(v=>terms.every(term=>scopeText(v).toLowerCase().includes(term)));
+    // Keep an existing selected scope visible even when the search excludes it.
+    const offeredScopes=s&&!matchingScopes.some(v=>v.id===s.id)?[s,...matchingScopes]:matchingScopes;
     const date=v=>new Date(v).toLocaleDateString();
     return h('div',{'data-performance-dashboard':true},
         section('Training progress',h('div',null,
@@ -661,11 +667,14 @@ function PerformancePanel({dashboard,busy,onScope}){
                 'Verified replacement-engine history only. Earlier archived or unmatched records are not included; these are not verified lifetime PRs.':
                 'Records derived from available replay-verified workouts.'),
             h('p',null,d.historyCoverage.replayedWorkouts+' verified workouts'),
+            d.scopes.length>0&&h('div',{'data-performance-scope-search':true},
+                h('label',null,'Find movement or equipment',h(UiField,{type:'search',value:scopeSearch,disabled:busy,onChange:e=>setScopeSearch(e.target.value)})),
+                h('p',{role:'status'},matchingScopes.length+' of '+d.scopes.length+' matching equipment histories'),
+                scopeSearch&&action('Clear history search',()=>setScopeSearch(''),busy,'text')),
             h('label',null,'Movement and equipment',h(UiField,{as:'select',value:s?.id??'',disabled:busy,
                 'data-performance-scope':true,onChange:e=>onScope(e.target.value||null)},
                 h('option',{value:''},'Choose exact movement and equipment'),
-                d.scopes.map(v=>h('option',{key:v.id,value:v.id},
-                    (EXERCISES.find(e=>e.id===v.exerciseId)?.name??label(v.exerciseId))+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit)))),
+                offeredScopes.map(v=>h('option',{key:v.id,value:v.id},scopeText(v))))),
             !d.scopes.length&&h('p',null,'Complete a workout to begin tracking performance.'))),
         s&&section('Best verified performances',h('div',null,
             h('dl',{className:'wpb-rewrite-record-grid'},Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>
@@ -2553,7 +2562,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [p.name,p.split?label(p.split):'',p.weeks+' weeks'].join(' ').toLowerCase().includes(term)));
     const parentPage={Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
-        h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
+        h('main',{ref:trainingRoot,onPointerDownCapture:page==='Workout'?dismissWorkoutNumericSelection:undefined,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
             h(UiRootHeader,{title:creatingPlan?'New plan':PAGE_TITLE[page]??page,
                 onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{if(!busy)changePage(parentPage);}:null,

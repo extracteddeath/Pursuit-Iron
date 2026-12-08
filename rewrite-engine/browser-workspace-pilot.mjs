@@ -1165,7 +1165,7 @@ export async function runBrowserWorkspacePilot(){
             while(globalThis.performance.now()<until){const x=predicate();if(x)return x;await new Promise(r=>setTimeout(r,30));}
             throw Error(message+' '+autoHost.textContent.slice(0,3000));
         };
-        let autoSwapEvidence;
+        let autoSwapEvidence,scopedReconstructionEvidence;
         try{
             autoRoot.render(createElement(RewriteTrainingScreen,{session:autoSession}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
@@ -1203,6 +1203,14 @@ export async function runBrowserWorkspacePilot(){
                 await waitAuto(()=>autoHost.querySelector('[data-exercise-pair-editor] summary')?.textContent.includes('Week '+other.absoluteWeek),'pairing editor follows selected unissued week');
                 check(same(swapped,await store.read()),'week management selection preserves source');
             }
+            const scopeSelector=await waitAuto(()=>autoHost.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'reconstruction scope selector');
+            const lastWeek=plan.weeks.at(-1);
+            const invalidScope=await autoSession.reviewReconstruction({workspaceRevision:swapped.revision,operation:'optimize',fromWeekId:'missing-week'});
+            check(invalidScope.reason==='INVALID_RECONSTRUCTION_SUFFIX'&&same(swapped,await store.read()),'invalid scope refused without writes');
+            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(scopeSelector,lastWeek.id);
+            scopeSelector.dispatchEvent(new Event('change',{bubbles:true}));
+            await waitAuto(()=>autoHost.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact selected week count');
+            const scopedResults=[];
             for(const operation of ['optimize','refresh']){
                 const buttonLabel=operation[0].toUpperCase()+operation.slice(1);
                 (await waitAuto(()=>autoButton(buttonLabel),'visible '+operation)).click();
@@ -1216,6 +1224,8 @@ export async function runBrowserWorkspacePilot(){
                         'review overview exposes scoped working-set comparison');
                     check(region.querySelector('[data-review-phase-summary]')&&region.querySelector('[data-reviewed-week-card]'),
                         'Optimize/Refresh review exposes actual phase and week evidence');
+                    check(region.querySelectorAll('[data-reviewed-week-card]').length===1&&region.querySelector('[data-reviewed-week-card]').dataset.reviewedWeekCard===String(lastWeek.absoluteWeek)&&visible.querySelector('[data-reviewed-reconstruction-scope]')?.textContent.includes('Reviewed weeks: '+lastWeek.absoluteWeek),'exact requested suffix only');
+                    scopedResults.push({operation,week:lastWeek.absoluteWeek,review:true});
                     const weekly=visible.querySelector('[data-reconstruction-all-weeks]');
                     check(weekly&&weekly.querySelectorAll('[data-reconstruction-week-dose]').length>0&&[...weekly.querySelectorAll('[data-reconstruction-week-dose]')].every(row=>{const cells=row.querySelectorAll('td');return cells.length===3&&Number(cells[1].textContent)-Number(cells[0].textContent)===Number(cells[2].textContent);}), 'Every comparable weekly dose is exposed with its exact before/after difference');
                     const reviewSelect=region.querySelector('[data-reconstruction-week-navigation] select');
@@ -1229,9 +1239,11 @@ export async function runBrowserWorkspacePilot(){
                     (await waitAuto(()=>autoButton('Cancel review'),'cancel '+operation)).click();
                     await waitAuto(()=>!autoHost.querySelector('[data-settings-review]'),'review closed');
                 }
+                if(!visible.hasAttribute('data-reconstruction-overview'))scopedResults.push({operation,week:lastWeek.absoluteWeek,unchanged:true});
                 reconstructed.push({operation,status:visible.hasAttribute('data-reconstruction-overview')?'operation_review':'operation_unchanged',rendered:true});
             }
             check(same(swapped,await store.read()),'reconstruction previews do not mutate source');
+            scopedReconstructionEvidence={selectedWeek:lastWeek.absoluteWeek,reviewed:scopedResults,invalidRefused:true,sourceUnchanged:true};
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             (await waitAuto(()=>autoButton('Undo last plan change'),'automatic swap undo')).click();
             await waitAuto(()=>!autoButton('Undo last plan change'),'automatic swap restored');
@@ -1515,7 +1527,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
@@ -1649,9 +1661,11 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>host.querySelector('[data-settings-review]'),'coach permissions preview');
             check(same(w,await store.read()),'coaching preview is read only');
             (await waitFor(()=>button('Apply reviewed settings'),'apply coach permissions')).click();
+            // Discarding the new intent draft also exposed Undo. Wait for
+            // this specific proposal to settle, never the prior Undo control.
             await waitFor(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','new coaching settings commit settled (not previous draft-discard undo)');
             let saved=await store.read();
-            check(saved.plans[0].continuous.preset==='guided'&&same(saved.plans[0].weeks,baseline.weeks),'coaching settings retain all programmed weeks');
+            check(saved.plans[0].continuous.preset==='guided'&&same(saved.plans[0].weeks,baseline.weeks),'coaching settings retain all programmed weeks '+JSON.stringify({revision:saved.revision,priorRevision:w.revision,preset:saved.plans[0].continuous.preset,weeksEqual:same(saved.plans[0].weeks,baseline.weeks)}));
             (await waitFor(()=>button('Undo last settings change'),'coach settings undo')).click();
             await waitFor(()=>button('Auto Coach')&&!button('Undo last settings change'),'coach undo completed');
             saved=await store.read();

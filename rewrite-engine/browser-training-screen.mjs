@@ -211,7 +211,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices}={})=>exclusive(async()=>{
+        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices,fromWeekId}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -220,6 +220,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(!['optimize','refresh','restart','duplicate','restart_archived'].includes(operation))
                 return refuse('INVALID_RECONSTRUCTION_OPERATION');
             const p=screen.view.plan,copy=['restart','duplicate'].includes(operation);
+            if(fromWeekId!==undefined&&(!['optimize','refresh'].includes(operation)||typeof fromWeekId!=='string'))return refuse('INVALID_RECONSTRUCTION_SUFFIX');
+            const fromIndex=fromWeekId===undefined?-1:p.weeks.findIndex(w=>w.id===fromWeekId);
+            if(fromWeekId!==undefined&&(fromIndex<0||p.weeks.slice(fromIndex).some(w=>w.status!=='planned')))return refuse('INVALID_RECONSTRUCTION_SUFFIX');
             if(operation==='restart_archived'){
                 if(!screen.hasArchivedLoadReference||calendar?.mode!=='flexible'||
                     !['lower','upper','exact_only'].includes(migrationChoices?.engineRirResolution))
@@ -232,6 +235,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             const saved=await restoreSavedConstruction(p,EXERCISES);
             if(saved.status!=='saved_construction_ready'){
+                if(fromWeekId!==undefined)return saved;
                 if(!copy&&screen.hasArchivedConstructionReference&&migrationChoices!==undefined){
                     const review=await controller.reviewMigratedPlan({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
                         operation,volumeApproach:migrationChoices.volumeApproach,
@@ -242,7 +246,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return saved;
             }
             if(copy&&!calendar)return refuse('COPY_SCHEDULE_REVIEW_REQUIRED');
-            const scope=p.weeks.filter(w=>w.status==='planned').map(w=>w.id);
+            const scope=(fromIndex>=0?p.weeks.slice(fromIndex):p.weeks.filter(w=>w.status==='planned')).map(w=>w.id);
             if(!copy&&!scope.length)return refuse('NO_UNISSUED_WEEKS');
             const request={operation,expectedWorkspaceRevision:workspaceRevision,sourcePlanId:p.id,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,

@@ -884,6 +884,8 @@ try{
         console.log('M3E_MANUAL_PROGRAM_PRESCRIPTION',JSON.stringify(result.M3E_MANUAL_PROGRAM_PRESCRIPTION));
         assert.equal(result.M3E_PROGRAM_PROGRESSION_METHOD?.undo,true);assert.equal(result.M3E_PROGRAM_PROGRESSION_METHOD?.unchangedDose,true);
         console.log('M3E_PROGRAM_PROGRESSION_METHOD',JSON.stringify(result.M3E_PROGRAM_PROGRESSION_METHOD));
+        assert.equal(result.M3E_SCOPED_RECONSTRUCTION?.sourceUnchanged,true);assert.equal(result.M3E_SCOPED_RECONSTRUCTION?.invalidRefused,true);
+        console.log('M3E_SCOPED_RECONSTRUCTION',JSON.stringify(result.M3E_SCOPED_RECONSTRUCTION));
         assert.equal(result.M3E_WORKOUT_REVIEW_PERMISSIONS?.undo,true);assert.equal(result.M3E_WORKOUT_REVIEW_PERMISSIONS?.recipeUnchanged,true);assert.equal(result.M3E_WORKOUT_REVIEW_PERMISSIONS?.eligibleIssuance,true);
         console.log('M3E_WORKOUT_REVIEW_PERMISSIONS',JSON.stringify(result.M3E_WORKOUT_REVIEW_PERMISSIONS));
         assert.equal(result.M3E_LIVE_EXERCISE_ADDITION?.receipt,true);assert.equal(result.M3E_LIVE_EXERCISE_ADDITION?.coldRecovery,true);assert.equal(result.M3E_LIVE_EXERCISE_ADDITION?.planUnchanged,true);

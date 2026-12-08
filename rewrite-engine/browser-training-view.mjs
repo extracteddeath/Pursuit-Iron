@@ -458,6 +458,22 @@ function ReconstructionWeekNavigation({proposal,busy}){
             h('option',{value:''},'Choose a week'),proposal.diff.map(d=>{const w=proposal.plan.weeks.find(w=>w.absoluteWeek===d.week);return h('option',{key:d.week,value:String(d.week)},'Week '+d.week+(w?' · '+phaseTitle(w.phase):'')+' · '+d.proposedSets+' sets');}))),
         action('Go to reviewed week',open,busy||!selected,'tonal'));
 }
+function ReconstructionScopeActions({plan,busy,onReview}){
+    const [from,setFrom]=useState('');
+    const eligible=plan.weeks.filter((w,i)=>w.status==='planned'&&plan.weeks.slice(i).every(x=>x.status==='planned'));
+    const fromIndex=from?plan.weeks.findIndex(w=>w.id===from):-1;
+    const scope=fromIndex>=0?plan.weeks.slice(fromIndex):plan.weeks.filter(w=>w.status==='planned');
+    return h('div',{'data-reconstruction-scope':true},
+        h('label',null,'Review scope',h(UiField,{as:'select','data-reconstruction-start-week':true,value:from,disabled:busy||!eligible.length,onChange:e=>setFrom(e.target.value)},
+            h('option',{value:''},'All unissued weeks'),eligible.map(w=>h('option',{key:w.id,value:w.id},'From Week '+w.absoluteWeek+' · '+phaseTitle(w.phase))))),
+        h('dl',{className:'wpb-rewrite-review-metrics'},
+            h('div',null,h('dt',null,'Weeks in this review'),h('dd',{'data-reconstruction-selected-count':true},scope.length)),
+            h('div',null,h('dt',null,'Weeks outside this review'),h('dd',null,plan.weeks.length-scope.length))),
+        from&&h('p',{className:'wpb-rewrite-support'},'Earlier weeks stay unchanged, including their prescriptions and predecessor evidence. The review never expands this scope.'),
+        h('div',{className:'wpb-rewrite-management-actions'},['optimize','refresh'].map(op=>h('div',{key:op,className:'wpb-rewrite-management-option'},
+            h('strong',null,label(op)),h('p',null,op==='optimize'?'Review potential improvements using the saved programming choices.':'Reconstruct selected future weeks using the saved recipe.'),
+            action(label(op),()=>onReview(op,undefined,from||undefined),busy||!scope.length,op==='optimize'?'primary':'tonal')))));
+}
 function ReconstructionOverview({proposal}){
     const rows=proposal.diff,changed=rows.filter(d=>d.added?.length||d.removed?.length||d.changed?.length);
     const sum=key=>rows.reduce((n,d)=>n+(d[key]??0),0);
@@ -470,7 +486,8 @@ function ReconstructionOverview({proposal}){
     const largestIncrease=comparable.filter(d=>d.delta>0).sort((a,b)=>b.delta-a.delta||a.week-b.week)[0];
     const doseText=d=>'Week '+d.week+' · '+d.before+' → '+d.after+' sets ('+(d.delta>0?'+':'')+d.delta+')';
     return h('div',{className:'wpb-rewrite-review-overview','data-reconstruction-overview':true},
-        h('p',{className:'wpb-rewrite-support'},isEdit?'Unissued weeks only. No change is saved until you approve.':'Review the proposed training before applying.'),
+        h('p',{className:'wpb-rewrite-support'},isEdit?'Selected unissued weeks only. No change is saved until you approve.':'Review the proposed training before applying.'),
+        isEdit&&h('p',{'data-reviewed-reconstruction-scope':true},'Reviewed weeks: '+proposed.map(w=>w.absoluteWeek).join(', ')+' · '+(proposal.plan.weeks.length-proposed.length)+' weeks outside this review.'),
         h('dl',{className:'wpb-rewrite-review-metrics'},
             h('div',null,h('dt',null,'Reviewed weeks'),h('dd',null,rows.length)),
             h('div',null,h('dt',null,'Working sets across reviewed weeks'),h('dd',null,isEdit?before+' → '+after:after)),
@@ -2949,9 +2966,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             }
         });
     };
-    const reviewReconstruction=(operation,migrationChoices)=>{
+    const reviewReconstruction=(operation,migrationChoices,fromWeekId)=>{
         setSettingsReview(null);
-        return run(()=>session.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation,migrationChoices,
+        return run(()=>session.reviewReconstruction({workspaceRevision:screen.workspaceRevision,operation,migrationChoices,fromWeekId,
             ...(['restart','duplicate','restart_archived'].includes(operation)?{calendar:{mode:'flexible'}}:{})}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
             else if(result.status==='operation_unchanged')setMessage(label(operation)+': already up to date. No programming changes were needed or saved.');
@@ -3209,15 +3226,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             v.plan.constructionRecipe?
                 h('div',null,
                     h('p',{className:'wpb-rewrite-support'},'Review programming without changing completed or issued workouts.'),
-                    h('dl',{className:'wpb-rewrite-review-metrics','data-reconstruction-scope':true},
-                        h('div',null,h('dt',null,'Unissued weeks eligible for review'),h('dd',null,v.plan.weeks.filter(w=>w.status==='planned').length)),
-                        h('div',null,h('dt',null,'Issued or completed weeks protected'),h('dd',null,v.plan.weeks.filter(w=>w.status!=='planned').length))),
                     active&&h('p',null,'Finish or resolve your active workout before reviewing program changes.'),
-                    h('div',{className:'wpb-rewrite-management-actions'},
-                        ['optimize','refresh'].map(op=>h('div',{key:op,className:'wpb-rewrite-management-option'},
-                            h('strong',null,label(op)),
-                            h('p',null,op==='optimize'?'Review potential improvements using the saved programming choices.':'Reconstruct eligible future weeks using the saved recipe.'),
-                            action(label(op),()=>reviewReconstruction(op),busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),op==='optimize'?'primary':'tonal')))),
+                    h(ReconstructionScopeActions,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction}),
                     h('p',{className:'wpb-rewrite-support'},'Both actions show actual proposed weeks and dose changes before you approve. No changes are saved by requesting a review.'),
                     !v.plan.weeks.some(w=>w.status==='planned')&&h('p',{className:'wpb-rewrite-support'},'No unissued weeks to update.'),
                     h('details',null,h('summary',null,'Start a separate copy'),

@@ -24,6 +24,7 @@ import {PlateCalcSheet} from '../modules/loading-calculator.js';
 import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
+import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
 import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs,saveProfileCardName,saveProfileShareChoices,PROFILE_SHARE_CHOICES,ProfileShareCard,exportProfileCard} from '../modules/original-you-settings.js';
@@ -190,6 +191,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
     const exclusions=Array.isArray(plan?.preferences?.excludedExerciseIds)?plan.preferences.excludedExerciseIds:null;
+    const libraryCatalog=useMemo(()=>planCustomCatalog(plan,EXERCISES)??EXERCISES,[plan?.customCatalogSnapshots]);
     const trained=new Set((performance?.scopes??[]).map(scope=>scope.exerciseId));
     const planned=new Set((plan?.weeks??[]).filter(w=>w.status==='planned').flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))));
     const selectedFilter=filter==='verified'&&!performance||['included','excluded'].includes(filter)&&!exclusions||['planned','unplanned'].includes(filter)&&!plan?'all':filter;
@@ -202,7 +204,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
     const partLabels=useMemo(()=>Object.fromEntries(parts.map(id=>[id,label(id)])),[parts]);
     const equipment=useMemo(()=>Array.from(new Set(EXERCISES.flatMap(e=>e.equipment??[]))).filter(id=>id!=='bodyweight').sort().map(id=>({id,label:label(id)})),[]);
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const list=EXERCISES.filter(e=>(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
+    const list=libraryCatalog.filter(e=>(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
         (equip==='all'||(equip==='bodyweight'?e.flags?.bodyweight===true:(e.equipment??[]).includes(equip)))&&
         (selectedFilter==='all'||selectedFilter==='verified'&&trained.has(e.id)||selectedFilter==='planned'&&planned.has(e.id)||selectedFilter==='unplanned'&&!planned.has(e.id)||
             selectedFilter==='included'&&!exclusions.includes(e.id)||selectedFilter==='excluded'&&exclusions.includes(e.id))&&
@@ -211,7 +213,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
             type:e.flags?.compound===true?'compound':e.flags?.compound===false?'isolation':'',
             equip:e.equipment??[],custom:e.custom===true}))
         .sort((a,b)=>parts.indexOf(a.part)-parts.indexOf(b.part)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
-    if(detail){const e=EXERCISES.find(x=>x.id===detail);if(e){
+    if(detail){const e=libraryCatalog.find(x=>x.id===detail);if(e){
         const scopes=performance?.scopes.filter(s=>s.exerciseId===detail)??[];
         const selected=performance?.selected?.exerciseId===detail?performance.selected:null;
         const plannedWeeks=(plan?.weeks??[]).filter(w=>w.status==='planned').map(w=>{
@@ -399,7 +401,7 @@ function GamePlan({view}){
         view.calendar.recoveryAdvisory&&h('p',{role:'status'},'Short recovery interval since your previous session. Review your readiness before starting.'),
         !active&&!view.canStart&&h('p',null,'This session is not eligible to start today.'),
         h('details',null,h('summary',null,'Why this session?'),
-            h('ul',null,exercises.map(e=>h('li',{key:e.slotId},label(e.exerciseId)+' · '+e.sets+' sets · '+(e.prescription?.reps?.join('–')??'Reviewed')+' reps',
+            h('ul',null,exercises.map(e=>h('li',{key:e.slotId},planExerciseName(view.plan,e.exerciseId)+' · '+e.sets+' sets · '+(e.prescription?.reps?.join('–')??'Reviewed')+' reps',
                 h('p',{className:'wpb-rewrite-support'},e.prescription?.role?label(e.prescription.role):'Saved prescription',
                     e.prescription?.rir!==undefined?' · '+e.prescription.rir+' RIR':'',
                     e.prescription?.restSeconds!==undefined?' · '+e.prescription.restSeconds+'s rest':'')))))));
@@ -3236,8 +3238,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         return {id:blockId,phase:weeks[0].phase,weeks};
     }):[];
     const selectedBlock=blocks.find(b=>b.id===week?.blockId);
-    const originalPlan=v&&page==='Plan'?projectOriginalPlan(v,name,sessionName,exerciseName,phaseTitle,phasePurpose):null;
-    const selectedVolume=useMemo(()=>page==='Plan'&&week?projectOriginalWeekVolume(week,EXERCISES):null,[page,week]);
+    const originalPlan=v&&page==='Plan'?projectOriginalPlan(v,name,sessionName,id=>planExerciseName(v.plan,id),phaseTitle,phasePurpose):null;
+    const selectedVolume=useMemo(()=>page==='Plan'&&week?projectOriginalWeekVolume(week,planCustomCatalog(v.plan,EXERCISES)):null,[page,week,v?.plan?.customCatalogSnapshots]);
     const libraryExpanded=libraryOpen||!selectedPlan;
     const libraryTerms=libraryQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const libraryModeName=p=>p.mode?.status!=='mode_ready'?'Mode requires review':p.mode.mode==='continuous'?p.mode.presetTitle:p.mode.mode==='fixed_cycle'?'Training cycle':'Fixed program';

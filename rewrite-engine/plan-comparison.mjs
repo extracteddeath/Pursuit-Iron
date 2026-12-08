@@ -1,6 +1,7 @@
 import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
 import {validateCalendar} from './training-calendar.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
+import {planCustomCatalog,mergeHistoricalCustomCatalog} from './custom-exercise-catalog.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 
 const fail=(reason,detail=null)=>({status:'plan_comparison_unresolved',reason,detail});
@@ -25,6 +26,8 @@ export function reviewPlanComparison({workspace,planId,catalog,blockIds}={}){
             !Array.isArray(catalog)||!catalog.length||catalog.length>5000||
             catalog.some(e=>!key(e?.id)||!e.muscles)||
             new Set(catalog.map(e=>e.id)).size!==catalog.length)return fail('INVALID_COMPARISON_SOURCE');
+        catalog=planCustomCatalog(plan,catalog);
+        if(!catalog)return fail('PLAN_CUSTOM_CATALOG_REVIEW_REQUIRED');
         const history=planWeekHistory(plan),available=[...new Set(history.map(w=>w.blockId))];
         const ids=blockIds??[...new Set(plan.weeks.map(w=>w.blockId))];
         if(!Array.isArray(ids)||!ids.length||ids.length>8||new Set(ids).size!==ids.length||
@@ -44,7 +47,7 @@ export function reviewPlanComparison({workspace,planId,catalog,blockIds}={}){
         for(const w of selected){
             const planned=doseOf(w.sessions,catalog,targets);
             if(!planned)return fail('PLAN_DOSE_RECOMPUTATION_REQUIRED',w.id);
-            const actualSessions=[],coverage=[],seen=new Set();
+            const actualSessions=[],coverage=[],seen=new Set(),replayed=[];
             let warmups=0,extensions=0;
             for(const s of w.sessions){
                 const entry=bySession.get(JSON.stringify([w.id,s.dayId]));
@@ -70,7 +73,7 @@ export function reviewPlanComparison({workspace,planId,catalog,blockIds}={}){
                 if(derived.status!=='receipts_ready'||!equal(derived.receipts,byReceipt.get(entry.workoutId)??[])){
                     coverage.push({dayId:s.dayId,status:'receipt_conflict'});continue;
                 }
-                seen.add(entry.workoutId);
+                seen.add(entry.workoutId);replayed.push(r.state);
                 // Use replay rows, not planned count or equipment workload.
                 const rows=r.state.rows.filter(x=>x.status==='performed');
                 warmups+=rows.filter(x=>x.kind==='warmup').length;
@@ -81,7 +84,9 @@ export function reviewPlanComparison({workspace,planId,catalog,blockIds}={}){
                 coverage.push({dayId:s.dayId,status:'replayed',workoutId:entry.workoutId});
             }
             const full=coverage.every(c=>['replayed','explicitly_skipped'].includes(c.status));
-            const actual=actualSessions.length?doseOf(actualSessions,catalog,targets):null;
+            const observedCatalog=mergeHistoricalCustomCatalog(catalog,replayed);
+            if(!observedCatalog)return fail('ACTUAL_CUSTOM_CATALOG_REVIEW_REQUIRED',w.id);
+            const actual=actualSessions.length?doseOf(actualSessions,observedCatalog,targets):null;
             if(actualSessions.length&&!actual)return fail('ACTUAL_DOSE_RECOMPUTATION_REQUIRED',w.id);
             weeks.push({weekId:w.id,blockId:w.blockId,phase:w.phase,absoluteWeek:w.absoluteWeek,weekInBlock:w.weekInBlock,
                 planned:{...planned,estimatedSeconds:w.audit?.days?.length===w.sessions.length&&

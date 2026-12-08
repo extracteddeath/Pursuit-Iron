@@ -1705,13 +1705,50 @@ export async function runBrowserWorkspacePilot(){
             check(plan.customCatalogSnapshots?.[0]?.entry.name===personalName&&plan.weeks.every((w,i)=>w.audit.workingSets===originalPersonal.weeks[i].audit.workingSets&&w.sessions.find(s=>s.dayId===personalDay.dayId)?.exercises.find(e=>e.slotId===personalRow.slotId)?.exerciseId===personalId),'personal automatic exact dose and roster');
             check((await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready','personal automatic recipe ready');
             check(same(changed.finishedWorkouts,personalBefore.finishedWorkouts)&&same(changed.coachingReceipts,personalBefore.coachingReceipts)&&same(changed.plans.filter(p=>p.id!==plan.id),personalBefore.plans.filter(p=>p.id!==plan.id)),'personal automatic history and unrelated plans protected');
-            await waitPersonal(()=>personalHost.textContent.includes(personalName),'personal name rendered in Plan');
+            await waitPersonal(()=>personalHost.querySelector('[data-plan-session]')?.textContent.includes(personalName)||[...personalHost.querySelectorAll('[data-plan-session]')].some(x=>x.textContent.includes(personalName)),'personal name rendered in original Plan');
+            await waitPersonal(()=>!personalHost.textContent.includes('Volume check unavailable')&&personalHost.textContent.includes(plan.weeks[0].audit.workingSets+' working sets'),'personal planned volume visible');
+            const {projectOriginalWeekVolume}=await import('./original-plan-read-model.mjs');
+            const {planCustomCatalog}=await import('./custom-exercise-catalog.mjs');
+            const volume=projectOriginalWeekVolume(plan.weeks[0],planCustomCatalog(plan,EXERCISES));
+            check(volume.status==='ready'&&volume.workingSets===plan.weeks[0].audit.workingSets,'personal exact selected week planned volume');
+            const comparison=await controller.compareBlocks({planId:plan.id,catalog:EXERCISES,blockIds:[plan.weeks[0].blockId]});
+            check(comparison.status==='plan_comparison_ready'&&comparison.weeks.every((w,i)=>w.planned.workingSets===plan.weeks[i].audit.workingSets),'personal exact block comparison '+JSON.stringify(comparison).slice(0,2000));
             (await waitPersonal(()=>personalButton('Undo last plan change'),'undo personal replacement')).click();
             await waitPersonal(()=>!personalButton('Undo last plan change')&&personalHost.querySelector('main')?.getAttribute('aria-busy')==='false','personal automatic undo');
             const restored=(await store.read()).plans.find(p=>p.id===personalPlanId);
             check(same({...restored,revision:originalPersonal.revision},originalPersonal),'personal automatic undo restores exact plan');
-            personalEvidence={review:true,cancel:true,applied:true,undo:true,recipeReady:true,exactDose:true,historyUnchanged:true,nameVisible:true,automatic:true,weeks:plan.weeks.length,sets:plan.weeks.map(w=>w.audit.workingSets)};
+            personalEvidence={review:true,cancel:true,applied:true,undo:true,recipeReady:true,exactDose:true,historyUnchanged:true,nameVisible:true,volumeReady:true,comparisonReady:true,automatic:true,weeks:plan.weeks.length,sets:plan.weeks.map(w=>w.audit.workingSets)};
             console.log('M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT',JSON.stringify(personalEvidence));
+            // Reapply through the owned screen command, then exercise the
+            // exact suffix operations on the already reviewed personal row.
+            const restoredState=await store.read();
+            const repeat=await personalSession.reviewSavedExerciseSwap({workspaceRevision:restoredState.revision,weekId:restored.weeks[0].id,dayId:personalDay.dayId,slotId:personalRow.slotId,exerciseId:personalId,gymId:'g'});
+            check(repeat.status==='operation_review','personal reconstruction seed '+JSON.stringify(repeat).slice(0,5000));
+            check((await personalSession.acceptPlanSettings({accepted:true,fingerprint:repeat.approvalFingerprint})).status==='transaction_committed','personal reconstruction seed committed');
+            const commits=[];
+            for(const operation of ['optimize','refresh']){
+                const before=await store.read(),source=before.plans.find(p=>p.id===personalPlanId),suffix=source.weeks.at(-1),outside=source.weeks.slice(0,-1);
+                const review=await personalSession.reviewReconstruction({workspaceRevision:before.revision,operation,fromWeekId:suffix.id});
+                check(['operation_review','operation_unchanged'].includes(review.status),'personal scoped '+operation+' '+JSON.stringify(review).slice(0,12000));
+                check(same(before,await store.read()),'personal scoped review read only');
+                if(review.status==='operation_unchanged'){
+                    commits.push({operation,week:suffix.absoluteWeek,unchanged:true});continue;
+                }
+                check(same(review.proposal.plan.weeks.slice(0,-1),outside),'personal exact reconstruction outside scope');
+                const accepted=await personalSession.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+                check(accepted.status==='transaction_committed','personal scoped commit '+JSON.stringify(accepted).slice(0,3000));
+                const saved=await store.read(),result=saved.plans.find(p=>p.id===personalPlanId);
+                check(same(result.weeks,review.proposal.plan.weeks)&&same(result.weeks.slice(0,-1),outside)&&same(result.customCatalogSnapshots,source.customCatalogSnapshots)&&
+                    result.weeks.every(w=>w.sessions.find(s=>s.dayId===personalDay.dayId)?.exercises.some(e=>e.slotId===personalRow.slotId&&e.exerciseId===personalId)&&w.protectedSlotIds.includes(personalRow.slotId))&&
+                    (await restoreSavedConstruction(result,EXERCISES)).status==='saved_construction_ready'&&same(saved.finishedWorkouts,before.finishedWorkouts)&&same(saved.coachingReceipts,before.coachingReceipts)&&same(saved.plans.filter(p=>p.id!==personalPlanId),before.plans.filter(p=>p.id!==personalPlanId)),'personal protected roster, recipe, history and other plans preserved');
+                const undo=await personalSession.undoPlanSettings({accepted:true,workspaceRevision:saved.revision});
+                check(undo.status==='transaction_undone','personal scoped undo '+JSON.stringify(undo).slice(0,3000));
+                const reverted=await store.read(),revertedPlan=reverted.plans.find(p=>p.id===personalPlanId);
+                check(same({...revertedPlan,revision:source.revision},source)&&same(reverted.finishedWorkouts,before.finishedWorkouts)&&same(reverted.coachingReceipts,before.coachingReceipts),'personal scoped undo exact source and history');
+                commits.push({operation,week:suffix.absoluteWeek,committed:true,undo:true,outsideUnchanged:true,recipeReady:true,historyUnchanged:true});
+            }
+            personalEvidence.reconstruction=commits;
+            console.log('M3E_PLANNED_CUSTOM_SCOPED_RECONSTRUCTION',JSON.stringify(commits));
         }finally{personalRoot.unmount();personalHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);

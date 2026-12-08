@@ -2217,6 +2217,20 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     phase.minimumWorkingSets=phase.maximumWorkingSets=6;
     input.athleteDoseBounds=[{id:'direct.biceps',min:6000,preferred:6000,max:6000,weight:3}];
     let recoveryState=structuredClone(before);
+    // The original 20/25/30 stock is deliberately sparse for the
+    // progression-bridge test. Repeated hard misses require a lower
+    // feasible physical load. Register a separate real fixture inventory
+    // by the same gym review/approval authority before any issuance.
+    const recoveryGym=structuredClone(gym);
+    recoveryGym.stocks[0].inventory={kind:'exact',unit:'lb',loads:[2.5,5,7.5,10,12.5,15,17.5,20,22.5,25,27.5,30]};
+    const stockRequest={operationId:'recovery-register',expectedWorkspaceRevision:recoveryState.revision,
+        expectedRegistryRevision:recoveryState.gymRegistry.revision,gyms:[recoveryGym],defaultGymId:'g'};
+    const stockReview=await reviewGymRegistryUpdate(recoveryState,stockRequest);
+    assert.equal(stockReview.status,'gym_registry_review',JSON.stringify(stockReview));
+    const stockApplied=await applyGymRegistryUpdate(recoveryState,{request:stockRequest,review:stockReview,approval:{accepted:true,fingerprint:stockReview.approvalFingerprint}});
+    assert.equal(stockApplied.status,'gym_registry_update_ready',JSON.stringify(stockApplied));
+    recoveryState=stockApplied.workspace;
+    recoveryReq.expectedWorkspaceRevision=recoveryState.revision;
     const created=await reviewPlanOperation(recoveryState,recoveryReq);
     assert.equal(created.status,'operation_review',JSON.stringify(created));
     recoveryState=(await applyPlanOperation(recoveryState,created,{accepted:true,fingerprint:created.approvalFingerprint})).workspace;
@@ -2228,7 +2242,8 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         const p=recoveryState.plans[0],next=calendarToday(p,date).next,day=p.weeks.find(w=>w.id===next.weekId).sessions.find(s=>s.dayId===next.dayId);
         const started=startScheduledWorkout(recoveryState,{expectedWorkspaceRevision:recoveryState.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:next.id,
             workoutId,today:date,issuedAt:Date.parse(date+'T15:00Z'),equipment:day.exercises.map(e=>({...reviewGymBinding(recoveryState,{slotId:e.slotId,exerciseId:e.exerciseId,equipmentInstanceId:'A'}).binding,calibrationLoad:25}))});
-        assert.equal(started.status,'training_ready',JSON.stringify(started));recoveryState=started.workspace;
+        assert.equal(started.status,'training_ready',workoutId+' '+JSON.stringify(started));recoveryState=started.workspace;
+        assert.ok(recoveryState.activeWorkout.rows.every(row=>recoveryGym.stocks[0].inventory.loads.includes(row.issuedTarget.load)));
         for(const row of recoveryState.activeWorkout.rows){
             const q=row.issuedTarget,logged=applyScheduledWorkoutEvent(recoveryState,event(recoveryState,'complete',{rowId:row.id,actual:{load:q.load,reps:miss?1:q.reps,rir:miss?0:q.rir,unit:'lb'}}));
             assert.equal(logged.status,'training_ready',JSON.stringify(logged));recoveryState=logged.workspace;

@@ -1,5 +1,5 @@
 import {reviewGymBinding} from './gym-registry.mjs';
-import {planCustomCatalog,reviewPlannedCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,planCustomCatalog,reviewPlannedCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
 import {compileArchivedRestart} from './archived-restart.mjs';
 import {compileSharedProgramImport,compileSharedCycleImport} from './program-sharing.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -795,9 +795,26 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         !Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||!same(ids,request.scopeWeekIds)||
         (q.weekIds!==undefined&&q.weekId!==undefined)||source.archivedBlocks?.length)
         return fail('INVALID_AUTOMATIC_SWAP_SCOPE');
-    const prior=await restoreSavedConstruction(source,construction.input.catalog);
-    if(prior.status!=='saved_construction_ready'||prior.construction.kind!=='automatic'||
-        !same(prior.construction,construction))return fail('EXACT_AUTOMATIC_SWAP_RECIPE_REQUIRED');
+    const personal=q.exerciseId.startsWith('custom:');
+    const originalCatalog=personal?construction.input.catalog.filter(e=>!e.id.startsWith('custom:')):construction.input.catalog;
+    const prior=await restoreSavedConstruction(source,originalCatalog);
+    if(prior.status!=='saved_construction_ready'||prior.construction.kind!=='automatic')
+        return fail('EXACT_AUTOMATIC_SWAP_RECIPE_REQUIRED');
+    let customSnapshot=null;
+    const expected=structuredClone(prior.construction);
+    if(personal){
+        const snapshot=(liveCustomExerciseSnapshots(workspace)??[]).find(s=>s.entry.id===q.exerciseId);
+        const binding=q.bindings?.find(b=>b.exerciseId===q.exerciseId);
+        const stock=binding&&reviewGymBinding(workspace,{slotId:q.slotId,exerciseId:q.exerciseId,gymId:binding.gymId,equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId});
+        if(source.continuous||source.customCatalogSnapshots||!snapshot||snapshot.entry.flags?.compound!==false||
+            stock?.status!=='gym_binding_ready'||stock.binding.inventory.unit!==binding.unit||
+            expected.input.excludedExerciseIds.includes(snapshot.definition.baseExerciseId))
+            return fail('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED');
+        customSnapshot=snapshot;
+        expected.input.catalog=planCustomCatalog({customCatalogSnapshots:[snapshot]},originalCatalog);
+        if(!expected.input.catalog)return fail('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED');
+    }
+    if(!same(expected,construction))return fail('EXACT_AUTOMATIC_SWAP_RECIPE_REQUIRED');
     const block=source.weeks.find(w=>w.id===ids[0])?.blockId;
     const weeks=source.weeks.filter(w=>w.blockId===block&&w.status==='planned');
     if(!weeks.length||!same(weeks.map(w=>w.id),ids))return fail('UNISSUED_AUTOMATIC_BLOCK_SCOPE_REQUIRED');
@@ -805,6 +822,9 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
     const next=structuredClone(source);
     for(const old of weeks){
         const selected=bySlot(old)?.get(q.slotId),row=selected?.exercise,day=construction.input.days.find(d=>d.id===q.dayId);
+        if(customSnapshot&&(!row||row.exerciseId!==customSnapshot.definition.baseExerciseId||row.sets<2||
+            !['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(old.phase)||
+            row.prescription.role!=='hypertrophy_isolation'))return fail('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED',old.id);
         if(!row||selected.dayId!==q.dayId||!day||old.audit?.status!=='pass'||
             (reviews.length&&reviews[0].sourceExerciseId!==row.exerciseId)||
             (q.replaceRecordedExerciseId!==undefined&&!canReplaceRecordedSwap(row,old,q.replaceRecordedExerciseId)))
@@ -839,6 +859,10 @@ async function reviewAutomaticRecipeSwap(workspace,request,source){
         w.exerciseSwapSelections=[...(old.exerciseSwapSelections??[]).filter(x=>x.slotId!==q.slotId),
             {policyVersion:'exercise-swap-selection-v1',slotId:q.slotId,exerciseId:q.exerciseId}];
         reviews.push(review);diff.push(summarize(old,w,catalog));
+    }
+    if(customSnapshot){
+        next.customCatalogSnapshots=[structuredClone(customSnapshot)];
+        if(!validPlannedCustomRows(next))return fail('CUSTOM_PLANNED_PRESCRIPTION_UNSUPPORTED');
     }
     next.revision++;
     // Keep the actual automatic intent and bind its new executable hash.

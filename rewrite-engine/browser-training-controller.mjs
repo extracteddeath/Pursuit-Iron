@@ -483,7 +483,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     attachmentId:v.defaultAttachmentId,unit:stock.inventory.unit}]:[];
             }):[];
             const fullBlock=p.weeks.filter(x=>x.blockId===week.blockId);
-            const personal=saved.construction.kind==='explicit'&&!p.customCatalogSnapshots&&fullBlock.every(x=>x.status==='planned'&&['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(x.phase)&&x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId&&e.sets>=2))?
+            const personal=!p.continuous&&!p.customCatalogSnapshots&&fullBlock.every(x=>x.status==='planned'&&['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(x.phase)&&x.sessions.find(s=>s.dayId===dayId)?.exercises.some(e=>e.slotId===slotId&&e.exerciseId===row.exerciseId&&e.sets>=2))?
                 (liveCustomExerciseSnapshots(w)??[]).filter(s=>s.definition.baseExerciseId===row.exerciseId&&s.entry.flags?.compound===false&&bindings.some(b=>b.exerciseId===s.entry.id&&reviewGymBinding(w,{slotId,exerciseId:b.exerciseId,gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId}).status==='gym_binding_ready')):[];
             const scopedCatalog=[...input.catalog,...personal.map(s=>s.entry)];
             const review=reviewExerciseAlternatives({workspace:w,planId,weekId,dayId,slotId,catalog:scopedCatalog,
@@ -525,7 +525,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const recorded=weeks.every(x=>canReplaceRecordedSwap(x.sessions.find(s=>s.dayId===dayId)?.exercises.find(e=>e.slotId===slotId),x,row.exerciseId));
             if(exerciseId.startsWith('custom:')){
                 const custom=(liveCustomExerciseSnapshots(w)??[]).find(s=>s.entry.id===exerciseId&&s.definition.baseExerciseId===row.exerciseId&&s.entry.flags?.compound===false);
-                if(automatic||p.customCatalogSnapshots||!custom||!bindings.some(b=>b.exerciseId===exerciseId))return refused('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED');
+                if(p.continuous||p.customCatalogSnapshots||!custom||!bindings.some(b=>b.exerciseId===exerciseId))return refused('EXACT_CUSTOM_REPLACEMENT_SCOPE_REQUIRED');
                 construction.input.catalog=[...construction.input.catalog,custom.entry];
             }
             if(!automatic)visit.exerciseId=exerciseId;

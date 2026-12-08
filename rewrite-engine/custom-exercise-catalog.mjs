@@ -52,6 +52,14 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     if(!Array.isArray(catalog))return {status:'custom_scope_unresolved'};
     const ids=catalog.filter(e=>customId(e?.id)).map(e=>e.id);
     if(!ids.length&&!source?.customCatalogSnapshots)return {status:'custom_scope_ready',snapshots:null};
+    if(construction.kind==='automatic'){
+        // Automatic intent never ranks personal definitions. Existing
+        // reviewed protected rows are the only automatic reconstruction source.
+        const snapshots=source?.customCatalogSnapshots;
+        if(!snapshots||source.continuous||workspace.activeWorkout||!validPlannedCustomRows(source)||
+            !equal(planCustomCatalog(source),catalog))return {status:'custom_scope_unresolved'};
+        return {status:'custom_scope_ready',snapshots:structuredClone(snapshots)};
+    }
     if(construction.kind!=='explicit'||workspace.activeWorkout||!ids.length||
         !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(p.phase)||!Array.isArray(p.visits)))
         return {status:'custom_scope_unresolved'};

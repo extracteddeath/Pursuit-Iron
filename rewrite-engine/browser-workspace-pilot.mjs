@@ -1651,13 +1651,75 @@ export async function runBrowserWorkspacePilot(){
             console.log('M3E_CUSTOM_EXERCISE_EXECUTION',JSON.stringify(customAdditionEvidence));
         }else liveAdditionEvidence=evidence;
         }
+        // Exercise personal replacement through the actual automatic builder
+        // recipe and mounted Plan interface, with real IndexedDB commits.
+        const personalId='custom:browser-automatic',personalPlanId='browser-personal-automatic';
+        const personalBase=await store.read(),personalAt=Math.max(...personalBase.finishedWorkouts.map(x=>x.finishedAt))+86400000;
+        const personalDate=new Date(personalAt).toISOString().slice(0,10);
+        const personalCreate=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:personalBase.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:personalPlanId,preferences:automaticFixture.preferences,
+            construction:automaticFixture,calendar:{mode:'flexible'},recordConstructionRecipe:true});
+        check(personalCreate.status==='operation_review','personal automatic fixture '+JSON.stringify(personalCreate).slice(0,2000));
+        check((await controller.acceptPlan(personalCreate,{accepted:true,fingerprint:personalCreate.approvalFingerprint},'personal-auto-create')).status==='transaction_committed','personal automatic plan saved');
+        const originalPersonal=(await store.read()).plans.find(p=>p.id===personalPlanId),personalWeek=originalPersonal.weeks[0];
+        const personalChoice=personalWeek.sessions.flatMap(s=>s.exercises.map(e=>({s,e}))).find(({s,e})=>{
+            const def=EXERCISES.find(x=>x.id===e.exerciseId);
+            return def?.flags?.compound===false&&!def.flags.barbell&&!def.flags.bodyweight&&e.prescription.role==='hypertrophy_isolation'&&
+                originalPersonal.weeks.every(w=>w.phase==='hypertrophy_accumulation'&&w.sessions.find(x=>x.dayId===s.dayId)?.exercises.some(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.sets>=2&&['double','dynamic'].includes(x.prescription.progressionMethod)&&!x.prescription.advancedTechnique&&!w.protectedSlotIds.includes(x.slotId)));
+        });
+        check(personalChoice,'actual automatic isolation slot required');
+        const {s:personalDay,e:personalRow}=personalChoice,personalName='Personal automatic '+EXERCISES.find(e=>e.id===personalRow.exerciseId).name;
+        const personalProfile=await controller.reviewProfileChange({workspaceRevision:(await store.read()).revision,id:'personal-auto-definition',type:'custom_exercise',at:personalAt,previousEventId:null,
+            value:{exerciseId:personalId,name:personalName,baseExerciseId:personalRow.exerciseId,notes:'Exact machine',archived:false}});
+        check(personalProfile.status==='profile_change_review','personal automatic definition review');
+        check((await controller.saveProfileEvent(personalProfile.proposal.request)).status==='profile_event_ready','personal automatic definition saved');
+        const personalGyms=await controller.readGyms(),personalRegistry=structuredClone(personalGyms.registry.gyms),pg=personalRegistry.find(g=>g.id==='g');
+        pg.stocks.push({id:'personal-auto-stock',label:'Personal stock',inventory:{kind:'exact',unit:'lb',loads:[20,25,30]}});
+        pg.movements.push({exerciseId:personalId,defaultId:'personal-auto-a',variants:[{id:'personal-auto-a',label:'Personal machine',active:true,stockId:'personal-auto-stock',attachments:['none'],defaultAttachmentId:'none'}]});
+        const personalGymRequest={operationId:'personal-auto-gym',expectedWorkspaceRevision:personalGyms.workspaceRevision,expectedRegistryRevision:personalGyms.registry.revision,defaultGymId:'g',gyms:personalRegistry};
+        const personalGymReview=await controller.reviewGyms(personalGymRequest);check(personalGymReview.status==='gym_registry_review',JSON.stringify(personalGymReview));
+        check((await controller.saveGyms({request:personalGymRequest,review:personalGymReview,approval:{accepted:true,fingerprint:personalGymReview.approvalFingerprint}})).status==='gym_registry_update_ready','personal automatic stock saved');
+        const personalSession=createTrainingScreenSession(controller,{today:()=>personalDate,clock:()=>({timebaseId:'personal-auto',wallMs:personalAt,elapsedMs:0}),newId:()=> 'personal-auto-ui-'+(++visualIds)});
+        await personalSession.select(personalPlanId);
+        const personalBefore=await store.read(),personalHost=document.createElement('div');document.body.append(personalHost);const personalRoot=createRoot(personalHost);
+        const waitPersonal=async(fn,msg)=>{const until=globalThis.performance.now()+12000;while(globalThis.performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,30));}throw Error(msg+' '+personalHost.innerText.slice(-6000));};
+        const personalButton=title=>[...personalHost.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+        let personalEvidence;
+        try{
+            personalRoot.render(createElement(RewriteTrainingScreen,{session:personalSession}));
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
+            const personalSlot=()=>[...personalHost.querySelectorAll('[data-plan-slot]')].find(e=>e.dataset.planSlot===personalRow.slotId);
+            (await waitPersonal(()=>[...personalSlot()?.querySelectorAll('button')??[]].find(b=>b.textContent==='Find alternatives'&&!b.disabled),'personal automatic alternatives')).click();
+            const card=await waitPersonal(()=>[...personalHost.querySelectorAll('[data-alternative-id]')].find(e=>e.dataset.alternativeId===personalId),'personal automatic candidate');
+            check(card.textContent.includes(personalName)&&card.textContent.includes('Registered equipment'),'personal name and exact stock visible');
+            const choosePersonal=()=>card.querySelector('button:not(:disabled)');
+            (await waitPersonal(choosePersonal,'review personal replacement')).click();
+            await waitPersonal(()=>personalButton('Cancel replacement'),'personal replacement review');
+            check(same(personalBefore,await store.read()),'personal automatic preview read only');
+            personalButton('Cancel replacement').click();await waitPersonal(()=>!personalHost.querySelector('[data-swap-review]'),'personal replacement cancel');
+            check(same(personalBefore,await store.read()),'personal replacement cancellation read only');
+            (await waitPersonal(choosePersonal,'reopen personal replacement')).click();
+            (await waitPersonal(()=>personalButton('Apply reviewed replacement'),'approve personal replacement')).click();
+            await waitPersonal(()=>personalButton('Undo last plan change'),'personal replacement committed');
+            const changed=await store.read(),plan=changed.plans.find(p=>p.id===personalPlanId);
+            check(plan.customCatalogSnapshots?.[0]?.entry.name===personalName&&plan.weeks.every((w,i)=>w.audit.workingSets===originalPersonal.weeks[i].audit.workingSets&&w.sessions.find(s=>s.dayId===personalDay.dayId)?.exercises.find(e=>e.slotId===personalRow.slotId)?.exerciseId===personalId),'personal automatic exact dose and roster');
+            check((await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready','personal automatic recipe ready');
+            check(same(changed.finishedWorkouts,personalBefore.finishedWorkouts)&&same(changed.coachingReceipts,personalBefore.coachingReceipts)&&same(changed.plans.filter(p=>p.id!==plan.id),personalBefore.plans.filter(p=>p.id!==plan.id)),'personal automatic history and unrelated plans protected');
+            await waitPersonal(()=>personalHost.textContent.includes(personalName),'personal name rendered in Plan');
+            (await waitPersonal(()=>personalButton('Undo last plan change'),'undo personal replacement')).click();
+            await waitPersonal(()=>!personalButton('Undo last plan change')&&personalHost.querySelector('main')?.getAttribute('aria-busy')==='false','personal automatic undo');
+            const restored=(await store.read()).plans.find(p=>p.id===personalPlanId);
+            check(same({...restored,revision:originalPersonal.revision},originalPersonal),'personal automatic undo restores exact plan');
+            personalEvidence={review:true,cancel:true,applied:true,undo:true,recipeReady:true,exactDose:true,historyUnchanged:true,nameVisible:true,automatic:true,weeks:plan.weeks.length,sets:plan.weeks.map(w=>w.audit.workingSets)};
+            console.log('M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT',JSON.stringify(personalEvidence));
+        }finally{personalRoot.unmount();personalHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(finalAuto,await store.read()),'automatic swap and reconstructed recipe survive cold reopen');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

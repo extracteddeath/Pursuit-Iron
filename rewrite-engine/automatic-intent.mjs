@@ -303,7 +303,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     for(const day of days){
         const groups=new Map();
         for(const ex of catalog){
-            if(!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
+            if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
                 !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
             const row=visit(ex,day,0,phase.maximumAccessorySets??4);
             if(!row)continue;

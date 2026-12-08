@@ -557,7 +557,7 @@ try{
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
                 console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
                 const exerciseRail='[aria-label="Workout exercises"]';
-                const railCount=await page.$eval(exerciseRail+' button',nodes=>nodes.length);
+                const railCount=await page.evaluate(selector=>document.querySelectorAll(selector+' button').length,exerciseRail);
                 const expectedSlots=new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId)).size;
                 assert.equal(railCount,expectedSlots,'real exercise rail matches all issued slots');
                 assert.ok(railCount>1,'recommended migration fixture must exercise real multi-slot navigation');

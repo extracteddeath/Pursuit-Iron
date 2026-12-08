@@ -617,6 +617,7 @@ export async function runBrowserWorkspacePilot(){
             const visibleSlotRows=()=>[...host.querySelectorAll('[data-workout-slot]:not([hidden])')];
             check(visibleSlotRows().length===w.activeWorkout.rows.filter(r=>r.identity.slotId===slots[0]).length&&
                 visibleSlotRows().every(el=>el.dataset.workoutSlot===slots[0]),'normal workout shows exactly the selected exercise');
+            check(visibleSlotRows()[0]?.querySelector('[data-workout-exercise-context]')?.dataset.workoutExerciseContext===w.activeWorkout.rows[0].identity.exerciseId,'selected context uses the actual issued movement');
             check(rail.length===slots.length&&rail.every((b,i)=>{
                 const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===slots[i]&&r.kind==='working');
                 return b.querySelector('.wpb-ex-nav-count')?.textContent===rows.filter(r=>r.status==='performed').length+'/'+rows.length;
@@ -1021,6 +1022,8 @@ export async function runBrowserWorkspacePilot(){
                         'review overview exposes scoped working-set comparison');
                     check(region.querySelector('[data-review-phase-summary]')&&region.querySelector('[data-reviewed-week-card]'),
                         'Optimize/Refresh review exposes actual phase and week evidence');
+                    const weekly=visible.querySelector('[data-reconstruction-all-weeks]');
+                    check(weekly&&weekly.querySelectorAll('[data-reconstruction-week-dose]').length>0&&[...weekly.querySelectorAll('[data-reconstruction-week-dose]')].every(row=>{const cells=row.querySelectorAll('td');return cells.length===3&&Number(cells[1].textContent)-Number(cells[0].textContent)===Number(cells[2].textContent);}), 'Every comparable weekly dose is exposed with its exact before/after difference');
                     (await waitAuto(()=>autoButton('Cancel review'),'cancel '+operation)).click();
                     await waitAuto(()=>!autoHost.querySelector('[data-settings-review]'),'review closed');
                 }
@@ -1146,7 +1149,7 @@ export async function runBrowserAutoCoachPilot(){
             check(host.querySelector('main').dataset.rewritePage==='Coach'&&!button('Optimize'),'coach has separate navigation and no program editor');
             check(same(w,await store.read()),'coach navigation is read only');
             const intent=await waitFor(()=>host.querySelector('[data-coach-preference-summary]'),'saved coach intent');
-            check(intent.textContent.includes('Split')&&intent.textContent.includes('Volume approach'),'coach displays saved preferences separately from permissions');
+            check(intent.textContent.includes('Split')&&intent.textContent.includes('Volume approach')&&intent.textContent.includes('Barbell exercises per day')&&intent.textContent.includes('Allow supersets'),'coach displays saved preferences separately from permissions');
             const beforeEvidence=structuredClone(await store.read());
             (await waitFor(()=>button('Review training evidence'),'review coach evidence')).click();
             await waitFor(()=>host.querySelector('[data-coach-evidence="reviewed"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','coach evidence read settled with current comparison');
@@ -1842,7 +1845,7 @@ export async function runBrowserAutoCoachPilot(){
         }
         check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
         w=coachFinished;
-        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

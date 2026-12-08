@@ -338,10 +338,10 @@ export function LegacyAdvancedReviewNotice({exercise}){
         r.referenceId&&h('p',null,'Based on a replay-verified exposure, not a reconstructed strength estimate.'),
         h('p',null,'Starting the reviewed workout confirms these exact issued targets. The saved program is not changed.'));
 }
-function PrescriptionExplanation({exercise,review,rows=[]}){
+function PrescriptionExplanation({exercise,review,rows=[],className}){
     const working=rows.filter(r=>r.kind==='working'&&r.omissionReason!=='TIME_LIMIT');
     const method=exercise.legacyAdvancedIssuance?.context.method??exercise.progressionContext?.method;
-    return h('details',{'data-prescription-explanation':exercise.identity.slotId},
+    return h('details',{'data-prescription-explanation':exercise.identity.slotId,className},
         h('summary',null,'Why this prescription?'),
         h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
         review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+label(review.reason)),
@@ -355,6 +355,21 @@ function PrescriptionExplanation({exercise,review,rows=[]}){
         working.some(r=>r.issuedTarget?.repBridge)&&h('p',null,'A reviewed rep-range bridge accounts for the available load increments.'),
         h('ul',null,working.map(r=>h('li',{key:r.id},'Set '+r.position+' · '+target(r.issuedTarget)+' · '+r.issuedTarget.restSeconds+'s rest',
             JSON.stringify(r.target)!==JSON.stringify(r.issuedTarget)&&h('p',null,'Current target: '+target(r.target))))));
+}
+// Compact incumbent-style exercise context, projected only from catalog facts and issued rows.
+function WorkoutExerciseContext({exerciseId,issued,rows}){
+    const catalog=EXERCISES.find(e=>e.id===exerciseId),working=rows.filter(r=>r.kind==='working');
+    const next=working.find(r=>r.status==='pending'),logged=working.filter(r=>r.status==='performed').length;
+    const muscles=catalog?libraryPrimary(catalog).map(label):[];
+    const method=issued?.legacyAdvancedIssuance?.context?.method??issued?.progressionContext?.method;
+    const count=next?'Set '+next.position+' of '+working.length:logged+' of '+working.length+' working sets logged';
+    return h('div',{className:'wpb-m3-workout-slot-context','data-workout-exercise-context':exerciseId},
+        h('p',null,[count,...muscles].join(' · ')),
+        h('div',{className:'wpb-m3-workout-context-meta'},
+            next&&logged>0&&h('span',null,logged+' logged'),
+            method&&h('span',{'data-issued-progression':true},h(TrendingUp,{size:14,'aria-hidden':true}),label(method)+' progression'),
+            catalog?.flags?.compound===true&&h(UiTag,null,'Compound'),
+            catalog?.flags?.compound===false&&h(UiTag,null,'Isolation')));
 }
 function ReviewedBlockSummary({weeks}){
     const blocks=[...new Set(weeks.map(w=>w.blockId))].map(id=>weeks.filter(w=>w.blockId===id));
@@ -397,6 +412,9 @@ function ReconstructionOverview({proposal}){
                 h('div',null,h('dt',null,'Largest weekly reduction'),h('dd',null,largestReduction?doseText(largestReduction):'None in comparable weeks')),
                 h('div',null,h('dt',null,'Largest weekly increase'),h('dd',null,largestIncrease?doseText(largestIncrease):'None in comparable weeks')),
                 h('div',null,h('dt',null,'Weeks compared'),h('dd',null,comparable.length+' of '+rows.length))),
+            h('details',{'data-reconstruction-all-weeks':true},h('summary',null,'All comparable weekly set totals'),
+                h('table',{className:'wpb-rewrite-dose-table'},h('thead',null,h('tr',null,...['Week','Before','After','Change'].map(col=>h('th',{key:col,scope:'col'},col)))),
+                    h('tbody',null,comparable.map(d=>h('tr',{key:d.week,'data-reconstruction-week-dose':d.week},h('th',{scope:'row'},d.week),h('td',null,d.before),h('td',null,d.after),h('td',null,(d.delta>0?'+':'')+d.delta)))))),
             h('p',{className:'wpb-rewrite-support'},'Review reductions by muscle and day below; changes in weekly totals do not establish equivalent coverage.')),
         proposed.length>0&&h(ReviewedBlockSummary,{weeks:proposed}),
         h('p',null,'Inspect individual workouts, before/after muscle volume and daily sets below. Totals are not a substitute for the individual prescriptions.'));
@@ -1498,6 +1516,11 @@ function CoachPreferenceSummary({plan,coaching=true}){
         ['Days per week',Number.isInteger(p.days)?p.days:null],
         ['Session time limit',Number.isFinite(p.minutes)?p.minutes+' min':null],
         ['Volume approach',typeof p.volumeApproach==='string'?label(p.volumeApproach):null],
+        ['Barbell exercises per day',Number.isInteger(p.barbellCap)?String(p.barbellCap):null],
+        ['Allow supersets',typeof p.allowSupersets==='boolean'?(p.allowSupersets?'Yes':'No'):null],
+        ['Allow triceps on lower days',typeof p.allowTricepsOnLower==='boolean'?(p.allowTricepsOnLower?'Yes':'No'):null],
+        ['Automatic pairing',typeof p.automaticPairing==='string'?label(p.automaticPairing):null],
+        ['Excluded exercises',Array.isArray(p.excludedExerciseIds)?String(p.excludedExerciseIds.length):null],
         ['Muscle focus',focus.length?focus.map(label).join(', '):null],
         ['Equipment',Array.isArray(p.equipment)&&p.equipment.length?p.equipment.map(label).join(', '):null]
     ];
@@ -2058,7 +2081,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         fullWorkoutPosition.current=null;pendingFocusScroll.current=null;setRailSlot(slot);setFocusMode(false);
         requestAnimationFrame(()=>{
             const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]:not([hidden])')??[])].find(el=>el.dataset.workoutSlot===slot);
-            if(root&&row)root.scrollTop+=row.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-8;
+            // A single exercise canvas starts at the top. Scrolling to the row
+            // hides the rail and progress summary behind sticky chrome.
+            if(root&&row)root.scrollTop=0;
         });
     };
     // Focus footer submits the exact visible row's native form, preserving
@@ -3020,7 +3045,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 // as in production WorkoutSession. The engine still owns all issued rows.
                 return h('div',{key:row.id,'data-workout-slot':row.identity.slotId,hidden:row.identity.slotId!==selectedWorkoutSlot,className:'wpb-rewrite-logger-item'},
                     firstSlot&&h('h2',{className:'wpb-rewrite-logger-exercise'},exerciseName(id)),
-                    firstSlot&&h('p',{className:'wpb-m3-workout-slot-context'},(()=>{const rows=active.rows.filter(r=>r.identity.slotId===row.identity.slotId&&r.kind==='working');const next=rows.find(r=>r.status==='pending');return next?'Set '+next.position+' of '+rows.length+' · '+rows.filter(r=>r.status==='performed').length+' logged':rows.filter(r=>r.status==='performed').length+' of '+rows.length+' working sets logged';})()),
+                    firstSlot&&h(WorkoutExerciseContext,{exerciseId:id,issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&h(OriginalWorkoutTools,{disabled:busy,tools:[
                         {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:true,unavailableReason:'Issued warm-up editing is not yet connected'},
                         {k:'ss',label:'Superset',icon:Layers,active:!!active.issuance.executionGroups?.some(g=>g.kind==='superset'&&g.optionIds?.includes(row.identity.slotId)),disabled:true,unavailableReason:'Live pairing edits are not yet connected; planned pairs remain protected'},
@@ -3034,7 +3059,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&notes.length>0&&h('div',{'data-workout-exercise-notes':id},
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text)))),
-                    firstSlot&&issued&&h('details',{className:'wpb-rewrite-logger-guidance'},h('summary',null,'Why this prescription?'),h(PrescriptionExplanation,{exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)})),
+                    firstSlot&&issued&&h(PrescriptionExplanation,{className:'wpb-rewrite-logger-guidance',exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&issued?.technique&&h('p',null,label(issued.technique.protocol.type)+' is optional after eligible final working set. Uses actual final working load.'),
                     firstSlot&&issued?.amplifierHold&&h('p',null,'Amplifier held: '+label(issued.amplifierHold.reason)),
                     firstSlot&&issued?.amplifierReentry&&h('p',null,'Amplifier reentry after verified tolerated straight-set exposures.'),
@@ -3095,7 +3120,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(Check,{size:18,'aria-hidden':true}),'Log set'):
             selectedWorkoutIndex<railRows.length-1?h(UiAction,{variant:'primary',disabled:busy,onClick:()=>chooseWorkoutExercise(selectedWorkoutIndex+1),
                 'data-workout-next-exercise':true,'aria-label':'Next exercise: '+railRows[selectedWorkoutIndex+1].name},
-                h('span',{className:'wpb-m3-workout-next-label'},h('small',null,'Next exercise'),h('strong',null,railRows[selectedWorkoutIndex+1].name)),h(ChevronRight,{size:20,'aria-hidden':true})):
+                h('span',{className:'wpb-m3-workout-next-label'},h('span',{'aria-hidden':true},'Next · '),h('strong',null,railRows[selectedWorkoutIndex+1].name)),h(ChevronRight,{size:20,'aria-hidden':true})):
             canFinishWorkout?h(UiAction,{variant:'primary',onClick:()=>event('finish')},'Finish workout'):
             h(UiAction,{variant:'tonal',disabled:busy||!focusRow,onClick:()=>chooseWorkoutExercise(railRows.findIndex(r=>r.id===focusRow?.identity.slotId))},'Go to next set'),
             focusMode&&focusRow?h(UiAction,{variant:'tonal','data-icon-only':true,'aria-label':'Next exercise',disabled:busy||selectedWorkoutIndex>=railRows.length-1,onClick:()=>chooseWorkoutExercise(selectedWorkoutIndex+1)},h(ChevronRight,{size:22,'aria-hidden':true})):null):

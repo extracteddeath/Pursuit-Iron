@@ -55,7 +55,8 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
     const visits=exit.sessions.flatMap(s=>s.exercises.map(e=>({
         id:e.slotId,dayId:s.dayId,exerciseId:e.exerciseId,role:e.prescription.role,
         setupSeconds:e.setupSeconds,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds,
-        requiredSets:e.sets,minimumVisitSets:Math.min(2,e.sets),maximumSets:e.sets
+        requiredSets:e.sets,minimumVisitSets:Math.min(!restoring&&exit.phase==='strength_accumulation'&&
+            ['primary_strength','secondary_strength'].includes(e.prescription.role)?1:2,e.sets),maximumSets:e.sets
     })));
     if(exit.sessions.some(s=>s.exercises.some(e=>e.prescription.percentageProtocol||
         e.prescription.strengthScheme||e.prescription.straightCurve||

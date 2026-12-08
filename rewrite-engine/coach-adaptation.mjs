@@ -244,6 +244,32 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
             const rounds=Math.max(...members.map(r=>r.sets));
             for(const r of members)r.sets=rounds;
         }
+        // The usual two-set floor remains the first recovery candidate.
+        // A strength block with many short visits can exceed the existing
+        // 75% cap even after halving every visit. Reduce only the minimum
+        // number of independently reviewed ordinary, unpaired strength
+        // exposures to one set, never an accessory or a protected row.
+        // The explicit recovery template must permit that floor; normal
+        // productive and peak prescriptions retain their existing minima.
+        if(exit.phase==='strength_accumulation'&&rows.reduce((n,r)=>n+r.sets,0)*100>original*75){
+            const paired=new Set(pairs.flatMap(p=>p.optionIds));
+            const eligible=rows.filter(r=>r.strength&&!r.locked&&!r.technique&&!r.e.prescription.advancedTechnique&&
+                r.e.prescription.loadingMode==='external_load'&&r.v.minimumVisitSets===1&&r.sets===2&&
+                r.signal>0&&!paired.has(r.e.slotId))
+                .sort((a,b)=>(a.e.prescription.role==='primary_strength'?1:0)-(b.e.prescription.role==='primary_strength'?1:0)||
+                    b.signal-a.signal||order(a.v.id,b.v.id));
+            for(const candidate of eligible){
+                if(rows.reduce((n,r)=>n+r.sets,0)*100<=original*75)break;
+                candidate.sets=1;
+                const trial={sessions:exit.sessions.map(s=>({...s,exercises:s.exercises.map(e=>({
+                    ...e,sets:rows.find(r=>r.e.slotId===e.slotId).sets}))}))};
+                const checked=executablePredecessor(trial,template.catalog,bounds.map(t=>t.id));
+                const actual=checked.status==='predecessor_ready'?new Map(checked.predecessor.ledger.map(t=>[t.id,t.actual])):null;
+                if(!actual||bounds.some(t=>!int(t.min,0,600000)||!int(t.max,t.min,600000)||
+                    !actual.has(t.id)||actual.get(t.id)<Math.ceil(t.min*.5)||actual.get(t.id)>t.max))
+                    candidate.sets=2;
+            }
+        }
     }else if(!restoring&&!maintaining){
         // Target about 10% less straight work, with a maximum 20% loss.
         // Only affected unprotected accessory visits lose sets. Never

@@ -2482,8 +2482,13 @@ export async function runBrowserWorkspacePilot(){
                 check(week.phase==='recovery'&&week.audit.status==='pass'&&week.audit.workingSets<baseline.audit.workingSets&&
                     same(week.protectedSlotIds,baseline.protectedSlotIds)&&week.reviewedPairEdit===true&&
                     baseline.sessions.every(s=>samePairIntentAfterDoseChange(s,week.sessions.find(d=>d.dayId===s.dayId)))&&
-                    week.sessions.every(s=>s.exercises.every(e=>e.prescription.rir===5&&e.sets>=2))&&
+                    week.audit.workingSets*100<=baseline.audit.workingSets*75&&week.audit.workingSets*100>=baseline.audit.workingSets*50&&
+                    week.sessions.every(s=>s.exercises.every(e=>e.prescription.rir===5&&
+                        (e.sets>=2||e.sets===1&&['primary_strength','secondary_strength'].includes(e.prescription.role)&&
+                            !week.protectedSlotIds.includes(e.slotId)&&!(s.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))))&&
                     same(recovered.weeks.slice(0,-1),hard.plan.weeks),'actual strength recovery dose, group intent and 5 RIR');
+                const reducedStrength=week.sessions.flatMap(s=>s.exercises.filter(e=>e.sets===1).map(e=>({slot:e.slotId,role:e.prescription.role})));
+                check(reducedStrength.length===2&&week.audit.workingSets===36,'minimal necessary strength-only recovery reductions '+JSON.stringify({reducedStrength,sets:week.audit.workingSets}));
                 check((await session.acceptPlanSettings({accepted:true,fingerprint:review.review.approvalFingerprint})).status==='transaction_committed','strength recovery commit');
                 const recoverySaved=await store.read();
                 check(same(recoverySaved.finishedWorkouts,hard.state.finishedWorkouts)&&same(recoverySaved.coachingReceipts,hard.state.coachingReceipts),
@@ -2529,7 +2534,7 @@ export async function runBrowserWorkspacePilot(){
                     same(undone.finishedWorkouts,restoredDone.state.finishedWorkouts)&&same(undone.coachingReceipts,restoredDone.state.coachingReceipts),'exact bridge undo');
                 return {hardWindowWorkouts:6,totalStrengthWorkouts:9,recoveryWorkouts:3,restoredWorkouts:3,
                     receipts:hard.receipts+recoveryDone.receipts+restoredDone.receipts,sets:[baseline.audit.workingSets,week.audit.workingSets,restoredWeek.audit.workingSets],
-                    recoveryRir:5,reviewedFractionalStock:true,exactGroups:true,exactProductiveRows:true,recipeReady:true,historyUnchanged:true,evidenceBridge:true,undo:true,replays};
+                    recoveryRir:5,reviewedFractionalStock:true,reducedStrength,accessoryMinimum:2,exactGroups:true,exactProductiveRows:true,recipeReady:true,historyUnchanged:true,evidenceBridge:true,undo:true,replays};
             });
             // Separate reviewed maintenance from phase advancement.
             const off=await phaseSession.reviewPlanSettings({workspaceRevision:completedStrength.state.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});

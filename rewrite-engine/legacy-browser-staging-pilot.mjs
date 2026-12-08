@@ -940,7 +940,7 @@ try{
                         await page.click('[data-gym-section="'+key+'"]');
                         await page.waitForFunction(key=>document.querySelector('[data-gym-section="'+key+'"]')?.getAttribute('aria-pressed')==='true'&&
                             document.querySelector('[data-gym-panel="'+key+'"]')?.hidden===false,{},key);
-                        assert.equal(await page.$eval('[data-gym-panel]',els=>els.filter(el=>!el.hidden&&el.getBoundingClientRect().height>0).length),1);
+                        assert.equal(await page.evaluate(()=>[...document.querySelectorAll('[data-gym-panel]')].filter(el=>!el.hidden&&el.getBoundingClientRect().height>0).length),1);
                     };
                     const geometry=[],original=page.viewport();
                     for(const width of [320,393,840]){

@@ -1029,7 +1029,7 @@ async function reviewFutureIntentBoundary(workspace,request,source){
 // Separate athlete-directed topology review. It cannot reuse the
 // maintenance draft authority, because actual sessions and dose may change.
 // First supported scope: verified ordinary flexible automatic hypertrophy,
-// with no custom anchor reassignment or phase strategy migration.
+// with explicit ordinary authored anchor-day mapping; no phase strategy migration.
 async function reviewFutureTopologyBoundary(workspace,request,source){
     const q=request.futureTopology,history=planWeekHistory(source),exit=history.at(-1);
     if(workspace.activeWorkout||!validContinuous(source.continuous)||request.targetPolicyVersion!==source.policyVersion||
@@ -1041,7 +1041,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none'||
         exit.sessions.some(s=>s.executionGroups?.length||s.exercises.some(e=>e.prescription.advancedTechnique||e.prescription.percentageProtocol)))
         return fail('FUTURE_TOPOLOGY_SCOPE_REVIEW_REQUIRED');
-    if(!q||Object.keys(q).sort().join(',')!=='days,musclePriorities,split'||!q.musclePriorities||
+    if(!q||!['days,musclePriorities,split','anchorDayIds,days,musclePriorities,split'].includes(Object.keys(q).sort().join(','))||!q.musclePriorities||
         typeof q.musclePriorities!=='object'||Array.isArray(q.musclePriorities))return fail('EXACT_FUTURE_TOPOLOGY_REQUIRED');
     const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
     const {builderDays}=await import('./browser-builder-choices.mjs');
@@ -1059,11 +1059,30 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         source.preferences.days!==input.days.length||!same(source.preferences.musclePriorities??null,input.athlete?.musclePriorities??null))
         return fail('FUTURE_TOPOLOGY_RECIPE_MAPPING_REQUIRED');
     const before={split:input.split,days:input.days.length,musclePriorities:structuredClone(input.athlete.musclePriorities)};
-    if(same(before,q))return {status:'operation_unchanged',reason:'FUTURE_TOPOLOGY_UNCHANGED',proposal:null};
     const schedule=rows=>rows.map(d=>[d.id??d.dayId,d.intent??null]);
     const topologyChanged=!same(schedule(input.days),schedule(desiredDays));
-    if(topologyChanged&&(phase.anchors?.length||source.preferences.anchors?.length))
+    const anchors=phase.anchors??[];
+    if(!Array.isArray(anchors)||!same(anchors,source.preferences.anchors??[])||
+        anchors.some(a=>Object.keys(a).sort().join(',')!=='dayId,exerciseId,role,sets'||
+            !['primary_strength','secondary_strength'].includes(a.role)||!int(a.sets,1,8)))
         return fail('FUTURE_TOPOLOGY_AUTHORED_ANCHOR_MAPPING_REQUIRED');
+    const currentAnchorDays=anchors.map(a=>a.dayId);
+    if((topologyChanged&&anchors.length||q.anchorDayIds!==undefined)&&
+        (!Array.isArray(q.anchorDayIds)||q.anchorDayIds.length!==anchors.length||
+            q.anchorDayIds.some(id=>!desiredDays.some(d=>d.id===id))))
+        return fail('FUTURE_TOPOLOGY_AUTHORED_ANCHOR_MAPPING_REQUIRED');
+    const mapped=anchors.map((a,i)=>({...a,dayId:q.anchorDayIds?.[i]??a.dayId}));
+    if(new Set(mapped.map(a=>JSON.stringify([a.dayId,a.exerciseId]))).size!==mapped.length)
+        return fail('FUTURE_TOPOLOGY_DUPLICATE_ANCHOR_MAPPING');
+    const anchorChanges=anchors.map((a,i)=>({exerciseId:a.exerciseId,role:a.role,sets:a.sets,fromDayId:a.dayId,toDayId:mapped[i].dayId}));
+    if(same(before,{split:q.split,days:q.days,musclePriorities:q.musclePriorities})&&same(anchors,mapped))
+        return {status:'operation_unchanged',reason:'FUTURE_TOPOLOGY_UNCHANGED',proposal:null};
+    // Explicit exposures cannot be silently omitted, replaced or
+    // reduced. Verify the exact completed automatic strength rows.
+    const matchAnchor=(week,a)=>week.sessions.find(s=>s.dayId===a.dayId)?.exercises.filter(e=>e.exerciseId===a.exerciseId&&
+        e.prescription.role===a.role&&e.sets===a.sets).length===1;
+    if(anchors.some(a=>!matchAnchor(exit,a)))
+        return fail('FUTURE_TOPOLOGY_PREDECESSOR_ANCHOR_MISMATCH');
     if(!same(schedule(input.days),schedule(exit.sessions)))return fail('FUTURE_TOPOLOGY_PREDECESSOR_SCHEDULE_MISMATCH');
     const {id:ignoredId,intent:ignoredIntent,...dayLimits}=input.days[0];
     if(input.days.some(({id,intent,...d})=>!same(d,dayLimits))||
@@ -1088,7 +1107,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     if(baseline.status!=='renewal_review_ready'||baseline.action!=='review_maintain_structure'||baseline.experimentOutcome)
         return fail('FUTURE_TOPOLOGY_DEFERRED_FOR_COACH_REVIEW',{action:baseline.action??null,reason:baseline.reason??null});
     const nextInput={...input,athlete,split:q.split,days:desiredDays.map(d=>({...d,...structuredClone(dayLimits)})),
-        phases:[{...structuredClone(phase),id:request.blockId,weeks:1,allowSplitChangeFromPrevious:topologyChanged,
+        phases:[{...structuredClone(phase),id:request.blockId,weeks:1,anchors:mapped,allowSplitChangeFromPrevious:topologyChanged,
             reviewedProductiveContinuation:{policyVersion:'productive-continuation-v1',minimumWorkingSets:exit.audit.workingSets}}],
         predecessorWeek:exit};
     const built=planAutomaticCycle(nextInput,{allowConstrainedReview:false});
@@ -1099,6 +1118,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     if(w.phase!==exit.phase||w.audit?.status!=='pass'||w.prescriptionStatus!=='prescribed_for_review'||!bySlot(w)||
         !same(schedule(w.sessions),schedule(desiredDays)))
         return fail('FUTURE_TOPOLOGY_EXECUTABLE_AUDIT_REQUIRED');
+    if(mapped.some(a=>!matchAnchor(w,a)))return fail('FUTURE_TOPOLOGY_EXECUTABLE_ANCHOR_MISMATCH');
     const conflict=checkProtection(exit,w);
     if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',conflict);
     w.protectedSlotIds=protectedSlots(exit);
@@ -1113,8 +1133,8 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     if(diff.doseComparison?.status!=='dose_comparison_ready')return fail('FUTURE_TOPOLOGY_DOSE_COMPARISON_REQUIRED');
     const rolling=appendContinuousWeeks(source,[w]);
     if(rolling.status!=='history_ready'||rolling.archivedThisAppend.length)return fail('FUTURE_TOPOLOGY_ARCHIVE_REVIEW_REQUIRED');
-    const preferences={...structuredClone(source.preferences),...structuredClone(q),
-        focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m]))};
+    const preferences={...structuredClone(source.preferences),split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities),
+        ...(anchors.length?{anchors:mapped}:{}),focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m]))};
     const next={...structuredClone(source),revision:source.revision+1,preferences,weeks:rolling.weeks};
     const calendar=extendCalendar(source,next);
     if(calendar.status!=='calendar_ready')return fail('FUTURE_TOPOLOGY_CALENDAR_UNRESOLVED',calendar);
@@ -1122,7 +1142,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     next.constructionRecipe=await captureConstructionRecipe(next,{kind:'automatic',input:nextInput});
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('INVALID_FUTURE_TOPOLOGY_RESULT');
-    const consent={before,after:structuredClone(q),priorWeekId:exit.id,appendedWeekId:w.id,workingSets:{before:diff.previousSets,after:diff.proposedSets},
+    const consent={before,after:{split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities)},anchorChanges,priorWeekId:exit.id,appendedWeekId:w.id,workingSets:{before:diff.previousSets,after:diff.proposedSets},
         dose:diff.doseComparison,transition:transition.changes};
     return envelopeReview(workspace,request,source,next,[diff],null,{futureTopologyRequest:structuredClone(request),
         futureTopologyConsent:consent,futureTopologyConsentFingerprint:await fingerprint(consent),requiresSeparateFutureTopologyConsent:true});

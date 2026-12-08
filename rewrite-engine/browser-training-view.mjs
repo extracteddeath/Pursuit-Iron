@@ -2068,21 +2068,30 @@ function FutureTopologyEditor({plan,busy,onReview}){
     const original={split:p.split,days:p.days,musclePriorities:p.musclePriorities??{}};
     const [split,setSplit]=useState(original.split??''),[days,setDays]=useState(original.days??0);
     const [priorities,setPriorities]=useState(()=>({...original.musclePriorities}));
+    const anchors=p.anchors??[],originalDays=anchors.map(a=>a.dayId);
+    const [anchorDays,setAnchorDays]=useState(originalDays);
     const eligible=recipe?.kind==='automatic'&&recipe.input?.phases?.length===1&&
         recipe.input.phases[0].phase==='hypertrophy_accumulation'&&plan.calendar?.mode==='flexible'&&
         !!BUILDER_SPLITS[original.split]?.includes(original.days)&&p.musclePriorities!==undefined;
     const completed=plan.weeks.every(w=>w.status==='completed'),choices=BUILDER_SPLITS[split]??[];
-    const changed=split!==original.split||days!==original.days||BUILDER_MUSCLES.some(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m)));
-    const updateSplit=v=>{setSplit(v);const options=BUILDER_SPLITS[v]??[];if(!options.includes(days))setDays(options[0]??0);};
+    const targetDays=builderDays(split,days),mappingRequired=anchors.length>0;
+    const mappingValid=anchorDays.length===anchors.length&&anchorDays.every(id=>targetDays.some(d=>d.id===id));
+    const changed=split!==original.split||days!==original.days||anchorDays.some((id,i)=>id!==originalDays[i])||BUILDER_MUSCLES.some(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m)));
+    const updateSplit=v=>{if(v!==split)setAnchorDays(anchors.map(()=>''));setSplit(v);const options=BUILDER_SPLITS[v]??[];if(!options.includes(days))setDays(options[0]??0);};
     return h('details',{'data-future-topology-editor':true},h('summary',null,'Split, frequency and muscle priorities'),
         h('p',null,'Review new training at a completed productive block. This reconstructs future prescriptions; it never rewrites completed workouts. Recovery and phase reviews take priority.'),
         !eligible?h('p',null,'This first reviewed reconstruction path requires a verified single-phase automatic hypertrophy recipe and flexible scheduling. Other configurations need a separate mapping review.'):
-        h('form',{onSubmit:e=>{e.preventDefault();if(completed&&changed&&choices.includes(days)&&!busy)onReview({split,days,musclePriorities:priorities});}},
+        h('form',{onSubmit:e=>{e.preventDefault();if(completed&&changed&&choices.includes(days)&&mappingValid&&!busy)onReview({split,days,musclePriorities:priorities,...(mappingRequired?{anchorDayIds:anchorDays}:{})});}},
             !completed&&h('p',null,'Finish all current workouts before requesting reconstruction.'),
             h('label',null,'Future weekly split',h(UiField,{as:'select',name:'topologySplit',value:split,disabled:busy,onChange:e=>updateSplit(e.target.value)},
                 Object.keys(BUILDER_SPLITS).map(k=>h('option',{key:k,value:k},publicSplitName(k))))),
-            h('label',null,'Future days per week',h(UiField,{as:'select',name:'topologyDays',value:String(days),disabled:busy,onChange:e=>setDays(Number(e.target.value))},
+            h('label',null,'Future days per week',h(UiField,{as:'select',name:'topologyDays',value:String(days),disabled:busy,onChange:e=>{const n=Number(e.target.value);if(n!==days)setAnchorDays(anchors.map(()=>''));setDays(n);}},
                 choices.map(n=>h('option',{key:n,value:String(n)},n)))),
+            mappingRequired&&h('div',{'data-topology-anchor-mapping':true},h('h3',null,'Retain required lift exposures'),
+                h('p',null,'Choose the future day for every authored exposure. Exercise, set count and role cannot change in this review.'),
+                anchors.map((a,i)=>h('label',{key:i},exerciseName(a.exerciseId)+' · '+a.sets+' sets · '+label(a.role)+' (was '+label(a.dayId)+')',
+                    h(UiField,{as:'select',name:'anchor-day-'+i,value:anchorDays[i]??'',disabled:busy,onChange:e=>setAnchorDays(old=>old.map((id,j)=>j===i?e.target.value:id))},
+                        h('option',{value:''},'Choose training day'),targetDays.map(d=>h('option',{key:d.id,value:d.id},label(d.id)+' · '+label(d.intent))))))),
             h('div',{className:'wpb-rewrite-field-grid'},BUILDER_MUSCLES.map(m=>h('label',{key:m},label(m)+' priority',
                 h(UiField,{as:'select',name:'priority-'+m,value:priorities[m]??topologyDefaultPriority(m),disabled:busy,onChange:e=>setPriorities(old=>({...old,[m]:e.target.value}))},
                     topologyPriorityOptions.map(k=>h('option',{key:k,value:k},label(k))))))),
@@ -2090,8 +2099,8 @@ function FutureTopologyEditor({plan,busy,onReview}){
                 h('p',null,publicSplitName(original.split)+' · '+original.days+' days → '+publicSplitName(split)+' · '+days+' days'),
                 BUILDER_MUSCLES.filter(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m))).map(m=>
                     h('p',{key:m},label(m)+': '+label(original.musclePriorities[m]??topologyDefaultPriority(m))+' → '+label(priorities[m]??topologyDefaultPriority(m))))),
-            changed&&action('Reset topology choices',()=>{setSplit(original.split);setDays(original.days);setPriorities({...original.musclePriorities});},busy,'text',{type:'button'}),
-            action('Review future programming',undefined,busy||!completed||!changed||!choices.includes(days),'tonal',{type:'submit'})));
+            changed&&action('Reset topology choices',()=>{setSplit(original.split);setDays(original.days);setPriorities({...original.musclePriorities});setAnchorDays(originalDays);},busy,'text',{type:'button'}),
+            action('Review future programming',undefined,busy||!completed||!changed||!choices.includes(days)||!mappingValid,'tonal',{type:'submit'})));
 }
 function FutureTopologyConsent({review,busy,onApply}){
     const [accepted,setAccepted]=useState(false);
@@ -2101,6 +2110,9 @@ function FutureTopologyConsent({review,busy,onApply}){
         h('p',null,publicSplitName(c.before.split)+' · '+c.before.days+' days → '+publicSplitName(c.after.split)+' · '+c.after.days+' days'),
         BUILDER_MUSCLES.filter(m=>(c.before.musclePriorities[m]??topologyDefaultPriority(m))!==(c.after.musclePriorities[m]??topologyDefaultPriority(m))).map(m=>
             h('p',{key:m},label(m)+': '+label(c.before.musclePriorities[m]??topologyDefaultPriority(m))+' → '+label(c.after.musclePriorities[m]??topologyDefaultPriority(m)))),
+        c.anchorChanges?.length>0&&h('div',{'data-reviewed-anchor-mapping':true},h('h4',null,'Retained lift exposures'),
+            c.anchorChanges.map((a,i)=>h('p',{key:i},exerciseName(a.exerciseId)+' · '+a.sets+' sets · '+label(a.role)+' · '+label(a.fromDayId)+' → '+label(a.toDayId))),
+            h('p',null,'Moved slots require the ordinary verified starting-load review. Historical equipment and actuals remain attached to their original identities.')),
         h('p',{'data-topology-working-sets':true},c.workingSets.before+' → '+c.workingSets.after+' audited working sets'),
         h('p',null,'Review the actual exercise roster, session times, direct and fractional muscle dose above. Completed training is retained.'),
         h('label',null,h(UiField,{type:'checkbox',name:'futureTopologyConsent',checked:accepted,disabled:busy,onChange:e=>setAccepted(e.target.checked)}),'I approve the reviewed future programming and dose changes.'),

@@ -2174,7 +2174,7 @@ export async function runBrowserWorkspacePilot(){
             phaseNow=new Date(Date.parse(phaseNow+'T15:00Z')+86400000).toISOString().slice(0,10);
             const phaseCompleted=await store.read(),phaseSource=phaseCompleted.plans.find(p=>p.id===phasePlanId);
             check(phaseSource.weeks.every(w=>w.status==='completed')&&phaseCompleted.finishedWorkouts.filter(w=>w.issuance.planId===phasePlanId).length===12,'actual twelve phase evidence workouts');
-            const executeBlock=async(phase,count,{namespace='',missFrom=count}={})=>{
+            const executeBlock=async(phase,count,{namespace='',missFrom=count,missMode='severe',allowCapacityRefusal=false}={})=>{
                     let live=await store.read(),plan=live.plans.find(p=>p.id===phasePlanId);
                     const remaining=plan.weeks.filter(w=>w.status==='planned');
                     check(remaining.length*3===count&&remaining.every(w=>w.phase===phase),'exact pending phase '+phase);
@@ -2215,6 +2215,18 @@ export async function runBrowserWorkspacePilot(){
                             check(refused.status==='training_unresolved'&&refused.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'&&
                                 same(live,await store.read()),'unreviewed restoration cannot issue '+JSON.stringify(refused).slice(0,4000));
                             const preview=await controller.reviewStart(startRequest);
+                            if(allowCapacityRefusal&&i===0&&preview.status==='training_unresolved'&&preview.reason==='LOAD_REVIEW_REQUIRED'&&
+                                preview.detail?.restoration?.approved===true&&preview.detail.reviewed?.reason==='BOUNDARY_LOAD_REQUIRES_CALIBRATION'){
+                                const detail=preview.detail,source=live.coachingReceipts.find(r=>r.receiptId===detail.restoration.productiveReceiptId),
+                                    recovery=live.coachingReceipts.find(r=>r.receiptId===detail.restoration.recoveryReceiptId);
+                                check(source?.planId===plan.id&&recovery?.planId===plan.id&&source.identity.slotId===detail.slotId&&
+                                    recovery.identity.slotId===detail.slotId&&detail.reviewed.detail?.caps?.length>0&&
+                                    !live.activeWorkout&&same(live,await store.read()),'severe restoration capacity refusal is read-only and source-bound');
+                                const evidence={slotId:detail.slotId,reason:detail.reviewed.reason,caps:detail.reviewed.detail.caps,
+                                    productiveReps:source.sets.map(s=>s.reps),productiveLoads:source.sets.map(s=>s.load),readOnly:true};
+                                console.log('STRENGTH_SEVERE_RESTORATION_REFUSAL',JSON.stringify(evidence));
+                                return {capacityRefusal:evidence};
+                            }
                             check(preview.status==='workout_start_review'&&preview.mayAutoApply===false&&same(live,await store.read()),
                                 'actual read-only restoration start preview '+JSON.stringify(preview).slice(0,8000));
                             const approvals=preview.request.equipment.filter(b=>b.restoration?.approved===true);
@@ -2245,7 +2257,12 @@ export async function runBrowserWorkspacePilot(){
                         const issued=live.activeWorkout,seen=new Set(),rows=[];
                         for(const row of issued.rows){const group=issued.executionGroups?.find(g=>g.rowIds.includes(row.id));
                             if(!group)rows.push(row);else if(!seen.has(group.id)){seen.add(group.id);rows.push(...group.rowIds.map(id=>issued.rows.find(r=>r.id===id)));}}
-                        for(const row of rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:i>=missFrom?1:row.target.reps,rir:i>=missFrom?0:row.target.rir,unit:row.target.unit}});
+                        for(const row of rows){
+                            const prescription=day.exercises.find(e=>e.slotId===row.identity.slotId)?.prescription;
+                            const minimum=prescription?.strengthScheme?row.target.repRange?.[0]??row.target.reps:prescription?.reps[0]??row.target.reps;
+                            const missed=missMode==='near'?Math.max(1,Math.min(minimum,row.target.reps)-1):1;
+                            await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:i>=missFrom?missed:row.target.reps,rir:i>=missFrom?0:row.target.rir,unit:row.target.unit}});
+                        }
                         await event('finish');
                         actualReceipts.push(...live.coachingReceipts.filter(r=>r.workoutId===workoutId));
                     }
@@ -2486,7 +2503,7 @@ export async function runBrowserWorkspacePilot(){
                         req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('fork cleanup blocked'));});
                 }
             };
-            const strengthRecovery=await withStrengthFork('recovery',after,strengthStartDate,async(session)=>{
+            const runStrengthRecovery=(missMode,allowCapacityRefusal)=>withStrengthFork('recovery-'+missMode,after,strengthStartDate,async(session)=>{
                 // The prior 2.5 lb grid can straddle both the conservative
                 // boundary ceiling and the minimum continuity ratio.
                 // Review fractional fixture stock before any new issuance.
@@ -2505,7 +2522,12 @@ export async function runBrowserWorkspacePilot(){
                 const saved=await store.read();
                 check(same(saved.finishedWorkouts,original.finishedWorkouts)&&same(saved.coachingReceipts,original.coachingReceipts)&&
                     same(saved.plans,original.plans),'stock update retains actual history and plans');
-                const hard=await executeBlock('strength_accumulation',9,{namespace:'hard-',missFrom:3}),baseline=hard.plan.weeks.at(-1);
+                const hard=await executeBlock('strength_accumulation',9,{namespace:'hard-',missFrom:3,missMode}),baseline=hard.plan.weeks.at(-1);
+                const hardWeeks=hard.plan.weeks.slice(-2),hardReceipts=hard.state.coachingReceipts.filter(r=>r.planId===hard.plan.id&&hardWeeks.some(w=>w.id===r.weekId));
+                check(hardReceipts.length>0&&hardReceipts.every(r=>r.sets.every(s=>{
+                    const prescription=r.strengthScheme?.rows[s.position-1]??r.progressionContext;
+                    return s.status==='performed'&&s.rir===0&&s.reps<prescription.reps[0];
+                })),'six actual hard-miss workouts retain genuine below-range evidence');
                 const review=await session.reviewNextBlock({workspaceRevision:hard.state.revision});
                 check(review.status==='renewal_review_ready'&&review.action==='review_recovery_week'&&same(hard.state,await store.read()),
                     'actual strength recovery review '+JSON.stringify(review).slice(0,16000));
@@ -2548,7 +2570,9 @@ export async function runBrowserWorkspacePilot(){
                     }
                 };
                 await reconstruct(restoredSaved,restoredWeek,'restoration');
-                const restoredDone=await executeBlock('strength_accumulation',3,{namespace:'restored-'});
+                const restoredDone=await executeBlock('strength_accumulation',3,{namespace:'restored-',allowCapacityRefusal});
+                if(restoredDone.capacityRefusal)return {capacityRefusal:restoredDone.capacityRefusal,hardWindowWorkouts:6,
+                    recoveryWorkouts:3,sets:[baseline.audit.workingSets,week.audit.workingSets,restoredWeek.audit.workingSets],replays};
                 check(restoredDone.restorationStarts.length===3&&restoredDone.restorationStarts.every(x=>x.review&&x.unreviewedRefused&&x.forgeryRefused&&x.exactRows),
                     'all three restored strength workouts have explicit exact start reviews');
                 const bridge=await session.reviewNextBlock({workspaceRevision:restoredDone.state.revision});
@@ -2569,6 +2593,14 @@ export async function runBrowserWorkspacePilot(){
                     receipts:hard.receipts+recoveryDone.receipts+restoredDone.receipts,sets:[baseline.audit.workingSets,week.audit.workingSets,restoredWeek.audit.workingSets],
                     recoveryRir:5,reviewedFractionalStock:true,reducedStrength,accessoryMinimum:2,exactGroups:true,exactProductiveRows:true,recipeReady:true,historyUnchanged:true,evidenceBridge:true,undo:true,replays,restorationStarts:restoredDone.restorationStarts};
             });
+            // Retain the severe actual refusal as separate evidence. A second
+            // isolated fixture may exercise a feasible restoration only when
+            // the first was blocked by the unchanged capacity/stock envelope.
+            const severeRecovery=await runStrengthRecovery('severe',true);
+            const strengthRecovery=severeRecovery.capacityRefusal?
+                {...await runStrengthRecovery('near',false),severeRefusal:severeRecovery}:severeRecovery;
+            check(!strengthRecovery.capacityRefusal&&strengthRecovery.restoredWorkouts===3&&strengthRecovery.coldReplay,
+                'actual feasible restoration acceptance remains mandatory');
             // Separate reviewed maintenance from phase advancement.
             const off=await phaseSession.reviewPlanSettings({workspaceRevision:completedStrength.state.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});
             check(off.status==='operation_review','paired strength maintenance permission review');

@@ -133,6 +133,7 @@ const SETTINGS_SECTIONS=[
     {title:'Training',rows:[
         ['preferences','Training preferences','Programming choices and review permissions',Target],
         ['gyms','Gyms & equipment','Saved gyms, machines and loading inventory',Dumbbell],
+        ['exercises','Your exercises','Create, edit and archive personal exercises',Pencil],
         ['injuries','Injuries & recovery','Recovery journal and reviewed adjustments',Heart]
     ]},
     {title:'Workout experience',rows:[
@@ -183,14 +184,15 @@ function ScopedExerciseGoal({scope,goal,record,busy,locked,review,onReview,onAcc
             action('Review exercise goal',undefined,busy,'tonal',{type:'submit'}),
             targetLoad!==null&&action('Remove exercise goal',()=>onReview({scope:scope.id,targetLoad:null},goal.eventId),busy,'text')));
 }
-function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onReview,onAccept,onCancel}){
+function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onReview,onAccept,onCancel,dedicated=false}){
     const [mode,setMode]=useState(null),[name,setName]=useState(''),[base,setBase]=useState(''),[notes,setNotes]=useState(''),[archived,setArchived]=useState(false);
     const existing=definitions?.find(x=>x.exerciseId===mode);
     const begin=x=>{setMode(x?.exerciseId??'new');setName(x?.name??'');setBase(x?.baseExerciseId??'');setNotes(x?.notes??'');};
     const stop=()=>{setMode(null);onCancel();};
     const disabled=busy||locked||!!review;
     const changed=!existing||name.trim()!==existing.name||notes!==existing.notes;
-    return h('details',{'data-custom-exercise-library':true},h('summary',null,'Custom exercise definitions'),
+    return h(dedicated?'section':'details',{'data-custom-exercise-library':true,...(dedicated?{className:'wpb-rewrite-card','data-rewrite-custom-settings':true}:{})},
+        h(dedicated?'h2':'summary',null,'Custom exercise definitions'),
         h('p',null,'Save a personal name, reference movement and setup notes. Eligible movements can be used in reviewed workouts and compatible automatic programs with exact registered equipment. Existing plans and workout history retain their saved snapshots.'),
         !definitions?action('Load custom definitions',onLoad,busy,'tonal'):
             h('div',null,
@@ -2695,16 +2697,30 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[workoutAddition,setWorkoutAddition]=useState(null),[workoutAdditionReview,setWorkoutAdditionReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const trainingRoot=useRef(null),reviewAnchor=useRef(null),fullWorkoutPosition=useRef(null),pendingFocusScroll=useRef(null);
+    const settingsReturnFocus=useRef(null),lastSettingsDetail=useRef(null);
     useEffect(()=>{
-        if(page!=='Settings'||!settingsFocus||busy)return;
+        if(page!=='Settings'){lastSettingsDetail.current=null;return;}
+        if(busy)return;
         const root=trainingRoot.current;
+        if(!settingsFocus){
+            lastSettingsDetail.current=null;
+            const key=settingsReturnFocus.current;
+            const row=key&&root?.querySelector('[data-settings-directory-key="'+key+'"]');
+            if(row&&!row.disabled){
+                settingsReturnFocus.current=null;
+                row.scrollIntoView({block:'nearest'});row.focus({preventScroll:true});
+            }
+            return;
+        }
+        if(lastSettingsDetail.current===settingsFocus)return;
         const selector={appearance:'[data-rewrite-appearance]',engine:'[data-rewrite-engine-management]',
             preferences:'[data-rewrite-training-preferences]',workout:'[data-rewrite-workout-preferences]',
-            about:'[data-rewrite-about]'}[settingsFocus];
+            about:'[data-rewrite-about]',exercises:'[data-rewrite-custom-settings]'}[settingsFocus];
         if(!selector)return;
         const anchor=root?.querySelector(selector)?.closest('.wpb-rewrite-card')??root?.querySelector(selector);
         if(!anchor||!root)return;
         root.scrollTop=Math.max(0,root.scrollTop+anchor.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-12);
+        lastSettingsDetail.current=settingsFocus;
         anchor.setAttribute('tabindex','-1');anchor.focus({preventScroll:true});
     },[page,settingsFocus,busy]);
     const [restVibration,setRestVibration]=useState(false);
@@ -3096,6 +3112,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(['Progress','Lifts','Volume'].includes(name)&&screen){setDashboard(null);void loadDashboard(null,name==='Volume');}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
         if(['Profile','Body'].includes(name)&&screen){setProfile(null);if(name==='Profile')setStrength(null);void loadProfile('lb',name==='Profile');}
+        if(name==='Settings'&&focus==='exercises'&&screen){setProfile(null);void loadProfile('lb',false);}
         if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
         if(name==='Recovery'&&screen){setInjuries(null);void loadInjuries();}
     };
@@ -3176,8 +3193,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             selections}),
             result=>{
                 setPreview(result.status==='workout_start_review'?result:null);
-                if(result.reason==='EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED')
-                    setMessage(label(result.detail?.slotId??'Saved prescription')+' · '+label(result.detail?.reviewed?.reason??result.reason));
+                if(result.reason==='EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED'||result.reason==='LOAD_REVIEW_REQUIRED'){
+                    const reason=result.detail?.reviewed?.reason,slot=result.detail?.slotId;
+                    setMessage((slot?label(slot)+' · ':'')+label(reason??result.reason)+
+                        (reason==='BOUNDARY_LOAD_REQUIRES_CALIBRATION'?' · No available load meets the reviewed capacity and continuity limits. Workout not started; review your equipment and training evidence.':''));
+                }
                 if(result.reason==='EXACT_SHORT_SESSION_REVIEW_REQUIRED'){
                     const d=result.detail;
                     setMessage(label(d?.reason??result.reason)+(d?.detail?.requiredSeconds!==undefined?
@@ -3379,7 +3399,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
             h(UiRootHeader,{title:creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
-                onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{if(!busy)changePage(parentPage);}:null}),
+                onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{
+                    if(busy)return;
+                    if(parentPage==='Settings')settingsReturnFocus.current=settingsPanel??{Gyms:'gyms',Recovery:'injuries',Data:'data'}[page]??null;
+                    changePage(parentPage);
+                }:null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
         updateWorker&&!(page==='Workout'&&active)&&h(UiCard,{className:'wpb-rewrite-card','data-rewrite-app-update':true},
@@ -3413,7 +3437,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 all:{disabled:busy,'data-rewrite-destination':'Settings'}
             }
         }),
-        page==='Exercises'&&screen&&h(CustomExerciseDefinitions,{
+        (page==='Exercises'||settingsPanel==='exercises')&&screen&&h(CustomExerciseDefinitions,{
+            dedicated:settingsPanel==='exercises',
             definitions:profile?.workspaceRevision===screen.workspaceRevision?profile.profile.customExercises:null,
             review:profileChange?.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision&&profileChange.proposal.request.event.type==='custom_exercise'?profileChange:null,
             busy,locked:!!screen.selectionLocked,onLoad:()=>loadProfile('lb',false),onReview:(value,previous)=>reviewProfileChange('custom_exercise',value,previous),onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null)}),

@@ -336,7 +336,7 @@ try{
                             keys:[...group.querySelectorAll('[data-settings-directory-key]')].map(row=>row.getAttribute('data-settings-directory-key'))
                         })));
                         assert.deepEqual(sections,[
-                            {title:'Training',keys:['preferences','gyms','injuries']},
+                            {title:'Training',keys:['preferences','gyms','exercises','injuries']},
                             {title:'Workout experience',keys:['workout','reminders']},
                             {title:'App preferences',keys:['appearance','engine']},
                             {title:'Data & support',keys:['data','about']}
@@ -355,7 +355,7 @@ try{
                                         return {key:row.dataset.settingsDirectoryKey,width:r.width,height:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1};
                                     })};
                             });
-                            assert.equal(geometry.rows.length,9);
+                            assert.equal(geometry.rows.length,10);
                             assert.ok(geometry.scrollWidth<=geometry.clientWidth+1&&geometry.rows.every(r=>r.inside&&r.width>=48&&r.height>=48),JSON.stringify(geometry));
                             settingsGeometry.push({width,minHeight:Math.min(...geometry.rows.map(r=>r.height)),overflow:false});
                             await capture(page,route+'-settings-directory-'+width);
@@ -368,12 +368,21 @@ try{
                         assert.equal(await page.$('[data-rewrite-settings-directory]'),null);
                         await page.click('header button[aria-label="Back"]');
                         await page.waitForSelector('[data-rewrite-settings-directory]');
+                        await page.waitForFunction(()=>document.activeElement?.dataset.settingsDirectoryKey==='appearance');
                         await page.click('[data-settings-directory-key="gyms"]');
                         await page.waitForSelector('[data-gym-dashboard]');
                         await page.click('header button[aria-label="Back"]');
                         await page.waitForSelector('[data-rewrite-settings-directory]');
+                        await page.waitForFunction(()=>document.activeElement?.dataset.settingsDirectoryKey==='gyms');
+                        await page.click('[data-settings-directory-key="exercises"]');
+                        await page.waitForSelector('section[data-rewrite-custom-settings]');
+                        await page.waitForFunction(()=>[...document.querySelectorAll('[data-rewrite-custom-settings] button')].some(b=>b.textContent==='Create custom definition'));
+                        assert.equal(await page.$('[data-rewrite-settings-directory]'),null);
+                        await page.click('header button[aria-label="Back"]');
+                        await page.waitForSelector('[data-rewrite-settings-directory]');
+                        await page.waitForFunction(()=>document.activeElement?.dataset.settingsDirectoryKey==='exercises');
                         assert.deepEqual(await snapshot(),saved,'original settings navigation is read-only');
-                        console.log('M3E_SETTINGS_DIRECTORY_ACCEPTANCE',JSON.stringify({sections,isolatedPanel:true,back:true,gymBack:true,readOnly:true}));
+                        console.log('M3E_SETTINGS_DIRECTORY_ACCEPTANCE',JSON.stringify({sections,isolatedPanel:true,back:true,gymBack:true,readOnly:true,focusReturn:true,personalExercises:true}));
                         console.log('ORIGINAL_YOU_SETTINGS_ACCEPTANCE',JSON.stringify({settings,gyms:true,recovery:true,data:true,appearance:true,engine:true,readOnly:true}));
                     }
                     if(destination==='Progress'){

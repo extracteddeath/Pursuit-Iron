@@ -421,6 +421,10 @@ function startWorkout(workspace,request,shadow){
                     loadingMode:p.loadingMode??'external_load',role:p.role});
                 if(reviewed.status==='progression_review')
                     return fail('EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
+                // The exact source pair was found, but the underlying boundary
+                // policy refused the load. Do not hide that refusal behind a
+                // second generic missing-approval result or issue anyway.
+                return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
             }
         }
         const legacyExit=!accessoryBoundary&&!p.strengthScheme&&!curve&&returnHistory.status==='ordinary_history'?reviewLegacyAdvancedExit({workspace,plan,week,exercise:e,identity,inventory:b.inventory,

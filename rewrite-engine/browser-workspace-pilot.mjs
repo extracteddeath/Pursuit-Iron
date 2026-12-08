@@ -2671,6 +2671,23 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     check(made.status==='operation_review','topology create '+JSON.stringify(made).slice(0,3000));
     check((await controller.acceptPlan(made,{accepted:true,fingerprint:made.approvalFingerprint},'browser-topology-create')).status==='transaction_committed','topology plan committed');
     w=await store.read();
+    // The earlier short-session journey has already registered a gym.
+    // Keep every existing identity and register the exact fixture stock
+    // and all movements actually prescribed by this independent plan.
+    const registered=w.gymRegistry,topologyInventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:2.5};
+    const movementIds=[...new Set(w.plans.find(p=>p.id===planId).weeks.flatMap(week=>week.sessions.flatMap(day=>day.exercises.map(e=>e.exerciseId))))];
+    const topologyGym={id:'topology-gym',label:'Topology fixture gym',active:true,equipment:n.input.equipment,
+        stocks:[{id:'topology-stock',label:'Fixture stock',inventory:topologyInventory}],
+        movements:movementIds.map(exerciseId=>({exerciseId,defaultId:exerciseId,variants:[{
+            id:exerciseId,label:exerciseId,active:true,stockId:'topology-stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
+    const gymRequest={operationId:'browser-topology-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:registered?.revision??0,
+        defaultGymId:registered?.defaultGymId??topologyGym.id,gyms:[...(registered?.gyms??[]),topologyGym]};
+    const gymReview=await controller.reviewGyms(gymRequest);
+    check(gymReview.status==='gym_registry_review','topology gym review '+JSON.stringify(gymReview).slice(0,3000));
+    const gymSaved=await controller.saveGyms({request:gymRequest,review:gymReview,approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}});
+    check(gymSaved.status==='gym_registry_update_ready','topology gym saved '+JSON.stringify(gymSaved).slice(0,3000));
+    w=await store.read();
+    check(same(w.gymRegistry.gyms.filter(g=>g.id!==topologyGym.id),registered?.gyms??[]),'all original gym identities retained');
     for(const [i,today] of ['2026-12-01','2026-12-03','2026-12-05','2026-12-08','2026-12-10','2026-12-12'].entries()){
         const p=w.plans.find(p=>p.id===planId),next=calendarToday(p,today).next,day=p.weeks.find(x=>x.id===next.weekId).sessions.find(x=>x.dayId===next.dayId);
         const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:next.id,

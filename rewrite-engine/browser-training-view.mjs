@@ -1971,7 +1971,8 @@ function CoachPreferenceSummary({plan,coaching=true}){
         ['Allow supersets',typeof p.allowSupersets==='boolean'?(p.allowSupersets?'Yes':'No'):null],
         ['Allow triceps on lower days',typeof p.allowTricepsOnLower==='boolean'?(p.allowTricepsOnLower?'Yes':'No'):null],
         ['Automatic pairing',typeof p.automaticPairing==='string'?label(p.automaticPairing):null],
-        ['Excluded exercises',Array.isArray(p.excludedExerciseIds)?String(p.excludedExerciseIds.length):null],
+        ['Allow bodyweight exercises',typeof p.allowBodyweight==='boolean'?(p.allowBodyweight?'Yes':'No'):null],
+        ['Excluded exercises',Array.isArray(p.excludedExerciseIds)?(p.excludedExerciseIds.length?p.excludedExerciseIds.map(exerciseName).join(', '):'None'):null],
         ['Muscle focus',focus.length?focus.map(label).join(', '):null],
         ['Equipment',Array.isArray(p.equipment)&&p.equipment.length?p.equipment.map(label).join(', '):null]
     ];
@@ -1993,9 +1994,20 @@ function FutureIntentEditor({plan,busy,onReview,onBoundary}){
     const [exclusions,setExclusions]=useState(()=>[...(draft?.proposed.excludedExerciseIds??recipe?.input?.excludedExerciseIds??[])]);
     const [query,setQuery]=useState('');
     const fields=[['minutes',minutes,setMinutes,40,240],['barbellCap',barbellCap,setBarbellCap,0,12]];
+    const initialExclusions=draft?.proposed.excludedExerciseIds??recipe?.input?.excludedExerciseIds??[];
+    const recorded=k=>draft?.before?.[k]??plan.preferences?.[k]??(['allowBodyweight','excludedExerciseIds'].includes(k)?recipe?.input?.[k]:undefined);
+    const localChanged=minutes!==String(draft?.proposed.minutes??'')||barbellCap!==String(draft?.proposed.barbellCap??'')||
+        bodyweight!==(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight))||
+        editExclusions!==Array.isArray(draft?.proposed.excludedExerciseIds)||JSON.stringify(exclusions)!==JSON.stringify(initialExclusions);
+    const resetLocal=()=>{setMinutes(String(draft?.proposed.minutes??''));setBarbellCap(String(draft?.proposed.barbellCap??''));
+        setBodyweight(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight));
+        setEditExclusions(Array.isArray(draft?.proposed.excludedExerciseIds));setExclusions([...initialExclusions]);setQuery('');};
+    const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matches=query.trim().length>=2?EXERCISES.filter(e=>!exclusions.includes(e.id)&&terms.every(t=>(exerciseName(e.id)+' '+e.id).toLowerCase().includes(t))):[];
     const supplied=fields.filter(([,value])=>value!=='');
     const valid=(supplied.length>0||bodyweight!==''||editExclusions)&&supplied.every(([,value,,min,max])=>Number.isInteger(Number(value))&&Number(value)>=min&&Number(value)<=max);
     const legacyBlocked=plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal;
+    const localProposed={...Object.fromEntries(supplied.map(([k,val])=>[k,Number(val)])),...(bodyweight!==''?{allowBodyweight:bodyweight==='true'}:{}),...(editExclusions?{excludedExerciseIds:exclusions}:{})};
     return h('div',{'data-future-intent-editor':true},
         h('p',null,'Save future programming preferences for a separate reviewed productive block. Current workouts, dose and exercises stay unchanged. Recovery and phase reviews take priority. A change that conflicts with the existing roster requires a separate programming review.'),
         draft&&h('div',{'data-saved-future-intent':true},
@@ -2005,15 +2017,23 @@ function FutureIntentEditor({plan,busy,onReview,onBoundary}){
             plan.weeks.every(w=>w.status==='completed')&&action('Review future training limits',onBoundary,busy,'primary')),
         legacyBlocked?h('p',null,'Review the saved legacy next round before changing its future intent.'):
         !recipe?h('p',null,'A verified construction recipe is required before editing.'):
-        h('form',{onSubmit:e=>{e.preventDefault();if(valid)onReview({kind:'future_intent',futureIntent:{action:'save_draft',...Object.fromEntries(supplied.map(([k,val])=>[k,Number(val)])),...(bodyweight!==''?{allowBodyweight:bodyweight==='true'}:{}),...(editExclusions?{excludedExerciseIds:exclusions}:{})}});}},
+        h('form',{onSubmit:e=>{e.preventDefault();if(valid)onReview({kind:'future_intent',futureIntent:{action:'save_draft',...localProposed}});}},
+            h('dl',{className:'wpb-rewrite-review-metrics','data-future-recorded-values':true},Object.keys(futureFieldLabel).map(k=>h('div',{key:k},
+                h('dt',null,futureFieldLabel[k]),h('dd',null,recorded(k)===undefined?'Not recorded':futureValueText(recorded(k)))))),
+            h('p',{className:'wpb-rewrite-support'},'Recorded preferences above are context only. The engine verifies exact uniform limits and roster compatibility during review.'),
             fields.map(([key,value,set,min,max])=>h('label',{key},futureFieldLabel[key],h(UiField,{type:'number',min,max,step:1,value,disabled:busy,onChange:e=>set(e.target.value)}))),
             h('label',null,'Future bodyweight eligibility',h(UiField,{as:'select',name:'futureBodyweight',value:bodyweight,disabled:busy,onChange:e=>setBodyweight(e.target.value)},
                 h('option',{value:''},'Leave unchanged'),h('option',{value:'true'},'Allow bodyweight'),h('option',{value:'false'},'Do not allow bodyweight'))),
             h('label',null,h(UiField,{type:'checkbox',name:'futureEditExclusions',checked:editExclusions,disabled:busy,onChange:e=>setEditExclusions(e.target.checked)}),'Review future exercise exclusions'),
             editExclusions&&h('div',{'data-future-exclusion-editor':true},
                 h('label',null,'Find an exercise',h(UiField,{type:'search',value:query,disabled:busy,onChange:e=>setQuery(e.target.value)})),
-                query.trim().length>=2&&EXERCISES.filter(e=>!exclusions.includes(e.id)&&exerciseName(e.id).toLowerCase().includes(query.trim().toLowerCase())).slice(0,8).map(e=>action('Exclude '+exerciseName(e.id),()=>{setExclusions(old=>[...old,e.id]);setQuery('');},busy,'tonal',{key:e.id})),
+                query.trim().length>=2&&h('p',{role:'status',className:'wpb-rewrite-support'},matches.length?Math.min(8,matches.length)+' of '+matches.length+' matching available exercises':'No matching available exercises.'),
+                matches.slice(0,8).map(e=>action('Exclude '+exerciseName(e.id),()=>{setExclusions(old=>[...old,e.id]);setQuery('');},busy,'tonal',{key:e.id})),
                 exclusions.length?h('ul',null,exclusions.map(id=>h('li',{key:id},exerciseName(id),action('Remove exclusion',()=>setExclusions(old=>old.filter(x=>x!==id)),busy,'text',{'aria-label':'Remove exclusion: '+exerciseName(id)})))):h('p',null,'No exercises excluded.')),
+            valid&&h('div',{'data-future-local-proposal':true},h('h3',null,'Proposed draft — not reviewed'),
+                h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(localProposed).map(([k,n])=>h('div',{key:k},h('dt',null,futureFieldLabel[k]),
+                    h('dd',null,(recorded(k)===undefined?'Not recorded':futureValueText(recorded(k)))+' → '+futureValueText(n)))))),
+            localChanged&&action('Reset unsaved future changes',resetLocal,busy,'text',{type:'button'}),
             h('p',{className:'wpb-rewrite-support'},'Leave a field blank to omit it from this replacement draft. Nonuniform limits require a separate review.'),
             action('Review future preferences',undefined,busy||!valid,'tonal',{type:'submit'})));
 }

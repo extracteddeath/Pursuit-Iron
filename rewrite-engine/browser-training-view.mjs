@@ -161,7 +161,7 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
     const disabled=busy||locked||!!review;
     const changed=!existing||name.trim()!==existing.name||notes!==existing.notes;
     return h('details',{'data-custom-exercise-library':true},h('summary',null,'Custom exercise definitions'),
-        h('p',null,'Save your personal exercise name, reference movement and setup notes. Eligible reference movements can be added to an ordinary active workout after exact gym equipment registration and dose review. Automatic programs still use the verified canonical catalog.'),
+        h('p',null,'Save a personal name, reference movement and setup notes. Eligible movements can be used in reviewed workouts and compatible automatic programs with exact registered equipment. Existing plans and workout history retain their saved snapshots.'),
         !definitions?action('Load custom definitions',onLoad,busy,'tonal'):
             h('div',null,
                 h('label',null,h(UiField,{type:'checkbox',checked:archived,onChange:e=>setArchived(e.target.checked)}),'Show archived definitions'),
@@ -187,11 +187,21 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
                     action('Save reviewed definition',async()=>{await onAccept();setMode(null);},busy,'primary'),
                     action('Cancel definition review',onCancel,busy,'text'))));
 }
-function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal}){
+function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
     const exclusions=Array.isArray(plan?.preferences?.excludedExerciseIds)?plan.preferences.excludedExerciseIds:null;
-    const libraryCatalog=useMemo(()=>planCustomCatalog(plan,EXERCISES)??EXERCISES,[plan?.customCatalogSnapshots]);
+    const libraryCatalog=useMemo(()=>{
+        const entries=new Map((planCustomCatalog(plan,EXERCISES)??EXERCISES).map(e=>[e.id,e]));
+        // Current definition names are for discovery; planned and executed
+        // snapshots still own their original prescription and history.
+        for(const d of personalDefinitions??[]){
+            const base=EXERCISES.find(e=>e.id===d.baseExerciseId);
+            if(base)entries.set(d.exerciseId,{...base,id:d.exerciseId,name:d.name,custom:true,
+                archived:d.archived,referenceId:d.baseExerciseId,setupNotes:d.notes});
+        }
+        return [...entries.values()];
+    },[plan?.customCatalogSnapshots,personalDefinitions]);
     const trained=new Set((performance?.scopes??[]).map(scope=>scope.exerciseId));
     const planned=new Set((plan?.weeks??[]).filter(w=>w.status==='planned').flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))));
     const selectedFilter=filter==='verified'&&!performance||['included','excluded'].includes(filter)&&!exclusions||['planned','unplanned'].includes(filter)&&!plan?'all':filter;
@@ -204,9 +214,9 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
     const partLabels=useMemo(()=>Object.fromEntries(parts.map(id=>[id,label(id)])),[parts]);
     const equipment=useMemo(()=>Array.from(new Set(EXERCISES.flatMap(e=>e.equipment??[]))).filter(id=>id!=='bodyweight').sort().map(id=>({id,label:label(id)})),[]);
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const list=libraryCatalog.filter(e=>(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
+    const list=libraryCatalog.filter(e=>(!e.archived||['archived_personal','verified','planned'].includes(selectedFilter))&&(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
         (equip==='all'||(equip==='bodyweight'?e.flags?.bodyweight===true:(e.equipment??[]).includes(equip)))&&
-        (selectedFilter==='all'||selectedFilter==='verified'&&trained.has(e.id)||selectedFilter==='planned'&&planned.has(e.id)||selectedFilter==='unplanned'&&!planned.has(e.id)||
+        (selectedFilter==='all'||selectedFilter==='personal'&&e.custom&&!e.archived||selectedFilter==='archived_personal'&&e.custom&&e.archived||selectedFilter==='verified'&&trained.has(e.id)||selectedFilter==='planned'&&planned.has(e.id)||selectedFilter==='unplanned'&&!planned.has(e.id)||
             selectedFilter==='included'&&!exclusions.includes(e.id)||selectedFilter==='excluded'&&exclusions.includes(e.id))&&
         terms.every(t=>[e.name,e.id,...(e.equipment??[]),...Object.keys(e.muscles??{})].join(' ').toLowerCase().includes(t)))
         .map(e=>({id:e.id,name:e.name,part:part==='all'?(libraryPrimary(e)[0]??'unclassified'):part,
@@ -226,6 +236,11 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
             h(UiCard,{className:'wpb-rewrite-card'},
                 action('Back to exercises',()=>setDetail(null),busy,'text'),h('h2',null,e.name),
                 h('p',null,(e.equipment??[]).map(label).join(' · ')),
+                e.custom&&h('div',{'data-library-personal-detail':true},
+                    h(UiTag,null,e.archived?'Archived personal exercise':'Personal exercise'),
+                    e.referenceId&&h('p',null,'Reference movement: '+exerciseName(e.referenceId)),
+                    e.setupNotes&&h('p',null,e.setupNotes),
+                    h('p',{className:'wpb-rewrite-support'},e.archived?'Archived from new choices. Existing saved programs and verified history remain available.':'Discovery uses your current name. Existing workout snapshots retain their recorded names and prescriptions.')),
                 exclusions?.includes(detail)&&h(UiTag,null,'Excluded by selected plan'),
                 h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role))))),
             plan&&section('Upcoming program use',h('div',{'data-library-planned-usage':true},
@@ -267,10 +282,12 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
     const reset=()=>{setQuery('');setPart('all');setEquip('all');setFilter('all');};
     return h('section',{className:'wpb-library','aria-label':'Exercise catalog'},
         h('div',{className:'wpb-library-results'},
-            h(OriginalLibraryFilters,{query,setQuery,part,setPart,equip,setEquip,searchRef,catalogCount:EXERCISES.length,parts,partLabels,equipment}),
+            h(OriginalLibraryFilters,{query,setQuery,part,setPart,equip,setEquip,searchRef,catalogCount:libraryCatalog.filter(e=>!e.archived).length,parts,partLabels,equipment}),
             h('div',{'data-library-saved-filters':true},
                 h('label',null,'Exercise list',h(UiField,{as:'select',value:selectedFilter,disabled:busy,onChange:e=>setFilter(e.target.value)},
                     h('option',{value:'all'},'All exercises'),
+                    h('option',{value:'personal'},'Personal exercises'),
+                    h('option',{value:'archived_personal'},'Archived personal exercises'),
                     plan&&h('option',{value:'planned'},'In remaining unissued weeks'),
                     plan&&h('option',{value:'unplanned'},'Not in remaining unissued weeks'),
                     exclusions&&h('option',{value:'included'},'Not excluded by selected plan'),
@@ -3335,7 +3352,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             definitions:profile?.workspaceRevision===screen.workspaceRevision?profile.profile.customExercises:null,
             review:profileChange?.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision&&profileChange.proposal.request.event.type==='custom_exercise'?profileChange:null,
             busy,locked:!!screen.selectionLocked,onLoad:()=>loadProfile('lb',false),onReview:(value,previous)=>reviewProfileChange('custom_exercise',value,previous),onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null)}),
-        page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,plan:v?.plan,busy,
+        page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,plan:v?.plan,personalDefinitions:screen?.personalExerciseLibrary,busy,
             performance:dashboard?.workspaceRevision===screen?.workspaceRevision?dashboard:null,
             goalLocked:!!screen?.selectionLocked,
             goalReview:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision&&profileChange.proposal.request.event.type==='exercise_goal'?profileChange:null,

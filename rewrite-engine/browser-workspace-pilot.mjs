@@ -1656,8 +1656,18 @@ export async function runBrowserWorkspacePilot(){
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'Renamed personal curl');search.dispatchEvent(new Event('input',{bubbles:true}));
                 await historyWait(()=>historyHost.querySelector('[data-performance-search-count="1"]'),'custom current name searchable');
                 check(same(selectedWorkspace,await store.read()),'custom progress selection and search read only');
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
+                const catalogFilter=await historyWait(()=>historyHost.querySelector('[data-library-saved-filters] select:not(:disabled)'),'personal catalog filters');
+                check(![...historyHost.querySelectorAll('[data-exercise-id]')].some(e=>e.dataset.exerciseId===exerciseId),'archived personal exercise excluded from default catalog');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(catalogFilter,'archived_personal');catalogFilter.dispatchEvent(new Event('change',{bubbles:true}));
+                const personalRow=await historyWait(()=>[...historyHost.querySelectorAll('[data-exercise-id]')].find(e=>e.dataset.exerciseId===exerciseId),'archived personal catalog row');
+                check(personalRow.textContent.includes('Renamed personal curl'),'current personal name in main catalog');
+                personalRow.click();
+                await historyWait(()=>historyHost.querySelector('[data-library-personal-detail]')?.textContent.includes('Archived personal exercise'),'archived personal detail');
+                check(historyHost.querySelector('[data-library-personal-detail]').textContent.includes('Exact custom setup'),'personal setup notes');
+                check(same(selectedWorkspace,await store.read()),'archived personal library discovery read only');
             }finally{historyRoot.unmount();historyHost.remove();}
-            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true,currentName:true,archivedScope:true,immutableSnapshotName:true,searchable:true,exactPriorActual:true,forgedReferenceRefused:true};
+            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true,currentName:true,archivedScope:true,immutableSnapshotName:true,searchable:true,exactPriorActual:true,forgedReferenceRefused:true,mainCatalogArchivedDetail:true};
             console.log('M3E_CUSTOM_EXERCISE_EXECUTION',JSON.stringify(customAdditionEvidence));
         }else liveAdditionEvidence=evidence;
         }

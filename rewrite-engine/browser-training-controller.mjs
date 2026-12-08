@@ -189,6 +189,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             validId(w.legacyLibraryMaterialization?.selectedPlanId)??(w.plans.length===1?w.plans[0].id:null);
         const personalExerciseOptions=activeId?[]:(liveCustomExerciseSnapshots(w)??[]).filter(s=>s.entry.flags?.compound===false&&
             reviewGymBinding(w,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id}).status==='gym_binding_ready');
+        const profile=trainingProfileIndex(w.profileEvents);
+        // Read-only discovery projection, not a construction catalog.
+        const personalExerciseLibrary=profile.status==='training_profile_index_ready'?profile.customExercises.map(d=>({
+            exerciseId:d.exerciseId,name:d.name,baseExerciseId:d.baseExerciseId,notes:d.notes,archived:d.archived
+        })):null;
         const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
             name:p.preferences?.name??p.name??p.id,split:p.preferences?.split??null,
             weeks:p.weeks.length,plannedWeeks:p.weeks.filter(w=>w.status==='planned').length,
@@ -196,12 +201,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             mode:trainingModeView(p)}));
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions};
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
-        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,
+        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),

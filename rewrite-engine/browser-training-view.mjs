@@ -133,7 +133,8 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
     const [filter,setFilter]=useState('all');
     const exclusions=Array.isArray(plan?.preferences?.excludedExerciseIds)?plan.preferences.excludedExerciseIds:null;
     const trained=new Set((performance?.scopes??[]).map(scope=>scope.exerciseId));
-    const selectedFilter=filter==='verified'&&!performance||['included','excluded'].includes(filter)&&!exclusions?'all':filter;
+    const planned=new Set((plan?.weeks??[]).filter(w=>w.status==='planned').flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))));
+    const selectedFilter=filter==='verified'&&!performance||['included','excluded'].includes(filter)&&!exclusions||filter==='planned'&&!plan?'all':filter;
     const searchRef=useRef(null);
     const parts=useMemo(()=>{
         const ids=new Set(EXERCISES.flatMap(libraryPrimary));
@@ -145,7 +146,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const list=EXERCISES.filter(e=>(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
         (equip==='all'||(equip==='bodyweight'?e.flags?.bodyweight===true:(e.equipment??[]).includes(equip)))&&
-        (selectedFilter==='all'||selectedFilter==='verified'&&trained.has(e.id)||
+        (selectedFilter==='all'||selectedFilter==='verified'&&trained.has(e.id)||selectedFilter==='planned'&&planned.has(e.id)||
             selectedFilter==='included'&&!exclusions.includes(e.id)||selectedFilter==='excluded'&&exclusions.includes(e.id))&&
         terms.every(t=>[e.name,e.id,...(e.equipment??[]),...Object.keys(e.muscles??{})].join(' ').toLowerCase().includes(t)))
         .map(e=>({id:e.id,name:e.name,part:part==='all'?(libraryPrimary(e)[0]??'unclassified'):part,
@@ -161,6 +162,12 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
                 h('p',null,(e.equipment??[]).map(label).join(' · ')),
                 exclusions?.includes(detail)&&h(UiTag,null,'Excluded by selected plan'),
                 h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role))))),
+            plan&&section('Upcoming program use',h('div',{'data-library-planned-usage':true},
+                h('p',null,'Exact saved unissued workouts in the selected program.'),
+                !planned.has(detail)?h('p',null,'Not prescribed in the remaining unissued weeks.'):
+                plan.weeks.filter(w=>w.status==='planned'&&w.sessions.some(s=>s.exercises.some(x=>x.exerciseId===detail))).map(w=>
+                    h('details',{key:w.id,'data-library-planned-week':w.id},h('summary',null,'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)),
+                        w.sessions.flatMap(s=>s.exercises.filter(x=>x.exerciseId===detail).map(x=>h('p',{key:s.dayId+':'+x.slotId},sessionName(s)+' · '+x.sets+' working sets'+(Array.isArray(x.prescription?.reps)?' · '+x.prescription.reps.join('–')+' reps':'')))))))),
             section('Verified training history',h('div',{'data-library-performance':true},
                 h('p',{className:'wpb-rewrite-support'},'Equipment and attachment histories remain separate. Archived reference records are not counted as verified performance.'),
                 !performance?action('Load verified exercise history',()=>onReadPerformance(null),busy||!onReadPerformance,'tonal'):
@@ -181,6 +188,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
             h('div',{'data-library-saved-filters':true},
                 h('label',null,'Exercise list',h(UiField,{as:'select',value:selectedFilter,disabled:busy,onChange:e=>setFilter(e.target.value)},
                     h('option',{value:'all'},'All exercises'),
+                    plan&&h('option',{value:'planned'},'In remaining unissued weeks'),
                     exclusions&&h('option',{value:'included'},'Not excluded by selected plan'),
                     exclusions&&h('option',{value:'excluded'},'Excluded by selected plan'),
                     performance&&h('option',{value:'verified'},'With verified training history'))),
@@ -1456,6 +1464,11 @@ function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,fe
             d.feedback.map(r=>h(ExerciseFeedbackForm,{key:r.slotId+':'+(r.event?.id??''),row:r,busy:busy||feedbackLocked,onSave:onFeedback})))));
 }
 function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onNotes}){
+    const [draft,setDraft]=useState(history.filter??{from:'',to:'',planId:''});
+    const applied=history.filter??{from:'',to:'',planId:''};
+    const invalid=!!(draft.from&&draft.to&&draft.from>draft.to);
+    const changed=['from','to','planId'].some(key=>draft[key]!==applied[key]);
+    const update=(key,value)=>setDraft(old=>({...old,[key]:value}));
     const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
         new Date(value).toLocaleString(): 'Date unavailable';
     const pager=(offset,more,next,prev)=>h('div',null,
@@ -1463,8 +1476,17 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
         action('Next page',next,busy||!more));
     return h('div',{'data-training-history':true},
         section('Completed workouts',h('div',null,
-            h('p',null,history.total+' completed workouts'),
-            history.workouts.length===0&&h('p',null,'No completed workouts on this page.'),
+            h('form',{'data-history-filter':true,onSubmit:e=>{e.preventDefault();if(!invalid&&changed&&!busy&&!review)onPage(0,history.archive.offset,draft);}},
+                h('label',null,'From date',h(UiField,{type:'date',value:draft.from,disabled:busy||!!review,onChange:e=>update('from',e.target.value)})),
+                h('label',null,'Through date',h(UiField,{type:'date',value:draft.to,disabled:busy||!!review,onChange:e=>update('to',e.target.value)})),
+                h('label',null,'Program',h(UiField,{as:'select',value:draft.planId,disabled:busy||!!review,onChange:e=>update('planId',e.target.value)},
+                    h('option',{value:''},'All programs'),(history.historyPlans??[]).map(p=>h('option',{key:p.id,value:p.id},p.name)))),
+                invalid&&h('p',{role:'status'},'The through date cannot precede the from date.'),
+                action('Apply history filters',undefined,busy||!!review||invalid||!changed,'tonal',{type:'submit'}),
+                action('Clear history filters',()=>{const empty={from:'',to:'',planId:''};setDraft(empty);onPage(0,history.archive.offset,empty);},busy||!!review||(!changed&&!applied.from&&!applied.to&&!applied.planId),'text',{type:'button'}),
+                h('p',{className:'wpb-rewrite-support'},'Dates use '+(history.timeZone??'UTC')+'. Filters search all verified completed workouts, not the original archive.')),
+            h('p',{'data-history-match-count':history.total,role:'status'},history.total+' of '+(history.allTotal??history.total)+' completed workouts'),
+            history.workouts.length===0&&h('p',null,'No verified completed workouts match this page and filter.'),
             history.workouts.map(w=>h(UiCard,{key:w.workoutId,'data-history-workout':w.workoutId,className:'wpb-rewrite-card'},
                 h('h3',null,label(w.dayId)+' · '+date(w.finishedAt)),
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy),
@@ -1487,8 +1509,8 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 action('Apply reviewed correction',onAccept,busy,'primary'),
                 action('Cancel correction',onCancel,busy)),
             pager(history.offset,history.hasMore,
-                ()=>onPage(history.offset+history.limit,history.archive.offset),
-                ()=>onPage(Math.max(0,history.offset-history.limit),history.archive.offset)))),
+                ()=>onPage(history.offset+history.limit,history.archive.offset,applied),
+                ()=>onPage(Math.max(0,history.offset-history.limit),history.archive.offset,applied)))),
         section('Original training archive',h('div',null,
             h('p',null,history.archive.total+' original records. These are preserved as reference-only, not verified replacement-engine workouts or new PR evidence.'),
             history.archive.completedCycles?.length>0&&h('div',{'data-completed-cycle-archive':true},
@@ -1511,8 +1533,8 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 h('p',null,date(record?.date)),
                 h('details',null,h('summary',null,'Original record details'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(record,null,2))))),
             pager(history.archive.offset,history.archive.hasMore,
-                ()=>onPage(history.offset,history.archive.offset+history.limit),
-                ()=>onPage(history.offset,Math.max(0,history.archive.offset-history.limit))))));
+                ()=>onPage(history.offset,history.archive.offset+history.limit,applied),
+                ()=>onPage(history.offset,Math.max(0,history.archive.offset-history.limit),applied)))));
 }
 // A compact, single-owner cycle list. Counts describe the saved week statuses,
 // never estimated fatigue, observed volume, or a proposed prescription.
@@ -2300,15 +2322,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             });
     };
     const acceptHistoryCorrection=()=>run(()=>session.acceptHistoryCorrection({
-        fingerprint:historyCorrection.approvalFingerprint,accepted:true,offset:history.offset,archiveOffset:history.archive.offset
+        fingerprint:historyCorrection.approvalFingerprint,accepted:true,offset:history.offset,archiveOffset:history.archive.offset,filter:history.filter
     }),result=>{
         if(result.status==='training_ready'){
             setHistory(result.history?.status==='training_history_ready'?result.history:null);
             setHistoryCorrection(null);setMessage('Historical actual corrected.');
         }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setHistoryCorrection(null);
     });
-    const loadHistory=(offset=0,archiveOffset=0)=>run(()=>session.readHistory({
-        workspaceRevision:screen.workspaceRevision,offset,archiveOffset}),result=>{
+    const loadHistory=(offset=0,archiveOffset=0,filter={})=>run(()=>session.readHistory({
+        workspaceRevision:screen.workspaceRevision,offset,archiveOffset,filter}),result=>{
         setHistory(result.status==='training_history_ready'?result:null);setHistoryCorrection(null);
     });
     const loadDashboard=(scope=null,volume=false)=>run(()=>session.readPerformanceDashboard({

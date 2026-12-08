@@ -573,11 +573,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('STRENGTH_VIEW_STALE');
             return result;
         }),
-        readHistory:({workspaceRevision,offset=0,archiveOffset=0}={})=>exclusive(async()=>{
+        readHistory:({workspaceRevision,offset=0,archiveOffset=0,filter={}}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
                 current.workspaceRevision!==workspaceRevision)return refuse('HISTORY_VIEW_STALE');
-            const result=await controller.readHistory({offset,archiveOffset});
+            const result=await controller.readHistory({offset,archiveOffset,filter:structuredClone(filter),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
             if(result.status==='training_history_ready'&&result.workspaceRevision!==workspaceRevision)
                 return refuse('HISTORY_VIEW_STALE');
             return result;
@@ -593,7 +593,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='history_correction_review')historyReview=structuredClone(result);
             return result;
         }),
-        acceptHistoryCorrection:({fingerprint,accepted,offset=0,archiveOffset=0}={})=>exclusive(async()=>{
+        acceptHistoryCorrection:({fingerprint,accepted,offset=0,archiveOffset=0,filter={}}={})=>exclusive(async()=>{
             if(accepted!==true||!historyReview||historyReview.approvalFingerprint!==fingerprint)
                 return refuse('EXACT_HISTORY_CORRECTION_APPROVAL_REQUIRED');
             // Retain identical event bytes for an uncertain persistence retry.
@@ -604,7 +604,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             historyReview=null;
             await read();
-            const history=await controller.readHistory({offset,archiveOffset});
+            const history=await controller.readHistory({offset,archiveOffset,filter:structuredClone(filter),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
             return {...result,history};
         }),
         comparePlan:({workspaceRevision,blockIds}={})=>exclusive(async()=>{

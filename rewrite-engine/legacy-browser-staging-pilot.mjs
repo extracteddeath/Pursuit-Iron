@@ -754,6 +754,10 @@ try{
         assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,2);assert.equal(result.mixedEquipment,true);
         assert.equal(result.clockedWorkoutJourney,true);assert.equal(result.clockedPreview,true);assert.equal(result.restAlertRecovery,true);
         assert.equal(result.legacyUnchanged,true);
+        for(const marker of ['M3E_EXACT_STOCK_STEPPERS','M3E_DURABLE_WORKOUT_DURATION','M3E_SCOPED_BLOCK_COMPARISON']){
+            assert.ok(result[marker]?.sourceUnchanged===true||marker==='M3E_DURABLE_WORKOUT_DURATION'&&result[marker]?.rowsUnchanged===true,marker);
+            console.log(marker,JSON.stringify(result[marker]));
+        }
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();
     }
@@ -765,7 +769,9 @@ try{
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
-        assert.equal(result.legacyUnchanged,true);console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
+        assert.equal(result.legacyUnchanged,true);assert.equal(result.M3E_ARCHIVED_CYCLE_COMPARISON?.writes,0);
+        console.log('M3E_ARCHIVED_CYCLE_COMPARISON',JSON.stringify(result.M3E_ARCHIVED_CYCLE_COMPARISON));
+        console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
     if(uiBatchOnly){
         console.log('M3E_UI_BATCH_ACCEPTANCE',JSON.stringify({realStartup:true,workspace:true,autoCoach:true,fullRelease:false}));

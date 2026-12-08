@@ -81,7 +81,7 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
-        let automaticFixture,durableRestEvidence,calculatorEvidence,originalWorkoutToolsEvidence;
+        let automaticFixture,durableRestEvidence,calculatorEvidence,originalWorkoutToolsEvidence,stockStepperEvidence,durationEvidence,scopeComparisonEvidence;
         // Exercise the actual automatic builder form, not the explicit
         // fixture above. Match a validated novice/full-body intent.
         {
@@ -642,7 +642,7 @@ export async function runBrowserWorkspacePilot(){
             loggingForm.elements.load.value=String(initialLoad);
             check(JSON.stringify(await store.read())===initialDraft,'steppers never commit or modify issued rows');
             check(up!==undefined||down!==undefined,'registered fixture provides at least one exact stock increment');
-            console.log('M3E_EXACT_STOCK_STEPPERS',JSON.stringify({unit:stock.unit,initialLoad,next:up===undefined?null:up/100,previous:down===undefined?null:down/100,sourceUnchanged:true}));
+            stockStepperEvidence={unit:stock.unit,initialLoad,next:up===undefined?null:up/100,previous:down===undefined?null:down/100,sourceUnchanged:true};console.log('M3E_EXACT_STOCK_STEPPERS',JSON.stringify(stockStepperEvidence));
             const repsDraft=loggingForm.elements.reps.value;
             const effortChoice=loggingForm.querySelector('[data-effort-picker] button[aria-label="2 reps left"]');
             check(effortChoice,'original effort choice is available');
@@ -737,7 +737,7 @@ export async function runBrowserWorkspacePilot(){
             check(w.activeWorkout.events.at(-1).type==='resume_workout_duration'&&same(w.activeWorkout.rows,durationBefore.activeWorkout.rows)&&
                 same(w.activeWorkout.timer,durationBefore.activeWorkout.timer)&&same(w.coachingReceipts,durationBefore.coachingReceipts)&&
                 loggingForm.isConnected&&loggingForm.elements.reps.value===preservedDraft,'duration controls preserve rows, rest, receipts and mounted draft');
-            console.log('M3E_DURABLE_WORKOUT_DURATION',JSON.stringify({pause:true,resume:true,reset:true,recovery:true,rowsUnchanged:true,draftRetained:true}));
+            durationEvidence={pause:true,resume:true,reset:true,recovery:true,rowsUnchanged:true,draftRetained:true};console.log('M3E_DURABLE_WORKOUT_DURATION',JSON.stringify(durationEvidence));
             check(!button('Show last performance'),'no duplicate global reference toggle');
             (await waitFor(()=>host.querySelector('.wpb-m3-set-reference-toggle[aria-label="Show previous workout values"]'),'set-table last performance control')).click();
             await waitFor(()=>host.querySelector('[data-last-performance]'),'last-performance display');
@@ -822,7 +822,7 @@ export async function runBrowserWorkspacePilot(){
             options[0].click();
             await waitFor(()=>!host.querySelector('[data-block-comparison]'),'scope change clears stale comparison');
             check(same(w,await store.read()),'comparison scope changes are presentation only');
-            console.log('M3E_SCOPED_BLOCK_COMPARISON',JSON.stringify({options:options.length,reset:true,emptyDisabled:true,staleCleared:true,sourceUnchanged:true}));
+            scopeComparisonEvidence={options:options.length,reset:true,emptyDisabled:true,staleCleared:true,sourceUnchanged:true};console.log('M3E_SCOPED_BLOCK_COMPARISON',JSON.stringify(scopeComparisonEvidence));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
             (await waitFor(()=>host.querySelector('.wpb-library-tool[data-tool="plates"]'),'original calculator opener')).click();
             const target=await waitFor(()=>host.querySelector('#calculator-target:not(:disabled)'),'confirmed saved bar inventory');
@@ -1193,7 +1193,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
@@ -1499,7 +1499,7 @@ export async function runBrowserAutoCoachPilot(){
         archivedPlan.archivedBlocks=[...(archivedPlan.archivedBlocks??[]),{blockId:firstBlock,weeks:prefix}];
         archivedPlan.weeks=archivedPlan.weeks.slice(prefix.length);
         archivedFixture.selectedTrainingPlanId=archivedPlan.id;
-        let archiveWrites=0;
+        let archiveWrites=0,archivedCycleEvidence;
         const archiveController=createBrowserTrainingController({read:async()=>structuredClone(archivedFixture),
             compareAndSwap:async()=>{archiveWrites++;throw Error('Read-only archive fixture');}});
         const archiveSession=createTrainingScreenSession(archiveController,{today:()=>dates[3],
@@ -1532,7 +1532,8 @@ export async function runBrowserAutoCoachPilot(){
             const result=await archiveWait(()=>archiveHost.querySelector('[data-block-comparison]'),'archived comparison result');
             check(result.textContent.includes('Planned: 8 working sets/week')&&result.textContent.includes('Observed: 8 working sets/week'),'actual archived planned and observed evidence');
             check(archiveWrites===0&&same(coachFinished,await store.read()),'historical inspection cannot write training');
-            console.log('M3E_ARCHIVED_CYCLE_COMPARISON',JSON.stringify({blockId:firstBlock,weeks:prefix.length,scope:'archived only',writes:archiveWrites,sourceUnchanged:true}));
+            archivedCycleEvidence={blockId:firstBlock,weeks:prefix.length,scope:'archived only',writes:archiveWrites,sourceUnchanged:true};
+            console.log('M3E_ARCHIVED_CYCLE_COMPARISON',JSON.stringify(archivedCycleEvidence));
         }finally{archiveRoot.unmount();archiveHost.remove();}
         const pairPrefs={...preferences,allowSupersets:true};
         const pairInput=structuredClone(input);
@@ -1758,6 +1759,14 @@ export async function runBrowserAutoCoachPilot(){
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:correctionUI}));
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'History');
+                const filterForm=await wait(()=>host.querySelector('[data-history-filter]'),'history filters');
+                const planSelect=filterForm.querySelector('select');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(planSelect,later.issuance.planId);
+                planSelect.dispatchEvent(new Event('change',{bubbles:true}));
+                (await wait(()=>button('Apply history filters'),'apply exact history plan filter')).click();
+                const count=beforeCorrection.finishedWorkouts.filter(x=>x.issuance.planId===later.issuance.planId).length;
+                await wait(()=>host.querySelector('[data-history-match-count]')?.dataset.historyMatchCount===String(count)&&host.querySelector('main')?.getAttribute('aria-busy')==='false','global history plan filter applied');
+                check(same(beforeCorrection,await store.read()),'history plan filter never writes');
                 const workout=await wait(()=>[...host.querySelectorAll('[data-history-workout]')].find(e=>e.dataset.historyWorkout===later.workoutId),'later workout');
                 const form=await wait(()=>[...workout.querySelectorAll('[data-history-edit]')].find(e=>e.dataset.historyEdit===correctedRow.id&&
                     e.querySelector('button[type=submit]:not(:disabled)')),'historical actual editor ready');
@@ -1780,6 +1789,14 @@ export async function runBrowserAutoCoachPilot(){
                     e.metric==='totalReps'&&e.value===flexPerformance.events.find(x=>x.workoutId===later.workoutId&&x.metric==='totalReps').value-1),
                     'corrected actual rebuilds genuine rep PR without rewriting issuance');
                 check(!host.querySelector('[data-workout-completion]'),'historical correction does not announce a new completion PR');
+                check(host.querySelector('[data-history-filter] select').value===later.issuance.planId&&host.querySelector('[data-history-match-count]').dataset.historyMatchCount===String(count),'correction preserves exact history filter');
+                const dateFields=host.querySelectorAll('[data-history-filter] input[type=date]');
+                for(const field of dateFields){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'2099-01-01');field.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(resolve=>requestAnimationFrame(resolve));}
+                (await wait(()=>button('Apply history filters'),'apply empty future date range')).click();
+                await wait(()=>host.querySelector('[data-history-match-count="0"]')&&!host.querySelector('[data-history-workout]'),'empty range matches no history');
+                (await wait(()=>button('Clear history filters'),'clear history filters')).click();
+                await wait(()=>host.querySelector('[data-history-match-count]')?.dataset.historyMatchCount===String(after.finishedWorkouts.length)&&host.querySelector('main')?.getAttribute('aria-busy')==='false','clear restores all verified workouts');
+                check(same(after,await store.read()),'history date filtering remains read-only');
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
                 (await wait(()=>button('Load verified exercise history'),'library history read')).click();
                 const filter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled) option[value="verified"]')?.parentElement,'verified library filter');
@@ -2033,7 +2050,7 @@ export async function runBrowserAutoCoachPilot(){
         }
         check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
         w=coachFinished;
-        return {coachJourney:true,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

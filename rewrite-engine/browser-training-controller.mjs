@@ -24,7 +24,7 @@ import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alte
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
-import {calendarToday} from './training-calendar.mjs';
+import {calendarToday,dayNumber} from './training-calendar.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
@@ -303,27 +303,52 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 profile:{bodyWeight:profile.bodyWeight,reference:profile.settings.reference,age:profile.age},
                 historyCoverage:clone(performance.historyCoverage)};
         },
-        async readHistory({offset=0,archiveOffset=0,limit=20}={}){
+        async readHistory({offset=0,archiveOffset=0,limit=20,filter={},timeZone='UTC'}={}){
             if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(archiveOffset)||archiveOffset<0||
                 !Number.isSafeInteger(limit)||limit<1||limit>50)return refused('INVALID_HISTORY_PAGE');
+            if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['from','to','planId'].includes(k)))
+                return refused('INVALID_HISTORY_FILTER');
+            const {from='',to='',planId=''}=filter;
+            if(typeof from!=='string'||typeof to!=='string'||typeof planId!=='string'||
+                from&&dayNumber(from)===null||to&&dayNumber(to)===null||from&&to&&from>to||
+                planId.length>160)return refused('INVALID_HISTORY_FILTER');
+            let formatter;
+            try{formatter=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'});}
+            catch{return refused('INVALID_HISTORY_TIME_ZONE');}
+            const civil=ms=>{
+                if(!Number.isSafeInteger(ms)||!Number.isFinite(new Date(ms).valueOf()))return null;
+                const parts=Object.fromEntries(formatter.formatToParts(ms).map(x=>[x.type,x.value]));
+                const result=parts.year+'-'+parts.month+'-'+parts.day;
+                return dayNumber(result)===null?null:result;
+            };
             const w=await store.read(),snapshots=w.finishedWorkouts??[];
             const ids=new Set(snapshots.map(s=>s.workoutId));
             if(ids.size!==snapshots.length)return refused('DUPLICATE_FINISHED_WORKOUT');
             const ordered=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId));
+            const historyPlans=[...new Set(ordered.map(s=>s.issuance?.planId).filter(id=>typeof id==='string'))].map(id=>({
+                id,name:w.plans.find(p=>p.id===id)?.preferences?.name??w.plans.find(p=>p.id===id)?.name??id}));
+            if(planId&&!historyPlans.some(p=>p.id===planId))return refused('HISTORY_PLAN_UNAVAILABLE');
+            const filtered=ordered.filter(s=>{
+                if(planId&&s.issuance?.planId!==planId)return false;
+                if(!from&&!to)return true;
+                const day=civil(s.finishedAt);
+                return day!==null&&(!from||day>=from)&&(!to||day<=to);
+            });
             const workouts=[];
-            for(const snapshot of ordered.slice(offset,offset+limit)){
+            for(const snapshot of filtered.slice(offset,offset+limit)){
                 const r=restoreWorkout(snapshot);
                 if(r.status!=='session_ready'||r.state.status!=='finished'||JSON.stringify(r.state)!==JSON.stringify(snapshot))
                     return refused('FINISHED_WORKOUT_REPLAY_REQUIRED');
                 const state=r.state;
                 workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,
-                    rows:clone(state.rows)});
+                    completedDate:civil(state.finishedAt),rows:clone(state.rows)});
             }
             const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit});
             if(archive.status!=='archived_history_ready')return archive;
             return {status:'training_history_ready',workspaceRevision:w.revision,
-                workouts,total:snapshots.length,offset,limit,hasMore:offset+limit<snapshots.length,
+                workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,
+                filter:{from,to,planId},historyPlans,timeZone:formatter.resolvedOptions().timeZone,
                 archive,activeWorkout:!!w.activeWorkout};
         },
         // Dry-run the same historical correction reducer that owns commit.

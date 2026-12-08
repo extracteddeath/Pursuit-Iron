@@ -2206,6 +2206,24 @@ export async function runBrowserWorkspacePilot(){
                     'strength destination audited exact personal identities and productive sets');
                 check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:strength.review.approvalFingerprint})).status==='transaction_committed','actual personal strength committed');
                 const afterStrength=await store.read(),strengthPlan=afterStrength.plans.find(p=>p.id===phasePlanId);
+                const rotationReconstruction=[];
+                const reconstructRotation=async(state,plan,phase,offset,baselineId)=>{
+                    const pending=plan.weeks.filter(w=>w.status==='planned');
+                    for(const [operation,index] of [['optimize',0],['refresh',pending.length-1]]){
+                        const command=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'personal-rotation-reconstruction',
+                            wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'personal-rotation-reconstruct-'+(++phaseSerial)});
+                        const reopened=await command.read();check(reopened.selectedPlanId===phasePlanId,'rotation reconstruction plan selected');
+                        const replay=await command.reviewReconstruction({workspaceRevision:state.revision,operation,fromWeekId:pending[index].id});
+                        check(replay.status==='operation_unchanged'&&replay.evidence?.kind==='renewed_personal_phase_reconstructed'&&
+                            replay.evidence.phase===phase&&replay.evidence.productiveBaselineWeekId===baselineId&&
+                            replay.evidence.completedPrefix===offset&&replay.evidence.weekIds.length===pending.length-index&&
+                            same(replay.evidence.workingSets,pending.map(w=>w.audit.workingSets))&&same(state,await store.read()),
+                            'actual '+phase+' '+operation+' reconstruction '+JSON.stringify(replay).slice(0,10000));
+                        rotationReconstruction.push({phase,operation,scope:replay.evidence.weekIds.length,baseline:baselineId,
+                            actualReplay:true,noOp:true,historyUnchanged:true,recipeUnchanged:true});
+                    }
+                };
+                await reconstructRotation(afterStrength,strengthPlan,'strength_accumulation',4,exit.id);
                 check((await restoreSavedConstruction(strengthPlan,EXERCISES)).status==='saved_construction_ready'&&
                     same(afterStrength.finishedWorkouts,beforeStrength.finishedWorkouts)&&same(afterStrength.coachingReceipts,beforeStrength.coachingReceipts),'strength recipe and immutable history');
                 check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:afterStrength.revision})).status==='transaction_undone','actual personal strength undo');
@@ -2282,6 +2300,7 @@ export async function runBrowserWorkspacePilot(){
                     same(peakPlan.weeks.slice(0,7),completedStrength.plan.weeks)&&same(completedStrength.state,await store.read()),'peak exact identity, taper and immutable source');
                 check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:peak.review.approvalFingerprint})).status==='transaction_committed','actual personal peak commit');
                 const peakSaved=await store.read();
+                await reconstructRotation(peakSaved,peakSaved.plans.find(p=>p.id===phasePlanId),'peak',7,productive.id);
                 check(same(peakSaved.finishedWorkouts,completedStrength.state.finishedWorkouts)&&same(peakSaved.coachingReceipts,completedStrength.state.coachingReceipts),'peak commit preserves actuals');
                 check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:peakSaved.revision})).status==='transaction_undone','peak undo');
                 const afterPeakUndo=await store.read(),peakAgain=await phaseSession.reviewNextBlock({workspaceRevision:afterPeakUndo.revision});
@@ -2295,11 +2314,12 @@ export async function runBrowserWorkspacePilot(){
                     same(identity(w),identity(productive)))&&same(restored.weeks.slice(0,9),completedPeak.plan.weeks)&&same(completedPeak.state,await store.read()),'productive personal dose restored from strength, not peak');
                 check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:restoration.review.approvalFingerprint})).status==='transaction_committed','post-peak restoration committed');
                 const restoredState=await store.read(),restoredPlan=restoredState.plans.find(p=>p.id===phasePlanId);
+                await reconstructRotation(restoredState,restoredPlan,'hypertrophy_accumulation',9,productive.id);
                 check((await restoreSavedConstruction(restoredPlan,EXERCISES)).status==='saved_construction_ready'&&
                     same(restoredState.finishedWorkouts,completedPeak.state.finishedWorkouts)&&same(restoredState.coachingReceipts,completedPeak.state.coachingReceipts),'restoration recipe and immutable history');
                 check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:restoredState.revision})).status==='transaction_undone','restoration undo');
                 personalEvidence.personalPeakRotation={strengthWorkouts:9,peakWorkouts:6,strengthReceipts:completedStrength.receipts,peakReceipts:completedPeak.receipts,
-                    exactPersonalIdentity:true,productiveRestoration:true,taper:true,historyUnchanged:true,recipeReady:true,undo:true,
+                    exactPersonalIdentity:true,productiveRestoration:true,taper:true,historyUnchanged:true,recipeReady:true,undo:true,reconstruction:rotationReconstruction,
                     sets:restoredPlan.weeks.map(w=>w.audit.workingSets)};
                 console.log('M3E_PERSONAL_PEAK_ROTATION',JSON.stringify(personalEvidence.personalPeakRotation));
                 continue;

@@ -581,19 +581,36 @@ async function reviewRenewedPersonalReconstruction(workspace,request,source,save
 // same evidence-driven phase review against a read-only historical slice,
 // then require exact executable and audit equality for the entire round.
 // This supports an unchanged reviewed phase, not a new programming intent.
+// Shared protection authority for actual renewal and historical replay.
+// Only a verified phase-specific personal row may differ from its source.
+function reviewedPersonalPhaseProtection(prior,baseline,w,history,catalog,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength){
+    const restorePersonal=personalStrength&&prior.phase==='peak'&&w.phase==='hypertrophy_accumulation';
+    const protectedPrior=restorePersonal?{...prior,protectedSlotIds:prior.protectedSlotIds.filter(id=>{
+        const row=bySlot(prior).get(id),productive=bySlot(baseline).get(id);
+        return !(row&&productive&&row.dayId===productive.dayId&&isPersonalSelection(row.exercise,prior)&&
+            reviewedPersonalStrengthRow(productive.exercise,baseline,row.exercise,prior,
+                history.filter(x=>x.blockId===prior.blockId).length,catalog.find(e=>e.id===row.exercise.exerciseId))&&
+            isPersonalSelection(productive.exercise,baseline));
+    })}:prior;
+    return checkProtection(protectedPrior,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength)||
+        checkProtection(baseline,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength);
+}
 async function reviewRenewedPersonalPhaseReconstruction(workspace,request,source,saved,first){
     const refuse=detail=>fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED',detail);
     const prefix=source.weeks.slice(0,first),round=source.weeks.slice(first),decision=round[0]?.coachPhaseDecision;
     const scope=round.filter(w=>w.status==='planned').map(w=>w.id);
+    const samePhase=source.preferences.goal==='hypertrophy'&&decision?.fromPhase==='hypertrophy_accumulation'&&decision.nextPhase==='hypertrophy_accumulation';
+    const crossPhase=source.preferences.goal==='powerbuilding'&&
+        [['hypertrophy_accumulation','strength_accumulation'],['strength_accumulation','peak'],['peak','hypertrophy_accumulation']]
+            .some(([a,b])=>decision?.fromPhase===a&&decision.nextPhase===b);
     if(workspace.activeWorkout||source.archivedBlocks?.length||!prefix.length||
         saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||
         !same(saved.construction,request.construction)||request.recordConstructionRecipe!==true||
         request.targetPolicyVersion!==source.policyVersion||request.coachAction!==undefined||request.exerciseSwap!==undefined||
         !scope.length||!Array.isArray(request.scopeWeekIds)||!request.scopeWeekIds.length||
         !same(request.scopeWeekIds,scope.slice(scope.indexOf(request.scopeWeekIds[0])))||
-        prefix.some(w=>w.status!=='completed')||round.some(w=>w.status==='issued'||w.phase!=='hypertrophy_accumulation')||
-        decision?.fromPhase!=='hypertrophy_accumulation'||decision.nextPhase!=='hypertrophy_accumulation'||
-        source.preferences.goal!=='hypertrophy'||source.continuous.permissions.phase!==true)
+        prefix.some(w=>w.status!=='completed')||round.some(w=>w.status==='issued'||w.phase!==decision?.nextPhase)||
+        !(samePhase||crossPhase)||source.continuous.permissions.phase!==true)
         return refuse('EXACT_REVIEWED_PHASE_SUFFIX_REQUIRED');
     const catalog=saved.construction.input.catalog,prior=prefix.at(-1);
     if(decision.sourceWeekId!==prior.id||!same(decision.evidenceWeekIds,prefix.slice(-2).map(w=>w.id)))
@@ -623,21 +640,30 @@ async function reviewRenewedPersonalPhaseReconstruction(workspace,request,source
         template:inputs.templates.review_next_phase.input,finishedWorkouts:evidenceWorkspace.finishedWorkouts});
     if(compiled.status!=='phase_compiled'||compiled.evidence.weeks!==round.length)
         return refuse({reason:'RENEWED_PHASE_EVIDENCE_REPLAY_REQUIRED',detail:compiled.reason??null});
-    const input={...compiled.input,predecessorWeek:prior,retainProtectedPredecessor:true,
-        ...(prior.sessions.some(s=>s.executionGroups?.length)?{carryPairPredecessor:true}:{})};
-    const replay=planAutomaticCycle(input);
+    const baseline=decision.fromPhase==='peak'?
+        prefix.find(w=>w.id===compiled.evidence.productiveAnchorWeekId):prior;
+    if(!baseline||baseline.status!=='completed'||['peak','recovery'].includes(baseline.phase)||
+        crossPhase&&(prior.sessions.some(s=>s.executionGroups?.length)||baseline.sessions.some(s=>s.executionGroups?.length)))
+        return refuse('RENEWED_PHASE_PRODUCTIVE_BASELINE_REQUIRED');
+    const input={...compiled.input,predecessorWeek:baseline,
+        ...(samePhase?{retainProtectedPredecessor:true}:{}),
+        ...(baseline.sessions.some(s=>s.executionGroups?.length)?{carryPairPredecessor:true}:{})};
+    const personalStrength=crossPhase?{weeks:round.length,catalog}:null;
+    const replay=planAutomaticCycle(input,crossPhase?{personalPhaseSource:baseline}:{});
     const weeks=replay.proposal?.weeks;
     if(replay.status!=='cycle_constructed_for_review'||weeks?.length!==round.length||
-        auditCoachPhase(weeks,compiled.evidence,prior).status!=='phase_audit_pass')
+        auditCoachPhase(weeks,compiled.evidence,baseline).status!=='phase_audit_pass')
         return refuse({reason:'RENEWED_PHASE_CONSTRUCTION_REPLAY_REQUIRED',detail:replay.reason??null});
     for(const [i,w] of round.entries()){
         if(!same(w.sessions,weeks[i].sessions)||!same(normalized(w.audit),normalized(weeks[i].audit))||
-            !same(w.constructionLimits,weeks[i].constructionLimits)||checkProtection(prior,w,null,null,null,'phase'))
+            !same(w.constructionLimits,weeks[i].constructionLimits)||
+            reviewedPersonalPhaseProtection(prior,baseline,w,prefix,catalog,null,'phase',false,personalStrength))
             return refuse({reason:'RENEWED_PHASE_EXECUTABLE_REPLAY_MISMATCH',weekId:w.id});
     }
     return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
         evidence:{kind:'renewed_personal_phase_reconstructed',weekIds:[...request.scopeWeekIds],roundWeeks:round.length,
-            workingSets:round.map(w=>w.audit.workingSets),completedPrefix:prefix.length,recipeUnchanged:true}};
+            workingSets:round.map(w=>w.audit.workingSets),completedPrefix:prefix.length,recipeUnchanged:true,
+            phase:decision.nextPhase,productiveBaselineWeekId:baseline.id}};
 }
 // Optional generation decorates a successful, independently audited roster
 // without changing a single row, moving an exercise, adding time credit to
@@ -2104,16 +2130,8 @@ async function reviewPlanOperationOnce(workspace,request){
                 // A peak-exit personal prescription must match the verified
                 // productive baseline, not the taper. Preserve every other
                 // protected row from the peak exit through the normal gate.
-                const restorePersonal=personalStrength&&prior.phase==='peak'&&w.phase==='hypertrophy_accumulation';
-                const protectedPrior=restorePersonal?{...prior,protectedSlotIds:prior.protectedSlotIds.filter(id=>{
-                    const row=bySlot(prior).get(id),productive=bySlot(baseline).get(id);
-                    return !(row&&productive&&row.dayId===productive.dayId&&isPersonalSelection(row.exercise,prior)&&
-                        reviewedPersonalStrengthRow(productive.exercise,baseline,row.exercise,prior,
-                            source.weeks.filter(x=>x.blockId===prior.blockId).length,constructionInput.catalog.find(e=>e.id===row.exercise.exerciseId))&&
-                        isPersonalSelection(productive.exercise,baseline));
-                })}:prior;
-                const conflict=checkProtection(protectedPrior,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength)||
-                    checkProtection(baseline,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength);
+                const conflict=reviewedPersonalPhaseProtection(prior,baseline,w,source.weeks,constructionInput.catalog,
+                    queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
                 w.protectedSlotIds=[...new Set([...protectedSlots(prior,queuedMethod),...protectedSlots(baseline,queuedMethod)])].sort(order);
                 const selections=inheritedSwapSelections(w,baseline,prior);

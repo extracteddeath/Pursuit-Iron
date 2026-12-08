@@ -330,7 +330,31 @@ try{
                         console.log('M3E_LOCAL_DIAGNOSTICS_ACCEPTANCE',JSON.stringify({actualBlob:true,allowlist:true,discard:true}));
                         await navigate(page,'Profile');
                         await navigate(page,'Settings');
+                        const directory=await page.waitForSelector('[data-rewrite-settings-directory]');
+                        const sections=await directory.evaluate(el=>[...el.querySelectorAll('section')].map(group=>({
+                            title:group.querySelector('h2').textContent,
+                            keys:[...group.querySelectorAll('[data-settings-directory-key]')].map(row=>row.getAttribute('data-settings-directory-key'))
+                        })));
+                        assert.deepEqual(sections,[
+                            {title:'Training',keys:['preferences','gyms','injuries']},
+                            {title:'Workout experience',keys:['workout','reminders']},
+                            {title:'App preferences',keys:['appearance','engine']},
+                            {title:'Data & support',keys:['data','about']}
+                        ]);
+                        assert.equal(await page.$('[data-rewrite-appearance]'),null);
+                        assert.equal(await page.$('[data-rewrite-workout-preferences]'),null);
+                        await page.click('[data-settings-directory-key="appearance"]');
+                        await page.waitForSelector('[data-rewrite-appearance]');
+                        assert.equal(await page.$('[data-rewrite-about]'),null);
+                        assert.equal(await page.$('[data-rewrite-settings-directory]'),null);
+                        await page.click('header button[aria-label="Back"]');
+                        await page.waitForSelector('[data-rewrite-settings-directory]');
+                        await page.click('[data-settings-directory-key="gyms"]');
+                        await page.waitForSelector('[data-gym-dashboard]');
+                        await page.click('header button[aria-label="Back"]');
+                        await page.waitForSelector('[data-rewrite-settings-directory]');
                         assert.deepEqual(await snapshot(),saved,'original settings navigation is read-only');
+                        console.log('M3E_SETTINGS_DIRECTORY_ACCEPTANCE',JSON.stringify({sections,isolatedPanel:true,back:true,gymBack:true,readOnly:true}));
                         console.log('ORIGINAL_YOU_SETTINGS_ACCEPTANCE',JSON.stringify({settings,gyms:true,recovery:true,data:true,appearance:true,engine:true,readOnly:true}));
                     }
                     if(destination==='Progress'){
@@ -1024,6 +1048,8 @@ try{
             // and use a non-neon default for a pristine origin.
             assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'graphite');
             await navigate(page,'Settings');
+            await visible('[data-settings-directory-key="appearance"]');
+            await page.click('[data-settings-directory-key="appearance"]');
             await visible('[data-rewrite-appearance]');
             await page.click('[data-rewrite-theme-option="clay"]');
             await page.waitForFunction(()=>document.documentElement.style.colorScheme==='light'&&
@@ -1335,7 +1361,8 @@ try{
                 await visible('[data-next-session]');
                 assert.equal(await page.evaluate(()=>document.documentElement.style.colorScheme),'light');
                 assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.wpb-rewrite-training')).backgroundColor),'rgb(242, 237, 225)');
-                await navigate(page,'Settings');await visible('[data-rewrite-appearance]');
+                await navigate(page,'Settings');await visible('[data-settings-directory-key="appearance"]');
+                await page.click('[data-settings-directory-key="appearance"]');await visible('[data-rewrite-appearance]');
                 await page.click('[data-rewrite-theme-option="graphite"]');
                 await page.waitForFunction(()=>document.documentElement.style.colorScheme==='dark',{timeout:30000});
                 assert.deepEqual(await probe(),selected);

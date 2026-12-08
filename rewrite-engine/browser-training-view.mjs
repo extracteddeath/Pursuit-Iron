@@ -1,7 +1,7 @@
 import {createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
-import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp,X,Maximize2,Minimize2,MoreHorizontal,CheckCircle2} from 'lucide-react';
+import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp,X,Maximize2,Minimize2,MoreHorizontal,CheckCircle2,Target,Timer,Heart,Clock,Palette,Info} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
@@ -123,11 +123,41 @@ const PROGRESS_PAGES={Progress:'overview',History:'sessions',Lifts:'progress',Vo
 const PROGRESS_DESTINATIONS={overview:'Progress',sessions:'History',progress:'Lifts',volume:'Volume',body:'Body'};
 function DestinationRows({page,onNavigate,busy}){
     const routes={Plan:[['Program','Program and cycles',Layers]],Progress:[['History','Training history',HistoryIcon],['Strength','Strength standards',Trophy]],
-        Settings:[['Gyms','Gyms and equipment',Dumbbell],['Data','Backup and restore',HardDrive]]}[page]??[];
+        }[page]??[];
     if(!routes.length)return null;
     return h(UiCard,{className:'wpb-program-create-list','aria-label':'Related destinations'},routes.map(([target,title,Icon])=>
         h(UiListItem,{key:target,disabled:busy,onClick:()=>onNavigate(target),'data-rewrite-destination':target,
             leading:h(Icon,{size:20,'aria-hidden':true}),headline:title,trailing:h(ChevronRight,{size:18,'aria-hidden':true})})));
+}
+const SETTINGS_SECTIONS=[
+    {title:'Training',rows:[
+        ['preferences','Training preferences','Programming choices and review permissions',Target],
+        ['gyms','Gyms & equipment','Saved gyms, machines and loading inventory',Dumbbell],
+        ['injuries','Injuries & recovery','Recovery journal and reviewed adjustments',Heart]
+    ]},
+    {title:'Workout experience',rows:[
+        ['workout','During a workout','Rest alerts, warm-ups and live review',Timer],
+        ['reminders','Training reminders','Not available in this build',Clock]
+    ]},
+    {title:'App preferences',rows:[
+        ['appearance','Appearance','Theme and colors',Palette],
+        ['engine','Training engine','Active engine and available verified upgrades',Settings2]
+    ]},
+    {title:'Data & support',rows:[
+        ['data','Data & backup','Export, restore and share programs',HardDrive],
+        ['about','About Pursuit Iron','Version, workspace and local diagnostics',Info]
+    ]}
+];
+const SETTINGS_TITLES=Object.fromEntries(SETTINGS_SECTIONS.flatMap(g=>g.rows.map(([key,title])=>[key,title])));
+function SettingsDirectory({busy,onSelect}){
+    return h('div',{className:'wpb-you-settings','data-rewrite-settings-directory':true,'aria-label':'Settings sections'},
+        SETTINGS_SECTIONS.map(({title,rows})=>h('section',{key:title,'aria-label':title},
+            h('h2',{className:'wpb-settings-title'},title),
+            h(UiCard,{className:'wpb-you-settings-group'},rows.map(([key,headline,supporting,Icon])=>
+                h(UiListItem,{key,className:'wpb-you-settings-row',disabled:busy||key==='reminders',
+                    onClick:()=>onSelect(key),'data-settings-directory-key':key,
+                    leading:h(Icon,{size:18,'aria-hidden':true}),headline,supporting,
+                    trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))))));
 }
 // Canonical catalog projection, not a legacy exercise/store adapter. A multi-primary
 // movement appears once; selecting one of its primary muscles retains that movement.
@@ -3304,7 +3334,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         (libraryMode==='all'||(p.mode?.status==='mode_ready'?p.mode.mode:'unresolved')===libraryMode)&&
         (libraryStatus==='all'||libraryStatus==='remaining'&&p.plannedWeeks+p.issuedWeeks>0||libraryStatus==='completed'&&p.completedWeeks===p.weeks)&&
         libraryTerms.every(term=>[p.name,p.split?label(p.split):'',p.weeks+' weeks',libraryModeName(p)].join(' ').toLowerCase().includes(term)));
-    const parentPage={Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
+    const settingsPanel=page==='Settings'&&Object.hasOwn(SETTINGS_TITLES,settingsFocus)?settingsFocus:null;
+    const fromSettingsDirectory=['Gyms','Recovery','Data'].includes(page)&&settingsFocus==='directory';
+    const openSettingsSection=key=>{
+        const destination={gyms:'Gyms',injuries:'Recovery',data:'Data'}[key];
+        if(destination)changePage(destination,'directory');
+        else if(key!=='reminders'&&Object.hasOwn(SETTINGS_TITLES,key))changePage('Settings',key);
+    };
+    const parentPage=settingsPanel||fromSettingsDirectory?'Settings':{Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
         h('main',{ref:trainingRoot,onPointerDownCapture:page==='Workout'?dismissWorkoutNumericSelection:undefined,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
@@ -3341,7 +3378,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(UiAction,{variant:'primary','data-icon-only':true,'data-workout-header-control':'finish',className:'wpb-m3-finish',onClick:()=>event('finish'),
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
-            h(UiRootHeader,{title:creatingPlan?'New plan':PAGE_TITLE[page]??page,
+            h(UiRootHeader,{title:creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
                 onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{if(!busy)changePage(parentPage);}:null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
@@ -3787,7 +3824,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 review:gymChange?.proposal.workspaceRevision===screen?.workspaceRevision?gymChange:null,
                 onAccept:acceptGymChange,onCancel:()=>setGymChange(null),onPlate:calculatePlate,plate}):
             h('div',null,h('p',null,'Gyms have not been loaded.'),action('Load gyms',loadGyms,busy||!screen))),
-        page==='Settings'&&section('Training preferences',h('div',{'data-rewrite-training-preferences':true},
+        page==='Settings'&&!settingsPanel&&h(SettingsDirectory,{busy,onSelect:openSettingsSection}),
+        settingsPanel==='preferences'&&section('Training preferences',h('div',{'data-rewrite-training-preferences':true},
             v?.plan?h('div',null,
                 h('h3',null,name??'Current training plan'),
                 h(CoachPreferenceSummary,{plan:v.plan,coaching:false}),
@@ -3795,7 +3833,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 v.mode?.coaching&&action('Open coaching workspace',()=>changePage('Coach'),busy,'tonal')):
                 h('div',null,h('p',null,'Create or select a training plan to see its saved preferences.'),
                     action('Open programs',()=>changePage('Program'),busy,'tonal')))),
-        page==='Settings'&&section('During a workout',h('div',{'data-rewrite-workout-preferences':true},
+        settingsPanel==='workout'&&section('During a workout',h('div',{'data-rewrite-workout-preferences':true},
             h('h3',null,'Rest alerts'),
             typeof globalThis.navigator?.vibrate==='function'?
                 h('label',null,h(UiField,{type:'checkbox',checked:restVibration,disabled:busy,onChange:e=>setRestVibration(e.target.checked)}),'Vibrate when rest ends'):
@@ -3807,20 +3845,20 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             v?.plan&&h(WorkoutReviewPreferences,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
             h('p',null,'Warm-up changes require a separate timing and prescription review. Issued workouts remain protected.'),
             active&&action('Return to workout',()=>changePage('Workout'),busy,'primary'))),
-        page==='Settings'&&section('Training engine',h('div',{'data-rewrite-engine-management':true},
+        settingsPanel==='engine'&&section('Training engine',h('div',{'data-rewrite-engine-management':true},
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Rewritten engine active'),h('span',null,v?.plan?.policyVersion??'rewrite-v1')),
             h('p',{className:'wpb-rewrite-support'},'Your current training workspace is using the rewritten engine. No engine upgrade is required to use this workspace.'),
             h('p',null,'Experimental engine: no separately verified candidate available.'),
             h('p',{className:'wpb-rewrite-support'},'Engine previews and switching will appear here only when a compatible, verified engine package is available. Your existing training data stays protected.'))),
-        page==='Settings'&&h(AppearanceSettings,{onThemeChange:setFrameTheme}),
-        page==='Settings'&&section('About Pursuit Iron',h('div',{'data-rewrite-about':true},
+        settingsPanel==='appearance'&&h(AppearanceSettings,{onThemeChange:setFrameTheme}),
+        settingsPanel==='about'&&section('About Pursuit Iron',h('div',{'data-rewrite-about':true},
             h('p',null,'Pursuit Iron · Strength and hypertrophy training'),
             h('dl',{className:'wpb-rewrite-review-metrics'},
                 h('div',null,h('dt',null,'Training authority'),h('dd',null,screen?'Rewritten engine':'Workspace loading')),
                 h('div',null,h('dt',null,'Policy version'),h('dd',null,v?.plan?.policyVersion??'No selected plan')),
                 h('div',null,h('dt',null,'Saved training plans'),h('dd',null,screen?.library?.length??'Not loaded')),
                 h('div',null,h('dt',null,'Workspace revision'),h('dd',null,screen?.workspaceRevision??'Not loaded'))),
-            action('Backup and restore',()=>changePage('Data'),busy,'tonal'),
+            action('Backup and restore',()=>changePage('Data','directory'),busy,'tonal'),
             h(LocalDiagnostics,{screen,busy}),
             h('p',{className:'wpb-rewrite-support'},'Support and changelog are not yet connected.'))),
         ['Profile','Body'].includes(page)&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?

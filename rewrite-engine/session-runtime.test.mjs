@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import assert from 'node:assert/strict';
-import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
 const identity=slotId=>({slotId,exerciseId:slotId==='a'?'db_curl':'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:slotId==='a'?'db-a':'cable-a',attachmentId:'none'});
@@ -273,4 +273,21 @@ test('live supersets require permission, exact compatible working rows and alter
     let done=paired;for(const id of g.rowIds){const row=done.rows.find(x=>x.id===id);done=apply(done,'complete',{rowId:id,actual:actual(row.target.load,row.target.reps,row.target.rir)});}
     assert.equal(reviewLiveSequence(done,{action:'remove',slotId:'a'}).reason,'LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
     done=apply(done,'finish');assert.deepEqual(restoreWorkout(done).state,done);assert.equal(workoutReceipts(done).receipts.reduce((n,r)=>n+r.plannedWorkingSets,0),4);
+});
+
+
+test('live whole exercise omission and restoration retain original rows, replay and skipped receipt dose',()=>{
+    const initial=start(),s=issueWorkout({...initial.issuance,exercises:initial.issuance.exercises.map(e=>({...e,role:'hypertrophy_isolation'}))}).state;
+    const q={slotId:'a',action:'omit'},review=reviewLiveRosterOmission(s,q);assert.equal(review.status,'live_roster_review');assert.equal(review.workingSets,3);
+    assert.equal(reduceWorkout(s,event(s,'edit_live_roster',{rosterChange:q})).reason,'EXPLICIT_LIVE_ROSTER_APPROVAL_REQUIRED');
+    const omitted=apply(s,'edit_live_roster',{approved:true,rosterChange:q});assert.deepEqual(omitted.issuance,s.issuance);assert.deepEqual(omitted.timer,s.timer);
+    assert.deepEqual(omitted.rows.filter(r=>r.identity.slotId==='b'),s.rows.filter(r=>r.identity.slotId==='b'));
+    assert.ok(omitted.rows.filter(r=>r.identity.slotId==='a').every(r=>r.status==='skipped'&&r.actual===null&&r.manualRosterOmission));
+    assert.equal(reduceWorkout(omitted,event(omitted,'undo',{rowId:s.rows[0].id})).reason,'LIVE_ROSTER_RESTORE_REQUIRES_WHOLE_SLOT');
+    assert.equal(reviewLiveRosterOmission(omitted,{slotId:'b',action:'omit'}).reason,'LIVE_ROSTER_REQUIRES_UNSTARTED_SLOT_AND_RETAINED_WORK');
+    assert.deepEqual(restoreWorkout(omitted).state,omitted);
+    const restored=apply(omitted,'edit_live_roster',{approved:true,rosterChange:{slotId:'a',action:'restore'}});assert.deepEqual(restored.rows,s.rows);assert.deepEqual(restoreWorkout(restored).state,restored);
+    const started=apply(s,'complete',{rowId:s.rows[0].id,actual:actual(20,8,2)});assert.equal(reviewLiveRosterOmission(started,q).reason,'LIVE_ROSTER_REQUIRES_UNSTARTED_SLOT_AND_RETAINED_WORK');
+    let done=omitted;for(const r of omitted.rows.filter(r=>r.status==='pending'))done=apply(done,'complete',{rowId:r.id,actual:actual(r.target.load,r.target.reps,r.target.rir)});
+    done=apply(done,'finish');const receipts=workoutReceipts(done);assert.equal(receipts.status,'receipts_ready');assert.equal(receipts.receipts.reduce((n,r)=>n+r.plannedWorkingSets,0),5);assert.equal(receipts.receipts.flatMap(r=>r.sets).filter(r=>r.status==='skipped').length,3);assert.equal(receipts.warmupReceipts[0].status,'skipped');assert.deepEqual(restoreWorkout(done).state,done);
 });

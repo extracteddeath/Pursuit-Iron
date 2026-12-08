@@ -2139,7 +2139,7 @@ export async function runBrowserAutoCoachPilot(){
         check(gymReviewed.status==='gym_registry_review',JSON.stringify(gymReviewed));
         check((await controller.saveGyms({request:shortGymRequest,review:gymReviewed,approval:approved(gymReviewed)})).status===
             'gym_registry_update_ready','short fixture gym saved');
-        const shortOutcomes=[];let liveOrderEvidence,liveSequenceEvidence,liveSupersetEvidence;
+        const shortOutcomes=[];let liveOrderEvidence,liveSequenceEvidence,liveSupersetEvidence,liveRosterEvidence;
         for(const [index,date] of ['2027-03-16','2027-03-23'].entries()){
             const wall=Date.parse(date+'T15:00Z');
             let sample={timebaseId:'short-'+index,wallMs:wall,elapsedMs:0};
@@ -2190,12 +2190,22 @@ export async function runBrowserAutoCoachPilot(){
                     omitted.length===0&&active.rows.length===16&&active.rows.every(r=>r.status==='pending'&&r.issuedTarget.load===40),
                     'reviewed omissions or full restored targets without arbitrary load change');
                 if(index===1){
+                    const rosterSlots=[...new Set(active.rows.map(r=>r.identity.slotId))],rosterPanel=await wait(()=>host.querySelector('[data-live-roster-editor]'),'live roster editor');rosterPanel.open=true;
+                    const omit=()=>wait(()=>rosterPanel.querySelector('[data-live-roster-slot="'+rosterSlots[0]+'"] [data-live-roster-action="omit"]:not(:disabled)'),'skip ordinary exercise');
+                    (await omit()).click();await wait(()=>host.querySelector('[data-live-roster-review]'),'roster preview');check(same(issued,await store.read()),'roster review is read only');
+                    (await wait(()=>button('Cancel exercise change'),'cancel roster')).click();await wait(()=>!host.querySelector('[data-live-roster-review]'),'roster cancelled');check(same(issued,await store.read()),'roster cancel no write');
+                    (await omit()).click();(await wait(()=>button('Apply exercise change'),'apply omission')).click();
+                    const restore=()=>wait(()=>rosterPanel.querySelector('[data-live-roster-slot="'+rosterSlots[0]+'"] [data-live-roster-action="restore"]:not(:disabled)')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&rosterPanel.querySelector('[data-live-roster-slot="'+rosterSlots[0]+'"] [data-live-roster-action="restore"]'),'restore omitted exercise');
+                    await restore();const omittedRoster=await store.read();check(omittedRoster.activeWorkout.rows.filter(r=>r.identity.slotId===rosterSlots[0]).every(r=>r.status==='skipped'&&r.actual===null&&r.manualRosterOmission)&&same(omittedRoster.activeWorkout.rows.filter(r=>r.identity.slotId!==rosterSlots[0]),active.rows.filter(r=>r.identity.slotId!==rosterSlots[0]))&&same(omittedRoster.activeWorkout.issuance,active.issuance)&&same(omittedRoster.plans,issued.plans)&&same(omittedRoster.coachingReceipts,issued.coachingReceipts),'omission retains original rows and protected workspace');
+                    (await restore()).click();(await wait(()=>button('Apply exercise change'),'restore reviewed exercise')).click();await omit();await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false','roster restored');
+                    const restoredRoster=await store.read();check(same(restoredRoster.activeWorkout.rows,active.rows)&&same(restoredRoster.plans,issued.plans),'restored exact rows');rosterPanel.open=false;
+                    liveRosterEvidence={review:true,cancel:true,omitted:true,restored:true,protectedWorkspace:true};
                     const slots=[...new Set(active.rows.map(r=>r.identity.slotId))],panel=await wait(()=>host.querySelector('[data-live-exercise-order]'),'live exercise order editor');panel.open=true;
                     const choose=()=>wait(()=>panel.querySelector('[data-live-order-slot="'+slots[0]+'"] [data-live-order-direction="1"]:not(:disabled)'),'move unstarted exercise later');
                     (await choose()).click();await wait(()=>host.querySelector('[data-live-order-review]'),'live order preview');
-                    check(same(issued,await store.read()),'live order preview is read only');
+                    check(same(restoredRoster,await store.read()),'live order preview is read only');
                     (await wait(()=>button('Cancel workout order'),'cancel live order')).click();await wait(()=>!host.querySelector('[data-live-order-review]'),'live order cancelled');
-                    check(same(issued,await store.read()),'live order cancellation is read only');
+                    check(same(restoredRoster,await store.read()),'live order cancellation is read only');
                     (await choose()).click();(await wait(()=>button('Apply workout order'),'apply live order')).click();
                     await wait(()=>!host.querySelector('[data-live-order-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','live order settled');
                     const changed=await store.read(),expected=[slots[1],slots[0],...slots.slice(2)].flatMap(id=>active.rows.filter(r=>r.identity.slotId===id));
@@ -2256,8 +2266,9 @@ export async function runBrowserAutoCoachPilot(){
         check(liveOrderEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='reorder_live_exercises').length===2,'completed order events survive cold replay');liveOrderEvidence.coldRecovery=true;
         check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action!=='add_superset').length===3&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
         check(liveSupersetEvidence&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='superset'),'alternating superset survives completed cold replay');liveSupersetEvidence.coldRecovery=true;
+        check(liveRosterEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_roster').length===2,'whole exercise omission and restore events survive completed cold replay');liveRosterEvidence.coldRecovery=true;
         w=coachFinished;
-        return {coachJourney:true,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

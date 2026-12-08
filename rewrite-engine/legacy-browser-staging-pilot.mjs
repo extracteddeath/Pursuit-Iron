@@ -824,6 +824,8 @@ try{
         console.log('M3E_LIVE_SEQUENCE_EDIT',JSON.stringify(result.M3E_LIVE_SEQUENCE_EDIT));
         assert.equal(result.M3E_LIVE_SUPERSET_EDIT?.coldRecovery,true);assert.equal(result.M3E_LIVE_SUPERSET_EDIT?.protectedWorkspace,true);
         console.log('M3E_LIVE_SUPERSET_EDIT',JSON.stringify(result.M3E_LIVE_SUPERSET_EDIT));
+        assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.coldRecovery,true);assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.protectedWorkspace,true);
+        console.log('M3E_LIVE_ROSTER_OMISSION',JSON.stringify(result.M3E_LIVE_ROSTER_OMISSION));
         console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
     if(uiBatchOnly){

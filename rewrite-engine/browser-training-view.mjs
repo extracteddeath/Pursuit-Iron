@@ -5,7 +5,7 @@ import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Ac
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
-import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence} from './session-runtime.mjs';
+import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -630,6 +630,19 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
     return h('div',{'data-actual-steppers':true,'data-verified-step-stock':known?'yes':'no',className:'wpb-m3-actual-steppers'},
         controls('load','Weight',busy||readOnlyLoad||!known),controls('reps','Reps',busy),
         !known&&!readOnlyLoad&&h('p',null,'Weight increments need verified stock. Enter the actual weight directly.'));
+}
+function LiveRosterEditor({active,railRows,busy,onApply}){
+    const [draft,setDraft]=useState(null),review=draft?.revision===active.revision?reviewLiveRosterOmission(active,draft.choice):null;
+    return h('details',{'data-live-roster-editor':true},h('summary',null,'Skip or restore an exercise'),
+        h('p',null,'Only entire unstarted ordinary exercises can be skipped here. Issued sets stay in the workout as skipped, not completed. Restore before finishing to perform them.'),
+        review?.status==='live_roster_review'?h('div',{'data-live-roster-review':true},
+            h('p',null,(review.action==='omit'?'Skip ':'Restore ')+railRows.find(r=>r.id===review.slotId)?.name+' · '+review.workingSets+' working sets'),
+            action('Apply exercise change',()=>onApply(draft.choice),busy,'primary'),action('Cancel exercise change',()=>setDraft(null),busy,'text')):
+            railRows.map(r=>{
+                const omitted=active.rows.some(x=>x.identity.slotId===r.id&&x.manualRosterOmission),choice={slotId:r.id,action:omitted?'restore':'omit'};
+                return h('div',{key:r.id,'data-live-roster-slot':r.id},h('p',null,r.name+(omitted?' · skipped':'')),
+                    action(omitted?'Restore exercise':'Skip exercise',()=>setDraft({revision:active.revision,choice}),busy||reviewLiveRosterOmission(active,choice).status!=='live_roster_review','text',{'data-live-roster-action':choice.action}));
+            }));
 }
 function LiveSequenceEditor({active,railRows,busy,onApply}){
     const [draft,setDraft]=useState(null),names=new Map(railRows.map(r=>[r.id,r.name]));
@@ -3459,14 +3472,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,
                         editBlocked:row.kind!=='extension'&&active.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId),
-                        undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
+                        undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||!!row.manualRosterOmission||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true,actualStock:screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId]}));
             })),
                 !focusMode&&railRows.length>1&&h(LiveExerciseOrder,{key:active.workoutId,active,railRows,busy,
                     onApply:exerciseOrder=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'reorder_live_exercises',exerciseOrder}))}),
                 !focusMode&&railRows.length>1&&h(LiveSequenceEditor,{key:active.workoutId,active,railRows,busy,
-                    onApply:sequenceChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_sequence',sequenceChange}))})),
+                    onApply:sequenceChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_sequence',sequenceChange}))}),
+                !focusMode&&railRows.length>1&&h(LiveRosterEditor,{key:active.workoutId,active,railRows,busy,
+                    onApply:rosterChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_roster',rosterChange}))})),
             ))),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),
         page!=='Home'&&page!=='Workout'&&active&&h('div',{className:'wpb-rewrite-resume'},

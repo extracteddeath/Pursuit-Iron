@@ -350,6 +350,34 @@ export function reviewLiveSequence(state,q,catalog){
     return {status:'live_sequence_review',action:'add',optionIds,
         rowIds:optionIds.flatMap(id=>state.rows.filter(r=>r.identity.slotId===id).map(r=>r.id))};
 }
+// Whole-slot omission is an explicit skipped exposure, not deletion of
+// issued rows. Restore only a complete untouched omission from this event.
+export function reviewLiveRosterOmission(state,q){
+    if(state?.status!=='active'||!q||Object.keys(q).sort().join(',')!=='action,slotId'||!key(q.slotId)||
+        !['omit','restore'].includes(q.action)||state.issuance.shortSession||state.issuance.temporarySession||
+        state.issuance.interruptionReturn||state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
+        return refuse('LIVE_ROSTER_REQUIRES_ORDINARY_SESSION');
+    const ex=state.issuance.exercises.find(e=>e.identity.slotId===q.slotId),rows=state.rows.filter(r=>r.identity.slotId===q.slotId);
+    if(!ex||!['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||!rows.some(r=>r.kind==='working')||
+        ex.technique||ex.amplifierHold||ex.amplifierReentry||ex.strengthScheme||ex.percentageProtocol||ex.legacyPercentage||
+        ex.legacyAdvancedIssuance||ex.manualEffort||ex.progressionContext?.straightCurve||
+        state.executionGroups?.some(g=>g.optionIds.includes(q.slotId))||
+        state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===q.slotId)||
+        rows.some(r=>r.kind==='extension'||r.omissionReason||r.issuedTarget.repBridge||r.issuedTarget.amrap||
+            r.issuedTarget.percentage||r.issuedTarget.failure||r.kind==='working'&&r.target.owner!=='prescription'))
+        return refuse('LIVE_ROSTER_PROTECTED_SLOT');
+    if(q.action==='omit'){
+        if(rows.some(r=>r.status!=='pending'||r.manualRosterOmission)||
+            !state.rows.some(r=>r.kind==='working'&&r.identity.slotId!==q.slotId&&r.status!=='skipped'))
+            return refuse('LIVE_ROSTER_REQUIRES_UNSTARTED_SLOT_AND_RETAINED_WORK');
+    }else{
+        const source=rows[0]?.manualRosterOmission;
+        if(!key(source)||rows.some(r=>r.status!=='skipped'||r.actual!==null||r.manualRosterOmission!==source)||
+            !state.events.some(e=>e.id===source&&e.type==='edit_live_roster'&&e.rosterChange?.action==='omit'&&e.rosterChange.slotId===q.slotId))
+            return refuse('LIVE_ROSTER_EXACT_OMISSION_REQUIRED');
+    }
+    return {status:'live_roster_review',action:q.action,slotId:q.slotId,rowIds:rows.map(r=>r.id),workingSets:rows.filter(r=>r.kind==='working').length};
+}
 export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
 function reduceWorkoutInternal(state,event,retainedMaximum){
     if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||
@@ -498,6 +526,7 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             if(effectiveEquipmentSwitches(next.events,row.identity.slotId)?.some(e=>e.review?.preservedRowIds?.includes(row.id)||e.review?.preservedWarmupRowIds?.includes(row.id)))
                 return refuse('PRE_SWITCH_ACTUAL_UNDO_REQUIRES_EQUIPMENT_REVIEW');
             if(row.omissionReason==='TIME_LIMIT')return refuse('SHORT_SESSION_OMISSION_REQUIRES_REVIEW');
+            if(row.manualRosterOmission)return refuse('LIVE_ROSTER_RESTORE_REQUIRES_WHOLE_SLOT');
             if(!groupAllowsUndo(next,row))return refuse('EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
             if(row.kind==='extension')return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             if(next.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'))return refuse('RESOLVED_EXTENSION_PROTECTS_BASE');
@@ -518,6 +547,17 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             row.actual=structuredClone(event.actual);break;
+        case 'edit_live_roster':{
+            if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
+                return refuse('EXPLICIT_LIVE_ROSTER_APPROVAL_REQUIRED');
+            const review=reviewLiveRosterOmission(state,event.rosterChange);
+            if(review.status!=='live_roster_review')return refuse(review.reason);
+            for(const r of next.rows.filter(r=>review.rowIds.includes(r.id))){
+                if(review.action==='omit'){r.status='skipped';r.completedAt=event.at;r.manualRosterOmission=event.id;}
+                else{r.status='pending';r.completedAt=null;delete r.manualRosterOmission;}
+            }
+            break;
+        }
         case 'edit_live_sequence':{
             if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
                 return refuse('EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');

@@ -1859,6 +1859,7 @@ export async function runBrowserWorkspacePilot(){
             check((await supersetSession.undoPlanSettings({accepted:true,workspaceRevision:supersetSaved.revision})).status==='transaction_undone'&&
                 same((await store.read()).plans,supersetBefore.plans)&&same((await store.read()).finishedWorkouts,supersetBefore.finishedWorkouts),'personal superset creation undo');
             personalEvidence.ordinarySupersets={review:true,applied:true,undo:true,groups:supersetGroups.length,personalUnpaired:true,recipeReady:true};
+            console.log('M3E_PLANNED_CUSTOM_ORDINARY_SUPERSETS',JSON.stringify(personalEvidence.ordinarySupersets));
             // Create continuous training through the mounted automatic
             // builder; novice straight prescriptions avoid unsupported
             // block-scoped top/back-off protocols in this maintenance fixture.
@@ -1920,6 +1921,18 @@ export async function runBrowserWorkspacePilot(){
             const completed=await store.read(),completedPlan=completed.plans.find(p=>p.id===coachPlan.id);
             check(completedPlan.weeks.every(w=>w.status==='completed')&&completed.finishedWorkouts.filter(w=>w.issuance.planId===coachPlan.id).length===6&&
                 completed.coachingReceipts.some(r=>r.identity.exerciseId===personalId&&r.identity.gymId===coachGymId),'six actual personal Coach workouts and receipts');
+            // Independent real command probe, before the mounted review.
+            // On failure surface structured engine diagnostics rather than
+            // timing out with only the generic visible refusal label.
+            const probeSession=createTrainingScreenSession(controller,{today:()=>coachReviewDate,
+                clock:()=>({timebaseId:'personal-coach-probe',wallMs:Date.parse(coachReviewDate+'T15:00Z'),elapsedMs:0}),
+                newId:()=> 'personal-coach-probe-'+(++visualIds)});
+            await probeSession.select(coachPlan.id);
+            const probe=await probeSession.reviewNextBlock({workspaceRevision:completed.revision});
+            const probeResult=probe.status==='renewal_review_ready'?{status:probe.status,action:probe.action,sets:probe.review.proposal.plan.weeks.map(w=>w.audit.workingSets)}:
+                {status:probe.status,reason:probe.reason,review:probe.detail?.review??probe.detail};
+            console.log('M3E_PERSONAL_COACH_RENEWAL_PROBE',JSON.stringify(probeResult));
+            check(probe.status==='renewal_review_ready'&&same(completed,await store.read()),'personal Coach direct renewal probe '+JSON.stringify(probeResult).slice(0,12000));
             const reviewCoach=async()=>{
                 (await waitPersonal(()=>personalButton('Review next training block'),'personal Coach review boundary')).click();
                 await waitPersonal(()=>personalButton('Apply reviewed plan'),'personal Coach renewal proposal');

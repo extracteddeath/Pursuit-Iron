@@ -1977,7 +1977,17 @@ async function reviewPlanOperationOnce(workspace,request){
                         catalogUnchanged:same(source.customCatalogSnapshots,next.customCatalogSnapshots),
                         sessionsUnchanged:appended.every(w=>same(w.sessions,prior.sessions)),
                         protectionUnchanged:appended.every(w=>same(w.protectedSlotIds,prior.protectedSlotIds)),
-                        sets:appended.map(w=>w.audit.workingSets),priorSets:prior.audit.workingSets});
+                        sets:appended.map(w=>w.audit.workingSets),priorSets:prior.audit.workingSets,
+                        ledgerDifferences:appended.map(w=>{
+                            const before=new Map(prior.audit.ledgers.map(t=>[t.id,t.actual])),after=new Map(w.audit.ledgers.map(t=>[t.id,t.actual]));
+                            return [...new Set([...before.keys(),...after.keys()])].filter(id=>before.get(id)!==after.get(id))
+                                .map(id=>({id,before:before.get(id)??null,after:after.get(id)??null}));
+                        }),
+                        sessionDifferences:appended.map(w=>w.sessions.map(s=>{
+                            const before=prior.sessions.find(x=>x.dayId===s.dayId);
+                            return {dayId:s.dayId,beforeOrder:before?.exercises.map(e=>e.slotId),afterOrder:s.exercises.map(e=>e.slotId),
+                                differentRows:s.exercises.filter(e=>!same(e,before?.exercises.find(x=>x.slotId===e.slotId))).map(e=>e.slotId)};
+                        }).filter(s=>s.differentRows.length||!same(s.beforeOrder,s.afterOrder)))});
                 next.constructionRecipe=await captureConstructionRecipe(next,priorRecipe.construction);
                 transition.customMaintenanceRequest=structuredClone(request);
             }

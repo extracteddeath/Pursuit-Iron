@@ -1603,6 +1603,15 @@ export async function runBrowserWorkspacePilot(){
             const scope=JSON.stringify([exerciseId,'g',variant,'none','lb']),records=await controller.readPerformanceDashboard({scope});
             check(records.status==='performance_dashboard_ready'&&records.selected?.id===scope&&records.records.heaviestLoad?.value===2500&&records.records.heaviestLoad?.workoutId===fixtureId+'-workout'&&records.records.workingSets?.value===2,'custom exact performance scope (hundredths of receipt unit) '+JSON.stringify({selected:records.selected,records:records.records,reason:records.reason}));
             check(records.selected.exerciseName==='Personal dumbbell curl'&&records.selected.customArchived===false,'custom current name in exact performance scope');
+            const {reviewCustomLiveAdditionReference}=await import('/rewrite-engine/scheduled-workout.mjs');
+            const exactScope={exerciseId,gymId:'g',equipmentInstanceId:variant,attachmentId:'none',unit:'lb'};
+            const priorActual=reviewCustomLiveAdditionReference(finishedState,exactScope,addClock.wallMs);
+            check(priorActual.status==='reference_ready'&&priorActual.receiptId===addedReceipt.receiptId&&priorActual.workoutId===snapshot.workoutId&&priorActual.mayAutoApply===false&&priorActual.sets.length===2&&priorActual.sets.every(x=>x.load===25&&x.reps===12&&x.rir===2),'exact manual prior actual reference '+JSON.stringify(priorActual));
+            for(const other of [{...exactScope,equipmentInstanceId:'other-machine'},{...exactScope,attachmentId:'other'},{...exactScope,unit:'kg'},{...exactScope,gymId:'other-gym'}])
+                check(reviewCustomLiveAdditionReference(finishedState,other,addClock.wallMs).status==='no_verified_reference','no cross-equipment reference');
+            const forgedHistory=structuredClone(finishedState);
+            forgedHistory.coachingReceipts.find(r=>r.receiptId===addedReceipt.receiptId).sets[0].load=30;
+            check(reviewCustomLiveAdditionReference(forgedHistory,exactScope,addClock.wallMs).status==='unavailable','forged reference refused');
             const originalHistory=await controller.readHistory({filter:{planId:fixtureId}});
             check(originalHistory.status==='training_history_ready'&&originalHistory.workouts[0].customExerciseNames[addedSlot]==='Personal dumbbell curl','completed history uses issued snapshot name');
             let profileState=finishedState,previous=entry.definition.eventId;
@@ -1624,6 +1633,8 @@ export async function runBrowserWorkspacePilot(){
             const historyWait=async(fn,msg)=>{const until=globalThis.performance.now()+10000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+historyHost.innerText.slice(-5000));};
             try{
                 const historySession=makeAddSession();await historySession.select(fixtureId);
+                const selectedWorkspace=await store.read();
+                check(selectedWorkspace.selectedTrainingPlanId===fixtureId&&same(selectedWorkspace.plans,profileState.plans)&&same(selectedWorkspace.finishedWorkouts,profileState.finishedWorkouts)&&same(selectedWorkspace.coachingReceipts,profileState.coachingReceipts)&&same(selectedWorkspace.profileEvents,profileState.profileEvents)&&same(selectedWorkspace.gymRegistry,profileState.gymRegistry),'explicit selection changes presentation only');
                 historyRoot.render(createElement(RewriteTrainingScreen,{session:historySession}));
                 await historyWait(()=>historyHost.querySelector('main')?.getAttribute('aria-busy')==='false','custom history mounted');
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Progress');
@@ -1634,9 +1645,9 @@ export async function runBrowserWorkspacePilot(){
                 const search=historyHost.querySelector('[data-performance-scope-search] input');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'Renamed personal curl');search.dispatchEvent(new Event('input',{bubbles:true}));
                 await historyWait(()=>historyHost.querySelector('[data-performance-search-count="1"]'),'custom current name searchable');
-                check(same(profileState,await store.read()),'custom progress selection and search read only');
+                check(same(selectedWorkspace,await store.read()),'custom progress selection and search read only');
             }finally{historyRoot.unmount();historyHost.remove();}
-            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true,currentName:true,archivedScope:true,immutableSnapshotName:true,searchable:true};
+            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true,currentName:true,archivedScope:true,immutableSnapshotName:true,searchable:true,exactPriorActual:true,forgedReferenceRefused:true};
             console.log('M3E_CUSTOM_EXERCISE_EXECUTION',JSON.stringify(customAdditionEvidence));
         }else liveAdditionEvidence=evidence;
         }

@@ -724,11 +724,36 @@ function liveAdditionContext(workspace,request){
     }
     return {status:'live_addition_context_ready',state,plan,week,day,options,auditCatalog,registryRevision:saved.registry.revision};
 }
+// Manual live additions never create an automatic progression exposure.
+// A repeat custom addition may display its last exact, replay-verified
+// physical equipment receipt, even when the available stock has changed.
+export function reviewCustomLiveAdditionReference(workspace,scope,asOf){
+    const fields=['exerciseId','gymId','equipmentInstanceId','attachmentId'];
+    const sameScope=r=>r?.unit===scope?.unit&&fields.every(k=>r.identity?.[k]===scope?.[k]);
+    if(!validWorkspace(workspace)||!scope?.exerciseId?.startsWith('custom:')||!fields.every(k=>key(scope[k]))||
+        !['lb','kg'].includes(scope.unit)||!int(asOf,1,Number.MAX_SAFE_INTEGER))return {status:'unavailable'};
+    const matches=(workspace.coachingReceipts??[]).filter(sameScope);
+    if(matches.some(r=>!int(r.completedAt,1,Number.MAX_SAFE_INTEGER)||r.completedAt>asOf))return {status:'unavailable'};
+    if(!matches.length)return {status:'no_verified_reference'};
+    const latest=Math.max(...matches.map(r=>r.completedAt)),candidates=matches.filter(r=>r.completedAt===latest);
+    if(candidates.length!==1)return {status:'unavailable'};
+    const receipt=candidates[0],snapshots=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===receipt.workoutId);
+    if(snapshots.length!==1)return {status:'unavailable'};
+    const replay=restoreWorkout(snapshots[0]);
+    if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshots[0]))return {status:'unavailable'};
+    const derived=workoutReceipts(replay.state),verified=derived.receipts?.find(r=>r.receiptId===receipt.receiptId);
+    if(derived.status!=='receipts_ready'||!verified||JSON.stringify(verified)!==JSON.stringify(receipt)||
+        receipt.liveAddition!==true||receipt.mixedEquipment||!receipt.sets.length||
+        receipt.sets.some(r=>r.status!=='performed'||r.pain||r.interrupted||r.techniqueBreakdown||r.recordIneligible))
+        return {status:'unavailable'};
+    return {status:'reference_ready',receiptId:receipt.receiptId,workoutId:receipt.workoutId,completedAt:receipt.completedAt,
+        unit:receipt.unit,sets:receipt.sets.map(({position,load,reps,rir})=>({position,load,reps,rir})),mayAutoApply:false};
+}
 export function readScheduledLiveAdditionOptions(workspace,request){
     const c=liveAdditionContext(workspace,request);
     if(c.status!=='live_addition_context_ready')return c;
     return {status:'live_addition_options_ready',workspaceRevision:workspace.revision,workoutRevision:c.state.revision,
-        options:c.options,registryRevision:c.registryRevision};
+        options:c.options.map(o=>o.customCatalog?{...o,priorActual:reviewCustomLiveAdditionReference(workspace,o,c.state.issuance.issuedAt)}:o),registryRevision:c.registryRevision};
 }
 export function reviewScheduledLiveExerciseAddition(workspace,request){
     const c=liveAdditionContext(workspace,request),q=request?.choice;

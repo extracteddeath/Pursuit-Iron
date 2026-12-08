@@ -773,6 +773,11 @@ function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onC
                 onReview({...Object.fromEntries(['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].map(k=>[k,option[k]])),
                     sets:Number(data.get('sets')),reps:Number(data.get('reps')),rir:Number(data.get('rir')),restSeconds:Number(data.get('restSeconds')),load:Number(data.get('load'))});
             }},
+                option.priorActual?.status==='reference_ready'&&h('div',{'data-custom-prior-actual':option.priorActual.receiptId},
+                    h('strong',null,'Last verified workout on this equipment'),
+                    h('p',null,new Date(option.priorActual.completedAt).toLocaleDateString()+' · '+option.priorActual.sets.map(t=>t.load+' '+option.unit+' × '+t.reps+(t.rir===null?'':' @ '+t.rir+' RIR')).join(' · ')),
+                    h('p',{className:'wpb-rewrite-support'},'Reference only. Choose an available load; no automatic increase or transfer to another machine.')),
+                option.priorActual?.status==='unavailable'&&h('p',null,'Previous exact equipment history requires review. Choose a load manually.'),
                 h('label',null,'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Choose saved load'),option.loads.map(n=>h('option',{key:n,value:String(n)},String(n))))),
                 ...[['sets','Working sets',2,2,4],['reps','Reps',option.reps[0],...option.reps],['rir','RIR',option.rir,1,5],
                     ['restSeconds','Rest seconds',option.restSeconds,option.restSeconds,option.role==='hypertrophy_isolation'?180:300]].map(([name,title,value,min,max])=>

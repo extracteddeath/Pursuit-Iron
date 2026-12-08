@@ -631,6 +631,17 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
         controls('load','Weight',busy||readOnlyLoad||!known),controls('reps','Reps',busy),
         !known&&!readOnlyLoad&&h('p',null,'Weight increments need verified stock. Enter the actual weight directly.'));
 }
+function ProgramRestEditor({week,busy,onReview}){
+    return h('details',{'data-program-rest-editor':true},h('summary',null,'Edit programmed rest'),
+        h('p',null,'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
+        week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map(e=>{
+            const p=e.prescription,reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
+            if(reference===null||p.policyVersion!=='reference-prescription-v1'||e.userOwned||e.protected||week.protectedSlotIds?.includes(e.slotId)||p.owner==='manual'||p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)))return null;
+            return h('form',{key:e.slotId,'data-program-rest-slot':e.slotId,onSubmit:event=>{event.preventDefault();onReview({kind:'edit_program_rest',restEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,restSeconds:Number(new FormData(event.currentTarget).get('restSeconds'))}});}},
+                h('label',null,exerciseName(e.exerciseId)+' · rest (seconds)',h(UiField,{name:'restSeconds',type:'number',min:reference,max:reference===90?180:300,step:1,required:true,defaultValue:p.restSeconds,disabled:busy})),
+                action('Review rest change',undefined,busy,'text',{type:'submit'}));
+        }))));
+}
 function LiveRosterEditor({active,railRows,busy,onApply}){
     const [draft,setDraft]=useState(null),review=draft?.revision===active.revision?reviewLiveRosterOmission(active,draft.choice):null;
     return h('details',{'data-live-roster-editor':true},h('summary',null,'Skip or restore an exercise'),
@@ -2866,6 +2877,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     // per proposal, after command completion, without changing plan state.
     const pairEditReview=visibleSettings?.proposal.operation==='edit_exercise_pair';
     const orderEditReview=visibleSettings?.proposal.operation==='reorder_exercises';
+    const restEditReview=visibleSettings?.proposal.operation==='edit_program_rest';
     const showSettingsReview=['Program','Coach'].includes(page)||pairEditReview&&['Home','Plan'].includes(page);
     const visibleReviewId=showSettingsReview?visibleSettings?.approvalFingerprint:null;
     useEffect(()=>{
@@ -3072,6 +3084,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             [-1,1].map(direction=>action(direction===-1?'Move earlier':'Move later',()=>reviewSettings({kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:s.dayId,slotId:x.slotId,direction}}),
                                 busy||!!active||!!visibleSettings||!!s.executionGroups?.length||!eligible(x)||!eligible(s.exercises[i+direction]),'text',{'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+exerciseName(x.exerciseId),'data-order-direction':direction})));
                     })))),
+                h(ProgramRestEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
                 h(ExercisePairEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})):
                 h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.'))),
         v&&managingProgram&&section('Program management',h('div',null,
@@ -3130,7 +3143,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     if(result.status==='operation_review')setSettingsReview(result);
                     else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
                 });}})),
-        showSettingsReview&&visibleSettings&&section(orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
+        showSettingsReview&&visibleSettings&&section(restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
             visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},
@@ -3212,6 +3225,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
                         h(ReviewedDoseComparison,{comparison:d.doseComparison}));
             })):
+            restEditReview?h('div',{'data-program-rest-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},
+                h('p',null,'Week '+d.week+' · '+exerciseName(d.exerciseId)+' · '+d.from+' → '+d.to+' seconds rest'),
+                h('p',null,'Audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds; '+d.proposedSets+' working sets unchanged.')))):
             orderEditReview?h('div',{'data-exercise-order-review':true},
                 h('p',null,'Only exercise order changes. All working sets, prescriptions and audited duration stay unchanged.'),
                 visibleSettings.proposal.diff.map(d=>{const names=new Map(visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId).sessions.find(s=>s.dayId===d.dayId).exercises.map(e=>[e.slotId,exerciseName(e.exerciseId)]));

@@ -27,7 +27,7 @@ jobs:
           node verification/b965-workout-shell-layout-owner-test.mjs
           node verification/b1000-workout-controls-test.mjs
           node --test rewrite-engine/training-profile.test.mjs rewrite-engine/session-runtime.test.mjs
-          node --test --test-name-pattern='manual exercise order' rewrite-engine/plan-operations.test.mjs
+          node --test --test-name-pattern='manual exercise order|manual program rest edit' rewrite-engine/plan-operations.test.mjs
       - name: Actual startup and focused feature journeys (development only)
         run: |
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"

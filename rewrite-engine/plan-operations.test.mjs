@@ -415,3 +415,20 @@ test('manual exercise order is exact, audited, week-local, preserved by reconstr
     const forged=structuredClone(review);forged.proposal.plan.weeks[1].sessions[0].exercises.reverse();forged.approvalFingerprint=await fingerprint(forged.proposal);
     assert.equal((await accept(w,forged)).reason,'EXERCISE_ORDER_REVIEW_CHANGED');
 });
+
+
+test('manual program rest edit is audited, week-local, retained by reconstruction and rejects forged proposals',async()=>{
+    const initial=workspace();delete initial.activeWorkout;
+    const made=await reviewPlanOperation(initial,request(initial,'create_program',{recordConstructionRecipe:true}));assert.equal(made.status,'operation_review');
+    const w=(await accept(initial,made)).workspace,p=w.plans[0],week=p.weeks[0],row=week.sessions[0].exercises[0];
+    const q={operation:'edit_program_rest',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,restEdit:{weekId:week.id,dayId:'upper',slotId:row.slotId,restSeconds:120}};
+    const r=await reviewPlanOperation(w,q);assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const edited=r.proposal.plan.weeks[0];assert.equal(edited.sessions[0].exercises[0].prescription.restSeconds,120);assert.equal(edited.audit.workingSets,week.audit.workingSets);assert.equal(edited.audit.days[0].seconds-week.audit.days[0].seconds,60);assert.deepEqual(r.proposal.plan.weeks[1],p.weeks[1]);
+    assert.equal((await reviewPlanOperation({...w,activeWorkout:{}},q)).reason,'EXPLICIT_PROGRAM_REST_REQUIRED');
+    assert.equal((await reviewPlanOperation(w,{...q,restEdit:{...q.restEdit,restSeconds:181}})).reason,'PROGRAM_REST_OUTSIDE_REVIEWED_POLICY');
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence');const next=applied.workspace;assert.deepEqual(next.history,w.history);
+    const saved=await restoreSavedConstruction(next.plans[0],EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+    for(const operation of ['optimize','refresh']){const review=await reviewPlanOperation(next,{operation,expectedWorkspaceRevision:next.revision,sourcePlanId:p.id,expectedPlanRevision:next.plans[0].revision,targetPolicyVersion:p.policyVersion,construction:saved.construction,scopeWeekIds:p.weeks.map(w=>w.id),recordConstructionRecipe:true});assert.ok(['operation_unchanged','operation_review'].includes(review.status),JSON.stringify(review));if(review.status==='operation_review')assert.equal(review.proposal.plan.weeks[0].sessions[0].exercises[0].prescription.restSeconds,120);}
+    const forged=structuredClone(r);forged.proposal.plan.weeks[1].sessions[0].exercises[0].sets=1;forged.approvalFingerprint=await fingerprint(forged.proposal);assert.equal((await accept(w,forged)).reason,'PROGRAM_REST_REVIEW_CHANGED');
+    const reset=await reviewPlanOperation(next,{...q,expectedWorkspaceRevision:next.revision,expectedPlanRevision:next.plans[0].revision,restEdit:{...q.restEdit,restSeconds:90}});assert.equal(reset.status,'operation_review',JSON.stringify(reset));assert.deepEqual(reset.proposal.plan.weeks[0].sessions,week.sessions);
+});

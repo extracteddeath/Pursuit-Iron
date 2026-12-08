@@ -1274,7 +1274,7 @@ export async function runBrowserWorkspacePilot(){
         const orderHost=document.createElement('div');document.body.append(orderHost);const orderRoot=createRoot(orderHost);
         const waitOrder=async(fn,msg)=>{const until=globalThis.performance.now()+8000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+orderHost.textContent);};
         const orderButton=t=>[...orderHost.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
-        let orderEvidence;
+        let orderEvidence,restEditEvidence;
         try{
             orderRoot.render(createElement(RewriteTrainingScreen,{session:orderSession}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
@@ -1296,6 +1296,19 @@ export async function runBrowserWorkspacePilot(){
             const undone=await store.read();
             check(same(undone.plans.find(p=>p.id===orderPlan.id).weeks,orderPlan.weeks),'undo restores exact original order');
             orderEvidence={review:true,cancel:true,applied:true,unchangedDose:true,historyUnchanged:true,undo:true};
+            const restPanel=await waitOrder(()=>orderHost.querySelector('[data-program-rest-editor]'),'program rest editor');restPanel.open=true;
+            const submitRest=async()=>{const form=await waitOrder(()=>orderHost.querySelector('[data-program-rest-slot="'+originalRows[0].slotId+'"]'),'ordinary rest form');form.elements.restSeconds.value='120';form.requestSubmit();await waitOrder(()=>orderHost.querySelector('[data-program-rest-review]'),'program rest review');};
+            await submitRest();check(same(undone,await store.read()),'rest review is read only');
+            (await waitOrder(()=>orderButton('Cancel review'),'cancel rest review')).click();await waitOrder(()=>!orderHost.querySelector('[data-program-rest-review]'),'rest review cancelled');
+            check(same(undone,await store.read()),'rest cancel no write');
+            await submitRest();(await waitOrder(()=>orderButton('Apply reviewed settings'),'apply rest change')).click();
+            await waitOrder(()=>orderButton('Undo last settings change')&&!orderHost.querySelector('[data-program-rest-review]')&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','rest applied');
+            const restSaved=await store.read(),restPlan=restSaved.plans.find(p=>p.id===orderPlan.id),restWeek=restPlan.weeks[0];
+            check(restWeek.sessions[0].exercises[0].prescription.restSeconds===120&&restWeek.audit.workingSets===orderWeek.audit.workingSets&&restWeek.audit.days[0].seconds===orderWeek.audit.days[0].seconds+60&&same(restWeek.sessions[0].exercises[1],originalRows[1])&&same(restPlan.weeks[1],orderPlan.weeks[1])&&same(restSaved.coachingReceipts,undone.coachingReceipts)&&same(restSaved.finishedWorkouts,undone.finishedWorkouts),'exact reviewed rest and independent dose/time audit');
+            (await waitOrder(()=>orderButton('Undo last settings change'),'undo rest')).click();
+            await waitOrder(()=>!orderButton('Undo last settings change')&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','rest undone');
+            check(same((await store.read()).plans.find(p=>p.id===orderPlan.id).weeks,orderPlan.weeks),'rest undo restores original prescriptions');
+            restEditEvidence={review:true,cancel:true,applied:true,unchangedDose:true,addedSeconds:60,undo:true,historyUnchanged:true};
         }finally{orderRoot.unmount();orderHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
@@ -1303,7 +1316,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

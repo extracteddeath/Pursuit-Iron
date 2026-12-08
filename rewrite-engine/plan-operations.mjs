@@ -18,6 +18,7 @@ import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from 
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
+import {reviewedAccessoryRest,validReviewedRest} from './prescription-policy.mjs';
 import {executablePredecessor,catalogWeekContract} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
@@ -57,11 +58,11 @@ function validFutureBlockIntent(v){
             int(v.proposed[k],futureIntentFields[k].min,futureIntentFields[k].max)&&
             int(v.before[k],0,1440)&&v.before[k]!==v.proposed[k]);
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','configure_future_intent','advance_future_intent']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','configure_future_intent','advance_future_intent']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','configure_future_intent','advance_future_intent']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','configure_future_intent','advance_future_intent']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 export function validateWorkspace(w){
@@ -556,6 +557,45 @@ function retainReviewedExerciseOrder(old,candidate,catalog){
     if(!audit||audit.status!=='pass')return null;
     next.audit=audit;return next;
 }
+// Explicit week-local rest ownership. Reuse the established accessory
+// rest provenance and independent exact-roster audit. Never change dose.
+export function programRestEditable(week,session,e){
+    const p=e?.prescription,reference=p?.role==='hypertrophy_isolation'?90:p?.role==='hypertrophy_compound'?150:null;
+    return week?.status==='planned'&&!!p&&reference!==null&&p.policyVersion==='reference-prescription-v1'&&
+        !manual(e)&&!week.protectedSlotIds?.includes(e.slotId)&&!p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&
+        !p.percentageProtocol&&!p.legacyPercentageReference&&!p.legacyAdvancedProgression&&!p.legacyEffortProfile&&
+        !session.executionGroups?.some(g=>g.optionIds.includes(e.slotId))&&
+        (p.restAdjustment?validReviewedRest(p):p.restSeconds===reference);
+}
+async function reviewProgramRest(workspace,request,source){
+    const q=request.restEdit,catalog=request.catalog;
+    if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||!q||
+        Object.keys(q).sort().join(',')!=='dayId,restSeconds,slotId,weekId'||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||
+        !int(q.restSeconds,90,300)||!Array.isArray(catalog)||!catalog.length)return fail('EXPLICIT_PROGRAM_REST_REQUIRED');
+    const old=source.weeks.find(w=>w.id===q.weekId),session=old?.sessions.find(s=>s.dayId===q.dayId),row=session?.exercises.find(e=>e.slotId===q.slotId);
+    if(!session||!programRestEditable(old,session,row))return fail('PROGRAM_REST_SLOT_PROTECTED');
+    if(q.restSeconds===row.prescription.restSeconds)return fail('PROGRAM_REST_UNCHANGED');
+    const before=auditFixedSwapWeek(old,catalog);
+    if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(old.audit)))return fail('PROGRAM_REST_SOURCE_AUDIT_MISMATCH');
+    const next=structuredClone(source),week=next.weeks.find(w=>w.id===q.weekId),changed=week.sessions.find(s=>s.dayId===q.dayId).exercises.find(e=>e.slotId===q.slotId);
+    const base=structuredClone(changed.prescription);
+    if(base.restAdjustment){base.restSeconds=base.restAdjustment.referenceSeconds;delete base.restAdjustment;}
+    const proposed=reviewedAccessoryRest(base,q.restSeconds);
+    if(!proposed)return fail('PROGRAM_REST_OUTSIDE_REVIEWED_POLICY');
+    changed.prescription=proposed;
+    const after=auditFixedSwapWeek(week,catalog);
+    if(!after||after.status!=='pass')return fail('PROGRAM_REST_TIME_OR_CONSTRAINT_REVIEW_REQUIRED',after);
+    if(after.workingSets!==before.workingSets||!same(auditSorted(after).ledgers,auditSorted(before).ledgers))
+        return fail('PROGRAM_REST_DOSE_CHANGED');
+    week.audit=after;next.revision++;
+    const saved=await restoreSavedConstruction(source,catalog);
+    if(saved.status==='saved_construction_ready')next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PROGRAM_REST_WORKSPACE');
+    return envelopeReview(workspace,request,source,next,[{kind:'program_rest',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,
+        exerciseId:row.exerciseId,previousSets:before.workingSets,proposedSets:after.workingSets,from:row.prescription.restSeconds,to:q.restSeconds,
+        beforeSeconds:before.days.find(d=>d.dayId===q.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===q.dayId).seconds}],[week.id],
+        {restEditRequest:structuredClone(request),recipeUpdated:saved.status==='saved_construction_ready'});
+}
 async function reviewExerciseOrder(workspace,request,source){
     const q=request.exerciseOrder,catalog=request.catalog;
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||
@@ -928,6 +968,7 @@ async function reviewPlanOperationOnce(workspace,request){
         if(op==='advance_future_intent')return reviewFutureIntentBoundary(workspace,request,source);
         if(op==='edit_exercise_pair')return reviewExercisePairEdit(workspace,request,source);
         if(op==='reorder_exercises')return reviewExerciseOrder(workspace,request,source);
+        if(op==='edit_program_rest')return reviewProgramRest(workspace,request,source);
         if(op==='advance_legacy_queued_round')return reviewLegacyQueuedRoundOperation(workspace,request,source);
         if(op==='swap_exercise'&&request.construction?.kind==='automatic')return reviewAutomaticRecipeSwap(workspace,request,source);
         if(op==='advance_continuous'&&pendingLegacyQueue(workspace,source)&&source.legacyQueuedRenewal===undefined)
@@ -1757,6 +1798,9 @@ export async function applyPlanOperation(workspace,review,approval){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.queuedRoundRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                     return fail('QUEUED_ROUND_REVIEW_CHANGED');
+            }else if(p.operation==='edit_program_rest'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.restEditRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('PROGRAM_REST_REVIEW_CHANGED');
             }else if(p.operation==='reorder_exercises'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.exerciseOrderRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('EXERCISE_ORDER_REVIEW_CHANGED');

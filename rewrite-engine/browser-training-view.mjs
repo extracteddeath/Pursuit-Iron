@@ -2164,7 +2164,8 @@ function FutureTopologyEditor({plan,busy,onReview}){
             action('Review future programming',undefined,busy||!completed||!changed||!choices.includes(days)||!mappingValid,'tonal',{type:'submit'})));
 }
 function FuturePhaseStrategyEditor({plan,busy,onReview}){
-    const options=coachPhaseOptions().filter(o=>!plan.customCatalogSnapshots||o.goal==='hypertrophy'),current=plan.weeks.at(-1)?.phase;
+    const current=plan.weeks.at(-1)?.phase,options=coachPhaseOptions().filter(o=>!plan.customCatalogSnapshots||o.goal==='hypertrophy'||
+        o.goal==='powerbuilding'&&current==='hypertrophy_accumulation'&&plan.weeks.at(-1).sessions.every(s=>!s.executionGroups?.length));
     const original=plan.preferences.goal??'manual',saved=plan.preferences.phaseStrategy?.weeksByPhase??{};
     const [goal,setGoal]=useState(original),[weeks,setWeeks]=useState(()=>({...saved}));
     const choice=options.find(o=>o.goal===goal),valid=choice&&choice.phases.some(p=>p.phase===current)&&
@@ -2175,6 +2176,7 @@ function FuturePhaseStrategyEditor({plan,busy,onReview}){
     const eligible=plan.constructionRecipe?.kind==='automatic';
     return h('details',{'data-phase-strategy-editor':true},h('summary',null,'Future phase strategy'),
         h('p',null,'Set the training goal and minimum productive block lengths. Current workouts are unchanged. Coach still requires completed comparable training, phase permission and readiness before proposing a new block.'),
+        plan.customCatalogSnapshots&&h('p',null,'Unpaired personal programs can review a powerbuilding strength block. Peak and subsequent cross-phase renewal require further support; select at least two peak weeks.'),
         !eligible?h('p',null,'A verified automatic construction recipe is required.'):
         h('form',{onSubmit:e=>{e.preventDefault();if(valid&&changed&&!busy)onReview({kind:'configure_phase_strategy',phaseStrategy:{goal,
             phases:choice.phases.map(p=>({phase:p.phase,weeks:weeks[p.phase]}))}});}},

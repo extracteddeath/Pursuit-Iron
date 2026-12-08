@@ -1,5 +1,5 @@
 import {reviewGymBinding} from './gym-registry.mjs';
-import {liveCustomExerciseSnapshots,planCustomCatalog,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,planCustomCatalog,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow} from './custom-exercise-catalog.mjs';
 import {compileArchivedRestart} from './archived-restart.mjs';
 import {compileSharedProgramImport,compileSharedCycleImport} from './program-sharing.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -193,7 +193,7 @@ function inheritedSwapSelections(week,...sources){
     }
     return [...selected.values()].sort((a,b)=>order(a.slotId,b.slotId));
 }
-function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWideMethod=null,reviewedPairDoseChange=false,customRecovery=false){
+function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWideMethod=null,reviewedPairDoseChange=false,customRecovery=false,personalStrength=null){
     if(!same(before.accessoryRecoverySlotIds??null,after.accessoryRecoverySlotIds??null))return 'PROTECTED_ACCESSORY_RECOVERY_CHANGED';
     const ids=protectedSlots(before,planWideMethod),a=bySlot(before),b=bySlot(after);
     if(!ids||!a||!b)return 'INVALID_PROTECTED_ROSTER';
@@ -203,6 +203,9 @@ function checkProtection(before,after,recordedSwap=null,swapEvidence=null,planWi
         if(customRecovery&&old&&next&&old.dayId===next.dayId&&isPersonalSelection(old.exercise,before)&&
             (after.phase==='recovery'&&before.phase!=='recovery'&&reviewedPersonalRecoveryRow(old.exercise,next.exercise)||
              before.phase==='recovery'&&after.phase!=='recovery'&&reviewedPersonalRecoveryRow(next.exercise,old.exercise)))continue;
+        if(personalStrength&&old&&next&&old.dayId===next.dayId&&
+            reviewedPersonalStrengthRow(old.exercise,before,next.exercise,after,personalStrength.weeks,
+                personalStrength.catalog.find(e=>e.id===old.exercise.exerciseId)))continue;
         if(recordedSwap&&id===recordedSwap.slotId&&old&&next&&!manual(old.exercise)&&
             canReplaceRecordedSwap(old.exercise,before,recordedSwap.replaceRecordedExerciseId)&&
             next.exercise.exerciseId===recordedSwap.exerciseId&&
@@ -1351,7 +1354,10 @@ async function reviewPhaseStrategyChange(workspace,request,source){
         !int(request.asOf,1,Number.MAX_SAFE_INTEGER))
         return fail('PHASE_STRATEGY_SCOPE_REVIEW_REQUIRED');
     const q=request.phaseStrategy;
-    if(source.customCatalogSnapshots&&q?.goal!=='hypertrophy')return fail('PERSONAL_PHASE_HYPERTROPHY_ONLY');
+    if(source.customCatalogSnapshots&&q?.goal!=='hypertrophy'&&
+        !(q?.goal==='powerbuilding'&&source.weeks.at(-1).phase==='hypertrophy_accumulation'&&
+            source.weeks.at(-1).sessions.every(s=>!s.executionGroups?.length)&&q.phases?.find(p=>p.phase==='peak')?.weeks>=2))
+        return fail('PERSONAL_PHASE_STRATEGY_REVIEW_REQUIRED');
     if(!q||Object.keys(q).sort().join(',')!=='goal,phases')
         return fail('EXACT_PHASE_STRATEGY_REQUIRED');
     const reviewed=reviewCoachPhaseStrategy(q.goal,q.phases);
@@ -1433,10 +1439,11 @@ async function reviewPlanOperationOnce(workspace,request){
                 !Array.isArray(request.pairEdit?.weekIds)||source.weeks.some(w=>request.pairEdit.weekIds.includes(w.id)&&w.phase==='recovery'))))
             return fail('EXACT_PERSONAL_PAIR_SCOPE_REQUIRED');
         const customPhaseAction=op==='advance_continuous'&&!!source?.customCatalogSnapshots&&request.coachAction==='review_next_phase'&&
-            source.preferences.goal==='hypertrophy'&&request.construction?.kind==='automatic';
+            ['hypertrophy','powerbuilding'].includes(source.preferences.goal)&&request.construction?.kind==='automatic';
         if(customPhaseAction){
             const exit=source.weeks.at(-1),saved=await restoreSavedConstruction(source,request.construction.input.catalog);
             if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||exit.phase!=='hypertrophy_accumulation'||
+                source.preferences.goal==='powerbuilding'&&exit.sessions.some(s=>s.executionGroups?.length)||
                 request.recoveryConstraints!==undefined||request.restorationConstraints!==undefined)
                 return fail('PERSONAL_PHASE_EXACT_PRODUCTIVE_REVIEW_REQUIRED');
             // The pure renewal-input derivation owns exact reviewed recipe
@@ -1624,7 +1631,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 source.continuous&&validContinuous(request.configuration)?
                     {status:'continuous_migration_ready',configuration:request.configuration}:null;
             if(reviewed?.status!=='continuous_migration_ready')return fail('CONTINUOUS_CONFIGURATION_REQUIRED',reviewed);
-            if(source.customCatalogSnapshots&&source.preferences.goal&&!['manual','hypertrophy'].includes(source.preferences.goal))
+            if(source.customCatalogSnapshots&&source.preferences.goal&&!['manual','hypertrophy','powerbuilding'].includes(source.preferences.goal))
                 return fail('CUSTOM_CONTINUOUS_MANUAL_STRATEGY_REQUIRED');
             if(source.continuous&&same(source.continuous,reviewed.configuration))
                 return {status:'operation_unchanged',reason:'COACH_PERMISSIONS_UNCHANGED',proposal:null};
@@ -1931,8 +1938,11 @@ async function reviewPlanOperationOnce(workspace,request){
                     return fail('RENEWED_PREFIX_COPY_PROTOCOL_REVIEW_REQUIRED',w.id);
             }
         }
+        const personalStrength=customPhaseAction&&phaseSelection?.fromPhase==='hypertrophy_accumulation'&&
+            phaseSelection.nextPhase==='strength_accumulation'?{weeks:phaseSelection.weeks,catalog:constructionInput.catalog}:null;
         const result=request.construction.kind==='automatic'?
-            planAutomaticCycle(constructionInput,{allowConstrainedReview:!source&&['create_program','create_cycle','create_continuous'].includes(op)}):planCycle(constructionInput);
+            planAutomaticCycle(constructionInput,{allowConstrainedReview:!source&&['create_program','create_cycle','create_continuous'].includes(op),
+                ...(personalStrength?{personalPhaseSource:constructionInput.predecessorWeek}:{})}):planCycle(constructionInput);
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
         const weeks=coverage?[...coverage.prefix.map(w=>({...structuredClone(w),historicalSource:true})),
             ...result.proposal.weeks.map(w=>({...w,absoluteWeek:w.absoluteWeek+coverage.offset}))]:result.proposal.weeks;
@@ -2090,8 +2100,8 @@ async function reviewPlanOperationOnce(workspace,request){
                 preservesExplicitSlotLocks:true};
             for(const w of appended){
                 const prior=source.weeks.at(-1),baseline=constructionInput.predecessorWeek;
-                const conflict=checkProtection(prior,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction)||
-                    checkProtection(baseline,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction);
+                const conflict=checkProtection(prior,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength)||
+                    checkProtection(baseline,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
                 w.protectedSlotIds=[...new Set([...protectedSlots(prior,queuedMethod),...protectedSlots(baseline,queuedMethod)])].sort(order);
                 const selections=inheritedSwapSelections(w,baseline,prior);

@@ -815,7 +815,16 @@ function planStrictAutomaticCycle(input,{focusedChestPhaseExperiment=true}={}){
 
 // Only callers that provide an exact pre-save approval review can opt in.
 // Keep all existing successful strict/near-miss outputs unchanged.
-export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstrainedReview=false}={}){
+export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true,allowConstrainedReview=false,personalPhaseSource=null}={}){
+    if(personalPhaseSource!==null){
+        // Dedicated strict destination compilation uses the ordinary
+        // allocator, continuity limits and realization/audit. No fallback
+        // may discard the independently reviewed personal reservation.
+        const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment,personalPhaseSource});
+        if(compiled.status!=='automatic_intent_compiled')return compiled;
+        return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
+            ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
+    }
     const strict=planStrictAutomaticCycle(input,{focusedChestPhaseExperiment});
     if(!allowConstrainedReview||strict.status==='cycle_constructed_for_review'||
         strict.reason!=='WEEK_CONSTRUCTION_REFUSED'||!input?.days?.every(d=>d.maximumSeconds<=5400))return strict;

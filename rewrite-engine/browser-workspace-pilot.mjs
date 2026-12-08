@@ -2175,6 +2175,46 @@ export async function runBrowserWorkspacePilot(){
                 check(phaseSource.weeks.at(-1).sessions.some(day=>day.exercises.some(e=>e.exerciseId==='incline_db_press'&&e.prescription.role==='secondary_strength')),
                     'compatible source anchor authored before any execution');
                 await probeDestination(phaseSource,['peak']);
+                // The actual compatible hypertrophy boundary now enters
+                // reviewed powerbuilding. Strategy and permission remain
+                // separate transactions; exercise identities are not
+                // edited to manufacture readiness.
+                const original=await store.read();
+                const off=await phaseSession.reviewPlanSettings({workspaceRevision:original.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});
+                check(off.status==='operation_review','personal powerbuilding phase permission off review');
+                check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:off.approvalFingerprint})).status==='transaction_committed','personal powerbuilding permission off');
+                const beforeStrategy=await store.read(),strategy=await phaseSession.reviewPlanSettings({workspaceRevision:beforeStrategy.revision,
+                    kind:'configure_phase_strategy',phaseStrategy:{goal:'powerbuilding',phases:[{phase:'hypertrophy_accumulation',weeks:4},
+                        {phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}]}});
+                check(strategy.status==='operation_review'&&same(beforeStrategy,await store.read()),'personal powerbuilding strategy review '+JSON.stringify(strategy).slice(0,8000));
+                check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:strategy.approvalFingerprint})).status==='transaction_committed','personal powerbuilding strategy committed');
+                const configured=await store.read(),configuredPlan=configured.plans.find(p=>p.id===phasePlanId);
+                check(configuredPlan.preferences.goal==='powerbuilding'&&!configuredPlan.continuous.permissions.phase&&same(configuredPlan.weeks,phaseSource.weeks),
+                    'powerbuilding strategy does not authorize phase advancement');
+                const blocked=await phaseSession.reviewNextBlock({workspaceRevision:configured.revision});
+                check(blocked.action!=='review_next_phase'&&same(configured,await store.read()),'no strength renewal without permission');
+                const on=await phaseSession.reviewPlanSettings({workspaceRevision:configured.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:true}});
+                check(on.status==='operation_review','personal powerbuilding permission enable review');
+                check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:on.approvalFingerprint})).status==='transaction_committed','personal powerbuilding permission enabled');
+                const beforeStrength=await store.read(),prior=beforeStrength.plans.find(p=>p.id===phasePlanId),exit=prior.weeks.at(-1);
+                const strength=await phaseSession.reviewNextBlock({workspaceRevision:beforeStrength.revision});
+                check(strength.status==='renewal_review_ready'&&strength.action==='review_next_phase','personal actual strength renewal '+JSON.stringify(strength).slice(0,16000));
+                const next=strength.review.proposal.plan,appended=next.weeks.slice(prior.weeks.length);
+                const identity=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.exerciseId===personalId).map(e=>[s.dayId,e.slotId,e.exerciseId,e.sets])).sort();
+                check(appended.length===3&&appended.every(w=>w.phase==='strength_accumulation'&&w.audit.status==='pass'&&
+                    same(identity(w),identity(exit))&&same(w.protectedSlotIds,exit.protectedSlotIds))&&same(next.weeks.slice(0,4),prior.weeks)&&same(beforeStrength,await store.read()),
+                    'strength destination audited exact personal identities and productive sets');
+                check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:strength.review.approvalFingerprint})).status==='transaction_committed','actual personal strength committed');
+                const afterStrength=await store.read(),strengthPlan=afterStrength.plans.find(p=>p.id===phasePlanId);
+                check((await restoreSavedConstruction(strengthPlan,EXERCISES)).status==='saved_construction_ready'&&
+                    same(afterStrength.finishedWorkouts,beforeStrength.finishedWorkouts)&&same(afterStrength.coachingReceipts,beforeStrength.coachingReceipts),'strength recipe and immutable history');
+                check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:afterStrength.revision})).status==='transaction_undone','actual personal strength undo');
+                const reverted=await store.read();
+                check(same({...reverted.plans.find(p=>p.id===phasePlanId),revision:prior.revision},prior)&&same(reverted.finishedWorkouts,beforeStrength.finishedWorkouts)&&
+                    same(reverted.coachingReceipts,beforeStrength.coachingReceipts),'strength exact undo');
+                personalEvidence.personalStrength={actualSourceWorkouts:12,strategy:true,independentPermission:true,review:true,committed:true,undo:true,
+                    exactIdentity:true,recipeReady:true,historyUnchanged:true,sets:strengthPlan.weeks.map(w=>w.audit.workingSets)};
+                console.log('M3E_PERSONAL_POWERBUILDING_STRENGTH',JSON.stringify(personalEvidence.personalStrength));
                 continue;
             }
             const disabled=await phaseSession.reviewPlanSettings({workspaceRevision:phaseCompleted.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});

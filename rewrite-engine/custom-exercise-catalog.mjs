@@ -1,6 +1,8 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
+import {visitPrescription} from './prescription-policy.mjs';
+import {selectProgressionMethod} from './progression-selection.mjs';
 // Scope custom mappings to reviewed live additions, never global recipes.
 export function liveCustomExerciseSnapshots(workspace){
     const profile=trainingProfileIndex(workspace?.profileEvents);
@@ -110,6 +112,23 @@ export function reviewedPersonalRecoveryRow(productive,recovery){
         q.rir===5&&q.role===p.role&&q.restSeconds===p.restSeconds&&q.progressionMethod===p.progressionMethod&&
         equal(q.progressionSelection??null,p.progressionSelection??null)&&equal(q.loadingMode??null,p.loadingMode??null);
 }
+// Cross-phase personal selection owns exact identity, not the old
+// phase's effort curve. Verify the full ordinary destination prescription
+// independently of the allocator; do not accept manually owned changes.
+export function reviewedPersonalStrengthRow(source,sourceWeek,target,targetWeek,blockWeeks,entry){
+    if(!entry||entry.id!==source?.exerciseId||!isPersonalSelection(source,sourceWeek)||
+        sourceWeek.phase!=='hypertrophy_accumulation'||targetWeek.phase!=='strength_accumulation'||
+        target.slotId!==source.slotId||target.exerciseId!==source.exerciseId||target.sets!==source.sets||
+        target.sets<2||target.activeSeconds!==source.activeSeconds||target.setupSeconds!==source.setupSeconds||
+        !source.prescription.effortContext)return false;
+    const p=visitPrescription(entry,'hypertrophy_isolation',targetWeek.phase,targetWeek.weekInBlock,blockWeeks,source.prescription.effortContext);
+    if(!p)return false;
+    const selection=selectProgressionMethod({exercise:entry,role:p.role,phase:targetWeek.phase,
+        experience:source.prescription.effortContext.experience,loadingMode:'external_load',requestedMethod:'auto',
+        reps:p.reps,blockWeeks});
+    if(selection.status!=='method_selected'||!['double','dynamic'].includes(selection.method))return false;
+    return equal(target,{...source,prescription:{...p,progressionMethod:selection.method,progressionSelection:selection,loadingMode:'external_load'}});
+}
 export function validPlannedCustomRows(plan){
     const history=[...(plan?.archivedBlocks??[]).flatMap(b=>b.weeks),...(plan?.weeks??[])];
     const rows=history.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>customId(e.exerciseId)).map(e=>({w,s,e}))));
@@ -144,8 +163,18 @@ export function validPlannedCustomRows(plan){
         return compiled.status==='pairs_ready'&&equal(compiled.pairs[0],g)&&
             validateCatalogPairs({allowSupersets:policy.allowSupersets,pairs:[spec]},visits,catalog).status==='pairs_ready';
     };
+    const reviewedStrength=({w,s,e})=>{
+        const block=history.filter(p=>p.blockId===w.blockId),decision=block[0]?.coachPhaseDecision,
+            prior=history[history.indexOf(block[0])-1],source=prior?.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(x=>x.slotId===e.slotId);
+        return !!plan.continuous&&decision?.policyVersion==='coach-phase-decision-v1'&&
+            decision.sourceWeekId===prior?.id&&prior.status==='completed'&&decision.fromPhase==='hypertrophy_accumulation'&&
+            decision.nextPhase==='strength_accumulation'&&prior.sessions.every(d=>!d.executionGroups?.length)&&
+            !s.executionGroups?.length&&isPersonalSelection(e,w)&&
+            reviewedPersonalStrengthRow(source,prior,e,w,block.length,catalog.get(e.exerciseId));
+    };
     return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&
-        (['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)||w.phase==='recovery'&&reviewedRecovery({w,s,e}))&&
+        (['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)||w.phase==='recovery'&&reviewedRecovery({w,s,e})||
+            w.phase==='strength_accumulation'&&reviewedStrength({w,s,e}))&&
         e.prescription?.role==='hypertrophy_isolation'&&['double','dynamic'].includes(e.prescription.progressionMethod)&&
         !e.prescription.advancedTechnique&&!e.prescription.strengthScheme&&!e.prescription.percentageProtocol&&
         !e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&!e.prescription.straightCurve&&

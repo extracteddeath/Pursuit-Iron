@@ -6,6 +6,8 @@ import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
 const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
+const uiBatchOnly=process.env.PURSUIT_UI_BATCH_ONLY==='1';
+if(uiBatchOnly&&!verifyStartup)throw Error('UI batch checks require actual startup');
 const screenshotDir=process.env.PURSUIT_UI_PARITY_SCREENSHOTS;
 if(screenshotDir)await mkdir(screenshotDir,{recursive:true});
 const navigate=(page,destination)=>page.evaluate(async destination=>{
@@ -507,12 +509,14 @@ try{
                     const header=logger.querySelector('.wpb-m3-set-header');
                     const row=header.parentElement.querySelector('.wpb-rewrite-set-inputs');
                     const title=document.querySelector('.wpb-rewrite-chrome h1');
+                    const topbar=document.querySelector('[data-workout-header]');
+                    const headerControls=[...topbar.querySelectorAll('[data-workout-header-control]')];
                     const box=el=>el.getBoundingClientRect();
                     const firstFour=[...header.children].map((el,i)=>Math.abs(
                         (box(el).left+box(el).right)/2-(box(row.children[i]).left+box(row.children[i]).right)/2));
                     const dock=document.querySelector('[data-workout-navigation]');
                     const controls=[header.querySelector('button'),...row.querySelectorAll('input,button'),
-                        ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button'),...dock.querySelectorAll('button')];
+                        ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button'),...dock.querySelectorAll('button'),...headerControls];
                     const lineup=logger.querySelector('.wpb-workout-side');
                     const lineupShown=!!lineup&&getComputedStyle(lineup).display!=='none';
                     const canvas=logger.querySelector('[data-selected-workout-slot]');
@@ -524,10 +528,10 @@ try{
                         firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
                         undersizedControls:controls.filter(el=>Math.min(box(el).width,box(el).height)<48).map(el=>({name:el.getAttribute('aria-label')||el.name||el.textContent,classes:el.className,width:box(el).width,height:box(el).height})),
                         aligned:getComputedStyle(row).display==='grid',inside:box(row).right<=box(logger).right+1,
-                        firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.scrollWidth<=title.clientWidth,
+                        firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.textContent==='Workout'&&headerControls.every(el=>box(el).left>=box(topbar).left-1&&box(el).right<=box(topbar).right+1),
                         finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled'),
                         clockInHeader:!!document.querySelector('.wpb-rewrite-chrome [data-workout-session-age]'),
-                        compactHeader:Math.abs((box(title).top+box(title).bottom)/2-(box(document.querySelector('[data-workout-session-age]')).top+box(document.querySelector('[data-workout-session-age]')).bottom)/2)<=4,
+                        compactHeader:headerControls.length===4&&headerControls.map(el=>el.dataset.workoutHeaderControl).join(',')==='leave,focus,options,finish'&&headerControls.every(el=>Math.abs((box(el).top+box(el).bottom)/2-(box(document.querySelector('[data-workout-session-age]')).top+box(document.querySelector('[data-workout-session-age]')).bottom)/2)<=4),
                         noIdleRest:!document.querySelector('.wpb-rewrite-rest-card'),
                         nextExerciseNamed:!!dock.querySelector('[data-workout-next-exercise] strong')?.textContent,
                         dockInFlow:box(dock).top>=box(document.querySelector('main')).bottom-1&&box(dock).bottom<=innerHeight+1,
@@ -556,6 +560,11 @@ try{
                 await page.waitForFunction(selector=>document.activeElement!==document.querySelector(selector),{},repsSelector);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'numeric Next and Done do not log or edit a set');
                 console.log('M3E_WORKOUT_NUMERIC_KEYBOARD',JSON.stringify({sameRow:true,doneDismissed:true,sourceUnchanged:true}));
+                await page.click('[data-workout-header-control="options"]');
+                await visible('[data-workout-rest-preferences]');
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'workout options leave durable state untouched');
+                await page.click('[data-workout-header-control="options"]');
+                assert.ok(await page.$eval('[data-workout-header-control="focus"]',el=>el.getAttribute('aria-label')==='Focus mode'),'focus action is in header');
                 await page.click('.wpb-m3-set-reference-toggle');await visible('[data-last-performance]');
                 await page.click('.wpb-m3-set-reference-toggle');
                 const option='[data-row-status="pending"] .wpb-m3-set-index[aria-expanded]';
@@ -731,6 +740,9 @@ try{
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
+    if(uiBatchOnly){
+        console.log('M3E_UI_BATCH_ACCEPTANCE',JSON.stringify({realStartup:true,workspace:true,autoCoach:true,fullRelease:false}));
+    }else{
     // Reuse the actual kernel dose fixture in a separate real IndexedDB origin
     // context. DOM review/consent/cancellation and cold persistence are the
     // remaining acceptance gap, not another independent programming matrix.
@@ -3971,6 +3983,7 @@ try{
             console.log('REWRITE_MIGRATED_HIGH_VOLUME_REVIEW',JSON.stringify(evidence));
             assert.equal(evidence.accepted,true,'advanced migrated reconstruction must be resolved');
         }finally{await context.close();}
+    }
     }
 }finally{
     await browser?.close();

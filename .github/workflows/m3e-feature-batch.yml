@@ -1,0 +1,42 @@
+name: M3E isolated feature batch
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+permissions:
+  contents: read
+concurrency:
+  group: m3e-isolated-feature-batch
+  cancel-in-progress: true
+jobs:
+  targeted-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Targeted source contracts
+        run: |
+          node --check rewrite-engine/browser-training-view.mjs
+          node --check rewrite-engine/legacy-browser-staging-pilot.mjs
+          node --check rewrite-engine/browser-workspace-pilot.mjs
+          node --check modules/original-workout-set-table.js
+          node verification/b991-workout-program-header-test.mjs
+          node verification/b965-workout-shell-layout-owner-test.mjs
+          node verification/b1000-workout-controls-test.mjs
+      - name: Actual startup and focused feature journeys (development only)
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_VERIFY_APP_STARTUP=1 PURSUIT_UI_BATCH_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/m3e-batch" node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Retain feature batch visuals
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-feature-batch-visuals
+          path: ${{ runner.temp }}/m3e-batch/
+          if-no-files-found: ignore
+          retention-days: 7

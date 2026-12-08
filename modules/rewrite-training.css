@@ -395,3 +395,17 @@
 .wpb-rewrite-dose-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:var(--pi-m3-type-body-small-size)}
 .wpb-rewrite-dose-table :is(th,td){padding:var(--pi-m3-space-8) var(--pi-m3-space-4);text-align:end;border-block-end:1px solid var(--pi-m3-outline-variant)}
 .wpb-rewrite-dose-table :is(th,td):first-child{text-align:start}
+
+/* The workout owns its compact original-style action bar, not the generic destination title. */
+#root .wpb .wpb-m3-workout-topbar{display:flex;align-items:center;gap:var(--pi-m3-space-4);min-width:0;padding:0;position:relative;min-height:var(--pi-m3-touch-min)}
+#root .wpb .wpb-m3-workout-topbar [data-workout-header-control]{box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex:0 0 var(--pi-m3-touch-min);width:var(--pi-m3-touch-min);height:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min);padding:0;border-radius:50%;margin:0}
+#root .wpb .wpb-m3-workout-topbar [aria-pressed="true"]{background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container)}
+.wpb-m3-workout-header-spacer{flex:1;min-width:0}
+.wpb-m3-workout-menu{position:relative;flex:none}
+.wpb-m3-workout-menu>summary{list-style:none;cursor:pointer;color:var(--pi-m3-on-surface)}
+.wpb-m3-workout-menu>summary::-webkit-details-marker{display:none}
+.wpb-m3-workout-menu-panel{position:absolute;z-index:6;right:0;top:calc(100% + var(--pi-m3-space-4));width:min(240px,calc(100vw - 80px));padding:var(--pi-m3-space-12);border:1px solid var(--pi-m3-outline-variant);border-radius:var(--pi-m3-radius-lg,16px);background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface);box-shadow:0 6px 24px #0003;display:flex;flex-direction:column;gap:var(--pi-m3-space-4)}
+.wpb-m3-workout-menu-panel button,.wpb-m3-workout-menu-panel summary{min-height:var(--pi-m3-touch-min);white-space:normal;text-align:left}
+.wpb-m3-workout-menu-panel summary{display:flex;align-items:center;cursor:pointer}
+.wpb-m3-workout-menu-panel p{font-size:var(--pi-m3-type-body-small-size);margin:var(--pi-m3-space-4) 0}
+.wpb-rewrite-workout-display:empty{display:none;margin:0}

@@ -409,3 +409,8 @@
 .wpb-m3-workout-menu-panel summary{display:flex;align-items:center;cursor:pointer}
 .wpb-m3-workout-menu-panel p{font-size:var(--pi-m3-type-body-small-size);margin:var(--pi-m3-space-4) 0}
 .wpb-rewrite-workout-display:empty{display:none;margin:0}
+
+.wpb-rewrite-week-navigation{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--pi-m3-space-8);align-items:end;margin-block:var(--pi-m3-space-12)}
+.wpb-rewrite-week-navigation>label{min-width:0}
+.wpb-rewrite-week-navigation button{min-height:var(--pi-m3-touch-min);white-space:normal}
+@media(max-width:399px){.wpb-rewrite-week-navigation{grid-template-columns:minmax(0,1fr)}}

@@ -1009,6 +1009,15 @@ export async function runBrowserWorkspacePilot(){
             // Exercise the actual management UI on the already swapped plan,
             // with no extra reconstruction loop. Inspect the review and cancel.
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const weekSelector=await waitAuto(()=>autoHost.querySelector('[data-program-edit-week]:not(:disabled)'),'program week editor selector');
+            const alternatives=[...weekSelector.options].filter(o=>o.value!==weekSelector.value&&plan.weeks.some(w=>w.id===o.value&&w.status==='planned'));
+            if(alternatives.length){
+                const other=plan.weeks.find(w=>w.id===alternatives[0].value);
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(weekSelector,other.id);
+                weekSelector.dispatchEvent(new Event('change',{bubbles:true}));
+                await waitAuto(()=>autoHost.querySelector('[data-exercise-pair-editor] summary')?.textContent.includes('Week '+other.absoluteWeek),'pairing editor follows selected unissued week');
+                check(same(swapped,await store.read()),'week management selection preserves source');
+            }
             for(const operation of ['optimize','refresh']){
                 const buttonLabel=operation[0].toUpperCase()+operation.slice(1);
                 (await waitAuto(()=>autoButton(buttonLabel),'visible '+operation)).click();
@@ -1024,6 +1033,14 @@ export async function runBrowserWorkspacePilot(){
                         'Optimize/Refresh review exposes actual phase and week evidence');
                     const weekly=visible.querySelector('[data-reconstruction-all-weeks]');
                     check(weekly&&weekly.querySelectorAll('[data-reconstruction-week-dose]').length>0&&[...weekly.querySelectorAll('[data-reconstruction-week-dose]')].every(row=>{const cells=row.querySelectorAll('td');return cells.length===3&&Number(cells[1].textContent)-Number(cells[0].textContent)===Number(cells[2].textContent);}), 'Every comparable weekly dose is exposed with its exact before/after difference');
+                    const reviewSelect=region.querySelector('[data-reconstruction-week-navigation] select');
+                    const reviewTarget=region.querySelector('[data-reviewed-week-card]:last-child')??region.querySelector('[data-reviewed-week-card]');
+                    check(reviewSelect&&reviewTarget,'review navigation exists');
+                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(reviewSelect,reviewTarget.dataset.reviewedWeekCard);
+                    reviewSelect.dispatchEvent(new Event('change',{bubbles:true}));
+                    (await waitAuto(()=>autoButton('Go to reviewed week'),'review week navigation')).click();
+                    await waitAuto(()=>document.activeElement===reviewTarget,'review week focus');
+                    check(same(swapped,await store.read()),'review navigation does not alter proposal source');
                     (await waitAuto(()=>autoButton('Cancel review'),'cancel '+operation)).click();
                     await waitAuto(()=>!autoHost.querySelector('[data-settings-review]'),'review closed');
                 }
@@ -1165,6 +1182,11 @@ export async function runBrowserAutoCoachPilot(){
             },'interactive coach permission controls');
             const toggles=[...permissionGrid.querySelectorAll('input[type="checkbox"]')];
             const checked=toggles.map(x=>x.checked);
+            toggles[0].click();
+            await waitFor(()=>host.querySelector('[data-coach-permission-draft]'),'unsaved permission difference');
+            (await waitFor(()=>button('Reset permission changes'),'reset permission draft')).click();
+            await waitFor(()=>!host.querySelector('[data-coach-permission-draft]')&&toggles.every((el,i)=>el.checked===checked[i]),'reset restores exact permission choices');
+            check(same(beforeEvidence,await store.read()),'reset permission draft is read only');
             toggles[0].click();
             await waitFor(()=>toggles[0].checked!==checked[0],'custom permission choice');
             const custom=toggles.map(x=>x.checked);
@@ -1443,7 +1465,7 @@ export async function runBrowserAutoCoachPilot(){
             (await pairWait(()=>pairButton('Exit focus mode'),'paired focus exit')).click();
             await pairWait(()=>visibleSlot(nextSlot),'focus exit restores manually selected slot');
             chooseSlot(initialSlot);
-            await pairWait(()=>visibleSlot(initialSlot),'return to executable pair member');
+            await pairWait(()=>visibleSlot(initialSlot)&&firstForm.isConnected&&firstForm.elements.reps.value===draftReps,'focus exit retains exact original unsaved draft');
             const readyForm=pairRow(pairOrder[0]).querySelector('form');
             readyForm.elements.reps.value=savedReps;
             check(same(pairIssued,await store.read()),'navigation and draft edits leave all durable data unchanged');
@@ -1453,7 +1475,7 @@ export async function runBrowserAutoCoachPilot(){
             console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount:pairedSlots.length,selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true}));
             (await pairWait(()=>pairButton('Focus mode'),'focus after automatic selection')).click();
             await pairWait(()=>pairButton('Exit focus mode')&&pairRow(pairOrder[1])?.querySelector('form'),'focused second exercise');
-            check(firstPair.activeWorkout.timer.nextRowId===pairOrder[1]&&!pairRow(pairOrder[2]),
+            check(firstPair.activeWorkout.timer.nextRowId===pairOrder[1]&&pairRow(pairOrder[2])?.closest('[data-workout-slot]')?.hidden===true,
                 'focus and structured timer agree on next member');
             check([...pairHost.querySelectorAll('[aria-label="Workout exercises"] button')].findIndex(b=>b.getAttribute('aria-current')==='step')===pairedSlots.indexOf(nextSlot),
                 'focused exercise rail follows the actual next superset member');

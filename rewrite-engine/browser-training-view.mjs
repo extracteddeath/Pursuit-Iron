@@ -388,6 +388,22 @@ function ReviewedBlockSummary({weeks}){
                 h('small',null,range(block.map(w=>w.sessions.length))+' sessions/week'));
         })));
 }
+function ReconstructionWeekNavigation({proposal,busy}){
+    const [selected,setSelected]=useState('');
+    const root=useRef(null);
+    const open=()=>{
+        const region=root.current?.closest('[data-settings-review]');
+        const target=[...(region?.querySelectorAll('[data-reviewed-week-card]')??[])].find(el=>el.dataset.reviewedWeekCard===selected);
+        if(!target)return;
+        const main=target.closest('main'),chrome=main?.querySelector('.wpb-rewrite-chrome');
+        if(main)main.scrollTop=Math.max(0,main.scrollTop+target.getBoundingClientRect().top-main.getBoundingClientRect().top-(chrome?.getBoundingClientRect().height??0)-12);
+        target.focus({preventScroll:true});
+    };
+    return h('div',{ref:root,'data-reconstruction-week-navigation':true,className:'wpb-rewrite-week-navigation'},
+        h('label',null,'Inspect a reviewed week',h(UiField,{as:'select',value:selected,disabled:busy,onChange:e=>setSelected(e.target.value)},
+            h('option',{value:''},'Choose a week'),proposal.diff.map(d=>{const w=proposal.plan.weeks.find(w=>w.absoluteWeek===d.week);return h('option',{key:d.week,value:String(d.week)},'Week '+d.week+(w?' · '+phaseTitle(w.phase):'')+' · '+d.proposedSets+' sets');}))),
+        action('Go to reviewed week',open,busy||!selected,'tonal'));
+}
 function ReconstructionOverview({proposal}){
     const rows=proposal.diff,changed=rows.filter(d=>d.added?.length||d.removed?.length||d.changed?.length);
     const sum=key=>rows.reduce((n,d)=>n+(d[key]??0),0);
@@ -1578,6 +1594,9 @@ function FutureIntentConsent({review,busy,onApply}){
 function CoachSettings({mode,busy,onReview}){
     const [preset,setPreset]=useState(mode.preset);
     const [permissions,setPermissions]=useState(()=>Object.fromEntries(mode.permissions.map(p=>[p.id,p.enabled])));
+    const changes=mode.permissions.filter(p=>permissions[p.id]!==p.enabled);
+    const changed=preset!==mode.preset||changes.length>0;
+    const reset=()=>{setPreset(mode.preset);setPermissions(Object.fromEntries(mode.permissions.map(p=>[p.id,p.enabled])));};
     const choose=value=>{
         if(value===preset)return; // Re-selecting the same preset must not erase custom permissions.
         setPreset(value);
@@ -1593,6 +1612,10 @@ function CoachSettings({mode,busy,onReview}){
             h('span',{'data-coach-permission-count':true},Object.values(permissions).filter(Boolean).length+' of '+mode.permissions.length+' enabled')),
         h('div',{className:'wpb-rewrite-permission-grid'},mode.permissions.map(p=>h('label',{key:p.id},h(UiField,{type:'checkbox',checked:permissions[p.id],disabled:busy,
             onChange:e=>setPermissions(old=>({...old,[p.id]:e.target.checked}))}),p.label))),
+        changed&&h('div',{'data-coach-permission-draft':true},
+            h('p',null,'Unsaved changes'+(preset!==mode.preset?' · '+label(mode.preset)+' → '+label(preset):'')),
+            h('ul',null,changes.map(p=>h('li',{key:p.id},p.label+' · '+(p.enabled?'Allowed':'Not allowed')+' → '+(permissions[p.id]?'Allowed':'Not allowed')))),
+            action('Reset permission changes',reset,busy,'text')),
         action('Review coaching permissions',undefined,busy,'primary',{type:'submit'}));
 }
 function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,onCancelCandidates,candidateReport,weekId,canExperiment,hasExperiment}){
@@ -2081,7 +2104,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     };
     const pendingExtension=active?.rows.find(r=>r.kind==='extension'&&r.status==='pending');
     const focusGroup=focusRow?groupFor(active,focusRow.id):null;
-    const visibleRows=active?(focusMode&&focusRow?active.rows.filter(r=>r.identity.slotId===focusRow.identity.slotId):active.rows):[];
+    // Preserve unsaved drafts through focus transitions; hidden slots are inert.
+    const visibleRows=active?.rows??[];
     const railRows=active?[...new Set(active.rows.map(r=>r.identity.slotId))].map(slot=>{const rows=active.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working');const first=active.rows.find(r=>r.identity.slotId===slot);return {id:slot,name:exerciseName(first.identity.exerciseId),workingSets:rows.length,completedSets:rows.filter(r=>r.status==='performed').length};}):[];
     const automaticSlot=focusRow?.identity.slotId??railRows.at(-1)?.id;
     const selectedWorkoutIndex=Math.max(0,railRows.findIndex(r=>r.id===(focusMode?automaticSlot:(railRows.some(row=>row.id===railSlot)?railSlot:automaticSlot))));
@@ -2710,7 +2734,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             hasBuilderDraft&&!visibleSettings&&h('details',{className:'wpb-rewrite-draft-discard'},
                 h('summary',null,'Discard draft'),h('p',null,'Clear the choices for this unfinished plan?'),
                 action('Discard plan draft',resetBuilderDraft,busy,'text'))),
-        v&&managingProgram&&week?.status==='planned'&&section('Exercise pairing',h(ExercisePairEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
+        v&&managingProgram&&section('Exercise pairing',h('div',{'data-program-pairing-scope':true},
+            h('label',null,'Week to manage',h(UiField,{as:'select',value:week?.id??'',disabled:busy||!!active||!!visibleSettings,
+                'data-program-edit-week':true,onChange:e=>setPlanWeek(e.target.value)},
+                blocks.map((b,i)=>h('optgroup',{key:b.id,label:phaseTitle(b.phase)+' · Block '+(i+1)},
+                    b.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+label(w.status))))))),
+            week?.status==='planned'?h(ExercisePairEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}):
+                h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.'))),
         v&&managingProgram&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
                 h('div',null,
@@ -2830,7 +2860,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             h('strong',null,'Authored finisher: Hammer curl → Reverse EZ-bar curl'),
                             h('p',null,'Complete all hammer curl sets before the reverse EZ-bar curl sets. Saved set counts, rest targets and order are retained; no superset time credit is applied.')),
                         r.conditionalOnActualRir!==undefined&&h('p',null,'Optional extension only if the verified final working set is at RIR '+r.conditionalOnActualRir+' or less and the base exposure is eligible.'))))),
-            reconstruction?h('div',null,h(ReconstructionOverview,{proposal:visibleSettings.proposal}),visibleSettings.proposal.diff.map(d=>{
+            reconstruction?h('div',null,h(ReconstructionOverview,{proposal:visibleSettings.proposal}),
+                h(ReconstructionWeekNavigation,{key:visibleSettings.approvalFingerprint,proposal:visibleSettings.proposal,busy}),visibleSettings.proposal.diff.map(d=>{
                 const proposal=visibleSettings.proposal;
                 const reviewedWeek=proposal.plan.weeks.find(w=>w.absoluteWeek===d.week);
                 // Before rows are only shown when the matching source week is
@@ -2838,7 +2869,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const prior=['optimize','refresh'].includes(proposal.operation)&&v?.plan.id===proposal.sourcePlanId?
                     v.plan.weeks.find(w=>w.absoluteWeek===d.week):null;
                 const fresh=['create_program','create_cycle','create_continuous'].includes(proposal.operation);
-                return h(UiCard,{key:d.week,className:'wpb-rewrite-card','data-reviewed-week-card':d.week},
+                return h(UiCard,{key:d.week,className:'wpb-rewrite-card','data-reviewed-week-card':d.week,tabIndex:-1},
                     h('h3',null,'Week '+d.week+(reviewedWeek?' · '+phaseTitle(reviewedWeek.phase):'')),
                     h('p',null,(fresh?'':d.previousSets+' → ')+d.proposedSets+' working sets'),
                     h('p',null,(d.added?.length??0)+' added · '+(d.removed?.length??0)+' removed · '+(d.changed?.length??0)+' changed slots'),

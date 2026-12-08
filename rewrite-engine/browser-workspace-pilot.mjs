@@ -2057,6 +2057,78 @@ export async function runBrowserWorkspacePilot(){
             check(same({...coachRestored,revision:completedPlan.revision},completedPlan)&&same(coachReverted.finishedWorkouts,completed.finishedWorkouts)&&same(coachReverted.coachingReceipts,completed.coachingReceipts),'personal Coach exact undo and immutable actuals');
             personalEvidence.mountedCoach={builder:true,actualWorkouts:6,review:true,cancel:true,committed:true,undo:true,recipeReady:true,historyUnchanged:true,exactPrescriptions:true,originalLocksOnly:true,sets:renewedPlan.weeks.map(w=>w.audit.workingSets)};
             console.log('M3E_PLANNED_CUSTOM_CONTINUOUS_BUILDER',JSON.stringify(personalEvidence.mountedCoach));
+            // Separate actual four-week automatic phase fixture; no
+            // synthetic completed-week status or receipt injection.
+            const phaseChoices={...coachChoices,name:'Personal hypertrophy rotation',goal:'hypertrophy',preset:'auto_coach',
+                personalExerciseIds:[personalId],phases:[{phase:'hypertrophy_accumulation',weeks:4}]};
+            const phaseDate=new Date(Date.parse(coachReviewDate+'T15:00Z')+86400000).toISOString().slice(0,10);
+            let phaseNow=phaseDate,phaseSerial=0;
+            const phaseSession=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'personal-phase',wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'personal-phase-'+(++phaseSerial)});
+            await phaseSession.select(coachPlan.id);
+            const phaseNormalized=normalizeBuilderChoices(phaseChoices);
+            check(phaseNormalized.status==='builder_ready','personal hypertrophy strategy normalizes');
+            const phaseBefore=await store.read(),phaseCreation=await phaseSession.reviewCreatePlan({workspaceRevision:phaseBefore.revision,...phaseNormalized});
+            check(phaseCreation.status==='operation_review','personal hypertrophy rotation creation '+JSON.stringify(phaseCreation).slice(0,10000));
+            check(same(phaseBefore,await store.read()),'personal phase creation review read only');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:phaseCreation.approvalFingerprint})).status==='transaction_committed','personal phase creation committed');
+            const phasePlanId=phaseCreation.proposal.plan.id;
+            let phaseState=await store.read(),phasePlan=phaseState.plans.find(p=>p.id===phasePlanId);
+            check(phasePlan.weeks.length===4&&phasePlan.preferences.goal==='hypertrophy'&&phasePlan.continuous.permissions.phase&&phasePlan.weeks.every(w=>w.audit.status==='pass'),'four productive audited weeks');
+            const phaseGymId='personal-phase-gym',phaseRegistry=phaseState.gymRegistry,phaseMovements=[...new Set(phasePlan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
+            const phaseGym={...coachGym,id:phaseGymId,label:'Personal phase gym',movements:phaseMovements.map(id=>({exerciseId:id,defaultId:id,variants:[{id,label:id,active:true,stockId:'coach-stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
+            const phaseGymRequest={operationId:'personal-phase-gym',expectedWorkspaceRevision:phaseState.revision,expectedRegistryRevision:phaseRegistry.revision,
+                defaultGymId:phaseRegistry.defaultGymId,gyms:[...phaseRegistry.gyms,phaseGym]};
+            const phaseGymReview=await controller.reviewGyms(phaseGymRequest);
+            check(phaseGymReview.status==='gym_registry_review','phase fixture gym review '+JSON.stringify(phaseGymReview).slice(0,4000));
+            check((await controller.saveGyms({request:phaseGymRequest,review:phaseGymReview,approval:{accepted:true,fingerprint:phaseGymReview.approvalFingerprint}})).status==='gym_registry_update_ready','phase fixture gym saved');
+            for(let i=0;i<12;i++){
+                phaseNow=new Date(Date.parse(phaseDate+'T15:00Z')+(Math.floor(i/3)*7+i%3*2)*86400000).toISOString().slice(0,10);
+                phaseState=await store.read();phasePlan=phaseState.plans.find(p=>p.id===phasePlanId);
+                const next=calendarToday(phasePlan,phaseNow).next,day=phasePlan.weeks.find(w=>w.id===next.weekId).sessions.find(s=>s.dayId===next.dayId),bindings=[];
+                for(const e of day.exercises){
+                    const binding=await controller.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId,gymId:phaseGymId});
+                    check(binding.status==='gym_binding_ready','phase exact binding '+JSON.stringify(binding).slice(0,2000));
+                    bindings.push({...binding.binding,calibrationLoad:25});
+                }
+                const start=await controller.start({expectedWorkspaceRevision:phaseState.revision,expectedPlanRevision:phasePlan.revision,planId:phasePlanId,sessionId:next.id,
+                    workoutId:'personal-phase-workout-'+i,today:phaseNow,issuedAt:Date.parse(phaseNow+'T15:00Z'),equipment:bindings});
+                check(start.status==='training_ready','phase actual start '+JSON.stringify(start).slice(0,5000));
+                phaseState=await store.read();
+                const log=async(type,extra={})=>{
+                    const active=phaseState.activeWorkout,result=await controller.event({expectedWorkspaceRevision:phaseState.revision,today:phaseNow,event:{
+                        id:active.workoutId+':'+active.revision,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,type,...extra}});
+                    check(result.status==='training_ready','phase actual event '+JSON.stringify(result).slice(0,2500));phaseState=await store.read();
+                };
+                for(const row of phaseState.activeWorkout.rows)await log('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                await log('finish');
+            }
+            phaseNow=new Date(Date.parse(phaseNow+'T15:00Z')+86400000).toISOString().slice(0,10);
+            const phaseCompleted=await store.read(),phaseSource=phaseCompleted.plans.find(p=>p.id===phasePlanId);
+            check(phaseSource.weeks.every(w=>w.status==='completed')&&phaseCompleted.finishedWorkouts.filter(w=>w.issuance.planId===phasePlanId).length===12,'actual twelve phase evidence workouts');
+            const disabled=await phaseSession.reviewPlanSettings({workspaceRevision:phaseCompleted.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});
+            check(disabled.status==='operation_review','separate phase permission review '+JSON.stringify(disabled).slice(0,2500));
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:disabled.approvalFingerprint})).status==='transaction_committed','phase permission off');
+            const disabledState=await store.read(),noPhase=await phaseSession.reviewNextBlock({workspaceRevision:disabledState.revision});
+            check(noPhase.status==='renewal_review_ready'&&noPhase.action!=='review_next_phase'&&same(disabledState,await store.read()),'no phase advancement without phase permission '+JSON.stringify(noPhase).slice(0,5000));
+            const enabled=await phaseSession.reviewPlanSettings({workspaceRevision:disabledState.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:true}});
+            check(enabled.status==='operation_review','separate phase permission enable review');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:enabled.approvalFingerprint})).status==='transaction_committed','phase permission enabled');
+            const phaseBoundary=await store.read(),phasePrior=phaseBoundary.plans.find(p=>p.id===phasePlanId);
+            const phaseReview=await phaseSession.reviewNextBlock({workspaceRevision:phaseBoundary.revision});
+            check(phaseReview.status==='renewal_review_ready'&&phaseReview.action==='review_next_phase','personal phase renewal '+JSON.stringify(phaseReview).slice(0,18000));
+            const phaseNext=phaseReview.review.proposal.plan;
+            check(phaseNext.weeks.length===8&&same(phaseNext.weeks.slice(0,4),phasePrior.weeks)&&same(phaseNext.customCatalogSnapshots,phasePrior.customCatalogSnapshots)&&
+                phaseNext.weeks.slice(4).every(w=>w.audit.status==='pass'&&same(w.protectedSlotIds,phasePrior.weeks[3].protectedSlotIds))&&
+                same(phaseBoundary,await store.read()),'phase productive review exact scope and protected rows');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:phaseReview.review.approvalFingerprint})).status==='transaction_committed','personal phase renewal commit');
+            const phaseSaved=await store.read(),phaseRenewed=phaseSaved.plans.find(p=>p.id===phasePlanId);
+            check((await restoreSavedConstruction(phaseRenewed,EXERCISES)).status==='saved_construction_ready'&&same(phaseSaved.finishedWorkouts,phaseBoundary.finishedWorkouts)&&
+                same(phaseSaved.coachingReceipts,phaseBoundary.coachingReceipts),'personal phase renewal recipe and immutable history');
+            check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:phaseSaved.revision})).status==='transaction_undone','personal phase renewal undo');
+            const phaseUndone=await store.read();
+            check(same({...phaseUndone.plans.find(p=>p.id===phasePlanId),revision:phasePrior.revision},phasePrior)&&same(phaseUndone.finishedWorkouts,phaseBoundary.finishedWorkouts)&&same(phaseUndone.coachingReceipts,phaseBoundary.coachingReceipts),'personal phase exact undo');
+            personalEvidence.phaseStrategy={actualWorkouts:12,phasePermission:true,review:true,committed:true,undo:true,protectedPersonalRows:true,historyUnchanged:true,recipeReady:true,sets:phaseRenewed.weeks.map(w=>w.audit.workingSets)};
+            console.log('M3E_PERSONAL_HYPERTROPHY_PHASE_ACCEPTANCE',JSON.stringify(personalEvidence.phaseStrategy));
         }finally{personalRoot.unmount();personalHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);

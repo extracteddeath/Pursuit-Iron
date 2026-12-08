@@ -2164,7 +2164,7 @@ function FutureTopologyEditor({plan,busy,onReview}){
             action('Review future programming',undefined,busy||!completed||!changed||!choices.includes(days)||!mappingValid,'tonal',{type:'submit'})));
 }
 function FuturePhaseStrategyEditor({plan,busy,onReview}){
-    const options=coachPhaseOptions(),current=plan.weeks.at(-1)?.phase;
+    const options=coachPhaseOptions().filter(o=>!plan.customCatalogSnapshots||o.goal==='hypertrophy'),current=plan.weeks.at(-1)?.phase;
     const original=plan.preferences.goal??'manual',saved=plan.preferences.phaseStrategy?.weeksByPhase??{};
     const [goal,setGoal]=useState(original),[weeks,setWeeks]=useState(()=>({...saved}));
     const choice=options.find(o=>o.goal===goal),valid=choice&&choice.phases.some(p=>p.phase===current)&&
@@ -2433,7 +2433,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 !Number.isInteger(q.barbellCap)||q.barbellCap<0||q.barbellCap>12?'Choose 0–12 barbell exercises per day in Schedule & equipment.':
                 !q.equipment.length?'Select available equipment in Schedule & equipment.':
                 q.phases.some(p=>!Number.isInteger(p.weeks)||p.weeks<1||p.weeks>104)||q.phases.reduce((n,p)=>n+p.weeks,0)>104?'Choose valid block lengths totaling no more than 104 weeks in Lifts & blocks.':
-                ({REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Add a primary strength lift in Lifts & blocks.',AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK:'Auto Coach needs a peak of at least two weeks. Edit Lifts & blocks.',REVIEWED_PHASE_STRATEGY_REQUIRED:'Check the selected goal and its permitted phase lengths.',INVALID_LIFT_SELECTION:'Check the required lifts, working sets and training days in Lifts & blocks.',REQUIRED_LIFT_EXCLUDED:'A required lift is excluded. Review lift selections and exclusions.',BUILDER_STRICT_DATES_REQUIRED:'Choose a valid first training week date in Schedule & equipment.',BUILDER_STRICT_ORDER_REQUIRED:'Assign each training day a different, increasing offset in Schedule & equipment.',PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED:'Choose a productive block. Continuous personal exercises require one block, manual phase strategy and no automatic pairing.'}[normalized.reason]??'Review your choices: '+label(normalized.reason));
+                ({REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Add a primary strength lift in Lifts & blocks.',AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK:'Auto Coach needs a peak of at least two weeks. Edit Lifts & blocks.',REVIEWED_PHASE_STRATEGY_REQUIRED:'Check the selected goal and its permitted phase lengths.',INVALID_LIFT_SELECTION:'Check the required lifts, working sets and training days in Lifts & blocks.',REQUIRED_LIFT_EXCLUDED:'A required lift is excluded. Review lift selections and exclusions.',BUILDER_STRICT_DATES_REQUIRED:'Choose a valid first training week date in Schedule & equipment.',BUILDER_STRICT_ORDER_REQUIRED:'Assign each training day a different, increasing offset in Schedule & equipment.',PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED:'Choose a productive block. Continuous personal exercises require one block, a manual or hypertrophy phase strategy and no automatic pairing.'}[normalized.reason]??'Review your choices: '+label(normalized.reason));
             setError(message);return;
         }
         if(normalized.calendar.mode==='strict'&&today&&normalized.calendar.anchorDate<today){setError('Choose a start date on or after today in Schedule & equipment.');return;}
@@ -2512,7 +2512,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             action('Remove exclusion',()=>update('excludedExerciseIds',q.excludedExerciseIds.filter(x=>x!==id)),busy)))]),
         group('Personal exercise preferences',[
         h('p',null,'Choose registered personal isolation exercises to replace their matching reference movements when selected in productive blocks. Working sets and time are still determined by the engine. If a choice cannot be programmed, review it before saving.'),
-        q.operation==='create_continuous'&&h('p',null,'For continuous personal exercises, select a single productive block, manual phase strategy and no automatic pairing. Only reviewed same-structure renewal is supported; recovery and phase changes require separate review.'),
+        q.operation==='create_continuous'&&h('p',null,'For continuous personal exercises, select a single productive block, manual or hypertrophy phase strategy and no automatic pairing. Coaching renewal always requires a separate review.'),
         !personalOptions.length&&h('p',null,'No eligible personal exercises with exact registered default gym equipment. Create a personal exercise and register its equipment first.'),
         ...personalOptions.map(x=>h('label',{key:x.entry.id},h(UiField,{type:'checkbox','data-builder-personal-exercise':x.entry.id,
             checked:(q.personalExerciseIds??[]).includes(x.entry.id),disabled:busy,
@@ -3413,7 +3413,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     action('Find alternatives',()=>loadAlternatives(w.id,d.dayId,x.slotId),busy||!!active,'text',{'aria-label':'Find alternatives for '+planExerciseName(v.plan,x.exerciseId)}))))}),
         page==='Coach'&&v?.mode.coaching&&v.plan.customCatalogSnapshots?.length>0&&section('Personal exercise coaching',h('div',{'data-personal-coach-scope':true},
             h('p',null,'Your saved personal movements retain their exact equipment scope and productive prescriptions. Reviewed same-structure renewal is available after sufficient actual evidence.'),
-            h('p',{className:'wpb-rewrite-support'},'Reviewed recovery requires explicit volume, phase and deload permissions and verified training evidence. Other automatic phase changes and continuous reconstruction require additional support. No unsupported change is applied automatically.'))),
+            h('p',{className:'wpb-rewrite-support'},'Reviewed recovery requires volume, phase and deload permission. Hypertrophy phase renewal requires separate phase permission, comparable completed workouts and reviewed block length. Paired phase renewal and cross-phase personal programming require additional review.'))),
         page==='Coach'&&v?.mode.coaching&&h(CoachWorkspaceOverview,{view:v,comparison:compared,busy,onCompare:reviewComparison,
             onPlan:()=>changePage('Plan'),onProgram:()=>changePage('Program'),onWorkout:()=>changePage('Workout')}),
         page==='Coach'&&v&&!v.mode.coaching&&section('Continuous coaching',h('div',null,

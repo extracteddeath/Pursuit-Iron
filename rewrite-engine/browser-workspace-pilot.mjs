@@ -2688,7 +2688,16 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     check(gymSaved.status==='gym_registry_update_ready','topology gym saved '+JSON.stringify(gymSaved).slice(0,3000));
     w=await store.read();
     check(same(w.gymRegistry.gyms.filter(g=>g.id!==topologyGym.id),registered?.gyms??[]),'all original gym identities retained');
-    for(const [i,today] of ['2026-12-01','2026-12-03','2026-12-05','2026-12-08','2026-12-10','2026-12-12'].entries()){
+    // This fixture shares the persisted workspace with earlier journeys.
+    // Start on the first civil UTC day after the latest actual receipt,
+    // rather than replaying a historical date behind existing training.
+    const latest=Math.max(...w.coachingReceipts.filter(r=>r.sets.some(s=>s.status==='performed')).map(r=>r.completedAt));
+    check(Number.isFinite(latest),'topology previous actual chronology');
+    const firstDay=Math.floor(latest/86400000)*86400000+86400000;
+    const dateAt=offset=>new Date(firstDay+offset*86400000).toISOString().slice(0,10);
+    const dates=[0,2,4,7,9,11].map(dateAt),reviewDate=dateAt(12);
+    check(Date.parse(dates[0]+'T15:00Z')>latest,'topology issuance follows earlier completed history');
+    for(const [i,today] of dates.entries()){
         const p=w.plans.find(p=>p.id===planId),next=calendarToday(p,today).next,day=p.weeks.find(x=>x.id===next.weekId).sessions.find(x=>x.dayId===next.dayId);
         const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:next.id,
             workoutId:'browser-topology-workout-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'topology-gym',equipmentInstanceId:e.exerciseId,attachmentId:'none',
@@ -2701,7 +2710,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         await event('finish');
     }
     let serial=0;
-    const ui=createTrainingScreenSession(controller,{today:()=> '2026-12-13',clock:()=>({timebaseId:'topology-ui',wallMs:Date.parse('2026-12-13T12:00Z'),elapsedMs:0}),newId:()=> 'topology-ui-'+(++serial)});
+    const ui=createTrainingScreenSession(controller,{today:()=>reviewDate,clock:()=>({timebaseId:'topology-ui',wallMs:Date.parse(reviewDate+'T12:00Z'),elapsedMs:0}),newId:()=> 'topology-ui-'+(++serial)});
     await ui.select(planId);const before=await store.read(),p=before.plans.find(p=>p.id===planId);
     const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
     const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);

@@ -699,6 +699,10 @@ export async function runBrowserWorkspacePilot(){
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             await waitFor(()=>host.querySelector('.wpb-original-plan-embedded [data-plan-session]'),'original Plan view from same persisted workspace');
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const cycleList=await waitFor(()=>host.querySelector('[data-program-cycle-list]'),'compact cycle list');
+            const cycleRows=[...cycleList.querySelectorAll('[data-program-block]')];
+            check(cycleRows.length>0&&cycleRows.every(row=>row.querySelector('progress')?.max>0&&row.querySelector('progress').value<=row.querySelector('progress').max),'cycle list exposes completed-week progress and real destinations');
+            check(cycleRows.filter(row=>row.dataset.currentBlock==='true').length===1,'active workout identifies exactly one current block');
             (await waitFor(()=>button('Compare training blocks'),'block comparison action')).click();
             const comparison=await waitFor(()=>host.querySelector('[data-block-comparison]'),'rendered block comparison');
             check(comparison.textContent.includes('Planned: 3 working sets/week')&&
@@ -1138,6 +1142,9 @@ export async function runBrowserAutoCoachPilot(){
             check(same(beforeEvidence,await store.read()),'evidence read cannot modify training');
             await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
             check(host.querySelector('[data-coach-summary]').textContent.includes('Next assessment at a completed training boundary.'),'unassessed plan does not claim assessment');
+            const coachProgress=host.querySelector('[data-coach-block-progress]');
+            check(coachProgress&&coachProgress.value===baseline.weeks.filter(w=>w.blockId===baseline.weeks[0].blockId&&w.status==='completed').length&&
+                coachProgress.max===baseline.weeks.filter(w=>w.blockId===baseline.weeks[0].blockId).length,'coach block progress matches saved week statuses');
             const permissionGrid=await waitFor(()=>{
                 const grid=host.querySelector('.wpb-rewrite-permission-grid'),boxes=grid?[...grid.querySelectorAll('input[type="checkbox"]')]:[];
                 return boxes.length&&boxes.every(b=>!b.disabled)?grid:null;
@@ -1571,6 +1578,12 @@ export async function runBrowserAutoCoachPilot(){
                 const expected=[...new Set(Object.keys(reviewed.records).map(id=>JSON.parse(id)[0]))].sort();
                 const known=expected.filter(id=>EXERCISES.some(e=>e.id===id));
                 check(same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),known),'library history filter uses exact verified catalog scopes');
+                (await wait(()=>button('Clear all filters'),'clear combined catalog filters')).click();
+                await wait(()=>filter.value==='all'&&!host.querySelector('[data-library-clear-filters]'),'catalog filters reset without losing history');
+                check(same(after,await store.read()),'clearing catalog filters is presentation only');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(filter,'verified');
+                filter.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>filter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'restore verified filter');
                 host.querySelector('[data-exercise-id="db_curl"]').click();
                 const scope=await wait(()=>host.querySelector('[data-library-performance-scope] option')&&host.querySelector('[data-library-performance-scope]'),'exercise equipment scopes');
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(scope,flexScope);

@@ -357,3 +357,19 @@
 #root .wpb .wpb-rewrite-workout-canvas{padding-inline:0!important}
 #root .wpb .wpb-rewrite-workout-canvas:not(:has(>.wpb-workout-side)){padding-block:0!important}
 @media(max-width:799px),(max-height:719px){#root .wpb .wpb-rewrite-workout-canvas{padding-block:0!important}}
+
+/* Connected cycle list: one surface, one hierarchy, actual completed-week counts. */
+.wpb-rewrite-cycle-list{display:grid;min-width:0;gap:var(--pi-m3-space-4);margin-block:var(--pi-m3-space-12)}
+.wpb-rewrite-cycle-row{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:start;gap:var(--pi-m3-space-12);padding:var(--pi-m3-space-12);background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);border-radius:var(--pi-m3-shape-small)}
+.wpb-rewrite-cycle-row:first-child{border-start-start-radius:var(--pi-m3-shape-large);border-start-end-radius:var(--pi-m3-shape-large)}
+.wpb-rewrite-cycle-row:last-child{border-end-start-radius:var(--pi-m3-shape-large);border-end-end-radius:var(--pi-m3-shape-large)}
+.wpb-rewrite-cycle-row[data-current-block="true"]{background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container)}
+.wpb-rewrite-cycle-index{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--pi-m3-surface-container-high);color:var(--pi-m3-on-surface-container-high);font-weight:600;font-variant-numeric:tabular-nums}
+.wpb-rewrite-cycle-copy{min-width:0;display:grid;gap:var(--pi-m3-space-4)}
+.wpb-rewrite-cycle-title{display:flex;align-items:center;justify-content:space-between;gap:var(--pi-m3-space-8);flex-wrap:wrap}
+.wpb-rewrite-cycle-title h3,.wpb-rewrite-cycle-copy p{margin:0!important}
+.wpb-rewrite-cycle-copy>button{min-height:var(--pi-m3-touch-min);justify-self:start;max-width:100%;white-space:normal}
+.wpb-rewrite-cycle-copy>progress,.wpb-rewrite-coach-progress{width:100%;height:8px;accent-color:var(--pi-m3-primary)}
+.wpb-rewrite-library-result-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--pi-m3-space-8);flex-wrap:wrap}
+.wpb-rewrite-library-result-bar>button{min-height:var(--pi-m3-touch-min)}
+@media(forced-colors:active){.wpb-rewrite-cycle-row[data-current-block="true"]{outline:2px solid Highlight;outline-offset:-2px}}

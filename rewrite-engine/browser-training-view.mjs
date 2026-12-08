@@ -187,7 +187,10 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
                 !performance&&onReadPerformance&&action('Load verified exercise history',()=>onReadPerformance(null),busy,'text'),
                 h('p',{className:'wpb-rewrite-support'},'Exclusions apply only to the selected plan. History uses replay-verified actuals; exercise goals are not yet connected.')),
             !query&&part==='all'&&equip==='all'&&selectedFilter==='all'&&onCalc&&h(OriginalLibraryTools,{onCalc}),
-            h('p',{className:'wpb-library-result-count',role:'status'},list.length+' exercises'),
+            h('div',{className:'wpb-rewrite-library-result-bar'},
+                h('p',{className:'wpb-library-result-count',role:'status'},list.length+' exercises'),
+                (!!query||part!=='all'||equip!=='all'||selectedFilter!=='all')&&
+                    action('Clear all filters',reset,busy,'text',{'data-library-clear-filters':true})),
             list.length?h(OriginalLibraryRows,{list,partLabels,equipment,palette,banned:exclusions,onOpen:setDetail,detailId:detail}):
                 h(OriginalLibraryEmpty,{palette,onClear:reset})));
 }
@@ -1421,6 +1424,26 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 ()=>onPage(history.offset,history.archive.offset+history.limit),
                 ()=>onPage(history.offset,Math.max(0,history.archive.offset-history.limit))))));
 }
+// A compact, single-owner cycle list. Counts describe the saved week statuses,
+// never estimated fatigue, observed volume, or a proposed prescription.
+function CycleBlockList({blocks,currentWeekId,busy,onOpen}){
+    return h('div',{className:'wpb-rewrite-cycle-list','data-program-cycle-list':true},
+        blocks.map((b,index)=>{
+            const completed=b.weeks.filter(w=>w.status==='completed').length;
+            const current=b.weeks.find(w=>w.id===currentWeekId);
+            const status=completed===b.weeks.length?'Completed':current?'Current block':completed?'In progress':'Upcoming';
+            const destination=current??b.weeks.find(w=>w.status!=='completed')??b.weeks[0];
+            return h('div',{key:b.id,className:'wpb-rewrite-cycle-row','data-program-block':b.id,'data-current-block':!!current},
+                h('span',{className:'wpb-rewrite-cycle-index','aria-hidden':true},index+1),
+                h('div',{className:'wpb-rewrite-cycle-copy'},
+                    h('div',{className:'wpb-rewrite-cycle-title'},h('h3',null,phaseTitle(b.phase)),h(UiTag,null,status)),
+                    h('p',null,'Weeks '+b.weeks[0].absoluteWeek+'–'+b.weeks.at(-1).absoluteWeek+' · '+completed+' of '+b.weeks.length+' complete'),
+                    h('progress',{value:completed,max:b.weeks.length,'aria-label':phaseTitle(b.phase)+' completed weeks'}),
+                    h('p',{className:'wpb-rewrite-support'},phasePurpose(b.phase)),
+                    action('View '+phaseTitle(b.phase)+' block',()=>onOpen(destination.id),busy,'tonal',
+                        {'aria-label':'View '+phaseTitle(b.phase)+' block '+(index+1)})));
+        }));
+}
 // A read-first workspace. A completed schedule is not proof of comparable
 // training evidence; only the controller's revision-bound comparison can
 // supply observed volume. No adaptation or prescription is computed here.
@@ -1436,6 +1459,7 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
         h('p',{className:'wpb-rewrite-support'},mode.preset==='auto_coach'?'Evidence-led continuation within your reviewed permissions.':'Continue training with future changes under your direction.'),
         h('h3',null,phaseTitle(week?.phase)),
         h('p',null,week?'Week '+week.absoluteWeek+' · '+completed+' of '+blockWeeks.length+' block weeks completed':'No verified training week'),
+        week&&h('progress',{className:'wpb-rewrite-coach-progress',value:completed,max:Math.max(1,blockWeeks.length),'aria-label':'Completed block weeks','data-coach-block-progress':true}),
         h('div',{className:'wpb-rewrite-coach-summary','data-coach-summary':true},
             h('p',null,mode.coaching.reason==='NO_REVIEWED_ASSESSMENT'?
                 (boundary?'Ready to review the next block.':'Next assessment at a completed training boundary.'):
@@ -2591,11 +2615,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         v&&managingProgram&&section('Program and cycle',h('div',null,
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
                 v.mode.customized&&h(UiTag,null,'Custom permissions')),
-            h('div',{className:'wpb-rewrite-cycle-blocks'},blocks.map((b,index)=>h(UiCard,{key:b.id,className:'wpb-rewrite-block-card'},
-                h('h3',null,phaseTitle(b.phase)),h('p',null,b.weeks.length+' weeks · '+(b.weeks[0].absoluteWeek)+'–'+b.weeks.at(-1).absoluteWeek),
-                h('p',{className:'wpb-rewrite-support'},phasePurpose(b.phase)),
-                action('View '+phaseTitle(b.phase)+' block',()=>{changePage('Plan');setPlanWeek(b.weeks[0].id);},busy,'tonal',
-                    {'aria-label':'View '+phaseTitle(b.phase)+' block '+(index+1)})))),
+            h(CycleBlockList,{blocks,currentWeekId:active?.issuance?.weekId??next?.weekId,busy,
+                onOpen:id=>{changePage('Plan');setPlanWeek(id);}}),
             action('Compare training blocks',reviewComparison,busy,'primary'),
             compared&&h('div',{'data-block-comparison':true},
                 h('p',null,'Planned working sets per week. Observed values include complete verified weeks only.'),

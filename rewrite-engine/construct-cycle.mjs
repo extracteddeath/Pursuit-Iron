@@ -113,7 +113,7 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     return second.evidence?.familiarPeak?.selected?second:first;
 }
 
-export function constructCycle(input){
+export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
     if(!input||!Array.isArray(input.blocks)||!integer(input.blocks.length,1,8)||
         !Array.isArray(input.catalog)||!Array.isArray(input.equipment)||
         !Array.isArray(input.excludedExerciseIds)||typeof input.allowBodyweight!=='boolean')
@@ -233,7 +233,7 @@ export function constructCycle(input){
             // predecessor groups. Cross-phase compilation still uses the
             // destination-policy pair reservation below.
             if(input.carryPairPredecessor===true&&!source&&!protectedBaseline){
-                const reserved=reserveRenewalPairs(policy,input.predecessorWeek,input.catalog);
+                const reserved=reserveRenewalPairs(policy,input.predecessorWeek,input.catalog,{reviewedPersonalPeakTaper:reviewedPersonalPairPeakTaper&&block.phase==='peak'});
                 if(reserved.status!=='pair_renewal_ready')return fail('PAIR_RENEWAL_CONSTRUCTION_REFUSED',{...where,reserved},completed);
                 policy=reserved.policy;
             }

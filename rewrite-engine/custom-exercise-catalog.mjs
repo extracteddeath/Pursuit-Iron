@@ -172,17 +172,24 @@ export function validPlannedCustomRows(plan){
         if(!plan.continuous||decision?.policyVersion!=='coach-phase-decision-v1'||
             decision.sourceWeekId!==boundary?.id||boundary.status!=='completed'||decision.fromPhase!==boundary.phase||
             decision.nextPhase!==w.phase||!isPersonalSelection(e,w))return false;
-        const hasGroups=boundary.sessions.some(d=>d.executionGroups?.length)||w.sessions.some(d=>d.executionGroups?.length);
-        const pairedStrength=hasGroups&&boundary.phase==='hypertrophy_accumulation'&&w.phase==='strength_accumulation'&&
-            boundary.reviewedPairEdit===true&&w.reviewedPairEdit===true&&boundary.sessions.every(d=>{
-                const next=w.sessions.find(x=>x.dayId===d.dayId);
-                return next&&samePairIntentAfterDoseChange(d,next,{allowPhaseTimingChange:true});
-            })&&boundary.sessions.length===w.sessions.length;
-        if(hasGroups&&!pairedStrength)return false;
-        // Restoration is based on the last completed productive strength
-        // block, never on the temporarily tapered personal dose.
+        // Restore from the productive strength block, not the taper.
         const prior=boundary.phase==='peak'&&w.phase==='hypertrophy_accumulation'?
             history.slice(0,history.findIndex(p=>p.blockId===boundary.blockId)).findLast(p=>p.phase!=='recovery'):boundary;
+        if(!prior)return false;
+        const hasGroups=[boundary,prior,w].some(week=>week.sessions.some(d=>d.executionGroups?.length));
+        const exactIntent=(before,after)=>before.sessions.length===after.sessions.length&&before.sessions.every(d=>{
+            const next=after.sessions.find(x=>x.dayId===d.dayId);
+            return next&&samePairIntentAfterDoseChange(d,next,{allowPhaseTimingChange:true});
+        });
+        const exactPairDose=(before,after,taper)=>before.sessions.every(d=>(d.executionGroups??[]).every(g=>g.optionIds.every(id=>{
+            const a=d.exercises.find(x=>x.slotId===id),b=after.sessions.find(x=>x.dayId===d.dayId)?.exercises.find(x=>x.slotId===id);
+            return a&&b&&a.prescription.role==='hypertrophy_isolation'&&b.prescription.role==='hypertrophy_isolation'&&
+                a.exerciseId===b.exerciseId&&a.sets>=2&&b.sets===(taper?Math.max(2,Math.ceil(a.sets*.67)):a.sets);
+        })));
+        const pairedStrength=hasGroups&&[boundary,prior,w].every(x=>x.reviewedPairEdit===true)&&
+            exactIntent(boundary,w)&&exactIntent(prior,w)&&exactPairDose(prior,w,w.phase==='peak')&&
+            (boundary===prior||exactIntent(prior,boundary)&&exactPairDose(prior,boundary,true));
+        if(hasGroups&&!pairedStrength)return false;
         const source=prior?.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(x=>x.slotId===e.slotId);
         return !!prior&&prior.status==='completed'&&(pairedStrength||prior.sessions.every(d=>!d.executionGroups?.length))&&
             reviewedPersonalStrengthRow(source,prior,e,w,block.length,catalog.get(e.exerciseId));

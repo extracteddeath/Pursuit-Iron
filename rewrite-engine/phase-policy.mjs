@@ -132,9 +132,9 @@ export function compileCyclePolicy(input){
         retainExactMaintenancePredecessor:input.retainProtectedPredecessor===true&&input.retainExactMaintenancePredecessor===true,
         carryPairPredecessor:input.carryPairPredecessor===true,blocks}};
 }
-export function planCycle(input){
+export function planCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
     const policy=compileCyclePolicy(input);
     if(policy.status!=='policy_compiled')return policy;
-    const result=constructCycle(policy.contract);
+    const result=constructCycle(policy.contract,{reviewedPersonalPairPeakTaper});
     return {...result,policyVersion:policy.policyVersion};
 }

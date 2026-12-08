@@ -2098,13 +2098,14 @@ export async function runBrowserWorkspacePilot(){
             personalEvidence.incompatiblePeakAnchorRefused=true;
             // Separate actual four-week automatic phase fixture; no
             // synthetic completed-week status or receipt injection.
-            const pairedPhaseEvidence=[],pairedStrengthEvidence=[];
+            const pairedPhaseEvidence=[],pairedStrengthEvidence=[],pairedRotationEvidence=[];
             for(const phasePairKind of ['ordered_sequence','superset','unpaired_peak_source']){
             const peakSource=phasePairKind==='unpaired_peak_source';
             const phaseChoices={...coachChoices,name:'Personal hypertrophy rotation '+phasePairKind,goal:'hypertrophy',preset:'auto_coach',allowSupersets:phasePairKind==='superset',
-                ...(peakSource?{anchors:coachChoices.anchors.map(a=>a.exerciseId==='incline_db_press'?{...a,role:'secondary_strength'}:{...a})}:{}),
+                anchors:coachChoices.anchors.map(a=>a.exerciseId==='incline_db_press'?{...a,role:'secondary_strength'}:{...a}),
                 personalExerciseIds:[personalId],phases:[{phase:'hypertrophy_accumulation',weeks:4}]};
-            const phaseDate=new Date(Date.parse(coachReviewDate+'T15:00Z')+(peakSource?59:phasePairKind==='superset'?30:1)*86400000).toISOString().slice(0,10);
+            const latestActual=Math.max(Date.parse(coachReviewDate+'T15:00Z'),...(await store.read()).coachingReceipts.map(r=>r.completedAt));
+            const phaseDate=new Date(latestActual+86400000).toISOString().slice(0,10);
             let phaseNow=phaseDate,phaseSerial=0;
             const phaseSession=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'personal-phase',wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'personal-phase-'+phasePairKind+'-'+(++phaseSerial)});
             await phaseSession.select(coachPlan.id);
@@ -2171,6 +2172,58 @@ export async function runBrowserWorkspacePilot(){
             phaseNow=new Date(Date.parse(phaseNow+'T15:00Z')+86400000).toISOString().slice(0,10);
             const phaseCompleted=await store.read(),phaseSource=phaseCompleted.plans.find(p=>p.id===phasePlanId);
             check(phaseSource.weeks.every(w=>w.status==='completed')&&phaseCompleted.finishedWorkouts.filter(w=>w.issuance.planId===phasePlanId).length===12,'actual twelve phase evidence workouts');
+            const executeBlock=async(phase,count)=>{
+                    let live=await store.read(),plan=live.plans.find(p=>p.id===phasePlanId);
+                    const remaining=plan.weeks.filter(w=>w.status==='planned');
+                    check(remaining.length*3===count&&remaining.every(w=>w.phase===phase),'exact pending phase '+phase);
+                    // Explicit fixture equipment registration for the actual
+                    // reviewed roster; all existing stocks/identities retained.
+                    const gym=live.gymRegistry.gyms.find(g=>g.id===phaseGymId);
+                    const movements=[...new Set(remaining.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
+                    const added=movements.filter(id=>!gym.movements.some(m=>m.exerciseId===id));
+                    if(added.length){
+                        const replacement={...gym,movements:[...gym.movements,...added.map(id=>({exerciseId:id,defaultId:id,
+                            variants:[{id,label:id,active:true,stockId:'coach-stock',attachments:['none'],defaultAttachmentId:'none'}]}))]};
+                        const request={operationId:'personal-phase-stock-'+phasePairKind+'-'+phase,expectedWorkspaceRevision:live.revision,expectedRegistryRevision:live.gymRegistry.revision,
+                            defaultGymId:live.gymRegistry.defaultGymId,gyms:live.gymRegistry.gyms.map(g=>g.id===phaseGymId?replacement:g)};
+                        const reviewed=await controller.reviewGyms(request);
+                        check(reviewed.status==='gym_registry_review','phase roster stock review');
+                        check((await controller.saveGyms({request,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}})).status==='gym_registry_update_ready','phase roster stock registered');
+                        live=await store.read();
+                    }
+                    const startDay=Date.parse(phaseNow+'T15:00Z')+86400000,actualReceipts=[];
+                    for(let i=0;i<count;i++){
+                        phaseNow=new Date(startDay+(Math.floor(i/3)*7+i%3*2)*86400000).toISOString().slice(0,10);
+                        live=await store.read();plan=live.plans.find(p=>p.id===phasePlanId);
+                        const next=calendarToday(plan,phaseNow).next,w=plan.weeks.find(w=>w.id===next.weekId),day=w.sessions.find(s=>s.dayId===next.dayId),equipment=[];
+                        check(w.phase===phase,'actual phase issuance');
+                        for(const e of day.exercises){
+                            const binding=await controller.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId,gymId:phaseGymId});
+                            check(binding.status==='gym_binding_ready','phase exact binding');
+                            equipment.push({...binding.binding,calibrationLoad:25});
+                        }
+                        const workoutId='personal-powerbuilding-'+phasePairKind+'-'+phase+'-'+i;
+                        const started=await controller.start({expectedWorkspaceRevision:live.revision,expectedPlanRevision:plan.revision,planId:plan.id,
+                            sessionId:next.id,workoutId,today:phaseNow,issuedAt:Date.parse(phaseNow+'T15:00Z'),equipment});
+                        check(started.status==='training_ready','actual '+phase+' start '+JSON.stringify(started).slice(0,8000));live=await store.read();
+                        const event=async(type,extra={})=>{
+                            const active=live.activeWorkout,result=await controller.event({expectedWorkspaceRevision:live.revision,today:phaseNow,
+                                event:{id:active.workoutId+':'+active.revision,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,type,...extra}});
+                            check(result.status==='training_ready','actual '+phase+' event '+JSON.stringify(result).slice(0,5000));live=await store.read();
+                        };
+                        const issued=live.activeWorkout,seen=new Set(),rows=[];
+                        for(const row of issued.rows){const group=issued.executionGroups?.find(g=>g.rowIds.includes(row.id));
+                            if(!group)rows.push(row);else if(!seen.has(group.id)){seen.add(group.id);rows.push(...group.rowIds.map(id=>issued.rows.find(r=>r.id===id)));}}
+                        for(const row of rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                        await event('finish');
+                        actualReceipts.push(...live.coachingReceipts.filter(r=>r.workoutId===workoutId));
+                    }
+                    phaseNow=new Date(Date.parse(phaseNow+'T15:00Z')+86400000).toISOString().slice(0,10);
+                    const state=await store.read(),completed=state.plans.find(p=>p.id===phasePlanId);
+                    check(completed.weeks.every(w=>w.status==='completed')&&actualReceipts.length>0&&
+                        (await restoreSavedConstruction(completed,EXERCISES)).status==='saved_construction_ready','actual '+phase+' completed and recipe ready');
+                    return {state,plan:completed,receipts:actualReceipts.length};
+                };
             if(peakSource){
                 check(phaseSource.weeks.at(-1).sessions.some(day=>day.exercises.some(e=>e.exerciseId==='incline_db_press'&&e.prescription.role==='secondary_strength')),
                     'compatible source anchor authored before any execution');
@@ -2239,55 +2292,6 @@ export async function runBrowserWorkspacePilot(){
                 const again=await phaseSession.reviewNextBlock({workspaceRevision:reverted.revision});
                 check(again.status==='renewal_review_ready'&&again.action==='review_next_phase','strength renewal after undo');
                 check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:again.review.approvalFingerprint})).status==='transaction_committed','strength re-applied');
-                const executeBlock=async(phase,count)=>{
-                    let live=await store.read(),plan=live.plans.find(p=>p.id===phasePlanId);
-                    const remaining=plan.weeks.filter(w=>w.status==='planned');
-                    check(remaining.length*3===count&&remaining.every(w=>w.phase===phase),'exact pending phase '+phase);
-                    // Explicit fixture equipment registration for the actual
-                    // reviewed roster; all existing stocks/identities retained.
-                    const gym=live.gymRegistry.gyms.find(g=>g.id===phaseGymId);
-                    const movements=[...new Set(remaining.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
-                    const added=movements.filter(id=>!gym.movements.some(m=>m.exerciseId===id));
-                    if(added.length){
-                        const replacement={...gym,movements:[...gym.movements,...added.map(id=>({exerciseId:id,defaultId:id,
-                            variants:[{id,label:id,active:true,stockId:'coach-stock',attachments:['none'],defaultAttachmentId:'none'}]}))]};
-                        const request={operationId:'personal-phase-stock-'+phase,expectedWorkspaceRevision:live.revision,expectedRegistryRevision:live.gymRegistry.revision,
-                            defaultGymId:live.gymRegistry.defaultGymId,gyms:live.gymRegistry.gyms.map(g=>g.id===phaseGymId?replacement:g)};
-                        const reviewed=await controller.reviewGyms(request);
-                        check(reviewed.status==='gym_registry_review','phase roster stock review');
-                        check((await controller.saveGyms({request,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}})).status==='gym_registry_update_ready','phase roster stock registered');
-                        live=await store.read();
-                    }
-                    const startDay=Date.parse(phaseNow+'T15:00Z')+86400000,actualReceipts=[];
-                    for(let i=0;i<count;i++){
-                        phaseNow=new Date(startDay+(Math.floor(i/3)*7+i%3*2)*86400000).toISOString().slice(0,10);
-                        live=await store.read();plan=live.plans.find(p=>p.id===phasePlanId);
-                        const next=calendarToday(plan,phaseNow).next,w=plan.weeks.find(w=>w.id===next.weekId),day=w.sessions.find(s=>s.dayId===next.dayId),equipment=[];
-                        check(w.phase===phase,'actual phase issuance');
-                        for(const e of day.exercises){
-                            const binding=await controller.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId,gymId:phaseGymId});
-                            check(binding.status==='gym_binding_ready','phase exact binding');
-                            equipment.push({...binding.binding,calibrationLoad:25});
-                        }
-                        const workoutId='personal-powerbuilding-'+phase+'-'+i;
-                        const started=await controller.start({expectedWorkspaceRevision:live.revision,expectedPlanRevision:plan.revision,planId:plan.id,
-                            sessionId:next.id,workoutId,today:phaseNow,issuedAt:Date.parse(phaseNow+'T15:00Z'),equipment});
-                        check(started.status==='training_ready','actual '+phase+' start '+JSON.stringify(started).slice(0,8000));live=await store.read();
-                        const event=async(type,extra={})=>{
-                            const active=live.activeWorkout,result=await controller.event({expectedWorkspaceRevision:live.revision,today:phaseNow,
-                                event:{id:active.workoutId+':'+active.revision,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,type,...extra}});
-                            check(result.status==='training_ready','actual '+phase+' event '+JSON.stringify(result).slice(0,5000));live=await store.read();
-                        };
-                        for(const row of live.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
-                        await event('finish');
-                        actualReceipts.push(...live.coachingReceipts.filter(r=>r.workoutId===workoutId));
-                    }
-                    phaseNow=new Date(Date.parse(phaseNow+'T15:00Z')+86400000).toISOString().slice(0,10);
-                    const state=await store.read(),completed=state.plans.find(p=>p.id===phasePlanId);
-                    check(completed.weeks.every(w=>w.status==='completed')&&actualReceipts.length>0&&
-                        (await restoreSavedConstruction(completed,EXERCISES)).status==='saved_construction_ready','actual '+phase+' completed and recipe ready');
-                    return {state,plan:completed,receipts:actualReceipts.length};
-                };
                 const completedStrength=await executeBlock('strength_accumulation',9),productive=completedStrength.plan.weeks.at(-1);
                 const peak=await phaseSession.reviewNextBlock({workspaceRevision:completedStrength.state.revision});
                 check(peak.status==='renewal_review_ready'&&peak.action==='review_next_phase','actual personal peak review '+JSON.stringify(peak).slice(0,16000));
@@ -2403,7 +2407,49 @@ export async function runBrowserWorkspacePilot(){
             pairedStrengthEvidence.push({kind:phasePairKind,actualSourceWorkouts:12,review:true,committed:true,undo:true,
                 exactPersonalIdentity:true,exactGroupIntent:true,auditedDose:true,historyUnchanged:true,recipeReady:true,reconstructions,
                 sets:strengthPlan.weeks.map(w=>w.audit.workingSets)});
+            const again=await phaseSession.reviewNextBlock({workspaceRevision:undone.revision});
+            check(again.status==='renewal_review_ready'&&again.action==='review_next_phase','paired strength re-review');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:again.review.approvalFingerprint})).status==='transaction_committed','paired strength reapplied');
+            const completedStrength=await executeBlock('strength_accumulation',9),productive=completedStrength.plan.weeks.at(-1);
+            const exactPairs=(baseline,w,taper)=>baseline.sessions.every(s=>{
+                const next=w.sessions.find(d=>d.dayId===s.dayId);
+                return next&&samePairIntentAfterDoseChange(s,next,{allowPhaseTimingChange:true})&&
+                    (s.executionGroups??[]).every(g=>g.optionIds.every(id=>{
+                        const a=s.exercises.find(e=>e.slotId===id),b=next.exercises.find(e=>e.slotId===id);
+                        return a&&b&&a.exerciseId===b.exerciseId&&b.sets===(taper?Math.max(2,Math.ceil(a.sets*.67)):a.sets);
+                    }));
+            });
+            const peak=await phaseSession.reviewNextBlock({workspaceRevision:completedStrength.state.revision});
+            check(peak.status==='renewal_review_ready'&&peak.action==='review_next_phase','paired actual peak review '+JSON.stringify(peak).slice(0,16000));
+            const peakPlan=peak.review.proposal.plan,peakWeeks=peakPlan.weeks.slice(7);
+            check(peakWeeks.length===2&&peakWeeks.every(w=>w.phase==='peak'&&w.audit.status==='pass'&&w.reviewedPairEdit===true&&exactPairs(productive,w,true))&&
+                peakWeeks.at(-1).sessions.every(s=>s.exercises.filter(e=>e.exerciseId===personalId).every(e=>e.prescription.rir>=4))&&
+                same(peakPlan.weeks.slice(0,7),completedStrength.plan.weeks)&&same(completedStrength.state,await store.read()),'paired joint peak taper and exact identity');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:peak.review.approvalFingerprint})).status==='transaction_committed','paired peak committed');
+            const peakSaved=await store.read();
+            check((await restoreSavedConstruction(peakSaved.plans.find(p=>p.id===phasePlanId),EXERCISES)).status==='saved_construction_ready'&&
+                same(peakSaved.finishedWorkouts,completedStrength.state.finishedWorkouts)&&same(peakSaved.coachingReceipts,completedStrength.state.coachingReceipts),'paired peak recipe and history');
+            const completedPeak=await executeBlock('peak',6);
+            const restoration=await phaseSession.reviewNextBlock({workspaceRevision:completedPeak.state.revision});
+            check(restoration.status==='renewal_review_ready'&&restoration.action==='review_next_phase','paired productive restoration '+JSON.stringify(restoration).slice(0,16000));
+            const restored=restoration.review.proposal.plan,restoredWeeks=restored.weeks.slice(9);
+            check(restoredWeeks.length===4&&restoredWeeks.every(w=>w.phase==='hypertrophy_accumulation'&&w.audit.status==='pass'&&
+                w.reviewedPairEdit===true&&exactPairs(productive,w,false)&&same(personal(w),personal(productive)))&&
+                same(restored.weeks.slice(0,9),completedPeak.plan.weeks)&&same(completedPeak.state,await store.read()),'paired exact productive dose restoration');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:restoration.review.approvalFingerprint})).status==='transaction_committed','paired restoration committed');
+            const restoredState=await store.read(),restoredPlan=restoredState.plans.find(p=>p.id===phasePlanId);
+            check((await restoreSavedConstruction(restoredPlan,EXERCISES)).status==='saved_construction_ready'&&
+                same(restoredState.finishedWorkouts,completedPeak.state.finishedWorkouts)&&same(restoredState.coachingReceipts,completedPeak.state.coachingReceipts),'paired restoration recipe and history');
+            check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:restoredState.revision})).status==='transaction_undone','paired restoration undo');
+            const restoredUndo=await store.read();
+            check(same({...restoredUndo.plans.find(p=>p.id===phasePlanId),revision:completedPeak.plan.revision},completedPeak.plan)&&
+                same(restoredUndo.finishedWorkouts,completedPeak.state.finishedWorkouts)&&same(restoredUndo.coachingReceipts,completedPeak.state.coachingReceipts),'paired restoration exact undo');
+            pairedRotationEvidence.push({kind:phasePairKind,strengthWorkouts:9,peakWorkouts:6,strengthReceipts:completedStrength.receipts,peakReceipts:completedPeak.receipts,
+                exactGroupIntent:true,jointTaper:true,productiveRestoration:true,historyUnchanged:true,recipeReady:true,undo:true,
+                sets:restoredPlan.weeks.map(w=>w.audit.workingSets)});
             }
+            personalEvidence.pairedRotation=pairedRotationEvidence;
+            console.log('M3E_PERSONAL_PAIRED_PEAK_ROTATION',JSON.stringify(pairedRotationEvidence));
             personalEvidence.pairedPhaseStrategy=pairedPhaseEvidence;
             personalEvidence.pairedStrength=pairedStrengthEvidence;
             console.log('M3E_PERSONAL_PAIRED_STRENGTH',JSON.stringify(pairedStrengthEvidence));

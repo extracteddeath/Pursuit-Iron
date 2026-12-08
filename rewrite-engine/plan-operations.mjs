@@ -644,7 +644,7 @@ async function reviewRenewedPersonalPhaseReconstruction(workspace,request,source
         prefix.find(w=>w.id===compiled.evidence.productiveAnchorWeekId):prior;
     if(!baseline||baseline.status!=='completed'||['peak','recovery'].includes(baseline.phase)||
         crossPhase&&(prior.sessions.some(s=>s.executionGroups?.length)||baseline.sessions.some(s=>s.executionGroups?.length))&&
-            !(decision.fromPhase==='hypertrophy_accumulation'&&decision.nextPhase==='strength_accumulation'&&prior.reviewedPairEdit===true))
+            !(prior.reviewedPairEdit===true&&baseline.reviewedPairEdit===true))
         return refuse('RENEWED_PHASE_PRODUCTIVE_BASELINE_REQUIRED');
     const input={...compiled.input,predecessorWeek:baseline,
         ...(samePhase?{retainProtectedPredecessor:true}:{}),
@@ -1472,7 +1472,7 @@ async function reviewPlanOperationOnce(workspace,request){
             if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||
                 !(source.preferences.goal==='hypertrophy'?exit.phase==='hypertrophy_accumulation':['hypertrophy_accumulation','strength_accumulation','peak'].includes(exit.phase))||
                 source.preferences.goal==='powerbuilding'&&exit.sessions.some(s=>s.executionGroups?.length)&&
-                    !(exit.phase==='hypertrophy_accumulation'&&exit.reviewedPairEdit===true)||
+                    exit.reviewedPairEdit!==true||
                 request.recoveryConstraints!==undefined||request.restorationConstraints!==undefined)
                 return fail('PERSONAL_PHASE_EXACT_PRODUCTIVE_REVIEW_REQUIRED');
             // The pure renewal-input derivation owns exact reviewed recipe

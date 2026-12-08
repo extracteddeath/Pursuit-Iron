@@ -158,12 +158,14 @@ export function samePairIntentAfterDoseChange(before,after,{allowPhaseTimingChan
  * allocation. Use the destination prescription policy, not stale source
  * phase parameters. No pair-specific dose reduction is authorized here.
  */
-export function reserveRenewalPairs(policy,source,catalog){
+export function reserveRenewalPairs(policy,source,catalog,{reviewedPersonalPeakTaper=false}={}){
     const sourceGroups=source?.sessions?.flatMap(s=>(s.executionGroups??[]).map(g=>({s,g})));
     if(!sourceGroups)return fail('PAIR_RENEWAL_SOURCE_REQUIRED');
     if(!sourceGroups.length)return {status:'pair_renewal_ready',policy};
     if(source.audit?.status!=='pass'||!Array.isArray(policy.visits)||policy.pairs?.length)
         return fail('PAIR_RENEWAL_SOURCE_OR_DESTINATION_CONFLICT');
+    if(reviewedPersonalPeakTaper&&(source.phase!=='strength_accumulation'||source.status!=='completed'||source.reviewedPairEdit!==true))
+        return fail('PERSONAL_PAIR_PEAK_SOURCE_REQUIRED');
     const visits=structuredClone(policy.visits),defs=new Map(catalog.map(e=>[e.id,e])),pairs=[];
     const used=new Set();
     for(const {s,g} of sourceGroups){
@@ -184,7 +186,11 @@ export function reserveRenewalPairs(policy,source,catalog){
         // Strength anchors already have an explicitly selected destination
         // dose. Ordinary accessories retain the actual source count; do not
         // clamp it down to manufacture a feasible phase.
-        const counts=rows.map((e,i)=>selected[i].role.endsWith('_strength')?selected[i].requiredSets:e.sets);
+        if(reviewedPersonalPeakTaper&&rows.some((e,i)=>e.prescription.role!=='hypertrophy_isolation'||
+            selected[i].role!=='hypertrophy_isolation'||e.sets<2))
+            return fail('PERSONAL_PAIR_PEAK_ORDINARY_ISOLATION_REQUIRED',g.id);
+        const counts=rows.map((e,i)=>reviewedPersonalPeakTaper?Math.max(2,Math.ceil(e.sets*.67)):
+            selected[i].role.endsWith('_strength')?selected[i].requiredSets:e.sets);
         if(counts.some((n,i)=>!int(n,1,20)||n<selected[i].requiredSets||
             n>selected[i].maximumSets||n<selected[i].minimumVisitSets))
             return fail('PAIR_RENEWAL_DESTINATION_DOSE_REVIEW_REQUIRED',{groupId:g.id,counts,

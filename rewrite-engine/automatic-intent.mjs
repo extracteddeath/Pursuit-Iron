@@ -177,8 +177,9 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             personalPhaseSource.phase===phase.phase||
             !Array.isArray(personalPhaseSource.sessions)||
             personalPhaseSource.sessions.some(s=>s.executionGroups?.length)&&
-                !(personalPhaseSource.phase==='hypertrophy_accumulation'&&phase.phase==='strength_accumulation'&&
-                    personalPhaseSource.reviewedPairEdit===true&&input.carryPairPredecessor===true))
+                !(personalPhaseSource.reviewedPairEdit===true&&input.carryPairPredecessor===true&&
+                    (personalPhaseSource.phase==='hypertrophy_accumulation'&&phase.phase==='strength_accumulation'||
+                        personalPhaseSource.phase==='strength_accumulation'&&['peak','hypertrophy_accumulation'].includes(phase.phase))))
             return fail('PERSONAL_PHASE_PRODUCTIVE_SOURCE_REQUIRED');
         const chosen=new Map(personal.map(x=>[x.exerciseId,x.baseExerciseId]));
         for(const s of personalPhaseSource.sessions)for(const e of s.exercises){
@@ -824,7 +825,9 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true,allow
         // may discard the independently reviewed personal reservation.
         const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment,personalPhaseSource});
         if(compiled.status!=='automatic_intent_compiled')return compiled;
-        return {...planCycle(compiled.contract),assumptions:compiled.assumptions,
+        const jointPeak=personalPhaseSource.phase==='strength_accumulation'&&input.phases[0].phase==='peak'&&
+            personalPhaseSource.reviewedPairEdit===true&&input.carryPairPredecessor===true;
+        return {...planCycle(compiled.contract,{reviewedPersonalPairPeakTaper:jointPeak}),assumptions:compiled.assumptions,
             ...(compiled.exposureAssignments?{exposureAssignments:compiled.exposureAssignments}:{})};
     }
     const strict=planStrictAutomaticCycle(input,{focusedChestPhaseExperiment});

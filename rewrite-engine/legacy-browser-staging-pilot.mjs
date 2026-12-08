@@ -558,9 +558,16 @@ try{
                 console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
                 const exerciseRail='[aria-label="Workout exercises"]';
                 const railCount=await page.$eval(exerciseRail+' button',nodes=>nodes.length);
-                if(railCount>1){
+                const expectedSlots=new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId)).size;
+                assert.equal(railCount,expectedSlots,'real exercise rail matches all issued slots');
+                assert.ok(railCount>1,'recommended migration fixture must exercise real multi-slot navigation');
+                {
                     const initial=await page.$eval(exerciseRail+' [aria-current="step"]',el=>[...el.parentElement.children].indexOf(el));
                     const alternate=initial===0?1:0;
+                    const draftField=await page.$('[data-workout-slot]:not([hidden]) [data-row-id] input[name="reps"]');
+                    const initialReps=await draftField.evaluate(el=>el.value);
+                    const draftReps=String(Number(initialReps)===99?98:Number(initialReps)+1);
+                    await draftField.evaluate((el,value)=>{el.value=value;},draftReps);
                     await page.click(exerciseRail+' button:nth-child('+(alternate+1)+')');
                     await page.waitForFunction((selector,index)=>{
                         const rail=document.querySelector(selector),selected=rail.querySelector('[aria-current="step"]');
@@ -569,9 +576,15 @@ try{
                     },{},exerciseRail,alternate);
                     await capture(page,'recommended-selected-exercise');
                     await page.click(exerciseRail+' button:nth-child('+(initial+1)+')');
-                    await page.waitForFunction((selector,index)=>[...document.querySelector(selector).children].indexOf(document.querySelector(selector+' [aria-current="step"]'))===index,{},exerciseRail,initial);
+                    await page.waitForFunction((selector,index)=>{
+                        const rail=document.querySelector(selector),selected=rail.querySelector('[aria-current="step"]'),canvas=document.querySelector('[data-selected-workout-slot]');
+                        const shown=[...canvas.querySelectorAll('[data-workout-slot]:not([hidden])')];
+                        return [...rail.children].indexOf(selected)===index&&shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot&&el.getBoundingClientRect().height>0);
+                    },{},exerciseRail,initial);
+                    assert.equal(await draftField.evaluate(el=>el.isConnected&&el.closest('[data-workout-slot]').hidden===false&&el.value),draftReps,'real visible set retains unsaved reps draft');
+                    await draftField.evaluate((el,value)=>{el.value=value;},initialReps);
                     assert.deepEqual((await snapshot()).workspace,started.workspace,'ordinary exercise selection changes no issued rows or clock');
-                    console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount,selection:true,sourceUnchanged:true}));
+                    console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount,selection:true,draftRetention:true,sourceUnchanged:true}));
                 }
 
                 const layoutOf=()=>page.evaluate(async()=>{

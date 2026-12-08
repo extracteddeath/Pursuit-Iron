@@ -1601,7 +1601,7 @@ export async function runBrowserWorkspacePilot(){
             const volume=await controller.readPerformanceDashboard({volumeAsOf:addClock.wallMs,catalog:EXERCISES});
             check(volume.loggedVolume?.status==='ready'&&volume.loggedVolume.direct.some(x=>x.id==='direct.biceps'&&x.sets>=2),'custom verified volume projection');
             const scope=JSON.stringify([exerciseId,'g',variant,'none','lb']),records=await controller.readPerformanceDashboard({scope});
-            check(records.status==='performance_dashboard_ready'&&records.records.heaviestLoad.value===25,'custom exact performance scope');
+            check(records.status==='performance_dashboard_ready'&&records.selected?.id===scope&&records.records.heaviestLoad?.value===2500&&records.records.heaviestLoad?.workoutId===fixtureId+'-workout'&&records.records.workingSets?.value===2,'custom exact performance scope (hundredths of receipt unit) '+JSON.stringify({selected:records.selected,records:records.records,reason:records.reason}));
             customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true};
             console.log('M3E_CUSTOM_EXERCISE_EXECUTION',JSON.stringify(customAdditionEvidence));
         }else liveAdditionEvidence=evidence;

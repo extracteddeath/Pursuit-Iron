@@ -632,6 +632,23 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
         controls('load','Weight',busy||readOnlyLoad||!known),controls('reps','Reps',busy),
         !known&&!readOnlyLoad&&h('p',null,'Weight increments need verified stock. Enter the actual weight directly.'));
 }
+const workoutReviewLabels={liveAdjustmentEnabled:'Live target review',adaptiveRestEnabled:'Adaptive rest review'};
+function WorkoutReviewPreferences({plan,busy,onReview}){
+    const before={liveAdjustmentEnabled:plan.preferences.liveAdjustmentEnabled===true,adaptiveRestEnabled:plan.preferences.adaptiveRestEnabled===true};
+    const [choices,setChoices]=useState(before);
+    const locked=!!plan.futureBlockIntent||!!plan.legacyPercentageMigration||
+        !!plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal||!plan.weeks.some(w=>w.status==='planned')||
+        plan.weeks.some(w=>w.status==='issued');
+    return h('form',{'data-workout-review-preferences':true,onSubmit:e=>{e.preventDefault();
+        onReview({kind:'configure_workout_reviews',workoutReviews:choices});}},
+        h('p',null,'These permissions apply only when a future ordinary workout is issued. They allow a review, not an automatic change.'),
+        ...Object.entries(workoutReviewLabels).map(([key,title])=>h('label',{key},
+            h(UiField,{type:'checkbox',name:key,checked:choices[key],disabled:busy||locked,
+                onChange:e=>setChoices(q=>({...q,[key]:e.target.checked}))}),title)),
+        locked?h('p',null,'Finish or review the existing training boundary before changing these permissions.'):null,
+        action('Review workout permissions',undefined,busy||locked||Object.keys(before).every(k=>before[k]===choices[k]),'tonal',{type:'submit'}));
+}
+
 function ProgramPrescriptionEditor({week,busy,onReview,hasRecipe}){
     const eligible=week.sessions.flatMap(s=>s.exercises.flatMap(e=>{
         const bounds=manualProgramPrescriptionBounds(week,s,e,EXERCISES);
@@ -2943,7 +2960,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const orderEditReview=visibleSettings?.proposal.operation==='reorder_exercises';
     const restEditReview=visibleSettings?.proposal.operation==='edit_program_rest';
     const prescriptionEditReview=visibleSettings?.proposal.operation==='edit_program_prescription';
-    const showSettingsReview=['Program','Coach'].includes(page)||pairEditReview&&['Home','Plan'].includes(page);
+    const workoutReviewPreferences=visibleSettings?.proposal.operation==='configure_workout_reviews';
+    const showSettingsReview=['Program','Coach'].includes(page)||pairEditReview&&['Home','Plan'].includes(page)||workoutReviewPreferences&&page==='Settings';
     const visibleReviewId=showSettingsReview?visibleSettings?.approvalFingerprint:null;
     useEffect(()=>{
         if(!visibleReviewId||busy)return;
@@ -3209,7 +3227,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     if(result.status==='operation_review')setSettingsReview(result);
                     else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
                 });}})),
-        showSettingsReview&&visibleSettings&&section(prescriptionEditReview?'Review program prescription':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
+        showSettingsReview&&visibleSettings&&section(workoutReviewPreferences?'Review workout permissions':prescriptionEditReview?'Review program prescription':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 prescriptionEditReview?'Only the reviewed unissued exercise changes. Recorded workouts and unrelated prescriptions are retained.':'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
             visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},
@@ -3291,6 +3309,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
                         h(ReviewedDoseComparison,{comparison:d.doseComparison}));
             })):
+            workoutReviewPreferences?h('div',{'data-workout-permissions-review':true},
+                h('p',null,'Only future eligible workout reviews change. All weeks, equipment, progression, current prescriptions and actual history remain intact.'),
+                visibleSettings.proposal.diff.map(d=>h('p',{key:d.kind},workoutReviewLabels[d.kind]+': '+(d.from?'Enabled':'Disabled')+' → '+(d.to?'Enabled':'Disabled')))):
             prescriptionEditReview?h('div',{'data-program-prescription-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},
                 h('p',null,'Week '+d.week+' · '+exerciseName(d.exerciseId)),
                 h('p',null,d.from.sets+' × '+d.from.reps.join('–')+' · '+d.from.rir+' RIR → '+d.to.sets+' × '+d.to.reps.join('–')+' · '+d.to.rir+' RIR'),
@@ -3331,7 +3352,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
                 action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),
             action('Cancel review',()=>setSettingsReview(null),busy))),
-        !creatingPlan&&['Program','Coach','Plan','Home'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(['Program','Coach'].includes(page)?'Undo last settings change':'Undo last plan change',undoSettings,busy),
+        !creatingPlan&&['Program','Coach','Plan','Home','Settings'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(['Program','Coach','Settings'].includes(page)?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart,onChange:()=>{setPreview(null);setArchivedReview(null);}},
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&
@@ -3433,7 +3454,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             v?.plan&&h('dl',{className:'wpb-rewrite-review-metrics'},
                 ...[['Warm-ups','includeWarmups'],['Live target review','liveAdjustmentEnabled'],['Adaptive rest review','adaptiveRestEnabled']].map(([title,key])=>
                     h('div',{key},h('dt',null,title),h('dd',null,typeof v.plan.preferences?.[key]==='boolean'?(v.plan.preferences[key]?'Enabled':'Disabled'):'Not recorded')))),
-            h('p',null,'Issued warm-up prescriptions and training adjustments remain under engine control. Editing all saved workout preferences is not yet supported.'),
+            v?.plan&&h(WorkoutReviewPreferences,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
+            h('p',null,'Warm-up changes require a separate timing and prescription review. Issued workouts remain protected.'),
             active&&action('Return to workout',()=>changePage('Workout'),busy,'primary'))),
         page==='Settings'&&section('Training engine',h('div',{'data-rewrite-engine-management':true},
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Rewritten engine active'),h('span',null,v?.plan?.policyVersion??'rewrite-v1')),

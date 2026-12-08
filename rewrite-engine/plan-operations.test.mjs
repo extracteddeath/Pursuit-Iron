@@ -476,3 +476,34 @@ test('manual program prescription edit is exact, independently audited and prese
     assert.equal(again.status,'operation_review',JSON.stringify(again));
     assert.equal((await reviewPlanOperation({...w,activeWorkout:{}},q)).reason,'EXPLICIT_PROGRAM_PRESCRIPTION_REQUIRED');
 });
+
+test('workout review preferences are future issuance only, retain exact recipe and reject forged approval',async()=>{
+    const initial=workspace();delete initial.activeWorkout;
+    const createdReview=await reviewPlanOperation(initial,request(initial,'create_program',{recordConstructionRecipe:true}));
+    assert.equal(createdReview.status,'operation_review',JSON.stringify(createdReview));
+    const w=(await accept(initial,createdReview)).workspace,p=w.plans[0],before=structuredClone(w);
+    const req={operation:'configure_workout_reviews',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
+        expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,workoutReviews:{liveAdjustmentEnabled:true,adaptiveRestEnabled:true}};
+    const r=await reviewPlanOperation(w,req);
+    assert.equal(r.status,'operation_review',JSON.stringify(r));assert.deepEqual(w,before);
+    assert.equal(r.proposal.transition.futureIssuanceOnly,true);
+    const forged=structuredClone(r);forged.proposal.plan.weeks[0].sessions[0].exercises[0].sets=99;forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.equal((await accept(w,forged)).reason,'WORKOUT_REVIEW_PREFERENCES_CHANGED');
+    assert.equal((await reviewPlanOperation({...w,activeWorkout:{}},req)).reason,'WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN');
+    assert.equal((await reviewPlanOperation(w,{...req,workoutReviews:{...req.workoutReviews,includeWarmups:true}})).reason,'EXACT_WORKOUT_REVIEW_PREFERENCES_REQUIRED');
+    const stale=structuredClone(w);stale.plans[0].constructionRecipe.inputFingerprint='0'.repeat(64);
+    assert.equal((await reviewPlanOperation(stale,req)).reason,'WORKOUT_REVIEW_PREFERENCES_RECIPE_REVIEW_REQUIRED');
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    const next=applied.workspace,np=next.plans[0];
+    assert.deepEqual(np.weeks,p.weeks);assert.deepEqual(next.history,w.history);assert.equal(np.constructionRecipe.inputFingerprint,p.constructionRecipe.inputFingerprint);
+    assert.equal(np.constructionRecipe.executionFingerprint,p.constructionRecipe.executionFingerprint);
+    assert.equal(np.preferences.liveAdjustmentEnabled,true);assert.equal(np.preferences.adaptiveRestEnabled,true);
+    const saved=await restoreSavedConstruction(np,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+    for(const operation of ['optimize','refresh']){
+        const rr=await reviewPlanOperation(next,{operation,expectedWorkspaceRevision:next.revision,sourcePlanId:np.id,
+            expectedPlanRevision:np.revision,targetPolicyVersion:np.policyVersion,construction:saved.construction,
+            scopeWeekIds:np.weeks.map(w=>w.id),recordConstructionRecipe:true});
+        assert.equal(rr.status,'operation_unchanged',JSON.stringify(rr));
+    }
+    assert.equal((await reviewPlanOperation(next,{...req,expectedWorkspaceRevision:next.revision,expectedPlanRevision:np.revision})).status,'operation_unchanged');
+});

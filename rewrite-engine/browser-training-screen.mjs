@@ -53,7 +53,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,workoutReviews}={})=>exclusive(async()=>{
             planReview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -77,6 +77,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(typeof deload?.blockId!=='string'||typeof deload?.reason!=='string'||!deload.reason.trim())
                     return refuse('EXPLICIT_DELOAD_REMOVAL_REQUIRED');
                 request={...request,operation:'remove_planned_deload',deload:structuredClone(deload)};
+            }else if(kind==='configure_workout_reviews'){
+                request={...request,operation:'configure_workout_reviews',workoutReviews:structuredClone(workoutReviews)};
             }else if(kind==='edit_program_prescription'){
                 request={...request,operation:'edit_program_prescription',catalog:EXERCISES,prescriptionEdit:structuredClone(prescriptionEdit)};
             }else if(kind==='edit_program_rest'){

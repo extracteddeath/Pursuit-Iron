@@ -3324,7 +3324,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('span',{className:'wpb-home-date'},new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})))),
         v&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
         v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan')},
-            next&&h(PlannedPairActions,{session:next.session,plan:v.plan,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&!(v.plan.continuous&&v.plan.customCatalogSnapshots)&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
+            next&&h(PlannedPairActions,{session:next.session,plan:v.plan,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&!(v.plan.continuous&&v.plan.customCatalogSnapshots&&v.plan.weeks.find(w=>w.id===next.weekId)?.phase==='recovery')&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
         (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
         page==='Profile'&&profile&&screen&&profile.workspaceRevision===screen.workspaceRevision&&h(RewriteProfileOverview,{
             key:profile.workspaceRevision,dashboard:profile,strength:strength?.workspaceRevision===screen?.workspaceRevision?strength:null,
@@ -3408,7 +3408,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 planSessionDetail===d.dayId&&h('div',{className:'wpb-plan-session-trains','data-rewrite-session-detail':d.dayId},
                     h('p',null,d.done?'Completed session':d.skipped?'Skipped session':d.entry?.date?'Scheduled '+d.entry.date:'Flexible scheduling'),
                     h('ul',{className:'wpb-plan-session-exercises'},d.session.exercises.map(x=>h('li',{key:x.slotId},planExerciseName(v.plan,x.exerciseId)+' · '+x.sets+' × '+(x.prescription?.reps?.join('–')??'Reviewed'))))),
-                h(PlannedPairActions,{session:d.session,plan:v.plan,weekId:w.id,busy:busy||!!visibleSettings,editable:!active&&!(v.plan.continuous&&v.plan.customCatalogSnapshots)&&w.source.status==='planned',onReview:reviewSettings}),
+                h(PlannedPairActions,{session:d.session,plan:v.plan,weekId:w.id,busy:busy||!!visibleSettings,editable:!active&&!(v.plan.continuous&&v.plan.customCatalogSnapshots&&w.source.phase==='recovery')&&w.source.status==='planned',onReview:reviewSettings}),
                 w.source.status==='planned'&&d.session.exercises.filter(x=>['hypertrophy_isolation','hypertrophy_compound'].includes(x.prescription?.role)).map(x=>h('div',{key:x.slotId,'data-plan-slot':x.slotId},
                     action('Find alternatives',()=>loadAlternatives(w.id,d.dayId,x.slotId),busy||!!active,'text',{'aria-label':'Find alternatives for '+planExerciseName(v.plan,x.exerciseId)}))))}),
         page==='Coach'&&v?.mode.coaching&&v.plan.customCatalogSnapshots?.length>0&&section('Personal exercise coaching',h('div',{'data-personal-coach-scope':true},
@@ -3469,8 +3469,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     })))),
                 h(ProgramPrescriptionEditor,{key:'prescription:'+week.id+':'+v.plan.revision,week,hasRecipe:!!v.plan.constructionRecipe,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
                 h(ProgramRestEditor,{key:'rest:'+week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
-                v.plan.continuous&&v.plan.customCatalogSnapshots?
-                    h('p',{'data-personal-continuous-pairing-protected':true},'Personal exercise pairing in continuous programs requires a separate renewal and recovery review. Existing execution groups remain protected.'):
+                v.plan.continuous&&v.plan.customCatalogSnapshots&&week.phase==='recovery'?
+                    h('p',{'data-personal-continuous-pairing-protected':true},'Recovery pairing follows the reviewed productive baseline. Finish recovery before editing future productive groups.'):
                     h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})):
                 h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.'))),
         v&&managingProgram&&section('Program management',h('div',null,

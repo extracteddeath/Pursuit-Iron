@@ -1295,8 +1295,10 @@ async function reviewPlanOperationOnce(workspace,request){
                 return fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED');
         }
         if(source?.customCatalogSnapshots&&op==='edit_exercise_pair'&&
-            (source.continuous||!validPlannedCustomRows(source)||!planCustomCatalog(source,request.catalog)))
-            return fail('EXACT_FIXED_PERSONAL_PAIR_SCOPE_REQUIRED');
+            (!validPlannedCustomRows(source)||!planCustomCatalog(source,request.catalog)||
+             source.continuous&&(source.preferences.goal&&source.preferences.goal!=='manual'||
+                !Array.isArray(request.pairEdit?.weekIds)||source.weeks.some(w=>request.pairEdit.weekIds.includes(w.id)&&w.phase==='recovery'))))
+            return fail('EXACT_PERSONAL_PAIR_SCOPE_REQUIRED');
         const customRecoveryAction=op==='advance_continuous'&&!!source?.customCatalogSnapshots&&
             (request.coachAction==='review_recovery_week'&&request.recoveryConstraints!==undefined||
              request.coachAction==='review_productive_restoration'&&request.restorationConstraints!==undefined);
@@ -1941,6 +1943,11 @@ async function reviewPlanOperationOnce(workspace,request){
                 w.protectedSlotIds=[...new Set([...protectedSlots(prior,queuedMethod),...protectedSlots(baseline,queuedMethod)])].sort(order);
                 const selections=inheritedSwapSelections(w,baseline,prior);
                 if(selections.length)w.exerciseSwapSelections=selections;
+                // The protection check above already proves exact group identity
+                // (or independently recompiled recovery timing). Carry the
+                // reviewed origin, not a newly invented pair authorization.
+                if(customScope.snapshots&&baseline.reviewedPairEdit===true&&w.sessions.some(s=>s.executionGroups?.length))
+                    w.reviewedPairEdit=true;
             }
             const suspended=openAmplifierSuspensions(source),restored=adaptation?.amplifierRestoration;
             for(const week of appended)for(const day of week.sessions)for(const row of day.exercises){

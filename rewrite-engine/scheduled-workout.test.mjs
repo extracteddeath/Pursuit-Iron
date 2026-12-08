@@ -2352,4 +2352,87 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.equal((await recoverySession.undoPlanSettings({accepted:true,workspaceRevision:recoveryState.revision})).status,'transaction_undone');
     assert.deepEqual({...recoveryState.plans[0],revision:recovered.plans[0].revision},recovered.plans[0]);
     console.log('PLANNED_CUSTOM_CONTINUOUS_RECOVERY_ACCEPTANCE',JSON.stringify({actualWorkouts:6,sets:restoredPlan.weeks.map(w=>w.audit.workingSets),recovery:true,restoration:true,exactProductiveRows:true,recipeReady:true,undo:true,historyUnchanged:true}));
+    // Continuous personal pairing: exercise both authored execution modes
+    // through the same production command adapter and actual receipts.
+    const continuousPairEvidence=[];
+    for(const pairKind of ['ordered_sequence','superset']){
+        let state=structuredClone(pairStock.workspace);
+        const gridGym=structuredClone(pairedGym);
+        gridGym.stocks[0].inventory=structuredClone(recoveryGym.stocks[0].inventory);
+        const gridRequest={operationId:'continuous-pair-stock-'+pairKind,expectedWorkspaceRevision:state.revision,
+            expectedRegistryRevision:state.gymRegistry.revision,gyms:[gridGym],defaultGymId:'g'};
+        const gridReview=await reviewGymRegistryUpdate(state,gridRequest);
+        assert.equal(gridReview.status,'gym_registry_review',JSON.stringify(gridReview));
+        const gridResult=await applyGymRegistryUpdate(state,{request:gridRequest,review:gridReview,approval:{accepted:true,fingerprint:gridReview.approvalFingerprint}});
+        assert.equal(gridResult.status,'gym_registry_update_ready');state=gridResult.workspace;
+        const make=structuredClone(pairedRequest);
+        make.operation='create_continuous';make.newPlanId='continuous-personal-'+pairKind;
+        make.expectedWorkspaceRevision=state.revision;
+        make.configuration=continuousPreset('auto_coach',{phase:false}).configuration;
+        const phase=make.construction.input.phases[0];
+        phase.weeks=2;phase.days.push({...phase.days[0],id:'lower'});
+        phase.visits.push(...phase.visits.map(e=>({...e,id:'lower:'+e.id,dayId:'lower'})));
+        phase.minimumWorkingSets=phase.maximumWorkingSets=12;
+        make.construction.input.athleteDoseBounds=make.construction.input.athleteDoseBounds.map(b=>({...b,min:b.min*2,max:b.max*2,preferred:b.preferred*2}));
+        const create=await reviewPlanOperation(state,make);
+        assert.equal(create.status,'operation_review',JSON.stringify(create));
+        const created=await applyPlanOperation(state,create,{accepted:true,fingerprint:create.approvalFingerprint});
+        assert.equal(created.status,'operation_applied_for_persistence',JSON.stringify(created));state=created.workspace;
+        let now='2026-12-01',seq=0;
+        const ctl=createBrowserTrainingController({async read(){return structuredClone(state);},async compareAndSwap(expected,next){
+            if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state)||next.revision!==state.revision+1)return false;
+            state=structuredClone(next);return true;
+        }});
+        const ss=createTrainingScreenSession(ctl,{today:()=>now,clock:()=>({timebaseId:'continuous-personal-pair',wallMs:Date.parse(now+'T15:00Z'),elapsedMs:0}),newId:()=>pairKind+'-continuous-'+(++seq)});
+        await ss.select(make.newPlanId);
+        for(const dayId of ['upper','lower']){
+            const current=state.plans[0],week=current.weeks[0],day=week.sessions.find(x=>x.dayId===dayId);
+            const beforeEdit=structuredClone(state);
+            const edit=await ss.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_exercise_pair',
+                pairEdit:{action:'upsert',weekId:week.id,scope:'block',dayId,kind:pairKind,optionIds:day.exercises.map(e=>e.slotId),
+                    ...(pairKind==='superset'?{transitionSeconds:10}:{})}});
+            assert.equal(edit.status,'operation_review',JSON.stringify(edit));assert.deepEqual(state,beforeEdit);
+            assert.equal((await ss.acceptPlanSettings({accepted:true,fingerprint:edit.approvalFingerprint})).status,'transaction_committed');
+            assert.equal((await restoreSavedConstruction(state.plans[0],EXERCISES)).status,'saved_construction_ready');
+        }
+        // Recovery permission remains independently reviewed, never granted
+        // by editing an execution group.
+        const permission=await ss.reviewPlanSettings({workspaceRevision:state.revision,kind:'coaching',preset:'auto_coach'});
+        assert.equal(permission.status,'operation_review',JSON.stringify(permission));
+        assert.equal((await ss.acceptPlanSettings({accepted:true,fingerprint:permission.approvalFingerprint})).status,'transaction_committed');
+        const actual=(day,miss)=>{
+            now=day;const plan=state.plans[0],next=calendarToday(plan,day).next,work=plan.weeks.find(w=>w.id===next.weekId).sessions.find(s=>s.dayId===next.dayId);
+            const started=startScheduledWorkout(state,{expectedWorkspaceRevision:state.revision,expectedPlanRevision:plan.revision,planId:plan.id,sessionId:next.id,
+                workoutId:pairKind+'-workout-'+(++seq),today:day,issuedAt:Date.parse(day+'T15:00Z'),equipment:work.exercises.map(e=>({...reviewGymBinding(state,{slotId:e.slotId,exerciseId:e.exerciseId,equipmentInstanceId:e.exerciseId===id?'A':'T'}).binding,calibrationLoad:25}))});
+            assert.equal(started.status,'training_ready',JSON.stringify(started));state=started.workspace;
+            const group=state.activeWorkout.executionGroups[0];
+            assert.equal(group.kind,pairKind);assert.equal(group.rowIds.length,work.exercises.reduce((n,e)=>n+e.sets,0));
+            for(const rowId of group.rowIds){
+                const row=state.activeWorkout.rows.find(r=>r.id===rowId),q=row.issuedTarget;
+                assert.ok(gridGym.stocks[0].inventory.loads.includes(q.load));
+                const logged=applyScheduledWorkoutEvent(state,event(state,'complete',{rowId,actual:{load:q.load,reps:miss?1:q.reps,rir:miss?0:q.rir,unit:'lb'}}));
+                assert.equal(logged.status,'training_ready',JSON.stringify(logged));state=logged.workspace;
+                assert.equal(restoreWorkout(state.activeWorkout).status,'session_ready');
+            }
+            const ended=applyScheduledWorkoutEvent(state,event(state,'finish'));assert.equal(ended.status,'training_ready',JSON.stringify(ended));state=ended.workspace;
+        };
+        for(const day of ['2026-12-01','2026-12-03','2026-12-08','2026-12-10'])actual(day,false);
+        now='2026-12-15';
+        const maintenanceBase=structuredClone(state),maintenance=await ss.reviewNextBlock({workspaceRevision:state.revision});
+        assert.equal(maintenance.status,'renewal_review_ready',JSON.stringify(maintenance));assert.equal(maintenance.action,'review_maintain_structure');
+        assert.deepEqual(state,maintenanceBase);
+        assert.equal((await ss.acceptPlanSettings({accepted:true,fingerprint:maintenance.review.approvalFingerprint})).status,'transaction_committed');
+        assert.deepEqual(state.plans[0].weeks.at(-1).sessions,maintenanceBase.plans[0].weeks.at(-1).sessions);
+        assert.deepEqual(state.coachingReceipts,maintenanceBase.coachingReceipts);
+        assert.equal((await restoreSavedConstruction(state.plans[0],EXERCISES)).status,'saved_construction_ready');
+        // Preserve the exact reviewed productive baseline and undo the
+        // renewal before introducing a separate hard-miss scenario.
+        continuousPairEvidence.push({kind:pairKind,actualWorkouts:4,receipts:state.coachingReceipts.length,
+            maintenance:true,exactGroups:true,recipeReady:true,historyUnchanged:true});
+        assert.equal((await ss.undoPlanSettings({accepted:true,workspaceRevision:state.revision})).status,'transaction_undone');
+        assert.deepEqual({...state.plans[0],revision:maintenanceBase.plans[0].revision},maintenanceBase.plans[0]);
+        continuousPairEvidence.at(-1).undo=true;
+    }
+    console.log('PLANNED_CUSTOM_CONTINUOUS_PAIR_MAINTENANCE_ACCEPTANCE',JSON.stringify(continuousPairEvidence));
+
 });

@@ -127,7 +127,7 @@ export function validPlannedCustomRows(plan){
     const validPersonalPair=({w,s,e})=>{
         const groups=(s.executionGroups??[]).filter(g=>g.optionIds.includes(e.slotId));
         if(!groups.length)return true;
-        if(plan.continuous||w.reviewedPairEdit!==true||groups.length!==1)return false;
+        if(w.reviewedPairEdit!==true||groups.length!==1)return false;
         const g=groups[0],members=g.optionIds.map(id=>s.exercises.find(x=>x.slotId===id));
         if(members.some(x=>!x||x.sets<2||x.prescription.role!=='hypertrophy_isolation'||x.prescription.advancedTechnique||
             x.prescription.percentageProtocol||x.prescription.legacyPercentageReference||x.prescription.legacyAdvancedProgression||

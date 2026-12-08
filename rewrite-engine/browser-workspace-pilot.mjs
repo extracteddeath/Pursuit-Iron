@@ -2650,22 +2650,23 @@ export async function runBrowserAutoCoachPilot(){
         check(liveRosterEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_roster').length===2,'whole exercise omission and restore events survive completed cold replay');liveRosterEvidence.coldRecovery=true;
         const futureTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday});
         const authoredTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true});
+        const phaseStrategyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true,phaseStrategy:true});
         w=coachFinished;
-        return {coachJourney:true,M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS:authoredTopologyEvidence,M3E_FUTURE_TOPOLOGY:futureTopologyEvidence,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_HISTORY_CALENDAR:historyCalendarEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_FUTURE_PHASE_STRATEGY:phaseStrategyEvidence,M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS:authoredTopologyEvidence,M3E_FUTURE_TOPOLOGY:futureTopologyEvidence,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_HISTORY_CALENDAR:historyCalendarEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }
 
 
 // Real persisted review/consent journey using the accepted six-workout topology fixture.
-async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false}){
+async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false,phaseStrategy=false}){
     const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
-    const suffix=anchored?'-anchored':'',fixtureId='browser-topology'+suffix,gymId='topology-gym'+suffix;
+    const suffix=phaseStrategy?'-phase':anchored?'-anchored':'',fixtureId='browser-topology'+suffix,gymId='topology-gym'+suffix;
     const initialAnchors=anchored?[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]:[];
     const n=normalizeBuilderChoices({name:'Topology fixture'+suffix,operation:'create_continuous',experience:'novice',volumeApproach:'minimalist',
         split:'full_body',count:3,minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
         musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:false,automaticPairing:'none',
-        strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:2}],anchors:initialAnchors,excludedExerciseIds:[],preset:'auto_coach',goal:'manual'});
+        strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:phaseStrategy?4:2}],anchors:initialAnchors,excludedExerciseIds:[],preset:'auto_coach',goal:'manual'});
     check(n.status==='builder_ready','topology builder fixture');
     let w=await store.read();const planId=fixtureId;
     const made=await controller.reviewPlan({operation:'create_continuous',expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',newPlanId:planId,
@@ -2698,7 +2699,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     check(Number.isFinite(latest),'topology previous actual chronology');
     const firstDay=Math.floor(latest/86400000)*86400000+86400000;
     const dateAt=offset=>new Date(firstDay+offset*86400000).toISOString().slice(0,10);
-    const dates=[0,2,4,7,9,11].map(dateAt),reviewDate=dateAt(12);
+    const dates=[0,2,4,7,9,11,...(phaseStrategy?[14,16,18,21,23,25]:[])].map(dateAt),reviewDate=dateAt(phaseStrategy?26:12);
     check(Date.parse(dates[0]+'T15:00Z')>latest,'topology issuance follows earlier completed history');
     for(const [i,today] of dates.entries()){
         const p=w.plans.find(p=>p.id===planId),next=calendarToday(p,today).next,day=p.weeks.find(x=>x.id===next.weekId).sessions.find(x=>x.dayId===next.dayId);
@@ -2724,6 +2725,67 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         root.render(createElement(RewriteTrainingScreen,{session:ui}));
         await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
         (await wait(()=>button('Open coaching workspace'),'open topology Coach')).click();
+        if(phaseStrategy){
+            const {restoreSavedConstruction}=await import('./plan-operations.mjs');
+            const settled=()=>host.querySelector('main')?.getAttribute('aria-busy')==='false';
+            const protectedData=(a,b)=>same(a.finishedWorkouts,b.finishedWorkouts)&&same(a.coachingReceipts,b.coachingReceipts)&&same(a.gymRegistry,b.gymRegistry)&&same(a.plans.filter(x=>x.id!==planId),b.plans.filter(x=>x.id!==planId));
+            const edit=async()=>{const editor=await wait(()=>host.querySelector('[data-phase-strategy-editor]'),'phase strategy editor');editor.open=true;
+                const form=editor.querySelector('form');check(form,'eligible phase strategy form');
+                select(form.elements.phaseStrategyGoal,'powerbuilding');
+                await wait(()=>form.elements['phaseWeeks-strength_accumulation']?.value==='3','phase goal and minimum lengths');
+                check(form.elements['phaseWeeks-hypertrophy_accumulation'].value==='4'&&form.elements['phaseWeeks-peak'].value==='1','phase durations');
+                return form;};
+            let form=await edit();select(form.elements['phaseWeeks-strength_accumulation'],'5');
+            await wait(()=>form.elements['phaseWeeks-strength_accumulation'].value==='5','phase duration editing');
+            (await wait(()=>button('Reset phase strategy'),'reset phase choices')).click();
+            await wait(()=>form.elements.phaseStrategyGoal.value==='manual'&&!button('Review future phase strategy'),'phase reset');
+            check(same(before,await store.read()),'phase local changes read only');
+            await edit();
+            const reviewStrategy=async()=>{(await wait(()=>button('Review future phase strategy'),'review phase strategy')).click();
+                await wait(()=>host.querySelector('[data-phase-strategy-review]')&&settled(),'reviewed strategy');};
+            await reviewStrategy();check(same(before,await store.read()),'phase strategy preview read only');
+            check(host.querySelector('[data-phase-strategy-review]').textContent.toLowerCase().includes('coach phase permission required'),'permission refusal displayed');
+            (await wait(()=>button('Cancel review'),'cancel phase strategy')).click();await wait(()=>!host.querySelector('[data-phase-strategy-review]'),'phase cancel settled');
+            check(same(before,await store.read()),'phase strategy cancel read only');
+            await reviewStrategy();(await wait(()=>button('Apply reviewed settings'),'apply phase strategy')).click();
+            await wait(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]')&&settled(),'phase strategy applied');
+            const saved=await store.read(),configured=saved.plans.find(x=>x.id===planId);
+            check(configured.preferences.goal==='powerbuilding'&&same(configured.preferences.phaseStrategy.weeksByPhase,{hypertrophy_accumulation:4,strength_accumulation:3,peak:1})&&!configured.continuous.permissions.phase&&same(configured.weeks,p.weeks)&&protectedData(saved,before),'strategy only, phase permission still disabled');
+            check((await restoreSavedConstruction(configured,EXERCISES)).status==='saved_construction_ready','strategy recipe verified');
+            (await wait(()=>button('Undo last settings change'),'undo strategy')).click();await wait(()=>!button('Undo last settings change')&&settled(),'strategy undo settled');
+            const undone=await store.read(),restored=undone.plans.find(x=>x.id===planId);
+            check(same(restored.preferences,p.preferences)&&same(restored.weeks,p.weeks)&&same(restored.constructionRecipe,p.constructionRecipe)&&protectedData(undone,before),'exact strategy undo');
+            await edit();await reviewStrategy();(await wait(()=>button('Apply reviewed settings'),'reapply strategy')).click();
+            await wait(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]')&&settled(),'strategy reapplied');
+            const permissionBefore=await store.read();
+            const permission=await wait(()=>host.querySelector('input[name="coach-permission-phase"]:not(:disabled)'),'separate phase permission control');
+            check(!permission.checked,'no implicit phase permission');permission.click();
+            (await wait(()=>button('Review coaching permissions'),'review explicit phase permission')).click();
+            await wait(()=>host.querySelector('[data-settings-review]')&&settled(),'permission reviewed');
+            check(same(permissionBefore,await store.read()),'permission review read only');
+            (await wait(()=>button('Apply reviewed settings'),'approve phase permission')).click();
+            await wait(()=>!host.querySelector('[data-settings-review]')&&settled(),'permission applied');
+            const granted=await store.read(),ready=granted.plans.find(x=>x.id===planId);
+            check(ready.continuous.permissions.phase&&same(ready.weeks,p.weeks)&&protectedData(granted,before),'permission separately committed');
+            const reviewRenewal=async()=>{(await wait(()=>button('Review next training block'),'review strength renewal')).click();
+                await wait(()=>host.querySelector('[data-coach-phase-transition]')&&settled(),'strength renewal reviewed');};
+            await reviewRenewal();
+            const proposal=host.querySelector('[data-coach-phase-transition]');
+            check(proposal.textContent.includes('53 → 41 → 43 → 45')&&host.querySelectorAll('[data-reviewed-week-card]').length===3,'actual strength block volume comparison');
+            check(same(granted,await store.read()),'strength review read only');
+            (await wait(()=>button('Cancel review'),'cancel strength renewal')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'strength cancel settled');
+            check(same(granted,await store.read()),'strength cancel read only');
+            await reviewRenewal();(await wait(()=>button('Apply reviewed plan'),'approve strength renewal')).click();
+            await wait(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]')&&settled(),'strength applied');
+            const applied=await store.read(),next=applied.plans.find(x=>x.id===planId),weeks=next.weeks.slice(p.weeks.length);
+            check(same(weeks.map(x=>x.audit.workingSets),[41,43,45])&&weeks.every(x=>x.phase==='strength_accumulation'&&x.audit.status==='pass'&&initialAnchors.every(a=>x.sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role)))&&same(next.weeks.slice(0,p.weeks.length),p.weeks)&&protectedData(applied,before),'exact strength executable weeks and protected history');
+            (await wait(()=>button('Undo last settings change'),'undo strength renewal')).click();
+            await wait(()=>!button('Undo last settings change')&&settled(),'strength undo settled');
+            const renewalUndo=await store.read(),original=renewalUndo.plans.find(x=>x.id===planId);
+            check(same(original.weeks,ready.weeks)&&same(original.preferences,ready.preferences)&&same(original.constructionRecipe,ready.constructionRecipe)&&protectedData(renewalUndo,before),'exact strength undo and recipe');
+            const evidence={actualWorkouts:12,review:true,reset:true,cancel:true,applied:true,undo:true,separatePermission:true,phaseRenewal:true,renewalCancel:true,renewalUndo:true,sets:[53,41,43,45],anchors:2,recipeReady:true,historyUnchanged:true};
+            console.log('M3E_FUTURE_PHASE_STRATEGY',JSON.stringify(evidence));return evidence;
+        }
         const editor=await wait(()=>host.querySelector('[data-future-topology-editor]'),'topology editor');editor.open=true;
         const form=editor.querySelector('form');check(form,'eligible topology form');
         const edit=async()=>{select(form.elements.topologySplit,'upper_lower');await wait(()=>form.elements.topologySplit.value==='upper_lower','split edit');

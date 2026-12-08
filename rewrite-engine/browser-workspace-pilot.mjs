@@ -1832,6 +1832,106 @@ export async function runBrowserWorkspacePilot(){
             personalEvidence.mountedBuilder={checked:true,remount:true,review:true,cancel:true,applied:true,undo:true,recipeReady:true,historyUnchanged:true,
                 phases:[...new Set(cycle.weeks.map(w=>w.phase))],weeks:cycle.weeks.length,sets:cycle.weeks.map(w=>w.audit.workingSets),ordinaryPairs:groups.length,personalUnpaired:true};
             console.log('M3E_PLANNED_CUSTOM_MULTIBLOCK_BUILDER',JSON.stringify(personalEvidence.mountedBuilder));
+            // A second ordinary pairing mode is reviewed independently.
+            const supersetChoices={...draftChoices,name:'Personal ordinary superset fixture',personalExerciseIds:[personalId],automaticPairing:'superset',allowSupersets:true};
+            const supersetInput=normalizeBuilderChoices(supersetChoices);
+            check(supersetInput.status==='builder_ready','personal ordinary superset preferences normalize');
+            const supersetSession=makeMultiSession();await supersetSession.select(personalPlanId);
+            const supersetBefore=await store.read(),supersetReview=await supersetSession.reviewCreatePlan({workspaceRevision:supersetBefore.revision,...supersetInput});
+            check(supersetReview.status==='operation_review','personal ordinary superset review '+JSON.stringify(supersetReview).slice(0,7000));
+            const supersetPlan=supersetReview.proposal.plan,supersetGroups=supersetPlan.weeks.flatMap(w=>w.sessions.flatMap(s=>(s.executionGroups??[]).map(g=>({g,s}))));
+            check(supersetGroups.every(({g,s})=>g.kind==='superset'&&g.optionIds.every(id=>s.exercises.find(e=>e.slotId===id)?.exerciseId!==personalId))&&
+                supersetPlan.weeks.every(w=>w.audit.status==='pass')&&same(supersetBefore,await store.read()),'ordinary superset generation preserves personal unpaired scope');
+            const supersetApplied=await supersetSession.acceptPlanSettings({accepted:true,fingerprint:supersetReview.approvalFingerprint});
+            check(supersetApplied.status==='transaction_committed','personal ordinary superset committed');
+            const supersetSaved=await store.read();
+            check((await restoreSavedConstruction(supersetSaved.plans.find(p=>p.id===supersetPlan.id),EXERCISES)).status==='saved_construction_ready','superset personal recipe');
+            check((await supersetSession.undoPlanSettings({accepted:true,workspaceRevision:supersetSaved.revision})).status==='transaction_undone'&&
+                same((await store.read()).plans,supersetBefore.plans)&&same((await store.read()).finishedWorkouts,supersetBefore.finishedWorkouts),'personal superset creation undo');
+            personalEvidence.ordinarySupersets={review:true,applied:true,undo:true,groups:supersetGroups.length,personalUnpaired:true,recipeReady:true};
+            // Create continuous training through the mounted automatic
+            // builder; novice straight prescriptions avoid unsupported
+            // block-scoped top/back-off protocols in this maintenance fixture.
+            const coachChoices={...draftChoices,name:'Personal automatic Coach',operation:'create_continuous',goal:'manual',preset:'auto_coach',strengthStyle:'straight_curve',
+                includeWarmups:false,automaticPairing:'none',personalExerciseIds:[]};
+            check(draftStore.write({choices:coachChoices,lift:null,step:2}),'seed continuous editable draft');
+            multiSession=makeMultiSession();await multiSession.select(personalPlanId);
+            renderMulti('personal-coach-builder');await openDraft();
+            (await waitPersonal(checkbox,'continuous personal preference')).click();
+            await waitPersonal(()=>checkbox()?.checked&&draftStore.read()?.choices.personalExerciseIds.includes(personalId),'continuous choice persisted');
+            (await waitPersonal(()=>personalHost.querySelector('[data-builder-go-to="4"]'),'continuous review stage')).click();
+            await waitPersonal(()=>personalHost.querySelector('[data-builder-personal-summary]')?.textContent.includes(personalName),'continuous choice summary');
+            const coachBefore=await store.read();
+            (await waitPersonal(()=>personalButton('Review new plan'),'review continuous personal plan')).click();
+            (await waitPersonal(()=>personalButton('Apply reviewed plan'),'approve continuous personal plan')).click();
+            await waitPersonal(()=>personalButton('Undo last settings change'),'continuous personal plan committed');
+            let coachState=await store.read(),coachPlan=coachState.plans.find(p=>p.preferences.name===coachChoices.name);
+            check(coachPlan?.continuous?.preset==='auto_coach'&&!coachPlan.continuous.permissions.phase&&coachPlan.customCatalogSnapshots?.some(s=>s.entry.id===personalId)&&
+                coachPlan.weeks.length===2&&coachPlan.weeks.every(w=>w.audit.status==='pass')&&same(coachState.finishedWorkouts,coachBefore.finishedWorkouts),
+                'actual continuous builder productive scope');
+            const coachGymId='personal-coach-gym',coachGymRegistry=coachState.gymRegistry,coachInventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:2.5};
+            const coachMovements=[...new Set(coachPlan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
+            const coachGym={id:coachGymId,label:'Personal Coach gym',active:true,equipment:coachChoices.equipment,
+                stocks:[{id:'coach-stock',label:'Coach exact grid',inventory:coachInventory}],
+                movements:coachMovements.map(id=>({exerciseId:id,defaultId:id,variants:[{id,label:id,active:true,stockId:'coach-stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
+            const coachGymRequest={operationId:'personal-coach-gym',expectedWorkspaceRevision:coachState.revision,expectedRegistryRevision:coachGymRegistry.revision,
+                defaultGymId:coachGymRegistry.defaultGymId,gyms:[...coachGymRegistry.gyms,coachGym]};
+            const coachGymReview=await controller.reviewGyms(coachGymRequest);
+            check(coachGymReview.status==='gym_registry_review','personal Coach registered gym review '+JSON.stringify(coachGymReview).slice(0,4000));
+            check((await controller.saveGyms({request:coachGymRequest,review:coachGymReview,approval:{accepted:true,fingerprint:coachGymReview.approvalFingerprint}})).status==='gym_registry_update_ready','personal Coach registered gym saved');
+            const coachDates=[0,2,4,7,9,11].map(offset=>new Date(personalAt+offset*86400000).toISOString().slice(0,10));
+            for(const [i,today] of coachDates.entries()){
+                coachState=await store.read();coachPlan=coachState.plans.find(p=>p.id===coachPlan.id);
+                const next=calendarToday(coachPlan,today).next,day=coachPlan.weeks.find(w=>w.id===next.weekId).sessions.find(s=>s.dayId===next.dayId);
+                const bindings=[];
+                for(const e of day.exercises){
+                    const binding=await controller.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId,gymId:coachGymId});
+                    check(binding.status==='gym_binding_ready','personal Coach exact binding '+JSON.stringify(binding).slice(0,2000));
+                    bindings.push({...binding.binding,calibrationLoad:25});
+                }
+                const started=await controller.start({expectedWorkspaceRevision:coachState.revision,expectedPlanRevision:coachPlan.revision,planId:coachPlan.id,sessionId:next.id,
+                    workoutId:'personal-coach-workout-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:bindings});
+                check(started.status==='training_ready','personal Coach actual start '+JSON.stringify(started).slice(0,5000));
+                coachState=await store.read();
+                const event=async(type,extra={})=>{
+                    const active=coachState.activeWorkout,logged=await controller.event({expectedWorkspaceRevision:coachState.revision,today,event:{
+                        id:active.workoutId+':'+active.revision,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,type,...extra}});
+                    check(logged.status==='training_ready','personal Coach actual event '+JSON.stringify(logged).slice(0,3000));coachState=await store.read();
+                };
+                for(const row of coachState.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                await event('finish');
+            }
+            const coachReviewDate=new Date(personalAt+12*86400000).toISOString().slice(0,10);
+            multiSession=createTrainingScreenSession(controller,{today:()=>coachReviewDate,clock:()=>({timebaseId:'personal-coach-renewal',wallMs:Date.parse(coachReviewDate+'T15:00Z'),elapsedMs:0}),newId:()=> 'personal-coach-renewal-'+(++visualIds)});
+            await multiSession.select(coachPlan.id);
+            renderMulti('personal-coach-renewal');
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            (await waitPersonal(()=>personalButton('Open coaching workspace'),'open personal Coach')).click();
+            const completed=await store.read(),completedPlan=completed.plans.find(p=>p.id===coachPlan.id);
+            check(completedPlan.weeks.every(w=>w.status==='completed')&&completed.finishedWorkouts.filter(w=>w.issuance.planId===coachPlan.id).length===6&&
+                completed.coachingReceipts.some(r=>r.identity.exerciseId===personalId&&r.identity.gymId===coachGymId),'six actual personal Coach workouts and receipts');
+            const reviewCoach=async()=>{
+                (await waitPersonal(()=>personalButton('Review next training block'),'personal Coach review boundary')).click();
+                await waitPersonal(()=>personalButton('Apply reviewed plan'),'personal Coach renewal proposal');
+            };
+            await reviewCoach();
+            check([...personalHost.querySelectorAll('[data-reviewed-exercise]')].some(x=>x.dataset.reviewedExercise===personalId&&x.textContent.includes(personalName))&&same(completed,await store.read()),'personal renewal reviewed name and read-only preview');
+            (await waitPersonal(()=>personalButton('Cancel review'),'cancel personal Coach')).click();
+            await waitPersonal(()=>!personalButton('Apply reviewed plan')&&personalButton('Review next training block'),'personal Coach cancel settled');
+            check(same(completed,await store.read()),'personal Coach cancellation read only');
+            await reviewCoach();personalButton('Apply reviewed plan').click();
+            await waitPersonal(()=>personalButton('Undo last settings change'),'personal Coach actual renewal commit');
+            const renewedState=await store.read(),renewedPlan=renewedState.plans.find(p=>p.id===coachPlan.id);
+            check(renewedPlan.weeks.length===3&&same(renewedPlan.weeks.slice(0,2),completedPlan.weeks)&&
+                same(renewedPlan.customCatalogSnapshots,completedPlan.customCatalogSnapshots)&&
+                same(renewedState.finishedWorkouts,completed.finishedWorkouts)&&same(renewedState.coachingReceipts,completed.coachingReceipts)&&
+                (await restoreSavedConstruction(renewedPlan,EXERCISES)).status==='saved_construction_ready','personal automatic Coach exact renewal and recipe');
+            (await waitPersonal(()=>personalButton('Undo last settings change'),'personal Coach actual undo')).click();
+            await waitPersonal(()=>!personalButton('Undo last settings change')&&personalHost.querySelector('main')?.getAttribute('aria-busy')==='false','personal Coach undo settled');
+            const coachReverted=await store.read(),coachRestored=coachReverted.plans.find(p=>p.id===coachPlan.id);
+            check(same({...coachRestored,revision:completedPlan.revision},completedPlan)&&same(coachReverted.finishedWorkouts,completed.finishedWorkouts)&&same(coachReverted.coachingReceipts,completed.coachingReceipts),'personal Coach exact undo and immutable actuals');
+            personalEvidence.mountedCoach={builder:true,actualWorkouts:6,review:true,cancel:true,committed:true,undo:true,recipeReady:true,historyUnchanged:true,sets:renewedPlan.weeks.map(w=>w.audit.workingSets)};
+            console.log('M3E_PLANNED_CUSTOM_CONTINUOUS_BUILDER',JSON.stringify(personalEvidence.mountedCoach));
         }finally{personalRoot.unmount();personalHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);

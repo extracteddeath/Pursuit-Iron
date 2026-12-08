@@ -51,4 +51,7 @@ export function WorkoutExerciseRail({ data, exIdx, onSelect, disabled = false })
     }) });
 }
 
-
+// Actual production 1111 WorkoutSession lineup, with only its factual inputs and selection callback injected.
+export function OriginalWorkoutLineup({data,exIdx,doneSets,totalSets,onSelect,disabled=false}) {
+    return _jsxs("aside", { className: "wpb-workout-side", "aria-label": "Workout exercise overview", "data-noswipe": true, children: [_jsxs("div", { className: "wpb-workout-side-heading", children: [_jsx("span", { children: "Session lineup" }), _jsxs("span", { className: "wpb-workout-side-total", children: [doneSets, " / ", totalSets, " sets"] })] }), _jsx("div", { className: "wpb-workout-side-list", children: data.map((item, i) => { const work = item.workingSets; const finished = item.completedSets; return (_jsxs(UiClickable, { type: "button", disabled, onClick: () => onSelect(i), className: "wpb-workout-side-item", "aria-current": i === exIdx ? "step" : undefined, "aria-label": `${item.name || "Exercise"}, ${finished} of ${work} working sets completed`, children: [_jsx("span", { className: "wpb-workout-side-index", children: finished > 0 && finished === work ? _jsx(Check, { size: 16 }) : i + 1 }), _jsxs("span", { className: "wpb-workout-side-copy", children: [_jsx("span", { className: "wpb-workout-side-name", children: item.name || "Exercise" }), _jsxs("span", { className: "wpb-workout-side-count", children: [finished, " / ", work, " sets"] })] })] }, `${item.id}:${i}`)); }) })] });
+}

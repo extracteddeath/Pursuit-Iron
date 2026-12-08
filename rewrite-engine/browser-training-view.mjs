@@ -12,7 +12,7 @@ import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
-import {WorkoutExerciseRail} from '../modules/workout-exercise-rail.js';
+import {WorkoutExerciseRail,OriginalWorkoutLineup} from '../modules/workout-exercise-rail.js';
 import {OriginalRestCard} from '../modules/workout-rest-actions.js';
 import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
@@ -2966,7 +2966,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
             screen.view.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
-            visibleRows.map((row,index)=>{
+            h('div',{className:'wpb-workout-scroll wpb-rewrite-workout-canvas'},
+                !focusMode&&h(OriginalWorkoutLineup,{data:railRows,exIdx:selectedWorkoutIndex,doneSets:completedWorking,totalSets:workingRows.length,onSelect:chooseWorkoutExercise,disabled:busy}),
+                h('div',{className:'wpb-rewrite-workout-rows'},visibleRows.map((row,index)=>{
                 const id=row.identity.exerciseId,first=visibleRows.findIndex(r=>r.identity.exerciseId===id)===index;
                 const previous=row.kind==='working'?active.rows.find(r=>r.kind==='working'&&r.status==='performed'&&
                     r.position===row.position-1&&r.identity.slotId===row.identity.slotId&&
@@ -3007,7 +3009,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true}));
-            }),
+            }))),
             h('details',{className:'wpb-m3-workout-rest-preferences','data-workout-rest-preferences':true},h('summary',null,'Rest alerts'),
                 typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
                     ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),

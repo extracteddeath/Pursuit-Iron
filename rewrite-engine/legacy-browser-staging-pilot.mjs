@@ -513,7 +513,11 @@ try{
                     const dock=document.querySelector('[data-workout-navigation]');
                     const controls=[header.querySelector('button'),...row.querySelectorAll('input,button'),
                         ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button'),...dock.querySelectorAll('button')];
-                    return {firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
+                    const lineup=logger.querySelector('.wpb-workout-side');
+                    const lineupShown=!!lineup&&getComputedStyle(lineup).display!=='none';
+                    return {lineupShown,lineupInside:!lineupShown||box(lineup).right<=innerWidth+1,
+                        lineupMatches:!!lineup&&lineup.querySelectorAll('button').length===logger.querySelectorAll('.wpb-ex-nav-step').length&&lineup.querySelector('[aria-current="step"]')?.getAttribute('aria-label')?.includes('working sets completed'),
+                        firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
                         aligned:getComputedStyle(row).display==='grid',inside:box(row).right<=box(logger).right+1,
                         firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.scrollWidth<=title.clientWidth,
                         finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled'),
@@ -530,6 +534,7 @@ try{
                     const layout=await measure();
                     assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader&&layout.clockInHeader&&layout.compactHeader&&layout.noIdleRest&&layout.nextExerciseNamed&&layout.dockInFlow&&layout.noCompetingPrimaryNav,JSON.stringify({width,layout}));
                     assert.ok(layout.firstFour.every(offset=>offset<=1)&&layout.minimumTouch>=48,JSON.stringify({width,layout}));
+                    assert.ok(layout.lineupMatches&&layout.lineupInside&&layout.lineupShown===(width>=800),JSON.stringify({width,layout}));
                     assert.ok(layout.firstSetBottom<=layout.viewportHeight,JSON.stringify({width,layout}));
                     layouts.push({width,...layout});
                     if(width!==393)await capture(page,route+'-active-workout-'+width);
@@ -615,12 +620,13 @@ try{
                         const dock=document.querySelector('[data-workout-navigation]'),card=dock?.querySelector('[data-rest-card]');
                         const main=document.querySelector('main'),box=el=>el.getBoundingClientRect();
                         const actions=[...(card?.querySelectorAll('.wpb-rest-actions button')??[])];
-                        return {cardInDock:!!card&&card.parentElement===dock,ring:!!card?.querySelector('.wpb-rest-ring svg'),
+                        const names=['Reduce rest by 15 seconds','Add 15 seconds to rest','Restart rest','Pause rest','Skip rest'];
+                        return {namedActions:names.every(name=>actions.some(el=>el.getAttribute('aria-label')===name&&!el.disabled)),cardInDock:!!card&&card.parentElement===dock,ring:!!card?.querySelector('.wpb-rest-ring svg'),
                             controls:actions.length,minimumTouch:Math.min(...actions.map(el=>Math.min(box(el).width,box(el).height))),
                             inside:actions.every(el=>box(el).left>=-1&&box(el).right<=innerWidth+1&&box(el).bottom<=innerHeight+1),
                             dockInFlow:box(dock).top>=box(main).bottom-1&&box(dock).bottom<=innerHeight+1};
                     });
-                    assert.ok(layout.cardInDock&&layout.ring&&layout.controls===5&&layout.minimumTouch>=47.9&&layout.inside&&layout.dockInFlow,JSON.stringify({width,layout}));
+                    assert.ok(layout.namedActions&&layout.cardInDock&&layout.ring&&layout.controls===5&&layout.minimumTouch>=47.9&&layout.inside&&layout.dockInFlow,JSON.stringify({width,layout}));
                     restLayouts.push({width,...layout});
                     await capture(page,'recommended-active-rest-'+width);
                 }

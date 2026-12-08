@@ -344,3 +344,10 @@
   .wpb-m3-finish-icon{display:block}
   .wpb-m3-finish{box-sizing:border-box;width:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min);padding:0}
 }
+
+/* Reuse the production lineup and its existing tablet grid; the rewritten
+   main pane remains the sole vertical scroll owner. */
+.wpb-rewrite-workout-rows{min-width:0;max-width:100%}
+#root .wpb .wpb-rewrite-workout-canvas{padding-inline:0!important}
+#root .wpb .wpb-rewrite-workout-canvas:not(:has(>.wpb-workout-side)){padding-block:0!important}
+@media(max-width:799px),(max-height:719px){#root .wpb .wpb-rewrite-workout-canvas{padding-block:0!important}}

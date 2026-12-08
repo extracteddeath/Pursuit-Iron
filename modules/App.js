@@ -45,6 +45,7 @@ import { encodeShareCode, decodeShareCode, isShareCode } from './program-code.js
 import { READINESS_CHOICES, readinessLabel, adjustWorkoutReadiness } from './workout-readiness.js';
 import { WorkoutExerciseNav, WorkingSetCountControl, SessionNoteEditor, WorkoutMachineInfoActions, selectNumericInput, dismissWorkoutNumericSelection } from './workout-session-controls.js';
 import { WorkoutRestActions, OriginalRestCard } from './workout-rest-actions.js';
+import { OriginalWorkoutLineup } from './workout-exercise-rail.js';
 import { OriginalSetHeader, OriginalSetControls, OriginalEffortChoices, OriginalWorkoutTools } from './original-workout-set-table.js';
 import { machineStartingReference, machineHistory, historyForMachineRecommendation, resolveMachineVariant, LEGACY_MACHINE_ID } from './next-engine/machine-instances.js';
 import { chooseWorkoutPhysicalMachine, seedMachineReferenceRows, createWorkoutPhysicalMachine, associateLegacyWorkoutMachine, withGymMachineConfig } from './workout-machine-runtime.js';
@@ -10698,7 +10699,7 @@ function WorkoutSession({ warmupCard = true, onSetWarmupCard, program: sourcePro
         focus && _jsx(UiClickable, { type: "button", onClick: () => setProgressionEdit(true), children: "Progression" }),
         injuryLog.some(item => !item.resolvedAt) && _jsx(UiClickable, { type: "button", onClick: openInjury, children: injuryLog.filter(item => !item.resolvedAt).length + " active injury · review lifts" })
     ] }),
-    !focus && !keyboardOpen && _jsxs("aside", { className: "wpb-workout-side", "aria-label": "Workout exercise overview", "data-noswipe": true, children: [_jsxs("div", { className: "wpb-workout-side-heading", children: [_jsx("span", { children: "Session lineup" }), _jsxs("span", { className: "wpb-workout-side-total", children: [doneSets, " / ", totalSets, " sets"] })] }), _jsx("div", { className: "wpb-workout-side-list", children: data.map((item, i) => { const sets = workOnly(item); const finished = sets.filter(s => s.done).length; return (_jsxs(UiClickable, { type: "button", onClick: () => goEx(i), className: "wpb-workout-side-item", "aria-current": i === exIdx ? "step" : undefined, "aria-label": `${EX_BY_ID[item.id]?.name || "Exercise"}, ${finished} of ${sets.length} working sets completed`, children: [_jsx("span", { className: "wpb-workout-side-index", children: finished > 0 && finished === sets.length ? _jsx(Check, { size: 16 }) : i + 1 }), _jsxs("span", { className: "wpb-workout-side-copy", children: [_jsx("span", { className: "wpb-workout-side-name", children: EX_BY_ID[item.id]?.name || "Exercise" }), _jsxs("span", { className: "wpb-workout-side-count", children: [finished, " / ", sets.length, " sets"] })] })] }, `${item.id}:${i}`)); }) })] }), warmupCard && showWarmup && exIdx === 0 && doneSets === 0 && (() => {
+    !focus && !keyboardOpen && _jsx(OriginalWorkoutLineup, { data: data.map(item => { const sets=workOnly(item); return {id:item.id,name:EX_BY_ID[item.id]?.name,workingSets:sets.length,completedSets:sets.filter(s=>s.done).length}; }), exIdx, doneSets, totalSets, onSelect:goEx }), warmupCard && showWarmup && exIdx === 0 && doneSets === 0 && (() => {
                             const moves = warmupRoutine(day);
                             if (!moves)
                                 return null;

@@ -5,6 +5,7 @@ import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Ac
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
+import {ordinaryPendingTargetEditable} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -623,7 +624,32 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
         controls('load','Weight',busy||readOnlyLoad||!known),controls('reps','Reps',busy),
         !known&&!readOnlyLoad&&h('p',null,'Weight increments need verified stock. Enter the actual weight directly.'));
 }
-function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock}){
+function PendingTargetEditor({row,stock,busy,onSave}){
+    const [open,setOpen]=useState(false);
+    const [issue,setIssue]=useState('');
+    const close=()=>{setOpen(false);setIssue('');};
+    const submit=event=>{
+        event.preventDefault();const f=new FormData(event.currentTarget);
+        const q={load:Number(f.get('targetLoad')),reps:Number(f.get('targetReps')),rir:f.get('targetRir')===''?null:Number(f.get('targetRir')),
+            restSeconds:Number(f.get('targetRest')),unit:row.target.unit};
+        if(!stock.loads.includes(loadHundredths(q.load))){setIssue('Choose a weight available on this exact equipment.');return;}
+        if(['load','reps','rir','restSeconds','unit'].every(k=>row.target[k]===q[k])){setIssue('Change at least one target.');return;}
+        onSave(row.id,q);close();
+    };
+    return h('div',{'data-pending-target-editor':row.id},
+        !open?action('Edit set target',()=>setOpen(true),busy,'text'):
+            h('form',{'data-pending-target-form':row.id,className:'wpb-rewrite-card',onSubmit:submit},
+                h('p',null,'Original prescription: '+target(row.issuedTarget)+' · '+row.issuedTarget.restSeconds+'s rest.'),
+                h('p',null,'Change only this pending set. The original prescription and saved program stay unchanged. Manual targets are not treated as ordinary progression evidence.'),
+                h('label',null,'Target load ('+row.target.unit+')',h(UiField,{type:'number',name:'targetLoad',min:0,max:10000,step:'0.01',required:true,defaultValue:row.target.load,disabled:busy})),
+                h('label',null,'Target reps',h(UiField,{type:'number',name:'targetReps',min:1,max:100,step:1,required:true,defaultValue:row.target.reps,disabled:busy})),
+                h('label',null,'Target RIR (optional)',h(UiField,{type:'number',name:'targetRir',min:0,max:10,step:1,defaultValue:row.target.rir??'',disabled:busy})),
+                h('label',null,'Rest after set (seconds)',h(UiField,{type:'number',name:'targetRest',min:0,max:900,step:1,required:true,defaultValue:row.target.restSeconds,disabled:busy})),
+                issue&&h('p',{role:'alert'},issue),
+                action('Apply manual set target',undefined,busy,'primary',{type:'submit'}),
+                action('Cancel target edit',close,busy,'text',{type:'button'})));
+}
+function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock}){
     const optionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
@@ -651,6 +677,7 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
             'Last · '+target(last.actual)+' · '+new Date(last.finishedAt).toLocaleDateString()+
                 (last.actual.pain?' · pain reported':''):'No verified matching previous set'+(lastLimited?' in reviewed history':'')),
         previous&&h('p',{'data-previous-set-rir':true,className:'wpb-rewrite-support'},'Previous set RIR: '+(previous.actual.rir??'Not recorded')),
+        row.target.owner==='manual'&&h(UiTag,null,'Manual target'),
         row.status!=='pending'&&h(UiTag,null,label(row.status)),
         done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
         groupBlocked&&h('p',{'data-group-order-blocked':true},'Complete or skip the next set in the exercise sequence first.'),
@@ -696,6 +723,8 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
                 row.status==='pending'&&action(row.kind==='extension'?'Stop extensions':'Skip set',
                     ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy,'text'))),
         ),
+        targetEditable&&!groupBlocked&&!extensionBlocked&&(activeRow||optionsOpen)&&actualStock?.unit===row.target.unit&&actualStock.loads?.length>0&&
+            h(PendingTargetEditor,{key:JSON.stringify(row.target),row,stock:actualStock,busy,onSave:onEditTarget}),
         row.kind!=='extension'&&(done||row.status==='skipped')&&action('Undo set',()=>onEvent('undo',row.id),busy||undoBlocked));
 }
 const metricNames={heaviestLoad:'Heaviest load',estimated1RM:'Estimated 1RM',totalLoadVolume:'Total load volume',
@@ -2656,6 +2685,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setPage('Home');setPreview(null);setEquipment(null);
         }
     });
+    const editWorkoutTarget=(rowId,target)=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_pending',rowId,target}));
     const loadWorkoutAdvice=slotId=>run(()=>session.reviewWorkoutAdvice({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,slotId}),result=>{
         if(result.status==='workout_advice_ready')setWorkoutAdvice(result);
@@ -3335,7 +3365,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
                     firstSlot&&h(OriginalSetHeader,{expressive:true,targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,disabled:busy}),
-                    h(WorkoutRow,{row,busy,onEvent:event,activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
+                    h(WorkoutRow,{row,busy,onEvent:event,onEditTarget:editWorkoutTarget,targetEditable:ordinaryPendingTargetEditable(active,row),activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,

@@ -81,7 +81,7 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
-        let automaticFixture,durableRestEvidence,calculatorEvidence,originalWorkoutToolsEvidence,stockStepperEvidence,durationEvidence,scopeComparisonEvidence;
+        let automaticFixture,durableRestEvidence,calculatorEvidence,originalWorkoutToolsEvidence,stockStepperEvidence,durationEvidence,scopeComparisonEvidence,pendingEditEvidence;
         // Exercise the actual automatic builder form, not the explicit
         // fixture above. Match a validated novice/full-body intent.
         {
@@ -899,6 +899,25 @@ export async function runBrowserWorkspacePilot(){
                 'original rest controls persist only timer state');
             durableRestEvidence={paused:true,restarted:true,resumed:true,maximum,rowsUnchanged:true};
             console.log('ORIGINAL_DURABLE_REST_ACCEPTANCE',JSON.stringify(durableRestEvidence));
+            const pending=resumed.activeWorkout.rows.find(r=>r.status==='pending'&&r.kind==='working');
+            check(pending,'pending ordinary target fixture');
+            const editor=await waitFor(()=>rowElement(pending.id)?.querySelector('[data-pending-target-editor] button:not(:disabled)'),'pending target editor');
+            editor.click();
+            const targetForm=await waitFor(()=>rowElement(pending.id)?.querySelector('[data-pending-target-form]'),'manual target form');
+            targetForm.elements.targetReps.value=String(pending.target.reps===100?99:pending.target.reps+1);
+            check(same(resumed,await store.read()),'editing a target draft does not write');
+            const bad=await visual.event({workspaceRevision:resumed.revision,workoutRevision:resumed.activeWorkout.revision,type:'edit_pending',rowId:pending.id,
+                target:{load:9999.99,reps:8,rir:2,unit:pending.target.unit,restSeconds:90}});
+            check(bad.reason==='PENDING_TARGET_REQUIRES_EXACT_STOCK'&&same(resumed,await store.read()),'unavailable weight refused before persistence');
+            targetForm.requestSubmit();
+            await waitFor(()=>rowElement(pending.id)?.textContent.includes('Manual target')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','committed manual pending target');
+            const edited=await store.read(),newRow=edited.activeWorkout.rows.find(r=>r.id===pending.id);
+            check(edited.revision===resumed.revision+1&&newRow.target.owner==='manual'&&newRow.target.reps===(pending.target.reps===100?99:pending.target.reps+1)&&
+                same(newRow.issuedTarget,pending.issuedTarget)&&same(edited.activeWorkout.issuance,resumed.activeWorkout.issuance)&&
+                same(edited.activeWorkout.rows.filter(r=>r.id!==pending.id),resumed.activeWorkout.rows.filter(r=>r.id!==pending.id))&&
+                same(edited.activeWorkout.timer,resumed.activeWorkout.timer)&&same(edited.plans,resumed.plans)&&same(edited.coachingReceipts,resumed.coachingReceipts),
+                'one pending manual target, original issuance and protected data unchanged');
+            pendingEditEvidence={rowId:pending.id,originalPreserved:true,otherRowsUnchanged:true,timerUnchanged:true,stockRefused:true,sourceUnchanged:true};
         }finally{root.unmount();host.remove();}
 
         w=await store.read();
@@ -1193,7 +1212,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

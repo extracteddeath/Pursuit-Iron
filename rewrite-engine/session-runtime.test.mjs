@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
 const identity=slotId=>({slotId,exerciseId:slotId==='a'?'db_curl':'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:slotId==='a'?'db-a':'cable-a',attachmentId:'none'});
@@ -169,4 +169,22 @@ test('receipt publication partitions mixed physical scopes without inventing act
     assert.equal(curl.flatMap(r=>r.sets).filter(x=>x.omissionReason==='OTHER_EQUIPMENT').length,3);
     assert.equal(result.receipts.find(r=>r.identity.slotId==='b').mixedEquipment,undefined);
     assert.equal(result.warmupReceipts.length,1);
+});
+
+
+test('ordinary pending target editor validates exact stock, restricts specialized work, and retains original issuance',()=>{
+    const s=start(),row=s.rows[1],stock={unit:'lb',loads:[3500,4000]};
+    const q={...actual(40,9),restSeconds:120};
+    assert.equal(reviewOrdinaryPendingTarget(s,row.id,q,stock).status,'pending_target_review');
+    assert.equal(reviewOrdinaryPendingTarget(s,row.id,{...q,load:37.5},stock).reason,'PENDING_TARGET_REQUIRES_EXACT_STOCK');
+    assert.equal(reviewOrdinaryPendingTarget(s,row.id,{...q,owner:'prescription'},stock).reason,'INVALID_PENDING_EDIT');
+    const edited=apply(s,'edit_pending',{rowId:row.id,target:q});
+    assert.deepEqual(edited.issuance,s.issuance);assert.deepEqual(edited.rows[1].issuedTarget,row.issuedTarget);
+    assert.deepEqual(edited.rows.filter(r=>r.id!==row.id),s.rows.filter(r=>r.id!==row.id));
+    assert.deepEqual(restoreWorkout(edited).state,edited);
+    assert.equal(reviewOrdinaryPendingTarget(edited,row.id,q,stock).reason,'PENDING_TARGET_UNCHANGED');
+    const done=apply(edited,'complete',{rowId:row.id,actual:actual(40,9)});
+    assert.equal(reviewOrdinaryPendingTarget(done,row.id,q,stock).reason,'PENDING_TARGET_REQUIRES_SPECIALIZED_REVIEW');
+    const protectedState=structuredClone(s);protectedState.issuance.exercises[0].strengthScheme={};
+    assert.equal(reviewOrdinaryPendingTarget(protectedState,row.id,q,stock).reason,'PENDING_TARGET_REQUIRES_SPECIALIZED_REVIEW');
 });

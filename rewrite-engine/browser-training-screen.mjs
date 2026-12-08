@@ -7,6 +7,7 @@ import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {timerIdentity} from './workout-clock.mjs';
+import {reviewOrdinaryPendingTarget} from './session-runtime.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
@@ -780,19 +781,26 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        event:({workspaceRevision,workoutRevision,type,rowId,actual}={})=>exclusive(async()=>{
+        event:({workspaceRevision,workoutRevision,type,rowId,actual,target}={})=>exclusive(async()=>{
             await read();
             const active=screen?.view?.activeWorkout;
             if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                 return refuse('WORKOUT_VIEW_STALE');
-            if(!['complete','skip','undo','finish','edit_actual','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(type))
+            if(!['complete','skip','undo','finish','edit_actual','edit_pending','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(type))
                 return refuse('TRAINING_SCREEN_EVENT_UNSUPPORTED');
+            let reviewedTarget;
+            if(type==='edit_pending'){
+                const row=active.rows.find(r=>r.id===rowId);
+                const review=reviewOrdinaryPendingTarget(active,rowId,target,screen.view.actualEntryStock?.bySlotId?.[row?.identity.slotId]);
+                if(review.status!=='pending_target_review')return review;
+                reviewedTarget=review.target;
+            }else if(target!==undefined)return refuse('UNEXPECTED_PENDING_TARGET');
             const sample=clock(),projection=await controller.reviewClock(sample);
             if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
             const request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
                 id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
                 type,at:projection.logicalNow,...(rowId!==undefined?{rowId}:{}),
-                ...(actual!==undefined?{actual:structuredClone(actual)}:{})}};
+                ...(actual!==undefined?{actual:structuredClone(actual)}:{}),...(reviewedTarget?{target:reviewedTarget}:{})}};
             const result=await controller.event(request);
             if(result.status==='training_ready')await read();
             return result;

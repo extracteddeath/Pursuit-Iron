@@ -226,6 +226,30 @@ function retainedRestMaximum(state){
     }
     return r.status==='session_ready'&&timerIdentity(r.state)===timerIdentity(state)?maximum:null;
 }
+// New browser-authored target edits use a deliberately narrower boundary than
+// historical replay: existing recorded edit_pending events remain valid.
+export function ordinaryPendingTargetEditable(state,row){
+    if(state?.status!=='active'||!row||row.status!=='pending'||!['working','warmup'].includes(row.kind)||
+        state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
+        groupFor(state,row.id)||state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))return false;
+    const issued=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId);
+    return !!issued&&!issued.technique&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&
+        !issued.legacyAdvancedIssuance&&!issued.temporaryLoad&&!issued.interruptionReturn&&!issued.manualEffort&&
+        !row.issuedTarget.repBridge&&!row.issuedTarget.amrap&&!row.issuedTarget.percentage&&!row.issuedTarget.failure&&
+        !state.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='extension');
+}
+export function reviewOrdinaryPendingTarget(state,rowId,target,stock){
+    const row=state?.rows.find(r=>r.id===rowId);
+    if(!ordinaryPendingTargetEditable(state,row))return refuse('PENDING_TARGET_REQUIRES_SPECIALIZED_REVIEW');
+    if(!target||Object.keys(target).sort().join(',')!=='load,reps,restSeconds,rir,unit'||
+        !validActual(target)||target.unit!==row.issuedTarget.unit||!int(target.restSeconds,0,900))
+        return refuse('INVALID_PENDING_EDIT');
+    const hundredths=loadHundredths(target.load);
+    if(stock?.unit!==target.unit||!Array.isArray(stock.loads)||!stock.loads.includes(hundredths))
+        return refuse('PENDING_TARGET_REQUIRES_EXACT_STOCK');
+    if(['load','reps','rir','restSeconds','unit'].every(k=>row.target[k]===target[k]))return refuse('PENDING_TARGET_UNCHANGED');
+    return {status:'pending_target_review',target:structuredClone(target)};
+}
 export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
 function reduceWorkoutInternal(state,event,retainedMaximum){
     if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||

@@ -2151,6 +2151,15 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     continuous.operation='create_continuous';continuous.newPlanId='custom-coach';
     continuous.configuration=continuousPreset('auto_coach',{phase:false}).configuration;
     continuous.construction.input.phases[0].weeks=2;
+    // Assert the explicit compiler does not silently discard the
+    // transient exact-maintenance signal before the construction kernel.
+    const {compileCyclePolicy}=await import('./phase-policy.mjs');
+    const policyProbe=compileCyclePolicy({...continuous.construction.input,retainProtectedPredecessor:true,retainExactMaintenancePredecessor:true});
+    assert.equal(policyProbe.status,'policy_compiled',JSON.stringify(policyProbe));
+    assert.equal(policyProbe.contract.retainExactMaintenancePredecessor,true);
+    const unscopedProbe=compileCyclePolicy({...continuous.construction.input,retainExactMaintenancePredecessor:true});
+    assert.equal(unscopedProbe.status,'policy_compiled');
+    assert.equal(unscopedProbe.contract.retainExactMaintenancePredecessor,false);
     let coach=structuredClone(before);
     const made=await reviewPlanOperation(coach,continuous);
     assert.equal(made.status,'operation_review',JSON.stringify(made));

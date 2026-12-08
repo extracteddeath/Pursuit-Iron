@@ -128,7 +128,9 @@ export function compileCyclePolicy(input){
         catalog:input.catalog,equipment:input.equipment,allowBodyweight:input.allowBodyweight,
         excludedExerciseIds:input.excludedExerciseIds,predecessorWeek:input.predecessorWeek,
         retentionWeeks:input.retentionWeeks,lockedWeeks:input.lockedWeeks,swapRetentionWeeks:input.swapRetentionWeeks,
-        retainProtectedPredecessor:input.retainProtectedPredecessor===true,carryPairPredecessor:input.carryPairPredecessor===true,blocks}};
+        retainProtectedPredecessor:input.retainProtectedPredecessor===true,
+        retainExactMaintenancePredecessor:input.retainProtectedPredecessor===true&&input.retainExactMaintenancePredecessor===true,
+        carryPairPredecessor:input.carryPairPredecessor===true,blocks}};
 }
 export function planCycle(input){
     const policy=compileCyclePolicy(input);

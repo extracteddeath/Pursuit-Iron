@@ -1781,21 +1781,37 @@ export async function runBrowserWorkspacePilot(){
                 if(probe.status==='operation_review'){partner=candidate;break;}
             }
             check(partner&&same(pairBefore,await store.read()),'eligible personal fixed pair probe is read only');
-            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            // The preceding suffix operations used the screen command adapter
+            // directly, outside the mounted React run() state refresh. Prove
+            // the selected durable plan, then reopen the actual screen so its
+            // rendered roster comes from the new revision rather than stale
+            // props from the earlier replacement undo.
+            const pairRead=await personalSession.read();
+            check(pairRead.status==='training_screen_ready'&&pairRead.selectedPlanId===pairSource.id&&
+                pairRead.workspaceRevision===pairBefore.revision&&same(pairRead.view.plan,pairSource),
+                'personal pairing reopened exact durable plan '+JSON.stringify({status:pairRead.status,selected:pairRead.selectedPlanId,revision:pairRead.workspaceRevision,expected:pairBefore.revision}));
+            const priorMain=personalHost.querySelector('main');
+            personalRoot.render(createElement(RewriteTrainingScreen,{key:'mounted-personal-pair',session:personalSession}));
+            await waitPersonal(()=>personalHost.querySelector('main')!==priorMain&&personalHost.querySelector('main')?.getAttribute('aria-busy')==='false','fresh personal plan screen');
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(personalHost,'Program');
             const changePairSelect=(select,value)=>{
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,value);
                 select.dispatchEvent(new Event('change',{bubbles:true}));
             };
             const weekSelect=await waitPersonal(()=>personalHost.querySelector('[data-program-edit-week]:not(:disabled)'),'personal pair week selector');
             if(weekSelect.value!==pairWeek.id)changePairSelect(weekSelect,pairWeek.id);
-            const pairEditor=await waitPersonal(()=>personalHost.querySelector('[data-exercise-pair-editor]'),'personal fixed pair editor');
+            const pairEditor=await waitPersonal(()=>[...personalHost.querySelectorAll('[data-exercise-pair-editor]')].find(el=>el.querySelector('summary')?.textContent==='Edit exercise pairs · Week '+pairWeek.absoluteWeek),'personal fixed pair editor');
             pairEditor.open=true;
-            const field=title=>[...pairEditor.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('select');
-            changePairSelect(field('Workout'),pairDay.dayId);
-            await waitPersonal(()=>[...field('First exercise').options].some(o=>o.value===personalRow.slotId&&o.textContent.includes(personalName)),'personal name in pair member selector');
+            const field=title=>[...personalHost.querySelectorAll('[data-exercise-pair-editor] label')].find(l=>l.firstChild?.textContent===title)?.querySelector('select');
+            const workoutSelect=await waitPersonal(()=>field('Workout'),'pair workout selector');
+            if(workoutSelect.value!==pairDay.dayId)changePairSelect(workoutSelect,pairDay.dayId);
+            await waitPersonal(()=>[...field('First exercise')?.options??[]].some(o=>o.value===personalRow.slotId&&o.textContent.includes(personalName)),'personal name in pair member selector');
             changePairSelect(field('First exercise'),personalRow.slotId);
+            await waitPersonal(()=>field('First exercise')?.value===personalRow.slotId,'first personal member selected');
             changePairSelect(field('Second exercise'),partner.slotId);
+            await waitPersonal(()=>field('Second exercise')?.value===partner.slotId,'second personal member selected');
             changePairSelect(field('Scope'),'week');
+            await waitPersonal(()=>field('Scope')?.value==='week','personal week scope selected');
             (await waitPersonal(()=>personalButton('Review pair change'),'personal fixed pair review button')).click();
             const pairReview=await waitPersonal(()=>personalHost.querySelector('[data-pair-edit-review]'),'mounted personal pair review');
             check(pairReview.textContent.includes(personalName)&&pairReview.textContent.includes('Reviewed order:')&&same(pairBefore,await store.read()),'personal pair reviewed name and read-only state');
@@ -1812,7 +1828,7 @@ export async function runBrowserWorkspacePilot(){
                 same(pairSaved.finishedWorkouts,pairBefore.finishedWorkouts)&&same(pairSaved.coachingReceipts,pairBefore.coachingReceipts)&&
                 same(pairSaved.plans.filter(p=>p.id!==pairSource.id),pairBefore.plans.filter(p=>p.id!==pairSource.id))&&
                 (await restoreSavedConstruction(paired,EXERCISES)).status==='saved_construction_ready','mounted personal pair exact scope, dose, history and recipe');
-            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(personalHost,'Plan');
             await waitPersonal(()=>[...personalHost.querySelectorAll('[data-planned-pair]')].some(e=>e.textContent.includes(personalName)),'personal name in Plan pair summary');
             (await waitPersonal(()=>personalButton('Undo last plan change'),'undo personal pair')).click();
             await waitPersonal(()=>!personalButton('Undo last plan change')&&personalHost.querySelector('main')?.getAttribute('aria-busy')==='false','personal pair undone');

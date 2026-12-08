@@ -28,6 +28,14 @@ const goalScope=s=>{
     catch{return false;}
 };
 const goalLoad=x=>finite(x)&&x>0&&x<=10000;
+// Personal exercise definitions are a durable, separately reviewed library.
+// They are not executable catalog entries until a separate audited mapping
+// establishes programming, equipment and loading provenance.
+const customId=x=>typeof x==='string'&&/^custom:[A-Za-z0-9_.:-]{1,150}$/.test(x);
+const customName=x=>typeof x==='string'&&x===x.trim()&&x.length>0&&x.length<=80&&!/[\u0000-\u001f\u007f]/.test(x);
+const customNotes=x=>typeof x==='string'&&x.length<=2000&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(x);
+const customDefinition=v=>fields(v,['exerciseId','name','baseExerciseId','notes','archived'])&&customId(v.exerciseId)&&
+    customName(v.name)&&key(v.baseExerciseId)&&!customId(v.baseExerciseId)&&customNotes(v.notes)&&typeof v.archived==='boolean';
 // Incumbent goals were scalars keyed by exercise, converted together with
 // the saved display unit. They have no machine or attachment provenance.
 // Read only the immutable materialized archive, never incumbent localStorage.
@@ -59,7 +67,7 @@ const lengthSites=new Set(['waist','chest','arms','thighs','hips','shoulders','c
 const knownDimension=s=>s==='body_fat'?'ratio':lengthSites.has(s)?'length':null;
 export function trainingProfileIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
-    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map();let settings=blank(),previous=null,at=0;
+    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map();let settings=blank(),previous=null,at=0;
     for(const e of events){
         if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
             return fail('INVALID_PROFILE_EVENT');
@@ -91,6 +99,15 @@ export function trainingProfileIndex(events=[]){
                 bodyScopes.set(v.site,d);
             }else if(!fields(v,['measurementId'])||prior?.type!=='body_measurement')return fail('INVALID_BODY_MEASUREMENT_REMOVAL');
             bodyMeasurements.set(v.measurementId,e);
+        }else if(e.type==='custom_exercise'){
+            const v=e.value,prior=customExercises.get(v?.exerciseId);
+            if(!customDefinition(v)||e.previousEventId!==(prior?.id??null)||!prior&&v.archived||
+                prior&&v.baseExerciseId!==prior.value.baseExerciseId)
+                return fail('INVALID_CUSTOM_EXERCISE_LINEAGE');
+            if(!v.archived&&[...customExercises.values()].some(x=>x.value.exerciseId!==v.exerciseId&&!x.value.archived&&
+                x.value.name.toLowerCase()===v.name.toLowerCase()))
+                return fail('DUPLICATE_CUSTOM_EXERCISE_NAME');
+            customExercises.set(v.exerciseId,e);
         }else if(e.type==='exercise_goal'){
             const v=e.value,prior=goals.get(v?.scope);
             if(!fields(v,['scope','targetLoad'])||!goalScope(v.scope)||
@@ -112,7 +129,7 @@ export function trainingProfileIndex(events=[]){
         dates.add(k);scopes.set(e.site,d);
     }
     body.sort((a,b)=>a.observedAt-b.observedAt||a.site.localeCompare(b.site));
-    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
+    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
 }
 function ageAt(birth,asOf){
     if(!birth)return null;
@@ -130,7 +147,7 @@ export function readTrainingProfile(workspace,asOf){
     const useOverride=!!settings.bodyWeightOverride&&(!latest||latest.observedAt<=index.profileAt);
     const weight=useOverride?settings.bodyWeightOverride:latest?.mass??null;
     return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,profileEventId:index.profileEventId,
-        weights:index.weights,bodyMeasurements:index.bodyMeasurements,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
+        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
         age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
 }
 // A weigh-in is historical observed mass. A scalar profile value is not a
@@ -188,6 +205,18 @@ export async function applyProfileEvent(workspace,request){
         if(existing)return await fingerprint(existing)===await fingerprint(e)?{status:'profile_already_applied',workspace}:fail('PROFILE_EVENT_ID_CONFLICT');
         if(e.id.startsWith('legacy-profile:'))return fail('RESERVED_LEGACY_PROFILE_EVENT_ID');
         if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+        if(e.type==='custom_exercise'){
+            if(workspace.activeWorkout)return fail('CUSTOM_EXERCISE_ACTIVE_WORKOUT_LOCK');
+            if(!customDefinition(e.value))return fail('INVALID_CUSTOM_EXERCISE_LINEAGE');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const prior=index.customExercises.find(x=>x.exerciseId===e.value.exerciseId);
+            if(!prior&&!EXERCISES.some(x=>x.id===e.value.baseExerciseId))return fail('CUSTOM_EXERCISE_REFERENCE_REQUIRED');
+            if(!e.value.archived&&EXERCISES.some(x=>x.name.toLowerCase()===e.value.name.toLowerCase()))
+                return fail('CUSTOM_EXERCISE_CANONICAL_NAME_CONFLICT');
+            if(!prior&&[...(workspace.plans??[])].some(p=>[...(p.archivedBlocks??[]).flatMap(b=>b.weeks),...(p.weeks??[])].some(w=>
+                w.sessions.some(s=>s.exercises.some(x=>x.exerciseId===e.value.exerciseId)))))
+                return fail('CUSTOM_EXERCISE_ID_ALREADY_USED');
+        }
         const next=[...index.events,clone(e)],review=trainingProfileIndex(next);
         if(review.status!=='training_profile_index_ready')return review;
         return {status:'profile_event_ready',workspace:{...clone(workspace),revision:workspace.revision+1,profileEvents:next}};

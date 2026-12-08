@@ -151,6 +151,40 @@ function ScopedExerciseGoal({scope,goal,record,busy,locked,review,onReview,onAcc
             action('Review exercise goal',undefined,busy,'tonal',{type:'submit'}),
             targetLoad!==null&&action('Remove exercise goal',()=>onReview({scope:scope.id,targetLoad:null},goal.eventId),busy,'text')));
 }
+function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onReview,onAccept,onCancel}){
+    const [mode,setMode]=useState(null),[name,setName]=useState(''),[base,setBase]=useState(''),[notes,setNotes]=useState(''),[archived,setArchived]=useState(false);
+    const existing=definitions?.find(x=>x.exerciseId===mode);
+    const begin=x=>{setMode(x?.exerciseId??'new');setName(x?.name??'');setBase(x?.baseExerciseId??'');setNotes(x?.notes??'');};
+    const stop=()=>{setMode(null);onCancel();};
+    const disabled=busy||locked||!!review;
+    const changed=!existing||name.trim()!==existing.name||notes!==existing.notes;
+    return h('details',{'data-custom-exercise-library':true},h('summary',null,'Custom exercise definitions'),
+        h('p',null,'Save your personal exercise name, reference movement and setup notes. Definitions are not yet selectable for programming or logging; the verified engine catalog and existing history remain unchanged.'),
+        !definitions?action('Load custom definitions',onLoad,busy,'tonal'):
+            h('div',null,
+                h('label',null,h(UiField,{type:'checkbox',checked:archived,onChange:e=>setArchived(e.target.checked)}),'Show archived definitions'),
+                action('Create custom definition',()=>begin(null),disabled||!!mode,'tonal'),
+                definitions.filter(x=>archived||!x.archived).map(x=>h(UiCard,{key:x.exerciseId,className:'wpb-rewrite-card','data-custom-definition':x.exerciseId},
+                    h('strong',null,x.name),h('p',null,'Reference: '+exerciseName(x.baseExerciseId)+(x.archived?' · Archived':'')),
+                    x.notes&&h('p',null,x.notes),
+                    action('Edit definition',()=>begin(x),disabled||!!mode,'text'),
+                    action(x.archived?'Review restore definition':'Review archive definition',()=>onReview({exerciseId:x.exerciseId,name:x.name,baseExerciseId:x.baseExerciseId,notes:x.notes,archived:!x.archived},x.eventId),disabled||!!mode,'text'))),
+                mode&&h('form',{'data-custom-definition-form':true,onSubmit:e=>{e.preventDefault();if(name.trim()&&base&&changed&&!disabled)onReview({
+                    ...(existing?{exerciseId:existing.exerciseId}:{}),name:name.trim(),baseExerciseId:base,notes,archived:existing?.archived??false},existing?.eventId??null);}},
+                    h('label',null,'Custom exercise name',h(UiField,{name:'customExerciseName',value:name,maxLength:80,disabled,onChange:e=>setName(e.target.value)})),
+                    h('label',null,'Reference movement',h(UiField,{as:'select',name:'customExerciseBase',value:base,disabled:disabled||!!existing,onChange:e=>setBase(e.target.value)},
+                        h('option',{value:''},'Choose canonical reference'),[...EXERCISES].sort((a,b)=>a.name.localeCompare(b.name)).map(e=>h('option',{key:e.id,value:e.id},e.name)))),
+                    h('label',null,'Setup notes',h(UiField,{as:'textarea',name:'customExerciseNotes',value:notes,maxLength:2000,disabled,onChange:e=>setNotes(e.target.value)})),
+                    action('Review custom definition',undefined,disabled||!name.trim()||!base||!changed,'primary',{type:'submit'}),
+                    action('Discard definition edits',stop,busy,'text',{type:'button'})),
+                review&&h('div',{'data-custom-definition-review':true},
+                    h('h3',null,'Review personal definition'),
+                    h('p',null,review.proposal.request.event.value.name+' · '+exerciseName(review.proposal.request.event.value.baseExerciseId)),
+                    h('p',null,review.proposal.request.event.value.archived?'Archive without deleting its identity or revision history.':'Save the reviewed name and setup notes; no program or workout changes.'),
+                    h('p',null,review.proposal.request.event.value.notes),
+                    action('Save reviewed definition',async()=>{await onAccept();setMode(null);},busy,'primary'),
+                    action('Cancel definition review',onCancel,busy,'text'))));
+}
 function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
@@ -2843,7 +2877,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(result.status==='profile_change_review')setProfileChange(result);
     });
     const acceptProfileChange=()=>run(()=>session.acceptProfileChange({
-        fingerprint:profileChange.approvalFingerprint,accepted:true,displayUnit:profile.displayUnit}),result=>{
+        fingerprint:profileChange.approvalFingerprint,accepted:true,displayUnit:profile?.displayUnit??'lb'}),result=>{
         if(['profile_event_ready','profile_already_applied'].includes(result.status)){
             setProfile(result.dashboard?.status==='profile_dashboard_ready'?result.dashboard:null);
             setProfileChange(null);setStrength(null);setMessage('Profile updated.');
@@ -3276,6 +3310,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 all:{disabled:busy,'data-rewrite-destination':'Settings'}
             }
         }),
+        page==='Exercises'&&screen&&h(CustomExerciseDefinitions,{
+            definitions:profile?.workspaceRevision===screen.workspaceRevision?profile.profile.customExercises:null,
+            review:profileChange?.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision&&profileChange.proposal.request.event.type==='custom_exercise'?profileChange:null,
+            busy,locked:!!screen.selectionLocked,onLoad:()=>loadProfile('lb',false),onReview:(value,previous)=>reviewProfileChange('custom_exercise',value,previous),onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null)}),
         page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,plan:v?.plan,busy,
             performance:dashboard?.workspaceRevision===screen?.workspaceRevision?dashboard:null,
             goalLocked:!!screen?.selectionLocked,

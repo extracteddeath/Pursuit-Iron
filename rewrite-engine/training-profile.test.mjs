@@ -159,3 +159,34 @@ test('archived exercise goals remain read-only and require an explicit same-unit
     const corrupt=structuredClone(w);corrupt.legacyLibraryStage.archive.store='{}';assert.equal((await readArchivedExerciseGoals(corrupt)).reason,'ARCHIVED_GOAL_SOURCE_MISMATCH');
     const absent=await readArchivedExerciseGoals(initial);assert.deepEqual(absent.goals,[]);
 });
+
+
+test('custom exercise definitions are revision-bound durable reference records, not executable catalog mutations',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const catalog=await fingerprint(EXERCISES),source=structuredClone(initial);
+    let saved=structuredClone(source);
+    const store={async read(){return structuredClone(saved);},async compareAndSwap(expected,next){
+        if(expected.revision!==saved.revision||expected.fingerprint!==await fingerprint(saved)||next.revision!==saved.revision+1)return false;
+        saved=structuredClone(next);return true;}};
+    const definition={exerciseId:'custom:press-1',name:'Personal press setup',baseExerciseId:'barbell_bench',notes:'Seat setting 3',archived:false};
+    const request=(id,value,previousEventId=null)=>({expectedWorkspaceRevision:saved.revision,event:event(id,'custom_exercise','2026-12-01',previousEventId,value)});
+    const create=request('create-custom',definition);
+    const preview=await applyProfileEvent(saved,create);
+    assert.equal(preview.status,'profile_event_ready');assert.deepEqual(saved,source);
+    assert.equal((await commitProfileEvent(store,create)).status,'profile_event_ready');
+    assert.equal((await commitProfileEvent(store,create)).status,'profile_already_applied');
+    assert.equal((await applyProfileEvent(saved,request('unknown',{...definition,exerciseId:'custom:unknown',baseExerciseId:'unknown'}))).reason,'CUSTOM_EXERCISE_REFERENCE_REQUIRED');
+    assert.equal((await applyProfileEvent(saved,request('duplicate',{...definition,exerciseId:'custom:duplicate',name:definition.name.toUpperCase()}))).reason,'DUPLICATE_CUSTOM_EXERCISE_NAME');
+    assert.equal((await applyProfileEvent(saved,request('wrong-lineage',{...definition,name:'Renamed'}))).reason,'INVALID_CUSTOM_EXERCISE_LINEAGE');
+    assert.equal((await applyProfileEvent(saved,request('swap-reference',{...definition,baseExerciseId:'back_squat'},'create-custom'))).reason,'INVALID_CUSTOM_EXERCISE_LINEAGE');
+    const changed={...definition,name:'Personal press setup B',notes:'Seat setting 4'};
+    assert.equal((await commitProfileEvent(store,request('edit-custom',changed,'create-custom'))).status,'profile_event_ready');
+    assert.equal((await commitProfileEvent(store,request('archive-custom',{...changed,archived:true},'edit-custom'))).status,'profile_event_ready');
+    assert.equal(trainingProfileIndex(saved.profileEvents).customExercises[0].archived,true);
+    assert.equal((await commitProfileEvent(store,request('restore-custom',changed,'archive-custom'))).status,'profile_event_ready');
+    const projection=readTrainingProfile(saved,date('2026-12-02'));
+    assert.deepEqual(projection.customExercises,[{...changed,eventId:'restore-custom'}]);
+    assert.equal(saved.profileEvents.length,4);assert.deepEqual(saved.history,source.history);assert.deepEqual(saved.plans,source.plans);
+    assert.equal(await fingerprint(EXERCISES),catalog);
+    console.log('CUSTOM_EXERCISE_DEFINITION_ACCEPTANCE',JSON.stringify({create:true,edit:true,archive:true,restore:true,duplicateRefused:true,lineageProtected:true,catalogUnchanged:true,historyUnchanged:true}));
+});

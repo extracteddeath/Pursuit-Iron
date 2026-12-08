@@ -715,7 +715,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(result.status!=='profile_event_ready')return result;
             const after=readTrainingProfile(result.workspace,at);
             if(after.status!=='training_profile_ready')return after;
-            const proposal={request,after:{settings:after.settings,bodyWeight:after.bodyWeight,bodyWeightSource:after.bodyWeightSource,age:after.age}};
+            const proposal={request,after:{settings:after.settings,bodyWeight:after.bodyWeight,bodyWeightSource:after.bodyWeightSource,age:after.age,
+                ...(type==='custom_exercise'?{customExercise:after.customExercises.find(x=>x.exerciseId===request.event.value.exerciseId)}:{})}};
             return {status:'profile_change_review',proposal,approvalFingerprint:await fingerprint(proposal)};
         },
         async readTrainingProfile(asOf){return readTrainingProfile(await store.read(),asOf);},

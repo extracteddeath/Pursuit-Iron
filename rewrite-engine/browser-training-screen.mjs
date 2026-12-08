@@ -614,6 +614,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 requestValue.measurementId=newId();
                 if(requestValue.observedAt===undefined)requestValue.observedAt=at;
             }
+            if(type==='custom_exercise'&&requestValue?.exerciseId===undefined)requestValue.exerciseId='custom:'+newId();
             const result=await controller.reviewProfileChange({workspaceRevision,type,value:requestValue,previousEventId,id:newId(),at});
             if(result.status==='profile_change_review')profileReview=structuredClone(result);
             return result;

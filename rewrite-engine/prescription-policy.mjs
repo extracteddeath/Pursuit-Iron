@@ -75,6 +75,43 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
                     'ORDINARY_ISOLATION_ACCUMULATION'}}:{})};
 }
 
+// A week-local authored prescription owns its dose/effort, not its load
+// progression. The normal progression issuer continues using verified history.
+export function manualProgramPrescriptionBounds(week,session,row,catalog){
+    const p=row?.prescription,ex=catalog?.find(e=>e.id===row?.exerciseId);
+    const authored=row?.reviewedPrescription?.policyVersion==='reviewed-program-prescription-v1'&&row.userOwned===true;
+    if(week?.status!=='planned'||!ex||!p||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','maintenance'].includes(week.phase)||
+        !['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)||p.policyVersion!=='reference-prescription-v1'||
+        row.protected||(!authored&&(row.userOwned||week.protectedSlotIds?.includes(row.slotId)||row.reviewedPrescription))||
+        p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.progressionSelection?.source==='manual'||
+        !['double','dynamic','linear','ladder'].includes(p.progressionMethod)||p.advancedTechnique||p.strengthScheme||p.straightCurve||
+        p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||
+        p.legacyRepRangeException||p.manualRirRange||p.techniqueContext||p.restAdjustment||
+        session.executionGroups?.some(g=>g.optionIds.includes(row.slotId)))return null;
+    const reps=intersect(phaseRules[week.phase][p.role==='hypertrophy_isolation'?'isolation':'compound'],ex.practicalReps);
+    if(!validBand(reps))return null;
+    const minimumRir=Math.max(p.role==='hypertrophy_compound'?1:0,p.effortContext?.experience==='novice'?2:0,
+        p.effortContext&&p.role==='hypertrophy_isolation'&&['hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)?1:0);
+    return {sets:[2,20],reps,rir:[minimumRir,5]};
+}
+export function reviewedProgramPrescription(week,session,row,catalog,choice){
+    const bounds=manualProgramPrescriptionBounds(week,session,row,catalog);
+    if(!bounds||!choice||!validBand(choice.reps)||!Number.isSafeInteger(choice.sets)||choice.sets<bounds.sets[0]||choice.sets>bounds.sets[1]||
+        choice.reps[0]<bounds.reps[0]||choice.reps[1]>bounds.reps[1]||!Number.isSafeInteger(choice.rir)||choice.rir<bounds.rir[0]||choice.rir>bounds.rir[1])return null;
+    const next=structuredClone(row),p=next.prescription;
+    next.sets=choice.sets;
+    // Do not claim a shorter measured session from a smaller rep range.
+    next.activeSeconds=Math.max(row.activeSeconds,Math.ceil(row.activeSeconds*choice.reps[1]/p.reps[1]));
+    if(!Number.isSafeInteger(next.activeSeconds)||next.activeSeconds<1||next.activeSeconds>600)return null;
+    p.reps=[...choice.reps];p.rir=choice.rir;p.repSource='reviewed_manual_range';
+    delete p.effortAdjustment;delete p.repFlex;
+    const flex=compileRepFlex(catalog.find(e=>e.id===row.exerciseId),p.role,week.phase,p.reps);
+    if(flex&&p.rir>=1)p.repFlex=flex;
+    next.userOwned=true;
+    next.reviewedPrescription={policyVersion:'reviewed-program-prescription-v1',progression:'engine'};
+    return next;
+}
+
 // A reviewed longer rest interval is an explicit hypertrophy prescription,
 // not an automatic fatigue inference. It must be included in construction
 // timing, and is not permitted for advanced/paired protocols.

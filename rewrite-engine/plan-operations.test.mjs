@@ -442,3 +442,37 @@ test('manual program rest edit is audited, week-local, retained by reconstructio
     const forged=structuredClone(r);forged.proposal.plan.weeks[1].sessions[0].exercises[0].sets=1;forged.approvalFingerprint=await fingerprint(forged.proposal);assert.equal((await accept(w,forged)).reason,'PROGRAM_REST_REVIEW_CHANGED');
     const reset=await reviewPlanOperation(next,{...q,expectedWorkspaceRevision:next.revision,expectedPlanRevision:next.plans[0].revision,restEdit:{...q.restEdit,restSeconds:90}});assert.equal(reset.status,'operation_review',JSON.stringify(reset));assert.deepEqual(reset.proposal.plan.weeks[0].sessions,week.sessions);
 });
+
+
+test('manual program prescription edit is exact, independently audited and preserves load progression',async()=>{
+    const initial=workspace();delete initial.activeWorkout;
+    const c=construction();const phase=c.input.phases[0];
+    phase.weeks=1;phase.maximumWorkingSets=4;phase.visits[0].maximumSets=4;
+    c.input.athleteDoseBounds[0].max=4000;
+    const made=await reviewPlanOperation(initial,request(initial,'create_program',{construction:c,recordConstructionRecipe:true}));
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    const w=(await accept(initial,made)).workspace,p=w.plans[0],week=p.weeks[0],row=week.sessions[0].exercises[0];
+    const q={operation:'edit_program_prescription',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,
+        prescriptionEdit:{weekId:week.id,dayId:'upper',slotId:row.slotId,sets:4,reps:[10,12],rir:2}};
+    assert.equal(row.sets,3);
+    const original=structuredClone(w),r=await reviewPlanOperation(w,q);
+    assert.equal(r.status,'operation_review',JSON.stringify(r));assert.deepEqual(w,original);
+    const edited=r.proposal.plan.weeks[0],e=edited.sessions[0].exercises[0];
+    assert.equal(e.sets,4);assert.deepEqual(e.prescription.reps,[10,12]);assert.equal(e.prescription.rir,2);
+    assert.equal(e.prescription.progressionMethod,row.prescription.progressionMethod);assert.equal(e.prescription.owner,row.prescription.owner);
+    assert.equal(e.userOwned,true);assert.equal(edited.audit.workingSets,4);assert.equal(edited.audit.days[0].seconds-week.audit.days[0].seconds,125);
+    assert.equal(r.proposal.transition.exactReconstruction,true);
+    const forged=structuredClone(r);forged.proposal.plan.weeks[0].sessions[0].exercises[0].prescription.rir=0;forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.equal((await accept(w,forged)).reason,'PROGRAM_PRESCRIPTION_REVIEW_CHANGED');
+    const refused=await reviewPlanOperation(w,{...q,prescriptionEdit:{...q.prescriptionEdit,sets:5}});assert.equal(refused.reason,'PROGRAM_PRESCRIPTION_DOSE_OR_TIME_REVIEW_REQUIRED');
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));assert.deepEqual(applied.workspace.history,w.history);
+    const next=applied.workspace,saved=await restoreSavedConstruction(next.plans[0],EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+    for(const operation of ['optimize','refresh']){
+        const rr=await reviewPlanOperation(next,{operation,expectedWorkspaceRevision:next.revision,sourcePlanId:p.id,expectedPlanRevision:next.plans[0].revision,targetPolicyVersion:p.policyVersion,construction:saved.construction,scopeWeekIds:[week.id],recordConstructionRecipe:true});
+        assert.ok(['operation_unchanged','operation_review'].includes(rr.status),JSON.stringify(rr));
+        if(rr.status==='operation_review')assert.deepEqual(rr.proposal.plan.weeks[0].sessions[0].exercises[0],e);
+    }
+    const again=await reviewPlanOperation(next,{...q,expectedWorkspaceRevision:next.revision,expectedPlanRevision:next.plans[0].revision,prescriptionEdit:{...q.prescriptionEdit,sets:3,rir:1}});
+    assert.equal(again.status,'operation_review',JSON.stringify(again));
+    assert.equal((await reviewPlanOperation({...w,activeWorkout:{}},q)).reason,'EXPLICIT_PROGRAM_PRESCRIPTION_REQUIRED');
+});

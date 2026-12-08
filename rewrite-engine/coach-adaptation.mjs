@@ -4,6 +4,7 @@ import {visitPrescription,validReviewedRest,reviewedAccessoryRest} from './presc
 import {executablePredecessor} from './catalog-contract.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {normalizePairs} from './pair-policy.mjs';
+import {isPersonalSelection} from './custom-exercise-catalog.mjs';
 
 const fail=(reason,detail=null)=>({status:'adaptation_unresolved',reason,detail});
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -215,7 +216,7 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
         if(!proposed||proposed.restSeconds!==p.restSeconds)
             return fail('ADAPTATION_PRESCRIPTION_UNAVAILABLE',e.slotId);
         const locked=protectedRow(e,exit);
-        if(locked&&recovery)return fail('PROTECTED_RECOVERY_PRESCRIPTION',e.slotId);
+        if(locked&&recovery&&!isPersonalSelection(e,exit))return fail('PROTECTED_RECOVERY_PRESCRIPTION',e.slotId);
         const floor=Math.min(e.sets,Math.max(2,v.minimumVisitSets));
         rows.push({v,e,locked,floor,technique,sets:e.sets,signal:observations.get(e.slotId)??0,
             strength:p.role==='primary_strength'||p.role==='secondary_strength'});

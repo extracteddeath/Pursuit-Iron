@@ -2207,4 +2207,67 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.deepEqual({...coach.plans[0],revision:prior.revision},prior);
     assert.deepEqual(coach.finishedWorkouts,baseline.finishedWorkouts);
     console.log('PLANNED_CUSTOM_CONTINUOUS_MAINTENANCE_ACCEPTANCE',JSON.stringify({actualWorkouts:2,renewal:true,committed:true,undo:true,sets:renewed.weeks.map(w=>w.audit.workingSets),recipeReady:true,historyUnchanged:true,nextExactReference:true,otherMachineCalibration:true,coldReplay:true}));
+    // Two distinct actual session identities provide broad repeated
+    // hard-miss evidence; no fabricated receipt or calendar completion.
+    const recoveryReq=structuredClone(continuous);
+    recoveryReq.newPlanId='custom-recovery';
+    const input=recoveryReq.construction.input,phase=input.phases[0];
+    phase.days.push({...phase.days[0],id:'lower'});
+    phase.visits.push({...phase.visits[0],id:'lower:personal-curl',dayId:'lower'});
+    phase.minimumWorkingSets=phase.maximumWorkingSets=6;
+    input.athleteDoseBounds=[{id:'direct.biceps',min:6000,preferred:6000,max:6000,weight:3}];
+    let recoveryState=structuredClone(before);
+    const created=await reviewPlanOperation(recoveryState,recoveryReq);
+    assert.equal(created.status,'operation_review',JSON.stringify(created));
+    recoveryState=(await applyPlanOperation(recoveryState,created,{accepted:true,fingerprint:created.approvalFingerprint})).workspace;
+    const configure=await reviewPlanOperation(recoveryState,{operation:'configure_continuous',sourcePlanId:'custom-recovery',expectedWorkspaceRevision:recoveryState.revision,
+        expectedPlanRevision:recoveryState.plans[0].revision,targetPolicyVersion:'rewrite-v1',configuration:continuousPreset('auto_coach').configuration});
+    assert.equal(configure.status,'operation_review',JSON.stringify(configure));
+    recoveryState=(await applyPlanOperation(recoveryState,configure,{accepted:true,fingerprint:configure.approvalFingerprint})).workspace;
+    const runActual=(date,workoutId,miss)=>{
+        const p=recoveryState.plans[0],next=calendarToday(p,date).next,day=p.weeks.find(w=>w.id===next.weekId).sessions.find(s=>s.dayId===next.dayId);
+        const started=startScheduledWorkout(recoveryState,{expectedWorkspaceRevision:recoveryState.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:next.id,
+            workoutId,today:date,issuedAt:Date.parse(date+'T15:00Z'),equipment:day.exercises.map(e=>({...reviewGymBinding(recoveryState,{slotId:e.slotId,exerciseId:e.exerciseId,equipmentInstanceId:'A'}).binding,calibrationLoad:25}))});
+        assert.equal(started.status,'training_ready',JSON.stringify(started));recoveryState=started.workspace;
+        for(const row of recoveryState.activeWorkout.rows){
+            const q=row.issuedTarget,logged=applyScheduledWorkoutEvent(recoveryState,event(recoveryState,'complete',{rowId:row.id,actual:{load:q.load,reps:miss?1:q.reps,rir:miss?0:q.rir,unit:'lb'}}));
+            assert.equal(logged.status,'training_ready',JSON.stringify(logged));recoveryState=logged.workspace;
+        }
+        const ended=applyScheduledWorkoutEvent(recoveryState,event(recoveryState,'finish'));
+        assert.equal(ended.status,'training_ready',JSON.stringify(ended));recoveryState=ended.workspace;
+    };
+    for(const [i,date] of ['2026-12-01','2026-12-03','2026-12-08','2026-12-10'].entries())runActual(date,'custom-recovery-'+i,true);
+    const recoveryController=createBrowserTrainingController({async read(){return structuredClone(recoveryState);},async compareAndSwap(expected,next){
+        if(expected.revision!==recoveryState.revision||expected.fingerprint!==await fingerprint(recoveryState)||next.revision!==recoveryState.revision+1)return false;
+        recoveryState=structuredClone(next);return true;
+    }});
+    let date='2026-12-15',serial=0;
+    const recoverySession=createTrainingScreenSession(recoveryController,{today:()=>date,clock:()=>({timebaseId:'custom-recovery',wallMs:Date.parse(date+'T15:00Z'),elapsedMs:0}),newId:()=> 'custom-recovery-ui-'+(++serial)});
+    await recoverySession.select('custom-recovery');
+    const productive=structuredClone(recoveryState),recoveryReview=await recoverySession.reviewNextBlock({workspaceRevision:recoveryState.revision});
+    assert.equal(recoveryReview.status,'renewal_review_ready',JSON.stringify(recoveryReview));assert.equal(recoveryReview.action,'review_recovery_week');
+    assert.deepEqual(recoveryState,productive);
+    const recoveryCommit=await recoverySession.acceptPlanSettings({accepted:true,fingerprint:recoveryReview.review.approvalFingerprint});
+    assert.equal(recoveryCommit.status,'transaction_committed',JSON.stringify(recoveryCommit));
+    const recoveryWeek=recoveryState.plans[0].weeks.at(-1);
+    assert.equal(recoveryWeek.phase,'recovery');assert.equal(recoveryWeek.audit.workingSets,4);
+    assert.ok(recoveryWeek.sessions.every(s=>s.exercises.every(e=>e.exerciseId===id&&e.sets===2&&e.prescription.rir===5)));
+    assert.deepEqual(recoveryState.plans[0].weeks.slice(0,2),productive.plans[0].weeks);
+    assert.deepEqual(recoveryState.finishedWorkouts,productive.finishedWorkouts);
+    assert.equal((await restoreSavedConstruction(recoveryState.plans[0],EXERCISES)).status,'saved_construction_ready');
+    runActual('2026-12-15','custom-recovery-4',false);runActual('2026-12-17','custom-recovery-5',false);
+    date='2026-12-22';const recovered=structuredClone(recoveryState);
+    const restoration=await recoverySession.reviewNextBlock({workspaceRevision:recoveryState.revision});
+    assert.equal(restoration.status,'renewal_review_ready',JSON.stringify(restoration));assert.equal(restoration.action,'review_productive_restoration');
+    assert.deepEqual(recoveryState,recovered);
+    const restoreCommit=await recoverySession.acceptPlanSettings({accepted:true,fingerprint:restoration.review.approvalFingerprint});
+    assert.equal(restoreCommit.status,'transaction_committed',JSON.stringify(restoreCommit));
+    const restoredPlan=recoveryState.plans[0];
+    assert.deepEqual(restoredPlan.weeks.at(-1).sessions,productive.plans[0].weeks[1].sessions);
+    assert.deepEqual(restoredPlan.weeks.slice(0,3),recovered.plans[0].weeks);
+    assert.deepEqual(recoveryState.finishedWorkouts,recovered.finishedWorkouts);assert.deepEqual(recoveryState.coachingReceipts,recovered.coachingReceipts);
+    assert.equal((await restoreSavedConstruction(restoredPlan,EXERCISES)).status,'saved_construction_ready');
+    assert.equal((await recoverySession.undoPlanSettings({accepted:true,workspaceRevision:recoveryState.revision})).status,'transaction_undone');
+    assert.deepEqual({...recoveryState.plans[0],revision:recovered.plans[0].revision},recovered.plans[0]);
+    console.log('PLANNED_CUSTOM_CONTINUOUS_RECOVERY_ACCEPTANCE',JSON.stringify({actualWorkouts:6,sets:restoredPlan.weeks.map(w=>w.audit.workingSets),recovery:true,restoration:true,exactProductiveRows:true,recipeReady:true,undo:true,historyUnchanged:true}));
 });

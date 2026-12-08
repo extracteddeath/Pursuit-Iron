@@ -76,7 +76,7 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
         return {status:'custom_scope_ready',snapshots:structuredClone(snapshots)};
     }
     if(construction.kind!=='explicit'||workspace.activeWorkout||!ids.length||
-        !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(p.phase)||!Array.isArray(p.visits)))
+        !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation',...(source?.continuous?['recovery']:[])].includes(p.phase)||!Array.isArray(p.visits)))
         return {status:'custom_scope_unresolved'};
     const available=source?.customCatalogSnapshots??liveCustomExerciseSnapshots(workspace);
     if(!available)return {status:'custom_scope_unresolved'};
@@ -92,13 +92,38 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
         return {status:'custom_scope_unresolved'};
     return {status:'custom_scope_ready',snapshots:structuredClone(snapshots)};
 }
+// A recorded choice owns movement identity, not a manually authored dose.
+// Only this narrow category can participate in reviewed temporary recovery.
+export function isPersonalSelection(e,w){
+    const p=e?.prescription;
+    return !!p&&customId(e.exerciseId)&&w?.protectedSlotIds?.includes(e.slotId)&&
+        w.exerciseSwapSelections?.some(x=>x.policyVersion==='exercise-swap-selection-v1'&&x.slotId===e.slotId&&x.exerciseId===e.exerciseId)===true&&
+        !e.userOwned&&!e.protected&&p.owner!=='manual'&&p.progressionSelection?.source!=='manual'&&
+        !Object.values(p.ownership??{}).includes('user')&&!p.restAdjustment&&!p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&!p.percentageProtocol;
+}
+export function reviewedPersonalRecoveryRow(productive,recovery){
+    const p=productive?.prescription,q=recovery?.prescription;
+    return !!p&&!!q&&productive.slotId===recovery.slotId&&productive.exerciseId===recovery.exerciseId&&
+        productive.activeSeconds===recovery.activeSeconds&&productive.setupSeconds===recovery.setupSeconds&&
+        recovery.sets===Math.max(2,Math.ceil(productive.sets*.5))&&
+        q.rir===5&&q.role===p.role&&q.restSeconds===p.restSeconds&&q.progressionMethod===p.progressionMethod&&
+        equal(q.progressionSelection??null,p.progressionSelection??null)&&equal(q.loadingMode??null,p.loadingMode??null);
+}
 export function validPlannedCustomRows(plan){
-    const rows=[...(plan?.archivedBlocks??[]).flatMap(b=>b.weeks),...(plan?.weeks??[])].flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>customId(e.exerciseId)).map(e=>({w,s,e}))));
+    const history=[...(plan?.archivedBlocks??[]).flatMap(b=>b.weeks),...(plan?.weeks??[])];
+    const rows=history.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>customId(e.exerciseId)).map(e=>({w,s,e}))));
+    const reviewedRecovery=({w,s,e})=>{
+        const prior=history[history.indexOf(w)-1],decision=w.coachRecoveryDecision;
+        const source=prior?.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(x=>x.slotId===e.slotId);
+        return !!plan.continuous&&decision?.policyVersion==='coach-recovery-decision-v1'&&decision.action==='review_recovery_week'&&
+            decision.sourceWeekId===prior?.id&&decision.nextPhase==='recovery'&&prior.phase!=='recovery'&&
+            isPersonalSelection(source,prior)&&isPersonalSelection(e,w)&&reviewedPersonalRecoveryRow(source,e);
+    };
     if(!rows.length)return plan?.customCatalogSnapshots===undefined;
     if(!planCustomCatalog(plan))return false;
     const ids=new Set(plan.customCatalogSnapshots.map(s=>s.entry.id));
     return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&
-        ['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)&&
+        (['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)||w.phase==='recovery'&&reviewedRecovery({w,s,e}))&&
         e.prescription?.role==='hypertrophy_isolation'&&['double','dynamic'].includes(e.prescription.progressionMethod)&&
         !e.prescription.advancedTechnique&&!e.prescription.strengthScheme&&!e.prescription.percentageProtocol&&
         !e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&!e.prescription.straightCurve&&

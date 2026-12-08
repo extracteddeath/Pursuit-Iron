@@ -1768,6 +1768,59 @@ export async function runBrowserWorkspacePilot(){
                 commits.push({operation,week:suffix.absoluteWeek,committed:true,undo:true,outsideUnchanged:true,recipeReady:true,historyUnchanged:true});
             }
             personalEvidence.reconstruction=commits;
+            // Actual mounted fixed-program pair editor: choose a supported
+            // personal pair from the existing reviewed rows, not new doses.
+            const pairBefore=await store.read(),pairSource=pairBefore.plans.find(p=>p.id===personalPlanId);
+            const pairWeek=pairSource.weeks[0],pairDay=pairWeek.sessions.find(d=>d.dayId===personalDay.dayId);
+            const pairCatalog=planCustomCatalog(pairSource,EXERCISES);
+            let partner=null;
+            for(const candidate of pairDay.exercises.filter(e=>e.slotId!==personalRow.slotId&&e.prescription.role==='hypertrophy_isolation')){
+                const probe=await controller.reviewPlan({operation:'edit_exercise_pair',expectedWorkspaceRevision:pairBefore.revision,
+                    sourcePlanId:pairSource.id,expectedPlanRevision:pairSource.revision,targetPolicyVersion:pairSource.policyVersion,catalog:pairCatalog,
+                    pairEdit:{action:'upsert',weekIds:[pairWeek.id],dayId:pairDay.dayId,groupId:'personal-pair-probe',kind:'ordered_sequence',optionIds:[personalRow.slotId,candidate.slotId]}});
+                if(probe.status==='operation_review'){partner=candidate;break;}
+            }
+            check(partner&&same(pairBefore,await store.read()),'eligible personal fixed pair probe is read only');
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const changePairSelect=(select,value)=>{
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,value);
+                select.dispatchEvent(new Event('change',{bubbles:true}));
+            };
+            const weekSelect=await waitPersonal(()=>personalHost.querySelector('[data-program-edit-week]:not(:disabled)'),'personal pair week selector');
+            if(weekSelect.value!==pairWeek.id)changePairSelect(weekSelect,pairWeek.id);
+            const pairEditor=await waitPersonal(()=>personalHost.querySelector('[data-exercise-pair-editor]'),'personal fixed pair editor');
+            pairEditor.open=true;
+            const field=title=>[...pairEditor.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('select');
+            changePairSelect(field('Workout'),pairDay.dayId);
+            await waitPersonal(()=>[...field('First exercise').options].some(o=>o.value===personalRow.slotId&&o.textContent.includes(personalName)),'personal name in pair member selector');
+            changePairSelect(field('First exercise'),personalRow.slotId);
+            changePairSelect(field('Second exercise'),partner.slotId);
+            changePairSelect(field('Scope'),'week');
+            (await waitPersonal(()=>personalButton('Review pair change'),'personal fixed pair review button')).click();
+            const pairReview=await waitPersonal(()=>personalHost.querySelector('[data-pair-edit-review]'),'mounted personal pair review');
+            check(pairReview.textContent.includes(personalName)&&pairReview.textContent.includes('Reviewed order:')&&same(pairBefore,await store.read()),'personal pair reviewed name and read-only state');
+            personalButton('Cancel review').click();
+            await waitPersonal(()=>!personalHost.querySelector('[data-pair-edit-review]'),'personal pair review cancel');
+            check(same(pairBefore,await store.read()),'personal pair cancellation read only');
+            (await waitPersonal(()=>personalButton('Review pair change'),'reopen personal pair')).click();
+            (await waitPersonal(()=>personalButton('Apply reviewed settings'),'approve personal pair')).click();
+            await waitPersonal(()=>personalButton('Undo last settings change'),'personal pair committed');
+            const pairSaved=await store.read(),paired=pairSaved.plans.find(p=>p.id===pairSource.id);
+            const pairedDay=paired.weeks[0].sessions.find(d=>d.dayId===pairDay.dayId);
+            check(pairedDay.executionGroups.some(g=>g.kind==='ordered_sequence'&&same(g.optionIds,[personalRow.slotId,partner.slotId]))&&
+                paired.weeks[0].audit.workingSets===pairWeek.audit.workingSets&&same(paired.weeks.slice(1),pairSource.weeks.slice(1))&&
+                same(pairSaved.finishedWorkouts,pairBefore.finishedWorkouts)&&same(pairSaved.coachingReceipts,pairBefore.coachingReceipts)&&
+                same(pairSaved.plans.filter(p=>p.id!==pairSource.id),pairBefore.plans.filter(p=>p.id!==pairSource.id))&&
+                (await restoreSavedConstruction(paired,EXERCISES)).status==='saved_construction_ready','mounted personal pair exact scope, dose, history and recipe');
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
+            await waitPersonal(()=>[...personalHost.querySelectorAll('[data-planned-pair]')].some(e=>e.textContent.includes(personalName)),'personal name in Plan pair summary');
+            (await waitPersonal(()=>personalButton('Undo last plan change'),'undo personal pair')).click();
+            await waitPersonal(()=>!personalButton('Undo last plan change')&&personalHost.querySelector('main')?.getAttribute('aria-busy')==='false','personal pair undone');
+            const pairAfter=await store.read(),unpaired=pairAfter.plans.find(p=>p.id===pairSource.id);
+            check(same({...unpaired,revision:pairSource.revision},pairSource)&&same(pairAfter.finishedWorkouts,pairBefore.finishedWorkouts)&&same(pairAfter.coachingReceipts,pairBefore.coachingReceipts),'personal pair exact undo');
+            personalEvidence.mountedFixedPair={review:true,cancel:true,committed:true,undo:true,recipeReady:true,historyUnchanged:true,namesVisible:true,scope:'week'};
+            console.log('M3E_MOUNTED_FIXED_PERSONAL_PAIR',JSON.stringify(personalEvidence.mountedFixedPair));
+
             console.log('M3E_PLANNED_CUSTOM_SCOPED_RECONSTRUCTION',JSON.stringify(commits));
             // Use the real builder with the same proven automatic intent.
             const draftChoices={name:'Personal builder cycle',operation:'create_cycle',preset:'auto_coach',goal:'manual',experience:automaticFixture.preferences.experience,

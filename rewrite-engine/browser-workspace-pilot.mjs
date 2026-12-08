@@ -509,7 +509,7 @@ export async function runBrowserWorkspacePilot(){
             const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
             try{
                 const profileSession=createTrainingScreenSession(controller,{today:()=> '2026-12-08',
-                    clock:()=>({timebaseId:'profile-chart',wallMs:laterAt+500,elapsedMs:0})});
+                    clock:()=>({timebaseId:'profile-chart',wallMs:laterAt+500,elapsedMs:0}),newId:()=>crypto.randomUUID()});
                 root.render(createElement(RewriteTrainingScreen,{session:profileSession}));
                 await navigateTrainingPage(document,'Body');
                 const deadline=Date.now()+15000;

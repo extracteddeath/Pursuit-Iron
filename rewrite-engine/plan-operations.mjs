@@ -1,3 +1,4 @@
+import {planCustomCatalog,reviewPlannedCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
 import {compileArchivedRestart} from './archived-restart.mjs';
 import {compileSharedProgramImport,compileSharedCycleImport} from './program-sharing.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -100,6 +101,10 @@ async function captureConstructionRecipe(plan,construction){
 }
 export async function restoreSavedConstruction(plan,catalog){
     try{
+        if(plan?.customCatalogSnapshots!==undefined){
+            catalog=planCustomCatalog(plan,catalog);
+            if(!catalog||!validPlannedCustomRows(plan))return fail('SAVED_CUSTOM_CATALOG_REVIEW_REQUIRED');
+        }
         const r=plan?.constructionRecipe;
         if(!r||r.schemaVersion!==1||!['automatic','explicit'].includes(r.kind)||!r.input)
             return fail('SAVED_CONSTRUCTION_REVIEW_REQUIRED');
@@ -1249,6 +1254,8 @@ async function reviewPlanOperationOnce(workspace,request){
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar'].includes(op))
+            return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
         if(op==='configure_future_intent')return reviewFutureIntentDraft(workspace,request,source);
         if(op==='advance_future_intent')return reviewFutureIntentBoundary(workspace,request,source);
         if(op==='advance_future_topology')return reviewFutureTopologyBoundary(workspace,request,source);
@@ -1445,6 +1452,9 @@ async function reviewPlanOperationOnce(workspace,request){
         const preferences=existing?source.preferences:request.preferences;
         if(!preferences||typeof preferences!=='object'||
             !same(preferences,request.construction.preferences))return fail('PREFERENCE_SNAPSHOT_MISMATCH');
+        const customScope=reviewPlannedCustomCatalog(workspace,source,request.construction);
+        if(customScope.status!=='custom_scope_ready'||customScope.snapshots&&(!['create_program','create_cycle','optimize','refresh'].includes(op)||request.recordConstructionRecipe!==true))
+            return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
         let constructionInput={...request.construction.input},adaptation=null,phaseSelection=null;
         // Reviewed bounds are athlete-owned saved preferences, not transient
         // construction overrides. Bind the normalized automatic input to
@@ -2002,6 +2012,15 @@ async function reviewPlanOperationOnce(workspace,request){
                 copyOrigin:{planId:source.id,suspensionWeekId:a.suspensionWeekId},
                 sourceWeekId:proposed[0].id
             }))}:{})};
+        if(customScope.snapshots){
+            plan.customCatalogSnapshots=customScope.snapshots;
+            if(!validPlannedCustomRows(plan))return fail('CUSTOM_PLANNED_PRESCRIPTION_UNSUPPORTED');
+            if(source){
+                const customRoster=w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.exerciseId.startsWith('custom:')).map(e=>[s.dayId,e.slotId,e.exerciseId]));
+                if(source.weeks.some((w,i)=>!same(customRoster(w),customRoster(plan.weeks[i]))))
+                    return fail('CUSTOM_PLANNED_ROSTER_CHANGED');
+            }
+        }
         if(!isEdit&&request.calendar!==undefined){
             const calendar=initializeCalendar(plan,request.calendar);
             if(calendar.status!=='calendar_ready')return fail('CALENDAR_REVIEW_UNRESOLVED',calendar);

@@ -370,7 +370,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,
                     completedDate:civil(state.finishedAt),rows:clone(state.rows),
-                    customExerciseNames:Object.fromEntries((state.liveAddedExercises??[]).filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]))});
+                    customExerciseNames:Object.fromEntries([...(state.issuance.exercises??[]),...(state.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]))});
             }
             const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit});
             if(archive.status!=='archived_history_ready')return archive;

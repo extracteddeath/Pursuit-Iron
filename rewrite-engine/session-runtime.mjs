@@ -49,6 +49,8 @@ function issueWorkoutWithPolicy(input,replaying){
         if(!validIdentity(exercise?.identity)||slots.has(exercise.identity.slotId)||
             !['lb','kg'].includes(exercise.unit)||!Array.isArray(exercise.targets)||
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
+        if(exercise.customCatalog!==undefined?!validLiveCustomSnapshot(exercise.customCatalog,exercise.identity.exerciseId):
+            !replaying&&exercise.identity.exerciseId.startsWith('custom:'))return refuse('PLANNED_CUSTOM_SNAPSHOT_REQUIRED');
         if(exercise.warmupsEnabled!==undefined&&(typeof exercise.warmupsEnabled!=='boolean'||
             !['primary_strength','secondary_strength'].includes(exercise.role)||
             !(exercise.progressionContext?.method==='double'&&!exercise.progressionContext.straightCurve||

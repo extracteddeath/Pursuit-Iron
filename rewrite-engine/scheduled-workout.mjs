@@ -27,7 +27,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
@@ -157,15 +157,21 @@ function startWorkout(workspace,request,shadow){
     const week=plan.weeks.find(w=>w.id===today.next.weekId),session=week?.sessions.find(s=>s.dayId===today.next.dayId);
     if(!week||!session||week.status==='completed'||!session.exercises.length)return fail('PLANNED_SESSION_REQUIRED');
     if(!validAccessoryRecoveryWeek(week))return fail('INVALID_ACCESSORY_RECOVERY_WEEK');
+    const customRows=session.exercises.filter(e=>e.exerciseId.startsWith('custom:'));
+    if(customRows.length&&(!source.customCatalogSnapshots||!validPlannedCustomRows(source)||
+        request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined||source.preferences.readinessMode&&source.preferences.readinessMode!=='off'||shadow))
+        return fail('PLANNED_CUSTOM_ISSUANCE_REVIEW_REQUIRED');
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
     const bindings=validateGymBindings(workspace,session,request.equipment);
     if(bindings.status==='gym_registry_unresolved')return fail(bindings.reason,bindings.detail);
+    if(customRows.length&&bindings.status!=='gym_bindings_ready')return fail('CUSTOM_PLANNED_EXACT_GYM_REQUIRED');
     const interruption=reviewInterruptionReturn({workspace,plan,session,week,sessionId:today.next.id,
         equipment:request.equipment,asOf:request.issuedAt});
     if(interruption.status==='interruption_unresolved')return fail('INTERRUPTION_REPLAN_REQUIRED',interruption);
     const returning=interruption.status==='interruption_review';
+    if(customRows.length&&returning)return fail('CUSTOM_PLANNED_RETURN_REVIEW_REQUIRED');
     if(returning&&(request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined))
         return fail('INTERRUPTION_RETURN_CONFLICT');
     if(returning&&(request.interruptionReturn?.accepted!==true||
@@ -221,6 +227,9 @@ function startWorkout(workspace,request,shadow){
     };
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
+        const customCatalog=source.customCatalogSnapshots?.find(x=>x.entry.id===e.exerciseId);
+        if(customCatalog&&(b.manualPrescription!==undefined||b.manualInventory!==undefined||b.restoration!==undefined||b.strengthBasis!==undefined))
+            return fail('CUSTOM_PLANNED_ORDINARY_EXACT_STOCK_REQUIRED',e.slotId);
         const legacyAdvanced=p?.legacyRepRangeException!==undefined||p?.legacyAdvancedProgression!==undefined;
         if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'&&!legacyAdvanced||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
             return fail('PRESCRIPTION_REQUIRES_DEDICATED_ISSUER',e.slotId);
@@ -562,6 +571,7 @@ function startWorkout(workspace,request,shadow){
             !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))&&
             targets.every(t=>t.load>0&&!t.repBridge&&!t.failure&&!t.amrap);
         exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+            ...(customCatalog?{customCatalog:structuredClone(customCatalog)}:{}),
             ...(['primary_strength','secondary_strength'].includes(p.role)&&!temporaryLoad&&
                 (!p.strengthScheme&&!progressionContext.straightCurve&&progressionContext.method==='double'||
                     p.role==='primary_strength'&&p.strengthScheme?.phase==='strength_accumulation'&&
@@ -699,7 +709,7 @@ function liveAdditionContext(workspace,request){
     if(gyms.size!==1||saved.status!=='gym_registry_ready')return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
     const gym=saved.registry.gyms.find(g=>g.active&&gyms.has(g.id));
     if(!gym)return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
-    const custom=liveCustomExerciseSnapshots(workspace),auditCatalog=mergeHistoricalCustomCatalog(EXERCISES,[state]);
+    const custom=liveCustomExerciseSnapshots(workspace),baseCatalog=planCustomCatalog(plan),auditCatalog=baseCatalog&&mergeHistoricalCustomCatalog(baseCatalog,[state]);
     if(!custom||!auditCatalog)return fail('LIVE_ADDITION_CUSTOM_CATALOG_REVIEW_REQUIRED');
     const byId=new Map([...auditCatalog,...custom.map(x=>x.entry)].map(e=>[e.id,e])),existing=workoutExercises(state);
     const existingIds=new Set(existing.map(e=>e.identity.exerciseId)),families=new Set(existing.map(e=>byId.get(e.identity.exerciseId)?.movementFamily));
@@ -771,7 +781,7 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
         setupSeconds=ex.flags.compound?165:45;
     const auditShape=a=>a&&JSON.stringify([a.status,a.workingSets,a.days.map(d=>[d.dayId,d.seconds]),
         [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
-    const sourceAudit=auditFixedSwapWeek(c.week,EXERCISES);
+    const sourceAudit=auditFixedSwapWeek(c.week,planCustomCatalog(c.plan));
     if(sourceAudit?.status!=='pass'||auditShape(sourceAudit)!==auditShape(c.week.audit))return fail('LIVE_ADDITION_SOURCE_AUDIT_REQUIRED');
     const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId);
     const toRow=e=>({slotId:e.identity.slotId,exerciseId:e.identity.exerciseId,sets:e.targets.length,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,

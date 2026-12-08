@@ -20,7 +20,7 @@ export function validLiveCustomSnapshot(s,id){
 export function mergeHistoricalCustomCatalog(canonical,workouts){
     const catalog=[...canonical],seen=new Map(catalog.map(e=>[e.id,e]));
     const doseShape=e=>({movementFamily:e.movementFamily,legacyPart:e.legacyPart,legacySubregion:e.legacySubregion,muscles:e.muscles});
-    for(const w of workouts)for(const ex of w.liveAddedExercises??[]){
+    for(const w of workouts)for(const ex of [...(w.issuance?.exercises??[]),...(w.liveAddedExercises??[])]){
         const id=ex.identity.exerciseId;if(!id.startsWith('custom:'))continue;
         if(!validLiveCustomSnapshot(ex.customCatalog,id))return null;
         const entry=ex.customCatalog.entry,prior=seen.get(id);
@@ -28,4 +28,59 @@ export function mergeHistoricalCustomCatalog(canonical,workouts){
         else{catalog.push(structuredClone(entry));seen.set(id,entry);}
     }
     return catalog;
+}
+
+// Exact plan-local extension; never mutate the canonical catalog.
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const customId=id=>typeof id==='string'&&id.startsWith('custom:');
+export function planCustomCatalog(plan,canonical=EXERCISES){
+    const snapshots=plan?.customCatalogSnapshots;
+    if(snapshots===undefined)return Array.isArray(canonical)&&!canonical.some(e=>customId(e?.id))?canonical:null;
+    if(!Array.isArray(snapshots)||!snapshots.length||snapshots.length>30)return null;
+    const ids=new Set(),entries=[];
+    for(const s of snapshots){
+        const id=s?.entry?.id,base=EXERCISES.find(e=>e.id===s?.definition?.baseExerciseId);
+        if(!validLiveCustomSnapshot(s,id)||ids.has(id)||!base||base.flags?.compound!==false||
+            !equal(s.entry,{...base,id,name:s.definition.name,custom:true}))return null;
+        ids.add(id);entries.push(structuredClone(s.entry));
+    }
+    const expanded=[...EXERCISES,...entries];
+    return equal(canonical,EXERCISES)||equal(canonical,expanded)?expanded:null;
+}
+export function reviewPlannedCustomCatalog(workspace,source,construction){
+    const input=construction?.input,catalog=input?.catalog;
+    if(!Array.isArray(catalog))return {status:'custom_scope_unresolved'};
+    const ids=catalog.filter(e=>customId(e?.id)).map(e=>e.id);
+    if(!ids.length&&!source?.customCatalogSnapshots)return {status:'custom_scope_ready',snapshots:null};
+    if(construction.kind!=='explicit'||workspace.activeWorkout||!ids.length||
+        !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(p.phase)||!Array.isArray(p.visits)))
+        return {status:'custom_scope_unresolved'};
+    const available=source?.customCatalogSnapshots??liveCustomExerciseSnapshots(workspace);
+    if(!available)return {status:'custom_scope_unresolved'};
+    const snapshots=ids.map(id=>available.find(s=>s.entry.id===id));
+    if(snapshots.some(s=>!s)||source?.customCatalogSnapshots&&!equal(snapshots,source.customCatalogSnapshots)||
+        !equal(planCustomCatalog({customCatalogSnapshots:snapshots}),catalog))return {status:'custom_scope_unresolved'};
+    const visits=input.phases.flatMap(p=>p.visits.filter(v=>customId(v.exerciseId)));
+    if(ids.some(id=>!visits.some(v=>v.exerciseId===id))||visits.some(v=>{
+        const snapshot=snapshots.find(s=>s.entry.id===v.exerciseId);
+        return !snapshot||input.excludedExerciseIds?.includes(snapshot.definition.baseExerciseId)||
+            v.role!=='hypertrophy_isolation'||v.requiredSets<2||v.techniqueType!==undefined||v.strengthStyle!==undefined||v.percentage!==undefined;
+    })||input.phases.some(p=>(p.pairs??[]).some(g=>g.optionIds?.some(id=>p.visits.some(v=>v.id===id&&customId(v.exerciseId))))))
+        return {status:'custom_scope_unresolved'};
+    return {status:'custom_scope_ready',snapshots:structuredClone(snapshots)};
+}
+export function validPlannedCustomRows(plan){
+    const rows=(plan?.weeks??[]).flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>customId(e.exerciseId)).map(e=>({w,s,e}))));
+    if(!rows.length)return plan?.customCatalogSnapshots===undefined;
+    if(!planCustomCatalog(plan))return false;
+    const ids=new Set(plan.customCatalogSnapshots.map(s=>s.entry.id));
+    return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&
+        ['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)&&
+        e.prescription?.role==='hypertrophy_isolation'&&['double','dynamic'].includes(e.prescription.progressionMethod)&&
+        !e.prescription.advancedTechnique&&!e.prescription.strengthScheme&&!e.prescription.percentageProtocol&&
+        !e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&!e.prescription.straightCurve&&
+        !e.prescription.legacyRepRangeException&&e.prescription.owner!=='manual'&&!Object.values(e.prescription.ownership??{}).includes('user')&&
+        (e.prescription.loadingMode??'external_load')==='external_load'&&
+        !(s.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))&&
+        [...ids].every(id=>rows.some(({e})=>e.exerciseId===id));
 }

@@ -5,6 +5,7 @@ import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
+import {isPersonalSelection} from './custom-exercise-catalog.mjs';
 
 // First automatic request producer. These explicit versioned reference
 // bands are provisional coaching defaults, not measured individual MEV/MAV/MRV.
@@ -140,7 +141,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false}={}){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,personalPhaseSource=null}={}){
     const catalog=input.catalog,days=input.days;
     if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
         !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
@@ -161,6 +162,36 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         return fail('INVALID_PERSONAL_EXERCISE_CHOICES');
     const personalByBase=new Map(['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase.phase)?
         personal.map(x=>[x.baseExerciseId,x.exerciseId]):[]);
+    // Destination-phase reservation is a compiler-only candidate. It
+    // does not grant phase permission, validate actual readiness or
+    // authorize a persistence operation. Callers must supply the actual
+    // verified productive source via a separate trusted options argument,
+    // never through saved athlete intent. Keep source slot and movement
+    // identity, compile the destination prescription from canonical
+    // policy, and reserve a real multi-set accessory before allocation.
+    const phasePersonal=new Map(),reservedPersonal=new Set();
+    if(personalPhaseSource!==null){
+        if(personalPhaseSource.status!=='completed'||personalPhaseSource.audit?.status!=='pass'||
+            !['hypertrophy_accumulation','strength_accumulation'].includes(personalPhaseSource.phase)||
+            !['hypertrophy_accumulation','strength_accumulation','peak'].includes(phase.phase)||
+            personalPhaseSource.phase===phase.phase||
+            !Array.isArray(personalPhaseSource.sessions)||
+            personalPhaseSource.sessions.some(s=>s.executionGroups?.length))
+            return fail('PERSONAL_PHASE_PRODUCTIVE_SOURCE_REQUIRED');
+        const chosen=new Map(personal.map(x=>[x.exerciseId,x.baseExerciseId]));
+        for(const s of personalPhaseSource.sessions)for(const e of s.exercises){
+            if(!e.exerciseId.startsWith('custom:'))continue;
+            const baseId=chosen.get(e.exerciseId),key=JSON.stringify([s.dayId,baseId]);
+            if(!baseId||!byDay.has(s.dayId)||e.slotId!==s.dayId+':'+baseId||
+                !isPersonalSelection(e,personalPhaseSource)||e.prescription.role!=='hypertrophy_isolation'||
+                !int(e.sets,2,20)||phasePersonal.has(key))
+                return fail('PERSONAL_PHASE_PROTECTED_IDENTITY_REQUIRED',e.slotId);
+            const sets=phase.phase==='peak'?Math.max(2,Math.ceil(e.sets*.67)):e.sets;
+            phasePersonal.set(key,{exerciseId:e.exerciseId,slotId:e.slotId,sets});
+        }
+        if(!phasePersonal.size||personal.some(x=>![...phasePersonal.values()].some(r=>r.exerciseId===x.exerciseId)))
+            return fail('PERSONAL_PHASE_COMPLETE_SELECTION_REQUIRED');
+    }
     // A once-weekly PPL split has only one leg and one push day.
     // Core and lateral-delt isolation can also follow pulling work; shoulder flexion
     // isolation is not another vertical press. Preserve the same
@@ -316,18 +347,28 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
             const row=visit(ex,day,0,phase.maximumAccessorySets??4);
             if(!row)continue;
-            if(personalByBase.has(ex.id))row.exerciseId=personalByBase.get(ex.id);
+            const personalKey=JSON.stringify([day.id,ex.id]),reservation=phasePersonal.get(personalKey);
+            if(reservation){
+                if(row.id!==reservation.slotId||row.role!=='hypertrophy_isolation'||row.minimumVisitSets>reservation.sets||
+                    row.maximumSets<reservation.sets||!['double','dynamic'].includes(row.progressionSelection.method)||
+                    row.loadingMode!=='external_load'||row.progressionSelection.source==='manual')
+                    return fail('PERSONAL_PHASE_DESTINATION_DOSE_REVIEW_REQUIRED',reservation.slotId);
+                row.exerciseId=reservation.exerciseId;
+                row.requiredSets=row.minimumVisitSets=row.maximumSets=reservation.sets;
+                row.balanceProtected=true;reservedPersonal.add(personalKey);
+            }else if(personalPhaseSource===null&&personalByBase.has(ex.id))row.exerciseId=personalByBase.get(ex.id);
             const group=family(ex),rows=groups.get(group)??[];
             rows.push(row);groups.set(group,rows);
         }
         for(const rows of groups.values()){
             rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
             // Keep reviewed candidates available even if catalog ranking would prune them.
-            const keep=r=>r.reviewedRestSeconds!==undefined||pairedMembers.has(JSON.stringify([r.dayId,r.exerciseId]));
+            const keep=r=>r.requiredSets>0||r.reviewedRestSeconds!==undefined||pairedMembers.has(JSON.stringify([r.dayId,r.exerciseId]));
             const retained=rows.filter(keep);
             optional.push(...retained,...rows.filter(r=>!keep(r)).slice(0,Math.max(0,3-retained.length)));
         }
     }
+    if(phasePersonal.size!==reservedPersonal.size)return fail('PERSONAL_PHASE_DESTINATION_MEMBER_UNAVAILABLE');
     if(selectionFailure)return fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure);
     const visits=[...exact.values(),...optional].sort((a,b)=>order(a.id,b.id));
     if(visits.length>600)return fail('CANDIDATE_CAP_EXCEEDED',visits.length);
@@ -340,7 +381,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false,personalPhaseSource=null}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -383,6 +424,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         Object.keys(continuity).some(k=>!['focusDirectPermille'].includes(k))||
         !int(continuity.focusDirectPermille,700,900)))
         return fail('INVALID_REVIEWED_STRENGTH_CONTINUITY');
+    if(personalPhaseSource!==null&&(input.phases.length!==1||archivedSeedOnly))return fail('PERSONAL_PHASE_SINGLE_DESTINATION_REQUIRED');
     const phases=[],exposureAssignments=[];
     for(const p of input.phases){
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
@@ -394,7 +436,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns});
+            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,personalPhaseSource});
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];

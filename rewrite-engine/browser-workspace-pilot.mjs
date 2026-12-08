@@ -2057,6 +2057,35 @@ export async function runBrowserWorkspacePilot(){
             check(same({...coachRestored,revision:completedPlan.revision},completedPlan)&&same(coachReverted.finishedWorkouts,completed.finishedWorkouts)&&same(coachReverted.coachingReceipts,completed.coachingReceipts),'personal Coach exact undo and immutable actuals');
             personalEvidence.mountedCoach={builder:true,actualWorkouts:6,review:true,cancel:true,committed:true,undo:true,recipeReady:true,historyUnchanged:true,exactPrescriptions:true,originalLocksOnly:true,sets:renewedPlan.weeks.map(w=>w.audit.workingSets)};
             console.log('M3E_PLANNED_CUSTOM_CONTINUOUS_BUILDER',JSON.stringify(personalEvidence.mountedCoach));
+            // Compiler-only strength/peak reservation probe against the
+            // actual completed unpaired personal source. It must never
+            // imply phase readiness or write an executable plan.
+            const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
+            const verifiedPersonalRecipe=await restoreSavedConstruction(completedPlan,EXERCISES);
+            check(verifiedPersonalRecipe.status==='saved_construction_ready','verified source recipe for destination probe');
+            const sourceWeek=completedPlan.weeks.at(-1),personalRows=sourceWeek.sessions.flatMap(s=>s.exercises.filter(e=>e.exerciseId===personalId).map(e=>({dayId:s.dayId,e})));
+            const destinationEvidence=[],beforeDestination=await store.read();
+            check(personalRows.length>0&&sourceWeek.status==='completed','actual completed personal source');
+            for(const phase of ['strength_accumulation','peak']){
+                const intent=structuredClone(verifiedPersonalRecipe.construction.input),sourcePhase=intent.phases[0];
+                intent.phases=[{...sourcePhase,id:'personal-destination-'+phase,phase,weeks:phase==='peak'?2:3}];
+                const compiled=compileAutomaticIntent(intent,{personalPhaseSource:sourceWeek});
+                check(compiled.status==='automatic_intent_compiled','personal destination reservation '+phase+' '+JSON.stringify(compiled).slice(0,8000));
+                const selected=compiled.contract.phases[0].visits.filter(v=>v.exerciseId===personalId);
+                check(selected.length===personalRows.length&&personalRows.every(({dayId,e})=>selected.some(v=>v.dayId===dayId&&v.id===e.slotId&&
+                    v.requiredSets===(phase==='peak'?Math.max(2,Math.ceil(e.sets*.67)):e.sets)&&v.requiredSets===v.maximumSets&&
+                    v.minimumVisitSets===v.requiredSets&&v.role==='hypertrophy_isolation'&&v.balanceProtected)),
+                    'destination protects exact identity and real phase dose');
+                const forged=structuredClone(sourceWeek);forged.protectedSlotIds=[];
+                check(compileAutomaticIntent(intent,{personalPhaseSource:forged}).status!=='automatic_intent_compiled','unprotected source refused');
+                const excluded=structuredClone(intent);excluded.excludedExerciseIds.push(personalRows[0].e.exerciseId);
+                check(compileAutomaticIntent(excluded,{personalPhaseSource:sourceWeek}).status!=='automatic_intent_compiled','excluded source refused');
+                check(same(beforeDestination,await store.read()),'destination compiler does not mutate training data');
+                destinationEvidence.push({phase,sourceWeekId:sourceWeek.id,actualCompletedSource:true,slots:selected.map(v=>v.id),
+                    sets:selected.map(v=>v.requiredSets),sourceProtected:true,forgedRefused:true,excludedRefused:true,readOnly:true});
+            }
+            personalEvidence.destinationCompiler=destinationEvidence;
+            console.log('M3E_PERSONAL_DESTINATION_COMPILER',JSON.stringify(destinationEvidence));
             // Separate actual four-week automatic phase fixture; no
             // synthetic completed-week status or receipt injection.
             const pairedPhaseEvidence=[];

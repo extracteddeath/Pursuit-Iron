@@ -786,6 +786,8 @@ try{
             assert.ok(result[marker]?.sourceUnchanged===true||marker==='M3E_DURABLE_WORKOUT_DURATION'&&result[marker]?.rowsUnchanged===true,marker);
             console.log(marker,JSON.stringify(result[marker]));
         }
+        assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.unchangedDose,true);
+        console.log('M3E_MANUAL_PROGRAM_ORDER',JSON.stringify(result.M3E_MANUAL_PROGRAM_ORDER));
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();
     }

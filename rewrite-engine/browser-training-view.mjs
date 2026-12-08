@@ -2782,6 +2782,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     // Reviews can appear below a long cycle or builder. Move focus once
     // per proposal, after command completion, without changing plan state.
     const pairEditReview=visibleSettings?.proposal.operation==='edit_exercise_pair';
+    const orderEditReview=visibleSettings?.proposal.operation==='reorder_exercises';
     const showSettingsReview=['Program','Coach'].includes(page)||pairEditReview&&['Home','Plan'].includes(page);
     const visibleReviewId=showSettingsReview?visibleSettings?.approvalFingerprint:null;
     useEffect(()=>{
@@ -2974,12 +2975,21 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             hasBuilderDraft&&!visibleSettings&&h('details',{className:'wpb-rewrite-draft-discard'},
                 h('summary',null,'Discard draft'),h('p',null,'Clear the choices for this unfinished plan?'),
                 action('Discard plan draft',resetBuilderDraft,busy,'text'))),
-        v&&managingProgram&&section('Exercise pairing',h('div',{'data-program-pairing-scope':true},
+        v&&managingProgram&&section('Exercise order and pairing',h('div',{'data-program-pairing-scope':true},
             h('label',null,'Week to manage',h(UiField,{as:'select',value:week?.id??'',disabled:busy||!!active||!!visibleSettings,
                 'data-program-edit-week':true,onChange:e=>setPlanWeek(e.target.value)},
                 blocks.map((b,i)=>h('optgroup',{key:b.id,label:phaseTitle(b.phase)+' · Block '+(i+1)},
                     b.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+label(w.status))))))),
-            week?.status==='planned'?h(ExercisePairEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}):
+            week?.status==='planned'?h('div',null,
+                h('details',{'data-program-exercise-order':true},h('summary',null,'Edit exercise order'),
+                    h('p',null,'Move adjacent ordinary isolation exercises in this unissued week. Paired and specialized sessions stay protected. Sets and prescriptions do not change.'),
+                    week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map((x,i)=>{
+                        const eligible=e=>e?.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression;
+                        return h('div',{key:x.slotId,'data-program-order-slot':x.slotId},h('p',null,exerciseName(x.exerciseId)+' · '+x.sets+' sets'),
+                            [-1,1].map(direction=>action(direction===-1?'Move earlier':'Move later',()=>reviewSettings({kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:s.dayId,slotId:x.slotId,direction}}),
+                                busy||!!active||!!visibleSettings||!!s.executionGroups?.length||!eligible(x)||!eligible(s.exercises[i+direction]),'text',{'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+exerciseName(x.exerciseId),'data-order-direction':direction})));
+                    })))),
+                h(ExercisePairEditor,{key:week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})):
                 h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.'))),
         v&&managingProgram&&section('Program management',h('div',null,
             v.plan.constructionRecipe?
@@ -3037,7 +3047,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     if(result.status==='operation_review')setSettingsReview(result);
                     else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
                 });}})),
-        showSettingsReview&&visibleSettings&&section(pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
+        showSettingsReview&&visibleSettings&&section(orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
             visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},
@@ -3119,6 +3129,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
                         h(ReviewedDoseComparison,{comparison:d.doseComparison}));
             })):
+            orderEditReview?h('div',{'data-exercise-order-review':true},
+                h('p',null,'Only exercise order changes. All working sets, prescriptions and audited duration stay unchanged.'),
+                visibleSettings.proposal.diff.map(d=>{const names=new Map(visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId).sessions.find(s=>s.dayId===d.dayId).exercises.map(e=>[e.slotId,exerciseName(e.exerciseId)]));
+                    return h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+d.previousSets+' working sets'),
+                        h('p',null,'Before: '+d.beforeOrder.map(id=>names.get(id)).join(' → ')),h('p',null,'After: '+d.afterOrder.map(id=>names.get(id)).join(' → ')));})):
             visibleSettings.proposal.operation==='edit_exercise_pair'?h('div',{'data-pair-edit-review':true},
                 h('p',null,'No working sets or exercise prescriptions changed.'),
                 visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+label(d.from)+' → '+label(d.to)+' · '+d.previousSets+' sets · '+Math.round(d.beforeSeconds/60)+' → '+Math.round(d.afterSeconds/60)+' min'),

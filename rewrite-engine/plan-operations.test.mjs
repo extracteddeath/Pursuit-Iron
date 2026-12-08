@@ -392,3 +392,26 @@ test('authorized pair suggestions follow Optimize, Refresh and Restart without p
     assert.equal(restart.proposal.transition.supersetAdvisory.weeks[0].sessions[0].pairs.length,1);
     assert.deepEqual(existing,before);
 });
+
+
+test('manual exercise order is exact, audited, week-local, preserved by reconstruction and undoable',async()=>{
+    const initial=workspace();delete initial.activeWorkout;
+    const c=construction();c.input.equipment.push('dumbbell');c.input.athleteDoseBounds.push({id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3});
+    const phase=c.input.phases[0];phase.visits.push({...phase.visits[0],id:'upper:curl',exerciseId:'db_curl'});phase.minimumWorkingSets=phase.maximumWorkingSets=6;
+    const create=await reviewPlanOperation(initial,request(initial,'create_program',{construction:c,recordConstructionRecipe:true}));
+    assert.equal(create.status,'operation_review',JSON.stringify(create));const w=(await accept(initial,create)).workspace,p=w.plans[0],week=p.weeks[0],rows=week.sessions[0].exercises;
+    const q={operation:'reorder_exercises',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,exerciseOrder:{weekId:week.id,dayId:'upper',slotId:rows[0].slotId,direction:1}};
+    const review=await reviewPlanOperation(w,q);assert.equal(review.status,'operation_review',JSON.stringify(review));
+    assert.deepEqual(review.proposal.plan.weeks[0].sessions[0].exercises,[rows[1],rows[0]]);
+    assert.deepEqual(review.proposal.plan.weeks[1],p.weeks[1]);assert.deepEqual(review.proposal.plan.weeks[0].audit,week.audit);
+    assert.equal((await reviewPlanOperation({...w,activeWorkout:{}},q)).reason,'EXPLICIT_EXERCISE_ORDER_REQUIRED');
+    const next=(await accept(w,review)).workspace;assert.deepEqual(next.history,w.history);
+    const saved=await restoreSavedConstruction(next.plans[0],EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+    for(const operation of ['optimize','refresh']){
+        const r=await reviewPlanOperation(next,{operation,expectedWorkspaceRevision:next.revision,sourcePlanId:p.id,expectedPlanRevision:next.plans[0].revision,targetPolicyVersion:p.policyVersion,construction:saved.construction,scopeWeekIds:p.weeks.map(w=>w.id),recordConstructionRecipe:true});
+        assert.ok(['operation_unchanged','operation_review'].includes(r.status),JSON.stringify(r));
+        if(r.status==='operation_review')assert.deepEqual(r.proposal.plan.weeks[0].sessions[0].exercises.map(e=>e.slotId),[rows[1].slotId,rows[0].slotId]);
+    }
+    const forged=structuredClone(review);forged.proposal.plan.weeks[1].sessions[0].exercises.reverse();forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.equal((await accept(w,forged)).reason,'EXERCISE_ORDER_REVIEW_CHANGED');
+});

@@ -1238,13 +1238,52 @@ export async function runBrowserWorkspacePilot(){
             autoSwapEvidence={source:exactChoice.row.exerciseId,replacement:exactChoice.request.exerciseId,
                 weeks:plan.weeks.length,independentAudit:true,historyUnchanged:true,reconstructed,committedReconstructions,undo:true,refusedCandidates:refusals.length};
         }finally{autoRoot.unmount();autoHost.remove();}
+        // Exact two-movement explicit plan: real reviewed order, consent, undo and cold persistence.
+        const orderBase=await store.read(),orderConstruction=structuredClone(construction),orderPhase=orderConstruction.input.phases[0];
+        orderConstruction.input.equipment.push('dumbbell');
+        orderConstruction.input.athleteDoseBounds.push({id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3});
+        orderPhase.visits.push({...orderPhase.visits[0],id:'upper:curl',exerciseId:'db_curl'});
+        orderPhase.days[0].maximumSeconds=1800;orderPhase.minimumWorkingSets=orderPhase.maximumWorkingSets=6;
+        const orderCreate=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:orderBase.revision,targetPolicyVersion:'rewrite-v1',newPlanId:'browser-manual-order',
+            preferences:orderConstruction.preferences,construction:orderConstruction,calendar:{},recordConstructionRecipe:true});
+        check(orderCreate.status==='operation_review','order fixture '+JSON.stringify(orderCreate).slice(0,1600));
+        check((await controller.acceptPlan(orderCreate,{accepted:true,fingerprint:orderCreate.approvalFingerprint},'browser-order-create')).status==='transaction_committed','order fixture saved');
+        const orderSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>endSample,newId:()=> 'browser-order-'+(++visualIds)});
+        await orderSession.select('browser-manual-order');
+        const orderBefore=await store.read(),orderPlan=orderBefore.plans.find(p=>p.id==='browser-manual-order'),orderWeek=orderPlan.weeks[0],originalRows=orderWeek.sessions[0].exercises;
+        const orderHost=document.createElement('div');document.body.append(orderHost);const orderRoot=createRoot(orderHost);
+        const waitOrder=async(fn,msg)=>{const until=performance.now()+8000;while(performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+orderHost.textContent);};
+        const orderButton=t=>[...orderHost.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
+        let orderEvidence;
+        try{
+            orderRoot.render(createElement(RewriteTrainingScreen,{session:orderSession}));
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const orderDetails=await waitOrder(()=>orderHost.querySelector('[data-program-exercise-order]'),'program order editor');orderDetails.open=true;
+            const choose=()=>waitOrder(()=>orderHost.querySelector('[data-program-order-slot="'+originalRows[0].slotId+'"] [data-order-direction="1"]:not(:disabled)'),'move first isolation later');
+            (await choose()).click();await waitOrder(()=>orderHost.querySelector('[data-exercise-order-review]'),'reviewed exact order');
+            check(same(orderBefore,await store.read()),'order review read only');
+            (await waitOrder(()=>orderButton('Cancel review'),'cancel order review')).click();
+            await waitOrder(()=>!orderHost.querySelector('[data-exercise-order-review]'),'order review cancelled');
+            check(same(orderBefore,await store.read()),'cancel no write');
+            (await choose()).click();(await waitOrder(()=>orderButton('Apply reviewed settings'),'apply exact order')).click();
+            await waitOrder(()=>orderButton('Undo last settings change'),'manual order applied');
+            const orderSaved=await store.read(),savedPlan=orderSaved.plans.find(p=>p.id===orderPlan.id);
+            check(same(savedPlan.weeks[0].sessions[0].exercises,[originalRows[1],originalRows[0]])&&same(savedPlan.weeks[0].audit,orderWeek.audit)&&
+                same(savedPlan.weeks[1],orderPlan.weeks[1])&&same(orderSaved.finishedWorkouts,orderBefore.finishedWorkouts)&&same(orderSaved.coachingReceipts,orderBefore.coachingReceipts),
+                'manual order preserves prescriptions, audit, other week and history');
+            (await waitOrder(()=>orderButton('Undo last settings change'),'undo order')).click();
+            await waitOrder(()=>!orderButton('Undo last settings change')&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','manual order undone');
+            const undone=await store.read();
+            check(same(undone.plans.find(p=>p.id===orderPlan.id).weeks,orderPlan.weeks),'undo restores exact original order');
+            orderEvidence={review:true,cancel:true,applied:true,unchangedDose:true,historyUnchanged:true,undo:true};
+        }finally{orderRoot.unmount();orderHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(finalAuto,await store.read()),'automatic swap and reconstructed recipe survive cold reopen');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

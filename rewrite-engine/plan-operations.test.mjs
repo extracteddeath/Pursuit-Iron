@@ -539,3 +539,24 @@ test('manual program progression selection keeps dose and timing exact and retai
     assert.equal(repeat.status,'operation_review',JSON.stringify(repeat));
     assert.deepEqual(applied.workspace.history,w.history);
 });
+
+
+test('reviewed program name preserves exact recipe and rejects forged changes',async()=>{
+    const initial=workspace();delete initial.activeWorkout;
+    const made=await reviewPlanOperation(initial,request(initial,'create_program',{recordConstructionRecipe:true}));
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    const w=(await accept(initial,made)).workspace,p=w.plans[0],before=structuredClone(w);
+    const q={operation:'rename_program',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,programName:'New program name'};
+    const r=await reviewPlanOperation(w,q);assert.equal(r.status,'operation_review',JSON.stringify(r));assert.deepEqual(w,before);
+    const forged=structuredClone(r);forged.proposal.plan.weeks[0].sessions[0].exercises[0].sets=99;forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.equal((await accept(w,forged)).reason,'PROGRAM_NAME_REVIEW_CHANGED');
+    assert.equal((await reviewPlanOperation({...w,activeWorkout:{}},q)).reason,'PROGRAM_NAME_REVIEW_REQUIRES_INACTIVE_PLAN');
+    for(const name of ['', ' padded ', 'x'.repeat(81)])assert.equal((await reviewPlanOperation(w,{...q,programName:name})).reason,'INVALID_PROGRAM_NAME');
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    const next=applied.workspace,np=next.plans[0];assert.equal(np.preferences.name,q.programName);
+    assert.deepEqual(np.weeks,p.weeks);assert.deepEqual(next.history,w.history);
+    assert.equal(np.constructionRecipe.executionFingerprint,p.constructionRecipe.executionFingerprint);
+    assert.equal(np.constructionRecipe.inputFingerprint,p.constructionRecipe.inputFingerprint);
+    const saved=await restoreSavedConstruction(np,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+    assert.equal((await reviewPlanOperation(next,{...q,expectedWorkspaceRevision:next.revision,expectedPlanRevision:np.revision})).status,'operation_unchanged');
+});

@@ -1321,14 +1321,52 @@ export async function runBrowserWorkspacePilot(){
         check((await controller.acceptPlan(orderCreate,{accepted:true,fingerprint:orderCreate.approvalFingerprint},'browser-order-create')).status==='transaction_committed','order fixture saved');
         const orderSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>endSample,newId:()=> 'browser-order-'+(++visualIds)});
         await orderSession.select('browser-manual-order');
-        const orderBefore=await store.read(),orderPlan=orderBefore.plans.find(p=>p.id==='browser-manual-order'),orderWeek=orderPlan.weeks[0],originalRows=orderWeek.sessions[0].exercises;
+        let orderBefore=await store.read();const orderPlan=orderBefore.plans.find(p=>p.id==='browser-manual-order'),orderWeek=orderPlan.weeks[0],originalRows=orderWeek.sessions[0].exercises;
         const orderHost=document.createElement('div');document.body.append(orderHost);const orderRoot=createRoot(orderHost);
         const waitOrder=async(fn,msg)=>{const until=globalThis.performance.now()+8000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+JSON.stringify({status:[...orderHost.querySelectorAll('[role="status"]')].map(e=>e.innerText),busy:orderHost.querySelector('main')?.getAttribute('aria-busy'),visibleText:orderHost.innerText.slice(-12000)}));};
         const orderButton=t=>[...orderHost.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
-        let orderEvidence,restEditEvidence,manualPrescriptionEvidence,workoutPermissionsEvidence,progressionMethodEvidence;
+        let orderEvidence,restEditEvidence,manualPrescriptionEvidence,workoutPermissionsEvidence,progressionMethodEvidence,programLibraryEvidence,programNameEvidence;
         try{
             orderRoot.render(createElement(RewriteTrainingScreen,{session:orderSession}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            (await waitOrder(()=>orderButton('Switch program'),'open program library')).click();
+            const chooser=await waitOrder(()=>orderHost.querySelector('[data-program-chooser]'),'program chooser');
+            const mode=chooser.querySelector('[data-library-mode-filter]'),status=chooser.querySelector('[data-library-status-filter]');
+            const chooseFilter=async(el,value)=>{el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>requestAnimationFrame(r));};
+            const shown=()=>[...chooser.querySelectorAll('[data-library-plan]')].map(e=>e.dataset.libraryPlan).sort();
+            const expected=fn=>orderBefore.plans.filter(fn).map(p=>p.id).sort();
+            check(same(shown(),expected(()=>true)),'all saved plans shown');
+            await chooseFilter(mode,'fixed_cycle');
+            await waitOrder(()=>same(shown(),expected(p=>!p.continuous&&!p.legacyContinuousMode&&p.kind==='cycle')),'fixed cycle filter');
+            await chooseFilter(mode,'all');await chooseFilter(status,'remaining');
+            await waitOrder(()=>same(shown(),expected(p=>p.weeks.some(w=>w.status==='planned'||w.status==='issued'))),'remaining filter');
+            await chooseFilter(status,'completed');
+            await waitOrder(()=>same(shown(),expected(p=>p.weeks.every(w=>w.status==='completed'))),'completed filter');
+            (await waitOrder(()=>orderButton('Clear program filters'),'clear library filters')).click();
+            await waitOrder(()=>same(shown(),expected(()=>true)),'all programs restored');
+            for(const p of orderBefore.plans){const row=[...chooser.querySelectorAll('[data-library-plan]')].find(e=>e.dataset.libraryPlan===p.id);
+                check(row.querySelector('[data-library-plan-progress]').textContent.includes(p.weeks.filter(w=>w.status==='completed').length+' of '+p.weeks.length+' current weeks complete'),'exact program progress');}
+            (await waitOrder(()=>orderButton('Close programs'),'close program library')).click();
+            check(same(orderBefore,await store.read()),'program filtering is read only');
+            programLibraryEvidence={mode:true,status:true,progress:true,readOnly:true,plans:orderBefore.plans.length};
+            const originalName=orderPlan.preferences.name??orderPlan.name??orderPlan.id,newName='Reviewed program name';
+            const submitName=async()=>{const panel=await waitOrder(()=>orderHost.querySelector('[data-program-name-editor]'),'name editor');panel.open=true;
+                const field=panel.querySelector('input[name="programName"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,newName);
+                field.dispatchEvent(new Event('input',{bubbles:true}));
+                (await waitOrder(()=>orderButton('Review program name'),'review name')).click();
+                await waitOrder(()=>orderHost.querySelector('[data-program-name-review]')&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','review exact name');};
+            await submitName();check(same(orderBefore,await store.read()),'name preview read only');
+            (await waitOrder(()=>orderButton('Cancel review'),'cancel name')).click();
+            await waitOrder(()=>!orderHost.querySelector('[data-program-name-review]'),'name cancelled');
+            await submitName();(await waitOrder(()=>orderButton('Apply reviewed settings'),'apply name')).click();
+            await waitOrder(()=>orderHost.querySelector('[data-active-program-name]')?.textContent===newName&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','new name applied');
+            const named=await store.read(),namedPlan=named.plans.find(p=>p.id===orderPlan.id);
+            check(namedPlan.preferences.name===newName&&same(namedPlan.weeks,orderPlan.weeks)&&same(named.finishedWorkouts,orderBefore.finishedWorkouts)&&same(named.coachingReceipts,orderBefore.coachingReceipts)&&same(named.plans.filter(p=>p.id!==orderPlan.id),orderBefore.plans.filter(p=>p.id!==orderPlan.id)),'rename preserves exact training and other plans');
+            (await waitOrder(()=>orderButton('Undo last settings change'),'undo name')).click();
+            await waitOrder(()=>orderHost.querySelector('[data-active-program-name]')?.textContent===originalName&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','name undone');
+            orderBefore=await store.read();
+            check(same(orderBefore.plans.find(p=>p.id===orderPlan.id).preferences,orderPlan.preferences),'undo exact original preferences');
+            programNameEvidence={review:true,cancel:true,applied:true,undo:true,historyUnchanged:true};
             const orderDetails=await waitOrder(()=>orderHost.querySelector('[data-program-exercise-order]'),'program order editor');orderDetails.open=true;
             const choose=()=>waitOrder(()=>orderHost.querySelector('[data-program-order-slot="'+originalRows[0].slotId+'"] [data-order-direction="1"]:not(:disabled)'),'move first isolation later');
             (await choose()).click();await waitOrder(()=>orderHost.querySelector('[data-exercise-order-review]'),'reviewed exact order');
@@ -1555,7 +1593,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

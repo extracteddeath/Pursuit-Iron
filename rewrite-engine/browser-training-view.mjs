@@ -658,6 +658,16 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
         !known&&!readOnlyLoad&&h('p',null,'Weight increments need verified stock. Enter the actual weight directly.'));
 }
 const workoutReviewLabels={liveAdjustmentEnabled:'Live target review',adaptiveRestEnabled:'Adaptive rest review'};
+function ProgramNameEditor({plan,busy,onReview}){
+    const original=plan.preferences.name??plan.name??plan.id;
+    const [value,setValue]=useState(original);
+    const name=value.trim(),valid=name.length>0&&name.length<=80&&name!==original;
+    return h('details',{'data-program-name-editor':true},h('summary',null,'Rename program'),
+        h('form',{onSubmit:e=>{e.preventDefault();if(valid&&!busy)onReview({kind:'rename_program',programName:name});}},
+            h('label',null,'Program name',h(UiField,{name:'programName',value,maxLength:80,disabled:busy,onChange:e=>setValue(e.target.value)})),
+            h('p',{className:'wpb-rewrite-support'},'Only the name changes. Saved workouts and prescriptions are retained.'),
+            action('Review program name',undefined,busy||!valid,'tonal',{type:'submit'})));
+}
 function WorkoutReviewPreferences({plan,busy,onReview}){
     const before={liveAdjustmentEnabled:plan.preferences.liveAdjustmentEnabled===true,adaptiveRestEnabled:plan.preferences.adaptiveRestEnabled===true};
     const [choices,setChoices]=useState(before);
@@ -3295,6 +3305,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})):
                 h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.'))),
         v&&managingProgram&&section('Program management',h('div',null,
+            h(ProgramNameEditor,{key:'name:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
             v.plan.constructionRecipe?
                 h('div',null,
                     h('p',{className:'wpb-rewrite-support'},'Review programming without changing completed or issued workouts.'),
@@ -3425,6 +3436,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
                         h(ReviewedDoseComparison,{comparison:d.doseComparison}));
             })):
+            visibleSettings.proposal.operation==='rename_program'?h('div',{'data-program-name-review':true},
+                h('p',null,'Only the display name changes. All prescribed and completed training stays intact.'),
+                visibleSettings.proposal.diff.map(d=>h('p',{key:d.kind},d.from+' → '+d.to))):
             workoutReviewPreferences?h('div',{'data-workout-permissions-review':true},
                 h('p',null,'Only future eligible workout reviews change. All weeks, equipment, progression, current prescriptions and actual history remain intact.'),
                 visibleSettings.proposal.diff.map(d=>h('p',{key:d.kind},workoutReviewLabels[d.kind]+': '+(d.from?'Enabled':'Disabled')+' → '+(d.to?'Enabled':'Disabled')))):

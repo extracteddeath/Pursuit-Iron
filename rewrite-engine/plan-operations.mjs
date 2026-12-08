@@ -62,11 +62,11 @@ function validFutureBlockIntent(v){
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
             validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!same(v.before[k],v.proposed[k]));
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','configure_future_intent','advance_future_intent']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','configure_future_intent','advance_future_intent']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 export function validateWorkspace(w){
@@ -1056,6 +1056,28 @@ async function reviewWorkoutReviewPreferences(workspace,request,source){
     return envelopeReview(workspace,request,source,next,diff,null,{workoutReviewsRequest:structuredClone(request),futureIssuanceOnly:true});
 }
 
+// Rename only through the same revision-bound review and undo path.
+async function reviewProgramName(workspace,request,source){
+    if(workspace.activeWorkout||source.weeks.some(w=>w.status==='issued')||request.targetPolicyVersion!==source.policyVersion||
+        source.futureBlockIntent||source.legacyContinuousRehearsal&&!source.legacyQueuedRenewal||
+        pendingLegacyQueue(workspace,source)&&!source.legacyQueuedRenewal)
+        return fail('PROGRAM_NAME_REVIEW_REQUIRES_INACTIVE_PLAN');
+    const q=request.programName;
+    if(typeof q!=='string'||q!==q.trim()||!q.length||q.length>80||/[\u0000-\u001f\u007f]/.test(q))
+        return fail('INVALID_PROGRAM_NAME');
+    const prior=source.preferences.name??source.name??source.id;
+    if(q===prior)return {status:'operation_unchanged',reason:'PROGRAM_NAME_UNCHANGED',proposal:null};
+    const next=structuredClone(source);next.revision++;next.preferences={...next.preferences,name:q};
+    if(source.constructionRecipe){
+        const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+        const saved=await restoreFutureIntentRecipe(source,catalog);
+        if(saved.status!=='saved_construction_ready')return fail('PROGRAM_NAME_RECIPE_REVIEW_REQUIRED',saved.reason);
+        next.constructionRecipe.preferencesFingerprint=await fingerprint(next.preferences);
+    }
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PROGRAM_NAME_RESULT');
+    return envelopeReview(workspace,request,source,next,[{kind:'name',from:prior,to:q}],null,{programNameRequest:structuredClone(request),metadataOnly:true});
+}
+
 async function reviewPlanOperationOnce(workspace,request){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
@@ -1073,6 +1095,7 @@ async function reviewPlanOperationOnce(workspace,request){
         if(op==='edit_program_rest')return reviewProgramRest(workspace,request,source);
         if(op==='edit_program_prescription')return reviewProgramPrescription(workspace,request,source);
         if(op==='configure_workout_reviews')return reviewWorkoutReviewPreferences(workspace,request,source);
+        if(op==='rename_program')return reviewProgramName(workspace,request,source);
         if(op==='advance_legacy_queued_round')return reviewLegacyQueuedRoundOperation(workspace,request,source);
         if(op==='swap_exercise'&&request.construction?.kind==='automatic')return reviewAutomaticRecipeSwap(workspace,request,source);
         if(op==='advance_continuous'&&pendingLegacyQueue(workspace,source)&&source.legacyQueuedRenewal===undefined)
@@ -1882,7 +1905,7 @@ export async function applyPlanOperation(workspace,review,approval){
         if(updates.has(p.operation)){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
-            if(!['advance_legacy_queued_round','advance_future_intent','configure_workout_reviews'].includes(p.operation)&&!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
+            if(!['advance_legacy_queued_round','advance_future_intent','configure_workout_reviews','rename_program'].includes(p.operation)&&!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
             if(!['configure_future_intent','advance_future_intent'].includes(p.operation)&&!same(current.futureBlockIntent??null,p.plan.futureBlockIntent??null))
                 return fail('FUTURE_INTENT_DRAFT_PROTECTED');
             if(p.operation==='advance_future_intent'){
@@ -1902,6 +1925,9 @@ export async function applyPlanOperation(workspace,review,approval){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.queuedRoundRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                     return fail('QUEUED_ROUND_REVIEW_CHANGED');
+            }else if(p.operation==='rename_program'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.programNameRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('PROGRAM_NAME_REVIEW_CHANGED');
             }else if(p.operation==='configure_workout_reviews'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.workoutReviewsRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('WORKOUT_REVIEW_PREFERENCES_CHANGED');

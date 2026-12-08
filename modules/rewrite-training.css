@@ -380,3 +380,10 @@
 .wpb-rewrite-workout-progress>progress{order:-1;flex-basis:100%}
 .wpb-rewrite-workout-progress{padding-block:var(--pi-m3-space-4)}
 .wpb-rewrite-workout-display{margin-block:var(--pi-m3-space-4)}
+
+/* Production timer face: same icon and tabular value; the canonical rewrite
+   clock remains read-only because session age is not active lifting duration. */
+#root .wpb .wpb-m3-session-age{display:flex;align-items:center;justify-content:center;gap:var(--pi-m3-space-4);white-space:nowrap;color:var(--pi-m3-on-surface);font-size:var(--pi-m3-type-label-large-size);font-variant-numeric:tabular-nums;min-height:var(--pi-m3-touch-min)}
+#root .wpb .wpb-m3-session-age .wpb-workout-timer-value{font-variant-numeric:tabular-nums;white-space:nowrap}
+.wpb-rewrite-weekly-change{min-width:0;padding:var(--pi-m3-space-12);border-radius:var(--pi-m3-shape-medium);background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low)}
+.wpb-rewrite-weekly-change h3{margin-block:0 var(--pi-m3-space-8)}

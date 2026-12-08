@@ -1417,15 +1417,41 @@ export async function runBrowserAutoCoachPilot(){
             await pairWait(()=>pairRow(pairOrder[0])?.querySelector('form'),'paired workout rendered');
             check(!pairRow(pairOrder[1])?.querySelector('form')&&pairRow(pairOrder[1])?.querySelector('[data-group-order-blocked]'),
                 'out of sequence member blocked before first set');
+            const pairedSlots=[...new Set(pairIssued.activeWorkout.rows.map(r=>r.identity.slotId))];
+            const initialSlot=pairIssued.activeWorkout.rows.find(r=>r.id===pairOrder[0]).identity.slotId;
+            const nextSlot=pairIssued.activeWorkout.rows.find(r=>r.id===pairOrder[1]).identity.slotId;
+            check(initialSlot!==nextSlot&&pairedSlots.length>=2,'multi-slot real pair fixture');
+            const selectedSlot=()=>pairHost.querySelector('[data-selected-workout-slot]')?.dataset.selectedWorkoutSlot;
+            const visibleSlot=slot=>{const rows=[...pairHost.querySelectorAll('[data-workout-slot]:not([hidden])')];
+                return selectedSlot()===slot&&rows.length>0&&rows.every(el=>el.dataset.workoutSlot===slot);};
+            const chooseSlot=slot=>pairHost.querySelectorAll('[aria-label="Workout exercises"] button')[pairedSlots.indexOf(slot)].click();
+            const firstForm=pairRow(pairOrder[0]).querySelector('form');
+            const savedReps=firstForm.elements.reps.value;
+            const draftReps=String(Number(savedReps)===99?98:Number(savedReps)+1);
+            firstForm.elements.reps.value=draftReps;
+            chooseSlot(nextSlot);
+            await pairWait(()=>visibleSlot(nextSlot),'normal mode visibly navigates to paired second slot');
+            chooseSlot(initialSlot);
+            await pairWait(()=>visibleSlot(initialSlot)&&firstForm.isConnected&&firstForm.elements.reps.value===draftReps,'normal navigation preserves exact unsaved set draft');
+            chooseSlot(nextSlot);
+            await pairWait(()=>visibleSlot(nextSlot),'manual second slot before focus');
             (await pairWait(()=>pairButton('Focus mode'),'paired focus')).click();
-            await pairWait(()=>pairButton('Exit focus mode'),'focus enabled');
+            await pairWait(()=>pairButton('Exit focus mode')&&visibleSlot(initialSlot),'focus selects actual executable first member');
+            (await pairWait(()=>pairButton('Exit focus mode'),'paired focus exit')).click();
+            await pairWait(()=>visibleSlot(nextSlot),'focus exit restores manually selected slot');
+            chooseSlot(initialSlot);
+            await pairWait(()=>visibleSlot(initialSlot),'return to executable pair member');
+            const readyForm=pairRow(pairOrder[0]).querySelector('form');
+            readyForm.elements.reps.value=savedReps;
+            check(same(pairIssued,await store.read()),'navigation and draft edits leave all durable data unchanged');
             tick(35000);
             const firstPair=await submit(pairOrder[0]);
-            await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'focus alternates to second exercise');
+            await pairWait(()=>visibleSlot(nextSlot)&&pairRow(pairOrder[1])?.querySelector('form'),'normal mode automatically follows the executable second member');
+            console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount:pairedSlots.length,selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true}));
+            (await pairWait(()=>pairButton('Focus mode'),'focus after automatic selection')).click();
+            await pairWait(()=>pairButton('Exit focus mode')&&pairRow(pairOrder[1])?.querySelector('form'),'focused second exercise');
             check(firstPair.activeWorkout.timer.nextRowId===pairOrder[1]&&!pairRow(pairOrder[2]),
                 'focus and structured timer agree on next member');
-            const pairedSlots=[...new Set(firstPair.activeWorkout.rows.map(r=>r.identity.slotId))];
-            const nextSlot=firstPair.activeWorkout.rows.find(r=>r.id===pairOrder[1]).identity.slotId;
             check([...pairHost.querySelectorAll('[aria-label="Workout exercises"] button')].findIndex(b=>b.getAttribute('aria-current')==='step')===pairedSlots.indexOf(nextSlot),
                 'focused exercise rail follows the actual next superset member');
             check(pairHost.querySelector('[data-execution-group-progress]')?.textContent.includes('2 of 6'),

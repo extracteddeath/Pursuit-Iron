@@ -1,7 +1,7 @@
 // Original workout navigation presentation: the caller provides factual set counts and exercise names.
-import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
+import {jsx as _jsx,jsxs as _jsxs,Fragment as _Fragment} from 'react/jsx-runtime';
 import {useRef,useLayoutEffect} from 'react';
-import {Check} from 'lucide-react';
+import {Check,Clock,Play} from 'lucide-react';
 import {UiClickable} from './ui-primitives.js';
 import {workoutNavLabel} from './workout-nav-labels.js';
 import {navigateChoiceRow} from './ui-choice-navigation.js';
@@ -54,4 +54,10 @@ export function WorkoutExerciseRail({ data, exIdx, onSelect, disabled = false })
 // Actual production 1111 WorkoutSession lineup, with only its factual inputs and selection callback injected.
 export function OriginalWorkoutLineup({data,exIdx,doneSets,totalSets,onSelect,disabled=false}) {
     return _jsxs("aside", { className: "wpb-workout-side", "aria-label": "Workout exercise overview", "data-noswipe": true, children: [_jsxs("div", { className: "wpb-workout-side-heading", children: [_jsx("span", { children: "Session lineup" }), _jsxs("span", { className: "wpb-workout-side-total", children: [doneSets, " / ", totalSets, " sets"] })] }), _jsx("div", { className: "wpb-workout-side-list", children: data.map((item, i) => { const work = item.workingSets; const finished = item.completedSets; return (_jsxs(UiClickable, { type: "button", disabled, onClick: () => onSelect(i), className: "wpb-workout-side-item", "aria-current": i === exIdx ? "step" : undefined, "aria-label": `${item.name || "Exercise"}, ${finished} of ${work} working sets completed`, children: [_jsx("span", { className: "wpb-workout-side-index", children: finished > 0 && finished === work ? _jsx(Check, { size: 16 }) : i + 1 }), _jsxs("span", { className: "wpb-workout-side-copy", children: [_jsx("span", { className: "wpb-workout-side-name", children: item.name || "Exercise" }), _jsxs("span", { className: "wpb-workout-side-count", children: [finished, " / ", work, " sets"] })] })] }, `${item.id}:${i}`)); }) })] });
+}
+
+// Exact production WorkoutSession elapsed-timer face. The caller owns clock
+// semantics and any allowed interaction; the rewrite supplies canonical session age.
+export function OriginalWorkoutTimerFace({paused=false,value}) {
+    return _jsxs(_Fragment,{children:[paused ? _jsx(Play, { size: 13, className: "wpb-icon-no-shrink" }) : _jsx(Clock, { size: 14, className: "wpb-icon-no-shrink" }), " ", _jsx("span", { className: "mono wpb-workout-timer-value", children: value })]});
 }

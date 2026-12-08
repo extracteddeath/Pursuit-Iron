@@ -12,7 +12,7 @@ import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
-import {WorkoutExerciseRail,OriginalWorkoutLineup} from '../modules/workout-exercise-rail.js';
+import {WorkoutExerciseRail,OriginalWorkoutLineup,OriginalWorkoutTimerFace} from '../modules/workout-exercise-rail.js';
 import {OriginalRestCard} from '../modules/workout-rest-actions.js';
 import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
@@ -380,6 +380,10 @@ function ReconstructionOverview({proposal}){
     const before=sum('previousSets'),after=sum('proposedSets');
     const proposed=proposal.plan.weeks.filter(w=>rows.some(d=>d.week===w.absoluteWeek));
     const protectedWeeks=proposal.plan.weeks.filter(w=>w.status!=='planned').length;
+    const comparable=isEdit?rows.filter(d=>Number.isFinite(d.previousSets)&&Number.isFinite(d.proposedSets)).map(d=>({week:d.week,before:d.previousSets,after:d.proposedSets,delta:d.proposedSets-d.previousSets})):[];
+    const largestReduction=comparable.filter(d=>d.delta<0).sort((a,b)=>a.delta-b.delta||a.week-b.week)[0];
+    const largestIncrease=comparable.filter(d=>d.delta>0).sort((a,b)=>b.delta-a.delta||a.week-b.week)[0];
+    const doseText=d=>'Week '+d.week+' · '+d.before+' → '+d.after+' sets ('+(d.delta>0?'+':'')+d.delta+')';
     return h('div',{className:'wpb-rewrite-review-overview','data-reconstruction-overview':true},
         h('p',{className:'wpb-rewrite-support'},isEdit?'Unissued weeks only. No change is saved until you approve.':'Review the proposed training before applying.'),
         h('dl',{className:'wpb-rewrite-review-metrics'},
@@ -387,6 +391,13 @@ function ReconstructionOverview({proposal}){
             h('div',null,h('dt',null,'Working sets across reviewed weeks'),h('dd',null,isEdit?before+' → '+after:after)),
             h('div',null,h('dt',null,'Weeks with exercise changes'),h('dd',null,changed.length)),
             isEdit&&h('div',null,h('dt',null,'Issued or completed weeks retained'),h('dd',null,protectedWeeks))),
+        comparable.length>0&&h('div',{'data-reconstruction-weekly-change':true,className:'wpb-rewrite-weekly-change'},
+            h('h3',null,'Weekly volume changes'),
+            h('dl',{className:'wpb-rewrite-review-metrics'},
+                h('div',null,h('dt',null,'Largest weekly reduction'),h('dd',null,largestReduction?doseText(largestReduction):'None in comparable weeks')),
+                h('div',null,h('dt',null,'Largest weekly increase'),h('dd',null,largestIncrease?doseText(largestIncrease):'None in comparable weeks')),
+                h('div',null,h('dt',null,'Weeks compared'),h('dd',null,comparable.length+' of '+rows.length))),
+            h('p',{className:'wpb-rewrite-support'},'Review reductions by muscle and day below; changes in weekly totals do not establish equivalent coverage.')),
         proposed.length>0&&h(ReviewedBlockSummary,{weeks:proposed}),
         h('p',null,'Inspect individual workouts, before/after muscle volume and daily sets below. Totals are not a substitute for the individual prescriptions.'));
 }
@@ -2524,7 +2535,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 actions:page==='Workout'&&active?[h('div',{key:'session-age',className:'wpb-m3-session-age','data-workout-session-age':sessionAge??'unavailable',
                     title:'Time since session start, including breaks. Not measured active training time.',role:'timer','aria-live':'off',
                     'aria-label':sessionAge===null?'Session time unavailable; clock review required':'Time since session start '+ageDigits},
-                    h('span',null,'Since start'),h('strong',null,ageDigits)),
+                    h(OriginalWorkoutTimerFace,{value:ageDigits})),
                     h(UiAction,{key:'finish',className:'wpb-m3-finish',variant:'primary',onClick:()=>event('finish'),
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h('span',{className:'wpb-m3-finish-label'},'Finish',h('span',null,' workout')),

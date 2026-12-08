@@ -298,8 +298,20 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 projectStrengthStandards(performance,options.options):options;
             const trend=standards.status==='strength_standards_ready'?
                 projectStrengthStandardsTrend(performance,options.options):null;
+            // Share-card favorites keep exact equipment histories separate.
+            // Only a movement with one verified scope can show one unambiguous
+            // estimate; multiple scopes are counted, never pooled.
+            const favoriteRecordScopes=new Map();
+            for(const [scope,records] of Object.entries(performance.records)){
+                const [exerciseId,,,,unit]=JSON.parse(scope);
+                const group=favoriteRecordScopes.get(exerciseId)??[];
+                group.push({unit,estimated1RM:records.estimated1RM?.value??null});
+                favoriteRecordScopes.set(exerciseId,group);
+            }
+            const favoriteRecords=Object.fromEntries([...favoriteRecordScopes].map(([id,group])=>[id,{
+                scopeCount:group.length,...(group.length===1?group[0]:{})}]));
             return {status:'strength_dashboard_ready',workspaceRevision:w.revision,displayUnit,
-                lifts,lifted,estimated,achievements,standards,trend,
+                lifts,lifted,estimated,achievements,standards,trend,favoriteRecords,
                 profile:{bodyWeight:profile.bodyWeight,reference:profile.settings.reference,age:profile.age},
                 historyCoverage:clone(performance.historyCoverage)};
         },

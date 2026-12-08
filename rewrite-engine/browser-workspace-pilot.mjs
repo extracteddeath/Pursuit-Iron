@@ -1800,6 +1800,14 @@ export async function runBrowserAutoCoachPilot(){
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
                 (await wait(()=>button('Load verified exercise history'),'library history read')).click();
                 const filter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled) option[value="verified"]')?.parentElement,'verified library filter');
+                const selectedPlan=after.plans.find(p=>p.id===(after.selectedTrainingPlanId??later.issuance.planId));
+                if(selectedPlan&&filter.querySelector('option[value="planned"]')){
+                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(filter,'planned');
+                    filter.dispatchEvent(new Event('change',{bubbles:true}));
+                    const ids=[...new Set(selectedPlan.weeks.filter(w=>w.status==='planned').flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))].filter(id=>EXERCISES.some(e=>e.id===id)).sort();
+                    await wait(()=>filter.value==='planned'&&same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),ids),'planned movement list matches remaining exact prescriptions');
+                    check(same(after,await store.read()),'planned movement filter read only');
+                }
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(filter,'verified');
                 filter.dispatchEvent(new Event('change',{bubbles:true}));
                 await wait(()=>filter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'verified exercise rows');

@@ -24,7 +24,7 @@ import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
-import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs,saveProfileCardName} from '../modules/original-you-settings.js';
+import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs,saveProfileCardName,saveProfileShareChoices,PROFILE_SHARE_CHOICES,ProfileShareCard,exportProfileCard} from '../modules/original-you-settings.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -887,9 +887,63 @@ function ProfileObservationForm({row=null,kind,defaultUnit='lb',busy,onReview}){
         action(row?'Review observation correction':isWeight?'Review weigh-in':'Review measurement',undefined,busy,'tonal',{type:'submit'}));
 }
 // Original profile presentation uses only revision-matched read models.
+function verifiedProfileShareRows(prefs,strength){
+    const a=strength?.achievements,s=strength?.standards,club=strength?.lifted;
+    const available=a?.status==='achievements_ready';
+    const count=n=>Number.isFinite(n)?n.toLocaleString():'Not available';
+    return prefs.share.map(id=>{
+        const title=PROFILE_SHARE_CHOICES.find(c=>c.id===id)?.label??label(id);
+        let value='Not available',detail='Verified workout history only.',lines;
+        if(id==='level'&&available){value='Level '+a.level.level+' · '+a.level.title;detail=count(a.level.xp)+' verified XP';}
+        if(id==='strength'&&s?.status==='strength_standards_ready'&&Number.isFinite(s.overall)){value=count(s.overall)+' / 100 · '+s.overallLevel;detail='Heuristic estimate; not a population percentile.';}
+        if(id==='club'&&club){value=club.complete?count(Math.round(club.total))+' '+club.unit+' lifted total':'Three-lift total incomplete';detail='Best actual training loads; not a meet total.';}
+        if(id==='prs'&&available){value=count(a.stats.prs)+' verified record milestones';detail='Distinct recorded exercise improvements by day.';}
+        if(id==='achievements'&&available){value=a.milestones.filter(m=>m.done).length+' of '+a.milestones.length+' earned';}
+        if(id==='streak'&&available){value=Number.isFinite(a.stats.best)?count(a.stats.best)+' weeks':'Not available';detail='Consecutive weeks with verified training.';}
+        if(id==='favorites'){
+            lines=prefs.favorites.map(liftId=>{
+                const name=EXERCISES.find(e=>e.id===liftId)?.name??label(liftId),r=strength?.favoriteRecords?.[liftId];
+                return name+(r?.scopeCount>1?' · '+r.scopeCount+' separate histories':
+                    Number.isFinite(r?.estimated1RM)?' · '+count(r.estimated1RM/100)+' '+r.unit+' e1RM':'');
+            });
+            value=lines.join(' / ')||'Choose your favorite lifts';
+            detail='Estimates only for single-scope movements; no pooled records.';
+        }
+        return {id,label:title,value,detail,...(lines?.length?{lines}:{})};
+    });
+}
+function VerifiedProfileShare({prefs,strength,busy,palette,onSave,onClose}){
+    const [draft,setDraft]=useState(()=>({share:[...prefs.share],favorites:[...prefs.favorites]}));
+    const [notice,setNotice]=useState('');
+    const rows=verifiedProfileShareRows(draft,strength);
+    const toggle=id=>setDraft(old=>({...old,share:old.share.includes(id)?old.share.filter(x=>x!==id):[...old.share,id]}));
+    const favorite=(index,value)=>setDraft(old=>{const f=[...old.favorites];f[index]=value;return {...old,favorites:f.filter(Boolean)};});
+    const changed=JSON.stringify(draft.share)!==JSON.stringify(prefs.share)||JSON.stringify(draft.favorites)!==JSON.stringify(prefs.favorites);
+    const choices=[...EXERCISES].sort((a,b)=>a.name.localeCompare(b.name));
+    const coverage=strength?.historyCoverage?.scope==='replay_history_only'?'Partial verified training history':'Available verified training history';
+    const save=()=>{const result=onSave(draft.share,draft.favorites);setNotice(result?'Share choices saved on this device.':'Unable to save share choices. Previous choices retained.');};
+    return h('section',{'data-verified-profile-share':true,className:'wpb-profile-card-editor'},
+        h('h3',null,'Customize share card'),
+        h('p',{className:'wpb-rewrite-support'},'Only the previewed fields are exported. Body details, workout logs and private equipment IDs are not included. '+coverage+'.'),
+        h('div',{className:'wpb-profile-share-toggles wpb-profile-chip-row',role:'group','aria-label':'Show on card'},
+            PROFILE_SHARE_CHOICES.map(c=>h(UiChoice,{key:c.id,kind:'filter',selected:draft.share.includes(c.id),
+                disabled:busy||draft.share.includes(c.id)&&draft.share.length===1,onClick:()=>toggle(c.id),'data-profile-share-choice':c.id},c.label))),
+        draft.share.includes('favorites')&&h('div',{className:'wpb-profile-card-favorites'},
+            [0,1,2].map(i=>h('label',{key:i},'Favorite lift '+(i+1),h(UiField,{as:'select',value:draft.favorites[i]??'',disabled:busy,
+                'data-profile-favorite':i,onChange:e=>favorite(i,e.target.value)},h('option',{value:''},'Choose a lift'),
+                draft.favorites[i]&&!choices.some(e=>e.id===draft.favorites[i])&&h('option',{value:draft.favorites[i]},label(draft.favorites[i])+' (saved)'),
+                choices.filter(e=>!draft.favorites.includes(e.id)||draft.favorites[i]===e.id).map(e=>h('option',{key:e.id,value:e.id},e.name)))))),
+        h(ProfileShareCard,{rows}),
+        action('Save share choices',save,busy||!changed,'tonal'),
+        action('Download profile card',()=>{try{setNotice(exportProfileCard({rows,prefs:{...prefs,...draft},theme:palette,coverage})?'Profile image offered for download.':'Image export unavailable.');}catch{setNotice('Image export unavailable.');}},busy,'primary'),
+        action('Close share card',onClose,busy,'text'),
+        notice&&h('p',{role:'status'},notice));
+}
 function RewriteProfileOverview({dashboard,strength,palette,busy,onEdit,onStrength,onReload}){
     const [prefs,setPrefs]=useState(readProfilePrefs),[showAchievements,setShowAchievements]=useState(false),[detail,setDetail]=useState(null);
     const [editingName,setEditingName]=useState(false),[draftName,setDraftName]=useState(prefs.cardName),[nameError,setNameError]=useState('');
+    const [sharing,setSharing]=useState(false);
+    const saveShare=(share,favorites)=>{const result=saveProfileShareChoices(share,favorites);if(result.persisted)setPrefs(result.value);return result.persisted;};
     const submitName=e=>{
         e.preventDefault();if(busy)return;
         const result=saveProfileCardName(draftName);
@@ -902,7 +956,8 @@ function RewriteProfileOverview({dashboard,strength,palette,busy,onEdit,onStreng
     const ms=a?.milestones?.map(m=>({...m,cat:m.category,desc:m.description}));
     return h('section',{className:'wpb-profile wpb-profile-inner','aria-label':'Your profile','data-original-profile':true},
         h(OriginalProfileIdentity,{cardName:prefs.cardName,bodyLabel:p.bodyWeight?profileMass(p.bodyWeight):'Bodyweight not set',
-            ageLabel:Number.isFinite(p.age)&&p.age>0?'Age '+Math.round(p.age):null,onEdit,editLabel:'Edit body details',editDialog:false,disabled:busy||dashboard.activeWorkout}),
+            ageLabel:Number.isFinite(p.age)&&p.age>0?'Age '+Math.round(p.age):null,onEdit,editLabel:'Edit body details',editDialog:false,disabled:busy||dashboard.activeWorkout,
+            onShare:strength?()=>setSharing(old=>!old):undefined}),
         editingName?h('form',{'data-profile-name-editor':true,onSubmit:submitName},
             h('label',null,'Display name',h(UiField,{value:draftName,maxLength:60,disabled:busy,onChange:e=>setDraftName(e.target.value)})),
             h('p',{className:'wpb-profile-card-caption'},'Saved on this device only. Leave blank to use Your profile. Training data is not changed.'),
@@ -910,7 +965,7 @@ function RewriteProfileOverview({dashboard,strength,palette,busy,onEdit,onStreng
             action('Save display name',undefined,busy,'primary',{type:'submit'}),
             action('Cancel name edit',()=>{setEditingName(false);setNameError('');},busy,'text',{type:'button'})):
             action('Edit display name',()=>{setDraftName(prefs.cardName);setNameError('');setEditingName(true);},busy,'text'),
-        h('p',{className:'wpb-profile-card-caption'},'Profile sharing is not yet connected.'),
+        sharing&&strength&&h(VerifiedProfileShare,{prefs,strength,palette,busy,onSave:saveShare,onClose:()=>setSharing(false)}),
         h(OriginalProfileStrength,{hasBodyweight:!!p.bodyWeight,sscore:score,onSettings:onEdit,onStrength,disabled:busy,
             unavailableReason:standard?.reason?label(standard.reason):undefined}),
         a?.status==='achievements_ready'&&ms&&a.level

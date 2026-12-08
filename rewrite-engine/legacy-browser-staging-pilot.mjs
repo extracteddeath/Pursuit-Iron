@@ -198,7 +198,7 @@ try{
                                 expected:ACHIEVEMENT_DEFINITIONS.length,shareDisabled:root.querySelector('[aria-label="Share profile"]').disabled,
                                 strength:!!root.querySelector('.wpb-profile-strength-link')};
                         });
-                        assert.ok(identity.name&&identity.strength&&identity.shareDisabled);
+                        assert.ok(identity.name&&identity.strength&&!identity.shareDisabled);
                         assert.equal(identity.level,1);assert.equal(identity.earned,0);assert.equal(identity.total,identity.expected);
                         await page.evaluate(()=>[...document.querySelectorAll('[data-original-profile] button')].find(b=>b.textContent==='Edit display name').click());
                         await page.waitForSelector('[data-profile-name-editor] input');
@@ -215,6 +215,34 @@ try{
                         });
                         await page.click('[data-profile-name-editor] button[type=submit]');
                         await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Your profile');
+                        const savedShare=await page.evaluate(()=>localStorage.getItem('wpb:profile-layout-v1'));
+                        await page.click('[data-original-profile] [aria-label="Share profile"]');
+                        await page.waitForSelector('[data-verified-profile-share]');
+                        await page.click('[data-profile-share-choice="favorites"]');
+                        await page.waitForSelector('[data-profile-favorite="0"]');
+                        const favorite=await page.evaluate(()=>document.querySelector('[data-profile-favorite="0"] option[value="db_curl"]')?.value);
+                        assert.equal(favorite,'db_curl');
+                        await page.select('[data-profile-favorite="0"]',favorite);
+                        await page.waitForFunction(()=>document.querySelector('[data-card-metric="favorites"]')?.textContent.includes('Curl'));
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-verified-profile-share] button')].find(b=>b.textContent==='Save share choices').click());
+                        await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:profile-layout-v1')).favorites.includes('db_curl'));
+                        const exported=await page.evaluate(()=>{
+                            const old=HTMLAnchorElement.prototype.click;let result=null;
+                            HTMLAnchorElement.prototype.click=function(){if(this.download==='pursuit-iron-profile.png')result={name:this.download,png:this.href.startsWith('data:image/png;base64,'),length:this.href.length};};
+                            try{[...document.querySelectorAll('[data-verified-profile-share] button')].find(b=>b.textContent==='Download profile card').click();return result;}
+                            finally{HTMLAnchorElement.prototype.click=old;}
+                        });
+                        assert.ok(exported?.png&&exported.length>1000);
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-verified-profile-share] button')].find(b=>b.textContent==='Close share card').click());
+                        await navigate(page,'Plan');await navigate(page,'Profile');
+                        await page.waitForSelector('[data-original-profile] [aria-label="Share profile"]:not(:disabled)');
+                        await page.click('[data-original-profile] [aria-label="Share profile"]');
+                        await page.waitForFunction(()=>document.querySelector('[data-profile-favorite="0"]')?.value==='db_curl');
+                        await page.evaluate(raw=>{if(raw===null)localStorage.removeItem('wpb:profile-layout-v1');else localStorage.setItem('wpb:profile-layout-v1',raw);},savedShare);
+                        await navigate(page,'Plan');await navigate(page,'Profile');
+                        await page.waitForSelector('[data-original-profile]');
+                        assert.deepEqual(await snapshot(),saved,'share preferences and export do not change training or legacy authority');
+                        console.log('M3E_VERIFIED_PROFILE_SHARE',JSON.stringify({png:exported.png,retained:true,sourceUnchanged:true}));
                         await page.click('.wpb-profile-edit');
                         assert.equal(await page.evaluate(()=>!!document.activeElement?.closest('[data-profile-settings]')),true);
                         await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-glance').click());

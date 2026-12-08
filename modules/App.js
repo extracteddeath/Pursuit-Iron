@@ -38,7 +38,7 @@ import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { HomeWeekStrip, HomeRecapCard as WeeklyRecapCard } from './home-week.js';
 import { ProgressOverview } from './progress-overview.js';
 import { OriginalProgressTabs, OriginalProgressEmpty } from './original-progress-surfaces.js';
-import { SettingsTitle, YouSettingsHub, OriginalProfileIdentity, OriginalProfileStrength, OriginalProfileMilestones, AchievementDetailSheet, PROFILE_SHARE_CHOICES, PROFILE_PREFERENCE_KEY, normalizeProfilePrefs, readProfilePrefs } from './original-you-settings.js';
+import { SettingsTitle, YouSettingsHub, OriginalProfileIdentity, OriginalProfileStrength, OriginalProfileMilestones, AchievementDetailSheet, PROFILE_SHARE_CHOICES, PROFILE_PREFERENCE_KEY, normalizeProfilePrefs, readProfilePrefs, ProfileShareCard, exportProfileCard } from './original-you-settings.js';
 import { PainCheckSheet } from './pain-check.js';
 import { RoutinePickerSheet, routineList, ProgramSwitcherSheet, switchableTrainingRows } from './routine-picker.js';
 import { encodeShareCode, decodeShareCode, isShareCode } from './program-code.js';
@@ -15038,19 +15038,6 @@ function profileCardRows({ history, unit, score, level, milestones, prefs }) {
     return rows;
 }
 // B1055: the card shows exactly what Share exports; who you are, your level and the two actions sit above it.
-function ProfileShareCard({ rows }) {
-    return _jsxs(UiCard, { as: "section", className: "wpb-profile-share-card", "aria-labelledby": "profile-share-heading", children: [
-        _jsx("h2", { id: "profile-share-heading", className: "wpb-profile-share-heading", children: "On your share card" }),
-        _jsx("dl", { className: "wpb-profile-card-metrics", children: rows.map(row => _jsxs("div", { "data-card-metric": row.id, children: [
-            _jsx("dt", { children: row.label }),
-            _jsx("dd", { children: row.lines?.length ? row.lines.map((line,i) => _jsx("span", { children: line }, i)) : row.value }),
-        ] }, row.id)) }),
-        _jsxs("details", { className: "wpb-profile-card-details", children: [
-            _jsx(UiSummary, { children: "About these metrics" }),
-            ...rows.map(row => _jsxs("p", { children: [_jsx("strong", { children: row.label + ": " }), row.detail] }, row.id))
-        ] })
-    ] });
-}
 function ProfileCardCustomization({ prefs, onChange, onClose }) {
     const toggleShare = id => {
         const selected = prefs.share.includes(id);
@@ -15092,41 +15079,7 @@ function ProfileEditSheet({ cardRows = null, prefs, onChange, onClose, bodyweigh
         ] }) });
 }
 function shareCustomProfileCard({ history, unit, score, level, milestones, prefs, theme }) {
-    if (typeof document === "undefined") return;
-    const rows = profileCardRows({ history, unit, score, level, milestones, prefs });
-    const C = theme || {}, W = 1080, pad = 104, inner = W - pad * 2;
-    const heights = rows.map(row => 142 + Math.max(0, (row.lines?.length || 1) - 1) * 42);
-    const H = Math.max(1000, 400 + heights.reduce((a,b)=>a+b,0) + rows.length * 16 + 140);
-    const canvas = document.createElement("canvas");
-    canvas.width = W; canvas.height = H;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const font = (weight, size) => { ctx.font = `${weight} ${size}px ${SHARE_FONT}`; };
-    const text = (str, x, y, maxWidth = inner) => ctx.fillText(fitText(ctx, str, maxWidth), x, y);
-    const round = (x,y,w,h,r) => { ctx.beginPath(); if(ctx.roundRect) ctx.roundRect(x,y,w,h,r); else ctx.rect(x,y,w,h); ctx.fill(); };
-    const accent = C.accent || "#A78BFA";
-    ctx.fillStyle = C.bg || "#100F14"; ctx.fillRect(0,0,W,H);
-    ctx.fillStyle = C.card || "#201E25"; round(56,56,W-112,H-112,38);
-    ctx.fillStyle = accent; round(56,56,W-112,14,7);
-    ctx.textBaseline = "top";
-    ctx.fillStyle = C.accentInk || accent; font(800,31); text("PURSUIT IRON",pad,128);
-    ctx.fillStyle = C.text || "#F5F0E8"; font(800,66); text(prefs.cardName.trim() || "My training",pad,191);
-    ctx.fillStyle = C.muted || "#AAA7B0"; font(500,23); text("Built through every workout.",pad,281);
-    let y = 360;
-    rows.forEach((row,i) => {
-        const h = heights[i];
-        ctx.fillStyle = C.bg2 || "#2A2730"; round(pad,y,inner,h,20);
-        ctx.fillStyle = C.accentInk || accent; font(800,20); text(row.label.toUpperCase(),pad+28,y+20,inner-56);
-        ctx.fillStyle = C.text || "#F5F0E8"; font(750,30);
-        (row.lines?.length ? row.lines : [row.value]).forEach((line,j) => text(line,pad+28,y+54+j*42,inner-56));
-        ctx.fillStyle = C.muted || "#AAA7B0"; font(450,19); text(row.detail,pad+28,y+h-34,inner-56);
-        y += h + 16;
-    });
-    ctx.fillStyle = C.muted || "#AAA7B0"; font(600,22); text("PURSUIT IRON · STRENGTH COACH",pad,H-115);
-    const link = document.createElement("a");
-    link.href = canvas.toDataURL("image/png");
-    link.download = "pursuit-iron-profile.png";
-    link.click();
+    return exportProfileCard({rows:profileCardRows({ history, unit, score, level, milestones, prefs }),prefs,theme});
 }
 
 /* B1080: You owns every setting (feature map). Each row opens Settings at its own section, so a

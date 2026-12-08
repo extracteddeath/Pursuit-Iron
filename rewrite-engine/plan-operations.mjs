@@ -785,6 +785,8 @@ async function reviewExercisePairEdit(workspace,request,source){
         next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
         recipeUpdated=true;
     }
+    if(source.customCatalogSnapshots&&(!recipeUpdated||!validPlannedCustomRows(next)))
+        return fail('PERSONAL_PAIR_CONTRACT_UNRESOLVED');
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('INVALID_PAIR_RESULT_WORKSPACE');
     return envelopeReview(workspace,request,source,next,diff,q.weekIds,
@@ -1282,10 +1284,19 @@ async function reviewPlanOperationOnce(workspace,request){
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
-        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous'].includes(op))
+        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous','edit_exercise_pair'].includes(op))
             return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
-        if(source?.customCatalogSnapshots&&source.continuous&&['optimize','refresh'].includes(op))
-            return fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED');
+        if(source?.customCatalogSnapshots&&source.continuous&&['optimize','refresh'].includes(op)){
+            const saved=await restoreSavedConstruction(source,request.construction?.input?.catalog);
+            const keys=saved.status==='saved_construction_ready'?saved.construction.input.phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1])):[];
+            if(workspace.activeWorkout||source.archivedBlocks?.length||!same(saved.construction,request.construction)||
+                request.recordConstructionRecipe!==true||keys.length!==source.weeks.length||
+                source.weeks.some((w,i)=>!same([w.blockId,w.phase,w.weekInBlock],keys[i])||w.coachRecoveryDecision||w.coachPhaseDecision))
+                return fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED');
+        }
+        if(source?.customCatalogSnapshots&&op==='edit_exercise_pair'&&
+            (source.continuous||!validPlannedCustomRows(source)||!planCustomCatalog(source,request.catalog)))
+            return fail('EXACT_FIXED_PERSONAL_PAIR_SCOPE_REQUIRED');
         const customRecoveryAction=op==='advance_continuous'&&!!source?.customCatalogSnapshots&&
             (request.coachAction==='review_recovery_week'&&request.recoveryConstraints!==undefined||
              request.coachAction==='review_productive_restoration'&&request.restorationConstraints!==undefined);

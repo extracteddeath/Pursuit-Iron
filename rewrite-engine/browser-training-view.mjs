@@ -568,7 +568,7 @@ function ReconstructionOverview({proposal}){
         proposed.length>0&&h(ReviewedBlockSummary,{weeks:proposed}),
         h('p',null,'Inspect individual workouts, before/after muscle volume and daily sets below. Totals are not a substitute for the individual prescriptions.'));
 }
-function ExercisePairEditor({week,busy,onReview}){
+function ExercisePairEditor({week,plan,busy,onReview}){
     const [dayId,setDay]=useState(week.sessions[0]?.dayId??'');
     const [groupId,setGroup]=useState('');
     const [kind,setKind]=useState('ordered_sequence');
@@ -576,7 +576,7 @@ function ExercisePairEditor({week,busy,onReview}){
     const [transition,setTransition]=useState('15'),[scope,setScope]=useState('block');
     const session=week.sessions.find(s=>s.dayId===dayId);
     const groups=session?.executionGroups??[];
-    const name=e=>EXERCISES.find(x=>x.id===e.exerciseId)?.name??label(e.exerciseId);
+    const name=e=>planExerciseName(plan,e.exerciseId);
     const field=(title,value,choices,change)=>h('label',null,title,h(UiField,{as:'select',value,disabled:busy,onChange:e=>change(e.target.value)},
         choices.map(([id,caption])=>h('option',{key:id,value:id},caption))));
     const choose=id=>{
@@ -3469,7 +3469,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     })))),
                 h(ProgramPrescriptionEditor,{key:'prescription:'+week.id+':'+v.plan.revision,week,hasRecipe:!!v.plan.constructionRecipe,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
                 h(ProgramRestEditor,{key:'rest:'+week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
-                h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})):
+                h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,plan:v.plan,busy:busy||!!active||!!visibleSettings||!!(v.plan.continuous&&v.plan.customCatalogSnapshots),onReview:reviewSettings})):
                 h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.'))),
         v&&managingProgram&&section('Program management',h('div',null,
             h(ProgramNameEditor,{key:'name:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),

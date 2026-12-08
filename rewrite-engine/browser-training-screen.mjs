@@ -4,6 +4,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {dayNumber} from './training-calendar.mjs';
 import {restoreSavedConstruction} from './plan-operations.mjs';
+import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
@@ -95,7 +96,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(!week||week.status!=='planned')return refuse('UNISSUED_PAIR_SCOPE_REQUIRED');
                 const weekIds=pairEdit.scope==='block'?p.weeks.filter(w=>w.blockId===week.blockId&&w.status==='planned').map(w=>w.id):[week.id];
                 const {weekId,scope,...choice}=pairEdit;
-                request={...request,operation:'edit_exercise_pair',catalog:EXERCISES,pairEdit:{...structuredClone(choice),weekIds,groupId:choice.groupId??'pair-'+newId()}};
+                const catalog=planCustomCatalog(p,EXERCISES);
+                if(!catalog)return refuse('EXACT_PERSONAL_PAIR_CATALOG_REQUIRED');
+                request={...request,operation:'edit_exercise_pair',catalog,pairEdit:{...structuredClone(choice),weekIds,groupId:choice.groupId??'pair-'+newId()}};
             }else if(kind==='resolve_volume_experiment'){
                 if(decision?.confirmed!==true||!['retain_current_dose','close_without_conclusion'].includes(decision.disposition))
                     return refuse('EXPLICIT_CURRENT_EXPERIMENT_DECISION_REQUIRED');

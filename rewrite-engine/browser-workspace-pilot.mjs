@@ -1890,6 +1890,26 @@ export async function runBrowserWorkspacePilot(){
             check(coachPlan?.continuous?.preset==='auto_coach'&&!coachPlan.continuous.permissions.phase&&coachPlan.customCatalogSnapshots?.some(s=>s.entry.id===personalId)&&
                 coachPlan.weeks.length===2&&coachPlan.weeks.every(w=>w.audit.status==='pass')&&same(coachState.finishedWorkouts,coachBefore.finishedWorkouts),
                 'actual continuous builder productive scope');
+            const coachReconstruction=[];
+            for(const operation of ['optimize','refresh']){
+                const before=await store.read(),source=before.plans.find(p=>p.id===coachPlan.id),suffix=source.weeks.at(-1);
+                const command=makeMultiSession();await command.select(source.id);
+                const selected=await store.read(),review=await command.reviewReconstruction({workspaceRevision:selected.revision,operation,fromWeekId:suffix.id});
+                check(['operation_review','operation_unchanged'].includes(review.status),'personal continuous initial '+operation+' '+JSON.stringify(review).slice(0,9000));
+                check(same(selected,await store.read()),'continuous initial reconstruction review read only');
+                if(review.status==='operation_unchanged'){coachReconstruction.push({operation,unchanged:true});continue;}
+                check(same(review.proposal.plan.weeks[0],source.weeks[0])&&same(review.proposal.plan.continuous,source.continuous),'continuous initial outside scope and permissions');
+                check((await command.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status==='transaction_committed','continuous initial reconstruction commit');
+                const saved=await store.read(),plan=saved.plans.find(p=>p.id===source.id);
+                check(same(plan.customCatalogSnapshots,source.customCatalogSnapshots)&&same(saved.finishedWorkouts,selected.finishedWorkouts)&&same(saved.coachingReceipts,selected.coachingReceipts)&&
+                    (await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready','continuous initial reconstruction history and recipe');
+                check((await command.undoPlanSettings({accepted:true,workspaceRevision:saved.revision})).status==='transaction_undone','continuous initial reconstruction undo');
+                const reverted=await store.read(),restored=reverted.plans.find(p=>p.id===source.id);
+                check(same({...restored,revision:source.revision},source),'continuous initial exact undo');
+                coachReconstruction.push({operation,committed:true,undo:true,recipeReady:true,historyUnchanged:true,outsideUnchanged:true});
+            }
+            personalEvidence.continuousInitialReconstruction=coachReconstruction;
+            coachState=await store.read();coachPlan=coachState.plans.find(p=>p.id===coachPlan.id);
             const coachGymId='personal-coach-gym',coachGymRegistry=coachState.gymRegistry,coachInventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:2.5};
             const coachMovements=[...new Set(coachPlan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
             const coachGym={id:coachGymId,label:'Personal Coach gym',active:true,equipment:coachChoices.equipment,

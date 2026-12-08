@@ -2145,6 +2145,73 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.ok(different.workspace.activeWorkout.rows.every(x=>x.target.load===25));
     assert.equal(await fingerprint(EXERCISES),canonical);assert.deepEqual(w.history,before.history);
     console.log('PLANNED_CUSTOM_PROGRESSION_ACCEPTANCE',JSON.stringify({sets:3,firstLoad:25,nextLoad:30,otherEquipmentLoad:25,bridge:'capacity_supported_increment',recipeReady:true,optimizeNoop:true,forgedRefused:true,coldReplay:true,canonicalUnchanged:true}));
+    // Review a fixed personal exercise pair using the exact catalog,
+    // then run both normal runtime execution orders with actual receipts.
+    const pairedRequest=structuredClone(req);
+    pairedRequest.newPlanId='custom-paired';
+    pairedRequest.preferences.allowSupersets=true;
+    pairedRequest.construction.preferences=structuredClone(pairedRequest.preferences);
+    pairedRequest.construction.input.allowSupersets=true;
+    pairedRequest.construction.input.athleteDoseBounds.push({id:'direct.triceps',min:3000,preferred:3000,max:3000,weight:3});
+    const pairedPhase=pairedRequest.construction.input.phases[0];
+    pairedPhase.visits.push({...pairedPhase.visits[0],id:'upper:triceps',exerciseId:'cable_triceps'});
+    pairedPhase.minimumWorkingSets=pairedPhase.maximumWorkingSets=6;
+    const pairedGym=structuredClone(gym);
+    pairedGym.movements.push({exerciseId:'cable_triceps',defaultId:'T',variants:[{id:'T',label:'Triceps station',stockId:'stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]});
+    const pairStockRequest={operationId:'pair-register',expectedWorkspaceRevision:before.revision,expectedRegistryRevision:before.gymRegistry.revision,gyms:[pairedGym],defaultGymId:'g'};
+    const pairStockReview=await reviewGymRegistryUpdate(before,pairStockRequest);
+    assert.equal(pairStockReview.status,'gym_registry_review',JSON.stringify(pairStockReview));
+    const pairStock=await applyGymRegistryUpdate(before,{request:pairStockRequest,review:pairStockReview,approval:{accepted:true,fingerprint:pairStockReview.approvalFingerprint}});
+    assert.equal(pairStock.status,'gym_registry_update_ready');
+    pairedRequest.expectedWorkspaceRevision=pairStock.workspace.revision;
+    const pairedCreation=await reviewPlanOperation(pairStock.workspace,pairedRequest);
+    assert.equal(pairedCreation.status,'operation_review',JSON.stringify(pairedCreation));
+    const pairBase=(await applyPlanOperation(pairStock.workspace,pairedCreation,{accepted:true,fingerprint:pairedCreation.approvalFingerprint})).workspace;
+    const pairEvidence=[];
+    for(const kind of ['ordered_sequence','superset']){
+        let paired=structuredClone(pairBase);
+        const pairController=createBrowserTrainingController({async read(){return structuredClone(paired);},async compareAndSwap(expected,next){
+            if(expected.revision!==paired.revision||expected.fingerprint!==await fingerprint(paired)||next.revision!==paired.revision+1)return false;
+            paired=structuredClone(next);return true;
+        }});
+        const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+        let serial=0;const pairSession=createTrainingScreenSession(pairController,{today:()=> '2026-12-01',clock:()=>({timebaseId:'personal-pair',wallMs:Date.parse('2026-12-01T15:00Z'),elapsedMs:0}),newId:()=>kind+'-'+(++serial)});
+        await pairSession.select('custom-paired');
+        const original=structuredClone(paired),p=paired.plans[0],firstWeek=p.weeks[0];
+        const pairEdit={action:'upsert',weekId:firstWeek.id,scope:'week',dayId:'upper',kind,optionIds:[slot,'upper:triceps'],...(kind==='superset'?{transitionSeconds:10}:{})};
+        const preview=await pairSession.reviewPlanSettings({workspaceRevision:paired.revision,kind:'edit_exercise_pair',pairEdit});
+        assert.equal(preview.status,'operation_review',JSON.stringify(preview));
+        assert.deepEqual(paired,original);
+        assert.equal((await pairSession.acceptPlanSettings({accepted:true,fingerprint:preview.approvalFingerprint})).status,'transaction_committed');
+        const saved=structuredClone(paired),group=saved.plans[0].weeks[0].sessions[0].executionGroups[0];
+        assert.equal(group.kind,kind);
+        assert.deepEqual(saved.plans[0].weeks.slice(1),original.plans[0].weeks.slice(1));
+        assert.equal((await restoreSavedConstruction(saved.plans[0],EXERCISES)).status,'saved_construction_ready');
+        const removal=await pairSession.reviewPlanSettings({workspaceRevision:paired.revision,kind:'edit_exercise_pair',pairEdit:{action:'remove',weekId:firstWeek.id,scope:'week',dayId:'upper',groupId:group.id}});
+        assert.equal(removal.status,'operation_review',JSON.stringify(removal));
+        assert.equal((await pairSession.acceptPlanSettings({accepted:true,fingerprint:removal.approvalFingerprint})).status,'transaction_committed');
+        assert.equal(paired.plans[0].weeks[0].sessions[0].executionGroups,undefined);
+        assert.equal((await pairSession.undoPlanSettings({accepted:true,workspaceRevision:paired.revision})).status,'transaction_undone');
+        assert.deepEqual(paired.plans[0].weeks,saved.plans[0].weeks);
+        const next=calendarToday(paired.plans[0],'2026-12-01').next;
+        const start=startScheduledWorkout(paired,{expectedWorkspaceRevision:paired.revision,expectedPlanRevision:paired.plans[0].revision,planId:p.id,sessionId:next.id,
+            today:'2026-12-01',issuedAt:Date.parse('2026-12-01T15:00Z'),workoutId:'personal-'+kind,equipment:[{slotId:slot,exerciseId:id,equipmentInstanceId:'A'},
+                {slotId:'upper:triceps',exerciseId:'cable_triceps',equipmentInstanceId:'T'}].map(q=>({...reviewGymBinding(paired,q).binding,calibrationLoad:25}))});
+        assert.equal(start.status,'training_ready',JSON.stringify(start));paired=start.workspace;
+        const order=[...paired.activeWorkout.executionGroups[0].rowIds];
+        for(const rowId of order){
+            const row=paired.activeWorkout.rows.find(r=>r.id===rowId),q=row.issuedTarget;
+            const logged=applyScheduledWorkoutEvent(paired,event(paired,'complete',{rowId,actual:{load:q.load,reps:q.reps,rir:q.rir,unit:'lb'}}));
+            assert.equal(logged.status,'training_ready',JSON.stringify(logged));paired=logged.workspace;
+            assert.equal(restoreWorkout(paired.activeWorkout).status,'session_ready');
+        }
+        const finished=applyScheduledWorkoutEvent(paired,event(paired,'finish'));
+        assert.equal(finished.status,'training_ready',JSON.stringify(finished));paired=finished.workspace;
+        assert.equal(paired.coachingReceipts.length,2);assert.ok(paired.coachingReceipts.some(r=>r.identity.exerciseId===id&&r.sets.length===3));
+        assert.deepEqual(paired.history,original.history);
+        pairEvidence.push({kind,review:true,committed:true,unpair:true,undo:true,actualSets:order.length,receipts:2,coldReplay:true,recipeReady:true});
+    }
+    console.log('PLANNED_CUSTOM_AUTHORED_PAIR_ACCEPTANCE',JSON.stringify(pairEvidence));
     // Separate actual continuous fixture; no synthetic completed week or
     // invented coaching receipt is accepted as maintenance evidence.
     const continuous=structuredClone(req);

@@ -1,5 +1,6 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {trainingProfileIndex} from './training-profile.mjs';
+import {normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 // Scope custom mappings to reviewed live additions, never global recipes.
 export function liveCustomExerciseSnapshots(workspace){
     const profile=trainingProfileIndex(workspace?.profileEvents);
@@ -58,7 +59,7 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
         // reviewed protected rows are the only automatic reconstruction source.
         if(source){
             const snapshots=source.customCatalogSnapshots;
-            if(!snapshots||source.continuous||workspace.activeWorkout||!validPlannedCustomRows(source)||
+            if(!snapshots||workspace.activeWorkout||!validPlannedCustomRows(source)||
                 !equal(planCustomCatalog(source),catalog)||
                 !equal(input.personalExerciseChoices??[],source.constructionRecipe?.input.personalExerciseChoices??[]))
                 return {status:'custom_scope_unresolved'};
@@ -122,6 +123,27 @@ export function validPlannedCustomRows(plan){
     if(!rows.length)return plan?.customCatalogSnapshots===undefined;
     if(!planCustomCatalog(plan))return false;
     const ids=new Set(plan.customCatalogSnapshots.map(s=>s.entry.id));
+    const catalog=new Map(planCustomCatalog(plan).map(e=>[e.id,e]));
+    const validPersonalPair=({w,s,e})=>{
+        const groups=(s.executionGroups??[]).filter(g=>g.optionIds.includes(e.slotId));
+        if(!groups.length)return true;
+        if(plan.continuous||w.reviewedPairEdit!==true||groups.length!==1)return false;
+        const g=groups[0],members=g.optionIds.map(id=>s.exercises.find(x=>x.slotId===id));
+        if(members.some(x=>!x||x.sets<2||x.prescription.role!=='hypertrophy_isolation'||x.prescription.advancedTechnique||
+            x.prescription.percentageProtocol||x.prescription.legacyPercentageReference||x.prescription.legacyAdvancedProgression||
+            x.prescription.strengthScheme||x.prescription.straightCurve||x.prescription.owner==='manual'))return false;
+        const i=s.exercises.findIndex(x=>x.slotId===g.optionIds[0]);
+        if(i<0||s.exercises[i+1]?.slotId!==g.optionIds[1])return false;
+        const spec={id:g.id,kind:g.kind,optionIds:g.optionIds,...(g.kind==='superset'?{transitionSeconds:g.schedule?.transitionSeconds}:{})};
+        const policy=w.constructionLimits?.swapPolicy;
+        if(!policy?.pairs?.some(x=>equal(x,spec)))return false;
+        const visits=members.map(x=>({id:x.slotId,dayId:s.dayId,exerciseId:x.exerciseId,role:x.prescription.role,
+            requiredSets:x.sets,maximumSets:x.sets,activeSeconds:x.activeSeconds,restSeconds:x.prescription.restSeconds,
+            barbell:catalog.get(x.exerciseId)?.flags?.barbell}));
+        const compiled=normalizePairs([spec],visits);
+        return compiled.status==='pairs_ready'&&equal(compiled.pairs[0],g)&&
+            validateCatalogPairs({allowSupersets:policy.allowSupersets,pairs:[spec]},visits,catalog).status==='pairs_ready';
+    };
     return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&
         (['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)||w.phase==='recovery'&&reviewedRecovery({w,s,e}))&&
         e.prescription?.role==='hypertrophy_isolation'&&['double','dynamic'].includes(e.prescription.progressionMethod)&&
@@ -129,6 +151,6 @@ export function validPlannedCustomRows(plan){
         !e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&!e.prescription.straightCurve&&
         !e.prescription.legacyRepRangeException&&e.prescription.owner!=='manual'&&!Object.values(e.prescription.ownership??{}).includes('user')&&
         (e.prescription.loadingMode??'external_load')==='external_load'&&
-        !(s.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))&&
+        validPersonalPair({w,s,e}))&&
         [...ids].every(id=>rows.some(({e})=>e.exerciseId===id));
 }

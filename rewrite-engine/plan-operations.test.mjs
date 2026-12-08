@@ -426,6 +426,16 @@ test('manual program rest edit is audited, week-local, retained by reconstructio
     const edited=r.proposal.plan.weeks[0];assert.equal(edited.sessions[0].exercises[0].prescription.restSeconds,120);assert.equal(edited.audit.workingSets,week.audit.workingSets);assert.equal(edited.audit.days[0].seconds-week.audit.days[0].seconds,60);assert.deepEqual(r.proposal.plan.weeks[1],p.weeks[1]);
     assert.equal((await reviewPlanOperation({...w,activeWorkout:{}},q)).reason,'EXPLICIT_PROGRAM_REST_REQUIRED');
     assert.equal((await reviewPlanOperation(w,{...q,restEdit:{...q.restEdit,restSeconds:181}})).reason,'PROGRAM_REST_OUTSIDE_REVIEWED_POLICY');
+    // A valid rest prescription must also fit the actual saved duration cap.
+    const tight=construction();tight.input.phases[0].days[0].maximumSeconds=week.audit.days[0].seconds;
+    const tightMade=await reviewPlanOperation(initial,request(initial,'create_program',{construction:tight,recordConstructionRecipe:true}));
+    assert.equal(tightMade.status,'operation_review',JSON.stringify(tightMade));
+    const tightW=(await accept(initial,tightMade)).workspace,tightP=tightW.plans[0],tightWeek=tightP.weeks[0];
+    const tightRequest={...q,expectedWorkspaceRevision:tightW.revision,sourcePlanId:tightP.id,expectedPlanRevision:tightP.revision,
+        restEdit:{...q.restEdit,weekId:tightWeek.id,slotId:tightWeek.sessions[0].exercises[0].slotId}};
+    const tightBefore=structuredClone(tightW);
+    assert.equal((await reviewPlanOperation(tightW,tightRequest)).reason,'PROGRAM_REST_TIME_OR_CONSTRAINT_REVIEW_REQUIRED');
+    assert.deepEqual(tightW,tightBefore);
     const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence');const next=applied.workspace;assert.deepEqual(next.history,w.history);
     const saved=await restoreSavedConstruction(next.plans[0],EXERCISES);assert.equal(saved.status,'saved_construction_ready');
     for(const operation of ['optimize','refresh']){const review=await reviewPlanOperation(next,{operation,expectedWorkspaceRevision:next.revision,sourcePlanId:p.id,expectedPlanRevision:next.plans[0].revision,targetPolicyVersion:p.policyVersion,construction:saved.construction,scopeWeekIds:p.weeks.map(w=>w.id),recordConstructionRecipe:true});assert.ok(['operation_unchanged','operation_review'].includes(review.status),JSON.stringify(review));if(review.status==='operation_review')assert.equal(review.proposal.plan.weeks[0].sessions[0].exercises[0].prescription.restSeconds,120);}

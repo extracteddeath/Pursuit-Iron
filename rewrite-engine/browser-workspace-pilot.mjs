@@ -1272,7 +1272,7 @@ export async function runBrowserWorkspacePilot(){
         await orderSession.select('browser-manual-order');
         const orderBefore=await store.read(),orderPlan=orderBefore.plans.find(p=>p.id==='browser-manual-order'),orderWeek=orderPlan.weeks[0],originalRows=orderWeek.sessions[0].exercises;
         const orderHost=document.createElement('div');document.body.append(orderHost);const orderRoot=createRoot(orderHost);
-        const waitOrder=async(fn,msg)=>{const until=globalThis.performance.now()+8000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+orderHost.textContent);};
+        const waitOrder=async(fn,msg)=>{const until=globalThis.performance.now()+8000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+JSON.stringify({status:[...orderHost.querySelectorAll('[role="status"]')].map(e=>e.innerText),busy:orderHost.querySelector('main')?.getAttribute('aria-busy'),visibleText:orderHost.innerText.slice(-12000)}));};
         const orderButton=t=>[...orderHost.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
         let orderEvidence,restEditEvidence;
         try{
@@ -1296,8 +1296,23 @@ export async function runBrowserWorkspacePilot(){
             const undone=await store.read();
             check(same(undone.plans.find(p=>p.id===orderPlan.id).weeks,orderPlan.weeks),'undo restores exact original order');
             orderEvidence={review:true,cancel:true,applied:true,unchangedDose:true,historyUnchanged:true,undo:true};
-            const restPanel=await waitOrder(()=>orderHost.querySelector('[data-program-rest-editor]'),'program rest editor');restPanel.open=true;
-            const submitRest=async()=>{const form=await waitOrder(()=>orderHost.querySelector('[data-program-rest-slot="'+originalRows[0].slotId+'"]'),'ordinary rest form');form.elements.restSeconds.value='120';form.requestSubmit();await waitOrder(()=>orderHost.querySelector('[data-program-rest-review]'),'program rest review');};
+            // Verify the exact same two-movement fixture against the authoritative
+            // review before exercising the UI. The review itself cannot write.
+            const undonePlan=undone.plans.find(p=>p.id===orderPlan.id);
+            const restChoice={weekId:orderWeek.id,dayId:orderWeek.sessions[0].dayId,slotId:originalRows[0].slotId,restSeconds:120};
+            const restPreflight=await controller.reviewPlan({operation:'edit_program_rest',expectedWorkspaceRevision:undone.revision,
+                sourcePlanId:undonePlan.id,expectedPlanRevision:undonePlan.revision,targetPolicyVersion:undonePlan.policyVersion,catalog:EXERCISES,restEdit:restChoice});
+            check(restPreflight.status==='operation_review','manual rest two-movement authority '+JSON.stringify(restPreflight).slice(0,5000));
+            check(same(undone,await store.read()),'rest preflight is read only');
+            const submitRest=async()=>{
+                const restPanel=await waitOrder(()=>orderHost.querySelector('[data-program-rest-editor]'),'program rest editor');restPanel.open=true;
+                const form=await waitOrder(()=>{const f=orderHost.querySelector('[data-program-rest-slot="'+originalRows[0].slotId+'"]');return f&&f.querySelector('button[type="submit"]:not(:disabled)')&&f.elements.restSeconds&&!f.elements.restSeconds.disabled?f:null;},'enabled ordinary rest form');
+                const field=form.elements.restSeconds;
+                field.value='120';
+                check(form.checkValidity()&&new FormData(form).get('restSeconds')==='120','rest form carries exact requested seconds');
+                form.querySelector('button[type="submit"]').click();
+                await waitOrder(()=>orderHost.querySelector('[data-program-rest-review]'),'program rest review');
+            };
             await submitRest();check(same(undone,await store.read()),'rest review is read only');
             (await waitOrder(()=>orderButton('Cancel review'),'cancel rest review')).click();await waitOrder(()=>!orderHost.querySelector('[data-program-rest-review]'),'rest review cancelled');
             check(same(undone,await store.read()),'rest cancel no write');

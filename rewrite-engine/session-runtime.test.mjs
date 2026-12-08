@@ -177,6 +177,7 @@ test('ordinary pending target editor validates exact stock, restricts specialize
     const q={...actual(40,9),restSeconds:120};
     assert.equal(reviewOrdinaryPendingTarget(s,row.id,q,stock).status,'pending_target_review');
     assert.equal(reviewOrdinaryPendingTarget(s,row.id,{...q,load:37.5},stock).reason,'PENDING_TARGET_REQUIRES_EXACT_STOCK');
+    assert.equal(reviewOrdinaryPendingTarget(s,row.id,{...q,load:9999.99},stock).reason,'INVALID_PENDING_EDIT');
     assert.equal(reviewOrdinaryPendingTarget(s,row.id,{...q,owner:'prescription'},stock).reason,'INVALID_PENDING_EDIT');
     const edited=apply(s,'edit_pending',{rowId:row.id,target:q});
     assert.deepEqual(edited.issuance,s.issuance);assert.deepEqual(edited.rows[1].issuedTarget,row.issuedTarget);

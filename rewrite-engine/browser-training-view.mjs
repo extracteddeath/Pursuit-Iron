@@ -634,14 +634,14 @@ function PendingTargetEditor({row,stock,busy,onSave}){
             restSeconds:Number(f.get('targetRest')),unit:row.target.unit};
         if(!stock.loads.includes(loadHundredths(q.load))){setIssue('Choose a weight available on this exact equipment.');return;}
         if(['load','reps','rir','restSeconds','unit'].every(k=>row.target[k]===q[k])){setIssue('Change at least one target.');return;}
-        onSave(row.id,q);close();
+        setIssue('');onSave(row.id,q); // Keep the draft on refusal; a committed target remounts this editor.
     };
     return h('div',{'data-pending-target-editor':row.id},
         !open?action('Edit set target',()=>setOpen(true),busy,'text'):
             h('form',{'data-pending-target-form':row.id,className:'wpb-rewrite-card',onSubmit:submit},
                 h('p',null,'Original prescription: '+target(row.issuedTarget)+' · '+row.issuedTarget.restSeconds+'s rest.'),
                 h('p',null,'Change only this pending set. The original prescription and saved program stay unchanged. Manual targets are not treated as ordinary progression evidence.'),
-                h('label',null,'Target load ('+row.target.unit+')',h(UiField,{type:'number',name:'targetLoad',min:0,max:10000,step:'0.01',required:true,defaultValue:row.target.load,disabled:busy})),
+                h('label',null,'Target load ('+row.target.unit+')',h(UiField,{type:'number',name:'targetLoad',min:0,max:5000,step:'0.01',required:true,defaultValue:row.target.load,disabled:busy})),
                 h('label',null,'Target reps',h(UiField,{type:'number',name:'targetReps',min:1,max:100,step:1,required:true,defaultValue:row.target.reps,disabled:busy})),
                 h('label',null,'Target RIR (optional)',h(UiField,{type:'number',name:'targetRir',min:0,max:10,step:1,defaultValue:row.target.rir??'',disabled:busy})),
                 h('label',null,'Rest after set (seconds)',h(UiField,{type:'number',name:'targetRest',min:0,max:900,step:1,required:true,defaultValue:row.target.restSeconds,disabled:busy})),

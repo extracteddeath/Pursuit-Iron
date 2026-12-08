@@ -906,10 +906,31 @@ export async function runBrowserWorkspacePilot(){
             const targetForm=await waitFor(()=>rowElement(pending.id)?.querySelector('[data-pending-target-form]'),'manual target form');
             targetForm.elements.targetReps.value=String(pending.target.reps===100?99:pending.target.reps+1);
             check(same(resumed,await store.read()),'editing a target draft does not write');
-            const bad=await visual.event({workspaceRevision:resumed.revision,workoutRevision:resumed.activeWorkout.revision,type:'edit_pending',rowId:pending.id,
-                target:{load:9999.99,reps:8,rir:2,unit:pending.target.unit,restSeconds:90}});
-            check(bad.reason==='PENDING_TARGET_REQUIRES_EXACT_STOCK'&&same(resumed,await store.read()),'unavailable weight refused before persistence');
+            const pendingStock=(await visual.read()).view.actualEntryStock.bySlotId[pending.identity.slotId];
+            const stockSet=new Set(pendingStock.loads);let unavailable=0;while(unavailable<=500000&&stockSet.has(unavailable))unavailable++;
+            if(unavailable>500000)throw Error('fixture has no absent valid stock load');
+            check(Number.isInteger(unavailable),'fixture contains a valid numeric load missing from exact stock');
+            const q={workspaceRevision:resumed.revision,workoutRevision:resumed.activeWorkout.revision,type:'edit_pending',rowId:pending.id};
+            const candidate={load:unavailable/100,reps:8,rir:2,unit:pending.target.unit,restSeconds:90};
+            const invalid=await visual.event({...q,target:{...candidate,load:9999.99}});
+            check(invalid.reason==='INVALID_PENDING_EDIT'&&same(resumed,await store.read()),'out-of-domain load refused: '+JSON.stringify(invalid));
+            const bad=await visual.event({...q,target:candidate});
+            check(bad.reason==='PENDING_TARGET_REQUIRES_EXACT_STOCK'&&same(resumed,await store.read()),'valid unavailable weight refused: '+JSON.stringify(bad));
+            const stale=await visual.event({...q,workspaceRevision:resumed.revision-1,target:candidate});
+            check(stale.reason==='WORKOUT_VIEW_STALE'&&same(resumed,await store.read()),'stale pending target cannot write');
+            const mixed=await visual.event({...q,target:candidate,actual:candidate});
+            check(mixed.reason==='UNEXPECTED_PENDING_ACTUAL'&&same(resumed,await store.read()),'target edit cannot mix in actuals');
+            targetForm.elements.targetLoad.value=String(unavailable/100);
             targetForm.requestSubmit();
+            await waitFor(()=>targetForm.querySelector('[role="alert"]')?.textContent.includes('exact equipment'),'unavailable draft visibly refused');
+            check(targetForm.isConnected&&same(resumed,await store.read()),'invalid draft retained without writes');
+            (await waitFor(()=>[...targetForm.querySelectorAll('button')].find(b=>b.textContent==='Cancel target edit'&&!b.disabled),'cancel pending target draft')).click();
+            await waitFor(()=>!rowElement(pending.id)?.querySelector('[data-pending-target-form]'),'target draft cancelled');
+            check(same(resumed,await store.read()),'cancel leaves workspace unchanged');
+            (await waitFor(()=>rowElement(pending.id)?.querySelector('[data-pending-target-editor] button:not(:disabled)'),'reopen pending target editor')).click();
+            const validForm=await waitFor(()=>rowElement(pending.id)?.querySelector('[data-pending-target-form]'),'reopened target form');
+            validForm.elements.targetReps.value=String(pending.target.reps===100?99:pending.target.reps+1);
+            validForm.requestSubmit();
             await waitFor(()=>rowElement(pending.id)?.textContent.includes('Manual target')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','committed manual pending target');
             const edited=await store.read(),newRow=edited.activeWorkout.rows.find(r=>r.id===pending.id);
             check(edited.revision===resumed.revision+1&&newRow.target.owner==='manual'&&newRow.target.reps===(pending.target.reps===100?99:pending.target.reps+1)&&
@@ -917,7 +938,7 @@ export async function runBrowserWorkspacePilot(){
                 same(edited.activeWorkout.rows.filter(r=>r.id!==pending.id),resumed.activeWorkout.rows.filter(r=>r.id!==pending.id))&&
                 same(edited.activeWorkout.timer,resumed.activeWorkout.timer)&&same(edited.plans,resumed.plans)&&same(edited.coachingReceipts,resumed.coachingReceipts),
                 'one pending manual target, original issuance and protected data unchanged');
-            pendingEditEvidence={rowId:pending.id,originalPreserved:true,otherRowsUnchanged:true,timerUnchanged:true,stockRefused:true,sourceUnchanged:true};
+            pendingEditEvidence={rowId:pending.id,originalPreserved:true,otherRowsUnchanged:true,timerUnchanged:true,stockRefused:true,invalidRefused:true,staleRefused:true,cancelled:true,sourceUnchanged:true};
         }finally{root.unmount();host.remove();}
 
         w=await store.read();
@@ -925,6 +946,8 @@ export async function runBrowserWorkspacePilot(){
         check(initialAlert.schedule&&w.activeWorkout.timer,'rest scheduled from exact completion');
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(await store.read(),clockSnapshot),'clock anchor and timer survive cold reopen');
+        check(pendingEditEvidence&&clockSnapshot.activeWorkout.rows.find(r=>r.id===pendingEditEvidence.rowId)?.target.owner==='manual','cold reopen retains the committed pending manual target');
+        pendingEditEvidence.coldRecovery=true;
         const rolled=await controller.reviewClock(sample(31000,wall-3600000));
         check(rolled.status==='workout_clock_ready'&&rolled.wallDiscontinuity&&rolled.remainingSeconds>0,
             'wall rollback cannot extend or expire rest incorrectly');

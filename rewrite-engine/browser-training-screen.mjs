@@ -790,6 +790,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('TRAINING_SCREEN_EVENT_UNSUPPORTED');
             let reviewedTarget;
             if(type==='edit_pending'){
+                if(actual!==undefined)return refuse('UNEXPECTED_PENDING_ACTUAL');
                 const row=active.rows.find(r=>r.id===rowId);
                 const review=reviewOrdinaryPendingTarget(active,rowId,target,screen.view.actualEntryStock?.bySlotId?.[row?.identity.slotId]);
                 if(review.status!=='pending_target_review')return review;

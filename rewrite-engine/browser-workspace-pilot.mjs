@@ -2139,7 +2139,7 @@ export async function runBrowserAutoCoachPilot(){
         check(gymReviewed.status==='gym_registry_review',JSON.stringify(gymReviewed));
         check((await controller.saveGyms({request:shortGymRequest,review:gymReviewed,approval:approved(gymReviewed)})).status===
             'gym_registry_update_ready','short fixture gym saved');
-        const shortOutcomes=[];
+        const shortOutcomes=[];let liveOrderEvidence;
         for(const [index,date] of ['2027-03-16','2027-03-23'].entries()){
             const wall=Date.parse(date+'T15:00Z');
             let sample={timebaseId:'short-'+index,wallMs:wall,elapsedMs:0};
@@ -2189,6 +2189,23 @@ export async function runBrowserAutoCoachPilot(){
                 check(index===0?omitted.length===shortOutcomes[2].omitted&&omitted.every(r=>r.status==='skipped'&&r.actual===null):
                     omitted.length===0&&active.rows.length===16&&active.rows.every(r=>r.status==='pending'&&r.issuedTarget.load===40),
                     'reviewed omissions or full restored targets without arbitrary load change');
+                if(index===1){
+                    const slots=[...new Set(active.rows.map(r=>r.identity.slotId))],panel=await wait(()=>host.querySelector('[data-live-exercise-order]'),'live exercise order editor');panel.open=true;
+                    const choose=()=>wait(()=>panel.querySelector('[data-live-order-slot="'+slots[0]+'"] [data-live-order-direction="1"]:not(:disabled)'),'move unstarted exercise later');
+                    (await choose()).click();await wait(()=>host.querySelector('[data-live-order-review]'),'live order preview');
+                    check(same(issued,await store.read()),'live order preview is read only');
+                    (await wait(()=>button('Cancel workout order'),'cancel live order')).click();await wait(()=>!host.querySelector('[data-live-order-review]'),'live order cancelled');
+                    check(same(issued,await store.read()),'live order cancellation is read only');
+                    (await choose()).click();(await wait(()=>button('Apply workout order'),'apply live order')).click();
+                    await wait(()=>!host.querySelector('[data-live-order-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','live order settled');
+                    const changed=await store.read(),expected=[slots[1],slots[0],...slots.slice(2)].flatMap(id=>active.rows.filter(r=>r.identity.slotId===id));
+                    check(same(changed.activeWorkout.rows,expected)&&same(changed.activeWorkout.issuance,active.issuance)&&same(changed.activeWorkout.timer,active.timer)&&same(changed.plans,issued.plans)&&same(changed.coachingReceipts,issued.coachingReceipts)&&same(changed.finishedWorkouts,issued.finishedWorkouts),'live order exact row bytes and protected workspace');
+                    const reverse=await wait(()=>panel.querySelector('[data-live-order-slot="'+slots[0]+'"] [data-live-order-direction="-1"]:not(:disabled)'),'reverse reviewed order');reverse.click();
+                    (await wait(()=>button('Apply workout order'),'restore original order')).click();
+                    await wait(()=>!host.querySelector('[data-live-order-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','restored live order settled');
+                    const restored=await store.read();check(same(restored.activeWorkout.rows,active.rows)&&same(restored.plans,issued.plans),'explicit reverse restores original rows');panel.open=false;
+                    liveOrderEvidence={review:true,cancel:true,applied:true,restored:true,protectedWorkspace:true};
+                }
                 for(const row of active.rows.filter(r=>r.status==='pending')){
                     const form=await wait(()=>rowEl(row.id)?.dataset.rowStatus==='pending'&&rowEl(row.id).querySelector('form button[type=submit]:not(:disabled)')?.form,'log short/full actual');
                     form.elements.reps.value=String(row.target.reps);form.elements.rir.value=String(row.target.rir);
@@ -2210,8 +2227,9 @@ export async function runBrowserAutoCoachPilot(){
             await reopen();
         }
         check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
+        check(liveOrderEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='reorder_live_exercises').length===2,'completed order events survive cold replay');liveOrderEvidence.coldRecovery=true;
         w=coachFinished;
-        return {coachJourney:true,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

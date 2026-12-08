@@ -5,7 +5,7 @@ import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Ac
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
-import {ordinaryPendingTargetEditable,manualWarmupContext} from './session-runtime.mjs';
+import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -630,6 +630,23 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
     return h('div',{'data-actual-steppers':true,'data-verified-step-stock':known?'yes':'no',className:'wpb-m3-actual-steppers'},
         controls('load','Weight',busy||readOnlyLoad||!known),controls('reps','Reps',busy),
         !known&&!readOnlyLoad&&h('p',null,'Weight increments need verified stock. Enter the actual weight directly.'));
+}
+function LiveExerciseOrder({active,railRows,busy,onApply}){
+    const [draft,setDraft]=useState(null);
+    const current=draft?.revision===active.revision?reviewLiveExerciseOrder(active,draft.choice):null;
+    const names=new Map(railRows.map(r=>[r.id,r.name]));
+    return h('details',{'data-live-exercise-order':true},h('summary',null,'Edit this workout’s exercise order'),
+        h('p',null,'Move adjacent unstarted isolation exercises. The saved program, working prescriptions and completed sets are unchanged.'),
+        current?.status==='live_exercise_order_review'?h('div',{'data-live-order-review':true},
+            h('p',null,'Before: '+current.before.map(id=>names.get(id)).join(' → ')),
+            h('p',null,'After: '+current.after.map(id=>names.get(id)).join(' → ')),
+            action('Apply workout order',()=>onApply(draft.choice),busy,'primary'),
+            action('Cancel workout order',()=>setDraft(null),busy,'text')):
+            railRows.map(r=>h('div',{key:r.id,'data-live-order-slot':r.id},h('p',null,r.name),
+                [-1,1].map(direction=>action(direction===-1?'Move earlier':'Move later',
+                    ()=>setDraft({revision:active.revision,choice:{slotId:r.id,direction}}),
+                    busy||reviewLiveExerciseOrder(active,{slotId:r.id,direction}).status!=='live_exercise_order_review','text',
+                    {key:direction,'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+r.name,'data-live-order-direction':direction})))));
 }
 function ManualWarmupPanel({context,stock,busy,onChange,onClose}){
     const {first,added}=context,slotId=first.identity.slotId;
@@ -3423,7 +3440,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true,actualStock:screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId]}));
-            }))),
+            })),
+                !focusMode&&railRows.length>1&&h(LiveExerciseOrder,{key:active.workoutId,active,railRows,busy,
+                    onApply:exerciseOrder=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'reorder_live_exercises',exerciseOrder}))})),
             ))),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),
         page!=='Home'&&page!=='Workout'&&active&&h('div',{className:'wpb-rewrite-resume'},

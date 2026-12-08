@@ -1485,8 +1485,13 @@ async function reviewPlanOperationOnce(workspace,request){
         const customRecoveryAction=op==='advance_continuous'&&!!source?.customCatalogSnapshots&&
             (request.coachAction==='review_recovery_week'&&request.recoveryConstraints!==undefined||
              request.coachAction==='review_productive_restoration'&&request.restorationConstraints!==undefined);
+        const customStrengthEvidenceBridge=op==='advance_continuous'&&!!source?.customCatalogSnapshots&&
+            request.coachAction==='review_evidence_maintenance'&&source.weeks.at(-1)?.phase==='strength_accumulation'&&
+            source.weeks.at(-1)?.coachRecoveryDecision?.action==='review_productive_restoration'&&
+            request.construction?.kind==='explicit'&&request.construction.input.phases?.length===1&&
+            request.construction.input.phases[0].weeks===1;
         if(op==='advance_continuous'&&source?.customCatalogSnapshots&&
-            ((!customRecoveryAction&&!customPhaseAction&&(request.coachAction!=='review_maintain_structure'||request.recoveryConstraints!==undefined||
+            ((!customRecoveryAction&&!customPhaseAction&&(!customStrengthEvidenceBridge&&request.coachAction!=='review_maintain_structure'||request.recoveryConstraints!==undefined||
                 request.restorationConstraints!==undefined||request.construction?.kind!=='explicit'))||
              request.volumeExperiment!==undefined||request.amplifierSuspension!==undefined||request.amplifierRestoration!==undefined||
              request.userDirectedChanges?.length))
@@ -1943,7 +1948,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 constructionInput.retainProtectedPredecessor=true;
             if(adaptation&&first?.phase===constructionInput.predecessorWeek.phase){
                 constructionInput.retainProtectedPredecessor=true;
-                if(customScope.snapshots&&['review_maintain_structure','review_productive_restoration'].includes(adaptation.action))
+                if(customScope.snapshots&&['review_maintain_structure','review_productive_restoration','review_evidence_maintenance'].includes(adaptation.action))
                     constructionInput.retainExactMaintenancePredecessor=true;
             }
         }

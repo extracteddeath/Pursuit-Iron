@@ -2172,7 +2172,7 @@ export async function runBrowserWorkspacePilot(){
             phaseNow=new Date(Date.parse(phaseNow+'T15:00Z')+86400000).toISOString().slice(0,10);
             const phaseCompleted=await store.read(),phaseSource=phaseCompleted.plans.find(p=>p.id===phasePlanId);
             check(phaseSource.weeks.every(w=>w.status==='completed')&&phaseCompleted.finishedWorkouts.filter(w=>w.issuance.planId===phasePlanId).length===12,'actual twelve phase evidence workouts');
-            const executeBlock=async(phase,count)=>{
+            const executeBlock=async(phase,count,{namespace='',missFrom=count}={})=>{
                     let live=await store.read(),plan=live.plans.find(p=>p.id===phasePlanId);
                     const remaining=plan.weeks.filter(w=>w.status==='planned');
                     check(remaining.length*3===count&&remaining.every(w=>w.phase===phase),'exact pending phase '+phase);
@@ -2202,7 +2202,7 @@ export async function runBrowserWorkspacePilot(){
                             check(binding.status==='gym_binding_ready','phase exact binding');
                             equipment.push({...binding.binding,calibrationLoad:25});
                         }
-                        const workoutId='personal-powerbuilding-'+phasePairKind+'-'+phase+'-'+i;
+                        const workoutId='personal-powerbuilding-'+phasePairKind+'-'+phase+'-'+namespace+i;
                         const started=await controller.start({expectedWorkspaceRevision:live.revision,expectedPlanRevision:plan.revision,planId:plan.id,
                             sessionId:next.id,workoutId,today:phaseNow,issuedAt:Date.parse(phaseNow+'T15:00Z'),equipment});
                         check(started.status==='training_ready','actual '+phase+' start '+JSON.stringify(started).slice(0,8000));live=await store.read();
@@ -2214,7 +2214,7 @@ export async function runBrowserWorkspacePilot(){
                         const issued=live.activeWorkout,seen=new Set(),rows=[];
                         for(const row of issued.rows){const group=issued.executionGroups?.find(g=>g.rowIds.includes(row.id));
                             if(!group)rows.push(row);else if(!seen.has(group.id)){seen.add(group.id);rows.push(...group.rowIds.map(id=>issued.rows.find(r=>r.id===id)));}}
-                        for(const row of rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                        for(const row of rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:i>=missFrom?1:row.target.reps,rir:i>=missFrom?0:row.target.rir,unit:row.target.unit}});
                         await event('finish');
                         actualReceipts.push(...live.coachingReceipts.filter(r=>r.workoutId===workoutId));
                     }
@@ -2410,7 +2410,109 @@ export async function runBrowserWorkspacePilot(){
             const again=await phaseSession.reviewNextBlock({workspaceRevision:undone.revision});
             check(again.status==='renewal_review_ready'&&again.action==='review_next_phase','paired strength re-review');
             check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:again.review.approvalFingerprint})).status==='transaction_committed','paired strength reapplied');
+            const strengthStartDate=phaseNow;
             const completedStrength=await executeBlock('strength_accumulation',9),productive=completedStrength.plan.weeks.at(-1);
+            // Test-only historical forks use separate real IndexedDB names.
+            // Copy a verified browser snapshot byte-for-byte; do not edit
+            // completed weeks/receipts to fabricate recovery observations.
+            // The main accepted rotation remains in its original database.
+            const withStrengthFork=async(label,snapshot,date,run)=>{
+                const mainStore=store,mainController=controller,mainDate=phaseNow,mainState=await mainStore.read();
+                const {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs');
+                const dbName=REWRITE_WORKSPACE_DB+'-personal-strength-'+phasePairKind+'-'+label;
+                const raw=JSON.stringify({schemaVersion:1,workspace:structuredClone(snapshot),fingerprint:await fingerprint(snapshot)});
+                const seeded=await new Promise((resolve,reject)=>{
+                    const req=indexedDB.open(dbName,1);
+                    req.onupgradeneeded=()=>req.result.createObjectStore('workspace');
+                    req.onerror=()=>reject(req.error);
+                    req.onsuccess=()=>{
+                        const db=req.result,tx=db.transaction('workspace','readwrite');
+                        tx.oncomplete=()=>{db.close();resolve(true);};
+                        tx.onabort=()=>{db.close();reject(tx.error??Error('fork seed aborted'));};
+                        tx.objectStore('workspace').put(raw,'current');
+                    };
+                });
+                check(seeded,'isolated strength fixture seeded');
+                const openFork=()=>openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>{
+                    check(name===REWRITE_WORKSPACE_DB,'fork database name contract');return indexedDB.open(dbName,version);
+                }},ownership:owner});
+                let forkSerial=0,forkStore=null;
+                try{
+                    forkStore=await openFork();store=forkStore;controller=createBrowserTrainingController(store);phaseNow=date;
+                    check(same(snapshot,await store.read()),'exact fork initial snapshot');
+                    const session=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'strength-fork-'+label,
+                        wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'strength-fork-'+phasePairKind+'-'+label+'-'+(++forkSerial)});
+                    check((await session.read()).selectedPlanId===phasePlanId,'isolated fork selected plan');
+                    const result=await run(session);
+                    const saved=await store.read();
+                    store.close();forkStore=await openFork();store=forkStore;
+                    check(same(saved,await store.read()),'isolated fork cold reopen exact');
+                    return {...result,coldReplay:true,isolated:true};
+                }finally{
+                    forkStore?.close();store=mainStore;controller=mainController;phaseNow=mainDate;
+                    check(same(mainState,await mainStore.read()),'main accepted rotation untouched by fork');
+                    await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);
+                        req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('fork cleanup blocked'));});
+                }
+            };
+            const strengthRecovery=await withStrengthFork('recovery',after,strengthStartDate,async(session)=>{
+                const hard=await executeBlock('strength_accumulation',9,{namespace:'hard-',missFrom:3}),baseline=hard.plan.weeks.at(-1);
+                const review=await session.reviewNextBlock({workspaceRevision:hard.state.revision});
+                check(review.status==='renewal_review_ready'&&review.action==='review_recovery_week'&&same(hard.state,await store.read()),
+                    'actual strength recovery review '+JSON.stringify(review).slice(0,16000));
+                const recovered=review.review.proposal.plan,week=recovered.weeks.at(-1);
+                check(week.phase==='recovery'&&week.audit.status==='pass'&&week.audit.workingSets<baseline.audit.workingSets&&
+                    same(week.protectedSlotIds,baseline.protectedSlotIds)&&week.reviewedPairEdit===true&&
+                    baseline.sessions.every(s=>samePairIntentAfterDoseChange(s,week.sessions.find(d=>d.dayId===s.dayId)))&&
+                    week.sessions.every(s=>s.exercises.every(e=>e.prescription.rir===5&&e.sets>=2))&&
+                    same(recovered.weeks.slice(0,-1),hard.plan.weeks),'actual strength recovery dose, group intent and 5 RIR');
+                check((await session.acceptPlanSettings({accepted:true,fingerprint:review.review.approvalFingerprint})).status==='transaction_committed','strength recovery commit');
+                const recoverySaved=await store.read();
+                check(same(recoverySaved.finishedWorkouts,hard.state.finishedWorkouts)&&same(recoverySaved.coachingReceipts,hard.state.coachingReceipts),
+                    'recovery commit immutable history');
+                const recoveryDone=await executeBlock('recovery',3,{namespace:'deload-'});
+                const restored=await session.reviewNextBlock({workspaceRevision:recoveryDone.state.revision});
+                check(restored.status==='renewal_review_ready'&&restored.action==='review_productive_restoration'&&same(recoveryDone.state,await store.read()),
+                    'actual strength productive restoration '+JSON.stringify(restored).slice(0,16000));
+                const restoredWeek=restored.review.proposal.plan.weeks.at(-1);
+                check(restoredWeek.phase==='strength_accumulation'&&restoredWeek.audit.status==='pass'&&
+                    same(restoredWeek.sessions,baseline.sessions)&&same(restoredWeek.protectedSlotIds,baseline.protectedSlotIds)&&
+                    restoredWeek.audit.workingSets===baseline.audit.workingSets,'exact strength productive restoration');
+                check((await session.acceptPlanSettings({accepted:true,fingerprint:restored.review.approvalFingerprint})).status==='transaction_committed','strength restoration commit');
+                const restoredSaved=await store.read(),restoredPlan=restoredSaved.plans.find(p=>p.id===phasePlanId),replays=[];
+                check((await restoreSavedConstruction(restoredPlan,EXERCISES)).status==='saved_construction_ready'&&
+                    same(restoredSaved.finishedWorkouts,recoveryDone.state.finishedWorkouts)&&same(restoredSaved.coachingReceipts,recoveryDone.state.coachingReceipts),'strength restoration recipe and history');
+                const reconstruct=async(state,week,label)=>{
+                    for(const operation of ['optimize','refresh']){
+                        const adapter=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'strength-fork-reconstruction',
+                            wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'strength-fork-reconstruct-'+phasePairKind+'-'+(++phaseSerial)});
+                        const result=await adapter.reviewReconstruction({workspaceRevision:state.revision,operation,fromWeekId:week.id});
+                        check(result.status==='operation_unchanged'&&result.evidence?.kind==='renewed_personal_round_reconstructed'&&
+                            result.evidence.workingSets===baseline.audit.workingSets&&same(state,await store.read()),
+                            'actual strength '+label+' '+operation+' '+JSON.stringify(result).slice(0,8000));
+                        replays.push({label,operation,actualReplay:true,noOp:true});
+                    }
+                };
+                await reconstruct(restoredSaved,restoredWeek,'restoration');
+                const restoredDone=await executeBlock('strength_accumulation',3,{namespace:'restored-'});
+                const bridge=await session.reviewNextBlock({workspaceRevision:restoredDone.state.revision});
+                check(bridge.status==='renewal_review_ready'&&bridge.action==='review_evidence_maintenance'&&same(restoredDone.state,await store.read()),
+                    'strength post-recovery evidence bridge '+JSON.stringify(bridge).slice(0,16000));
+                const bridgeWeek=bridge.review.proposal.plan.weeks.at(-1);
+                check(bridgeWeek.phase==='strength_accumulation'&&same(bridgeWeek.sessions,baseline.sessions)&&
+                    bridgeWeek.audit.workingSets===baseline.audit.workingSets,'evidence bridge exact productive rows');
+                check((await session.acceptPlanSettings({accepted:true,fingerprint:bridge.review.approvalFingerprint})).status==='transaction_committed','strength evidence bridge committed');
+                const bridgeSaved=await store.read();
+                check(same(bridgeSaved.finishedWorkouts,restoredDone.state.finishedWorkouts)&&same(bridgeSaved.coachingReceipts,restoredDone.state.coachingReceipts),'evidence bridge immutable history');
+                await reconstruct(bridgeSaved,bridgeWeek,'evidence_bridge');
+                check((await session.undoPlanSettings({accepted:true,workspaceRevision:bridgeSaved.revision})).status==='transaction_undone','strength evidence bridge undo');
+                const undone=await store.read();
+                check(same({...undone.plans.find(p=>p.id===phasePlanId),revision:restoredDone.plan.revision},restoredDone.plan)&&
+                    same(undone.finishedWorkouts,restoredDone.state.finishedWorkouts)&&same(undone.coachingReceipts,restoredDone.state.coachingReceipts),'exact bridge undo');
+                return {hardWindowWorkouts:6,totalStrengthWorkouts:9,recoveryWorkouts:3,restoredWorkouts:3,
+                    receipts:hard.receipts+recoveryDone.receipts+restoredDone.receipts,sets:[baseline.audit.workingSets,week.audit.workingSets,restoredWeek.audit.workingSets],
+                    recoveryRir:5,exactGroups:true,exactProductiveRows:true,recipeReady:true,historyUnchanged:true,evidenceBridge:true,undo:true,replays};
+            });
             // Separate reviewed maintenance from phase advancement.
             const off=await phaseSession.reviewPlanSettings({workspaceRevision:completedStrength.state.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});
             check(off.status==='operation_review','paired strength maintenance permission review');
@@ -2426,6 +2528,11 @@ export async function runBrowserWorkspacePilot(){
             const maintenanceState=await store.read(),maintenancePlan=maintenanceState.plans.find(p=>p.id===phasePlanId);
             check((await restoreSavedConstruction(maintenancePlan,EXERCISES)).status==='saved_construction_ready'&&
                 same(maintenanceState.finishedWorkouts,beforeMaintenance.finishedWorkouts)&&same(maintenanceState.coachingReceipts,beforeMaintenance.coachingReceipts),'strength maintenance history and recipe');
+            const maintenanceExecution=await withStrengthFork('maintenance',maintenanceState,phaseNow,async()=>{
+                const issued=await executeBlock('strength_accumulation',3,{namespace:'maintenance-'});
+                check(same(issued.plan.weeks.at(-1).sessions,productive.sessions)&&issued.plan.weeks.at(-1).status==='completed','actual maintained strength week exact productive rows');
+                return {workouts:3,receipts:issued.receipts,exactRows:true};
+            });
             const maintenanceReplay=[];
             for(const operation of ['optimize','refresh']){
                 const command=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'paired-strength-maintenance',
@@ -2497,7 +2604,7 @@ export async function runBrowserWorkspacePilot(){
                 same(restoredUndo.finishedWorkouts,completedPeak.state.finishedWorkouts)&&same(restoredUndo.coachingReceipts,completedPeak.state.coachingReceipts),'paired restoration exact undo');
             pairedRotationEvidence.push({kind:phasePairKind,strengthWorkouts:9,peakWorkouts:6,strengthReceipts:completedStrength.receipts,peakReceipts:completedPeak.receipts,
                 exactGroupIntent:true,jointTaper:true,productiveRestoration:true,historyUnchanged:true,recipeReady:true,undo:true,
-                maintenance:{sets:productive.audit.workingSets,review:true,committed:true,undo:true,exactRows:true,reconstruction:maintenanceReplay},
+                maintenance:{sets:productive.audit.workingSets,review:true,committed:true,undo:true,exactRows:true,reconstruction:maintenanceReplay,execution:maintenanceExecution},strengthRecovery,
                 reconstruction:pairedReconstruction,sets:restoredPlan.weeks.map(w=>w.audit.workingSets)});
             }
             personalEvidence.pairedRotation=pairedRotationEvidence;

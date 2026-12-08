@@ -50,7 +50,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
-        headless:true,protocolTimeout:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+        headless:true,protocolTimeout:uiBatchOnly?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
     // Real mobile shell: no physical stock list, one final consent, exact
     // source archive, deferred machine identity and cold workout recovery.
     if(verifyStartup)for(const route of ['recommended','reviewed-programming']){

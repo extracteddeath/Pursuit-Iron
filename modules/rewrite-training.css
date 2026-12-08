@@ -175,7 +175,7 @@
 
 /* The logger uses the original five columns and shared workout controls. */
 .wpb-m3-workout-logger{
-  --pi-logger-columns:var(--pi-m3-touch-min) minmax(3.75rem,1fr) minmax(0,1fr) minmax(0,1fr) var(--pi-m3-touch-min);
+  --pi-logger-columns:var(--pi-m3-touch-min) minmax(var(--pi-m3-touch-min),1fr) minmax(var(--pi-m3-touch-min),1fr) minmax(var(--pi-m3-touch-min),1fr) var(--pi-m3-touch-min);
   --pi-logger-gutter:var(--pi-m3-space-8);
   color:var(--pi-m3-on-surface);
 }
@@ -274,7 +274,13 @@
   min-width:min-content;white-space:normal;text-overflow:clip;
 }
 @media(max-width:599px){.wpb-m3-finish-label>span{display:none}}
-@media(max-width:360px){.wpb-m3-workout-logger{--pi-logger-gutter:var(--pi-m3-space-4)}}
+@media(max-width:360px){
+  .wpb-m3-workout-logger{--pi-logger-gutter:var(--pi-m3-space-4)}
+  /* Five genuine touch columns must fit the compact canvas. Reclaim only
+     the outer row/header inset; leave all five editable targets intact. */
+  .wpb-m3-workout-logger .wpb-rewrite-logger-row,
+  .wpb-m3-workout-logger .wpb-m3-set-header{padding-inline:var(--pi-m3-space-4)}
+}
 @media(forced-colors:active){.wpb-rewrite-logger-row[data-active="1"],.wpb-m3-effort-choices>button[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}}
 
 /* Keep calendar spacing with the shared Today surface. */

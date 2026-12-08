@@ -32,9 +32,21 @@ assert.ok(workout.includes('"data-focus-mode": focus ? "true" : "false"'),
   'Normal logging layout styling must be able to isolate Focus mode');
 for (const stable of ['"aria-label": "weight"','"aria-label": "reps"','"data-haptic-manual": "1"',
   'onClick: () => addSetRow(ei)',
-  'onClick: () => toggleDone(ei, si)', 'className: "wpb-workout-side"']){
+  'onClick: () => toggleDone(ei, si)']){
   assert.ok(workout.includes(stable), `Set-entry functionality is preserved: ${stable}`);
 }
+// The production lineup is extracted into a shared presentation owner; retain its original
+// markup and require the original WorkoutSession to bind its live counts and navigation.
+const originalRail=fs.readFileSync('modules/workout-exercise-rail.js','utf8');
+assert.ok(originalRail.includes('export function OriginalWorkoutLineup(') &&
+  originalRail.includes('className: "wpb-workout-side"') &&
+  originalRail.includes('className: "wpb-workout-side-item"') &&
+  originalRail.includes('onClick: () => onSelect(i)') &&
+  originalRail.includes('"aria-current": i === exIdx ? "step" : undefined') &&
+  workout.includes('_jsx(OriginalWorkoutLineup, { data: data.map(item =>') &&
+  workout.includes('completedSets:sets.filter(s=>s.done).length') &&
+  workout.includes('exIdx, doneSets, totalSets, onSelect:goEx }'),
+  'Original lineup retains shared markup, selected state, factual counts and production navigation');
 assert.ok(!workout.includes('Complete remaining sets'), 'Each set must be completed intentionally; no bulk-complete action');
 // Accessible disclosure/primer controls are not allowed to steal the
 // numeric logger's interaction model or regress to caption-size hit areas.

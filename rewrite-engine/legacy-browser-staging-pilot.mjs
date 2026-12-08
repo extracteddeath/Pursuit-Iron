@@ -518,6 +518,7 @@ try{
                     return {lineupShown,lineupInside:!lineupShown||box(lineup).right<=innerWidth+1,
                         lineupMatches:!!lineup&&lineup.querySelectorAll('button').length===logger.querySelectorAll('.wpb-ex-nav-step').length&&lineup.querySelector('[aria-current="step"]')?.getAttribute('aria-label')?.includes('working sets completed'),
                         firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
+                        undersizedControls:controls.filter(el=>Math.min(box(el).width,box(el).height)<48).map(el=>({name:el.getAttribute('aria-label')||el.name||el.textContent,classes:el.className,width:box(el).width,height:box(el).height})),
                         aligned:getComputedStyle(row).display==='grid',inside:box(row).right<=box(logger).right+1,
                         firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.scrollWidth<=title.clientWidth,
                         finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled'),

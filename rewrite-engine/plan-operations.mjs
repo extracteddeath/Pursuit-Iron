@@ -466,7 +466,7 @@ async function reviewLegacyQueuedRoundOperation(workspace,request,source){
 // Reconstruct every option from the catalog, not from the previous audit's
 // actual totals. Boundaries, time, stock, fatigue, groups and ledger limits
 // are the same; only the selected compatible exercise may change.
-function auditFixedSwapWeek(week,catalog){
+export function auditFixedSwapWeek(week,catalog){
     const limits=week.constructionLimits,policy=limits?.swapPolicy;
     if(limits?.schemaVersion!==1||!policy||week.audit?.status!=='pass'||
         !Array.isArray(limits.days)||!Array.isArray(policy.dayEquipment)||!Array.isArray(week.audit.ledgers))return null;

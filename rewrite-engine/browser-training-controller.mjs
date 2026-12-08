@@ -30,13 +30,13 @@ import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperim
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
-import {restoreWorkout} from './session-runtime.mjs';
+import {restoreWorkout,workoutExerciseBySlot} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
-    reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo} from './scheduled-workout.mjs';
+    reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition} from './scheduled-workout.mjs';
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
@@ -45,12 +45,12 @@ function actualEntryStock(w,active){
     if(!active)return null;
     const registry=readGymRegistry(w),bySlotId=Object.create(null);
     for(const slotId of new Set(active.rows.map(r=>r.identity.slotId))){
-        const row=active.rows.find(r=>r.identity.slotId===slotId),ex=active.issuance.exercises.find(e=>e.identity.slotId===slotId);
+        const row=active.rows.find(r=>r.identity.slotId===slotId),ex=workoutExerciseBySlot(active,slotId);
         const switches=effectiveEquipmentSwitches(active.events,slotId);
         if(!ex||!switches)continue;
         let stock=switches.at(-1)?.review?.inventory;
         if(!switches.length){
-            stock=ex.livePolicy?.inventory??ex.technique?.inventory??ex.percentageInventory;
+            stock=ex.liveAddition===true?ex.inventory:ex.livePolicy?.inventory??ex.technique?.inventory??ex.percentageInventory;
             if(!stock&&registry.status==='gym_registry_ready'){
                 const gym=registry.registry.gyms.find(g=>g.id===row.identity.gymId&&g.active);
                 const movement=gym?.movements.find(m=>m.exerciseId===row.identity.exerciseId);
@@ -765,6 +765,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return reviewAchievements(finished,{...clone(options),unmatchedHistoryCount:unmatched.size+reference.rawRecords,
                 archivedHistoryCount:reference.archivedRecords});
         },
+        async readLiveAdditionOptions(request){return readScheduledLiveAdditionOptions(await store.read(),clone(request));},
+        async reviewLiveExerciseAddition(request){return reviewScheduledLiveExerciseAddition(await store.read(),clone(request));},
         async reviewEquipmentSwitchUndo(request){return reviewScheduledEquipmentSwitchUndo(await store.read(),clone(request));},
         async reviewEquipmentSwitch(request){return reviewScheduledEquipmentSwitch(await store.read(),clone(request));},
         async readGyms(){return readGymRegistry(await store.read());},

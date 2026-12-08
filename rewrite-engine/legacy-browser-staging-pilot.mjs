@@ -874,6 +874,10 @@ try{
         console.log('M3E_MANUAL_PROGRAM_ORDER',JSON.stringify(result.M3E_MANUAL_PROGRAM_ORDER));
         assert.equal(result.M3E_MANUAL_PROGRAM_REST?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_REST?.unchangedDose,true);
         console.log('M3E_MANUAL_PROGRAM_REST',JSON.stringify(result.M3E_MANUAL_PROGRAM_REST));
+        assert.equal(result.M3E_MANUAL_PROGRAM_PRESCRIPTION?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_PRESCRIPTION?.progressionUnchanged,true);
+        console.log('M3E_MANUAL_PROGRAM_PRESCRIPTION',JSON.stringify(result.M3E_MANUAL_PROGRAM_PRESCRIPTION));
+        assert.equal(result.M3E_LIVE_EXERCISE_ADDITION?.receipt,true);assert.equal(result.M3E_LIVE_EXERCISE_ADDITION?.coldRecovery,true);assert.equal(result.M3E_LIVE_EXERCISE_ADDITION?.planUnchanged,true);
+        console.log('M3E_LIVE_EXERCISE_ADDITION',JSON.stringify(result.M3E_LIVE_EXERCISE_ADDITION));
         assert.equal(result.M3E_MANUAL_WARMUP_EDIT?.coldRecovery,true);assert.equal(result.M3E_MANUAL_WARMUP_EDIT?.workingRowsUnchanged,true);
         console.log('M3E_MANUAL_WARMUP_EDIT',JSON.stringify(result.M3E_MANUAL_WARMUP_EDIT));
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));

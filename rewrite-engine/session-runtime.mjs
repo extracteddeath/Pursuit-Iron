@@ -11,7 +11,7 @@ import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
-import {loadHundredths} from './load-inventory.mjs';
+import {loadHundredths,resolveLoadInventory} from './load-inventory.mjs';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection} from './technique-runtime.mjs';
 
@@ -352,19 +352,46 @@ export function reviewLiveSequence(state,q,catalog){
 }
 // Whole-slot omission is an explicit skipped exposure, not deletion of
 // issued rows. Restore only a complete untouched omission from this event.
+// Additional work is a replayed event, never an edit to immutable issuance.
+// The scheduled owner separately rechecks catalog, physical stock and dose.
+export const workoutExercises=state=>[...(state?.issuance?.exercises??[]),...(state?.liveAddedExercises??[])];
+export const workoutExerciseBySlot=(state,slotId)=>workoutExercises(state).find(e=>e.identity.slotId===slotId);
+export function reviewLiveExerciseAddition(state,r){
+    const q=r?.choice,i=r?.identity,a=r?.audit;
+    if(state?.status!=='active'||state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
+        state.issuance.peakEvent||state.issuance.legacyPercentageShadow||state.executionGroups?.length||
+        state.rows.some(x=>x.kind==='extension'&&x.status==='pending')||!r||r.status!=='live_exercise_addition_review'||
+        r.policyVersion!=='live-exercise-addition-v1'||r.workoutId!==state.workoutId||r.revision!==state.revision||
+        !q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit'||
+        !validIdentity(i)||!fields.every(k=>i[k]===q[k])||!q.slotId.startsWith('live-add:')||
+        workoutExercises(state).length>=30||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
+        !['hypertrophy_isolation','hypertrophy_compound'].includes(r.role)||!int(q.sets,2,4)||!int(q.reps,6,30)||!int(q.rir,1,5)||
+        !int(q.restSeconds,r.role==='hypertrophy_isolation'?90:150,r.role==='hypertrophy_isolation'?180:300)||
+        !int(r.activeSeconds,1,600)||!int(r.setupSeconds,0,7200)||!validActual(q)||q.load<=0)
+        return refuse('INVALID_LIVE_EXERCISE_ADDITION');
+    const stock=resolveLoadInventory(r.inventory);
+    if(stock.status!=='inventory_ready'||stock.unit!==q.unit||!stock.loads.includes(loadHundredths(q.load)))
+        return refuse('LIVE_ADDITION_EXACT_STOCK_REQUIRED');
+    if(!a||!int(a.beforeSets,1,3600)||a.afterSets!==a.beforeSets+q.sets||
+        !int(a.beforeSeconds,1,86400)||a.afterSeconds!==a.beforeSeconds+r.setupSeconds+q.sets*r.activeSeconds+(q.sets-1)*q.restSeconds||
+        !int(a.maximumSeconds,a.afterSeconds,86400))return refuse('LIVE_ADDITION_EXACT_AUDIT_REQUIRED');
+    const targets=Array.from({length:q.sets},()=>({kind:'working',load:q.load,reps:q.reps,rir:q.rir,unit:q.unit,restSeconds:q.restSeconds,owner:'manual'}));
+    return {status:'live_exercise_addition_ready',exercise:{identity:structuredClone(i),unit:q.unit,role:r.role,activeSeconds:r.activeSeconds,
+        setupSeconds:r.setupSeconds,inventory:structuredClone(r.inventory),targets,liveAddition:true}};
+}
 export function reviewLiveRosterOmission(state,q){
     if(state?.status!=='active'||!q||Object.keys(q).sort().join(',')!=='action,slotId'||!key(q.slotId)||
         !['omit','restore'].includes(q.action)||state.issuance.shortSession||state.issuance.temporarySession||
         state.issuance.interruptionReturn||state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
         return refuse('LIVE_ROSTER_REQUIRES_ORDINARY_SESSION');
-    const ex=state.issuance.exercises.find(e=>e.identity.slotId===q.slotId),rows=state.rows.filter(r=>r.identity.slotId===q.slotId);
+    const ex=workoutExerciseBySlot(state,q.slotId),rows=state.rows.filter(r=>r.identity.slotId===q.slotId);
     if(!ex||!['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||!rows.some(r=>r.kind==='working')||
         ex.technique||ex.amplifierHold||ex.amplifierReentry||ex.strengthScheme||ex.percentageProtocol||ex.legacyPercentage||
         ex.legacyAdvancedIssuance||ex.manualEffort||ex.progressionContext?.straightCurve||
         state.executionGroups?.some(g=>g.optionIds.includes(q.slotId))||
         state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===q.slotId)||
         rows.some(r=>r.kind==='extension'||r.omissionReason||r.issuedTarget.repBridge||r.issuedTarget.amrap||
-            r.issuedTarget.percentage||r.issuedTarget.failure||r.kind==='working'&&r.target.owner!=='prescription'))
+            r.issuedTarget.percentage||r.issuedTarget.failure||r.kind==='working'&&r.target.owner!=='prescription'&&ex.liveAddition!==true))
         return refuse('LIVE_ROSTER_PROTECTED_SLOT');
     if(q.action==='omit'){
         if(rows.some(r=>r.status!=='pending'||r.manualRosterOmission)||
@@ -397,7 +424,7 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
     const row=next.rows.find(r=>r.id===event.rowId);
     const group=row?groupFor(next,row.id):null;
     if(correcting){
-        const issued=next.issuance.exercises.find(e=>e.identity.slotId===row?.identity.slotId);
+        const issued=workoutExerciseBySlot(next,row?.identity.slotId);
         // Actual-only corrections preserve original set identity, order,
         // completion times and the issued group schedule. Ordinary paired
         // work is eligible because its timer depends on completion times,
@@ -547,6 +574,18 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             row.actual=structuredClone(event.actual);break;
+        case 'add_live_exercise':{
+            if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
+                return refuse('EXPLICIT_LIVE_ADDITION_APPROVAL_REQUIRED');
+            const addition=reviewLiveExerciseAddition(state,event.review);
+            if(addition.status!=='live_exercise_addition_ready')return refuse(addition.reason);
+            const e=addition.exercise;
+            next.liveAddedExercises=[...(next.liveAddedExercises??[]),e];
+            for(const [index,t] of e.targets.entries())next.rows.push({
+                id:JSON.stringify([e.identity.slotId,index+1]),identity:structuredClone(e.identity),kind:'working',
+                position:index+1,issuedTarget:structuredClone(t),target:structuredClone(t),status:'pending',actual:null,completedAt:null,liveAddition:true});
+            break;
+        }
         case 'edit_live_roster':{
             if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
                 return refuse('EXPLICIT_LIVE_ROSTER_APPROVAL_REQUIRED');
@@ -728,7 +767,7 @@ export function workoutReceipts(state){
         const interruptionReturn=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.interruptionReturn;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
             receiptId:mixed?scopedEquipmentReceiptId(state.workoutId,group[0].identity):JSON.stringify([state.workoutId,group[0].identity.slotId]),
-            ...(mixed?{mixedEquipment:true}:{}),
+            ...(mixed?{mixedEquipment:true}:{}),...(group[0].liveAddition===true?{liveAddition:true}:{}),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
             ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
                 dayId:state.issuance.dayId}:{}),

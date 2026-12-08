@@ -25,15 +25,17 @@ import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.m
 import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange,reviewLiveSequence} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
-import {fingerprint} from './plan-operations.mjs';
+import {fingerprint,auditFixedSwapWeek} from './plan-operations.mjs';
+import {visitPrescription} from './prescription-policy.mjs';
+import {readInjuryJournal} from './injury-journal.mjs';
 import {reviewUnstartedEquipmentSwitch,reviewEquipmentSwitchUndo,equipmentAssignmentProjection} from './equipment-switch.mjs';
-import {reviewGymBinding} from './gym-registry.mjs';
+import {reviewGymBinding,readGymRegistry} from './gym-registry.mjs';
 import {validateGymBindings} from './gym-registry.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
@@ -672,6 +674,92 @@ export function reviewScheduledEquipmentSwitchUndo(workspace,request){
     if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
     return reviewEquipmentSwitchUndo(replay.state,request);
 }
+// Ad-hoc work is audited against the original issued week's limits but
+// remains a distinct event and receipt, never a regenerated plan.
+function liveAdditionContext(workspace,request){
+    if(!validWorkspace(workspace)||request?.expectedWorkspaceRevision!==workspace.revision)return fail('WORKOUT_VIEW_STALE');
+    const restored=restoreWorkout(workspace.activeWorkout),state=restored.state;
+    if(restored.status!=='session_ready'||state.status!=='active'||request.expectedRevision!==state.revision)
+        return fail('WORKOUT_VIEW_STALE');
+    if(state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||state.issuance.peakEvent||
+        state.issuance.legacyPercentageShadow||state.executionGroups?.length||state.issuance.executionGroups?.length||
+        state.issuance.exercises.some(e=>e.technique||e.strengthScheme||e.percentageProtocol||e.legacyPercentage||e.legacyAdvancedIssuance||e.manualEffort)||
+        state.rows.some(r=>r.kind==='extension'||r.manualWarmup||r.target.restSeconds!==r.issuedTarget.restSeconds)||
+        state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)))
+        return fail('LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT');
+    const journal=readInjuryJournal(workspace);
+    if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT');
+    const plan=planFor(workspace,state.issuance.planId),week=plan?.weeks.find(w=>w.id===state.issuance.weekId);
+    const day=week?.sessions.find(s=>s.dayId===state.issuance.dayId),limits=week?.constructionLimits,policy=limits?.swapPolicy;
+    if(!day||week.status!=='issued'||!['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)||
+        !policy||week.audit?.status!=='pass'||!limits.days.some(d=>d.dayId===day.dayId))
+        return fail('LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION');
+    const gyms=new Set(state.rows.map(r=>r.identity.gymId)),saved=readGymRegistry(workspace);
+    if(gyms.size!==1||saved.status!=='gym_registry_ready')return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
+    const gym=saved.registry.gyms.find(g=>g.active&&gyms.has(g.id));
+    if(!gym)return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
+    const byId=new Map(EXERCISES.map(e=>[e.id,e])),existing=workoutExercises(state);
+    const existingIds=new Set(existing.map(e=>e.identity.exerciseId)),families=new Set(existing.map(e=>byId.get(e.identity.exerciseId)?.movementFamily));
+    const allowed=policy.dayEquipment.find(d=>d.dayId===day.dayId)?.equipment??[];
+    const supports=(ex,eq)=>[ex.equipment,...(ex.equipmentAlternatives??[])].some(group=>group.every(k=>eq.includes(k)));
+    const options=[];
+    for(const m of gym.movements){
+        const ex=byId.get(m.exerciseId);
+        if(!ex||!ex.flags||ex.flags.barbell||ex.flags.bodyweight||existingIds.has(ex.id)||families.has(ex.movementFamily)||
+            policy.excludedExerciseIds.includes(ex.id)||!supports(ex,allowed)||!supports(ex,gym.equipment))continue;
+        const role=ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
+        const p=visitPrescription(ex,role,week.phase,week.weekInBlock,plan.weeks.filter(w=>w.blockId===week.blockId).length);
+        if(!p)continue;
+        for(const v of m.variants.filter(v=>v.active)){
+            const raw=gym.stocks.find(s=>s.id===v.stockId)?.inventory,stock=resolveLoadInventory(raw);
+            if(stock.status!=='inventory_ready'||!stock.loads.some(n=>n>0))continue;
+            for(const attachmentId of v.attachments)options.push({exerciseId:ex.id,name:ex.name,gymId:gym.id,gymLabel:gym.label,equipmentInstanceId:v.id,
+                equipmentLabel:v.label,attachmentId,unit:stock.unit,loads:stock.loads.filter(n=>n>0).map(n=>n/100),role,
+                reps:p.reps,rir:Math.max(1,p.rir),restSeconds:p.restSeconds});
+        }
+    }
+    return {status:'live_addition_context_ready',state,plan,week,day,options,registryRevision:saved.registry.revision};
+}
+export function readScheduledLiveAdditionOptions(workspace,request){
+    const c=liveAdditionContext(workspace,request);
+    if(c.status!=='live_addition_context_ready')return c;
+    return {status:'live_addition_options_ready',workspaceRevision:workspace.revision,workoutRevision:c.state.revision,
+        options:c.options,registryRevision:c.registryRevision};
+}
+export function reviewScheduledLiveExerciseAddition(workspace,request){
+    const c=liveAdditionContext(workspace,request),q=request?.choice;
+    if(c.status!=='live_addition_context_ready')return c;
+    if(!q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit'||
+        !key(q.slotId)||!q.slotId.startsWith('live-add:')||!int(q.sets,2,4)||!int(q.rir,1,5))return fail('EXACT_LIVE_ADDITION_REQUIRED');
+    const option=c.options.find(o=>['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].every(k=>o[k]===q[k]));
+    if(!option||!int(q.reps,...option.reps)||!int(q.restSeconds,option.restSeconds,option.role==='hypertrophy_isolation'?180:300))
+        return fail('LIVE_ADDITION_CATALOG_OR_SCOPE_REFUSED');
+    const identity=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]]));
+    const b=reviewGymBinding(workspace,identity),stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
+    if(stock?.status!=='inventory_ready'||stock.unit!==q.unit||!stock.loads.includes(loadHundredths(q.load))||q.load<=0)
+        return fail('LIVE_ADDITION_EXACT_STOCK_REQUIRED');
+    const ex=EXERCISES.find(e=>e.id===q.exerciseId),activeSeconds=Math.max(ex.flags.unilateral?70:35,q.reps*4*(ex.flags.unilateral?2:1)),
+        setupSeconds=ex.flags.compound?165:45;
+    const auditShape=a=>a&&JSON.stringify([a.status,a.workingSets,a.days.map(d=>[d.dayId,d.seconds]),
+        [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
+    const sourceAudit=auditFixedSwapWeek(c.week,EXERCISES);
+    if(sourceAudit?.status!=='pass'||auditShape(sourceAudit)!==auditShape(c.week.audit))return fail('LIVE_ADDITION_SOURCE_AUDIT_REQUIRED');
+    const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId);
+    const toRow=e=>({slotId:e.identity.slotId,exerciseId:e.identity.exerciseId,sets:e.targets.length,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
+        prescription:{role:e.role,restSeconds:e.targets[0].restSeconds}});
+    day.exercises.push(...(c.state.liveAddedExercises??[]).map(toRow));
+    const before=auditFixedSwapWeek(candidate,EXERCISES);
+    if(before?.status!=='pass')return fail('LIVE_ADDITION_EXISTING_AUDIT_REQUIRED');
+    day.exercises.push({slotId:q.slotId,exerciseId:q.exerciseId,sets:q.sets,activeSeconds,setupSeconds,prescription:{role:option.role,restSeconds:q.restSeconds}});
+    const after=auditFixedSwapWeek(candidate,EXERCISES);
+    if(after?.status!=='pass'||after.workingSets!==before.workingSets+q.sets)return fail('LIVE_ADDITION_DOSE_OR_TIME_REFUSED',after);
+    const review={status:'live_exercise_addition_review',policyVersion:'live-exercise-addition-v1',workoutId:c.state.workoutId,revision:c.state.revision,
+        choice:structuredClone(q),identity,inventory:structuredClone(b.binding.inventory),role:option.role,activeSeconds,setupSeconds,
+        audit:{beforeSets:before.workingSets,afterSets:after.workingSets,beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,
+            afterSeconds:after.days.find(d=>d.dayId===day.dayId).seconds,maximumSeconds:c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds}};
+    const validated=reviewLiveExerciseAddition(c.state,review);
+    return validated.status==='live_exercise_addition_ready'?review:fail(validated.reason);
+}
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
 }
@@ -703,6 +791,12 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(event.type==='edit_live_sequence'&&event.sequenceChange?.action==='add_superset'){
         const reviewed=reviewLiveSequence(state,event.sequenceChange,EXERCISES);
         if(reviewed.status!=='live_sequence_review'||event.approved!==true)return fail(reviewed.reason??'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
+    }
+    if(event.type==='add_live_exercise'){
+        const reviewed=reviewScheduledLiveExerciseAddition(workspace,{expectedWorkspaceRevision:workspace.revision,
+            expectedRevision:state.revision,choice:event.review?.choice});
+        if(reviewed.status!=='live_exercise_addition_review'||event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(event.review))
+            return fail(reviewed.reason??'EXACT_LIVE_ADDITION_APPROVAL_REQUIRED',reviewed);
     }
     if(event.type==='edit_manual_warmup'){
         const review=reviewManualWarmupChange(state,event.warmupChange);
@@ -809,7 +903,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
     if(workspace.finishedWorkouts.some(w=>w.workoutId!==snapshot.workoutId&&w.events?.some(e=>
         e.type==='switch_equipment'&&(e.review?.referenceId===correctedReceiptId||e.review?.historyPartition?.some(r=>r.receiptId===correctedReceiptId)))))
         return fail('HISTORY_EQUIPMENT_SWITCH_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
-    const editedExercise=replay.state.issuance.exercises.find(e=>e.identity.slotId===edited.identity.slotId);
+    const editedExercise=workoutExerciseBySlot(replay.state,edited.identity.slotId);
     // Only the latest verified top/backoff exposure can be corrected without
     // a separate downstream strength review. Later or ambiguous same-equipment
     // receipts (including imported ones) may underpin an approved load basis.

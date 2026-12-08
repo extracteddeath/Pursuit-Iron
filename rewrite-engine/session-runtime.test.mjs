@@ -292,3 +292,25 @@ test('live whole exercise omission and restoration retain original rows, replay 
     let done=omitted;for(const r of omitted.rows.filter(r=>r.status==='pending'))done=apply(done,'complete',{rowId:r.id,actual:actual(r.target.load,r.target.reps,r.target.rir)});
     done=apply(done,'finish');const receipts=workoutReceipts(done);assert.equal(receipts.status,'receipts_ready');assert.equal(receipts.receipts.reduce((n,r)=>n+r.plannedWorkingSets,0),5);assert.equal(receipts.receipts.flatMap(r=>r.sets).filter(r=>r.status==='skipped').length,3);assert.equal(receipts.warmupReceipts[0].status,'skipped');assert.deepEqual(restoreWorkout(done).state,done);
 });
+
+
+test('live added exercise replays separately, preserves issuance and publishes manual actual receipts',()=>{
+    let s=start(),before=structuredClone(s);
+    const i={exerciseId:'cable_fly',slotId:'live-add:fixture',gymId:'gym-a',equipmentInstanceId:'fly-a',attachmentId:'handles'};
+    const review={status:'live_exercise_addition_review',policyVersion:'live-exercise-addition-v1',workoutId:s.workoutId,revision:s.revision,
+        choice:{...i,load:25,unit:'lb',sets:2,reps:12,rir:2,restSeconds:90},identity:i,inventory:{kind:'exact',unit:'lb',loads:[20,25,30]},
+        role:'hypertrophy_isolation',activeSeconds:48,setupSeconds:45,audit:{beforeSets:5,afterSets:7,beforeSeconds:500,afterSeconds:731,maximumSeconds:900}};
+    assert.equal(reduceWorkout(s,event(s,'add_live_exercise',{review,approved:false})).reason,'EXPLICIT_LIVE_ADDITION_APPROVAL_REQUIRED');
+    assert.equal(reduceWorkout(s,event(s,'add_live_exercise',{review:{...review,choice:{...review.choice,load:26}},approved:true})).reason,'LIVE_ADDITION_EXACT_STOCK_REQUIRED');
+    s=apply(s,'add_live_exercise',{review,approved:true});
+    assert.deepEqual(s.issuance,before.issuance);assert.deepEqual(s.rows.slice(0,before.rows.length),before.rows);assert.deepEqual(s.timer,before.timer);
+    assert.equal(s.liveAddedExercises.length,1);assert.deepEqual(restoreWorkout(s).state,s);
+    const add=s.rows.filter(r=>r.liveAddition);
+    for(const r of add)s=apply(s,'complete',{rowId:r.id,actual:actual(25,12,2)});
+    for(const r of s.rows.filter(r=>r.status==='pending'))s=apply(s,'skip',{rowId:r.id});
+    s=apply(s,'finish');
+    assert.deepEqual(restoreWorkout(s).state,s);
+    const result=workoutReceipts(s),receipt=result.receipts.find(r=>r.liveAddition);
+    assert.equal(result.status,'receipts_ready');assert.equal(receipt.plannedWorkingSets,2);assert.deepEqual(receipt.identity,i);
+    assert.equal(receipt.progressionContext,undefined);assert.ok(receipt.sets.every(r=>r.status==='performed'&&r.load===25&&r.nonComparable===true));
+});

@@ -654,7 +654,7 @@ function ProgramPrescriptionEditor({week,busy,onReview,hasRecipe}){
         const bounds=manualProgramPrescriptionBounds(week,s,e,EXERCISES);
         return bounds?[{s,e,bounds}]:[];
     }));
-    return h('details',{'data-program-prescription-editor':true},h('summary',null,'Edit sets, reps and effort'),
+    return h('details',{'data-program-prescription-editor':true},h('summary',null,'Edit sets, reps, effort and progression'),
         h('p',null,'Review one unissued exercise. Saved training limits and verified load progression remain in force. The exact roster must still fit; issued workouts never change.'),
         !hasRecipe?h('p',null,'A verified construction recipe is required.'):!eligible.length?h('p',null,'No ordinary editable prescriptions in this week.'):
         eligible.map(({s,e,bounds})=>{
@@ -663,10 +663,13 @@ function ProgramPrescriptionEditor({week,busy,onReview,hasRecipe}){
             return h('form',{key:e.slotId,'data-program-prescription-slot':e.slotId,onSubmit:event=>{
                 event.preventDefault();const data=new FormData(event.currentTarget);
                 onReview({kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,
-                    sets:Number(data.get('sets')),reps:[Number(data.get('repMin')),Number(data.get('repMax'))],rir:Number(data.get('rir'))}});
+                    sets:Number(data.get('sets')),reps:[Number(data.get('repMin')),Number(data.get('repMax'))],rir:Number(data.get('rir')),
+                    ...(bounds.methods.length>1?{method:String(data.get('method'))}:{})}});
             }},h('h3',null,exerciseName(e.exerciseId)),h('p',null,sessionName(s)+(e.reviewedPrescription?' · reviewed prescription':'')+' · engine-managed load progression'),
                 field('sets','Working sets',e.sets,bounds.sets),field('repMin','Minimum reps',p.reps[0],bounds.reps),
                 field('repMax','Maximum reps',p.reps[1],bounds.reps),field('rir','Target RIR',p.rir,bounds.rir),
+                bounds.methods.length>1&&h('label',null,'Progression method',h(UiField,{as:'select',name:'method',defaultValue:p.progressionMethod,disabled:busy},
+                    bounds.methods.map(method=>h('option',{key:method,value:method},label(method))))),
                 action('Review prescription change',undefined,busy,'text',{type:'submit'}));
         }));
 }
@@ -3153,7 +3156,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             hasBuilderDraft&&!visibleSettings&&h('details',{className:'wpb-rewrite-draft-discard'},
                 h('summary',null,'Discard draft'),h('p',null,'Clear the choices for this unfinished plan?'),
                 action('Discard plan draft',resetBuilderDraft,busy,'text'))),
-        v&&managingProgram&&section('Exercise order and pairing',h('div',{'data-program-pairing-scope':true},
+        v&&managingProgram&&section('Edit a training week',h('div',{'data-program-pairing-scope':true},
+            h('p',{className:'wpb-rewrite-support'},'Choose a week, then review only the exercise settings you want to change.'),
             h('label',null,'Week to manage',h(UiField,{as:'select',value:week?.id??'',disabled:busy||!!active||!!visibleSettings,
                 'data-program-edit-week':true,onChange:e=>setPlanWeek(e.target.value)},
                 blocks.map((b,i)=>h('optgroup',{key:b.id,label:phaseTitle(b.phase)+' · Block '+(i+1)},
@@ -3316,6 +3320,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Week '+d.week+' · '+exerciseName(d.exerciseId)),
                 h('p',null,d.from.sets+' × '+d.from.reps.join('–')+' · '+d.from.rir+' RIR → '+d.to.sets+' × '+d.to.reps.join('–')+' · '+d.to.rir+' RIR'),
                 h('p',null,'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
+                d.from.method!==d.to.method&&h('p',{'data-reviewed-progression-method':true},'Progression: '+label(d.from.method)+' → '+label(d.to.method)+'. A changed method may require reviewed starting-load calibration.'),
                 h('p',null,'Verified-history load progression stays engine-managed. Exact saved-recipe reconstruction passed.'),
                 d.ledgerChanges.length>0&&h('ul',null,d.ledgerChanges.map(t=>h('li',{key:t.id},label(t.id.replaceAll('.',' '))+': '+t.from/1000+' → '+t.to/1000)))))):
             restEditReview?h('div',{'data-program-rest-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},

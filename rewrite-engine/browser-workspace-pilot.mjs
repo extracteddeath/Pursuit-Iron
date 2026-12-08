@@ -1274,7 +1274,7 @@ export async function runBrowserWorkspacePilot(){
         const orderHost=document.createElement('div');document.body.append(orderHost);const orderRoot=createRoot(orderHost);
         const waitOrder=async(fn,msg)=>{const until=globalThis.performance.now()+8000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+JSON.stringify({status:[...orderHost.querySelectorAll('[role="status"]')].map(e=>e.innerText),busy:orderHost.querySelector('main')?.getAttribute('aria-busy'),visibleText:orderHost.innerText.slice(-12000)}));};
         const orderButton=t=>[...orderHost.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
-        let orderEvidence,restEditEvidence,manualPrescriptionEvidence,workoutPermissionsEvidence;
+        let orderEvidence,restEditEvidence,manualPrescriptionEvidence,workoutPermissionsEvidence,progressionMethodEvidence;
         try{
             orderRoot.render(createElement(RewriteTrainingScreen,{session:orderSession}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
@@ -1350,6 +1350,31 @@ export async function runBrowserWorkspacePilot(){
             await waitOrder(()=>!orderButton('Undo last settings change')&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','prescription undone');
             check(same((await store.read()).plans.find(p=>p.id===orderPlan.id).weeks,prescriptionPlan.weeks),'prescription undo restores original bytes');
             manualPrescriptionEvidence={review:true,cancel:true,applied:true,reps:[10,12],rir:1,progressionUnchanged:true,historyUnchanged:true,undo:true};
+            const methodBefore=await store.read(),methodPlan=methodBefore.plans.find(p=>p.id===orderPlan.id),methodRow=methodPlan.weeks[0].sessions[0].exercises[0];
+            const submitMethod=async()=>{
+                const panel=await waitOrder(()=>orderHost.querySelector('[data-program-prescription-editor]'),'progression editor');panel.open=true;
+                const f=await waitOrder(()=>panel.querySelector('[data-program-prescription-slot="'+methodRow.slotId+'"]'),'progression form');
+                f.elements.method.value='dynamic';
+                check(f.checkValidity()&&new FormData(f).get('method')==='dynamic','exact method choice');
+                f.querySelector('button[type="submit"]').click();
+                await waitOrder(()=>orderHost.querySelector('[data-reviewed-progression-method]'),'reviewed method');
+            };
+            await submitMethod();check(same(methodBefore,await store.read()),'progression review read only');
+            (await waitOrder(()=>orderButton('Cancel review'),'cancel method')).click();
+            await waitOrder(()=>!orderHost.querySelector('[data-reviewed-progression-method]')&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','cancelled method');
+            check(same(methodBefore,await store.read()),'method cancel read only');
+            await submitMethod();(await waitOrder(()=>orderButton('Apply reviewed settings'),'apply method')).click();
+            await waitOrder(()=>orderButton('Undo last settings change')&&!orderHost.querySelector('[data-reviewed-progression-method]')&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','method applied');
+            const methodAfter=await store.read(),changedPlan=methodAfter.plans.find(p=>p.id===orderPlan.id),changedRow=changedPlan.weeks[0].sessions[0].exercises[0];
+            const expectedMethod=structuredClone(methodRow.prescription);expectedMethod.progressionMethod='dynamic';
+            expectedMethod.progressionSelection={status:'method_selected',method:'dynamic',source:'manual',reason:'EXPLICIT_METHOD_RETAINED'};expectedMethod.loadingMode='external_load';
+            check(same(changedRow.prescription,expectedMethod)&&changedRow.sets===methodRow.sets&&same(changedPlan.weeks[0].audit,methodPlan.weeks[0].audit)&&
+                same(changedPlan.weeks[1],methodPlan.weeks[1])&&same(methodAfter.coachingReceipts,methodBefore.coachingReceipts)&&same(methodAfter.finishedWorkouts,methodBefore.finishedWorkouts),'method only, exact other bytes');
+            (await waitOrder(()=>orderButton('Undo last settings change'),'undo method')).click();
+            await waitOrder(()=>!orderButton('Undo last settings change')&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false','method undone');
+            check(same((await store.read()).plans.find(p=>p.id===orderPlan.id).weeks,methodPlan.weeks),'method undo restores exact weeks');
+            progressionMethodEvidence={review:true,cancel:true,applied:true,method:'dynamic',unchangedDose:true,historyUnchanged:true,undo:true};
+
             // Use the same program and actual Settings route; no test-only
             // controls. Save permissions without touching executable weeks.
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Settings');
@@ -1394,13 +1419,25 @@ export async function runBrowserWorkspacePilot(){
             newPlanId:'browser-live-add',preferences:addConstruction.preferences,construction:addConstruction,calendar:{},recordConstructionRecipe:true});
         check(addCreate.status==='operation_review',JSON.stringify(addCreate));check((await controller.acceptPlan(addCreate,{accepted:true,fingerprint:addCreate.approvalFingerprint},'browser-live-add-create')).status==='transaction_committed','live addition fixture saved');
         let addState=await store.read(),addPlan=addState.plans.find(p=>p.id==='browser-live-add');
+        const issuanceOriginal=structuredClone(addPlan);
+        const issuancePermissions=await controller.reviewPlan({operation:'configure_workout_reviews',expectedWorkspaceRevision:addState.revision,sourcePlanId:addPlan.id,
+            expectedPlanRevision:addPlan.revision,targetPolicyVersion:addPlan.policyVersion,workoutReviews:{liveAdjustmentEnabled:true,adaptiveRestEnabled:true}});
+        check(issuancePermissions.status==='operation_review','actual issuance permission review '+JSON.stringify(issuancePermissions));
+        check((await controller.acceptPlan(issuancePermissions,{accepted:true,fingerprint:issuancePermissions.approvalFingerprint},'browser-live-add-permissions')).status==='transaction_committed','actual issuance permissions applied');
+        addState=await store.read();addPlan=addState.plans.find(p=>p.id==='browser-live-add');
+        check(same(addPlan.weeks,issuanceOriginal.weeks),'future issuance source prescriptions unchanged');
         const addDay=calendarToday(addPlan,today).next,addBound=await controller.reviewGymBinding({slotId:addPlan.weeks[0].sessions[0].exercises[0].slotId,exerciseId:'overhead_cable_triceps'});
         let addClock={timebaseId:'live-add-browser',wallMs:Date.parse(today+'T20:00Z'),elapsedMs:0};
         const addStart={expectedWorkspaceRevision:addState.revision,expectedPlanRevision:addPlan.revision,planId:addPlan.id,sessionId:addDay.id,
             workoutId:'browser-live-add-workout',today,issuedAt:addClock.wallMs,clockSample:addClock,equipment:[{...addBound.binding,calibrationLoad:40}]};
         check((await controller.reviewStart(addStart)).status==='workout_start_review','live addition real start review');
         check((await controller.start(addStart)).status==='training_ready','live addition real workout started');
-        addState=await store.read();const addOriginal=structuredClone(addState),addChoice={exerciseId:'db_curl',gymId:'g',equipmentInstanceId:'live-db-a',attachmentId:'none',unit:'lb',load:25,sets:2,reps:12,rir:2,restSeconds:90};
+        addState=await store.read();
+        const issuedPermission=addState.activeWorkout.issuance.exercises[0];
+        check(issuedPermission.livePolicy?.enabled===true&&issuedPermission.livePolicy.adaptiveRest===true&&issuedPermission.progressionContext.method===issuanceOriginal.weeks[0].sessions[0].exercises[0].prescription.progressionMethod&&
+            same(addState.plans.find(p=>p.id===addPlan.id).weeks[0].sessions,issuanceOriginal.weeks[0].sessions),'edited permissions actually reach eligible issued workout with unchanged source prescriptions');
+        workoutPermissionsEvidence.eligibleIssuance=true;
+        const addOriginal=structuredClone(addState),addChoice={exerciseId:'db_curl',gymId:'g',equipmentInstanceId:'live-db-a',attachmentId:'none',unit:'lb',load:25,sets:2,reps:12,rir:2,restSeconds:90};
         const directAddition=choice=>controller.reviewLiveExerciseAddition({expectedWorkspaceRevision:addState.revision,expectedRevision:addState.activeWorkout.revision,choice:{...choice,slotId:'live-add:direct-fixture'}});
         check((await directAddition({...addChoice,load:26})).reason==='LIVE_ADDITION_EXACT_STOCK_REQUIRED','forged load refused');
         check((await directAddition({...addChoice,attachmentId:'wrong'})).reason==='LIVE_ADDITION_CATALOG_OR_SCOPE_REFUSED','wrong attachment refused');
@@ -1467,7 +1504,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

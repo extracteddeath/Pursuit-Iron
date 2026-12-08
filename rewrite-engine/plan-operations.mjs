@@ -602,11 +602,11 @@ async function reviewProgramRest(workspace,request,source){
 async function reviewProgramPrescription(workspace,request,source){
     const q=request.prescriptionEdit,catalog=request.catalog;
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||!q||
-        Object.keys(q).sort().join(',')!=='dayId,reps,rir,sets,slotId,weekId'||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||
+        !['dayId,reps,rir,sets,slotId,weekId','dayId,method,reps,rir,sets,slotId,weekId'].includes(Object.keys(q).sort().join(','))||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||
         !Array.isArray(catalog)||!catalog.length||source.archivedBlocks?.length)return fail('EXPLICIT_PROGRAM_PRESCRIPTION_REQUIRED');
     const index=source.weeks.findIndex(w=>w.id===q.weekId),old=source.weeks[index],session=old?.sessions.find(s=>s.dayId===q.dayId),row=session?.exercises.find(e=>e.slotId===q.slotId);
     if(!row||source.weeks.slice(index).some(w=>w.status!=='planned'))return fail('UNISSUED_PROGRAM_PRESCRIPTION_REQUIRED');
-    if(row.sets===q.sets&&same(row.prescription.reps,q.reps)&&row.prescription.rir===q.rir)return fail('PROGRAM_PRESCRIPTION_UNCHANGED');
+    if(row.sets===q.sets&&same(row.prescription.reps,q.reps)&&row.prescription.rir===q.rir&&(q.method===undefined||q.method===row.prescription.progressionMethod))return fail('PROGRAM_PRESCRIPTION_UNCHANGED');
     const edited=reviewedProgramPrescription(old,session,row,catalog,q);
     if(!edited)return fail('PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY');
     const before=auditFixedSwapWeek(old,catalog);
@@ -641,7 +641,7 @@ async function reviewProgramPrescription(workspace,request,source){
     if(preflight.status!=='operation_unchanged')return fail('PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',preflight.reason);
     return envelopeReview(workspace,request,source,next,[{kind:'program_prescription',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,
         exerciseId:row.exerciseId,previousSets:before.workingSets,proposedSets:after.workingSets,
-        from:{sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir},to:{sets:edited.sets,reps:edited.prescription.reps,rir:edited.prescription.rir},
+        from:{sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod},to:{sets:edited.sets,reps:edited.prescription.reps,rir:edited.prescription.rir,method:edited.prescription.progressionMethod},
         beforeSeconds:before.days.find(d=>d.dayId===q.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===q.dayId).seconds,
         ledgerChanges:after.ledgers.filter(t=>changedLedgers.has(t.id)).map(t=>({id:t.id,from:before.ledgers.find(v=>v.id===t.id).actual,to:t.actual}))}],
         [week.id],{prescriptionEditRequest:structuredClone(request),recipeUpdated:true,exactReconstruction:true});

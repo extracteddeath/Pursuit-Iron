@@ -507,3 +507,35 @@ test('workout review preferences are future issuance only, retain exact recipe a
     }
     assert.equal((await reviewPlanOperation(next,{...req,expectedWorkspaceRevision:next.revision,expectedPlanRevision:np.revision})).status,'operation_unchanged');
 });
+
+test('manual program progression selection keeps dose and timing exact and retains reviewed method',async()=>{
+    const initial=workspace();delete initial.activeWorkout;
+    const made=await reviewPlanOperation(initial,request(initial,'create_program',{recordConstructionRecipe:true}));
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    const w=(await accept(initial,made)).workspace,p=w.plans[0],week=p.weeks[0],row=week.sessions[0].exercises[0];
+    const q={operation:'edit_program_prescription',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,
+        prescriptionEdit:{weekId:week.id,dayId:'upper',slotId:row.slotId,sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:'dynamic'}};
+    const before=structuredClone(w),r=await reviewPlanOperation(w,q);
+    assert.equal(r.status,'operation_review',JSON.stringify(r));assert.deepEqual(w,before);
+    const e=r.proposal.plan.weeks[0].sessions[0].exercises[0];
+    const expected=structuredClone(row.prescription);
+    expected.progressionMethod='dynamic';expected.progressionSelection={status:'method_selected',method:'dynamic',source:'manual',reason:'EXPLICIT_METHOD_RETAINED'};expected.loadingMode='external_load';
+    assert.deepEqual(e.prescription,expected);
+    assert.deepEqual(r.proposal.plan.weeks[0].audit,week.audit);
+    assert.deepEqual(r.proposal.plan.weeks[1],p.weeks[1]);
+    assert.equal(r.proposal.diff[0].from.method,row.prescription.progressionMethod);assert.equal(r.proposal.diff[0].to.method,'dynamic');
+    assert.equal((await reviewPlanOperation(w,{...q,prescriptionEdit:{...q.prescriptionEdit,method:'wave'}})).reason,'PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY');
+    const forged=structuredClone(r);forged.proposal.plan.weeks[0].sessions[0].exercises[0].prescription.progressionMethod='e1rm';forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.equal((await accept(w,forged)).reason,'PROGRAM_PRESCRIPTION_REVIEW_CHANGED');
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    const np=applied.workspace.plans[0],saved=await restoreSavedConstruction(np,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+    for(const operation of ['optimize','refresh']){
+        const rr=await reviewPlanOperation(applied.workspace,{operation,expectedWorkspaceRevision:applied.workspace.revision,sourcePlanId:np.id,
+            expectedPlanRevision:np.revision,targetPolicyVersion:np.policyVersion,construction:saved.construction,scopeWeekIds:np.weeks.map(w=>w.id),recordConstructionRecipe:true});
+        assert.ok(['operation_unchanged','operation_review'].includes(rr.status),JSON.stringify(rr));
+        if(rr.status==='operation_review')assert.deepEqual(rr.proposal.plan.weeks[0].sessions[0].exercises[0],e);
+    }
+    const repeat=await reviewPlanOperation(applied.workspace,{...q,expectedWorkspaceRevision:applied.workspace.revision,expectedPlanRevision:np.revision,prescriptionEdit:{...q.prescriptionEdit,method:'linear'}});
+    assert.equal(repeat.status,'operation_review',JSON.stringify(repeat));
+    assert.deepEqual(applied.workspace.history,w.history);
+});

@@ -6589,8 +6589,8 @@ background:var(--pi-color-card)!important;
 #root .wpb .wpb-plan .wpb-plan-session-exercises{margin:0 8px;padding:0;list-style:none;border-radius:18px;background:color-mix(in srgb,var(--wpb-theme-bg) 55%,transparent);}
 #root .wpb .wpb-plan .wpb-plan-session-exercises>li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:8px 14px;}
 #root .wpb .wpb-plan .wpb-plan-session-exercises>li+li{border-top:1px solid var(--wpb-theme-border-soft,var(--wpb-theme-border));}
-#root .wpb .wpb-plan .wpb-plan-ex-copy{display:flex;flex-direction:column;min-width:0;}
-#root .wpb .wpb-plan .wpb-plan-ex-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.9375rem;font-weight:600;}
+#root .wpb .wpb-plan .wpb-plan-ex-copy{display:flex;flex:1;flex-direction:column;min-width:0;}
+#root .wpb .wpb-plan .wpb-plan-ex-name{white-space:normal;overflow-wrap:anywhere;line-height:1.25;font-size:0.9375rem;font-weight:600;}
 #root .wpb .wpb-plan .wpb-plan-ex-meta{font-size:0.75rem;color:var(--wpb-theme-muted);}
 #root .wpb .wpb-plan .wpb-plan-ex-dose{flex:none;font-size:0.875rem;font-weight:700;}
 /* B1091 — Progress overview (native): recap card, consistency heat strip, featured lift, records. */

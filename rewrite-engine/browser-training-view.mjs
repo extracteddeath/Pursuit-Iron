@@ -488,6 +488,18 @@ function ReviewedDoseComparison({comparison}){
                 ' working sets; '+(prior?prior.singleSetAccessories+' → ':'')+day.singleSetAccessories+' one-set accessories');
         })));
 }
+function ReviewedTimeAndProtection({week,prior}){
+    if(!week)return null;
+    const minutes=w=>w?.audit?.status==='pass'&&w.audit.days?.length===w.sessions.length&&w.audit.days.every(d=>Number.isFinite(d.seconds))?
+        (w.audit.days.reduce((sum,d)=>sum+d.seconds,0)/60).toLocaleString(undefined,{maximumFractionDigits:1}):null;
+    const before=minutes(prior),after=minutes(week);
+    const protectedRows=week.sessions.flatMap(s=>s.exercises.filter(e=>week.protectedSlotIds?.includes(e.slotId)).map(e=>({e,day:s.label??label(s.dayId)})));
+    return h('div',{'data-reviewed-time-protection':true},
+        h('p',null,'Audited weekly session time: '+(before!==null?before+' → ':'')+(after!==null?after+' min':'Not available')),
+        h('p',null,protectedRows.length+' explicitly protected exercise slots in this proposed week'),
+        protectedRows.length>0&&h('details',null,h('summary',null,'Inspect protected exercise slots'),
+            h('ul',null,protectedRows.map(({e,day})=>h('li',{key:e.slotId},day+' · '+exerciseName(e.exerciseId)+' · '+e.sets+' sets')))));
+}
 function ReviewedProgrammingChanges({diff,week,prior}){
     const slots=w=>new Map((w?.sessions??[]).flatMap(s=>s.exercises.map(e=>[e.slotId,{day:s.label??label(s.dayId),exercise:e}])));
     const next=slots(week),before=slots(prior);
@@ -1537,11 +1549,9 @@ function ArchivedBlockInspector({block}){
             block.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek)))),
         h('div',{'data-archived-week-inspector':week.id},
             h('p',null,week.audit?.status==='pass'?week.audit.workingSets+' planned working sets':'Planned set audit not available'),
-            week.sessions.map(s=>h('details',{key:s.dayId},
-                h('summary',null,sessionName(s)),
-                h('ul',null,s.exercises.map(e=>h('li',{key:e.slotId},exerciseName(e.exerciseId)+' · '+e.sets+' working sets · '+(e.prescription?.reps?.join('–')??'Saved prescription')+' reps')))))));
+            h(ReviewedWeekRoster,{week})));
 }
-function ScopedBlockComparison({plan,currentBlockId,blocks,busy,comparison,onCompare,onClear}){
+function ScopedBlockComparison({plan,currentBlockId,blocks,busy,comparison,onCompare,onClear,children}){
     const archived=(plan.archivedBlocks??[]).map(b=>({id:b.blockId,phase:b.weeks[0].phase,weeks:b.weeks,archived:true}));
     const all=[...archived,...blocks];
     const defaults=()=>{const ids=blocks.slice(-8).map(b=>b.id);return currentBlockId&&!ids.includes(currentBlockId)?[currentBlockId,...ids.slice(-7)]:ids;};
@@ -1558,7 +1568,8 @@ function ScopedBlockComparison({plan,currentBlockId,blocks,busy,comparison,onCom
                 phaseTitle(b.phase)+' · Weeks '+b.weeks[0].absoluteWeek+'–'+b.weeks.at(-1).absoluteWeek+(b.archived?' · Archived':b.id===currentBlockId?' · Current':'')))),
             action('Reset block selection',()=>{setSelected(defaults());onClear();},busy,'text')),
         action('Compare training blocks',()=>onCompare(ids),busy||!ids.length,'primary'),
-        scopeMatches&&h('p',{'data-compared-scope':true,role:'status'},'Reviewed '+ids.length+' selected '+(ids.length===1?'block':'blocks')+'.'));
+        scopeMatches&&h('p',{'data-compared-scope':true,role:'status'},'Reviewed '+ids.length+' selected '+(ids.length===1?'block':'blocks')+'.'),
+        scopeMatches&&children);
 }
 function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram,onWorkout}){
     const plan=view.plan,mode=view.mode,next=view.nextSession,active=view.activeWorkout;
@@ -2782,18 +2793,18 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('summary',null,'Completed block history ('+v.plan.archivedBlocks.length+')'),
                 v.plan.archivedBlocks.map(b=>h(ArchivedBlockInspector,{key:b.blockId,block:b}))),
             h(ScopedBlockComparison,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,blocks,currentBlockId:blocks.find(b=>b.weeks.some(w=>w.id===(active?.issuance?.weekId??next?.weekId)))?.id??blocks.at(-1)?.id,
-                busy,comparison:compared,onCompare:reviewComparison,onClear:()=>setComparison(null)}),
+                busy,comparison:compared,onCompare:reviewComparison,onClear:()=>setComparison(null)},
             compared&&h('div',{'data-block-comparison':true},
                 h('p',null,'Planned working sets per week. Observed values include complete verified weeks only.'),
                 h(MuscleVolumeComparison,{key:compared.planId+':'+compared.planRevision,comparison:compared}),
                 compared.blocks.map(b=>h(UiCard,{key:b.blockId,className:'wpb-rewrite-card'},
-                    h('h3',null,label(b.phase)),
+                    h('h3',null,phaseTitle(b.phase)+' · Weeks '+compared.weeks.find(w=>w.blockId===b.blockId)?.absoluteWeek+'–'+compared.weeks.findLast(w=>w.blockId===b.blockId)?.absoluteWeek),
                     h('p',null,'Planned: '+b.plannedAverageWorkingSets+' working sets/week'),
                     h('p',null,b.observedAverageWorkingSets===null?'Observed: not enough completed data':
                         'Observed: '+b.observedAverageWorkingSets+' working sets/week'),
                     h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
-                        .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),
+                        .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week')))))))))),
         screen&&managingProgram&&section('Create training plan',
             action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary')),
         creatingPlan&&h('div',{className:'wpb-rewrite-creation'},
@@ -2943,6 +2954,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('h3',null,'Week '+d.week+(reviewedWeek?' · '+phaseTitle(reviewedWeek.phase):'')),
                     h('p',null,(fresh?'':d.previousSets+' → ')+d.proposedSets+' working sets'),
                     h('p',null,(d.added?.length??0)+' added · '+(d.removed?.length??0)+' removed · '+(d.changed?.length??0)+' changed slots'),
+                    h(ReviewedTimeAndProtection,{week:reviewedWeek,prior}),
                     h(ReviewedWeekRoster,{week:reviewedWeek}),
                     h(ReviewedProgrammingChanges,{diff:d,week:reviewedWeek,prior}),
                     d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):

@@ -641,6 +641,8 @@ export async function runBrowserWorkspacePilot(){
             if(down!==undefined){move('load',-1);check(Number(loggingForm.elements.load.value)===down/100,'previous actual stock load');}
             loggingForm.elements.load.value=String(initialLoad);
             check(JSON.stringify(await store.read())===initialDraft,'steppers never commit or modify issued rows');
+            check(up!==undefined||down!==undefined,'registered fixture provides at least one exact stock increment');
+            console.log('M3E_EXACT_STOCK_STEPPERS',JSON.stringify({unit:stock.unit,initialLoad,next:up===undefined?null:up/100,previous:down===undefined?null:down/100,sourceUnchanged:true}));
             const repsDraft=loggingForm.elements.reps.value;
             const effortChoice=loggingForm.querySelector('[data-effort-picker] button[aria-label="2 reps left"]');
             check(effortChoice,'original effort choice is available');
@@ -712,11 +714,24 @@ export async function runBrowserWorkspacePilot(){
             const preservedDraft=loggingForm.elements.reps.value;
             await durationTap('paused');
             check((await store.read()).activeWorkout.events.at(-1).type==='pause_workout_duration','actual pause persisted');
-            const reset=host.querySelector('[data-workout-duration-reset]');
-            check(reset,'explicit reset action available');
+            const menu=host.querySelector('[data-workout-header-control="options"]')?.closest('details');
+            check(menu,'workout options available');
+            if(!menu.open)menu.querySelector('summary').click();
+            const durationOptions=await waitFor(()=>menu.querySelector('[data-workout-duration-options]'),'duration options');
+            if(!durationOptions.open)durationOptions.querySelector('summary').click();
+            const reset=await waitFor(()=>{const el=durationOptions.querySelector('[data-workout-duration-reset]');return el&&!el.disabled?el:null;},'explicit reset action available');
+            const revisionBeforeReset=(await store.read()).revision;
             reset.click();
-            await waitFor(()=>!durationButton()?.disabled,'reset persisted');
-            check((await store.read()).activeWorkout.events.at(-1).type==='reset_workout_duration','actual reset persisted');
+            let afterReset;
+            const resetDeadline=globalThis.performance.now()+5000;
+            while(globalThis.performance.now()<resetDeadline){
+                afterReset=await store.read();
+                if(afterReset.revision===revisionBeforeReset+1&&afterReset.activeWorkout.events.at(-1).type==='reset_workout_duration')break;
+                await new Promise(resolve=>setTimeout(resolve,20));
+            }
+            check(afterReset?.revision===revisionBeforeReset+1&&afterReset.activeWorkout.events.at(-1).type==='reset_workout_duration','actual reset persisted: '+host.textContent);
+            await waitFor(()=>durationButton()?.dataset.workoutDurationState==='paused'&&!durationButton().disabled&&host.querySelector('main')?.getAttribute('aria-busy')==='false','reset clock projection settled');
+            if(menu.open)menu.querySelector('summary').click();
             await durationTap('running');
             w=await store.read();
             check(w.activeWorkout.events.at(-1).type==='resume_workout_duration'&&same(w.activeWorkout.rows,durationBefore.activeWorkout.rows)&&
@@ -1474,6 +1489,51 @@ export async function runBrowserAutoCoachPilot(){
         // persisted clock, screen focus and completion controls. This is
         // not automatic application of the advisory-only pair suggestions.
         const coachFinished=structuredClone(w);
+        // Exercise a logically archived completed prefix using an isolated
+        // read-only copy of the real completed coaching journey. This is
+        // not a write or a simulated new workout/receipt.
+        const archivedFixture=structuredClone(coachFinished),archivedPlan=archivedFixture.plans[0];
+        const firstBlock=archivedPlan.weeks[0].blockId;
+        const prefix=archivedPlan.weeks.filter(x=>x.blockId===firstBlock);
+        check(prefix.length>0&&prefix.length<archivedPlan.weeks.length&&prefix.every(x=>x.status==='completed'),'completed archive fixture');
+        archivedPlan.archivedBlocks=[...(archivedPlan.archivedBlocks??[]),{blockId:firstBlock,weeks:prefix}];
+        archivedPlan.weeks=archivedPlan.weeks.slice(prefix.length);
+        archivedFixture.selectedTrainingPlanId=archivedPlan.id;
+        let archiveWrites=0;
+        const archiveController=createBrowserTrainingController({read:async()=>structuredClone(archivedFixture),
+            compareAndSwap:async()=>{archiveWrites++;throw Error('Read-only archive fixture');}});
+        const archiveSession=createTrainingScreenSession(archiveController,{today:()=>dates[3],
+            clock:()=>({timebaseId:'archive-inspection',wallMs:Date.parse(dates[3]+'T12:00Z'),elapsedMs:0}),newId:()=> 'archive-review-'+(++ids)});
+        const archiveHost=document.createElement('div');document.body.append(archiveHost);
+        const archiveRoot=createRoot(archiveHost);
+        const archiveWait=async(predicate,message)=>{
+            const until=globalThis.performance.now()+10000;
+            while(globalThis.performance.now()<until){const result=predicate();if(result)return result;await new Promise(resolve=>setTimeout(resolve,20));}
+            throw Error(message+' '+archiveHost.textContent);
+        };
+        try{
+            archiveRoot.render(createElement(RewriteTrainingScreen,{session:archiveSession}));
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const history=await archiveWait(()=>archiveHost.querySelector('[data-archived-cycle-history]'),'archived cycle history');
+            const block=history.querySelector('[data-archived-cycle-block]');
+            check(block?.dataset.archivedCycleBlock===firstBlock,'exact archived block identity');
+            history.querySelector('summary').click();block.querySelector('summary').click();
+            const selector=block.querySelector('[data-archived-cycle-week]');
+            check(selector.options.length===prefix.length,'all archived weeks selectable');
+            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(selector,prefix.at(-1).id);
+            selector.dispatchEvent(new Event('change',{bubbles:true}));
+            await archiveWait(()=>block.querySelector('[data-archived-week-inspector]')?.dataset.archivedWeekInspector===prefix.at(-1).id,'exact archived week selection');
+            const scope=archiveHost.querySelector('[data-block-comparison-scope]');
+            scope.querySelector('summary').click();
+            const choices=[...scope.querySelectorAll('[data-compare-block-id]')];
+            for(const choice of choices){if(choice.checked!==(choice.dataset.compareBlockId===firstBlock)){choice.click();await new Promise(resolve=>requestAnimationFrame(resolve));}}
+            await archiveWait(()=>choices.filter(x=>x.checked).length===1&&choices.find(x=>x.checked)?.dataset.compareBlockId===firstBlock,'archived-only comparison scope');
+            (await archiveWait(()=>[...scope.querySelectorAll('button')].find(x=>x.textContent==='Compare training blocks'&&!x.disabled),'archive compare')).click();
+            const result=await archiveWait(()=>archiveHost.querySelector('[data-block-comparison]'),'archived comparison result');
+            check(result.textContent.includes('Planned: 8 working sets/week')&&result.textContent.includes('Observed: 8 working sets/week'),'actual archived planned and observed evidence');
+            check(archiveWrites===0&&same(coachFinished,await store.read()),'historical inspection cannot write training');
+            console.log('M3E_ARCHIVED_CYCLE_COMPARISON',JSON.stringify({blockId:firstBlock,weeks:prefix.length,scope:'archived only',writes:archiveWrites,sourceUnchanged:true}));
+        }finally{archiveRoot.unmount();archiveHost.remove();}
         const pairPrefs={...preferences,allowSupersets:true};
         const pairInput=structuredClone(input);
         pairInput.allowSupersets=true;

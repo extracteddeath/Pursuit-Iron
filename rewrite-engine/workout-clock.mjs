@@ -41,7 +41,7 @@ export function projectWorkoutDuration(state,logicalNow){
         if(finished)break;
         if(!int(event.at,at,logicalNow))return null;
         if(event.type==='recover_clock'){
-            if(!paused&&event.at>at)incomplete=true;
+            if(!paused)incomplete=true;
         }else if(!paused)ms+=event.at-at;
         at=event.at;
         if(event.type==='pause_workout_duration'){if(paused)return null;paused=true;}

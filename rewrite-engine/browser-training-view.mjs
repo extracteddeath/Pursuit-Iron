@@ -1769,6 +1769,31 @@ function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,fe
             feedbackLocked&&h('p',null,'Finish the active workout before changing historical feedback.'),
             d.feedback.map(r=>h(ExerciseFeedbackForm,{key:r.slotId+':'+(r.event?.id??''),row:r,busy:busy||feedbackLocked,onSave:onFeedback})))));
 }
+// Calendar navigation is a presentation shortcut to the same revision-bound
+// history query. A date never implies a completed session until the query returns.
+function historyCivilDate(value,timeZone){
+    if(!Number.isFinite(value))return '';
+    const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:timeZone??'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(value).map(p=>[p.type,p.value]));
+    const iso=parts.year+'-'+parts.month+'-'+parts.day;
+    return dayNumber(iso)===null?'':iso;
+}
+function HistoryCalendarNavigation({history,draft,busy,onRange}){
+    const initial=draft.from||draft.to||historyCivilDate(history.workouts[0]?.finishedAt,history.timeZone)||historyCivilDate(Date.now(),history.timeZone);
+    const [day,setDay]=useState(initial),[month,setMonth]=useState(initial.slice(0,7));
+    const first=month+'-01';
+    const nextFirst=dayNumber(first)===null?null:addCalendarDays(first,32)?.slice(0,7)+'-01';
+    const last=month==='9999-12'?'9999-12-31':nextFirst?addCalendarDays(nextFirst,-1):null;
+    const validMonth=dayNumber(first)!==null&&last!==null;
+    const applied=history.filter??{from:'',to:'',planId:''};
+    return h('details',{'data-history-calendar-navigation':true},
+        h('summary',null,'Calendar navigation'),
+        h('p',{className:'wpb-rewrite-support'},'Jump to a day or a month in '+(history.timeZone??'UTC')+'. Results include all verified matching workouts, not just the current page. Original archive records remain separate.'),
+        h('label',null,'Calendar day',h(UiField,{type:'date',min:'1900-01-01',max:'9999-12-31',value:day,disabled:busy,onChange:e=>setDay(e.target.value),'data-history-calendar-day':true})),
+        action('Show calendar day',()=>onRange(day,day),busy||dayNumber(day)===null,'tonal'),
+        h('label',null,'Calendar month',h(UiField,{type:'month',min:'1900-01',max:'9999-12',value:month,disabled:busy,onChange:e=>setMonth(e.target.value),'data-history-calendar-month':true})),
+        action('Show calendar month',()=>onRange(first,last),busy||!validMonth,'tonal'),
+        action('All dates in selected program',()=>onRange('',''),busy||(!applied.from&&!applied.to&&!draft.from&&!draft.to),'text'));
+}
 function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onNotes}){
     const [draft,setDraft]=useState(history.filter??{from:'',to:'',planId:''});
     const applied=history.filter??{from:'',to:'',planId:''};
@@ -1782,6 +1807,9 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
         action('Next page',next,busy||!more));
     return h('div',{'data-training-history':true},
         section('Completed workouts',h('div',null,
+            h(HistoryCalendarNavigation,{history,draft,busy:busy||!!review,onRange:(from,to)=>{
+                const filter={from,to,planId:draft.planId};setDraft(filter);onPage(0,history.archive.offset,filter);
+            }}),
             h('form',{'data-history-filter':true,onSubmit:e=>{e.preventDefault();if(!invalid&&changed&&!busy&&!review)onPage(0,history.archive.offset,draft);}},
                 h('label',null,'From date',h(UiField,{type:'date',value:draft.from,disabled:busy||!!review,onChange:e=>update('from',e.target.value)})),
                 h('label',null,'Through date',h(UiField,{type:'date',value:draft.to,disabled:busy||!!review,onChange:e=>update('to',e.target.value)})),

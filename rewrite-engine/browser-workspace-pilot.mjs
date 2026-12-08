@@ -2108,7 +2108,7 @@ export async function runBrowserAutoCoachPilot(){
         // the actual history editor, not a synthetic receipt replacement.
         const beforeCorrection=structuredClone(w),later=w.finishedWorkouts.find(x=>x.workoutId==='browser-flex-1');
         const correctedRow=later.rows.find(r=>r.kind==='working');
-        let libraryDoseEvidence=null,exerciseGoalEvidence=null;
+        let libraryDoseEvidence=null,exerciseGoalEvidence=null,historyCalendarEvidence=null;
         const correctionUI=createTrainingScreenSession(controller,{today:()=> '2027-01-13',
             clock:()=>({timebaseId:'history-review',wallMs:Date.parse('2027-01-13T15:00Z'),elapsedMs:0}),
             newId:()=> 'history-flex-'+(++ids)});
@@ -2153,6 +2153,38 @@ export async function runBrowserAutoCoachPilot(){
                     'corrected actual rebuilds genuine rep PR without rewriting issuance');
                 check(!host.querySelector('[data-workout-completion]'),'historical correction does not announce a new completion PR');
                 check(host.querySelector('[data-history-filter] select').value===later.issuance.planId&&host.querySelector('[data-history-match-count]').dataset.historyMatchCount===String(count),'correction preserves exact history filter');
+                const calendar=await wait(()=>host.querySelector('[data-history-calendar-navigation]'),'history calendar navigation');
+                calendar.open=true;
+                const localDate=ms=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(ms).map(p=>[p.type,p.value]));return parts.year+'-'+parts.month+'-'+parts.day;};
+                const actualDay=localDate(later.finishedAt),actualMonth=actualDay.slice(0,7);
+                const actualPlanWorkouts=after.finishedWorkouts.filter(x=>x.issuance.planId===later.issuance.planId);
+                const dayCount=actualPlanWorkouts.filter(x=>localDate(x.finishedAt)===actualDay).length;
+                const monthCount=actualPlanWorkouts.filter(x=>localDate(x.finishedAt).startsWith(actualMonth+'-')).length;
+                const chooseCalendar=async(selector,value)=>{
+                    const field=await wait(()=>calendar.querySelector(selector+':not(:disabled)'),'calendar field '+selector);
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
+                    field.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(resolve=>requestAnimationFrame(resolve));
+                };
+                const settledHistory=(n,from,to)=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                    host.querySelector('[data-history-match-count]')?.dataset.historyMatchCount===String(n)&&
+                    host.querySelector('[data-history-filter] input[type=date]')?.value===from&&
+                    host.querySelectorAll('[data-history-filter] input[type=date]')[1]?.value===to&&
+                    host.querySelector('[data-history-filter] select')?.value===later.issuance.planId;
+                await chooseCalendar('[data-history-calendar-day]',actualDay);
+                (await wait(()=>button('Show calendar day'),'calendar day action')).click();
+                await wait(()=>settledHistory(dayCount,actualDay,actualDay),'calendar day exact result');
+                check([...host.querySelectorAll('[data-history-workout]')].some(e=>e.dataset.historyWorkout===later.workoutId),'calendar day contains real corrected workout');
+                await chooseCalendar('[data-history-calendar-month]',actualMonth);
+                (await wait(()=>button('Show calendar month'),'calendar month action')).click();
+                const monthEnd=new Date(Date.UTC(Number(actualMonth.slice(0,4)),Number(actualMonth.slice(5,7)),0)).toISOString().slice(0,10);
+                await wait(()=>settledHistory(monthCount,actualMonth+'-01',monthEnd),'calendar month exact result');
+                await chooseCalendar('[data-history-calendar-month]','2028-02');
+                (await wait(()=>button('Show calendar month'),'calendar leap month action')).click();
+                await wait(()=>settledHistory(0,'2028-02-01','2028-02-29'),'leap month exact civil bounds');
+                (await wait(()=>button('All dates in selected program'),'clear calendar dates only')).click();
+                await wait(()=>settledHistory(count,'',''),'calendar dates cleared, program retained');
+                check(same(after,await store.read()),'calendar queries never write training or archive');
+                historyCalendarEvidence={day:actualDay,dayCount,month:actualMonth,monthCount,leapMonth:true,programRetained:true,sourceUnchanged:true};
                 const dateFields=host.querySelectorAll('[data-history-filter] input[type=date]');
                 for(const field of dateFields){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'2099-01-01');field.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(resolve=>requestAnimationFrame(resolve));}
                 (await wait(()=>button('Apply history filters'),'apply empty future date range')).click();
@@ -2520,7 +2552,7 @@ export async function runBrowserAutoCoachPilot(){
         check(liveSupersetEvidence&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='superset'),'alternating superset survives completed cold replay');liveSupersetEvidence.coldRecovery=true;
         check(liveRosterEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_roster').length===2,'whole exercise omission and restore events survive completed cold replay');liveRosterEvidence.coldRecovery=true;
         w=coachFinished;
-        return {coachJourney:true,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_HISTORY_CALENDAR:historyCalendarEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

@@ -2354,7 +2354,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     console.log('PLANNED_CUSTOM_CONTINUOUS_RECOVERY_ACCEPTANCE',JSON.stringify({actualWorkouts:6,sets:restoredPlan.weeks.map(w=>w.audit.workingSets),recovery:true,restoration:true,exactProductiveRows:true,recipeReady:true,undo:true,historyUnchanged:true}));
     // Continuous personal pairing: exercise both authored execution modes
     // through the same production command adapter and actual receipts.
-    const continuousPairEvidence=[],continuousPairRecoveryEvidence=[];
+    const continuousPairEvidence=[],continuousPairRecoveryEvidence=[],renewedPersonalReconstructionEvidence=[];
     for(const pairKind of ['ordered_sequence','superset']){
         let state=structuredClone(pairStock.workspace);
         const gridGym=structuredClone(pairedGym);
@@ -2428,6 +2428,32 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.deepEqual(state.plans[0].weeks.at(-1).sessions,maintenanceBase.plans[0].weeks.at(-1).sessions);
         assert.deepEqual(state.coachingReceipts,maintenanceBase.coachingReceipts);
         assert.equal((await restoreSavedConstruction(state.plans[0],EXERCISES)).status,'saved_construction_ready');
+        // Reconstruct the actual issued-history-bound renewed round through
+        // both visible adapter actions. Exact productive continuity must
+        // yield a truthful no-op, not a new revision or stale recipe error.
+        const checkRenewedReconstruction=async(label)=>{
+            const beforeReconstruction=structuredClone(state),p=state.plans[0],week=p.weeks.at(-1);
+            const adapter=createTrainingScreenSession(ctl,{today:()=>now,clock:()=>({timebaseId:'renewed-reconstruction',wallMs:Date.parse(now+'T15:00Z'),elapsedMs:0}),newId:()=>pairKind+'-reconstruct-'+(++seq)});
+            // read() uses the already selected durable plan without a
+            // selection transaction that would invalidate the renewal undo.
+            const screen=await adapter.read();assert.equal(screen.selectedPlanId,p.id);
+            for(const operation of ['optimize','refresh']){
+                const result=await adapter.reviewReconstruction({workspaceRevision:state.revision,operation,fromWeekId:week.id});
+                assert.equal(result.status,'operation_unchanged',JSON.stringify(result));
+                assert.equal(result.evidence?.kind,'renewed_personal_round_reconstructed',JSON.stringify(result));
+                assert.equal(result.evidence.workingSets,12);
+                assert.deepEqual(state,beforeReconstruction);
+            }
+            const saved=await restoreSavedConstruction(p,EXERCISES),forged=structuredClone(saved.construction);
+            forged.input.phases[0].maximumWorkingSets++;
+            const rejected=await reviewPlanOperation(state,{operation:'refresh',sourcePlanId:p.id,expectedWorkspaceRevision:state.revision,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,construction:forged,recordConstructionRecipe:true,scopeWeekIds:[week.id]});
+            assert.equal(rejected.reason,'CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED');
+            assert.deepEqual(state,beforeReconstruction);
+            renewedPersonalReconstructionEvidence.push({kind:pairKind,round:label,optimize:true,refresh:true,actualReconstruction:true,
+                exactNoop:true,forgedRefused:true,historyUnchanged:true,recipeUnchanged:true});
+        };
+        await checkRenewedReconstruction('maintenance');
         // Preserve the exact reviewed productive baseline and undo the
         // renewal before introducing a separate hard-miss scenario.
         continuousPairEvidence.push({kind:pairKind,actualWorkouts:4,receipts:state.coachingReceipts.length,
@@ -2476,6 +2502,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.equal(state.finishedWorkouts.length-(pairedStartingState.finishedWorkouts??[]).length,6);
         assert.equal(state.coachingReceipts.length-(pairedStartingState.coachingReceipts??[]).length,12);
         assert.equal((await restoreSavedConstruction(restored,EXERCISES)).status,'saved_construction_ready');
+        await checkRenewedReconstruction('restoration');
         assert.equal((await ss.undoPlanSettings({accepted:true,workspaceRevision:state.revision})).status,'transaction_undone');
         assert.deepEqual({...state.plans[0],revision:recoveryBase.plans[0].revision},recoveryBase.plans[0]);
         assert.deepEqual(state.finishedWorkouts,recoveryBase.finishedWorkouts);
@@ -2485,5 +2512,6 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     }
     console.log('PLANNED_CUSTOM_CONTINUOUS_PAIR_MAINTENANCE_ACCEPTANCE',JSON.stringify(continuousPairEvidence));
     console.log('PLANNED_CUSTOM_CONTINUOUS_PAIR_RECOVERY_ACCEPTANCE',JSON.stringify(continuousPairRecoveryEvidence));
+    console.log('PLANNED_CUSTOM_RENEWED_RECONSTRUCTION_ACCEPTANCE',JSON.stringify(renewedPersonalReconstructionEvidence));
 
 });

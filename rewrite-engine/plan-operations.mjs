@@ -506,6 +506,70 @@ export function auditFixedSwapWeek(week,catalog){
     if(compiled.status!=='ready_for_construction')return null;
     return auditConstructedWeek(compiled.contract,visits.map(v=>({optionId:v.id,sets:v.requiredSets})));
 }
+// Personal continuous renewal deliberately retains the original athlete
+// recipe for future evidence-based coaching. A new one-week productive
+// round is not covered by that original block ID. Reconstruct its exact
+// approved prescription from the durable audited round, not from a caller
+// supplied replacement template or guessed recovery dose.
+function reviewRenewedPersonalReconstruction(workspace,request,source,saved){
+    const failRound=detail=>fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED',detail);
+    const w=source.weeks.at(-1),prefix=source.weeks.slice(0,-1);
+    if(workspace.activeWorkout||source.archivedBlocks?.length||saved.status!=='saved_construction_ready'||
+        !same(saved.construction,request.construction)||request.recordConstructionRecipe!==true||
+        request.targetPolicyVersion!==source.policyVersion||request.coachAction!==undefined||
+        request.exerciseSwap!==undefined||!same(request.scopeWeekIds,[w.id])||
+        !prefix.length||prefix.some(p=>p.status!=='completed')||w.status!=='planned'||
+        w.weekInBlock!==1||w.phase==='recovery'||w.coachPhaseDecision||
+        prefix.some(p=>p.blockId===w.blockId)||
+        w.coachRecoveryDecision&&w.coachRecoveryDecision.action!=='review_productive_restoration')
+        return failRound('EXACT_UNISSUED_PRODUCTIVE_ROUND_REQUIRED');
+    const catalog=saved.construction.input.catalog,baseline=prefix.findLast(p=>p.phase!=='recovery');
+    if(!baseline||baseline.phase!==w.phase||baseline.audit.workingSets!==w.audit.workingSets||
+        !same(baseline.protectedSlotIds,w.protectedSlotIds))return failRound('PRODUCTIVE_PREDECESSOR_REQUIRED');
+    // The reviewed round owns its current group intent (including a later
+    // user-authorized unpair); predecessor comparison protects identities
+    // and prescriptions, not a stale group choice or exercise order.
+    const a=bySlot(baseline),b=bySlot(w);
+    if(!a||!b||a.size!==b.size||[...a].some(([id,row])=>!b.has(id)||!same(row,b.get(id))))
+        return failRound('EXACT_PRODUCTIVE_ROWS_REQUIRED');
+    const normalized=audit=>audit?{...audit,ledgers:[...audit.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    for(const old of source.weeks){
+        const check=auditFixedSwapWeek(old,catalog);
+        if(!check||check.status!=='pass'||!same(normalized(check),normalized(old.audit)))
+            return failRound({reason:'RENEWED_ROUND_AUDIT_MISMATCH',weekId:old.id});
+    }
+    const limits=w.constructionLimits,policy=limits.swapPolicy;
+    const days=w.sessions.map(s=>{const cap=limits.days.find(x=>x.dayId===s.dayId);
+        return {id:s.dayId,...(s.intent!==undefined?{intent:s.intent}:{}),maximumSeconds:cap.maximumSeconds,
+            overheadSeconds:cap.overheadSeconds,minVisits:cap.minVisits,maxVisits:cap.maxVisits,maxBarbellVisits:cap.maxBarbellVisits,
+            equipmentOverride:structuredClone(policy.dayEquipment.find(x=>x.dayId===s.dayId).equipment)};});
+    const visits=w.sessions.flatMap(s=>s.exercises.map(e=>({id:e.slotId,dayId:s.dayId,exerciseId:e.exerciseId,
+        role:e.prescription.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets:e.sets,
+        activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:e.prescription.restSeconds})));
+    if(w.sessions.some(s=>s.exercises.some(e=>e.prescription.advancedTechnique||e.prescription.percentageProtocol||
+        e.prescription.strengthScheme||e.prescription.straightCurve||e.prescription.legacyAdvancedProgression||
+        e.prescription.legacyPercentageReference)))return failRound('SPECIALIZED_ROUND_REVIEW_REQUIRED');
+    const bounds=w.audit.ledgers.filter(t=>!t.id.startsWith('fatigue.')&&!t.id.startsWith('window.'))
+        .map(({id,min,preferred,max})=>({id,min,preferred,max,weight:1}));
+    const rebuilt=planCycle({policyVersion:'explicit-phase-curves-v1',catalog,equipment:policy.equipment,
+        excludedExerciseIds:policy.excludedExerciseIds,allowBodyweight:policy.allowBodyweight,allowSupersets:policy.allowSupersets,
+        athleteDoseBounds:bounds,predecessorWeek:baseline,
+        retentionWeeks:[{...structuredClone(w),protectedSlotIds:[...b.keys()].sort(order)}],
+        phases:[{id:w.blockId,phase:w.phase,weeks:1,days,visits,pairs:structuredClone(policy.pairs??[]),
+            recoveryBudgets:structuredClone(policy.recoveryBudgets??[]),muscleWindowBudgets:structuredClone(policy.muscleWindowBudgets??[]),
+            doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:w.audit.workingSets,maximumWorkingSets:w.audit.workingSets,
+            minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000,automaticTechniques:false}]});
+    const next=rebuilt.proposal?.weeks?.[0];
+    if(rebuilt.status!=='cycle_constructed_for_review'||!next||!same(next.sessions,w.sessions)||
+        !same(normalized(auditFixedSwapWeek({...w,sessions:next.sessions},catalog)),normalized(w.audit)))
+        return failRound({reason:'RENEWED_ROUND_RECONSTRUCTION_MISMATCH',construction:rebuilt.status,detail:rebuilt.reason??null});
+    // This exact maintenance/restoration contract has no justified new
+    // dose or prescription change. Do not create a revision-only commit
+    // or rebind the original renewal recipe to a reduced recovery round.
+    return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
+        evidence:{kind:'renewed_personal_round_reconstructed',weekId:w.id,workingSets:w.audit.workingSets,
+            completedPrefix:prefix.length,recipeUnchanged:true}};
+}
 // Optional generation decorates a successful, independently audited roster
 // without changing a single row, moving an exercise, adding time credit to
 // a serial sequence, or claiming that an otherwise infeasible plan fits.
@@ -1289,9 +1353,11 @@ async function reviewPlanOperationOnce(workspace,request){
         if(source?.customCatalogSnapshots&&source.continuous&&['optimize','refresh'].includes(op)){
             const saved=await restoreSavedConstruction(source,request.construction?.input?.catalog);
             const keys=saved.status==='saved_construction_ready'?saved.construction.input.phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1])):[];
+            const originalRound=keys.length===source.weeks.length&&source.weeks.every((w,i)=>
+                same([w.blockId,w.phase,w.weekInBlock],keys[i])&&!w.coachRecoveryDecision&&!w.coachPhaseDecision);
+            if(!originalRound)return reviewRenewedPersonalReconstruction(workspace,request,source,saved);
             if(workspace.activeWorkout||source.archivedBlocks?.length||!same(saved.construction,request.construction)||
-                request.recordConstructionRecipe!==true||keys.length!==source.weeks.length||
-                source.weeks.some((w,i)=>!same([w.blockId,w.phase,w.weekInBlock],keys[i])||w.coachRecoveryDecision||w.coachPhaseDecision))
+                request.recordConstructionRecipe!==true)
                 return fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED');
         }
         if(source?.customCatalogSnapshots&&op==='edit_exercise_pair'&&

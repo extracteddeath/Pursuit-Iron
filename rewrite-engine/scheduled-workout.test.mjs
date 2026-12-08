@@ -2473,8 +2473,8 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.deepEqual(restored.customCatalogSnapshots,hardMissBase.plans[0].customCatalogSnapshots);
         assert.deepEqual(state.finishedWorkouts,recoveryBase.finishedWorkouts);
         assert.deepEqual(state.coachingReceipts,recoveryBase.coachingReceipts);
-        assert.equal(state.finishedWorkouts.length-pairedStartingState.finishedWorkouts.length,6);
-        assert.equal(state.coachingReceipts.length-pairedStartingState.coachingReceipts.length,12);
+        assert.equal(state.finishedWorkouts.length-(pairedStartingState.finishedWorkouts??[]).length,6);
+        assert.equal(state.coachingReceipts.length-(pairedStartingState.coachingReceipts??[]).length,12);
         assert.equal((await restoreSavedConstruction(restored,EXERCISES)).status,'saved_construction_ready');
         assert.equal((await ss.undoPlanSettings({accepted:true,workspaceRevision:state.revision})).status,'transaction_undone');
         assert.deepEqual({...state.plans[0],revision:recoveryBase.plans[0].revision},recoveryBase.plans[0]);

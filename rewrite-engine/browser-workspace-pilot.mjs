@@ -1807,19 +1807,37 @@ export async function runBrowserAutoCoachPilot(){
                     const ids=[...new Set(selectedPlan.weeks.filter(w=>w.status==='planned').flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))].filter(id=>EXERCISES.some(e=>e.id===id)).sort();
                     await wait(()=>filter.value==='planned'&&same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),ids),'planned movement list matches remaining exact prescriptions');
                     check(same(after,await store.read()),'planned movement filter read only');
+                    if(ids.length){
+                        const id=ids[0];
+                        const matching=selectedPlan.weeks.filter(w=>w.status==='planned').map(w=>{
+                            const sessions=w.sessions.map(s=>s.exercises.filter(x=>x.exerciseId===id)).filter(rows=>rows.length);
+                            return {id:w.id,sessions:sessions.length,sets:sessions.flat().reduce((sum,x)=>sum+x.sets,0)};
+                        }).filter(w=>w.sessions);
+                        [...host.querySelectorAll('[data-exercise-id]')].find(e=>e.dataset.exerciseId===id).click();
+                        const summary=await wait(()=>host.querySelector('[data-library-planned-summary]'),'exact upcoming exercise dose');
+                        check(Number(summary.dataset.plannedWeeks)===matching.length&&
+                            Number(summary.dataset.plannedSessions)===matching.reduce((sum,w)=>sum+w.sessions,0)&&
+                            Number(summary.dataset.plannedSets)===matching.reduce((sum,w)=>sum+w.sets,0)&&
+                            same([...host.querySelectorAll('[data-library-planned-week]')].map(e=>({id:e.dataset.libraryPlannedWeek,sets:Number(e.dataset.libraryPlannedWeekSets)})),matching.map(w=>({id:w.id,sets:w.sets}))),
+                            'library upcoming dose matches exact saved unissued weekly sets and sessions');
+                        (await wait(()=>button('View programmed exercises'),'return to programmed catalog')).click();
+                        await wait(()=>host.querySelector('[data-library-saved-filters] select')?.value==='planned'&&same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),ids),'programmed list restored after detail');
+                        check(same(after,await store.read()),'planned summary and navigation read only');
+                    }
                 }
-                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(filter,'verified');
-                filter.dispatchEvent(new Event('change',{bubbles:true}));
-                await wait(()=>filter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'verified exercise rows');
+                const currentFilter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled)'),'current catalog filter after detail');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(currentFilter,'verified');
+                currentFilter.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>currentFilter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'verified exercise rows');
                 const expected=[...new Set(Object.keys(reviewed.records).map(id=>JSON.parse(id)[0]))].sort();
                 const known=expected.filter(id=>EXERCISES.some(e=>e.id===id));
-                check(same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),known),'library history filter uses exact verified catalog scopes');
+                check(same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),known),'library history currentFilter uses exact verified catalog scopes');
                 (await wait(()=>button('Clear all filters'),'clear combined catalog filters')).click();
-                await wait(()=>filter.value==='all'&&!host.querySelector('[data-library-clear-filters]'),'catalog filters reset without losing history');
+                await wait(()=>currentFilter.value==='all'&&!host.querySelector('[data-library-clear-filters]'),'catalog filters reset without losing history');
                 check(same(after,await store.read()),'clearing catalog filters is presentation only');
-                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(filter,'verified');
-                filter.dispatchEvent(new Event('change',{bubbles:true}));
-                await wait(()=>filter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'restore verified filter');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(currentFilter,'verified');
+                currentFilter.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>currentFilter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'restore verified currentFilter');
                 host.querySelector('[data-exercise-id="db_curl"]').click();
                 const scope=await wait(()=>host.querySelector('[data-library-performance-scope] option')&&host.querySelector('[data-library-performance-scope]'),'exercise equipment scopes');
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(scope,flexScope);

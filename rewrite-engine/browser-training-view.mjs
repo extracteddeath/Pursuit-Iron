@@ -156,6 +156,12 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
     if(detail){const e=EXERCISES.find(x=>x.id===detail);if(e){
         const scopes=performance?.scopes.filter(s=>s.exerciseId===detail)??[];
         const selected=performance?.selected?.exerciseId===detail?performance.selected:null;
+        const plannedWeeks=(plan?.weeks??[]).filter(w=>w.status==='planned').map(w=>{
+            const sessions=w.sessions.map(s=>({session:s,rows:s.exercises.filter(x=>x.exerciseId===detail)})).filter(s=>s.rows.length);
+            return {week:w,sessions,sets:sessions.reduce((sum,s)=>sum+s.rows.reduce((n,x)=>n+x.sets,0),0)};
+        }).filter(w=>w.sessions.length);
+        const plannedSets=plannedWeeks.reduce((sum,w)=>sum+w.sets,0);
+        const plannedSessions=plannedWeeks.reduce((sum,w)=>sum+w.sessions.length,0);
         return h('div',{'data-library-exercise-detail':detail},
             h(UiCard,{className:'wpb-rewrite-card'},
                 action('Back to exercises',()=>setDetail(null),busy,'text'),h('h2',null,e.name),
@@ -163,11 +169,19 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
                 exclusions?.includes(detail)&&h(UiTag,null,'Excluded by selected plan'),
                 h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role))))),
             plan&&section('Upcoming program use',h('div',{'data-library-planned-usage':true},
-                h('p',null,'Exact saved unissued workouts in the selected program.'),
-                !planned.has(detail)?h('p',null,'Not prescribed in the remaining unissued weeks.'):
-                plan.weeks.filter(w=>w.status==='planned'&&w.sessions.some(s=>s.exercises.some(x=>x.exerciseId===detail))).map(w=>
-                    h('details',{key:w.id,'data-library-planned-week':w.id},h('summary',null,'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)),
-                        w.sessions.flatMap(s=>s.exercises.filter(x=>x.exerciseId===detail).map(x=>h('p',{key:s.dayId+':'+x.slotId},sessionName(s)+' · '+x.sets+' working sets'+(Array.isArray(x.prescription?.reps)?' · '+x.prescription.reps.join('–')+' reps':'')))))))),
+                h('p',null,'Exact saved unissued workouts in the selected program; prescribed working sets, not logged actuals.'),
+                h('dl',{className:'wpb-rewrite-review-metrics','data-library-planned-summary':true,
+                    'data-planned-weeks':plannedWeeks.length,'data-planned-sessions':plannedSessions,'data-planned-sets':plannedSets},
+                    h('div',null,h('dt',null,'Weeks'),h('dd',null,plannedWeeks.length)),
+                    h('div',null,h('dt',null,'Sessions'),h('dd',null,plannedSessions)),
+                    h('div',null,h('dt',null,'Working sets'),h('dd',null,plannedSets))),
+                !plannedWeeks.length?h('p',null,'Not prescribed in the remaining unissued weeks.'):
+                    plannedWeeks.map(({week:w,sessions,sets})=>
+                        h('details',{key:w.id,'data-library-planned-week':w.id,'data-library-planned-week-sets':sets},
+                            h('summary',null,'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+' · '+sets+' sets'),
+                            sessions.flatMap(({session:s,rows})=>rows.map(x=>
+                                h('p',{key:s.dayId+':'+x.slotId},sessionName(s)+' · '+x.sets+' working sets'+(Array.isArray(x.prescription?.reps)?' · '+x.prescription.reps.join('–')+' reps':'')))))),
+                action('View programmed exercises',()=>{setQuery('');setPart('all');setEquip('all');setFilter('planned');setDetail(null);},busy,'text',{'data-library-show-planned':true}))),
             section('Verified training history',h('div',{'data-library-performance':true},
                 h('p',{className:'wpb-rewrite-support'},'Equipment and attachment histories remain separate. Archived reference records are not counted as verified performance.'),
                 !performance?action('Load verified exercise history',()=>onReadPerformance(null),busy||!onReadPerformance,'tonal'):

@@ -1,6 +1,7 @@
 import {fingerprint} from './plan-operations.mjs';
 import {referenceAthleteBounds} from './automatic-intent.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
+import {planCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
 
 // Renewal is not reconstruction of all old weeks. Use the exact saved
 // productive constraints and current executable roster. A completed
@@ -46,6 +47,10 @@ export function deriveProductiveRenewalConstraints(productive,catalog,originalBo
 
 export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedLegacyProductiveBounds=null}={}){
     try{
+        if(plan?.customCatalogSnapshots){
+            catalog=planCustomCatalog(plan,catalog);
+            if(!catalog||!validPlannedCustomRows(plan))return fail('REVIEWED_CUSTOM_RENEWAL_CATALOG_REQUIRED');
+        }
         const recipe=plan?.constructionRecipe,history=planWeekHistory(plan),exit=history.at(-1);
         if(!plan.continuous||(!verifiedLegacyProductiveBounds&&(!recipe||recipe.schemaVersion!==1||
             !['automatic','explicit'].includes(recipe.kind)||!recipe.input||

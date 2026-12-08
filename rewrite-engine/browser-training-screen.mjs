@@ -209,7 +209,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const ids=preferences.personalExerciseIds??[];
             if(!Array.isArray(ids)||ids.length>30||new Set(ids).size!==ids.length)return refuse('INVALID_PERSONAL_EXERCISE_CHOICES');
             const snapshots=ids.map(id=>screen.personalExerciseOptions?.find(x=>x.entry.id===id));
-            if(ids.length&&(kind!=='automatic'||operation==='create_continuous'||snapshots.some(x=>!x)))
+            if(ids.length&&(kind!=='automatic'||snapshots.some(x=>!x)))
                 return refuse('EXACT_BUILDER_PERSONAL_EQUIPMENT_REQUIRED');
             const request={operation,expectedWorkspaceRevision:workspaceRevision,targetPolicyVersion:'rewrite-v1',
                 newPlanId:newId(),preferences:structuredClone(preferences),

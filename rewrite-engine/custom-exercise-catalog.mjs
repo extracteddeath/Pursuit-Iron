@@ -93,7 +93,7 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     return {status:'custom_scope_ready',snapshots:structuredClone(snapshots)};
 }
 export function validPlannedCustomRows(plan){
-    const rows=(plan?.weeks??[]).flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>customId(e.exerciseId)).map(e=>({w,s,e}))));
+    const rows=[...(plan?.archivedBlocks??[]).flatMap(b=>b.weeks),...(plan?.weeks??[])].flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>customId(e.exerciseId)).map(e=>({w,s,e}))));
     if(!rows.length)return plan?.customCatalogSnapshots===undefined;
     if(!planCustomCatalog(plan))return false;
     const ids=new Set(plan.customCatalogSnapshots.map(s=>s.entry.id));

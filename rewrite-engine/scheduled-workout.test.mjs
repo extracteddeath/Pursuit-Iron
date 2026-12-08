@@ -2145,4 +2145,57 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.ok(different.workspace.activeWorkout.rows.every(x=>x.target.load===25));
     assert.equal(await fingerprint(EXERCISES),canonical);assert.deepEqual(w.history,before.history);
     console.log('PLANNED_CUSTOM_PROGRESSION_ACCEPTANCE',JSON.stringify({sets:3,firstLoad:25,nextLoad:30,otherEquipmentLoad:25,bridge:'capacity_supported_increment',recipeReady:true,optimizeNoop:true,forgedRefused:true,coldReplay:true,canonicalUnchanged:true}));
+    // Separate actual continuous fixture; no synthetic completed week or
+    // invented coaching receipt is accepted as maintenance evidence.
+    const continuous=structuredClone(req);
+    continuous.operation='create_continuous';continuous.newPlanId='custom-coach';
+    continuous.configuration=continuousPreset('auto_coach',{phase:false}).configuration;
+    continuous.construction.input.phases[0].weeks=2;
+    let coach=structuredClone(before);
+    const made=await reviewPlanOperation(coach,continuous);
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    coach=(await applyPlanOperation(coach,made,{accepted:true,fingerprint:made.approvalFingerprint})).workspace;
+    for(let i=0;i<2;i++){
+        const date='2026-12-'+(i===0?'01':'08'),started=startScheduledWorkout(coach,issue(coach,date,'custom-coach-'+i));
+        assert.equal(started.status,'training_ready',JSON.stringify(started));coach=started.workspace;
+        for(const row of coach.activeWorkout.rows){
+            const q=row.issuedTarget,logged=applyScheduledWorkoutEvent(coach,event(coach,'complete',{rowId:row.id,actual:{load:q.load,reps:q.reps,rir:q.rir,unit:'lb'}}));
+            assert.equal(logged.status,'training_ready',JSON.stringify(logged));coach=logged.workspace;
+        }
+        const ended=applyScheduledWorkoutEvent(coach,event(coach,'finish'));
+        assert.equal(ended.status,'training_ready',JSON.stringify(ended));coach=ended.workspace;
+    }
+    const controller=createBrowserTrainingController({async read(){return structuredClone(coach);},async compareAndSwap(expected,next){
+        if(expected.revision!==coach.revision||expected.fingerprint!==await fingerprint(coach)||next.revision!==coach.revision+1)return false;
+        coach=structuredClone(next);return true;
+    }});
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    let ids=0;const session=createTrainingScreenSession(controller,{today:()=> '2026-12-15',clock:()=>({timebaseId:'custom-coach',wallMs:Date.parse('2026-12-15T15:00Z'),elapsedMs:0}),newId:()=> 'custom-renew-'+(++ids)});
+    await session.select('custom-coach');
+    const baseline=structuredClone(coach),renew=await session.reviewNextBlock({workspaceRevision:baseline.revision});
+    assert.equal(renew.status,'renewal_review_ready',JSON.stringify(renew));
+    assert.equal(renew.action,'review_maintain_structure');
+    assert.deepEqual(coach,baseline);
+    const accepted=await session.acceptPlanSettings({accepted:true,fingerprint:renew.review.approvalFingerprint});
+    assert.equal(accepted.status,'transaction_committed',JSON.stringify(accepted));
+    const renewed=coach.plans[0],prior=baseline.plans[0];
+    assert.equal(renewed.weeks.length,3);
+    assert.deepEqual(renewed.weeks.slice(0,2),prior.weeks);
+    assert.deepEqual(renewed.weeks[2].sessions,prior.weeks[1].sessions);
+    assert.deepEqual(renewed.customCatalogSnapshots,prior.customCatalogSnapshots);
+    assert.deepEqual(coach.finishedWorkouts,baseline.finishedWorkouts);
+    assert.deepEqual(coach.coachingReceipts,baseline.coachingReceipts);
+    assert.equal((await restoreSavedConstruction(renewed,EXERCISES)).status,'saved_construction_ready');
+    const next=startScheduledWorkout(coach,issue(coach,'2026-12-15','custom-coach-renewed'));
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    assert.equal(next.reviews[0].referenceId,baseline.coachingReceipts.at(-1).receiptId);
+    assert.equal(restoreWorkout(next.workspace.activeWorkout).status,'session_ready');
+    const other=startScheduledWorkout(coach,issue(coach,'2026-12-15','custom-coach-other','B'));
+    assert.equal(other.status,'training_ready',JSON.stringify(other));
+    assert.equal(other.reviews[0].reason,'EXPLICIT_CALIBRATION');
+    const undo=await session.undoPlanSettings({accepted:true,workspaceRevision:coach.revision});
+    assert.equal(undo.status,'transaction_undone',JSON.stringify(undo));
+    assert.deepEqual({...coach.plans[0],revision:prior.revision},prior);
+    assert.deepEqual(coach.finishedWorkouts,baseline.finishedWorkouts);
+    console.log('PLANNED_CUSTOM_CONTINUOUS_MAINTENANCE_ACCEPTANCE',JSON.stringify({actualWorkouts:2,renewal:true,committed:true,undo:true,sets:renewed.weeks.map(w=>w.audit.workingSets),recipeReady:true,historyUnchanged:true,nextExactReference:true,otherMachineCalibration:true,coldReplay:true}));
 });

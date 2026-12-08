@@ -1279,8 +1279,16 @@ async function reviewPlanOperationOnce(workspace,request){
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
-        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar'].includes(op))
+        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','advance_continuous'].includes(op))
             return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
+        if(source?.customCatalogSnapshots&&source.continuous&&['optimize','refresh'].includes(op))
+            return fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED');
+        if(op==='advance_continuous'&&source?.customCatalogSnapshots&&
+            (request.coachAction!=='review_maintain_structure'||request.volumeExperiment!==undefined||
+             request.amplifierSuspension!==undefined||request.amplifierRestoration!==undefined||
+             request.recoveryConstraints!==undefined||request.restorationConstraints!==undefined||
+             request.userDirectedChanges?.length||request.construction?.kind!=='explicit'))
+            return fail('CUSTOM_CONTINUOUS_TRANSITION_REVIEW_REQUIRED');
         if(op==='configure_future_intent')return reviewFutureIntentDraft(workspace,request,source);
         if(op==='advance_future_intent')return reviewFutureIntentBoundary(workspace,request,source);
         if(op==='advance_future_topology')return reviewFutureTopologyBoundary(workspace,request,source);
@@ -1478,11 +1486,20 @@ async function reviewPlanOperationOnce(workspace,request){
         if(!preferences||typeof preferences!=='object'||
             !same(preferences,request.construction.preferences))return fail('PREFERENCE_SNAPSHOT_MISMATCH');
         const customScope=reviewPlannedCustomCatalog(workspace,source,request.construction);
-        if(customScope.status!=='custom_scope_ready'||customScope.snapshots&&(!['create_program','create_cycle','optimize','refresh','swap_exercise'].includes(op)||request.recordConstructionRecipe!==true))
+        if(customScope.status!=='custom_scope_ready'||customScope.snapshots&&(!['create_program','create_cycle','create_continuous','advance_continuous','optimize','refresh','swap_exercise'].includes(op)||
+            op!=='advance_continuous'&&request.recordConstructionRecipe!==true))
             return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
+        if(customScope.snapshots&&['create_continuous','advance_continuous'].includes(op)){
+            const currentDefinitions=liveCustomExerciseSnapshots(workspace)??[];
+            if((op==='create_continuous'&&(request.configuration.permissions.phase||preferences.goal&&preferences.goal!=='manual'||
+                request.construction.input.phases.length!==1||preferences.automaticPairing&&preferences.automaticPairing!=='none'))||
+                customScope.snapshots.some(s=>!currentDefinitions.some(x=>x.entry.id===s.entry.id&&x.definition.baseExerciseId===s.definition.baseExerciseId)||
+                    reviewGymBinding(workspace,{slotId:'continuous:'+s.entry.id,exerciseId:s.entry.id}).status!=='gym_binding_ready'))
+                return fail('EXACT_CUSTOM_CONTINUOUS_SCOPE_REQUIRED');
+        }
         if(!source&&customScope.snapshots&&request.construction.kind==='automatic'){
             const choices=request.construction.input.personalExerciseChoices;
-            if(!['create_program','create_cycle'].includes(op)||
+            if(!['create_program','create_cycle','create_continuous'].includes(op)||
                 !same(preferences.personalExerciseIds,choices.map(x=>x.exerciseId))||
                 choices.some(x=>reviewGymBinding(workspace,{slotId:'builder:'+x.exerciseId,exerciseId:x.exerciseId}).status!=='gym_binding_ready'))
                 return fail('EXACT_BUILDER_PERSONAL_EQUIPMENT_REQUIRED');
@@ -1940,6 +1957,18 @@ async function reviewPlanOperationOnce(workspace,request){
             const calendar=extendCalendar(source,next);
             if(calendar.status!=='calendar_ready')return fail('CONTINUOUS_CALENDAR_UNRESOLVED',calendar);
             if(calendar.calendar!==undefined){next.calendar=calendar.calendar;transition.calendarChanges=calendar.changes;}
+            if(customScope.snapshots){
+                // Retain the original authored construction intent and
+                // bind the exact appended execution. Renewal derives its
+                // next explicit template from the verified productive exit.
+                const priorRecipe=await restoreSavedConstruction(source,constructionInput.catalog);
+                if(priorRecipe.status!=='saved_construction_ready'||!validPlannedCustomRows(next)||
+                    !same(source.customCatalogSnapshots,next.customCatalogSnapshots)||
+                    appended.some(w=>!same(w.sessions,source.weeks.at(-1).sessions)))
+                    return fail('CUSTOM_CONTINUOUS_EXACT_MAINTENANCE_REQUIRED');
+                next.constructionRecipe=await captureConstructionRecipe(next,priorRecipe.construction);
+                transition.customMaintenanceRequest=structuredClone(request);
+            }
             return await envelopeReview(workspace,request,source,next,
                 appended.map(w=>summarize(source.weeks.at(-1),w,constructionInput.catalog)),null,transition);
         }
@@ -2058,7 +2087,7 @@ async function reviewPlanOperationOnce(workspace,request){
         if(customScope.snapshots){
             plan.customCatalogSnapshots=customScope.snapshots;
             if(!validPlannedCustomRows(plan))return fail('CUSTOM_PLANNED_PRESCRIPTION_UNSUPPORTED_OR_UNUSED');
-            if(!source&&request.construction.kind==='automatic'){
+            if(!source&&(request.construction.kind==='automatic'||op==='create_continuous')){
                 for(const w of plan.weeks){
                     const personal=w.sessions.flatMap(s=>s.exercises.filter(e=>e.exerciseId.startsWith('custom:')));
                     w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...personal.map(e=>e.slotId)])].sort(order);
@@ -2238,6 +2267,11 @@ export async function applyPlanOperation(workspace,review,approval){
                 if(p.operation==='advance_continuous'){
                     if(pendingLegacyQueue(workspace,current)&&current.legacyQueuedRenewal===undefined)
                         return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED');
+                    if(current.customCatalogSnapshots){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition?.customMaintenanceRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('CUSTOM_CONTINUOUS_MAINTENANCE_REVIEW_CHANGED');
+                    }
                     if(p.transition?.evidenceMaintenanceRequest||p.transition?.adaptation?.action==='review_evidence_maintenance'){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition?.evidenceMaintenanceRequest);
                         if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

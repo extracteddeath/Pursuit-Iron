@@ -1649,7 +1649,7 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>host.querySelector('[data-settings-review]'),'coach permissions preview');
             check(same(w,await store.read()),'coaching preview is read only');
             (await waitFor(()=>button('Apply reviewed settings'),'apply coach permissions')).click();
-            await waitFor(()=>button('Undo last settings change'),'coach settings committed');
+            await waitFor(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','new coaching settings commit settled (not previous draft-discard undo)');
             let saved=await store.read();
             check(saved.plans[0].continuous.preset==='guided'&&same(saved.plans[0].weeks,baseline.weeks),'coaching settings retain all programmed weeks');
             (await waitFor(()=>button('Undo last settings change'),'coach settings undo')).click();

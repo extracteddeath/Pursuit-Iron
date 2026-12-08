@@ -2059,11 +2059,13 @@ export async function runBrowserWorkspacePilot(){
             console.log('M3E_PLANNED_CUSTOM_CONTINUOUS_BUILDER',JSON.stringify(personalEvidence.mountedCoach));
             // Separate actual four-week automatic phase fixture; no
             // synthetic completed-week status or receipt injection.
-            const phaseChoices={...coachChoices,name:'Personal hypertrophy rotation',goal:'hypertrophy',preset:'auto_coach',
+            const pairedPhaseEvidence=[];
+            for(const phasePairKind of ['ordered_sequence','superset']){
+            const phaseChoices={...coachChoices,name:'Personal hypertrophy rotation '+phasePairKind,goal:'hypertrophy',preset:'auto_coach',allowSupersets:phasePairKind==='superset',
                 personalExerciseIds:[personalId],phases:[{phase:'hypertrophy_accumulation',weeks:4}]};
-            const phaseDate=new Date(Date.parse(coachReviewDate+'T15:00Z')+86400000).toISOString().slice(0,10);
+            const phaseDate=new Date(Date.parse(coachReviewDate+'T15:00Z')+(phasePairKind==='superset'?30:1)*86400000).toISOString().slice(0,10);
             let phaseNow=phaseDate,phaseSerial=0;
-            const phaseSession=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'personal-phase',wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'personal-phase-'+(++phaseSerial)});
+            const phaseSession=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'personal-phase',wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'personal-phase-'+phasePairKind+'-'+(++phaseSerial)});
             await phaseSession.select(coachPlan.id);
             const phaseNormalized=normalizeBuilderChoices(phaseChoices);
             check(phaseNormalized.status==='builder_ready','personal hypertrophy strategy normalizes');
@@ -2074,9 +2076,27 @@ export async function runBrowserWorkspacePilot(){
             const phasePlanId=phaseCreation.proposal.plan.id;
             let phaseState=await store.read(),phasePlan=phaseState.plans.find(p=>p.id===phasePlanId);
             check(phasePlan.weeks.length===4&&phasePlan.preferences.goal==='hypertrophy'&&phasePlan.continuous.permissions.phase&&phasePlan.weeks.every(w=>w.audit.status==='pass'),'four productive audited weeks');
-            const phaseGymId='personal-phase-gym',phaseRegistry=phaseState.gymRegistry,phaseMovements=[...new Set(phasePlan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
+            const phaseExit=phasePlan.weeks.at(-1);let pairProposal=null;
+            // Choose a compatible actual personal row using the engine's
+            // independent reviewed pair gate, not a hard-coded catalog alias.
+            for(const day of phaseExit.sessions){
+                for(const a of day.exercises.filter(e=>e.exerciseId===personalId)){
+                    for(const b of day.exercises.filter(e=>e.slotId!==a.slotId&&e.prescription.role==='hypertrophy_isolation')){
+                        const candidate=await phaseSession.reviewPlanSettings({workspaceRevision:phaseState.revision,kind:'edit_exercise_pair',
+                            pairEdit:{action:'upsert',weekId:phaseExit.id,scope:'week',dayId:day.dayId,kind:phasePairKind,optionIds:[a.slotId,b.slotId],
+                                ...(phasePairKind==='superset'?{transitionSeconds:10}:{})}});
+                        if(candidate.status==='operation_review'){pairProposal=candidate;break;}
+                    }if(pairProposal)break;
+                }if(pairProposal)break;
+            }
+            check(pairProposal&&same(phaseState,await store.read()),'eligible personal phase pair '+phasePairKind);
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:pairProposal.approvalFingerprint})).status==='transaction_committed','personal phase pair committed');
+            phaseState=await store.read();phasePlan=phaseState.plans.find(p=>p.id===phasePlanId);
+            const sourceGroups=phasePlan.weeks.at(-1).sessions.flatMap(s=>s.executionGroups??[]);
+            check(sourceGroups.length===1&&sourceGroups[0].kind===phasePairKind,'reviewed personal exit pair');
+            const phaseGymId='personal-phase-gym-'+phasePairKind,phaseRegistry=phaseState.gymRegistry,phaseMovements=[...new Set(phasePlan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
             const phaseGym={...coachGym,id:phaseGymId,label:'Personal phase gym',movements:phaseMovements.map(id=>({exerciseId:id,defaultId:id,variants:[{id,label:id,active:true,stockId:'coach-stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
-            const phaseGymRequest={operationId:'personal-phase-gym',expectedWorkspaceRevision:phaseState.revision,expectedRegistryRevision:phaseRegistry.revision,
+            const phaseGymRequest={operationId:'personal-phase-gym-'+phasePairKind,expectedWorkspaceRevision:phaseState.revision,expectedRegistryRevision:phaseRegistry.revision,
                 defaultGymId:phaseRegistry.defaultGymId,gyms:[...phaseRegistry.gyms,phaseGym]};
             const phaseGymReview=await controller.reviewGyms(phaseGymRequest);
             check(phaseGymReview.status==='gym_registry_review','phase fixture gym review '+JSON.stringify(phaseGymReview).slice(0,4000));
@@ -2091,7 +2111,7 @@ export async function runBrowserWorkspacePilot(){
                     bindings.push({...binding.binding,calibrationLoad:25});
                 }
                 const start=await controller.start({expectedWorkspaceRevision:phaseState.revision,expectedPlanRevision:phasePlan.revision,planId:phasePlanId,sessionId:next.id,
-                    workoutId:'personal-phase-workout-'+i,today:phaseNow,issuedAt:Date.parse(phaseNow+'T15:00Z'),equipment:bindings});
+                    workoutId:'personal-phase-workout-'+phasePairKind+'-'+i,today:phaseNow,issuedAt:Date.parse(phaseNow+'T15:00Z'),equipment:bindings});
                 check(start.status==='training_ready','phase actual start '+JSON.stringify(start).slice(0,5000));
                 phaseState=await store.read();
                 const log=async(type,extra={})=>{
@@ -2099,7 +2119,10 @@ export async function runBrowserWorkspacePilot(){
                         id:active.workoutId+':'+active.revision,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,type,...extra}});
                     check(result.status==='training_ready','phase actual event '+JSON.stringify(result).slice(0,2500));phaseState=await store.read();
                 };
-                for(const row of phaseState.activeWorkout.rows)await log('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                const issued=phaseState.activeWorkout,seenGroups=new Set(),executionRows=[];
+                for(const row of issued.rows){const g=issued.executionGroups?.find(x=>x.rowIds.includes(row.id));
+                    if(!g)executionRows.push(row);else if(!seenGroups.has(g.id)){seenGroups.add(g.id);executionRows.push(...g.rowIds.map(id=>issued.rows.find(x=>x.id===id)));}}
+                for(const row of executionRows)await log('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
                 await log('finish');
             }
             phaseNow=new Date(Date.parse(phaseNow+'T15:00Z')+86400000).toISOString().slice(0,10);
@@ -2117,6 +2140,8 @@ export async function runBrowserWorkspacePilot(){
             const phaseReview=await phaseSession.reviewNextBlock({workspaceRevision:phaseBoundary.revision});
             check(phaseReview.status==='renewal_review_ready'&&phaseReview.action==='review_next_phase','personal phase renewal '+JSON.stringify(phaseReview).slice(0,18000));
             const phaseNext=phaseReview.review.proposal.plan;
+            check(phaseNext.weeks.slice(4).every(w=>w.reviewedPairEdit===true&&same(w.sessions.flatMap(s=>s.executionGroups??[]),sourceGroups)),
+                'every renewed phase week retains exact authored personal pair '+phasePairKind);
             check(phaseNext.weeks.length===8&&same(phaseNext.weeks.slice(0,4),phasePrior.weeks)&&same(phaseNext.customCatalogSnapshots,phasePrior.customCatalogSnapshots)&&
                 phaseNext.weeks.slice(4).every(w=>w.audit.status==='pass'&&same(w.protectedSlotIds,phasePrior.weeks[3].protectedSlotIds))&&
                 same(phaseBoundary,await store.read()),'phase productive review exact scope and protected rows');
@@ -2127,8 +2152,10 @@ export async function runBrowserWorkspacePilot(){
             check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:phaseSaved.revision})).status==='transaction_undone','personal phase renewal undo');
             const phaseUndone=await store.read();
             check(same({...phaseUndone.plans.find(p=>p.id===phasePlanId),revision:phasePrior.revision},phasePrior)&&same(phaseUndone.finishedWorkouts,phaseBoundary.finishedWorkouts)&&same(phaseUndone.coachingReceipts,phaseBoundary.coachingReceipts),'personal phase exact undo');
-            personalEvidence.phaseStrategy={actualWorkouts:12,phasePermission:true,review:true,committed:true,undo:true,protectedPersonalRows:true,historyUnchanged:true,recipeReady:true,sets:phaseRenewed.weeks.map(w=>w.audit.workingSets)};
-            console.log('M3E_PERSONAL_HYPERTROPHY_PHASE_ACCEPTANCE',JSON.stringify(personalEvidence.phaseStrategy));
+            pairedPhaseEvidence.push({kind:phasePairKind,actualWorkouts:12,phasePermission:true,review:true,committed:true,undo:true,protectedPersonalRows:true,exactGroups:true,historyUnchanged:true,recipeReady:true,sets:phaseRenewed.weeks.map(w=>w.audit.workingSets)});
+            }
+            personalEvidence.pairedPhaseStrategy=pairedPhaseEvidence;
+            console.log('M3E_PERSONAL_PAIRED_PHASE_ACCEPTANCE',JSON.stringify(pairedPhaseEvidence));
         }finally{personalRoot.unmount();personalHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);

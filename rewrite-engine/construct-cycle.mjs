@@ -209,6 +209,10 @@ export function constructCycle(input){
                 // plan's actual protection metadata remains unchanged.
                 for(const s of protectedBaseline.sessions)for(const e of s.exercises)
                     if(isOwned(e)||input.retainExactMaintenancePredecessor===true)ids.add(e.slotId);
+                // Retain every member of a reviewed group alongside protected
+                // personal rows; partial groups cannot be independently audited.
+                if(input.carryPairPredecessor===true)for(const s of protectedBaseline.sessions)
+                    for(const g of s.executionGroups??[])for(const id of g.optionIds)ids.add(id);
                 if(ids.size){
                     const exact={...protectedBaseline,protectedSlotIds:[...ids],
                         sessions:protectedBaseline.sessions.map(s=>({...s,
@@ -225,7 +229,10 @@ export function constructCycle(input){
                     policy=retained.policy;
                 }
             }
-            if(input.carryPairPredecessor===true&&!source){
+            // Exact same-phase retention has already reserved and audited all
+            // predecessor groups. Cross-phase compilation still uses the
+            // destination-policy pair reservation below.
+            if(input.carryPairPredecessor===true&&!source&&!protectedBaseline){
                 const reserved=reserveRenewalPairs(policy,input.predecessorWeek,input.catalog);
                 if(reserved.status!=='pair_renewal_ready')return fail('PAIR_RENEWAL_CONSTRUCTION_REFUSED',{...where,reserved},completed);
                 policy=reserved.policy;

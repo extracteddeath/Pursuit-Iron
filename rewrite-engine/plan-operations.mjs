@@ -1371,7 +1371,7 @@ async function reviewPlanOperationOnce(workspace,request){
         if(customPhaseAction){
             const exit=source.weeks.at(-1),saved=await restoreSavedConstruction(source,request.construction.input.catalog);
             if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||exit.phase!=='hypertrophy_accumulation'||
-                exit.sessions.some(s=>s.executionGroups?.length)||request.recoveryConstraints!==undefined||request.restorationConstraints!==undefined)
+                request.recoveryConstraints!==undefined||request.restorationConstraints!==undefined)
                 return fail('PERSONAL_PHASE_EXACT_PRODUCTIVE_REVIEW_REQUIRED');
             // The pure renewal-input derivation owns exact reviewed recipe
             // and source day limits, not caller overrides.

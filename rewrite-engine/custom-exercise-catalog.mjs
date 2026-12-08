@@ -78,8 +78,16 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
             return {status:'custom_scope_unresolved'};
         return {status:'custom_scope_ready',snapshots:structuredClone(snapshots)};
     }
+    // Strength continuation is not a general new explicit personal plan.
+    // Only a completed, already verified continuous strength boundary (or
+    // its immediate recovery exit) may supply the one-week source roster.
+    const history=source?[...(source.archivedBlocks??[]).flatMap(b=>b.weeks),...source.weeks]:[];
+    const exit=history.at(-1),productive=exit?.phase==='recovery'?history.at(-2):exit;
+    const strengthContinuation=!!source?.continuous&&input.phases?.length===1&&input.phases[0].weeks===1&&
+        productive?.phase==='strength_accumulation'&&productive.status==='completed'&&exit?.status==='completed'&&
+        validPlannedCustomRows(source);
     if(construction.kind!=='explicit'||workspace.activeWorkout||!ids.length||
-        !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation',...(source?.continuous?['recovery']:[])].includes(p.phase)||!Array.isArray(p.visits)))
+        !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation',...(source?.continuous?['recovery']:[]),...(strengthContinuation?['strength_accumulation']:[])].includes(p.phase)||!Array.isArray(p.visits)))
         return {status:'custom_scope_unresolved'};
     const available=source?.customCatalogSnapshots??liveCustomExerciseSnapshots(workspace);
     if(!available)return {status:'custom_scope_unresolved'};
@@ -194,11 +202,30 @@ export function validPlannedCustomRows(plan){
         return !!prior&&prior.status==='completed'&&(pairedStrength||prior.sessions.every(d=>!d.executionGroups?.length))&&
             reviewedPersonalStrengthRow(source,prior,e,w,block.length,catalog.get(e.exerciseId));
     };
+    // A one-week ordinary strength maintenance/restoration is the exact
+    // executable productive prescription, not another phase decision.
+    // The full roster, order, groups and personal locks must be identical.
+    // Each prior personal row is independently validated by rows.every.
+    const reviewedStrengthContinuation=({w,e})=>{
+        if(!plan.continuous||w.phase!=='strength_accumulation'||w.weekInBlock!==1||w.coachPhaseDecision||
+            history.filter(x=>x.blockId===w.blockId).length!==1)return false;
+        const index=history.indexOf(w),exit=history[index-1],restoring=exit?.phase==='recovery',
+            prior=restoring?history[index-2]:exit,decision=w.coachRecoveryDecision;
+        if(!prior||prior.phase!=='strength_accumulation'||prior.status!=='completed'||exit?.status!=='completed'||
+            (restoring?decision?.policyVersion!=='coach-recovery-decision-v1'||decision.action!=='review_productive_restoration'||
+                decision.sourceWeekId!==exit.id||decision.fromPhase!=='recovery'||decision.nextPhase!=='strength_accumulation':decision!==undefined))
+            return false;
+        return isPersonalSelection(e,w)&&prior.audit?.status==='pass'&&w.audit?.status==='pass'&&
+            prior.audit.workingSets===w.audit.workingSets&&equal(prior.sessions,w.sessions)&&
+            equal(prior.protectedSlotIds,w.protectedSlotIds)&&
+            equal(prior.exerciseSwapSelections??[],w.exerciseSwapSelections??[])&&
+            equal(prior.audit.ledgers.map(t=>[t.id,t.actual]).sort(),w.audit.ledgers.map(t=>[t.id,t.actual]).sort());
+    };
     return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&
         (['foundation','mixed_accumulation'].includes(w.phase)||
             w.phase==='hypertrophy_accumulation'&&(history.find(p=>p.blockId===w.blockId)?.coachPhaseDecision?.fromPhase!=='peak'||reviewedStrength({w,s,e}))||
             w.phase==='recovery'&&reviewedRecovery({w,s,e})||
-            ['strength_accumulation','peak'].includes(w.phase)&&reviewedStrength({w,s,e}))&&
+            ['strength_accumulation','peak'].includes(w.phase)&&(reviewedStrength({w,s,e})||reviewedStrengthContinuation({w,e})))&&
         e.prescription?.role==='hypertrophy_isolation'&&['double','dynamic'].includes(e.prescription.progressionMethod)&&
         !e.prescription.advancedTechnique&&!e.prescription.strengthScheme&&!e.prescription.percentageProtocol&&
         !e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&!e.prescription.straightCurve&&

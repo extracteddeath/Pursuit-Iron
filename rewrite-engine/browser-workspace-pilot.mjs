@@ -2411,6 +2411,40 @@ export async function runBrowserWorkspacePilot(){
             check(again.status==='renewal_review_ready'&&again.action==='review_next_phase','paired strength re-review');
             check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:again.review.approvalFingerprint})).status==='transaction_committed','paired strength reapplied');
             const completedStrength=await executeBlock('strength_accumulation',9),productive=completedStrength.plan.weeks.at(-1);
+            // Separate reviewed maintenance from phase advancement.
+            const off=await phaseSession.reviewPlanSettings({workspaceRevision:completedStrength.state.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});
+            check(off.status==='operation_review','paired strength maintenance permission review');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:off.approvalFingerprint})).status==='transaction_committed','paired strength phase permission disabled');
+            const beforeMaintenance=await store.read(),maintenance=await phaseSession.reviewNextBlock({workspaceRevision:beforeMaintenance.revision});
+            check(maintenance.status==='renewal_review_ready'&&maintenance.action==='review_maintain_structure',
+                'actual paired strength maintenance '+JSON.stringify(maintenance).slice(0,16000));
+            const maintained=maintenance.review.proposal.plan,weeks=maintained.weeks;
+            check(weeks.length===8&&weeks.at(-1).phase==='strength_accumulation'&&weeks.at(-1).audit.status==='pass'&&
+                same(weeks.at(-1).sessions,productive.sessions)&&same(weeks.at(-1).protectedSlotIds,productive.protectedSlotIds)&&
+                weeks.at(-1).audit.workingSets===productive.audit.workingSets&&same(beforeMaintenance,await store.read()),'strength maintenance exact productive rows');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:maintenance.review.approvalFingerprint})).status==='transaction_committed','strength maintenance commit');
+            const maintenanceState=await store.read(),maintenancePlan=maintenanceState.plans.find(p=>p.id===phasePlanId);
+            check((await restoreSavedConstruction(maintenancePlan,EXERCISES)).status==='saved_construction_ready'&&
+                same(maintenanceState.finishedWorkouts,beforeMaintenance.finishedWorkouts)&&same(maintenanceState.coachingReceipts,beforeMaintenance.coachingReceipts),'strength maintenance history and recipe');
+            const maintenanceReplay=[];
+            for(const operation of ['optimize','refresh']){
+                const command=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'paired-strength-maintenance',
+                    wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'paired-strength-maintenance-'+phasePairKind+'-'+(++phaseSerial)});
+                check((await command.read()).selectedPlanId===phasePlanId,'strength maintenance replay selection');
+                const replay=await command.reviewReconstruction({workspaceRevision:maintenanceState.revision,operation,fromWeekId:maintenancePlan.weeks.at(-1).id});
+                check(replay.status==='operation_unchanged'&&replay.evidence?.kind==='renewed_personal_round_reconstructed'&&same(maintenanceState,await store.read()),
+                    'strength maintenance actual '+operation+' '+JSON.stringify(replay).slice(0,8000));
+                maintenanceReplay.push({operation,actualReplay:true,noOp:true});
+            }
+            check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:maintenanceState.revision})).status==='transaction_undone','strength maintenance undo');
+            const maintenanceUndo=await store.read();
+            check(same(maintenanceUndo.plans.find(p=>p.id===phasePlanId).weeks,completedStrength.plan.weeks)&&
+                same(maintenanceUndo.finishedWorkouts,completedStrength.state.finishedWorkouts)&&same(maintenanceUndo.coachingReceipts,completedStrength.state.coachingReceipts),
+                'strength maintenance exact undo');
+            const on=await phaseSession.reviewPlanSettings({workspaceRevision:maintenanceUndo.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:true}});
+            check(on.status==='operation_review','paired strength phase permission enable review');
+            check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:on.approvalFingerprint})).status==='transaction_committed','paired strength phase permission reenabled');
+            const peakBoundary=await store.read();
             const exactPairs=(baseline,w,taper)=>baseline.sessions.every(s=>{
                 const next=w.sessions.find(d=>d.dayId===s.dayId);
                 return next&&samePairIntentAfterDoseChange(s,next,{allowPhaseTimingChange:true})&&
@@ -2419,14 +2453,30 @@ export async function runBrowserWorkspacePilot(){
                         return a&&b&&a.exerciseId===b.exerciseId&&b.sets===(taper?Math.max(2,Math.ceil(a.sets*.67)):a.sets);
                     }));
             });
-            const peak=await phaseSession.reviewNextBlock({workspaceRevision:completedStrength.state.revision});
+            const peak=await phaseSession.reviewNextBlock({workspaceRevision:peakBoundary.revision});
             check(peak.status==='renewal_review_ready'&&peak.action==='review_next_phase','paired actual peak review '+JSON.stringify(peak).slice(0,16000));
             const peakPlan=peak.review.proposal.plan,peakWeeks=peakPlan.weeks.slice(7);
             check(peakWeeks.length===2&&peakWeeks.every(w=>w.phase==='peak'&&w.audit.status==='pass'&&w.reviewedPairEdit===true&&exactPairs(productive,w,true))&&
                 peakWeeks.at(-1).sessions.every(s=>s.exercises.filter(e=>e.exerciseId===personalId).every(e=>e.prescription.rir>=4))&&
-                same(peakPlan.weeks.slice(0,7),completedStrength.plan.weeks)&&same(completedStrength.state,await store.read()),'paired joint peak taper and exact identity');
+                same(peakPlan.weeks.slice(0,7),completedStrength.plan.weeks)&&same(peakBoundary,await store.read()),'paired joint peak taper and exact identity');
             check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:peak.review.approvalFingerprint})).status==='transaction_committed','paired peak committed');
             const peakSaved=await store.read();
+            const pairedReconstruction=[];
+            const reconstructPairedPhase=async(state,plan,phase,offset)=>{
+                for(const [operation,index] of [['optimize',offset],['refresh',plan.weeks.length-1]]){
+                    const command=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'paired-rotation-reconstruction',
+                        wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'paired-rotation-reconstruct-'+phasePairKind+'-'+(++phaseSerial)});
+                    check((await command.read()).selectedPlanId===phasePlanId,'paired rotation reconstruction selected');
+                    const replay=await command.reviewReconstruction({workspaceRevision:state.revision,operation,fromWeekId:plan.weeks[index].id});
+                    check(replay.status==='operation_unchanged'&&replay.evidence?.phase===phase&&replay.evidence.completedPrefix===offset&&
+                        replay.evidence.productiveBaselineWeekId===productive.id&&replay.evidence.weekIds.length===plan.weeks.length-index&&
+                        same(replay.evidence.workingSets,plan.weeks.slice(offset).map(w=>w.audit.workingSets))&&same(state,await store.read()),
+                        'paired '+phase+' '+operation+' actual replay '+JSON.stringify(replay).slice(0,10000));
+                    pairedReconstruction.push({phase,operation,scope:replay.evidence.weekIds.length,baseline:productive.id,actualReplay:true,noOp:true,
+                        historyUnchanged:true,recipeUnchanged:true});
+                }
+            };
+            await reconstructPairedPhase(peakSaved,peakSaved.plans.find(p=>p.id===phasePlanId),'peak',7);
             check((await restoreSavedConstruction(peakSaved.plans.find(p=>p.id===phasePlanId),EXERCISES)).status==='saved_construction_ready'&&
                 same(peakSaved.finishedWorkouts,completedStrength.state.finishedWorkouts)&&same(peakSaved.coachingReceipts,completedStrength.state.coachingReceipts),'paired peak recipe and history');
             const completedPeak=await executeBlock('peak',6);
@@ -2438,6 +2488,7 @@ export async function runBrowserWorkspacePilot(){
                 same(restored.weeks.slice(0,9),completedPeak.plan.weeks)&&same(completedPeak.state,await store.read()),'paired exact productive dose restoration');
             check((await phaseSession.acceptPlanSettings({accepted:true,fingerprint:restoration.review.approvalFingerprint})).status==='transaction_committed','paired restoration committed');
             const restoredState=await store.read(),restoredPlan=restoredState.plans.find(p=>p.id===phasePlanId);
+            await reconstructPairedPhase(restoredState,restoredPlan,'hypertrophy_accumulation',9);
             check((await restoreSavedConstruction(restoredPlan,EXERCISES)).status==='saved_construction_ready'&&
                 same(restoredState.finishedWorkouts,completedPeak.state.finishedWorkouts)&&same(restoredState.coachingReceipts,completedPeak.state.coachingReceipts),'paired restoration recipe and history');
             check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:restoredState.revision})).status==='transaction_undone','paired restoration undo');
@@ -2446,7 +2497,8 @@ export async function runBrowserWorkspacePilot(){
                 same(restoredUndo.finishedWorkouts,completedPeak.state.finishedWorkouts)&&same(restoredUndo.coachingReceipts,completedPeak.state.coachingReceipts),'paired restoration exact undo');
             pairedRotationEvidence.push({kind:phasePairKind,strengthWorkouts:9,peakWorkouts:6,strengthReceipts:completedStrength.receipts,peakReceipts:completedPeak.receipts,
                 exactGroupIntent:true,jointTaper:true,productiveRestoration:true,historyUnchanged:true,recipeReady:true,undo:true,
-                sets:restoredPlan.weeks.map(w=>w.audit.workingSets)});
+                maintenance:{sets:productive.audit.workingSets,review:true,committed:true,undo:true,exactRows:true,reconstruction:maintenanceReplay},
+                reconstruction:pairedReconstruction,sets:restoredPlan.weeks.map(w=>w.audit.workingSets)});
             }
             personalEvidence.pairedRotation=pairedRotationEvidence;
             console.log('M3E_PERSONAL_PAIRED_PEAK_ROTATION',JSON.stringify(pairedRotationEvidence));

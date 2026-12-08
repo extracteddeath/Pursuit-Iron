@@ -1649,11 +1649,23 @@ for(const scenario of ['ordinary','anchored','phase'])test('reviewed future topo
         assert.equal((await reviewPlanOperation(w,bad)).reason,'REVIEWED_PHASE_STRATEGY_REQUIRED');
         const strategy=await reviewPlanOperation(w,request);assert.equal(strategy.status,'operation_review',JSON.stringify(strategy).slice(0,6000));
         assert.deepEqual(w,before);assert.deepEqual(strategy.proposal.plan.weeks,w.plans[0].weeks);
-        assert.equal(strategy.proposal.transition.phaseStrategyReview.readiness.nextPhase,'strength_accumulation',JSON.stringify(strategy.proposal.transition.phaseStrategyReview));
+        assert.equal(strategy.proposal.transition.phaseStrategyReview.readiness.reason,'COACH_PHASE_PERMISSION_REQUIRED');
+        assert.equal(strategy.proposal.transition.phaseStrategyReview.readiness.nextPhase,null);
+        assert.equal(strategy.proposal.plan.continuous.permissions.phase,false,'strategy review must not enable phase permission');
         const forged=structuredClone(strategy);forged.proposal.plan.preferences.phaseStrategy.weeksByPhase.strength_accumulation=8;forged.approvalFingerprint=await fingerprint(forged.proposal);
         assert.equal((await accept(w,forged)).reason,'PHASE_STRATEGY_REVIEW_CHANGED');
         const applied=await accept(w,strategy);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,4000));
-        const nw=applied.workspace,p=nw.plans[0];assert.deepEqual(p.weeks,w.plans[0].weeks);assert.deepEqual(nw.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(nw.coachingReceipts,w.coachingReceipts);
+        const strategyWorkspace=applied.workspace,configured=strategyWorkspace.plans[0];
+        assert.deepEqual(configured.weeks,w.plans[0].weeks);assert.deepEqual(strategyWorkspace.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(strategyWorkspace.coachingReceipts,w.coachingReceipts);
+        assert.equal(configured.continuous.permissions.phase,false);assert.equal((await restoreSavedConstruction(configured,EXERCISES)).status,'saved_construction_ready');
+        const permission=await reviewPlanOperation(strategyWorkspace,{operation:'configure_continuous',expectedWorkspaceRevision:strategyWorkspace.revision,
+            sourcePlanId:configured.id,expectedPlanRevision:configured.revision,targetPolicyVersion:configured.policyVersion,
+            configuration:{...configured.continuous,permissions:{...configured.continuous.permissions,phase:true}}});
+        assert.equal(permission.status,'operation_review',JSON.stringify(permission).slice(0,3000));
+        assert.deepEqual(permission.proposal.plan.weeks,configured.weeks);assert.deepEqual(permission.proposal.plan.preferences,configured.preferences);
+        const granted=await accept(strategyWorkspace,permission);assert.equal(granted.status,'operation_applied_for_persistence',JSON.stringify(granted).slice(0,3000));
+        const nw=granted.workspace,p=nw.plans[0];assert.equal(p.continuous.permissions.phase,true);
+        assert.deepEqual(nw.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(nw.coachingReceipts,w.coachingReceipts);
         assert.equal((await restoreSavedConstruction(p,EXERCISES)).status,'saved_construction_ready');
         const inputs=await deriveBrowserRenewalInputs(p,EXERCISES,'strength-after-strategy');assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,3000));
         const next=await reviewContinuousRenewal(nw,{planId:p.id,expectedWorkspaceRevision:nw.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,asOf,templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
@@ -1661,7 +1673,7 @@ for(const scenario of ['ordinary','anchored','phase'])test('reviewed future topo
         const renewed=await accept(nw,next.review);assert.equal(renewed.status,'operation_applied_for_persistence',JSON.stringify(renewed).slice(0,5000));
         const rp=renewed.workspace.plans[0],appended=rp.weeks.slice(p.weeks.length);assert.equal(appended.length,3);assert.ok(appended.every(v=>v.phase==='strength_accumulation'&&v.audit.status==='pass'&&p.preferences.anchors.every(a=>v.sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role))));
         assert.deepEqual(rp.weeks.slice(0,p.weeks.length),p.weeks);assert.deepEqual(renewed.workspace.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(renewed.workspace.coachingReceipts,w.coachingReceipts);
-        console.log('FUTURE_PHASE_STRATEGY_ACCEPTANCE',JSON.stringify({actualWorkouts:w.finishedWorkouts.length,goal:p.preferences.goal,from:p.weeks.at(-1).phase,to:appended[0].phase,sets:[p.weeks.at(-1).audit.workingSets,...appended.map(v=>v.audit.workingSets)],anchors:2,historyUnchanged:true,forgeryRefused:true}));return;
+        console.log('FUTURE_PHASE_STRATEGY_ACCEPTANCE',JSON.stringify({actualWorkouts:w.finishedWorkouts.length,goal:p.preferences.goal,from:p.weeks.at(-1).phase,to:appended[0].phase,sets:[p.weeks.at(-1).audit.workingSets,...appended.map(v=>v.audit.workingSets)],anchors:2,historyUnchanged:true,forgeryRefused:true,phasePermissionRefused:true,phasePermissionSeparatelyApproved:true}));return;
     }
     assert.equal((await reviewPlanOperation(w,{...q(),futureTopology:{split:'pplul',days:3,musclePriorities:{}}})).reason,'INVALID_FUTURE_TOPOLOGY');
     if(anchored){const missing=q();delete missing.futureTopology.anchorDayIds;

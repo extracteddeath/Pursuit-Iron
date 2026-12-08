@@ -502,6 +502,31 @@ export async function runBrowserWorkspacePilot(){
         const measurementTrend=await controller.bodyMeasurementTrend({site:'waist',displayUnit:'cm'});
         check(measurementTrend.status==='body_measurement_trend_ready'&&measurementTrend.rows.length===2&&
             Math.abs(measurementTrend.summary.change-3.8)<1e-9,'mixed units survive actual durable browser history');
+        {
+            const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+            const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+            const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            try{
+                const profileSession=createTrainingScreenSession(controller,{today:()=> '2026-12-08',
+                    clock:()=>({timebaseId:'profile-chart',wallMs:laterAt+500,elapsedMs:0})});
+                root.render(createElement(RewriteTrainingScreen,{session:profileSession}));
+                await navigateTrainingPage(document,'Body');
+                const deadline=Date.now()+15000;
+                while(!host.querySelector('[data-profile-observation-chart="waist"]')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,25));
+                const chart=host.querySelector('[data-profile-observation-chart="waist"]');
+                check(chart,'actual waist chart rendered');
+                chart.closest('details').open=true;
+                const points=[...chart.querySelectorAll('[data-profile-chart-point]')].map(e=>({id:e.dataset.profileChartPoint,at:Number(e.dataset.observationAt),value:Number(e.dataset.observationValue)}));
+                const expected=await controller.readProfileDashboard({asOf:laterAt+500,displayUnit:'lb'});
+                check(expected.status==='profile_dashboard_ready'&&same(points,expected.measurements.find(m=>m.site==='waist').rows.map(r=>({id:r.measurementId,at:r.observedAt,value:r.value}))),
+                    'chart matches exact converted controller observations');
+                check(chart.querySelectorAll('tbody tr').length===2&&chart.querySelector('svg').getAttribute('aria-label').includes('Waist')&&
+                    chart.querySelectorAll('polyline,line').length===0&&same(persistedMeasurements,await store.read()),
+                    'accessible observation table, no gap interpolation, read-only workspace');
+                console.log('M3E_PROFILE_OBSERVATION_CHART',JSON.stringify({observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true}));
+            }finally{root.unmount();host.remove();}
+        }
         await saveMeasurement({id:'browser-measure-correction',at:laterAt+1000,type:'body_measurement',previousEventId:'browser-measure-2',
             value:{measurementId:'browser-circumference-2',observedAt:laterAt,site:'waist',measurement:{value:31,unit:'in'}}});
         check((await controller.bodyMeasurementTrend({site:'waist',displayUnit:'in'})).summary.change===1,
@@ -2743,7 +2768,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

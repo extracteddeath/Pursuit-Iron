@@ -1031,6 +1031,8 @@ try{
         console.log('M3E_LIVE_EXERCISE_ADDITION',JSON.stringify(result.M3E_LIVE_EXERCISE_ADDITION));
         assert.equal(result.M3E_MANUAL_WARMUP_EDIT?.coldRecovery,true);assert.equal(result.M3E_MANUAL_WARMUP_EDIT?.workingRowsUnchanged,true);
         console.log('M3E_MANUAL_WARMUP_EDIT',JSON.stringify(result.M3E_MANUAL_WARMUP_EDIT));
+        assert.equal(result.M3E_PROFILE_OBSERVATION_CHART?.exactProjection,true);assert.equal(result.M3E_PROFILE_OBSERVATION_CHART?.readOnly,true);
+        console.log('M3E_PROFILE_OBSERVATION_CHART',JSON.stringify(result.M3E_PROFILE_OBSERVATION_CHART));
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();
     }

@@ -1340,6 +1340,29 @@ function RewriteProfileOverview({dashboard,strength,palette,busy,onEdit,onStreng
             :h('div',null,h('p',{role:'status'},'Verified level and achievements have not been loaded.'),action('Load strength and achievements',onReload,busy)),
         h(AchievementDetailSheet,{m:detail,onClose:()=>setDetail(null)}));
 }
+// Plot only the controller's dated observations; no interpolation across gaps,
+// no derived health assessment, and no invented date for a manual override.
+function ProfileObservationChart({rows,title,unit,chartId}){
+    const observations=rows.filter(r=>Number.isFinite(r.value)&&Number.isFinite(new Date(r.observedAt).getTime()));
+    if(!observations.length)return h('p',{'data-profile-chart-empty':chartId},'No dated observations to chart.');
+    const values=observations.map(r=>r.value),times=observations.map(r=>r.observedAt);
+    const low=Math.min(...values),high=Math.max(...values),first=Math.min(...times),last=Math.max(...times);
+    const x=at=>last===first?160:24+272*(at-first)/(last-first);
+    const y=value=>high===low?59:100-80*(value-low)/(high-low);
+    const date=at=>new Date(at).toLocaleDateString();
+    const format=value=>profileNumber(value)+' '+unit;
+    return h('div',{'data-profile-observation-chart':chartId},
+        h('p',null,'Latest dated observation: '+format(observations.at(-1).value)+' · '+date(observations.at(-1).observedAt)),
+        h('svg',{viewBox:'0 0 320 120',width:'100%',role:'img','aria-label':title+' — dated observations in '+unit},
+            h('path',{d:'M24 20 V100 H296',stroke:'currentColor',opacity:.25,fill:'none'}),
+            observations.map(r=>h('circle',{key:r.measurementId,cx:x(r.observedAt),cy:y(r.value),r:4,fill:'currentColor',
+                'data-profile-chart-point':r.measurementId,'data-observation-at':r.observedAt,'data-observation-value':r.value},
+                h('title',null,date(r.observedAt)+' · '+format(r.value))))),
+        h('p',{className:'wpb-rewrite-support'},date(first)+(first===last?'':' – '+date(last))+' · '+format(low)+(low===high?'':' – '+format(high))+' · '+observations.length+' observations. Missing dates are not interpolated.'),
+        h('details',null,h('summary',null,'View exact observation values'),
+            h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},'Date'),h('th',{scope:'col'},'Value'))),
+                h('tbody',null,observations.map(r=>h('tr',{key:r.measurementId},h('td',null,new Date(r.observedAt).toLocaleString()),h('td',null,format(r.value))))))));
+}
 function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,onUnit,bodyOnly=false}){
     const p=d.profile,locked=busy||!!review||d.activeWorkout;
     const observed=(r,kind)=>h('div',{key:r.measurementId,'data-profile-observation-id':r.measurementId},
@@ -1357,6 +1380,7 @@ function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,on
             h(ProfileObservationForm,{key:d.workspaceRevision,kind:'weigh_in',defaultUnit:d.displayUnit,busy:locked,onReview}),
             h('label',null,'Trend units',h(UiField,{as:'select',value:d.displayUnit,disabled:locked,onChange:e=>onUnit(e.target.value)},
                 ['lb','kg'].map(v=>h('option',{key:v,value:v},v)))),
+            h(ProfileObservationChart,{rows:d.weight.rows,title:'Bodyweight history',unit:d.displayUnit,chartId:'weight'}),
             d.weight.summary&&h('p',null,'Average weekly change: '+profileNumber(d.weight.summary.changePerWeek)+' '+d.displayUnit+
                 ' ('+profileNumber(d.weight.summary.pctPerWeek)+'%); missing weeks are not interpolated.'),
             !p.weights.length&&h('p',null,'No dated weigh-ins.'),
@@ -1366,6 +1390,7 @@ function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,on
             h(ProfileObservationForm,{key:d.workspaceRevision,kind:'body_measurement',busy:locked,onReview}),
             d.measurements.map(m=>h('details',{key:m.site},
                 h('summary',null,label(m.site)+' · '+m.rows.length+' observations'),
+                h(ProfileObservationChart,{rows:m.rows,title:label(m.site)+' history',unit:m.displayUnit,chartId:m.site}),
                 m.summary&&h('p',null,'Measured change: '+profileNumber(m.summary.change)+' '+m.displayUnit+
                     ' across '+profileNumber(m.summary.elapsedDays)+' days'),
                 [...p.bodyMeasurements].reverse().filter(r=>r.site===m.site).map(r=>observed(r,'body_measurement')))))),

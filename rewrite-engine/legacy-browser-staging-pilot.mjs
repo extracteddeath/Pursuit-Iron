@@ -352,12 +352,15 @@ try{
                                 return {viewport:innerWidth,scrollWidth:root.scrollWidth,clientWidth:root.clientWidth,
                                     rows:[...host.querySelectorAll('[data-settings-directory-key]')].map(row=>{
                                         const r=row.getBoundingClientRect();
-                                        return {key:row.dataset.settingsDirectoryKey,width:r.width,height:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1};
+                                        const content=row.querySelector('.wpb-ui-list-content');
+                                        return {key:row.dataset.settingsDirectoryKey,width:r.width,height:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1,
+                                            textWidth:content?.getBoundingClientRect().width??0,textUnclipped:!!content&&content.scrollWidth<=content.clientWidth+1};
                                     })};
                             });
                             assert.equal(geometry.rows.length,10);
                             assert.ok(geometry.scrollWidth<=geometry.clientWidth+1&&geometry.rows.every(r=>r.inside&&r.width>=48&&r.height>=48),JSON.stringify(geometry));
-                            settingsGeometry.push({width,minHeight:Math.min(...geometry.rows.map(r=>r.height)),overflow:false});
+                            assert.ok(geometry.rows.every(r=>r.textUnclipped&&r.textWidth>=100),JSON.stringify(geometry));
+                            settingsGeometry.push({width,minHeight:Math.min(...geometry.rows.map(r=>r.height)),minTextWidth:Math.min(...geometry.rows.map(r=>r.textWidth)),overflow:false});
                             await capture(page,route+'-settings-directory-'+width);
                         }
                         await page.setViewport(originalViewport);

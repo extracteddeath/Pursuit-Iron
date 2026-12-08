@@ -655,3 +655,8 @@ Expose the already-reviewed dated bodyweight and per-site measurement projection
 ### Prepared completed-workout exercise discovery
 
 Add an exact performed working-movement filter to the existing date/program history query, across the complete durable workout index before pagination, with independent replay of every returned workout as before. No matching against original archive or future plan roster, no combining equipment performance, no row removal from matching sessions. Unknown IDs refuse; date jumps retain movement and program, clear resets all. History row labels use immutable recorded personal names, standard catalog labels and explicit equipment identities. Extend actual corrected-history calendar journey with combined movement/program/day filter, exact match count and read-only source. Prepared after b05b5102; no production change, unaccepted.
+
+
+### Independently reviewed accepted visuals and compact navigation preparation
+
+Downloaded artifact 16228555595, independently SHA-256 matched ac078e25b8dd7af942c493f12db824bea60f17d3f4e47e83d91d7fe2ffc4d2ef; 34 PNGs. Inspected Settings 320/393/840, active workout, original restored workout, active rest, Program, Profile and Progress. Original workout hierarchy retained; rewritten set entry remains denser. Settings supporting copy wraps heavily at 320, so prepared small-screen-only navigation spacing adjustment, preserving typography, no clipping and touch minimum. Add actual geometry text-width/overflow gates. Also extend the existing actual renamed/archived personal exercise journey to use new History filter, exact historical name, full matching workout rows and read-only workspace. Prepared separately; no current acceptance run cancellation or production change.

@@ -426,3 +426,13 @@
 #root .wpb button.wpb-m3-session-age{appearance:none;border:0;background:transparent;padding:0 4px;min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min);cursor:pointer;border-radius:var(--pi-m3-shape-small,8px)}
 #root .wpb button.wpb-m3-session-age:disabled{cursor:default;opacity:.72}
 #root .wpb .wpb-m3-duration-symbol{font-size:var(--pi-m3-type-label-small-size)}
+
+
+/* Compact navigation only: keep readable supporting copy and 48px targets,
+   but reduce decorative side spacing on small handsets. */
+@media(max-width:399px){
+    #root .wpb .wpb-rewrite-training :is([data-rewrite-settings-directory],[data-program-section-directory]) .wpb-you-settings-row{
+        gap:var(--pi-m3-space-8);padding-inline:var(--pi-m3-space-8);min-height:var(--pi-m3-touch-min);
+    }
+    #root .wpb .wpb-rewrite-training :is([data-rewrite-settings-directory],[data-program-section-directory]) .wpb-ui-list-leading{width:36px;height:36px}
+}

@@ -1696,6 +1696,16 @@ export async function runBrowserWorkspacePilot(){
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'Renamed personal curl');search.dispatchEvent(new Event('input',{bubbles:true}));
                 await historyWait(()=>historyHost.querySelector('[data-performance-search-count="1"]'),'custom current name searchable');
                 check(same(selectedWorkspace,await store.read()),'custom progress selection and search read only');
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'History');
+                const moveFilter=await historyWait(()=>historyHost.querySelector('[data-history-exercise-filter]:not(:disabled)'),'historical personal movement filter');
+                check([...moveFilter.options].some(o=>o.value===exerciseId&&o.textContent==='Personal dumbbell curl'),'archived personal movement filter retains actual snapshot name');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(moveFilter,exerciseId);
+                moveFilter.dispatchEvent(new Event('change',{bubbles:true}));
+                (await historyWait(()=>[...historyHost.querySelectorAll('button')].find(b=>b.textContent==='Apply history filters'&&!b.disabled),'apply archived movement filter')).click();
+                await historyWait(()=>historyHost.querySelector('[data-history-match-count="1"]')&&historyHost.querySelector('main')?.getAttribute('aria-busy')==='false'&&historyHost.querySelector('[data-history-workout="'+snapshot.workoutId+'"]'),'actual personal historical workout');
+                check(historyHost.querySelector('[data-history-workout="'+snapshot.workoutId+'"]').querySelectorAll('[data-history-row]').length===snapshot.rows.length&&
+                    [...historyHost.querySelectorAll('[data-history-row] h4')].some(e=>e.textContent.includes('Personal dumbbell curl'))&&
+                    same(selectedWorkspace,await store.read()),'personal historical filter retains all rows, historical names and exact workspace');
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
                 const catalogFilter=await historyWait(()=>historyHost.querySelector('[data-library-saved-filters] select:not(:disabled)'),'personal catalog filters');
                 check(![...historyHost.querySelectorAll('[data-exercise-id]')].some(e=>e.dataset.exerciseId===exerciseId),'archived personal exercise excluded from default catalog');
@@ -1707,7 +1717,7 @@ export async function runBrowserWorkspacePilot(){
                 check(historyHost.querySelector('[data-library-personal-detail]').textContent.includes('Exact custom setup'),'personal setup notes');
                 check(same(selectedWorkspace,await store.read()),'archived personal library discovery read only');
             }finally{historyRoot.unmount();historyHost.remove();}
-            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true,currentName:true,archivedScope:true,immutableSnapshotName:true,searchable:true,exactPriorActual:true,forgedReferenceRefused:true,mainCatalogArchivedDetail:true};
+            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true,currentName:true,archivedScope:true,immutableSnapshotName:true,searchable:true,exactPriorActual:true,forgedReferenceRefused:true,mainCatalogArchivedDetail:true,archivedHistoryFilter:true};
             console.log('M3E_CUSTOM_EXERCISE_EXECUTION',JSON.stringify(customAdditionEvidence));
         }else liveAdditionEvidence=evidence;
         }

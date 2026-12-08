@@ -262,7 +262,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // actuals or invented progression receipts.
         async readPerformanceDashboard({scope=null,volumeAsOf=null,catalog=null}={}){
             const w=await store.read();
-            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true,includeRecency:true});
             if(performance.status!=='performance_review')return performance;
             const profileIndex=trainingProfileIndex(w.profileEvents);
             if(profileIndex.status!=='training_profile_index_ready')return profileIndex;
@@ -271,6 +271,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(id);
                 const custom=customNames.get(exerciseId);
                 return {id,exerciseId,gymId,equipmentInstanceId,attachmentId,unit,
+                    lastVerifiedAt:performance.latestVerifiedByScope[id],
                     ...(custom?{exerciseName:custom.name,customArchived:custom.archived}: {})};
             });
             if(scope!==null&&!scopes.some(s=>s.id===scope))return refused('PERFORMANCE_SCOPE_UNAVAILABLE');

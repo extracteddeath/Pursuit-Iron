@@ -3466,12 +3466,40 @@ export async function runBrowserAutoCoachPilot(){
                 const expected=[...new Set(Object.keys(reviewed.records).map(id=>JSON.parse(id)[0]))].sort();
                 const known=expected.filter(id=>EXERCISES.some(e=>e.id===id));
                 check(same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),known),'library history currentFilter uses exact verified catalog scopes');
-                (await wait(()=>button('Clear all filters'),'clear combined catalog filters')).click();
-                await wait(()=>currentFilter.value==='all'&&!host.querySelector('[data-library-clear-filters]'),'catalog filters reset without losing history');
-                check(same(after,await store.read()),'clearing catalog filters is presentation only');
-                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(currentFilter,'verified');
+                const {restoreWorkout:restoreForRecency,workoutReceipts:receiptsForRecency}=await import('./session-runtime.mjs');
+                const recency=new Map();
+                for(const snapshot of after.finishedWorkouts){
+                    const replay=restoreForRecency(snapshot);
+                    check(replay.status==='session_ready','recency source replays');
+                    const receiptResult=receiptsForRecency(replay.state);
+                    check(receiptResult.status==='receipts_ready','recency source receipts');
+                    for(const r of receiptResult.receipts)if(r.sets.some(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.techniqueBreakdown&&s.recordIneligible!==true)){
+                        if(EXERCISES.some(e=>e.id===r.identity.exerciseId))recency.set(r.identity.exerciseId,Math.max(recency.get(r.identity.exerciseId)??0,r.completedAt));
+                    }
+                }
+                check(new Set(recency.values()).size>1,'recency fixture contains distinct completion dates');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(currentFilter,'recent');
                 currentFilter.dispatchEvent(new Event('change',{bubbles:true}));
-                await wait(()=>currentFilter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'restore verified currentFilter');
+                const expectedRecency=[...recency].sort(([a,at],[b,bt])=>bt-at||
+                    EXERCISES.find(e=>e.id===a).name.localeCompare(EXERCISES.find(e=>e.id===b).name)||a.localeCompare(b)).map(([id,at])=>({id,at}));
+                const visibleRecency=()=>[...host.querySelectorAll('[data-exercise-id]')].map(e=>({id:e.dataset.exerciseId,at:Number(e.dataset.libraryLastVerified)}));
+                await wait(()=>currentFilter.value==='recent'&&same(visibleRecency(),expectedRecency),'recent library exact replayed timestamp order');
+                check(same(after,await store.read()),'recency reads do not alter training or archive');
+                const recentFirst=expectedRecency[0];
+                host.querySelector('[data-exercise-id="'+recentFirst.id+'"]').click();
+                await wait(()=>host.querySelector('[data-library-latest-exposure]')?.dataset.libraryLatestExposure===String(recentFirst.at),'recency detail exact timestamp');
+                (await wait(()=>button('Back to exercises'),'back to recent catalog')).click();
+                await wait(()=>same(visibleRecency(),expectedRecency),'recent order retained on detail return');
+                check(same(after,await store.read()),'recent detail navigation is read-only');
+                libraryDoseEvidence.recency={exactReplay:true,sorted:true,detail:true,retained:true,readOnly:true,exercises:recency.size,distinctDates:new Set(recency.values()).size};
+                console.log('M3E_LIBRARY_RECENCY_ACCEPTANCE',JSON.stringify(libraryDoseEvidence.recency));
+                const resetFilter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled)'),'remounted catalog filter');
+                (await wait(()=>button('Clear all filters'),'clear combined catalog filters')).click();
+                await wait(()=>resetFilter.value==='all'&&!host.querySelector('[data-library-clear-filters]'),'catalog filters reset without losing history');
+                check(same(after,await store.read()),'clearing catalog filters is presentation only');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(resetFilter,'verified');
+                resetFilter.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>resetFilter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'restore verified currentFilter');
                 host.querySelector('[data-exercise-id="db_curl"]').click();
                 const scope=await wait(()=>host.querySelector('[data-library-performance-scope] option')&&host.querySelector('[data-library-performance-scope]'),'exercise equipment scopes');
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(scope,flexScope);

@@ -980,6 +980,8 @@ try{
         assert.equal(result.M3E_FUTURE_EXERCISE_ELIGIBILITY?.sourceUnchanged,true);assert.equal(result.M3E_FUTURE_EXERCISE_ELIGIBILITY?.discard,true);
         console.log('M3E_FUTURE_EXERCISE_ELIGIBILITY',JSON.stringify(result.M3E_FUTURE_EXERCISE_ELIGIBILITY));
         assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.sourceUnchanged,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.navigation,true);
+        assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.recency?.exactReplay,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.recency?.retained,true);
+        console.log('M3E_LIBRARY_RECENCY_ACCEPTANCE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE.recency));
         assert.equal(result.M3E_EXERCISE_GOAL?.protectedWorkspace,true);assert.equal(result.M3E_EXERCISE_GOAL?.removed,true);
         console.log('M3E_LIBRARY_PLANNED_DOSE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE));
         console.log('M3E_EXERCISE_GOAL',JSON.stringify(result.M3E_EXERCISE_GOAL));

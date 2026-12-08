@@ -203,3 +203,16 @@ test('flat aggregate metrics with real later-set gains are mixed performance, no
     const permuted=[before[0],before[2],before[1],before[3]];
     assert.equal(plateau(review(receipt(1,before),receipt(2,before),receipt(3,before),receipt(4,permuted))).status,'plateau_candidate');
 });
+
+
+test('verified recency tracks latest eligible completed exposure rather than PR date or e1RM',()=>{
+    const first=receipt(1,[[225,8]]),later=receipt(2,[[50,15]]),other=receipt(3,[[0,15]],{identity:{...identity,equipmentInstanceId:'bodyweight'}});
+    const skipped=receipt(4,[[225,8]]);skipped.sets[0]={position:1,status:'skipped'};
+    const adverse=receipt(5,[[225,8]]);adverse.sets[0].pain=true;
+    const r=reviewPerformanceReceipts([adverse,other,skipped,later,first],{includeStrengthEvidence:true,includeRecency:true});
+    const id=JSON.stringify(['bench','gym','rack','none','lb']),otherId=JSON.stringify(['bench','gym','bodyweight','none','lb']);
+    assert.equal(r.status,'performance_review');assert.equal(r.records[id].heaviestLoad.completedAt,1000);
+    assert.equal(r.latestVerifiedByScope[id],2000);assert.equal(r.latestVerifiedByScope[otherId],3000);
+    assert.equal(r.strengthEvidence.filter(e=>e.scope===id).at(-1).completedAt,1000);
+    assert.equal(reviewPerformanceReceipts([first]).latestVerifiedByScope,undefined);
+});

@@ -236,8 +236,12 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
         return [...entries.values()];
     },[plan?.customCatalogSnapshots,personalDefinitions]);
     const trained=new Set((performance?.scopes??[]).map(scope=>scope.exerciseId));
+    const lastVerified=new Map();
+    for(const s of performance?.scopes??[])if(Number.isSafeInteger(s.lastVerifiedAt)&&s.lastVerifiedAt>0)
+        lastVerified.set(s.exerciseId,Math.max(lastVerified.get(s.exerciseId)??0,s.lastVerifiedAt));
+    const dateLabel=at=>Number.isFinite(new Date(at).getTime())?new Date(at).toLocaleDateString():null;
     const planned=new Set((plan?.weeks??[]).filter(w=>w.status==='planned').flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))));
-    const selectedFilter=filter==='verified'&&!performance||['included','excluded'].includes(filter)&&!exclusions||['planned','unplanned'].includes(filter)&&!plan?'all':filter;
+    const selectedFilter=['verified','recent'].includes(filter)&&!performance||['included','excluded'].includes(filter)&&!exclusions||['planned','unplanned'].includes(filter)&&!plan?'all':filter;
     const searchRef=useRef(null);
     const parts=useMemo(()=>{
         const ids=new Set(EXERCISES.flatMap(libraryPrimary));
@@ -247,15 +251,16 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
     const partLabels=useMemo(()=>Object.fromEntries(parts.map(id=>[id,label(id)])),[parts]);
     const equipment=useMemo(()=>Array.from(new Set(EXERCISES.flatMap(e=>e.equipment??[]))).filter(id=>id!=='bodyweight').sort().map(id=>({id,label:label(id)})),[]);
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const list=libraryCatalog.filter(e=>(!e.archived||['archived_personal','verified','planned'].includes(selectedFilter))&&(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
+    const list=libraryCatalog.filter(e=>(!e.archived||['archived_personal','verified','recent','planned'].includes(selectedFilter))&&(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
         (equip==='all'||(equip==='bodyweight'?e.flags?.bodyweight===true:(e.equipment??[]).includes(equip)))&&
-        (selectedFilter==='all'||selectedFilter==='personal'&&e.custom&&!e.archived||selectedFilter==='archived_personal'&&e.custom&&e.archived||selectedFilter==='verified'&&trained.has(e.id)||selectedFilter==='planned'&&planned.has(e.id)||selectedFilter==='unplanned'&&!planned.has(e.id)||
+        (selectedFilter==='all'||selectedFilter==='personal'&&e.custom&&!e.archived||selectedFilter==='archived_personal'&&e.custom&&e.archived||selectedFilter==='verified'&&trained.has(e.id)||selectedFilter==='recent'&&lastVerified.has(e.id)||selectedFilter==='planned'&&planned.has(e.id)||selectedFilter==='unplanned'&&!planned.has(e.id)||
             selectedFilter==='included'&&!exclusions.includes(e.id)||selectedFilter==='excluded'&&exclusions.includes(e.id))&&
         terms.every(t=>[e.name,e.id,...(e.equipment??[]),...Object.keys(e.muscles??{})].join(' ').toLowerCase().includes(t)))
         .map(e=>({id:e.id,name:e.name,part:part==='all'?(libraryPrimary(e)[0]??'unclassified'):part,
             type:e.flags?.compound===true?'compound':e.flags?.compound===false?'isolation':'',
-            equip:e.equipment??[],custom:e.custom===true}))
-        .sort((a,b)=>parts.indexOf(a.part)-parts.indexOf(b.part)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+            equip:e.equipment??[],custom:e.custom===true,
+            ...(selectedFilter==='recent'?{lastVerifiedAt:lastVerified.get(e.id),lastVerifiedLabel:dateLabel(lastVerified.get(e.id))}:{})}))
+        .sort((a,b)=>(selectedFilter==='recent'?b.lastVerifiedAt-a.lastVerifiedAt:parts.indexOf(a.part)-parts.indexOf(b.part))||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
     if(detail){const e=libraryCatalog.find(x=>x.id===detail);if(e){
         const scopes=performance?.scopes.filter(s=>s.exerciseId===detail)??[];
         const selected=performance?.selected?.exerciseId===detail?performance.selected:null;
@@ -299,12 +304,14 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                     h('p',null,selected?'Copy unavailable for this scope or an existing goal. You may review a new goal separately.':'Choose a verified equipment history below to review a goal copy.')))),
             section('Verified training history',h('div',{'data-library-performance':true},
                 h('p',{className:'wpb-rewrite-support'},'Equipment and attachment histories remain separate. Archived reference records are not counted as verified performance.'),
+                lastVerified.has(detail)&&h('p',{'data-library-latest-exposure':lastVerified.get(detail)},'Latest verified performance: '+(dateLabel(lastVerified.get(detail))??'Date unavailable')),
                 !performance?action('Load verified exercise history',()=>onReadPerformance(null),busy||!onReadPerformance,'tonal'):
                 !scopes.length?h('p',null,'No verified completed performance for this exercise.'):
                     h('label',null,'Exact equipment history',h(UiField,{as:'select',value:selected?.id??'',disabled:busy,
                         'data-library-performance-scope':true,onChange:event=>onReadPerformance(event.target.value||null)},
                         h('option',{value:''},'Choose gym, machine and attachment'),
                         scopes.map(s=>h('option',{key:s.id,value:s.id},s.gymId+' / '+s.equipmentInstanceId+' / '+s.attachmentId+' · '+s.unit)))),
+                selected?.lastVerifiedAt&&h('p',{'data-library-scope-latest-exposure':selected.lastVerifiedAt},'Latest on this equipment: '+(dateLabel(selected.lastVerifiedAt)??'Date unavailable')),
                 selected&&h('div',{'data-library-verified-records':true},
                     h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(performance.records).filter(([key])=>['heaviestLoad','estimated1RM','totalReps','workingSets'].includes(key)).map(([key,r])=>
                         h('div',{key},h('dt',null,recordMetric(key,selected.unit)),h('dd',null,recordValue(key,r.value,selected.unit))))),
@@ -325,7 +332,9 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                     plan&&h('option',{value:'unplanned'},'Not in remaining unissued weeks'),
                     exclusions&&h('option',{value:'included'},'Not excluded by selected plan'),
                     exclusions&&h('option',{value:'excluded'},'Excluded by selected plan'),
-                    performance&&h('option',{value:'verified'},'With verified training history'))),
+                    performance&&h('option',{value:'verified'},'With verified training history'),
+                    performance&&h('option',{value:'recent'},'Recently trained (verified)'))),
+                selectedFilter==='recent'&&h('p',{className:'wpb-rewrite-support'},'Latest eligible performed working sets in replayed completed workouts, newest first. Archived records and skipped or ineligible sets are excluded.'),
                 !performance&&onReadPerformance&&action('Load verified exercise history',()=>onReadPerformance(null),busy,'text'),
                 h('p',{className:'wpb-rewrite-support'},'Exclusions apply only to the selected plan. History and exercise goals use exact verified equipment scopes.')),
             !query&&part==='all'&&equip==='all'&&selectedFilter==='all'&&onCalc&&h(OriginalLibraryTools,{onCalc}),
@@ -333,7 +342,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                 h('p',{className:'wpb-library-result-count',role:'status'},list.length+' exercises'),
                 (!!query||part!=='all'||equip!=='all'||selectedFilter!=='all')&&
                     action('Clear all filters',reset,busy,'text',{'data-library-clear-filters':true})),
-            list.length?h(OriginalLibraryRows,{list,partLabels,equipment,palette,banned:exclusions,onOpen:setDetail,detailId:detail}):
+            list.length?h(OriginalLibraryRows,{list,grouped:selectedFilter!=='recent',partLabels,equipment,palette,banned:exclusions,onOpen:setDetail,detailId:detail}):
                 h(OriginalLibraryEmpty,{palette,onClear:reset})));
 }
 // The original calculator presentation consumes an explicit read-only saved gym

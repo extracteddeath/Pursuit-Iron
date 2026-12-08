@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
 const identity=slotId=>({slotId,exerciseId:slotId==='a'?'db_curl':'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:slotId==='a'?'db-a':'cable-a',attachmentId:'none'});
@@ -238,4 +238,23 @@ test('live exercise order swaps only whole unstarted ordinary slots and replays 
     assert.equal(reviewLiveExerciseOrder({...s,executionGroups:[{optionIds:['a','b']}]},q).reason,'LIVE_ORDER_PROTECTED_SLOT');
     let done=reordered;for(const r of reordered.rows)done=apply(done,'complete',{rowId:r.id,actual:actual(r.target.load,r.target.reps,r.target.rir)});
     done=apply(done,'finish');const receipts=workoutReceipts(done);assert.equal(receipts.status,'receipts_ready');assert.equal(receipts.receipts.reduce((n,r)=>n+r.plannedWorkingSets,0),5);assert.equal(receipts.warmupReceipts.length,1);
+});
+
+
+test('live sequential pairing keeps unequal issued doses, enforces execution, protects started groups and replays',()=>{
+    const initial=start(),s=issueWorkout({...initial.issuance,exercises:initial.issuance.exercises.map(e=>({...e,role:'hypertrophy_isolation'}))}).state;
+    const q={action:'add',slotId:'a'},review=reviewLiveSequence(s,q);assert.equal(review.status,'live_sequence_review');
+    assert.equal(reduceWorkout(s,event(s,'edit_live_sequence',{sequenceChange:q})).reason,'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
+    const paired=apply(s,'edit_live_sequence',{sequenceChange:q,approved:true}),group=paired.executionGroups[0];
+    assert.deepEqual(group.optionIds,['a','b']);assert.deepEqual(group.rowIds,s.rows.map(r=>r.id));assert.equal(group.schedule,null);
+    assert.deepEqual(paired.rows,s.rows);assert.deepEqual(paired.issuance,s.issuance);assert.deepEqual(paired.timer,s.timer);
+    assert.deepEqual(restoreWorkout(paired).state,paired);
+    const removed=apply(paired,'edit_live_sequence',{sequenceChange:{action:'remove',slotId:'b'},approved:true});assert.deepEqual(removed.executionGroups,s.executionGroups);assert.deepEqual(removed.rows,s.rows);
+    assert.equal(reduceWorkout(paired,event(paired,'complete',{rowId:s.rows.find(r=>r.identity.slotId==='b').id,actual:actual()})).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
+    const first=apply(paired,'complete',{rowId:group.rowIds[0],actual:actual(20,8,2)});
+    assert.equal(reviewLiveSequence(first,{action:'remove',slotId:'a'}).reason,'LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
+    assert.equal(first.timer.executionGroupId,group.id);assert.equal(first.timer.nextRowId,group.rowIds[1]);
+    assert.deepEqual(restoreWorkout(first).state,first);
+    let done=first;for(const id of group.rowIds.slice(1)){const r=done.rows.find(x=>x.id===id);done=apply(done,'complete',{rowId:id,actual:actual(r.target.load,r.target.reps,r.target.rir)});}
+    done=apply(done,'finish');const receipts=workoutReceipts(done);assert.equal(receipts.status,'receipts_ready');assert.equal(receipts.receipts.reduce((n,r)=>n+r.plannedWorkingSets,0),5);assert.equal(receipts.warmupReceipts.length,1);assert.deepEqual(restoreWorkout(done).state,done);
 });

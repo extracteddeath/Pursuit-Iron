@@ -820,6 +820,8 @@ try{
         console.log('M3E_EXERCISE_GOAL',JSON.stringify(result.M3E_EXERCISE_GOAL));
         assert.equal(result.M3E_LIVE_EXERCISE_ORDER?.coldRecovery,true);assert.equal(result.M3E_LIVE_EXERCISE_ORDER?.protectedWorkspace,true);
         console.log('M3E_LIVE_EXERCISE_ORDER',JSON.stringify(result.M3E_LIVE_EXERCISE_ORDER));
+        assert.equal(result.M3E_LIVE_SEQUENCE_EDIT?.coldRecovery,true);assert.equal(result.M3E_LIVE_SEQUENCE_EDIT?.protectedWorkspace,true);
+        console.log('M3E_LIVE_SEQUENCE_EDIT',JSON.stringify(result.M3E_LIVE_SEQUENCE_EDIT));
         console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
     if(uiBatchOnly){

@@ -2139,7 +2139,7 @@ export async function runBrowserAutoCoachPilot(){
         check(gymReviewed.status==='gym_registry_review',JSON.stringify(gymReviewed));
         check((await controller.saveGyms({request:shortGymRequest,review:gymReviewed,approval:approved(gymReviewed)})).status===
             'gym_registry_update_ready','short fixture gym saved');
-        const shortOutcomes=[];let liveOrderEvidence;
+        const shortOutcomes=[];let liveOrderEvidence,liveSequenceEvidence;
         for(const [index,date] of ['2027-03-16','2027-03-23'].entries()){
             const wall=Date.parse(date+'T15:00Z');
             let sample={timebaseId:'short-'+index,wallMs:wall,elapsedMs:0};
@@ -2205,6 +2205,21 @@ export async function runBrowserAutoCoachPilot(){
                     await wait(()=>!host.querySelector('[data-live-order-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','restored live order settled');
                     const restored=await store.read();check(same(restored.activeWorkout.rows,active.rows)&&same(restored.plans,issued.plans),'explicit reverse restores original rows');panel.open=false;
                     liveOrderEvidence={review:true,cancel:true,applied:true,restored:true,protectedWorkspace:true};
+                    const sequencePanel=await wait(()=>host.querySelector('[data-live-sequence-editor]'),'live sequential pair editor');sequencePanel.open=true;
+                    const choosePair=()=>wait(()=>sequencePanel.querySelector('[data-live-sequence-slot="'+slots[0]+'"] [data-live-sequence-add]:not(:disabled)'),'pair first two exercises');
+                    (await choosePair()).click();await wait(()=>host.querySelector('[data-live-sequence-review]'),'live sequence preview');
+                    check(same(restored,await store.read()),'sequence review read only');
+                    (await wait(()=>button('Cancel sequential pair change'),'cancel sequence')).click();await wait(()=>!host.querySelector('[data-live-sequence-review]'),'sequence cancelled');
+                    check(same(restored,await store.read()),'sequence cancel read only');
+                    (await choosePair()).click();(await wait(()=>button('Apply sequential pair change'),'apply sequence')).click();
+                    const unpair=()=>wait(()=>sequencePanel.querySelector('[data-live-sequence-slot="'+slots[0]+'"] [data-live-sequence-remove]:not(:disabled)')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&sequencePanel.querySelector('[data-live-sequence-slot="'+slots[0]+'"] [data-live-sequence-remove]'),'unpair untouched sequence');
+                    await unpair();const paired=await store.read(),group=paired.activeWorkout.executionGroups.find(g=>g.kind==='ordered_sequence');
+                    check(group&&same(group.optionIds,slots.slice(0,2))&&same(group.rowIds,active.rows.filter(r=>slots.slice(0,2).includes(r.identity.slotId)).map(r=>r.id))&&same(paired.activeWorkout.rows,active.rows)&&same(paired.activeWorkout.issuance,active.issuance)&&same(paired.activeWorkout.timer,active.timer)&&same(paired.plans,issued.plans)&&same(paired.coachingReceipts,issued.coachingReceipts),'live sequential pair exact scope and unchanged data');
+                    (await unpair()).click();(await wait(()=>button('Apply sequential pair change'),'confirm unpair')).click();
+                    await wait(()=>!host.querySelector('[data-live-sequence-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','unpair settled');
+                    const unpaired=await store.read();check(same(unpaired.activeWorkout.executionGroups,active.executionGroups)&&same(unpaired.activeWorkout.rows,active.rows),'unpair restores original execution');
+                    (await choosePair()).click();(await wait(()=>button('Apply sequential pair change'),'reapply sequence')).click();await unpair();sequencePanel.open=false;
+                    liveSequenceEvidence={review:true,cancel:true,applied:true,unpaired:true,reapplied:true,protectedWorkspace:true};
                 }
                 for(const row of active.rows.filter(r=>r.status==='pending')){
                     const form=await wait(()=>rowEl(row.id)?.dataset.rowStatus==='pending'&&rowEl(row.id).querySelector('form button[type=submit]:not(:disabled)')?.form,'log short/full actual');
@@ -2228,8 +2243,9 @@ export async function runBrowserAutoCoachPilot(){
         }
         check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
         check(liveOrderEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='reorder_live_exercises').length===2,'completed order events survive cold replay');liveOrderEvidence.coldRecovery=true;
+        check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence').length===3&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
         w=coachFinished;
-        return {coachJourney:true,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

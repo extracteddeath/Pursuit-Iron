@@ -304,6 +304,30 @@ export function reviewLiveExerciseOrder(state,q){
     const after=[...slots];[after[i],after[j]]=[after[j],after[i]];
     return {status:'live_exercise_order_review',before:slots,after,rowIds:after.flatMap(slot=>state.rows.filter(r=>r.identity.slotId===slot).map(r=>r.id))};
 }
+// Live sequential pairing uses the existing execution group state machine.
+// A live group never overwrites issuance, and only an untouched live-created
+// group can be removed. Issued groups remain protected.
+export function reviewLiveSequence(state,q){
+    if(state?.status!=='active'||!q||!key(q.slotId)||state.issuance.shortSession||
+        state.issuance.temporarySession||state.issuance.interruptionReturn||
+        state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
+        return refuse('LIVE_SEQUENCE_REQUIRES_ORDINARY_SESSION');
+    if(q.action==='remove'&&Object.keys(q).sort().join(',')==='action,slotId'){
+        const group=state.executionGroups.find(g=>g.optionIds.includes(q.slotId));
+        if(!group||!state.events.some(e=>e.type==='edit_live_sequence'&&e.sequenceChange?.action==='add'&&group.id==='live-sequence:'+e.id)||
+            group.rowIds.some(id=>state.rows.find(r=>r.id===id)?.status!=='pending')||state.timer?.executionGroupId===group.id)
+            return refuse('LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
+        return {status:'live_sequence_review',action:'remove',group:structuredClone(group)};
+    }
+    if(q.action!=='add'||Object.keys(q).sort().join(',')!=='action,slotId')return refuse('INVALID_LIVE_SEQUENCE_CHANGE');
+    // Same eligibility as ordinary live order: adjacent, unstarted, nonpaired
+    // isolation rows with no specialty or equipment switch dependencies.
+    const order=reviewLiveExerciseOrder(state,{slotId:q.slotId,direction:1});
+    if(order.status!=='live_exercise_order_review')return order;
+    const i=order.before.indexOf(q.slotId),optionIds=order.before.slice(i,i+2);
+    return {status:'live_sequence_review',action:'add',optionIds,
+        rowIds:optionIds.flatMap(id=>state.rows.filter(r=>r.identity.slotId===id).map(r=>r.id))};
+}
 export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
 function reduceWorkoutInternal(state,event,retainedMaximum){
     if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||
@@ -472,6 +496,19 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             row.actual=structuredClone(event.actual);break;
+        case 'edit_live_sequence':{
+            if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
+                return refuse('EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
+            const review=reviewLiveSequence(state,event.sequenceChange);
+            if(review.status!=='live_sequence_review')return refuse(review.reason);
+            if(review.action==='remove')next.executionGroups=next.executionGroups.filter(g=>g.id!==review.group.id);
+            else{
+                const id='live-sequence:'+event.id;
+                if(!key(id)||next.executionGroups.some(g=>g.id===id))return refuse('LIVE_SEQUENCE_ID_CONFLICT');
+                next.executionGroups.push({id,kind:'ordered_sequence',optionIds:review.optionIds,rowIds:review.rowIds,schedule:null});
+            }
+            break;
+        }
         case 'reorder_live_exercises':{
             if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
                 return refuse('EXPLICIT_LIVE_ORDER_APPROVAL_REQUIRED');

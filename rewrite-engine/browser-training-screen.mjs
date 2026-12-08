@@ -7,7 +7,7 @@ import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {timerIdentity} from './workout-clock.mjs';
-import {reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder} from './session-runtime.mjs';
+import {reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence} from './session-runtime.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
@@ -783,14 +783,20 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        event:({workspaceRevision,workoutRevision,type,rowId,actual,target,warmupChange,exerciseOrder}={})=>exclusive(async()=>{
+        event:({workspaceRevision,workoutRevision,type,rowId,actual,target,warmupChange,exerciseOrder,sequenceChange}={})=>exclusive(async()=>{
             await read();
             const active=screen?.view?.activeWorkout;
             if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                 return refuse('WORKOUT_VIEW_STALE');
-            if(!['complete','skip','undo','finish','edit_actual','edit_pending','edit_manual_warmup','reorder_live_exercises','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(type))
+            if(!['complete','skip','undo','finish','edit_actual','edit_pending','edit_manual_warmup','reorder_live_exercises','edit_live_sequence','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(type))
                 return refuse('TRAINING_SCREEN_EVENT_UNSUPPORTED');
-            let reviewedTarget,reviewedWarmup,reviewedOrder;
+            let reviewedTarget,reviewedWarmup,reviewedOrder,reviewedSequence;
+            if(type==='edit_live_sequence'){
+                if(rowId!==undefined||actual!==undefined||target!==undefined||warmupChange!==undefined||exerciseOrder!==undefined)return refuse('INVALID_LIVE_SEQUENCE_COMMAND');
+                const review=reviewLiveSequence(active,sequenceChange);
+                if(review.status!=='live_sequence_review')return review;
+                reviewedSequence=structuredClone(sequenceChange);
+            }else if(sequenceChange!==undefined)return refuse('UNEXPECTED_LIVE_SEQUENCE_COMMAND');
             if(type==='reorder_live_exercises'){
                 if(rowId!==undefined||actual!==undefined||target!==undefined||warmupChange!==undefined)return refuse('INVALID_LIVE_ORDER_COMMAND');
                 const review=reviewLiveExerciseOrder(active,exerciseOrder);
@@ -815,7 +821,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
                 id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
                 type,at:projection.logicalNow,...(rowId!==undefined?{rowId}:{}),
-                ...(actual!==undefined?{actual:structuredClone(actual)}:{}),...(reviewedTarget?{target:reviewedTarget}:{}),...(reviewedWarmup?{warmupChange:reviewedWarmup,approved:true}:{}),...(reviewedOrder?{exerciseOrder:reviewedOrder,approved:true}:{})}};
+                ...(actual!==undefined?{actual:structuredClone(actual)}:{}),...(reviewedTarget?{target:reviewedTarget}:{}),...(reviewedWarmup?{warmupChange:reviewedWarmup,approved:true}:{}),...(reviewedOrder?{exerciseOrder:reviewedOrder,approved:true}:{}),...(reviewedSequence?{sequenceChange:reviewedSequence,approved:true}:{})}};
             const result=await controller.event(request);
             if(result.status==='training_ready')await read();
             return result;

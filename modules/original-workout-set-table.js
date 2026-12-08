@@ -1,7 +1,64 @@
 // Original WorkoutSession header and row layout. Values and mutations belong to the active authority.
 import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
+import {useRef,useEffect} from 'react';
 import {RefreshCw} from 'lucide-react';
 import {UiClickable} from './ui-primitives.js';
+
+// Actual incumbent hold-repeat behavior, shared by both routes.
+export function useHoldRepeat(fn, { first = 420, fast = 70, slow = 170, rampAfter = 6 } = {}) {
+    const timer = useRef(null);
+    const latest = useRef(fn);
+    latest.current = fn;
+    const stop = () => { if (timer.current) {
+        clearTimeout(timer.current);
+        clearInterval(timer.current);
+        timer.current = null;
+    } };
+    useEffect(() => {
+        const hidden = () => { if (document.visibilityState === "hidden")
+            stop(); };
+        window.addEventListener("blur", stop);
+        document.addEventListener("visibilitychange", hidden);
+        return () => { stop(); window.removeEventListener("blur", stop); document.removeEventListener("visibilitychange", hidden); };
+    }, []);
+    const start = (ev) => {
+        if (ev.button != null && ev.button !== 0)
+            return; // ignore right/middle click
+        stop();
+        latest.current();
+        try {
+            ev.currentTarget.setPointerCapture?.(ev.pointerId);
+        }
+        catch { }
+        let count = 0;
+        timer.current = setTimeout(() => {
+            timer.current = setInterval(() => {
+                count += 1;
+                latest.current();
+                if (count === rampAfter) { // speed up once it's clearly a hold
+                    clearInterval(timer.current);
+                    timer.current = setInterval(() => latest.current(), fast);
+                }
+            }, slow);
+        }, first);
+    };
+    return {
+        onPointerDown: start,
+        onPointerUp: stop,
+        onPointerCancel: stop,
+        onLostPointerCapture: stop,
+        onPointerLeave: stop,
+        onContextMenu: (e) => e.preventDefault(), // long-press otherwise opens the OS menu
+        style: { touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }
+    };
+}
+
+export function OriginalActualStepButton({label,glyph,disabled,onStep}){
+    const ref=useRef(null);
+    const step=()=>{const el=ref.current;if(el?.isConnected&&!el.disabled&&!el.closest('[hidden]'))onStep(el);};
+    const hold=useHoldRepeat(step);
+    return _jsx(UiClickable,{...hold,ref,type:'button',disabled,'aria-label':label,className:'wpb-m3-actual-step',onClick:e=>{if(e.detail===0)step();},children:glyph});
+}
 
 // Actual incumbent numeric input behavior, without legacy training dependencies.
 export function selectNumericInput(event) {

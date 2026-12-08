@@ -12,7 +12,8 @@ import {exportSharedWeek,decodeSharedWeek,exportSharedCycle,decodeSharedCycle} f
 import {projectStrengthProfile} from './strength-profile.mjs';
 import {projectStrengthStandards,projectStrengthStandardsTrend,projectStrengthScoreAttribution} from './strength-standards.mjs';
 import {reviewPlanComparison} from './plan-comparison.mjs';
-import {reviewPlateLoading} from './load-inventory.mjs';
+import {reviewPlateLoading,resolveLoadInventory} from './load-inventory.mjs';
+import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote} from './training-notes.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
@@ -39,6 +40,29 @@ import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTr
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
+// Display-only exact stock; never substitute history or another physical scope.
+function actualEntryStock(w,active){
+    if(!active)return null;
+    const registry=readGymRegistry(w),bySlotId=Object.create(null);
+    for(const slotId of new Set(active.rows.map(r=>r.identity.slotId))){
+        const row=active.rows.find(r=>r.identity.slotId===slotId),ex=active.issuance.exercises.find(e=>e.identity.slotId===slotId);
+        const switches=effectiveEquipmentSwitches(active.events,slotId);
+        if(!ex||!switches)continue;
+        let stock=switches.at(-1)?.review?.inventory;
+        if(!switches.length){
+            stock=ex.livePolicy?.inventory??ex.technique?.inventory??ex.percentageInventory;
+            if(!stock&&registry.status==='gym_registry_ready'){
+                const gym=registry.registry.gyms.find(g=>g.id===row.identity.gymId&&g.active);
+                const movement=gym?.movements.find(m=>m.exerciseId===row.identity.exerciseId);
+                const variant=movement?.variants.find(v=>v.id===row.identity.equipmentInstanceId&&v.active&&v.attachments.includes(row.identity.attachmentId));
+                stock=gym?.stocks.find(s=>s.id===variant?.stockId)?.inventory;
+            }
+        }
+        const resolved=resolveLoadInventory(stock);
+        if(resolved.status==='inventory_ready'&&resolved.unit===row.target.unit)bySlotId[slotId]={unit:resolved.unit,loads:resolved.loads};
+    }
+    return {bySlotId};
+}
 // Actual volume is a controller projection of replay-verified working rows,
 // never the current plan or archived reference-only evidence.
 function loggedProgressVolume(w,catalog,asOf,coverage){
@@ -139,7 +163,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         }
         const pinnedNotes=active?readPinnedWorkoutNotes(w,[...new Set(active.rows.map(r=>r.identity.exerciseId))]):null;
         const previousActuals=active?previousWorkoutActuals(w,active):null;
-        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,
+        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,actualEntryStock:actualEntryStock(w,active),
             planRevision:plan.revision,plan:clone(plan),calendar,
             mode:trainingModeView(plan),
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,

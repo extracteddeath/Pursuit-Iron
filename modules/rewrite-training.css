@@ -414,3 +414,10 @@
 .wpb-rewrite-week-navigation>label{min-width:0}
 .wpb-rewrite-week-navigation button{min-height:var(--pi-m3-touch-min);white-space:normal}
 @media(max-width:399px){.wpb-rewrite-week-navigation{grid-template-columns:minmax(0,1fr)}}
+
+/* Original repeat controls preserve the five-column table. */
+.wpb-m3-actual-steppers{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--pi-m3-space-4) var(--pi-m3-space-8);padding-block:var(--pi-m3-space-4)}
+.wpb-m3-actual-step-group{display:flex;align-items:center;gap:var(--pi-m3-space-4);min-width:0}
+.wpb-m3-actual-step-group>span{font-size:var(--pi-m3-type-label-small-size);color:var(--pi-m3-on-surface-variant)}
+#root .wpb .wpb-m3-actual-step{box-sizing:border-box;width:var(--pi-m3-touch-min);height:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min);padding:0;border:1px solid var(--pi-m3-outline-variant);border-radius:var(--pi-m3-space-8);background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface);font-size:var(--pi-m3-type-title-large-size);touch-action:manipulation}
+.wpb-m3-actual-steppers>p{flex-basis:100%;margin:0;font-size:var(--pi-m3-type-body-small-size);color:var(--pi-m3-on-surface-variant)}

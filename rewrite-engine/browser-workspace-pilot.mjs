@@ -628,6 +628,19 @@ export async function runBrowserWorkspacePilot(){
                 ['load','reps'].every(name=>inputs.querySelector('[name="'+name+'"]'))&&loggingForm.querySelector('[data-effort-picker] [aria-label="RIR (optional)"]'),
                 'compact logging retains all three exact visible input fields in one form, with effort below the original row');
             const initialDraft=JSON.stringify(await store.read());
+            const initialReps=Number(loggingForm.elements.reps.value),initialLoad=Number(loggingForm.elements.load.value);
+            const steps=loggingForm.querySelector('[data-actual-steppers]');
+            check(steps?.dataset.verifiedStepStock==='yes','known registered stock supplies actual entry choices');
+            const stock=(await visual.read()).view.actualEntryStock.bySlotId[w.activeWorkout.rows[0].identity.slotId];
+            const up=stock.loads.find(n=>n>initialLoad*100),down=[...stock.loads].reverse().find(n=>n<initialLoad*100);
+            const move=(name,dir)=>loggingForm.querySelector('[aria-label="'+(dir>0?'Increase ':'Decrease ')+name+'"]').click();
+            move('reps',1);check(Number(loggingForm.elements.reps.value)===Math.min(100,initialReps+1),'reps step uses current draft');
+            loggingForm.elements.reps.value=String(initialReps);
+            if(up!==undefined){move('load',1);check(Number(loggingForm.elements.load.value)===up/100,'next actual stock load');}
+            loggingForm.elements.load.value=String(initialLoad);
+            if(down!==undefined){move('load',-1);check(Number(loggingForm.elements.load.value)===down/100,'previous actual stock load');}
+            loggingForm.elements.load.value=String(initialLoad);
+            check(JSON.stringify(await store.read())===initialDraft,'steppers never commit or modify issued rows');
             const repsDraft=loggingForm.elements.reps.value;
             const effortChoice=loggingForm.querySelector('[data-effort-picker] button[aria-label="2 reps left"]');
             check(effortChoice,'original effort choice is available');
@@ -678,7 +691,7 @@ export async function runBrowserWorkspacePilot(){
             await waitFor(()=>button('Exit focus mode')&&host.querySelector('[data-workout-focus="focused"]'),'focused workout');
             check([...exerciseRail.querySelectorAll('button')].findIndex(b=>b.getAttribute('aria-current')==='step')===focusedIndex,
                 'focus highlights executable slot even after manually browsing another exercise');
-            check([...host.querySelectorAll('[data-row-id]')].every(e=>w.activeWorkout.rows.find(r=>r.id===e.dataset.rowId)?.identity.slotId===clockRow.identity.slotId),
+            check(visibleSlotRows().every(e=>e.dataset.workoutSlot===clockRow.identity.slotId),
                 'focus displays only current slot without changing issuance');
             check(host.querySelector('[data-workout-dock-log]')?.textContent==='Log set','focus dock exposes the existing native set submit path');
             (await waitFor(()=>button('Exit focus mode'),'exit focus')).click();

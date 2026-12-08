@@ -559,6 +559,17 @@ try{
                 await page.keyboard.press('Enter');
                 await page.waitForFunction(selector=>document.activeElement!==document.querySelector(selector),{},repsSelector);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'numeric Next and Done do not log or edit a set');
+                const stepButtons=numeric+' [data-actual-steppers] button';
+                const geometry=await page.$eval(stepButtons,nodes=>nodes.map(el=>({label:el.getAttribute('aria-label'),width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height})));
+                assert.equal(geometry.length,4);assert.ok(geometry.every(g=>g.width>=48&&g.height>=48),JSON.stringify(geometry));
+                const repsBefore=Number(await page.$eval(repsSelector,el=>el.value));
+                const direction=repsBefore<100?'Increase':'Decrease';
+                await page.click(numeric+' [aria-label="'+direction+' reps"]');
+                assert.equal(Number(await page.$eval(repsSelector,el=>el.value)),repsBefore+(direction==='Increase'?1:-1));
+                await page.click(numeric+' [aria-label="'+(direction==='Increase'?'Decrease':'Increase')+' reps"]');
+                assert.equal(Number(await page.$eval(repsSelector,el=>el.value)),repsBefore);
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'physical steppers do not log or edit a set');
+                console.log('M3E_WORKOUT_ACTUAL_STEPPERS',JSON.stringify({geometry,reps:true,sourceUnchanged:true}));
                 console.log('M3E_WORKOUT_NUMERIC_KEYBOARD',JSON.stringify({sameRow:true,doneDismissed:true,sourceUnchanged:true}));
                 await page.click('[data-workout-header-control="options"]');
                 await visible('[data-workout-rest-preferences]');

@@ -46,7 +46,7 @@ import { READINESS_CHOICES, readinessLabel, adjustWorkoutReadiness } from './wor
 import { WorkoutExerciseNav, WorkingSetCountControl, SessionNoteEditor, WorkoutMachineInfoActions, selectNumericInput, dismissWorkoutNumericSelection } from './workout-session-controls.js';
 import { WorkoutRestActions, OriginalRestCard } from './workout-rest-actions.js';
 import { OriginalWorkoutLineup, OriginalWorkoutTimerFace } from './workout-exercise-rail.js';
-import { OriginalSetHeader, OriginalSetControls, OriginalEffortChoices, OriginalWorkoutTools, workoutNumericEnter } from './original-workout-set-table.js';
+import { OriginalSetHeader, OriginalSetControls, OriginalEffortChoices, OriginalWorkoutTools, workoutNumericEnter, useHoldRepeat } from './original-workout-set-table.js';
 import { machineStartingReference, machineHistory, historyForMachineRecommendation, resolveMachineVariant, LEGACY_MACHINE_ID } from './next-engine/machine-instances.js';
 import { chooseWorkoutPhysicalMachine, seedMachineReferenceRows, createWorkoutPhysicalMachine, associateLegacyWorkoutMachine, withGymMachineConfig } from './workout-machine-runtime.js';
 import { useMachineChartScope, MachineChartScopePicker } from './machine-chart-scope.js';
@@ -638,53 +638,7 @@ function keepTitleSeparators(name) {
  *  - `latest` keeps the callback current: the interval closes over the first render's handler
  *    otherwise, so a hold would keep applying the step to a stale set index.
  */
-function useHoldRepeat(fn, { first = 420, fast = 70, slow = 170, rampAfter = 6 } = {}) {
-    const timer = useRef(null);
-    const latest = useRef(fn);
-    latest.current = fn;
-    const stop = () => { if (timer.current) {
-        clearTimeout(timer.current);
-        clearInterval(timer.current);
-        timer.current = null;
-    } };
-    useEffect(() => {
-        const hidden = () => { if (document.visibilityState === "hidden")
-            stop(); };
-        window.addEventListener("blur", stop);
-        document.addEventListener("visibilitychange", hidden);
-        return () => { stop(); window.removeEventListener("blur", stop); document.removeEventListener("visibilitychange", hidden); };
-    }, []);
-    const start = (ev) => {
-        if (ev.button != null && ev.button !== 0)
-            return; // ignore right/middle click
-        stop();
-        latest.current();
-        try {
-            ev.currentTarget.setPointerCapture?.(ev.pointerId);
-        }
-        catch { }
-        let count = 0;
-        timer.current = setTimeout(() => {
-            timer.current = setInterval(() => {
-                count += 1;
-                latest.current();
-                if (count === rampAfter) { // speed up once it's clearly a hold
-                    clearInterval(timer.current);
-                    timer.current = setInterval(() => latest.current(), fast);
-                }
-            }, slow);
-        }, first);
-    };
-    return {
-        onPointerDown: start,
-        onPointerUp: stop,
-        onPointerCancel: stop,
-        onLostPointerCapture: stop,
-        onPointerLeave: stop,
-        onContextMenu: (e) => e.preventDefault(), // long-press otherwise opens the OS menu
-        style: { touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }
-    };
-}
+// Original repeat behavior is shared with the replacement set-entry route.
 /* A stepper button. Exists so useHoldRepeat can be a hook: these render inside `sets.map` inside
    `data.map`, where the number of hook calls changes with the number of sets, so the hook has to sit
    in a component of its own. */

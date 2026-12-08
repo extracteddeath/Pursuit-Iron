@@ -14,12 +14,12 @@ import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/pr
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {WorkoutExerciseRail,OriginalWorkoutLineup,OriginalWorkoutTimerFace} from '../modules/workout-exercise-rail.js';
 import {OriginalRestCard} from '../modules/workout-rest-actions.js';
-import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools,selectNumericInput as selectWorkoutNumericInput,dismissWorkoutNumericSelection,workoutNumericEnter} from '../modules/original-workout-set-table.js';
+import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools,selectNumericInput as selectWorkoutNumericInput,dismissWorkoutNumericSelection,workoutNumericEnter,OriginalActualStepButton} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
 import {OriginalLibraryFilters,OriginalLibraryRows,OriginalLibraryEmpty,OriginalLibraryTools} from '../modules/original-library-surfaces.js';
 import {PlateCalcSheet} from '../modules/loading-calculator.js';
-import {reviewPlateLoading} from './load-inventory.mjs';
+import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
@@ -545,7 +545,28 @@ function WorkoutEffortDraft({initial,palette,busy}){
             'aria-label':'RIR (optional)',disabled:busy,value,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,null,'form'),onChange:e=>setValue(e.target.value)})),
         h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>setValue(String(v))}));
 }
-function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette}){
+function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
+    const known=stock?.unit===unit&&Array.isArray(stock.loads)&&stock.loads.length>0;
+    const step=(button,name,direction)=>{
+        const field=button.closest('form')?.elements.namedItem(name);
+        if(!field||field.disabled||field.readOnly||field.value==='')return;
+        const current=Number(field.value);
+        if(name==='reps'){
+            if(Number.isInteger(current)&&current>=1&&current<=100)field.value=String(Math.max(1,Math.min(100,current+direction)));
+        }else if(known){
+            const n=loadHundredths(current);if(n===null)return;
+            const next=direction>0?nextLoadAbove(stock.loads,n):loadAtOrBelow(stock.loads,n-1);
+            if(next!==null)field.value=String(next/100);
+        }
+    };
+    const controls=(name,title,disabled)=>h('div',{className:'wpb-m3-actual-step-group'},
+        h('span',null,title),h(OriginalActualStepButton,{label:'Decrease '+name,glyph:'−',disabled,onStep:el=>step(el,name,-1)}),
+        h(OriginalActualStepButton,{label:'Increase '+name,glyph:'+',disabled,onStep:el=>step(el,name,1)}));
+    return h('div',{'data-actual-steppers':true,'data-verified-step-stock':known?'yes':'no',className:'wpb-m3-actual-steppers'},
+        controls('load','Weight',busy||readOnlyLoad||!known),controls('reps','Reps',busy),
+        !known&&!readOnlyLoad&&h('p',null,'Weight increments need verified stock. Enter the actual weight directly.'));
+}
+function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock}){
     const optionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
@@ -610,6 +631,7 @@ function WorkoutRow({row,busy,onEvent,activeRow=false,last=null,previous=null,sh
                 'data-icon-only':true,'aria-label':done?'Save actual':'Complete set'},
                 h(done?Pencil:Check,{size:19,strokeWidth:2.5,'aria-hidden':true}))),
         h('div',{className:'wpb-m3-row-details',id:optionsId,hidden:!activeRow&&!optionsOpen},
+            activeRow&&!done&&h(ActualDraftSteppers,{stock:actualStock,unit:row.target.unit,busy,readOnlyLoad:row.kind==='extension'}),
             h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
             h('div',{className:'wpb-m3-set-options'},
                 h('details',null,h('summary',null,'Set feedback'),
@@ -3131,7 +3153,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         editBlocked:row.kind!=='extension'&&active.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId),
                         undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
-                        lastLimited:screen.view.previousActuals?.limited===true}));
+                        lastLimited:screen.view.previousActuals?.limited===true,actualStock:screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId]}));
             }))),
             ))),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),

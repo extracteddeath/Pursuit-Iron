@@ -517,7 +517,7 @@ function reviewGeneratedPairs(week,catalog,kind){
     const before=auditFixedSwapWeek(week,catalog);
     if(!before||before.status!=='pass'||!same(auditBytes(before),auditBytes(week.audit)))return null;
     const candidate=structuredClone(week),pairs=[];
-    const eligible=e=>e.prescription.role==='hypertrophy_isolation'&&!manual(e)&&
+    const eligible=e=>!defs.get(e.exerciseId)?.custom&&e.prescription.role==='hypertrophy_isolation'&&!manual(e)&&
         !e.prescription.advancedTechnique&&!e.prescription.techniqueContext&&!e.prescription.percentageProtocol&&
         !e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
         !e.prescription.restAdjustment&&!week.protectedSlotIds?.includes(e.slotId);
@@ -1482,7 +1482,7 @@ async function reviewPlanOperationOnce(workspace,request){
             return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
         if(!source&&customScope.snapshots&&request.construction.kind==='automatic'){
             const choices=request.construction.input.personalExerciseChoices;
-            if(!['create_program','create_cycle'].includes(op)||preferences.automaticPairing&&preferences.automaticPairing!=='none'||
+            if(!['create_program','create_cycle'].includes(op)||
                 !same(preferences.personalExerciseIds,choices.map(x=>x.exerciseId))||
                 choices.some(x=>reviewGymBinding(workspace,{slotId:'builder:'+x.exerciseId,exerciseId:x.exerciseId}).status!=='gym_binding_ready'))
                 return fail('EXACT_BUILDER_PERSONAL_EQUIPMENT_REQUIRED');

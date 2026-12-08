@@ -73,7 +73,7 @@ export function normalizeBuilderChoices(q){
     const personalExerciseIds=q.personalExerciseIds??[];
     if(!Array.isArray(personalExerciseIds)||personalExerciseIds.length>30||new Set(personalExerciseIds).size!==personalExerciseIds.length||
         personalExerciseIds.some(id=>typeof id!=='string'||!id.startsWith('custom:')||id.length>80)||
-        personalExerciseIds.length&&(q.operation==='create_continuous'||q.automaticPairing&&q.automaticPairing!=='none'||
+        personalExerciseIds.length&&(q.operation==='create_continuous'||
             !q.phases.some(p=>['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(p.phase))))
         return fail('PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED');
     const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,

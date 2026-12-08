@@ -1776,6 +1776,62 @@ export async function runBrowserWorkspacePilot(){
             check(builderUndo.status==='transaction_undone'&&same((await store.read()).plans,builderBase.plans),'personal builder cycle undo');
             personalEvidence.builder={review:true,applied:true,undo:true,recipeReady:true,historyUnchanged:true,weeks:builderPlan.weeks.length,sets:builderPlan.weeks.map(w=>w.audit.workingSets)};
             console.log('M3E_PLANNED_CUSTOM_BUILDER',JSON.stringify(personalEvidence.builder));
+            // Use the real staged form for a separate, genuinely multi-block
+            // cycle. The only seeded state is an ordinary editable draft.
+            const {openBuilderDraftStore}=await import('./browser-builder-draft.mjs');
+            const multiChoices={...draftChoices,name:'Personal mounted cycle',phases:[...draftChoices.phases,{phase:'strength_accumulation',weeks:2}],
+                personalExerciseIds:[],automaticPairing:'ordered_sequence'};
+            const draftStore=openBuilderDraftStore({scope:'personal-builder-multiblock'});
+            check(draftStore.write({choices:multiChoices,lift:null,step:2}),'seed editable personal builder draft');
+            const makeMultiSession=()=>createTrainingScreenSession(controller,{today:()=>personalDate,clock:()=>({timebaseId:'personal-multi',wallMs:personalAt,elapsedMs:0}),newId:()=> 'personal-multi-ui-'+(++visualIds)});
+            let multiSession=makeMultiSession();await multiSession.select(personalPlanId);
+            const renderMulti=key=>personalRoot.render(createElement(RewriteTrainingScreen,{key,session:multiSession,builderDraftStore:draftStore}));
+            const openDraft=async()=>{
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                (await waitPersonal(()=>personalButton('Resume plan draft'),'resume personal cycle draft')).click();
+                await waitPersonal(()=>personalHost.querySelector('[data-builder-personal-exercise]'),'mounted personal options');
+            };
+            renderMulti('personal-multi-first');await openDraft();
+            const checkbox=()=>[...personalHost.querySelectorAll('[data-builder-personal-exercise]')].find(x=>x.dataset.builderPersonalExercise===personalId);
+            const choice=await waitPersonal(checkbox,'registered personal exercise preference');
+            check(!choice.checked&&choice.closest('label').textContent.includes(personalName),'personal option begins unchecked and shows name');
+            choice.click();
+            await waitPersonal(()=>checkbox()?.checked&&draftStore.read()?.choices.personalExerciseIds.includes(personalId),'actual checkbox and persisted draft');
+            const beforeRemount=await store.read();
+            multiSession=makeMultiSession();renderMulti('personal-multi-remount');await openDraft();
+            await waitPersonal(()=>checkbox()?.checked,'personal choice recovered after remount');
+            check(same(beforeRemount,await store.read()),'personal builder draft remount read-only');
+            (await waitPersonal(()=>personalHost.querySelector('[data-builder-go-to="4"]'),'personal builder summary stage')).click();
+            await waitPersonal(()=>personalHost.querySelector('[data-builder-personal-summary]')?.textContent.includes(personalName),'personal name on builder summary');
+            const multiBefore=await store.read();
+            (await waitPersonal(()=>personalButton('Review new plan'),'review actual personal multiblock')).click();
+            await waitPersonal(()=>personalButton('Apply reviewed plan'),'personal multiblock proposal');
+            const proposalRows=[...personalHost.querySelectorAll('[data-reviewed-exercise]')].filter(x=>x.dataset.reviewedExercise===personalId);
+            check(proposalRows.length>0&&proposalRows.every(x=>x.textContent.includes(personalName)),'reviewed personal prescription names');
+            check(same(multiBefore,await store.read()),'personal multi review read-only');
+            (await waitPersonal(()=>personalButton('Cancel review'),'cancel personal cycle review')).click();
+            await waitPersonal(()=>personalButton('Review new plan'),'review cancellation returns to draft');
+            check(same(multiBefore,await store.read())&&draftStore.read()?.choices.personalExerciseIds.includes(personalId),'cancel retains choices and history');
+            personalButton('Review new plan').click();
+            (await waitPersonal(()=>personalButton('Apply reviewed plan'),'approve reviewed personal cycle')).click();
+            await waitPersonal(()=>personalButton('Undo last settings change'),'actual personal multiblock commit');
+            const multiSaved=await store.read(),cycle=multiSaved.plans.find(p=>p.preferences.name===multiChoices.name);
+            check(cycle?.kind==='cycle'&&cycle.weeks.length===4&&new Set(cycle.weeks.map(w=>w.blockId)).size===2&&
+                cycle.weeks.every(w=>w.audit.status==='pass')&&cycle.weeks.some(w=>w.phase==='hypertrophy_accumulation'&&w.sessions.some(s=>s.exercises.some(e=>e.exerciseId===personalId&&w.protectedSlotIds.includes(e.slotId))))&&
+                cycle.weeks.filter(w=>w.phase==='strength_accumulation').every(w=>w.sessions.every(s=>s.exercises.every(e=>e.exerciseId!==personalId))),
+                'actual personal productive block and ordinary strength block audited');
+            const groups=cycle.weeks.flatMap(w=>w.sessions.flatMap(s=>(s.executionGroups??[]).map(g=>({g,s}))));
+            check(groups.length>0&&groups.every(({g,s})=>g.kind==='ordered_sequence'&&g.optionIds.every(id=>s.exercises.find(e=>e.slotId===id)?.exerciseId!==personalId)),'ordinary sequential pairs generated without pairing personal rows');
+            check((await restoreSavedConstruction(cycle,EXERCISES)).status==='saved_construction_ready'&&
+                same(multiSaved.finishedWorkouts,multiBefore.finishedWorkouts)&&same(multiSaved.coachingReceipts,multiBefore.coachingReceipts)&&
+                same(multiSaved.plans.filter(p=>p.id!==cycle.id),multiBefore.plans),'personal multiblock recipe and protected history');
+            (await waitPersonal(()=>personalButton('Undo last settings change'),'undo personal multiblock creation')).click();
+            await waitPersonal(()=>!personalButton('Undo last settings change')&&personalHost.querySelector('main')?.getAttribute('aria-busy')==='false','personal cycle undo settled');
+            check(same((await store.read()).plans,multiBefore.plans)&&same((await store.read()).finishedWorkouts,multiBefore.finishedWorkouts),'personal multiblock undo restores library');
+            check(draftStore.write(null),'remove isolated test draft');
+            personalEvidence.mountedBuilder={checked:true,remount:true,review:true,cancel:true,applied:true,undo:true,recipeReady:true,historyUnchanged:true,
+                phases:[...new Set(cycle.weeks.map(w=>w.phase))],weeks:cycle.weeks.length,sets:cycle.weeks.map(w=>w.audit.workingSets),ordinaryPairs:groups.length,personalUnpaired:true};
+            console.log('M3E_PLANNED_CUSTOM_MULTIBLOCK_BUILDER',JSON.stringify(personalEvidence.mountedBuilder));
         }finally{personalRoot.unmount();personalHost.remove();}
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);

@@ -25,7 +25,8 @@ import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.m
 import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange,reviewLiveSequence} from './session-runtime.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
@@ -699,6 +700,10 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
     if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
         return fail('ISSUED_CALENDAR_LINK_MISSING');
+    if(event.type==='edit_live_sequence'&&event.sequenceChange?.action==='add_superset'){
+        const reviewed=reviewLiveSequence(state,event.sequenceChange,EXERCISES);
+        if(reviewed.status!=='live_sequence_review'||event.approved!==true)return fail(reviewed.reason??'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
+    }
     if(event.type==='edit_manual_warmup'){
         const review=reviewManualWarmupChange(state,event.warmupChange);
         if(review.status!=='manual_warmup_review'||event.approved!==true)return fail(review.reason??'EXPLICIT_MANUAL_WARMUP_APPROVAL_REQUIRED');

@@ -2112,8 +2112,8 @@ export async function runBrowserAutoCoachPilot(){
         const shortBefore=structuredClone(w);
         const shortMovements=['cable_curl','cable_triceps','cable_lateral_raise','cable_fly'];
         const shortMuscles=['biceps','triceps','side_delts','chest'];
-        const shortPrefs={focus:['biceps','triceps'],includeWarmups:false};
-        const shortInput={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],
+        const shortPrefs={focus:['biceps','triceps'],includeWarmups:false,allowSupersets:true};
+        const shortInput={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],allowSupersets:true,
             excludedExerciseIds:[],allowBodyweight:false,
             athleteDoseBounds:shortMuscles.map(m=>({id:'direct.'+m,min:4000,preferred:4000,max:4000,weight:3})),
             phases:[{id:'short-h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
@@ -2139,7 +2139,7 @@ export async function runBrowserAutoCoachPilot(){
         check(gymReviewed.status==='gym_registry_review',JSON.stringify(gymReviewed));
         check((await controller.saveGyms({request:shortGymRequest,review:gymReviewed,approval:approved(gymReviewed)})).status===
             'gym_registry_update_ready','short fixture gym saved');
-        const shortOutcomes=[];let liveOrderEvidence,liveSequenceEvidence;
+        const shortOutcomes=[];let liveOrderEvidence,liveSequenceEvidence,liveSupersetEvidence;
         for(const [index,date] of ['2027-03-16','2027-03-23'].entries()){
             const wall=Date.parse(date+'T15:00Z');
             let sample={timebaseId:'short-'+index,wallMs:wall,elapsedMs:0};
@@ -2220,8 +2220,19 @@ export async function runBrowserAutoCoachPilot(){
                     const unpaired=await store.read();check(same(unpaired.activeWorkout.executionGroups,active.executionGroups)&&same(unpaired.activeWorkout.rows,active.rows),'unpair restores original execution');
                     (await choosePair()).click();(await wait(()=>button('Apply sequential pair change'),'reapply sequence')).click();await unpair();sequencePanel.open=false;
                     liveSequenceEvidence={review:true,cancel:true,applied:true,unpaired:true,reapplied:true,protectedWorkspace:true};
+                    sequencePanel.open=true;
+                    (await wait(()=>sequencePanel.querySelector('[data-live-sequence-slot="'+slots[2]+'"] [data-live-superset-add]:not(:disabled)'),'review compatible live superset')).click();
+                    await wait(()=>host.querySelector('[data-live-sequence-review]')?.textContent.includes('Alternating superset'),'superset review');
+                    const beforeSuperset=await store.read();
+                    (await wait(()=>button('Apply sequential pair change'),'apply alternating superset')).click();
+                    await wait(()=>!host.querySelector('[data-live-sequence-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','superset applied');
+                    const supersetted=await store.read(),ss=supersetted.activeWorkout.executionGroups.find(g=>g.kind==='superset');
+                    check(ss&&same(ss.optionIds,slots.slice(2))&&ss.schedule.recoverySecondsA>=90&&ss.schedule.recoverySecondsB>=90&&same(supersetted.activeWorkout.rows,active.rows)&&same(supersetted.activeWorkout.issuance,active.issuance)&&same(supersetted.plans,beforeSuperset.plans)&&same(supersetted.coachingReceipts,beforeSuperset.coachingReceipts),'live superset preserves exact prescriptions and receipts');
+                    liveSupersetEvidence={review:true,applied:true,protectedWorkspace:true,rounds:ss.schedule.rounds};sequencePanel.open=false;
                 }
-                for(const row of active.rows.filter(r=>r.status==='pending')){
+                const orderedActive=(await store.read()).activeWorkout,executionRows=[],seenGroups=new Set();
+                for(const r of orderedActive.rows){const g=orderedActive.executionGroups.find(g=>g.rowIds.includes(r.id));if(!g)executionRows.push(r);else if(!seenGroups.has(g.id)){seenGroups.add(g.id);executionRows.push(...g.rowIds.map(id=>orderedActive.rows.find(x=>x.id===id)));}}
+                for(const row of executionRows.filter(r=>r.status==='pending')){
                     const form=await wait(()=>rowEl(row.id)?.dataset.rowStatus==='pending'&&rowEl(row.id).querySelector('form button[type=submit]:not(:disabled)')?.form,'log short/full actual');
                     form.elements.reps.value=String(row.target.reps);form.elements.rir.value=String(row.target.rir);
                     sample={...sample,wallMs:sample.wallMs+180000,elapsedMs:sample.elapsedMs+180000};
@@ -2243,9 +2254,10 @@ export async function runBrowserAutoCoachPilot(){
         }
         check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
         check(liveOrderEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='reorder_live_exercises').length===2,'completed order events survive cold replay');liveOrderEvidence.coldRecovery=true;
-        check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence').length===3&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
+        check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action!=='add_superset').length===3&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
+        check(liveSupersetEvidence&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='superset'),'alternating superset survives completed cold replay');liveSupersetEvidence.coldRecovery=true;
         w=coachFinished;
-        return {coachJourney:true,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

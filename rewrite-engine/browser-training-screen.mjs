@@ -793,7 +793,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             let reviewedTarget,reviewedWarmup,reviewedOrder,reviewedSequence;
             if(type==='edit_live_sequence'){
                 if(rowId!==undefined||actual!==undefined||target!==undefined||warmupChange!==undefined||exerciseOrder!==undefined)return refuse('INVALID_LIVE_SEQUENCE_COMMAND');
-                const review=reviewLiveSequence(active,sequenceChange);
+                const review=reviewLiveSequence(active,sequenceChange,EXERCISES);
                 if(review.status!=='live_sequence_review')return review;
                 reviewedSequence=structuredClone(sequenceChange);
             }else if(sequenceChange!==undefined)return refuse('UNEXPECTED_LIVE_SEQUENCE_COMMAND');

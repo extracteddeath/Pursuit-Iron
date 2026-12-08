@@ -10,6 +10,7 @@ import {validIssuedBridge} from './rep-flex.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
+import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
 import {loadHundredths} from './load-inventory.mjs';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection} from './technique-runtime.mjs';
@@ -307,24 +308,45 @@ export function reviewLiveExerciseOrder(state,q){
 // Live sequential pairing uses the existing execution group state machine.
 // A live group never overwrites issuance, and only an untouched live-created
 // group can be removed. Issued groups remain protected.
-export function reviewLiveSequence(state,q){
+export function reviewLiveSequence(state,q,catalog){
     if(state?.status!=='active'||!q||!key(q.slotId)||state.issuance.shortSession||
         state.issuance.temporarySession||state.issuance.interruptionReturn||
         state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
         return refuse('LIVE_SEQUENCE_REQUIRES_ORDINARY_SESSION');
     if(q.action==='remove'&&Object.keys(q).sort().join(',')==='action,slotId'){
         const group=state.executionGroups.find(g=>g.optionIds.includes(q.slotId));
-        if(!group||!state.events.some(e=>e.type==='edit_live_sequence'&&e.sequenceChange?.action==='add'&&group.id==='live-sequence:'+e.id)||
+        if(!group||!state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||
             group.rowIds.some(id=>state.rows.find(r=>r.id===id)?.status!=='pending')||state.timer?.executionGroupId===group.id)
             return refuse('LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
         return {status:'live_sequence_review',action:'remove',group:structuredClone(group)};
     }
-    if(q.action!=='add'||Object.keys(q).sort().join(',')!=='action,slotId')return refuse('INVALID_LIVE_SEQUENCE_CHANGE');
+    if(!['add','add_superset'].includes(q.action)||Object.keys(q).sort().join(',')!=='action,slotId')return refuse('INVALID_LIVE_SEQUENCE_CHANGE');
     // Same eligibility as ordinary live order: adjacent, unstarted, nonpaired
     // isolation rows with no specialty or equipment switch dependencies.
     const order=reviewLiveExerciseOrder(state,{slotId:q.slotId,direction:1});
     if(order.status!=='live_exercise_order_review')return order;
     const i=order.before.indexOf(q.slotId),optionIds=order.before.slice(i,i+2);
+    if(q.action==='add_superset'){
+        if(state.issuance.allowSupersets!==true)return refuse('LIVE_SUPERSETS_NOT_AUTHORIZED');
+        const [a,b]=optionIds.map(id=>state.issuance.exercises.find(e=>e.identity.slotId===id));
+        const [ar,br]=optionIds.map(id=>state.rows.filter(r=>r.identity.slotId===id));
+        if(ar.length<2||ar.length!==br.length||[ar,br].some(rs=>rs.some(r=>r.kind!=='working'||r.target.owner!=='prescription'||
+            r.target.restSeconds!==rs[0].issuedTarget.restSeconds||r.issuedTarget.restSeconds!==rs[0].issuedTarget.restSeconds)))
+            return refuse('LIVE_SUPERSET_REQUIRES_EQUAL_ORDINARY_WORKING_ROWS');
+        const schedule=compilePairSchedule({activeSeconds:a.activeSeconds,restSeconds:ar[0].issuedTarget.restSeconds},
+            {activeSeconds:b.activeSeconds,restSeconds:br[0].issuedTarget.restSeconds},ar.length,20);
+        if(!schedule||schedule.savedSeconds<=0)return refuse('LIVE_SUPERSET_RECOVERY_SCHEDULE_UNAVAILABLE');
+        // The scheduled transaction validates the canonical catalog at
+        // consent time. Replay relies on the immutable issued rows/timing,
+        // not on a potentially updated catalog.
+        if(catalog!==undefined){
+            const reviewed=Array.isArray(catalog)?validateCatalogPairs({allowSupersets:true,pairs:[{id:'live',kind:'superset',optionIds}]},
+                [a,b].map(e=>({id:e.identity.slotId,exerciseId:e.identity.exerciseId,role:e.role})),new Map(catalog.map(e=>[e.id,e]))):null;
+            if(reviewed?.status!=='pairs_ready')return refuse(reviewed?.reason??'LIVE_SUPERSET_CATALOG_REQUIRED');
+        }
+        return {status:'live_sequence_review',action:'add_superset',kind:'superset',optionIds,
+            rowIds:ar.flatMap((r,i)=>[r.id,br[i].id]),schedule};
+    }
     return {status:'live_sequence_review',action:'add',optionIds,
         rowIds:optionIds.flatMap(id=>state.rows.filter(r=>r.identity.slotId===id).map(r=>r.id))};
 }
@@ -505,7 +527,7 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             else{
                 const id='live-sequence:'+event.id;
                 if(!key(id)||next.executionGroups.some(g=>g.id===id))return refuse('LIVE_SEQUENCE_ID_CONFLICT');
-                next.executionGroups.push({id,kind:'ordered_sequence',optionIds:review.optionIds,rowIds:review.rowIds,schedule:null});
+                next.executionGroups.push({id,kind:review.kind??'ordered_sequence',optionIds:review.optionIds,rowIds:review.rowIds,schedule:review.schedule??null});
             }
             break;
         }

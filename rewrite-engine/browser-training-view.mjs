@@ -633,19 +633,22 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
 }
 function LiveSequenceEditor({active,railRows,busy,onApply}){
     const [draft,setDraft]=useState(null),names=new Map(railRows.map(r=>[r.id,r.name]));
-    const review=draft?.revision===active.revision?reviewLiveSequence(active,draft.choice):null;
-    return h('details',{'data-live-sequence-editor':true},h('summary',null,'Edit this workout’s sequential pairs'),
-        h('p',null,'Finish all sets of the first exercise before beginning the second. Normal rest and unequal set counts are retained. No alternating superset or time discount.'),
+    const review=draft?.revision===active.revision?reviewLiveSequence(active,draft.choice,EXERCISES):null;
+    return h('details',{'data-live-sequence-editor':true},h('summary',null,'Edit this workout’s exercise pairs'),
+        h('p',null,'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
         review?.status==='live_sequence_review'?h('div',{'data-live-sequence-review':true},
-            h('p',null,(review.action==='add'?'Pair: ':'Unpair: ')+(review.optionIds??review.group.optionIds).map(id=>names.get(id)).join(' → ')),
+            h('p',null,(review.action==='add'?'Sequential pair: ':review.action==='add_superset'?'Alternating superset: ':'Unpair: ')+(review.optionIds??review.group.optionIds).map(id=>names.get(id)).join(' → ')),
+            review.schedule&&h('p',null,'Transition '+review.schedule.transitionSeconds+' s · recovery A '+review.schedule.recoverySecondsA+' s · recovery B '+review.schedule.recoverySecondsB+' s. Original working targets stay unchanged.'),
             action('Apply sequential pair change',()=>onApply(draft.choice),busy,'primary'),
             action('Cancel sequential pair change',()=>setDraft(null),busy,'text')):
             railRows.map(r=>{
                 const group=active.executionGroups.find(g=>g.optionIds.includes(r.id));
-                const add=reviewLiveSequence(active,{slotId:r.id,action:'add'}),remove=reviewLiveSequence(active,{slotId:r.id,action:'remove'});
+                const add=reviewLiveSequence(active,{slotId:r.id,action:'add'},EXERCISES),remove=reviewLiveSequence(active,{slotId:r.id,action:'remove'},EXERCISES),superset=reviewLiveSequence(active,{slotId:r.id,action:'add_superset'},EXERCISES);
                 return h('div',{key:r.id,'data-live-sequence-slot':r.id},h('p',null,r.name+(group?' · '+label(group.kind):'')),
-                    !group?action('Pair with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add'}}),
-                        busy||add.status!=='live_sequence_review','text',{'data-live-sequence-add':true}):
+                    !group?h('div',null,action('Pair with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add'}}),
+                        busy||add.status!=='live_sequence_review','text',{'data-live-sequence-add':true}),
+                        action('Superset with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add_superset'}}),
+                            busy||superset.status!=='live_sequence_review','text',{'data-live-superset-add':true})):
                         action('Unpair exercises',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'remove'}}),
                             busy||remove.status!=='live_sequence_review','text',{'data-live-sequence-remove':true}));
             }));
@@ -3431,7 +3434,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&h(WorkoutExerciseContext,{exerciseId:id,issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&h(OriginalWorkoutTools,{disabled:busy,tools:[
                         {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:!warmupContext||!warmupStock?.loads?.length,unavailableReason:'Only unstarted ordinary exercises with verified stock support added warm-ups',on:()=>setWarmupEditor({workoutId:active.workoutId,slotId:row.identity.slotId})},
-                        {k:'ss',label:'Superset',icon:Layers,active:!!active.issuance.executionGroups?.some(g=>g.kind==='superset'&&g.optionIds?.includes(row.identity.slotId)),disabled:true,unavailableReason:'Live pairing edits are not yet connected; planned pairs remain protected'},
+                        {k:'ss',label:'Superset',icon:Layers,active:!!active.executionGroups?.some(g=>g.kind==='superset'&&g.optionIds?.includes(row.identity.slotId)),disabled:true,unavailableReason:'Use Edit this workout’s exercise pairs below; planned pairs remain protected'},
                         {k:'pain',label:'Pain check',icon:Activity,on:()=>changePage('Recovery')},
                         {k:'session-note',label:'Session note',icon:Pencil,on:()=>openWorkoutNotes(active.workoutId)},
                         {k:'pin',label:notes.length?'Edit pinned note':'Exercise notes',icon:Pin,hasNote:notes.length>0,on:()=>openWorkoutNotes(active.workoutId,id)},

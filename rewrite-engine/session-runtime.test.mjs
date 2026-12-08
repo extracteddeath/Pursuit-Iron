@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import assert from 'node:assert/strict';
 import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
@@ -257,4 +258,19 @@ test('live sequential pairing keeps unequal issued doses, enforces execution, pr
     assert.deepEqual(restoreWorkout(first).state,first);
     let done=first;for(const id of group.rowIds.slice(1)){const r=done.rows.find(x=>x.id===id);done=apply(done,'complete',{rowId:id,actual:actual(r.target.load,r.target.reps,r.target.rir)});}
     done=apply(done,'finish');const receipts=workoutReceipts(done);assert.equal(receipts.status,'receipts_ready');assert.equal(receipts.receipts.reduce((n,r)=>n+r.plannedWorkingSets,0),5);assert.equal(receipts.warmupReceipts.length,1);assert.deepEqual(restoreWorkout(done).state,done);
+});
+
+
+test('live supersets require permission, exact compatible working rows and alternating recovery',()=>{
+    const initial=start(),s=issueWorkout({...initial.issuance,allowSupersets:true,exercises:initial.issuance.exercises.map(e=>({...e,role:'hypertrophy_isolation',activeSeconds:35,targets:e.targets.filter(t=>t.kind==='working').slice(0,2)}))}).state;
+    const q={slotId:'a',action:'add_superset'},r=reviewLiveSequence(s,q,EXERCISES);assert.equal(r.status,'live_sequence_review',JSON.stringify(r));
+    assert.equal(reviewLiveSequence({...s,issuance:{...s.issuance,allowSupersets:false}},q,EXERCISES).reason,'LIVE_SUPERSETS_NOT_AUTHORIZED');
+    assert.equal(reviewLiveSequence(s,q,[]).reason,'SUPERSET_INELIGIBLE_EXERCISE');
+    assert.equal(reviewLiveSequence({...s,rows:s.rows.slice(0,-1)},q,EXERCISES).reason,'LIVE_SUPERSET_REQUIRES_EQUAL_ORDINARY_WORKING_ROWS');
+    const paired=apply(s,'edit_live_sequence',{approved:true,sequenceChange:q}),g=paired.executionGroups[0];
+    assert.equal(g.kind,'superset');assert.deepEqual(g.rowIds,[s.rows[0].id,s.rows[2].id,s.rows[1].id,s.rows[3].id]);assert.ok(g.schedule.recoverySecondsA>=90&&g.schedule.recoverySecondsB>=90);assert.deepEqual(paired.rows,s.rows);
+    assert.equal(reduceWorkout(paired,event(paired,'complete',{rowId:g.rowIds[1],actual:actual()})).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
+    let done=paired;for(const id of g.rowIds){const row=done.rows.find(x=>x.id===id);done=apply(done,'complete',{rowId:id,actual:actual(row.target.load,row.target.reps,row.target.rir)});}
+    assert.equal(reviewLiveSequence(done,{action:'remove',slotId:'a'}).reason,'LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
+    done=apply(done,'finish');assert.deepEqual(restoreWorkout(done).state,done);assert.equal(workoutReceipts(done).receipts.reduce((n,r)=>n+r.plannedWorkingSets,0),4);
 });

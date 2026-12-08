@@ -1650,6 +1650,7 @@ test('reviewed future topology requires a completed verified automatic recipe an
     assert.equal(next.sessions.length,4);assert.equal(p.preferences.split,'upper_lower');
     assert.equal(p.preferences.musclePriorities.biceps,'high');assert.equal(next.audit.status,'pass');
     assert.ok(next.audit.workingSets>=before.plans[0].weeks.at(-1).audit.workingSets);
+    assert.deepEqual(p.constructionRecipe.input.phases[0].reviewedProductiveContinuation,{policyVersion:'productive-continuation-v1',minimumWorkingSets:before.plans[0].weeks.at(-1).audit.workingSets});
     assert.deepEqual(p.weeks.slice(0,-1),before.plans[0].weeks);assert.deepEqual(applied.workspace.finishedWorkouts,before.finishedWorkouts);
     assert.deepEqual(applied.workspace.coachingReceipts,before.coachingReceipts);
     assert.equal((await restoreSavedConstruction(p,EXERCISES)).status,'saved_construction_ready');

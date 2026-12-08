@@ -1088,7 +1088,8 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     if(baseline.status!=='renewal_review_ready'||baseline.action!=='review_maintain_structure'||baseline.experimentOutcome)
         return fail('FUTURE_TOPOLOGY_DEFERRED_FOR_COACH_REVIEW',{action:baseline.action??null,reason:baseline.reason??null});
     const nextInput={...input,athlete,split:q.split,days:desiredDays.map(d=>({...d,...structuredClone(dayLimits)})),
-        phases:[{...structuredClone(phase),id:request.blockId,weeks:1,allowSplitChangeFromPrevious:topologyChanged}],
+        phases:[{...structuredClone(phase),id:request.blockId,weeks:1,allowSplitChangeFromPrevious:topologyChanged,
+            reviewedProductiveContinuation:{policyVersion:'productive-continuation-v1',minimumWorkingSets:exit.audit.workingSets}}],
         predecessorWeek:exit};
     const built=planAutomaticCycle(nextInput,{allowConstrainedReview:false});
     if(built.status!=='cycle_constructed_for_review'||built.proposal.weeks.length!==1)

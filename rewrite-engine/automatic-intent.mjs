@@ -388,7 +388,17 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
-        const phaseCurve=p.weeks===1?curve(base.entryPermille):base;
+        // A reviewed same-phase continuation is not the start of a new
+        // accumulation ramp. Keep the completed productive dose floor
+        // inside the construction contract, not just in a post-hoc check.
+        const continuation=p.reviewedProductiveContinuation;
+        if(continuation!==undefined&&(!continuation||
+            Object.keys(continuation).sort().join(',')!=='minimumWorkingSets,policyVersion'||
+            continuation.policyVersion!=='productive-continuation-v1'||
+            p.phase!=='hypertrophy_accumulation'||p.weeks!==1||
+            !int(continuation.minimumWorkingSets,1,3600)))
+            return fail('INVALID_PRODUCTIVE_CONTINUATION',p.id);
+        const phaseCurve=continuation?curve(base.exitPermille):p.weeks===1?curve(base.entryPermille):base;
         const recovery=p.phase==='recovery'||p.phase==='peak';
         const doseContinuity=athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
             .map(t=>({id:t.id,permille:recovery?500:p.phase==='strength_accumulation'?
@@ -418,8 +428,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             visits:options.visits,doseCurve:phaseCurve,
             ...(chestTargetCurve?{targetCurves:{'direct.chest':chestTargetCurve}}:{}),
             ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),
-            minimumWorkingSets:0,maximumWorkingSets:3600,
-            minimumPreviousSetRatioPermille:recovery?450:650,
+            minimumWorkingSets:continuation?.minimumWorkingSets??0,maximumWorkingSets:3600,
+            minimumPreviousSetRatioPermille:continuation?1000:recovery?450:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
             recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,

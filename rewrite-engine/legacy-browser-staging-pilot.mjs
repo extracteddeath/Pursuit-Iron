@@ -56,6 +56,8 @@ try{
     if(verifyStartup)for(const route of ['recommended','reviewed-programming']){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         const origin='http://127.0.0.1:'+server.address().port;
+        const startupPageErrors=[];
+        page.on('pageerror',error=>{if(startupPageErrors.length<20)startupPageErrors.push(String(error?.stack??error));});
         const click=async title=>{
             await page.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===t&&!b.disabled),{timeout:30000},title);
             await page.evaluate(t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t&&!b.disabled).click(),title);
@@ -833,7 +835,14 @@ try{
                 const protectedFields=({revision,profileEvents,...rest})=>rest;
                 assert.deepEqual(protectedFields(copied.workspace),protectedFields(finished.workspace));
                 assert.equal(copied.raw,raw);assert.equal(copied.fence,saved.fence);assert.equal(await page.$('[data-copy-archived-goal]'),null);
-                await page.reload({waitUntil:'load'});await navigate(page,'Exercises');
+                // The restore URL refusal was independently verified above. Reopen the
+                // normal activated application for the distinct goal-persistence check.
+                // A successful document load alone does not imply React/authority ready.
+                await page.goto(origin+'/startup/index.html',{waitUntil:'load'});
+                await visible('[data-rewrite-app-shell]');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                assert.deepEqual(await snapshot(),copied,'ordinary cold startup preserves the exact copied-goal workspace');
+                await navigate(page,'Exercises');
                 await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
                 await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
                 if(await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Load verified exercise history'&&!b.disabled)))await click('Load verified exercise history');
@@ -845,7 +854,7 @@ try{
             }
         }catch(e){
             const diagnostic=await page.evaluate(()=>({url:location.href,text:document.body.innerText.slice(-8000)})).catch(()=>null);
-            console.error('REWRITE_AUTOMATIC_UPGRADE_DIAGNOSTIC',JSON.stringify(diagnostic));throw e;
+            console.error('REWRITE_AUTOMATIC_UPGRADE_DIAGNOSTIC',JSON.stringify({...diagnostic,pageErrors:startupPageErrors}));throw e;
         }finally{await context.close();}
     }
     // Independent real IndexedDB runtime and plan transaction journey.

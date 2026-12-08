@@ -785,7 +785,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const active=screen?.view?.activeWorkout;
             if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                 return refuse('WORKOUT_VIEW_STALE');
-            if(!['complete','skip','undo','finish','edit_actual','stop_extensions'].includes(type))
+            if(!['complete','skip','undo','finish','edit_actual','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(type))
                 return refuse('TRAINING_SCREEN_EVENT_UNSUPPORTED');
             const sample=clock(),projection=await controller.reviewClock(sample);
             if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);

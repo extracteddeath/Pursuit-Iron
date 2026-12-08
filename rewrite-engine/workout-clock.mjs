@@ -30,6 +30,30 @@ export function captureWorkoutClock(state,sample){
         timerIdentity:timerIdentity(state),timebaseId:sample.timebaseId,wallMs:sample.wallMs,
         elapsedMs:sample.elapsedMs}};
 }
+// Duration is a read model of the same ordered workout events. No separate
+// persisted stopwatch or tick writes. Recovery excludes the unmeasured gap
+// since the last committed event; reset begins a new measurement epoch.
+export function projectWorkoutDuration(state,logicalNow){
+    if(!state||!Array.isArray(state.events)||!int(state.issuedAt,1,Number.MAX_SAFE_INTEGER)||
+        !int(logicalNow,state.issuedAt,Number.MAX_SAFE_INTEGER))return null;
+    let at=state.issuedAt,ms=0,paused=false,incomplete=false,finished=false;
+    for(const event of state.events){
+        if(finished)break;
+        if(!int(event.at,at,logicalNow))return null;
+        if(event.type==='recover_clock'){
+            if(!paused&&event.at>at)incomplete=true;
+        }else if(!paused)ms+=event.at-at;
+        at=event.at;
+        if(event.type==='pause_workout_duration'){if(paused)return null;paused=true;}
+        if(event.type==='resume_workout_duration'){if(!paused)return null;paused=false;}
+        if(event.type==='reset_workout_duration'){ms=0;incomplete=false;}
+        if(event.type==='finish')finished=true;
+    }
+    if(!paused&&!finished)ms+=logicalNow-at;
+    if(!int(ms,0,Number.MAX_SAFE_INTEGER))return null;
+    return {durationMs:ms,durationPaused:paused,durationIncomplete:incomplete};
+}
+
 export function projectWorkoutClock(state,anchor,sample){
     if(!validState(state)||!validSample(sample)||anchor?.policyVersion!=='elapsed-workout-clock-v1'||
         !validSample(anchor))return fail('INVALID_WORKOUT_CLOCK_SAMPLE');
@@ -41,7 +65,9 @@ export function projectWorkoutClock(state,anchor,sample){
     const elapsed=sample.elapsedMs-anchor.elapsedMs,logicalNow=anchor.lastEventAt+elapsed;
     if(!int(logicalNow,state.lastEventAt,Number.MAX_SAFE_INTEGER-900000))return fail('WORKOUT_CLOCK_RANGE');
     const wallDelta=sample.wallMs-anchor.wallMs,driftMs=wallDelta-elapsed;
-    return {status:'workout_clock_ready',logicalNow,elapsedMs:elapsed,
+    const duration=projectWorkoutDuration(state,logicalNow);
+    if(!duration)return fail('WORKOUT_DURATION_REPLAY_UNRESOLVED');
+    return {status:'workout_clock_ready',logicalNow,elapsedMs:elapsed,...duration,
         remainingSeconds:state.timer?Math.ceil(restRemainingMs(state.timer,logicalNow)/1000):null,
         ...(state.timer?.control?{paused:state.timer.control.pausedRemainingMs!==null}:{}),
         wallDiscontinuity:Math.abs(driftMs)>2000,wallDriftMs:driftMs,

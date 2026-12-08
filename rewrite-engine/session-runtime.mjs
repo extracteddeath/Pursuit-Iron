@@ -1,6 +1,6 @@
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmentSwitches,equipmentActualDependency} from './equipment-switch.mjs';
-import {timerIdentity,restRemainingMs} from './workout-clock.mjs';
+import {timerIdentity,restRemainingMs,projectWorkoutDuration} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
 import {validReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {validLegacyAdvancedIssued} from './legacy-advanced-progression.mjs';
@@ -288,6 +288,19 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
         return ok(next,'HISTORY_ACTUAL_CORRECTED');
     }
     switch(event.type){
+        case 'pause_workout_duration':
+        case 'resume_workout_duration':
+        case 'reset_workout_duration': {
+            const duration=projectWorkoutDuration(state,event.at);
+            if(!duration||event.rowId!==undefined||event.actual!==undefined)
+                return refuse('INVALID_WORKOUT_DURATION_CONTROL');
+            if(event.type==='pause_workout_duration'&&duration.durationPaused||
+                event.type==='resume_workout_duration'&&!duration.durationPaused)
+                return refuse('WORKOUT_DURATION_STATE_CHANGED');
+            // Only the replay event changes. Targets, actuals, rest timer,
+            // execution group and receipts keep their independent owners.
+            break;
+        }
         case 'undo_equipment_switch': {
             const undone=applyEquipmentSwitchUndo(state,event);
             if(undone.status!=='equipment_switch_applied')return refuse(undone.reason);

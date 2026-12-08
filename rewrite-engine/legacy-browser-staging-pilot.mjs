@@ -568,8 +568,24 @@ try{
                 assert.equal(Number(await page.$eval(repsSelector,el=>el.value)),repsBefore+(direction==='Increase'?1:-1));
                 await page.click(numeric+' [aria-label="'+(direction==='Increase'?'Decrease':'Increase')+' reps"]');
                 assert.equal(Number(await page.$eval(repsSelector,el=>el.value)),repsBefore);
+                // Real pointer hold must repeat, and release must stop all repeat
+                // callbacks. Use a bounded disposable draft so the cap cannot mask it.
+                await page.$eval(repsSelector,el=>{el.value='20';});
+                const holdSelector=numeric+' [aria-label="Increase reps"]';
+                const holdButton=await page.waitForSelector(holdSelector,{visible:true});
+                await holdButton.evaluate(el=>el.scrollIntoView({block:'center'}));
+                const holdBox=await holdButton.boundingBox();
+                assert.ok(holdBox,'hold control must be visible');
+                await page.mouse.move(holdBox.x+holdBox.width/2,holdBox.y+holdBox.height/2);
+                await page.mouse.down();
+                try{await page.waitForFunction(selector=>Number(document.querySelector(selector)?.value)>21,{timeout:3000},repsSelector);}
+                finally{await page.mouse.up();}
+                const released=Number(await page.$eval(repsSelector,el=>el.value));
+                await new Promise(resolve=>setTimeout(resolve,350));
+                assert.equal(Number(await page.$eval(repsSelector,el=>el.value)),released,'pointer release stops repeat');
+                await page.$eval(repsSelector,(el,value)=>{el.value=String(value);},repsBefore);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'physical steppers do not log or edit a set');
-                console.log('M3E_WORKOUT_ACTUAL_STEPPERS',JSON.stringify({geometry,reps:true,sourceUnchanged:true}));
+                console.log('M3E_WORKOUT_ACTUAL_STEPPERS',JSON.stringify({geometry,reps:true,hold:true,released,sourceUnchanged:true}));
                 console.log('M3E_WORKOUT_NUMERIC_KEYBOARD',JSON.stringify({sameRow:true,doneDismissed:true,sourceUnchanged:true}));
                 await page.click('[data-workout-header-control="options"]');
                 await visible('[data-workout-rest-preferences]');

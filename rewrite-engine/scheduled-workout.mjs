@@ -692,7 +692,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(prior)return JSON.stringify(prior)===JSON.stringify(event)?
         ready(workspace,'ALREADY_APPLIED'):fail('EVENT_ID_CONFLICT');
     if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
-    if(!clockReviewed&&(workspace.workoutClockAnchor!==undefined||event.type==='recover_clock'))
+    if(!clockReviewed&&(workspace.workoutClockAnchor!==undefined||['recover_clock','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(event.type)))
         return fail('CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
     const state=restored.state,source=planFor(workspace,state.issuance.planId);
     if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');

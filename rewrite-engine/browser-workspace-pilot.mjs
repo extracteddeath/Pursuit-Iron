@@ -661,6 +661,68 @@ export async function runBrowserWorkspacePilot(){
             uiSample=sample(0);
             await waitFor(()=>host.querySelector('[data-workout-session-age="0"]'),'reset disposable sample before continuing the established journey');
             check(same(w,await store.read()),'session age display never writes training state');
+            // Focused replay/clock tests on the actual issued fixture without
+            // modifying the durable journey's time samples or training rows.
+            const {reduceWorkout,restoreWorkout}=await import('./session-runtime.mjs');
+            const {captureWorkoutClock,projectWorkoutClock,projectWorkoutDuration,reviewWorkoutClockRecovery}=await import('./workout-clock.mjs');
+            let durationState=structuredClone(w.activeWorkout);
+            const origin=durationState.issuedAt;
+            const durationEvent=(type,offset,extra={})=>({id:'duration-test-'+durationState.revision,workoutId:durationState.workoutId,
+                expectedRevision:durationState.revision,type,at:origin+offset,...extra});
+            const durationApply=(type,offset,extra={})=>{
+                const e=durationEvent(type,offset,extra),r=reduceWorkout(durationState,e);
+                check(r.status==='session_ready','duration event '+type+': '+r.reason);
+                durationState=r.state;return e;
+            };
+            const pauseEvent=durationApply('pause_workout_duration',10000);
+            check(projectWorkoutDuration(durationState,origin+45000).durationMs===10000,'paused duration excludes break');
+            check(reduceWorkout(durationState,pauseEvent).reason==='ALREADY_APPLIED','duration retry idempotent');
+            check(reduceWorkout(durationState,durationEvent('pause_workout_duration',45000)).reason==='WORKOUT_DURATION_STATE_CHANGED','duplicate pause refused');
+            durationApply('resume_workout_duration',45000);
+            check(projectWorkoutDuration(durationState,origin+50000).durationMs===15000,'resume continues measured duration');
+            durationApply('reset_workout_duration',50000);
+            check(projectWorkoutDuration(durationState,origin+55000).durationMs===5000,'reset creates running measurement epoch');
+            durationApply('pause_workout_duration',55000);
+            durationApply('reset_workout_duration',60000);
+            check(projectWorkoutDuration(durationState,origin+70000).durationPaused&&projectWorkoutDuration(durationState,origin+70000).durationMs===0,'reset while paused stays paused');
+            durationApply('resume_workout_duration',70000);
+            const anchor=captureWorkoutClock(durationState,sample(70000)).anchor;
+            const projected=projectWorkoutClock(durationState,anchor,sample(75000,wall-3600000));
+            check(projected.durationMs===5000&&projected.wallDiscontinuity,'duration uses monotonic time across wall rollback');
+            const newSample=sample(0,wall+600000,'duration-clock-b');
+            check(projectWorkoutClock(durationState,anchor,newSample).status==='workout_clock_unresolved','duration refuses unknown continuity');
+            const recovery=reviewWorkoutClockRecovery(durationState,anchor,newSample,'restart_remaining');
+            check(recovery.status==='workout_clock_recovery_review','duration recovery requires review');
+            durationApply('recover_clock',recovery.at-origin,{recovery,approved:true});
+            const restoredDuration=restoreWorkout(durationState);
+            check(restoredDuration.status==='session_ready'&&same(restoredDuration.state,durationState),'duration cold replay exact');
+            const afterRecovery=projectWorkoutClock(restoredDuration.state,captureWorkoutClock(restoredDuration.state,newSample).anchor,
+                {...newSample,wallMs:newSample.wallMs+4000,elapsedMs:4000});
+            check(afterRecovery.durationMs===4000&&afterRecovery.durationIncomplete,'unknown recovery gap excluded, measurement resumes');
+            check(same(durationState.rows,w.activeWorkout.rows)&&same(durationState.timer,w.activeWorkout.timer),'duration events leave rows and rest unchanged');
+            // Actual screen command/CAS round trip at the current fixture time.
+            // Keep the established later sample sequence unchanged.
+            const durationButton=()=>host.querySelector('[data-workout-duration-state]');
+            const durationTap=async state=>{
+                const control=await waitFor(()=>{const el=durationButton();return el&&!el.disabled?el:null;},'duration control');
+                control.click();
+                await waitFor(()=>durationButton()?.dataset.workoutDurationState===state&&!durationButton().disabled,'duration '+state);
+            };
+            const durationBefore=await store.read();
+            const preservedDraft=loggingForm.elements.reps.value;
+            await durationTap('paused');
+            check((await store.read()).activeWorkout.events.at(-1).type==='pause_workout_duration','actual pause persisted');
+            const reset=host.querySelector('[data-workout-duration-reset]');
+            check(reset,'explicit reset action available');
+            reset.click();
+            await waitFor(()=>!durationButton()?.disabled,'reset persisted');
+            check((await store.read()).activeWorkout.events.at(-1).type==='reset_workout_duration','actual reset persisted');
+            await durationTap('running');
+            w=await store.read();
+            check(w.activeWorkout.events.at(-1).type==='resume_workout_duration'&&same(w.activeWorkout.rows,durationBefore.activeWorkout.rows)&&
+                same(w.activeWorkout.timer,durationBefore.activeWorkout.timer)&&same(w.coachingReceipts,durationBefore.coachingReceipts)&&
+                loggingForm.isConnected&&loggingForm.elements.reps.value===preservedDraft,'duration controls preserve rows, rest, receipts and mounted draft');
+            console.log('M3E_DURABLE_WORKOUT_DURATION',JSON.stringify({pause:true,resume:true,reset:true,recovery:true,rowsUnchanged:true,draftRetained:true}));
             check(!button('Show last performance'),'no duplicate global reference toggle');
             (await waitFor(()=>host.querySelector('.wpb-m3-set-reference-toggle[aria-label="Show previous workout values"]'),'set-table last performance control')).click();
             await waitFor(()=>host.querySelector('[data-last-performance]'),'last-performance display');

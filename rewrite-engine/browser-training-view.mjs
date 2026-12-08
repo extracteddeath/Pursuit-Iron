@@ -2221,10 +2221,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const exactClock=active&&clock?.status==='workout_clock_ready'&&
         clock.workspaceRevision===screen?.workspaceRevision&&clock.workoutRevision===active.revision?clock:null;
     const dueRestAlert=exactClock?.restAlert??null;
-    // The canonical logical clock measures session age, not active lifting
-    // duration. Explicit clock recovery may include an unmeasured break.
-    const sessionAge=exactClock&&Number.isSafeInteger(active?.issuedAt)&&exactClock.logicalNow>=active.issuedAt?
-        Math.floor((exactClock.logicalNow-active.issuedAt)/1000):null;
+    // Canonical measured session duration (includes rest while running).
+    // A reset never changes issuance or historical workout timestamps.
+    const sessionAge=exactClock&&Number.isSafeInteger(exactClock.durationMs)?
+        Math.floor(exactClock.durationMs/1000):null;
+    const durationPaused=exactClock?.durationPaused===true;
+    const durationIncomplete=exactClock?.durationIncomplete===true;
     const ageDigits=sessionAge===null?'—':Math.floor(sessionAge/3600)+':'+String(Math.floor(sessionAge/60)%60).padStart(2,'0')+':'+String(sessionAge%60).padStart(2,'0');
     useEffect(()=>{
         if(!dueRestAlert||!restVibration)return;
@@ -2616,10 +2618,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('h1',{className:'wpb-m3-visually-hidden'},'Workout'),
                 h(UiAction,{variant:'icon',className:'wpb-root-back','data-icon-only':true,'data-workout-header-control':'leave','aria-label':'Leave workout',title:'Leave workout — saved session stays active',disabled:busy,onClick:()=>changePage('Home')},
                     h(X,{size:23,'aria-hidden':true})),
-                h('div',{className:'wpb-m3-session-age','data-workout-session-age':sessionAge??'unavailable',
-                    title:'Time since session start, including breaks. Not measured active training time.',role:'timer','aria-live':'off',
-                    'aria-label':sessionAge===null?'Session time unavailable; clock review required':'Time since session start '+ageDigits},
-                    h(OriginalWorkoutTimerFace,{value:ageDigits})),
+                h('button',{type:'button',className:'wpb-m3-session-age','data-workout-session-age':sessionAge??'unavailable',
+                    'data-workout-duration-state':sessionAge===null?'unavailable':durationPaused?'paused':'running',
+                    'data-workout-duration-incomplete':durationIncomplete?'true':'false',
+                    disabled:busy||sessionAge===null,
+                    title:sessionAge===null?'Clock review required':durationIncomplete?'Measured session duration; unknown clock gap excluded':'Measured session duration, including rest while running',
+                    'aria-label':sessionAge===null?'Session time unavailable; clock review required':(durationPaused?'Resume':'Pause')+' workout duration, '+ageDigits+(durationIncomplete?', unknown clock gap excluded':''),
+                    'aria-pressed':durationPaused,onClick:()=>event(durationPaused?'resume_workout_duration':'pause_workout_duration')},
+                    h(OriginalWorkoutTimerFace,{value:ageDigits}),durationPaused&&h('span',{className:'wpb-m3-duration-symbol','aria-hidden':true},'Ⅱ'),durationIncomplete&&h('span',{className:'wpb-m3-duration-symbol','aria-hidden':true},'*')),
                 h('div',{className:'wpb-m3-workout-header-spacer','aria-hidden':true}),
                 h(UiAction,{variant:'icon','data-icon-only':true,'data-workout-header-control':'focus',disabled:busy,
                     'aria-label':focusMode?'Exit focus mode':'Focus mode','aria-pressed':focusMode,onClick:toggleWorkoutFocus,title:focusMode?'Exit focus mode':'Focus mode'},
@@ -2629,6 +2635,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('summary',{'aria-label':'Workout options','data-workout-header-control':'options',title:'Workout options'},h(MoreHorizontal,{size:22,'aria-hidden':true})),
                     h('div',{className:'wpb-m3-workout-menu-panel'},
                         h('strong',null,'Workout options'),
+                        h('details',{'data-workout-duration-options':true},h('summary',null,'Workout duration'),
+                            h('p',null,'The timer counts session time including rest while running. Reset clears the displayed duration only; sets, rest countdown and session history are unchanged.'+(durationIncomplete?' An unmeasured clock gap was excluded.':'')),
+                            action('Reset workout duration',()=>event('reset_workout_duration'),busy||sessionAge===null,'text',{'data-workout-duration-reset':true})),
                         action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy,'text'),
                         action('Review injuries and recovery',()=>changePage('Recovery'),busy,'text'),
                         h('details',{'data-workout-rest-preferences':true},h('summary',null,'Rest alerts'),

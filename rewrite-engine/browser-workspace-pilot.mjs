@@ -1305,7 +1305,9 @@ export async function runBrowserWorkspacePilot(){
             check(restPreflight.status==='operation_review','manual rest two-movement authority '+JSON.stringify(restPreflight).slice(0,5000));
             check(same(undone,await store.read()),'rest preflight is read only');
             const submitRest=async()=>{
-                const restPanel=await waitOrder(()=>orderHost.querySelector('[data-program-rest-editor]'),'program rest editor');restPanel.open=true;
+                const restPanel=await waitOrder(()=>orderHost.querySelector('[data-program-rest-editor]'),'program rest editor');
+                check(orderHost.querySelectorAll('[data-program-rest-editor]').length===1,'exactly one live rest editor after revision transition');
+                check(restPanel.querySelectorAll('[data-program-rest-slot]').length===originalRows.length,'exactly one rest form per eligible slot');restPanel.open=true;
                 const form=await waitOrder(()=>{const f=orderHost.querySelector('[data-program-rest-slot="'+originalRows[0].slotId+'"]');return f&&f.querySelector('button[type="submit"]:not(:disabled)')&&f.elements.restSeconds&&!f.elements.restSeconds.disabled?f:null;},'enabled ordinary rest form');
                 const field=form.elements.restSeconds;
                 field.value='120';

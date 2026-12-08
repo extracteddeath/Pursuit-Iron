@@ -341,10 +341,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async readHistory({offset=0,archiveOffset=0,limit=20,filter={},timeZone='UTC'}={}){
             if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(archiveOffset)||archiveOffset<0||
                 !Number.isSafeInteger(limit)||limit<1||limit>50)return refused('INVALID_HISTORY_PAGE');
-            if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['from','to','planId'].includes(k)))
+            if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['from','to','planId','exerciseId'].includes(k)))
                 return refused('INVALID_HISTORY_FILTER');
-            const {from='',to='',planId=''}=filter;
-            if(typeof from!=='string'||typeof to!=='string'||typeof planId!=='string'||
+            const {from='',to='',planId='',exerciseId=''}=filter;
+            if(typeof from!=='string'||typeof to!=='string'||typeof planId!=='string'||typeof exerciseId!=='string'||exerciseId.length>160||
                 from&&dayNumber(from)===null||to&&dayNumber(to)===null||from&&to&&from>to||
                 planId.length>160)return refused('INVALID_HISTORY_FILTER');
             let formatter;
@@ -363,8 +363,22 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const historyPlans=[...new Set(ordered.map(s=>s.issuance?.planId).filter(id=>typeof id==='string'))].map(id=>({
                 id,name:w.plans.find(p=>p.id===id)?.preferences?.name??w.plans.find(p=>p.id===id)?.name??id}));
             if(planId&&!historyPlans.some(p=>p.id===planId))return refused('HISTORY_PLAN_UNAVAILABLE');
+            // Use recorded working-row identities as the search index, not
+            // today's catalog or archived legacy guesses. Like date/program
+            // indexes, every returned workout is independently replayed below.
+            const performed=s=>(s.rows??[]).filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual);
+            const movementIndex=new Map();
+            for(const s of ordered){
+                const names=new Map([...(s.issuance?.exercises??[]),...(s.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]));
+                for(const r of performed(s)){
+                    const id=r.identity?.exerciseId;
+                    if(typeof id==='string'&&!movementIndex.has(id))movementIndex.set(id,{id,...(names.has(r.identity.slotId)?{recordedName:names.get(r.identity.slotId)}:{})});
+                }
+            }
+            if(exerciseId&&!movementIndex.has(exerciseId))return refused('HISTORY_EXERCISE_UNAVAILABLE');
             const filtered=ordered.filter(s=>{
                 if(planId&&s.issuance?.planId!==planId)return false;
+                if(exerciseId&&!performed(s).some(r=>r.identity?.exerciseId===exerciseId))return false;
                 if(!from&&!to)return true;
                 const day=civil(s.finishedAt);
                 return day!==null&&(!from||day>=from)&&(!to||day<=to);
@@ -384,7 +398,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(archive.status!=='archived_history_ready')return archive;
             return {status:'training_history_ready',workspaceRevision:w.revision,
                 workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,
-                filter:{from,to,planId},historyPlans,timeZone:formatter.resolvedOptions().timeZone,
+                filter:{from,to,planId,...(exerciseId?{exerciseId}:{})},historyPlans,historyExercises:[...movementIndex.values()],timeZone:formatter.resolvedOptions().timeZone,
                 archive,activeWorkout:!!w.activeWorkout};
         },
         // Dry-run the same historical correction reducer that owns commit.

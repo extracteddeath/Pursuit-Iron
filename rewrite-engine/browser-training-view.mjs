@@ -1983,10 +1983,12 @@ function HistoryCalendarNavigation({history,draft,busy,onRange}){
         action('All dates in selected program',()=>onRange('',''),busy||(!applied.from&&!applied.to&&!draft.from&&!draft.to),'text'));
 }
 function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onNotes}){
-    const [draft,setDraft]=useState(history.filter??{from:'',to:'',planId:''});
-    const applied=history.filter??{from:'',to:'',planId:''};
+    const emptyFilter={from:'',to:'',planId:'',exerciseId:''};
+    const [draft,setDraft]=useState({...emptyFilter,...history.filter});
+    const applied={...emptyFilter,...history.filter};
     const invalid=!!(draft.from&&draft.to&&draft.from>draft.to);
-    const changed=['from','to','planId'].some(key=>draft[key]!==applied[key]);
+    const changed=Object.keys(emptyFilter).some(key=>draft[key]!==applied[key]);
+    const movements=[...(history.historyExercises??[])].sort((a,b)=>(a.recordedName??exerciseName(a.id)).localeCompare(b.recordedName??exerciseName(b.id))||a.id.localeCompare(b.id));
     const update=(key,value)=>setDraft(old=>({...old,[key]:value}));
     const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
         new Date(value).toLocaleString(): 'Date unavailable';
@@ -1996,25 +1998,29 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
     return h('div',{'data-training-history':true},
         section('Completed workouts',h('div',null,
             h(HistoryCalendarNavigation,{history,draft,busy:busy||!!review,onRange:(from,to)=>{
-                const filter={from,to,planId:draft.planId};setDraft(filter);onPage(0,history.archive.offset,filter);
+                const filter={...draft,from,to};setDraft(filter);onPage(0,history.archive.offset,filter);
             }}),
             h('form',{'data-history-filter':true,onSubmit:e=>{e.preventDefault();if(!invalid&&changed&&!busy&&!review)onPage(0,history.archive.offset,draft);}},
                 h('label',null,'From date',h(UiField,{type:'date',value:draft.from,disabled:busy||!!review,onChange:e=>update('from',e.target.value)})),
                 h('label',null,'Through date',h(UiField,{type:'date',value:draft.to,disabled:busy||!!review,onChange:e=>update('to',e.target.value)})),
                 h('label',null,'Program',h(UiField,{as:'select',value:draft.planId,disabled:busy||!!review,onChange:e=>update('planId',e.target.value)},
                     h('option',{value:''},'All programs'),(history.historyPlans??[]).map(p=>h('option',{key:p.id,value:p.id},p.name)))),
+                h('label',null,'Exercise performed',h(UiField,{as:'select',value:draft.exerciseId,disabled:busy||!!review,'data-history-exercise-filter':true,onChange:e=>update('exerciseId',e.target.value)},
+                    h('option',{value:''},'All exercises'),movements.map(m=>h('option',{key:m.id,value:m.id},m.recordedName??exerciseName(m.id))))),
                 invalid&&h('p',{role:'status'},'The through date cannot precede the from date.'),
                 action('Apply history filters',undefined,busy||!!review||invalid||!changed,'tonal',{type:'submit'}),
-                action('Clear history filters',()=>{const empty={from:'',to:'',planId:''};setDraft(empty);onPage(0,history.archive.offset,empty);},busy||!!review||(!changed&&!applied.from&&!applied.to&&!applied.planId),'text',{type:'button'}),
-                h('p',{className:'wpb-rewrite-support'},'Dates use '+(history.timeZone??'UTC')+'. Filters search all verified completed workouts, not the original archive.')),
+                action('Clear history filters',()=>{setDraft(emptyFilter);onPage(0,history.archive.offset,emptyFilter);},busy||!!review||(!changed&&!Object.values(applied).some(Boolean)),'text',{type:'button'}),
+                h('p',{className:'wpb-rewrite-support'},'Dates use '+(history.timeZone??'UTC')+'. Exercise filtering matches recorded performed working sets across equipment, and keeps all rows in each matching workout. Original archive records remain separate.')),
             h('p',{'data-history-match-count':history.total,role:'status'},history.total+' of '+(history.allTotal??history.total)+' completed workouts'),
             history.workouts.length===0&&h('p',null,'No verified completed workouts match this page and filter.'),
             history.workouts.map(w=>h(UiCard,{key:w.workoutId,'data-history-workout':w.workoutId,className:'wpb-rewrite-card'},
                 h('h3',null,label(w.dayId)+' · '+date(w.finishedAt)),
+                h('p',{className:'wpb-rewrite-support'},(history.historyPlans.find(p=>p.id===w.planId)?.name??w.planId)+' · '+w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length+' performed working rows'),
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy),
                 h('details',null,h('summary',null,'View '+w.rows.length+' recorded rows'),
                     w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id},
-                        h('h4',null,(w.customExerciseNames?.[row.identity.slotId]??label(row.identity.exerciseId))+' · '+(row.position??row.kind)),
+                        h('h4',null,(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+(row.position??row.kind)),
+                        h('p',{className:'wpb-rewrite-support'},row.identity.gymId+' / '+row.identity.equipmentInstanceId+' / '+row.identity.attachmentId),
                         h('p',null,'Issued: '+target(row.issuedTarget)),
                         h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+target(row.actual):label(row.status)),
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&h('details',null,

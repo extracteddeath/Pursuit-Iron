@@ -650,3 +650,8 @@ Use the immutable saved plan's personal exercise names in Program order/rest and
 ### Prepared observation charts for Profile and Progress Body
 
 Expose the already-reviewed dated bodyweight and per-site measurement projections as actual time-positioned observation points with explicit date/value range, accessible exact table and separate latest dated observation. No interpolation over missing dates, no inference of observation date from override, no cross-site or unit mixing, no new persistence. Extend actual durable mixed-unit waist measurement fixture before its correction/removal to mount the real Body page and compare each chart point and timestamp against the exact controller projection, exact table, read-only workspace. Prepared while 055cded6 runs; not yet accepted. Preserve production 1111 and PR 1334.
+
+
+### Prepared completed-workout exercise discovery
+
+Add an exact performed working-movement filter to the existing date/program history query, across the complete durable workout index before pagination, with independent replay of every returned workout as before. No matching against original archive or future plan roster, no combining equipment performance, no row removal from matching sessions. Unknown IDs refuse; date jumps retain movement and program, clear resets all. History row labels use immutable recorded personal names, standard catalog labels and explicit equipment identities. Extend actual corrected-history calendar journey with combined movement/program/day filter, exact match count and read-only source. Prepared after b05b5102; no production change, unaccepted.

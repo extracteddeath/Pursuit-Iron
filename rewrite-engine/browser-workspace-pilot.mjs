@@ -3451,6 +3451,23 @@ export async function runBrowserAutoCoachPilot(){
                 await wait(()=>settledHistory(count,'',''),'calendar dates cleared, program retained');
                 check(same(after,await store.read()),'calendar queries never write training or archive');
                 historyCalendarEvidence={day:actualDay,dayCount,month:actualMonth,monthCount,leapMonth:true,dayStep:true,monthStep:true,programRetained:true,sourceUnchanged:true};
+                const moveId=correctedRow.identity.exerciseId;
+                const movementFilter=await wait(()=>host.querySelector('[data-history-exercise-filter]:not(:disabled)'),'recorded exercise history filter');
+                check([...movementFilter.options].some(o=>o.value===moveId),'actual corrected movement in filter');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(movementFilter,moveId);
+                movementFilter.dispatchEvent(new Event('change',{bubbles:true}));
+                (await wait(()=>button('Apply history filters'),'apply movement filter')).click();
+                const matched=actualPlanWorkouts.filter(w=>w.rows.some(r=>r.kind==='working'&&r.status==='performed'&&r.actual&&r.identity.exerciseId===moveId));
+                await wait(()=>settledHistory(matched.length,'','')&&host.querySelector('[data-history-exercise-filter]').value===moveId,'combined program and exercise filter');
+                check(matched.length>0&&[...host.querySelectorAll('[data-history-workout]')].every(e=>matched.some(w=>w.workoutId===e.dataset.historyWorkout)),'all displayed workouts match performed movement');
+                await chooseCalendar('[data-history-calendar-day]',actualDay);
+                (await wait(()=>button('Show calendar day'),'calendar day with movement')).click();
+                await wait(()=>settledHistory(matched.filter(w=>localDate(w.finishedAt)===actualDay).length,actualDay,actualDay)&&host.querySelector('[data-history-exercise-filter]').value===moveId,'calendar retains exercise and program');
+                (await wait(()=>button('All dates in selected program'),'clear calendar dates with movement')).click();
+                await wait(()=>settledHistory(matched.length,'','')&&host.querySelector('[data-history-exercise-filter]').value===moveId,'clear dates retains movement');
+                const missing=await controller.readHistory({filter:{exerciseId:'absent-verified-movement-id'}});
+                check(missing.reason==='HISTORY_EXERCISE_UNAVAILABLE'&&same(after,await store.read()),'invalid movement refused and all history reads are read only');
+                historyCalendarEvidence.exerciseFilter={exactMovement:true,combinedProgram:true,calendarRetained:true,invalidRefused:true,readOnly:true,matched:matched.length};
                 const dateFields=host.querySelectorAll('[data-history-filter] input[type=date]');
                 for(const field of dateFields){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'2099-01-01');field.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(resolve=>requestAnimationFrame(resolve));}
                 (await wait(()=>button('Apply history filters'),'apply empty future date range')).click();

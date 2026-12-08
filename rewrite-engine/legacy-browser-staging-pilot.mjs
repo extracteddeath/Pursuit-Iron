@@ -1046,6 +1046,8 @@ try{
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);assert.equal(result.M3E_ARCHIVED_CYCLE_COMPARISON?.writes,0);
         console.log('M3E_ARCHIVED_CYCLE_COMPARISON',JSON.stringify(result.M3E_ARCHIVED_CYCLE_COMPARISON));
+        assert.equal(result.M3E_HISTORY_CALENDAR?.exerciseFilter?.calendarRetained,true);assert.equal(result.M3E_HISTORY_CALENDAR?.exerciseFilter?.readOnly,true);
+        console.log('M3E_HISTORY_EXERCISE_FILTER',JSON.stringify(result.M3E_HISTORY_CALENDAR.exerciseFilter));
         assert.equal(result.M3E_FUTURE_EXERCISE_ELIGIBILITY?.sourceUnchanged,true);assert.equal(result.M3E_FUTURE_EXERCISE_ELIGIBILITY?.discard,true);
         console.log('M3E_FUTURE_EXERCISE_ELIGIBILITY',JSON.stringify(result.M3E_FUTURE_EXERCISE_ELIGIBILITY));
         assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.sourceUnchanged,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.navigation,true);

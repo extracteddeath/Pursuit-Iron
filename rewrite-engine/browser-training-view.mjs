@@ -760,7 +760,7 @@ function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onC
         h('h3',null,'Add exercise to this workout'),
         h('p',null,'Extra work is recorded separately from your original program. Only exact saved equipment and an audited session are eligible.'),
         review?h('div',{'data-live-addition-review':true},
-            h('p',null,exerciseName(review.identity.exerciseId)+' · '+review.identity.gymId+' / '+review.identity.equipmentInstanceId+' / '+review.identity.attachmentId),
+            h('p',null,(review.customCatalog?.entry.name??exerciseName(review.identity.exerciseId))+' · '+review.identity.gymId+' / '+review.identity.equipmentInstanceId+' / '+review.identity.attachmentId),
             h('p',null,review.choice.sets+' × '+review.choice.reps+' at '+review.choice.load+' '+review.choice.unit+' · '+review.choice.rir+' RIR'),
             h('p',null,'Weekly planned plus added working sets '+review.audit.beforeSets+' → '+review.audit.afterSets+' · estimated session '+Math.ceil(review.audit.beforeSeconds/60)+' → '+Math.ceil(review.audit.afterSeconds/60)+' min.'),
             h('p',null,'Manual addition. Actual records count; this is not an automatic progression exposure.'),
@@ -1010,7 +1010,7 @@ function PerformancePanel({dashboard,busy,onScope}){
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
     const [scopeSearch,setScopeSearch]=useState('');
     const terms=scopeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const scopeText=v=>exerciseName(v.exerciseId)+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit;
+    const scopeText=v=>(v.exerciseName??exerciseName(v.exerciseId))+(v.customArchived?' (archived)':'')+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit;
     const matchingScopes=d.scopes.filter(v=>terms.every(term=>scopeText(v).toLowerCase().includes(term)));
     // Keep an existing selected scope visible even when the search excludes it.
     const retainedScope=s&&!matchingScopes.some(v=>v.id===s.id)?s:null;
@@ -1425,7 +1425,7 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
                 h(InventoryEditor,{stock:s,disabled:locked,onChange:inventory=>patch({...g,stocks:g.stocks.map(x=>x.id===s.id?{...s,inventory}:x)})}))),
             h(AddStockForm,{disabled:locked,onAdd:s=>patch({...g,stocks:[...g.stocks,s]})}),
             h('h3',null,'Movement-specific equipment'),
-            g.movements.map(m=>h('details',{key:m.exerciseId},h('summary',null,label(m.exerciseId)+' · '+m.variants.length+' variants'),
+            g.movements.map(m=>h('details',{key:m.exerciseId},h('summary',null,(d.customMovementNames?.find(x=>x.id===m.exerciseId)?.name??label(m.exerciseId))+(d.customMovementNames?.find(x=>x.id===m.exerciseId)?.archived?' (archived)':'')+' · '+m.variants.length+' variants'),
                 m.variants.map(v=>h(EquipmentVariant,{key:v.id,variant:v,movement:m,gym:g,disabled:locked,
                     onChange:next=>updateVariant(m,next),onDefault:()=>patch({...g,movements:g.movements.map(x=>x.exerciseId===m.exerciseId?{...m,defaultId:v.id}:x)})})))),
             h(AddMachineForm,{key:g.id,gym:g,disabled:locked,customMovements:d.customMovements??[],onAdd:(exerciseId,v)=>{
@@ -1879,7 +1879,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy),
                 h('details',null,h('summary',null,'View '+w.rows.length+' recorded rows'),
                     w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id},
-                        h('h4',null,label(row.identity.exerciseId)+' · '+(row.position??row.kind)),
+                        h('h4',null,(w.customExerciseNames?.[row.identity.slotId]??label(row.identity.exerciseId))+' · '+(row.position??row.kind)),
                         h('p',null,'Issued: '+target(row.issuedTarget)),
                         h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+target(row.actual):label(row.status)),
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&h('details',null,

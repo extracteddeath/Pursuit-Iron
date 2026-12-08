@@ -1602,7 +1602,41 @@ export async function runBrowserWorkspacePilot(){
             check(volume.loggedVolume?.status==='ready'&&volume.loggedVolume.direct.some(x=>x.id==='direct.biceps'&&x.sets>=2),'custom verified volume projection');
             const scope=JSON.stringify([exerciseId,'g',variant,'none','lb']),records=await controller.readPerformanceDashboard({scope});
             check(records.status==='performance_dashboard_ready'&&records.selected?.id===scope&&records.records.heaviestLoad?.value===2500&&records.records.heaviestLoad?.workoutId===fixtureId+'-workout'&&records.records.workingSets?.value===2,'custom exact performance scope (hundredths of receipt unit) '+JSON.stringify({selected:records.selected,records:records.records,reason:records.reason}));
-            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true};
+            check(records.selected.exerciseName==='Personal dumbbell curl'&&records.selected.customArchived===false,'custom current name in exact performance scope');
+            const originalHistory=await controller.readHistory({filter:{planId:fixtureId}});
+            check(originalHistory.status==='training_history_ready'&&originalHistory.workouts[0].customExerciseNames[addedSlot]==='Personal dumbbell curl','completed history uses issued snapshot name');
+            let profileState=finishedState,previous=entry.definition.eventId;
+            for(const [suffix,name,archived] of [['rename','Renamed personal curl',false],['archive','Renamed personal curl',true]]){
+                addClock={...addClock,wallMs:addClock.wallMs+1000,elapsedMs:addClock.elapsedMs+1000};
+                const preview=await controller.reviewProfileChange({workspaceRevision:profileState.revision,id:fixtureId+'-'+suffix,at:addClock.wallMs,type:'custom_exercise',previousEventId:previous,value:{exerciseId,name,baseExerciseId:'db_curl',notes:'Exact custom setup',archived}});
+                check(preview.status==='profile_change_review','custom history lifecycle review '+JSON.stringify(preview));
+                check((await controller.saveProfileEvent(preview.proposal.request)).status==='profile_event_ready','custom history lifecycle commit');
+                profileState=await store.read();previous=preview.proposal.request.event.id;
+                const renamed=await controller.readPerformanceDashboard({scope,volumeAsOf:addClock.wallMs,catalog:EXERCISES});
+                check(renamed.selected?.id===scope&&renamed.selected.exerciseName===name&&renamed.selected.customArchived===archived&&same(renamed.records,records.records)&&same(renamed.loggedVolume,volume.loggedVolume),'rename/archive preserves scoped actual records and dose');
+                const historical=await controller.readHistory({filter:{planId:fixtureId}});
+                check(same(historical.workouts,originalHistory.workouts),'rename/archive preserves executed snapshot display');
+                const gymView=await controller.readGyms();
+                check(gymView.customMovementNames.some(x=>x.id===exerciseId&&x.name===name&&x.archived===archived)&&gymView.customMovements.some(x=>x.id===exerciseId)===!archived,'archive hides new equipment registration only');
+                check(same(profileState.plans,finishedState.plans)&&same(profileState.finishedWorkouts,finishedState.finishedWorkouts)&&same(profileState.coachingReceipts,finishedState.coachingReceipts)&&same(profileState.gymRegistry,finishedState.gymRegistry),'custom rename/archive preserves all training and gym records');
+            }
+            const historyHost=document.createElement('div');document.body.append(historyHost);const historyRoot=createRoot(historyHost);
+            const historyWait=async(fn,msg)=>{const until=globalThis.performance.now()+10000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+historyHost.innerText.slice(-5000));};
+            try{
+                const historySession=makeAddSession();await historySession.select(fixtureId);
+                historyRoot.render(createElement(RewriteTrainingScreen,{session:historySession}));
+                await historyWait(()=>historyHost.querySelector('main')?.getAttribute('aria-busy')==='false','custom history mounted');
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Progress');
+                const select=await historyWait(()=>historyHost.querySelector('[data-performance-scope]:not(:disabled)'),'custom Progress scope');
+                check([...select.options].some(o=>o.value===scope&&o.textContent.includes('Renamed personal curl (archived)')),'archived custom scope visible by current name');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,scope);select.dispatchEvent(new Event('change',{bubbles:true}));
+                await historyWait(()=>historyHost.querySelector('[data-performance-scope]')?.value===scope&&historyHost.querySelector('[data-performance-metric="heaviestLoad"]'),'custom record visible');
+                const search=historyHost.querySelector('[data-performance-scope-search] input');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'Renamed personal curl');search.dispatchEvent(new Event('input',{bubbles:true}));
+                await historyWait(()=>historyHost.querySelector('[data-performance-search-count="1"]'),'custom current name searchable');
+                check(same(profileState,await store.read()),'custom progress selection and search read only');
+            }finally{historyRoot.unmount();historyHost.remove();}
+            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true,currentName:true,archivedScope:true,immutableSnapshotName:true,searchable:true};
             console.log('M3E_CUSTOM_EXERCISE_EXECUTION',JSON.stringify(customAdditionEvidence));
         }else liveAdditionEvidence=evidence;
         }

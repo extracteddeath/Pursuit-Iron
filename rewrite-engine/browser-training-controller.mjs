@@ -257,14 +257,17 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read();
             const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
             if(performance.status!=='performance_review')return performance;
+            const profileIndex=trainingProfileIndex(w.profileEvents);
+            if(profileIndex.status!=='training_profile_index_ready')return profileIndex;
+            const customNames=new Map(profileIndex.customExercises.map(d=>[d.exerciseId,d]));
             const scopes=Object.keys(performance.records).sort().map(id=>{
                 const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(id);
-                return {id,exerciseId,gymId,equipmentInstanceId,attachmentId,unit};
+                const custom=customNames.get(exerciseId);
+                return {id,exerciseId,gymId,equipmentInstanceId,attachmentId,unit,
+                    ...(custom?{exerciseName:custom.name,customArchived:custom.archived}: {})};
             });
             if(scope!==null&&!scopes.some(s=>s.id===scope))return refused('PERFORMANCE_SCOPE_UNAVAILABLE');
             const selected=scope===null?null:scopes.find(s=>s.id===scope);
-            const profileIndex=trainingProfileIndex(w.profileEvents);
-            if(profileIndex.status!=='training_profile_index_ready')return profileIndex;
             const exerciseGoal=selected?profileIndex.exerciseGoals.find(g=>g.scope===scope)??null:null;
             const archiveGoals=await readArchivedExerciseGoals(w);
             const legacyGoals=archiveGoals.status==='archived_exercise_goals_ready'?archiveGoals.goals:[];
@@ -366,7 +369,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const state=r.state;
                 workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,
-                    completedDate:civil(state.finishedAt),rows:clone(state.rows)});
+                    completedDate:civil(state.finishedAt),rows:clone(state.rows),
+                    customExerciseNames:Object.fromEntries((state.liveAddedExercises??[]).filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]))});
             }
             const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit});
             if(archive.status!=='archived_history_ready')return archive;
@@ -776,7 +780,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewLiveExerciseAddition(request){return reviewScheduledLiveExerciseAddition(await store.read(),clone(request));},
         async reviewEquipmentSwitchUndo(request){return reviewScheduledEquipmentSwitchUndo(await store.read(),clone(request));},
         async reviewEquipmentSwitch(request){return reviewScheduledEquipmentSwitch(await store.read(),clone(request));},
-        async readGyms(){const w=await store.read(),r=readGymRegistry(w);return r.status==='gym_registry_ready'?{...r,customMovements:(liveCustomExerciseSnapshots(w)??[]).map(s=>({id:s.entry.id,name:s.entry.name}))}:r;},
+        async readGyms(){const w=await store.read(),r=readGymRegistry(w);if(r.status!=='gym_registry_ready')return r;
+            const profile=trainingProfileIndex(w.profileEvents);
+            if(profile.status!=='training_profile_index_ready')return profile;
+            return {...r,customMovements:(liveCustomExerciseSnapshots(w)??[]).map(s=>({id:s.entry.id,name:s.entry.name})),
+                customMovementNames:profile.customExercises.map(d=>({id:d.exerciseId,name:d.name,archived:d.archived}))};},
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},

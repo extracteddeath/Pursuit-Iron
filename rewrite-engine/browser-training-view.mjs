@@ -2176,7 +2176,7 @@ function FuturePhaseStrategyEditor({plan,busy,onReview}){
     const eligible=plan.constructionRecipe?.kind==='automatic';
     return h('details',{'data-phase-strategy-editor':true},h('summary',null,'Future phase strategy'),
         h('p',null,'Set the training goal and minimum productive block lengths. Current workouts are unchanged. Coach still requires completed comparable training, phase permission and readiness before proposing a new block.'),
-        plan.customCatalogSnapshots&&h('p',null,'Unpaired personal programs can review a powerbuilding strength block. Peak and subsequent cross-phase renewal require further support; select at least two peak weeks.'),
+        plan.customCatalogSnapshots&&h('p',null,'Unpaired personal programs can review a powerbuilding rotation. Use at least two peak weeks so the next productive block has comparable completed evidence.'),
         !eligible?h('p',null,'A verified automatic construction recipe is required.'):
         h('form',{onSubmit:e=>{e.preventDefault();if(valid&&changed&&!busy)onReview({kind:'configure_phase_strategy',phaseStrategy:{goal,
             phases:choice.phases.map(p=>({phase:p.phase,weeks:weeks[p.phase]}))}});}},

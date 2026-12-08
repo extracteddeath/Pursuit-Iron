@@ -116,9 +116,12 @@ export function reviewedPersonalRecoveryRow(productive,recovery){
 // phase's effort curve. Verify the full ordinary destination prescription
 // independently of the allocator; do not accept manually owned changes.
 export function reviewedPersonalStrengthRow(source,sourceWeek,target,targetWeek,blockWeeks,entry){
+    const destination=targetWeek.phase,sourcePhase=sourceWeek.phase;
+    const validTransition=sourcePhase==='hypertrophy_accumulation'&&destination==='strength_accumulation'||
+        sourcePhase==='strength_accumulation'&&['peak','hypertrophy_accumulation'].includes(destination);
+    const sets=destination==='peak'?Math.max(2,Math.ceil(source?.sets*.67)):source?.sets;
     if(!entry||entry.id!==source?.exerciseId||!isPersonalSelection(source,sourceWeek)||
-        sourceWeek.phase!=='hypertrophy_accumulation'||targetWeek.phase!=='strength_accumulation'||
-        target.slotId!==source.slotId||target.exerciseId!==source.exerciseId||target.sets!==source.sets||
+        !validTransition||target.slotId!==source.slotId||target.exerciseId!==source.exerciseId||target.sets!==sets||
         target.sets<2||target.activeSeconds!==source.activeSeconds||target.setupSeconds!==source.setupSeconds||
         !source.prescription.effortContext)return false;
     const p=visitPrescription(entry,'hypertrophy_isolation',targetWeek.phase,targetWeek.weekInBlock,blockWeeks,source.prescription.effortContext);
@@ -165,16 +168,24 @@ export function validPlannedCustomRows(plan){
     };
     const reviewedStrength=({w,s,e})=>{
         const block=history.filter(p=>p.blockId===w.blockId),decision=block[0]?.coachPhaseDecision,
-            prior=history[history.indexOf(block[0])-1],source=prior?.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(x=>x.slotId===e.slotId);
-        return !!plan.continuous&&decision?.policyVersion==='coach-phase-decision-v1'&&
-            decision.sourceWeekId===prior?.id&&prior.status==='completed'&&decision.fromPhase==='hypertrophy_accumulation'&&
-            decision.nextPhase==='strength_accumulation'&&prior.sessions.every(d=>!d.executionGroups?.length)&&
-            !s.executionGroups?.length&&isPersonalSelection(e,w)&&
+            boundary=history[history.indexOf(block[0])-1];
+        if(!plan.continuous||decision?.policyVersion!=='coach-phase-decision-v1'||
+            decision.sourceWeekId!==boundary?.id||boundary.status!=='completed'||decision.fromPhase!==boundary.phase||
+            decision.nextPhase!==w.phase||boundary.sessions.some(d=>d.executionGroups?.length)||
+            s.executionGroups?.length||!isPersonalSelection(e,w))return false;
+        // Restoration is based on the last completed productive strength
+        // block, never on the temporarily tapered personal dose.
+        const prior=boundary.phase==='peak'&&w.phase==='hypertrophy_accumulation'?
+            history.slice(0,history.findIndex(p=>p.blockId===boundary.blockId)).findLast(p=>p.phase!=='recovery'):boundary;
+        const source=prior?.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(x=>x.slotId===e.slotId);
+        return !!prior&&prior.status==='completed'&&prior.sessions.every(d=>!d.executionGroups?.length)&&
             reviewedPersonalStrengthRow(source,prior,e,w,block.length,catalog.get(e.exerciseId));
     };
     return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&
-        (['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)||w.phase==='recovery'&&reviewedRecovery({w,s,e})||
-            w.phase==='strength_accumulation'&&reviewedStrength({w,s,e}))&&
+        (['foundation','mixed_accumulation'].includes(w.phase)||
+            w.phase==='hypertrophy_accumulation'&&(history.find(p=>p.blockId===w.blockId)?.coachPhaseDecision?.fromPhase!=='peak'||reviewedStrength({w,s,e}))||
+            w.phase==='recovery'&&reviewedRecovery({w,s,e})||
+            ['strength_accumulation','peak'].includes(w.phase)&&reviewedStrength({w,s,e}))&&
         e.prescription?.role==='hypertrophy_isolation'&&['double','dynamic'].includes(e.prescription.progressionMethod)&&
         !e.prescription.advancedTechnique&&!e.prescription.strengthScheme&&!e.prescription.percentageProtocol&&
         !e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&!e.prescription.straightCurve&&

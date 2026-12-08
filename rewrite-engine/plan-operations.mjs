@@ -1442,7 +1442,8 @@ async function reviewPlanOperationOnce(workspace,request){
             ['hypertrophy','powerbuilding'].includes(source.preferences.goal)&&request.construction?.kind==='automatic';
         if(customPhaseAction){
             const exit=source.weeks.at(-1),saved=await restoreSavedConstruction(source,request.construction.input.catalog);
-            if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||exit.phase!=='hypertrophy_accumulation'||
+            if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||
+                !(source.preferences.goal==='hypertrophy'?exit.phase==='hypertrophy_accumulation':['hypertrophy_accumulation','strength_accumulation','peak'].includes(exit.phase))||
                 source.preferences.goal==='powerbuilding'&&exit.sessions.some(s=>s.executionGroups?.length)||
                 request.recoveryConstraints!==undefined||request.restorationConstraints!==undefined)
                 return fail('PERSONAL_PHASE_EXACT_PRODUCTIVE_REVIEW_REQUIRED');
@@ -1938,8 +1939,8 @@ async function reviewPlanOperationOnce(workspace,request){
                     return fail('RENEWED_PREFIX_COPY_PROTOCOL_REVIEW_REQUIRED',w.id);
             }
         }
-        const personalStrength=customPhaseAction&&phaseSelection?.fromPhase==='hypertrophy_accumulation'&&
-            phaseSelection.nextPhase==='strength_accumulation'?{weeks:phaseSelection.weeks,catalog:constructionInput.catalog}:null;
+        const personalStrength=customPhaseAction&&source.preferences.goal==='powerbuilding'&&phaseSelection&&
+            phaseSelection.fromPhase!==phaseSelection.nextPhase?{weeks:phaseSelection.weeks,catalog:constructionInput.catalog}:null;
         const result=request.construction.kind==='automatic'?
             planAutomaticCycle(constructionInput,{allowConstrainedReview:!source&&['create_program','create_cycle','create_continuous'].includes(op),
                 ...(personalStrength?{personalPhaseSource:constructionInput.predecessorWeek}:{})}):planCycle(constructionInput);
@@ -2100,7 +2101,18 @@ async function reviewPlanOperationOnce(workspace,request){
                 preservesExplicitSlotLocks:true};
             for(const w of appended){
                 const prior=source.weeks.at(-1),baseline=constructionInput.predecessorWeek;
-                const conflict=checkProtection(prior,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength)||
+                // A peak-exit personal prescription must match the verified
+                // productive baseline, not the taper. Preserve every other
+                // protected row from the peak exit through the normal gate.
+                const restorePersonal=personalStrength&&prior.phase==='peak'&&w.phase==='hypertrophy_accumulation';
+                const protectedPrior=restorePersonal?{...prior,protectedSlotIds:prior.protectedSlotIds.filter(id=>{
+                    const row=bySlot(prior).get(id),productive=bySlot(baseline).get(id);
+                    return !(row&&productive&&row.dayId===productive.dayId&&isPersonalSelection(row.exercise,prior)&&
+                        reviewedPersonalStrengthRow(productive.exercise,baseline,row.exercise,prior,
+                            source.weeks.filter(x=>x.blockId===prior.blockId).length,constructionInput.catalog.find(e=>e.id===row.exercise.exerciseId))&&
+                        isPersonalSelection(productive.exercise,baseline));
+                })}:prior;
+                const conflict=checkProtection(protectedPrior,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength)||
                     checkProtection(baseline,w,null,null,queuedMethod,reviewedPairDoseChange,customRecoveryAction,personalStrength);
                 if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',{week:w.id,conflict});
                 w.protectedSlotIds=[...new Set([...protectedSlots(prior,queuedMethod),...protectedSlots(baseline,queuedMethod)])].sort(order);

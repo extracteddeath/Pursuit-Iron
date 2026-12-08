@@ -169,6 +169,9 @@ export function compileCoachPhase({plan,receipts,asOf,template,finishedWorkouts}
     const next={...structuredClone(phase),phase:selection.nextPhase,weeks:selection.weeks,reviewedRestChoices,suspendedAmplifiers,
         anchors:nextAnchors,allowSplitChangeFromPrevious:false};
     delete next.progressionContexts; // future phase does not own verified load/effort evidence
+    // A same-phase one-week productive floor is not a cross-phase curve.
+    // The next phase is constrained by its own audited phase policy.
+    delete next.reviewedProductiveContinuation;
     return {status:'phase_compiled',input:{...structuredClone(template),phases:[next]},
         evidence:{...selection,reviewedRestChoices,suspendedAmplifiers,action:'review_next_phase'}};
 }

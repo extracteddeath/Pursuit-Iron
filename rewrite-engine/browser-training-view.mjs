@@ -2102,6 +2102,30 @@ function FutureTopologyEditor({plan,busy,onReview}){
             changed&&action('Reset topology choices',()=>{setSplit(original.split);setDays(original.days);setPriorities({...original.musclePriorities});setAnchorDays(originalDays);},busy,'text',{type:'button'}),
             action('Review future programming',undefined,busy||!completed||!changed||!choices.includes(days)||!mappingValid,'tonal',{type:'submit'})));
 }
+function FuturePhaseStrategyEditor({plan,busy,onReview}){
+    const options=coachPhaseOptions(),current=plan.weeks.at(-1)?.phase;
+    const original=plan.preferences.goal??'manual',saved=plan.preferences.phaseStrategy?.weeksByPhase??{};
+    const [goal,setGoal]=useState(original),[weeks,setWeeks]=useState(()=>({...saved}));
+    const choice=options.find(o=>o.goal===goal),valid=choice&&choice.phases.some(p=>p.phase===current)&&
+        choice.phases.every(p=>Number.isInteger(weeks[p.phase])&&weeks[p.phase]>=p.minWeeks&&weeks[p.phase]<=p.maxWeeks);
+    const changed=goal!==original||!!choice&&choice.phases.some(p=>weeks[p.phase]!==saved[p.phase]);
+    const choose=v=>{const c=options.find(o=>o.goal===v);setGoal(v);setWeeks(Object.fromEntries((c?.phases??[]).map(p=>
+        [p.phase,saved[p.phase]>=p.minWeeks&&saved[p.phase]<=p.maxWeeks?saved[p.phase]:p.minWeeks])));};
+    const eligible=plan.constructionRecipe?.kind==='automatic';
+    return h('details',{'data-phase-strategy-editor':true},h('summary',null,'Future phase strategy'),
+        h('p',null,'Set the training goal and minimum productive block lengths. Current workouts are unchanged. Coach still requires completed comparable training, phase permission and readiness before proposing a new block.'),
+        !eligible?h('p',null,'A verified automatic construction recipe is required.'):
+        h('form',{onSubmit:e=>{e.preventDefault();if(valid&&changed&&!busy)onReview({kind:'configure_phase_strategy',phaseStrategy:{goal,
+            phases:choice.phases.map(p=>({phase:p.phase,weeks:weeks[p.phase]}))}});}},
+            h('label',null,'Future training goal',h(UiField,{as:'select',name:'phaseStrategyGoal',value:goal,disabled:busy,onChange:e=>choose(e.target.value)},
+                h('option',{value:'manual',disabled:true},'Custom / maintain structure'),
+                options.filter(o=>o.phases.some(p=>p.phase===current)).map(o=>h('option',{key:o.goal,value:o.goal},label(o.goal))))),
+            choice?.phases.map(p=>h('label',{key:p.phase},phaseTitle(p.phase)+' · minimum weeks',
+                h(UiField,{as:'select',name:'phaseWeeks-'+p.phase,value:String(weeks[p.phase]??''),disabled:busy,onChange:e=>setWeeks(old=>({...old,[p.phase]:Number(e.target.value)}))},
+                    Array.from({length:p.maxWeeks-p.minWeeks+1},(_,i)=>p.minWeeks+i).map(n=>h('option',{key:n,value:String(n)},n))))),
+            changed&&action('Reset phase strategy',()=>{setGoal(original);setWeeks({...saved});},busy,'text',{type:'button'}),
+            action('Review future phase strategy',undefined,busy||!valid||!changed,'tonal',{type:'submit'})));
+}
 function FutureTopologyConsent({review,busy,onApply}){
     const [accepted,setAccepted]=useState(false);
     const t=review.proposal.transition,c=t.futureTopologyConsent;
@@ -3405,6 +3429,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings,onBoundary:reviewFutureBoundary})),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Future programming',h(FutureTopologyEditor,{
             key:'topology:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewFutureTopology})),
+        v&&page==='Coach'&&v.mode.canConfigure&&section('Phase strategy',h(FuturePhaseStrategyEditor,{
+            key:'phase-strategy:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
             key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Coach'&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
@@ -3528,6 +3554,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+label(d.from)+' → '+label(d.to)+' · '+d.previousSets+' sets · '+Math.round(d.beforeSeconds/60)+' → '+Math.round(d.afterSeconds/60)+' min'),
                     h('p',null,'Reviewed order: '+d.afterOrder.map(label).join(' → ')))),
                 !visibleSettings.proposal.transition.recipeUpdated&&h('p',null,'A later regeneration may need a reviewed construction mapping; this edit does not overwrite the old recipe.')):
+            visibleSettings.proposal.operation==='configure_phase_strategy'?h('div',{'data-phase-strategy-review':true},
+                h('p',null,'Training goal: '+label(visibleSettings.proposal.transition.phaseStrategyReview.before.goal)+' → '+label(visibleSettings.proposal.transition.phaseStrategyReview.after.goal)),
+                ...Object.entries(visibleSettings.proposal.transition.phaseStrategyReview.after.phaseStrategy.weeksByPhase).map(([p,n])=>h('p',{key:p},phaseTitle(p)+': '+(visibleSettings.proposal.transition.phaseStrategyReview.before.phaseStrategy?.weeksByPhase?.[p]??'Not configured')+' → '+n+' weeks')),
+                h('p',null,visibleSettings.proposal.transition.phaseStrategyReview.readiness.nextPhase?'Eligible for a separate '+phaseTitle(visibleSettings.proposal.transition.phaseStrategyReview.readiness.nextPhase)+' programming review.':label(visibleSettings.proposal.transition.phaseStrategyReview.readiness.reason??'Further evidence required')),
+                h('p',null,'Save strategy only. No existing or future training is generated or changed by this approval.')):
             visibleSettings.proposal.operation==='configure_future_intent'?h('div',{'data-future-intent-draft-review':true},
                 h('p',null,visibleSettings.proposal.transition.proposed?'Save this draft only. No current prescription or renewal is changed.':'Discard the saved draft. Current training is unchanged.'),
                 ...Object.entries(visibleSettings.proposal.transition.proposed?.proposed??{}).map(([key,n])=>h('p',{key},futureFieldLabel[key]+': '+futureValueText(visibleSettings.proposal.transition.proposed.before[key])+' → '+futureValueText(n)))):

@@ -1602,12 +1602,13 @@ test('authored progression continuity through actual issuance, changed-method bo
 });
 
 
-for(const anchored of [false,true])test('reviewed future topology requires a completed verified automatic recipe and exact separate consent'+(anchored?' with authored anchor reassignment':''),async()=>{
+for(const scenario of ['ordinary','anchored','phase'])test('reviewed future topology requires a completed verified automatic recipe and exact separate consent'+(scenario==='anchored'?' with authored anchor reassignment':scenario==='phase'?' and reviewed phase strategy':''),async()=>{
+    const anchored=scenario!=='ordinary',phaseScenario=scenario==='phase';
     const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
     const normalized=normalizeBuilderChoices({name:'Topology fixture',operation:'create_continuous',experience:'novice',volumeApproach:'minimalist',
         split:'full_body',count:3,minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
         musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:false,automaticPairing:'none',
-        strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:2}],anchors:anchored?[
+        strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:phaseScenario?4:2}],anchors:anchored?[
             {dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
             {dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]:[],excludedExerciseIds:[],preset:'auto_coach',goal:'manual'});
     assert.equal(normalized.status,'builder_ready');
@@ -1622,7 +1623,8 @@ for(const anchored of [false,true])test('reviewed future topology requires a com
         futureTopology:{split:'upper_lower',days:4,musclePriorities:{biceps:'high'},...(anchored?{anchorDayIds:['d1','d2']}:{})}});
     assert.equal((await reviewPlanOperation(w,q())).reason,'FUTURE_TOPOLOGY_SCOPE_REVIEW_REQUIRED');
     // Actual issued sessions and completed receipts, never synthetic week flags.
-    for(const [i,today] of ['2026-12-01','2026-12-03','2026-12-05','2026-12-08','2026-12-10','2026-12-12'].entries()){
+    const dates=['2026-12-01','2026-12-03','2026-12-05','2026-12-08','2026-12-10','2026-12-12',...(phaseScenario?['2026-12-15','2026-12-17','2026-12-19','2026-12-22','2026-12-24','2026-12-26']:[])];
+    for(const [i,today] of dates.entries()){
         const p=w.plans[0],session=calendarToday(p,today).next,week=p.weeks.find(x=>x.id===session.weekId);
         const day=week.sessions.find(x=>x.dayId===session.dayId);
         const start=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
@@ -1638,6 +1640,29 @@ for(const anchored of [false,true])test('reviewed future topology requires a com
         event('finish');
     }
     const before=structuredClone(w);
+    if(phaseScenario){
+        const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+        const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
+        const asOf=Date.parse('2026-12-27T12:00Z'),phases=[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:1}];
+        const request={operation:'configure_phase_strategy',expectedWorkspaceRevision:w.revision,sourcePlanId:'topology',expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',asOf,phaseStrategy:{goal:'powerbuilding',phases}};
+        const bad=structuredClone(request);bad.phaseStrategy.phases[0].weeks=2;
+        assert.equal((await reviewPlanOperation(w,bad)).reason,'REVIEWED_PHASE_STRATEGY_REQUIRED');
+        const strategy=await reviewPlanOperation(w,request);assert.equal(strategy.status,'operation_review',JSON.stringify(strategy).slice(0,6000));
+        assert.deepEqual(w,before);assert.deepEqual(strategy.proposal.plan.weeks,w.plans[0].weeks);
+        assert.equal(strategy.proposal.transition.phaseStrategyReview.readiness.nextPhase,'strength_accumulation',JSON.stringify(strategy.proposal.transition.phaseStrategyReview));
+        const forged=structuredClone(strategy);forged.proposal.plan.preferences.phaseStrategy.weeksByPhase.strength_accumulation=8;forged.approvalFingerprint=await fingerprint(forged.proposal);
+        assert.equal((await accept(w,forged)).reason,'PHASE_STRATEGY_REVIEW_CHANGED');
+        const applied=await accept(w,strategy);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,4000));
+        const nw=applied.workspace,p=nw.plans[0];assert.deepEqual(p.weeks,w.plans[0].weeks);assert.deepEqual(nw.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(nw.coachingReceipts,w.coachingReceipts);
+        assert.equal((await restoreSavedConstruction(p,EXERCISES)).status,'saved_construction_ready');
+        const inputs=await deriveBrowserRenewalInputs(p,EXERCISES,'strength-after-strategy');assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,3000));
+        const next=await reviewContinuousRenewal(nw,{planId:p.id,expectedWorkspaceRevision:nw.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,asOf,templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+        assert.equal(next.status,'renewal_review_ready',JSON.stringify(next).slice(0,8000));assert.equal(next.action,'review_next_phase');
+        const renewed=await accept(nw,next.review);assert.equal(renewed.status,'operation_applied_for_persistence',JSON.stringify(renewed).slice(0,5000));
+        const rp=renewed.workspace.plans[0],appended=rp.weeks.slice(p.weeks.length);assert.equal(appended.length,3);assert.ok(appended.every(v=>v.phase==='strength_accumulation'&&v.audit.status==='pass'&&p.preferences.anchors.every(a=>v.sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role))));
+        assert.deepEqual(rp.weeks.slice(0,p.weeks.length),p.weeks);assert.deepEqual(renewed.workspace.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(renewed.workspace.coachingReceipts,w.coachingReceipts);
+        console.log('FUTURE_PHASE_STRATEGY_ACCEPTANCE',JSON.stringify({actualWorkouts:w.finishedWorkouts.length,goal:p.preferences.goal,from:p.weeks.at(-1).phase,to:appended[0].phase,sets:[p.weeks.at(-1).audit.workingSets,...appended.map(v=>v.audit.workingSets)],anchors:2,historyUnchanged:true,forgeryRefused:true}));return;
+    }
     assert.equal((await reviewPlanOperation(w,{...q(),futureTopology:{split:'pplul',days:3,musclePriorities:{}}})).reason,'INVALID_FUTURE_TOPOLOGY');
     if(anchored){const missing=q();delete missing.futureTopology.anchorDayIds;
         assert.equal((await reviewPlanOperation(w,missing)).reason,'FUTURE_TOPOLOGY_AUTHORED_ANCHOR_MAPPING_REQUIRED');

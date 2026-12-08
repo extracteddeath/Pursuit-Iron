@@ -27,6 +27,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
@@ -698,15 +699,18 @@ function liveAdditionContext(workspace,request){
     if(gyms.size!==1||saved.status!=='gym_registry_ready')return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
     const gym=saved.registry.gyms.find(g=>g.active&&gyms.has(g.id));
     if(!gym)return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
-    const byId=new Map(EXERCISES.map(e=>[e.id,e])),existing=workoutExercises(state);
+    const custom=liveCustomExerciseSnapshots(workspace),auditCatalog=mergeHistoricalCustomCatalog(EXERCISES,[state]);
+    if(!custom||!auditCatalog)return fail('LIVE_ADDITION_CUSTOM_CATALOG_REVIEW_REQUIRED');
+    const byId=new Map([...auditCatalog,...custom.map(x=>x.entry)].map(e=>[e.id,e])),existing=workoutExercises(state);
     const existingIds=new Set(existing.map(e=>e.identity.exerciseId)),families=new Set(existing.map(e=>byId.get(e.identity.exerciseId)?.movementFamily));
     const allowed=policy.dayEquipment.find(d=>d.dayId===day.dayId)?.equipment??[];
     const supports=(ex,eq)=>[ex.equipment,...(ex.equipmentAlternatives??[])].some(group=>group.every(k=>eq.includes(k)));
     const options=[];
     for(const m of gym.movements){
-        const ex=byId.get(m.exerciseId);
+        const ex=byId.get(m.exerciseId),customCatalog=custom.find(x=>x.entry.id===m.exerciseId);
+        if(m.exerciseId.startsWith('custom:')&&!customCatalog)continue;
         if(!ex||!ex.flags||ex.flags.barbell||ex.flags.bodyweight||existingIds.has(ex.id)||families.has(ex.movementFamily)||
-            policy.excludedExerciseIds.includes(ex.id)||!supports(ex,allowed)||!supports(ex,gym.equipment))continue;
+            policy.excludedExerciseIds.includes(ex.id)||customCatalog&&policy.excludedExerciseIds.includes(customCatalog.definition.baseExerciseId)||!supports(ex,allowed)||!supports(ex,gym.equipment))continue;
         const role=ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
         const p=visitPrescription(ex,role,week.phase,week.weekInBlock,plan.weeks.filter(w=>w.blockId===week.blockId).length);
         if(!p)continue;
@@ -715,10 +719,10 @@ function liveAdditionContext(workspace,request){
             if(stock.status!=='inventory_ready'||!stock.loads.some(n=>n>0))continue;
             for(const attachmentId of v.attachments)options.push({exerciseId:ex.id,name:ex.name,gymId:gym.id,gymLabel:gym.label,equipmentInstanceId:v.id,
                 equipmentLabel:v.label,attachmentId,unit:stock.unit,loads:stock.loads.filter(n=>n>0).map(n=>n/100),role,
-                reps:p.reps,rir:Math.max(1,p.rir),restSeconds:p.restSeconds});
+                reps:p.reps,rir:Math.max(1,p.rir),restSeconds:p.restSeconds,...(customCatalog?{customCatalog}: {})});
         }
     }
-    return {status:'live_addition_context_ready',state,plan,week,day,options,registryRevision:saved.registry.revision};
+    return {status:'live_addition_context_ready',state,plan,week,day,options,auditCatalog,registryRevision:saved.registry.revision};
 }
 export function readScheduledLiveAdditionOptions(workspace,request){
     const c=liveAdditionContext(workspace,request);
@@ -738,7 +742,7 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
     const b=reviewGymBinding(workspace,identity),stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
     if(stock?.status!=='inventory_ready'||stock.unit!==q.unit||!stock.loads.includes(loadHundredths(q.load))||q.load<=0)
         return fail('LIVE_ADDITION_EXACT_STOCK_REQUIRED');
-    const ex=EXERCISES.find(e=>e.id===q.exerciseId),activeSeconds=Math.max(ex.flags.unilateral?70:35,q.reps*4*(ex.flags.unilateral?2:1)),
+    const ex=option.customCatalog?.entry??EXERCISES.find(e=>e.id===q.exerciseId),activeSeconds=Math.max(ex.flags.unilateral?70:35,q.reps*4*(ex.flags.unilateral?2:1)),
         setupSeconds=ex.flags.compound?165:45;
     const auditShape=a=>a&&JSON.stringify([a.status,a.workingSets,a.days.map(d=>[d.dayId,d.seconds]),
         [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
@@ -748,13 +752,14 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
     const toRow=e=>({slotId:e.identity.slotId,exerciseId:e.identity.exerciseId,sets:e.targets.length,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,
         prescription:{role:e.role,restSeconds:e.targets[0].restSeconds}});
     day.exercises.push(...(c.state.liveAddedExercises??[]).map(toRow));
-    const before=auditFixedSwapWeek(candidate,EXERCISES);
+    const before=auditFixedSwapWeek(candidate,c.auditCatalog);
     if(before?.status!=='pass')return fail('LIVE_ADDITION_EXISTING_AUDIT_REQUIRED');
     day.exercises.push({slotId:q.slotId,exerciseId:q.exerciseId,sets:q.sets,activeSeconds,setupSeconds,prescription:{role:option.role,restSeconds:q.restSeconds}});
-    const after=auditFixedSwapWeek(candidate,EXERCISES);
+    const after=auditFixedSwapWeek(candidate,option.customCatalog?[...c.auditCatalog,option.customCatalog.entry]:c.auditCatalog);
     if(after?.status!=='pass'||after.workingSets!==before.workingSets+q.sets)return fail('LIVE_ADDITION_DOSE_OR_TIME_REFUSED',after);
     const review={status:'live_exercise_addition_review',policyVersion:'live-exercise-addition-v1',workoutId:c.state.workoutId,revision:c.state.revision,
         choice:structuredClone(q),identity,inventory:structuredClone(b.binding.inventory),role:option.role,activeSeconds,setupSeconds,
+        ...(option.customCatalog?{customCatalog:structuredClone(option.customCatalog)}:{}),
         audit:{beforeSets:before.workingSets,afterSets:after.workingSets,beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,
             afterSeconds:after.days.find(d=>d.dayId===day.dayId).seconds,maximumSeconds:c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds}};
     const validated=reviewLiveExerciseAddition(c.state,review);

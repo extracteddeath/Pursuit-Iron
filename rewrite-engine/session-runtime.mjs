@@ -1,4 +1,5 @@
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
+import {validLiveCustomSnapshot} from './custom-exercise-catalog.mjs';
 import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmentSwitches,equipmentActualDependency} from './equipment-switch.mjs';
 import {timerIdentity,restRemainingMs,projectWorkoutDuration} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
@@ -369,6 +370,8 @@ export function reviewLiveExerciseAddition(state,r){
         !int(q.restSeconds,r.role==='hypertrophy_isolation'?90:150,r.role==='hypertrophy_isolation'?180:300)||
         !int(r.activeSeconds,1,600)||!int(r.setupSeconds,0,7200)||!validActual(q)||q.load<=0)
         return refuse('INVALID_LIVE_EXERCISE_ADDITION');
+    if(i.exerciseId.startsWith('custom:')?!validLiveCustomSnapshot(r.customCatalog,i.exerciseId):r.customCatalog!==undefined)
+        return refuse('LIVE_ADDITION_CUSTOM_SNAPSHOT_REQUIRED');
     const stock=resolveLoadInventory(r.inventory);
     if(stock.status!=='inventory_ready'||stock.unit!==q.unit||!stock.loads.includes(loadHundredths(q.load)))
         return refuse('LIVE_ADDITION_EXACT_STOCK_REQUIRED');
@@ -377,7 +380,8 @@ export function reviewLiveExerciseAddition(state,r){
         !int(a.maximumSeconds,a.afterSeconds,86400))return refuse('LIVE_ADDITION_EXACT_AUDIT_REQUIRED');
     const targets=Array.from({length:q.sets},()=>({kind:'working',load:q.load,reps:q.reps,rir:q.rir,unit:q.unit,restSeconds:q.restSeconds,owner:'manual'}));
     return {status:'live_exercise_addition_ready',exercise:{identity:structuredClone(i),unit:q.unit,role:r.role,activeSeconds:r.activeSeconds,
-        setupSeconds:r.setupSeconds,inventory:structuredClone(r.inventory),targets,liveAddition:true}};
+        setupSeconds:r.setupSeconds,inventory:structuredClone(r.inventory),targets,liveAddition:true,
+        ...(r.customCatalog?{customCatalog:structuredClone(r.customCatalog)}:{})}};
 }
 export function reviewLiveRosterOmission(state,q){
     if(state?.status!=='active'||!q||Object.keys(q).sort().join(',')!=='action,slotId'||!key(q.slotId)||

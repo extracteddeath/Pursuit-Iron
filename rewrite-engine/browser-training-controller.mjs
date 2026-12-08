@@ -32,6 +32,7 @@ import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout,workoutExerciseBySlot} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
+import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
@@ -70,14 +71,17 @@ function loggedProgressVolume(w,catalog,asOf,coverage){
         return {status:'unavailable'};
     const since=asOf-7*86400000;
     const recent=(w.finishedWorkouts??[]).filter(s=>s.finishedAt>=since&&s.finishedAt<=asOf);
-    const sessions=[];
+    const sessions=[],replayed=[];
     for(const [i,snapshot] of recent.entries()){
         const replay=restoreWorkout(snapshot);
         if(replay.status!=='session_ready'||replay.state.status!=='finished'||
             JSON.stringify(replay.state)!==JSON.stringify(snapshot))return {status:'unavailable'};
+        replayed.push(replay.state);
         sessions.push({dayId:'logged-'+i,exercises:replay.state.rows.filter(r=>r.kind==='working'&&r.status==='performed')
             .map((r,j)=>({slotId:'logged-'+i+'-'+j,exerciseId:r.identity.exerciseId,sets:1}))});
     }
+    catalog=mergeHistoricalCustomCatalog(catalog,replayed);
+    if(!catalog)return {status:'unavailable',reason:'CUSTOM_EXERCISE_HISTORY_CREDIT_REVIEW_REQUIRED'};
     const muscles=[...new Set(catalog.flatMap(e=>Object.keys(e.muscles??{})))].sort();
     const ids=[...new Set([...muscles,'lats','upper_back'])].map(m=>'direct.'+m).concat(muscles.map(m=>'fractional.'+m));
     const result=executablePredecessor({sessions},catalog,ids);
@@ -772,7 +776,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewLiveExerciseAddition(request){return reviewScheduledLiveExerciseAddition(await store.read(),clone(request));},
         async reviewEquipmentSwitchUndo(request){return reviewScheduledEquipmentSwitchUndo(await store.read(),clone(request));},
         async reviewEquipmentSwitch(request){return reviewScheduledEquipmentSwitch(await store.read(),clone(request));},
-        async readGyms(){return readGymRegistry(await store.read());},
+        async readGyms(){const w=await store.read(),r=readGymRegistry(w);return r.status==='gym_registry_ready'?{...r,customMovements:(liveCustomExerciseSnapshots(w)??[]).map(s=>({id:s.entry.id,name:s.entry.name}))}:r;},
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},

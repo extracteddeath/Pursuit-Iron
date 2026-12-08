@@ -1494,31 +1494,40 @@ export async function runBrowserWorkspacePilot(){
 
 
         }finally{orderRoot.unmount();orderHost.remove();}
+        let liveAdditionEvidence,customAdditionEvidence;
+        for(const customCase of [false,true]){
         // Independent ordinary workout with a distinct registered movement,
         // exact stock and space inside the actual saved session audit.
+        const fixtureId=customCase?'browser-custom-add':'browser-live-add',exerciseId=customCase?'custom:browser-curl':'db_curl',variant=customCase?'custom-db-a':'live-db-a';
+        const priorState=await store.read(),latest=Math.max(...priorState.coachingReceipts.map(r=>r.completedAt));
+        const addDate=customCase?new Date((Math.floor(latest/86400000)+1)*86400000).toISOString().slice(0,10):today;
+        if(customCase){const value={exerciseId,name:'Personal dumbbell curl',baseExerciseId:'db_curl',notes:'Exact custom setup',archived:false};
+            const preview=await controller.reviewProfileChange({workspaceRevision:priorState.revision,id:'custom-add-definition',type:'custom_exercise',at:Date.parse(addDate+'T12:00Z'),previousEventId:null,value});
+            check(preview.status==='profile_change_review','custom reference review '+JSON.stringify(preview));
+            check((await controller.saveProfileEvent(preview.proposal.request)).status==='profile_event_ready','custom reference saved');}
         const addGym=await controller.readGyms(),addGyms=structuredClone(addGym.registry.gyms),gAdd=addGyms.find(g=>g.id==='g');
         if(!gAdd.equipment.includes('dumbbell'))gAdd.equipment.push('dumbbell');
-        gAdd.stocks.push({id:'live-db-stock',label:'Live DB stock',inventory:{kind:'exact',unit:'lb',loads:[20,25,30]}});
-        gAdd.movements.push({exerciseId:'db_curl',defaultId:'live-db-a',variants:[{id:'live-db-a',label:'Dumbbell A',active:true,stockId:'live-db-stock',attachments:['none'],defaultAttachmentId:'none'}]});
-        const addGymReq={operationId:'browser-live-add-gym',expectedWorkspaceRevision:addGym.workspaceRevision,expectedRegistryRevision:addGym.registry.revision,defaultGymId:'g',gyms:addGyms};
+        if(!customCase)gAdd.stocks.push({id:'live-db-stock',label:'Live DB stock',inventory:{kind:'exact',unit:'lb',loads:[20,25,30]}});
+        gAdd.movements.push({exerciseId,defaultId:variant,variants:[{id:variant,label:customCase?'Custom Dumbbell A':'Dumbbell A',active:true,stockId:'live-db-stock',attachments:['none'],defaultAttachmentId:'none'}]});
+        const addGymReq={operationId:fixtureId+'-gym',expectedWorkspaceRevision:addGym.workspaceRevision,expectedRegistryRevision:addGym.registry.revision,defaultGymId:'g',gyms:addGyms};
         const addGymReview=await controller.reviewGyms(addGymReq);check(addGymReview.status==='gym_registry_review',JSON.stringify(addGymReview));
         check((await controller.saveGyms({request:addGymReq,review:addGymReview,approval:{accepted:true,fingerprint:addGymReview.approvalFingerprint}})).status==='gym_registry_update_ready','live addition gym saved');
         const addConstruction=structuredClone(construction);addConstruction.input.equipment.push('dumbbell');addConstruction.input.phases[0].weeks=1;
         const addBase=await store.read(),addCreate=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:addBase.revision,targetPolicyVersion:'rewrite-v1',
-            newPlanId:'browser-live-add',preferences:addConstruction.preferences,construction:addConstruction,calendar:{},recordConstructionRecipe:true});
-        check(addCreate.status==='operation_review',JSON.stringify(addCreate));check((await controller.acceptPlan(addCreate,{accepted:true,fingerprint:addCreate.approvalFingerprint},'browser-live-add-create')).status==='transaction_committed','live addition fixture saved');
-        let addState=await store.read(),addPlan=addState.plans.find(p=>p.id==='browser-live-add');
+            newPlanId:fixtureId,preferences:addConstruction.preferences,construction:addConstruction,calendar:{},recordConstructionRecipe:true});
+        check(addCreate.status==='operation_review',JSON.stringify(addCreate));check((await controller.acceptPlan(addCreate,{accepted:true,fingerprint:addCreate.approvalFingerprint},fixtureId+'-create')).status==='transaction_committed','live addition fixture saved');
+        let addState=await store.read(),addPlan=addState.plans.find(p=>p.id===fixtureId);
         const issuanceOriginal=structuredClone(addPlan);
         const issuancePermissions=await controller.reviewPlan({operation:'configure_workout_reviews',expectedWorkspaceRevision:addState.revision,sourcePlanId:addPlan.id,
             expectedPlanRevision:addPlan.revision,targetPolicyVersion:addPlan.policyVersion,workoutReviews:{liveAdjustmentEnabled:true,adaptiveRestEnabled:true}});
         check(issuancePermissions.status==='operation_review','actual issuance permission review '+JSON.stringify(issuancePermissions));
-        check((await controller.acceptPlan(issuancePermissions,{accepted:true,fingerprint:issuancePermissions.approvalFingerprint},'browser-live-add-permissions')).status==='transaction_committed','actual issuance permissions applied');
-        addState=await store.read();addPlan=addState.plans.find(p=>p.id==='browser-live-add');
+        check((await controller.acceptPlan(issuancePermissions,{accepted:true,fingerprint:issuancePermissions.approvalFingerprint},fixtureId+'-permissions')).status==='transaction_committed','actual issuance permissions applied');
+        addState=await store.read();addPlan=addState.plans.find(p=>p.id===fixtureId);
         check(same(addPlan.weeks,issuanceOriginal.weeks),'future issuance source prescriptions unchanged');
-        const addDay=calendarToday(addPlan,today).next,addBound=await controller.reviewGymBinding({slotId:addPlan.weeks[0].sessions[0].exercises[0].slotId,exerciseId:'overhead_cable_triceps'});
-        let addClock={timebaseId:'live-add-browser',wallMs:Date.parse(today+'T20:00Z'),elapsedMs:0};
+        const addDay=calendarToday(addPlan,addDate).next,addBound=await controller.reviewGymBinding({slotId:addPlan.weeks[0].sessions[0].exercises[0].slotId,exerciseId:'overhead_cable_triceps'});
+        let addClock={timebaseId:fixtureId,wallMs:Date.parse(addDate+'T20:00Z'),elapsedMs:0};
         const addStart={expectedWorkspaceRevision:addState.revision,expectedPlanRevision:addPlan.revision,planId:addPlan.id,sessionId:addDay.id,
-            workoutId:'browser-live-add-workout',today,issuedAt:addClock.wallMs,clockSample:addClock,equipment:[{...addBound.binding,calibrationLoad:40}]};
+            workoutId:fixtureId+'-workout',today:addDate,issuedAt:addClock.wallMs,clockSample:addClock,equipment:[{...addBound.binding,calibrationLoad:40}]};
         check((await controller.reviewStart(addStart)).status==='workout_start_review','live addition real start review');
         check((await controller.start(addStart)).status==='training_ready','live addition real workout started');
         addState=await store.read();
@@ -1526,16 +1535,16 @@ export async function runBrowserWorkspacePilot(){
         check(issuedPermission.livePolicy?.enabled===true&&issuedPermission.livePolicy.adaptiveRest===true&&issuedPermission.progressionContext.method===issuanceOriginal.weeks[0].sessions[0].exercises[0].prescription.progressionMethod&&
             same(addState.plans.find(p=>p.id===addPlan.id).weeks[0].sessions,issuanceOriginal.weeks[0].sessions),'edited permissions actually reach eligible issued workout with unchanged source prescriptions');
         workoutPermissionsEvidence.eligibleIssuance=true;
-        const addOriginal=structuredClone(addState),addChoice={exerciseId:'db_curl',gymId:'g',equipmentInstanceId:'live-db-a',attachmentId:'none',unit:'lb',load:25,sets:2,reps:12,rir:2,restSeconds:90};
+        const addOriginal=structuredClone(addState),addChoice={exerciseId,gymId:'g',equipmentInstanceId:variant,attachmentId:'none',unit:'lb',load:25,sets:2,reps:12,rir:2,restSeconds:90};
         const directAddition=choice=>controller.reviewLiveExerciseAddition({expectedWorkspaceRevision:addState.revision,expectedRevision:addState.activeWorkout.revision,choice:{...choice,slotId:'live-add:direct-fixture'}});
         check((await directAddition({...addChoice,load:26})).reason==='LIVE_ADDITION_EXACT_STOCK_REQUIRED','forged load refused');
         check((await directAddition({...addChoice,attachmentId:'wrong'})).reason==='LIVE_ADDITION_CATALOG_OR_SCOPE_REFUSED','wrong attachment refused');
         const directReview=await directAddition(addChoice);check(directReview.status==='live_exercise_addition_review','exact live addition authority '+JSON.stringify(directReview));
         const badReview=structuredClone(directReview);badReview.audit.afterSeconds++;
-        const badEvent=await controller.event({expectedWorkspaceRevision:addState.revision,today,clockSample:addClock,event:{id:'browser-live-add-forged',workoutId:addState.activeWorkout.workoutId,
+        const badEvent=await controller.event({expectedWorkspaceRevision:addState.revision,today:addDate,clockSample:addClock,event:{id:fixtureId+'-forged',workoutId:addState.activeWorkout.workoutId,
             expectedRevision:addState.activeWorkout.revision,at:addClock.wallMs,type:'add_live_exercise',review:badReview,approved:true}});
         check(badEvent.reason==='EXACT_LIVE_ADDITION_APPROVAL_REQUIRED'&&same(addOriginal,await store.read()),'forged review refused with no write '+JSON.stringify(badEvent));
-        const makeAddSession=()=>createTrainingScreenSession(controller,{today:()=>today,clock:()=>addClock,newId:()=> 'browser-add-ui-'+(++visualIds)});
+        const makeAddSession=()=>createTrainingScreenSession(controller,{today:()=>addDate,clock:()=>addClock,newId:()=> fixtureId+'-ui-'+(++visualIds)});
         let additionSession=makeAddSession();await additionSession.select(addPlan.id);
         const additionHost=document.createElement('div');document.body.append(additionHost);const additionRoot=createRoot(additionHost);
         const waitAdd=async(fn,msg)=>{const until=globalThis.performance.now()+10000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+additionHost.innerText.slice(-6000));};
@@ -1546,7 +1555,7 @@ export async function runBrowserWorkspacePilot(){
             const resume=await waitAdd(()=>additionButton('Resume workout')||additionHost.querySelector('[data-live-addition-open]'),'active addition screen');if(resume.textContent==='Resume workout')resume.click();
             (await waitAdd(()=>additionHost.querySelector('[data-live-addition-open]:not(:disabled)'),'open add exercise')).click();
             const select=await waitAdd(()=>additionHost.querySelector('[data-live-addition-option]'),'exact addition options');
-            const option=[...select.options].find(o=>o.textContent.includes('Dumbbell Curl')&&o.textContent.includes('Dumbbell A'));
+            const option=[...select.options].find(o=>o.textContent.includes(customCase?'Personal dumbbell curl':'Dumbbell Curl')&&o.textContent.includes(customCase?'Custom Dumbbell A':'Dumbbell A'));
             check(!!option,'registered distinct movement option');
             select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));
             const submit=async()=>{
@@ -1561,7 +1570,7 @@ export async function runBrowserWorkspacePilot(){
             await submit();(await waitAdd(()=>additionButton('Add reviewed exercise'),'confirm addition')).click();
             await waitAdd(()=>additionHost.querySelector('[data-live-added-exercise]')&&additionHost.querySelector('main')?.getAttribute('aria-busy')==='false','live addition displayed');
             addState=await store.read();const added=addState.activeWorkout.liveAddedExercises[0];addedSlot=added.identity.slotId;
-            check(added.identity.equipmentInstanceId==='live-db-a'&&added.identity.attachmentId==='none'&&added.targets.length===2&&
+            check(added.identity.equipmentInstanceId===variant&&added.identity.attachmentId==='none'&&added.targets.length===2&&
                 same(addState.activeWorkout.issuance,addOriginal.activeWorkout.issuance)&&same(addState.activeWorkout.rows.filter(r=>!r.liveAddition),addOriginal.activeWorkout.rows)&&
                 same(addState.plans,addOriginal.plans)&&same(addState.coachingReceipts,addOriginal.coachingReceipts)&&same(addState.finishedWorkouts,addOriginal.finishedWorkouts)&&
                 same(addState.activeWorkout.timer,addOriginal.activeWorkout.timer),'add preserves exact issuance, plan, rows, timer and history');
@@ -1579,21 +1588,31 @@ export async function runBrowserWorkspacePilot(){
         addState=await store.read();addClock={...addClock,wallMs:addClock.wallMs+1000,elapsedMs:addClock.elapsedMs+1000};
         const finishedAddition=await additionSession.event({workspaceRevision:addState.revision,workoutRevision:addState.activeWorkout.revision,type:'finish'});
         check(finishedAddition.status==='training_ready'&&finishedAddition.reason==='WORKOUT_COMPLETED','live addition workout completed');
-        const finishedState=await store.read(),addedReceipt=finishedState.coachingReceipts.find(r=>r.workoutId==='browser-live-add-workout'&&r.identity.slotId===addedSlot);
-        check(addedReceipt?.liveAddition===true&&addedReceipt.identity.equipmentInstanceId==='live-db-a'&&addedReceipt.plannedWorkingSets===2&&addedReceipt.progressionContext===undefined&&
+        const finishedState=await store.read(),addedReceipt=finishedState.coachingReceipts.find(r=>r.workoutId===fixtureId+'-workout'&&r.identity.slotId===addedSlot);
+        check(addedReceipt?.liveAddition===true&&addedReceipt.identity.equipmentInstanceId===variant&&addedReceipt.plannedWorkingSets===2&&addedReceipt.progressionContext===undefined&&
             addedReceipt.sets.every(r=>r.status==='performed'&&r.load===25&&r.nonComparable===true)&&
             same(finishedState.coachingReceipts.slice(0,addOriginal.coachingReceipts.length),addOriginal.coachingReceipts),'independent actual manual receipt and protected earlier receipts');
         const completedPlan=finishedState.plans.find(p=>p.id===addPlan.id);
         check(same(completedPlan.weeks[0].sessions,addPlan.weeks[0].sessions),'finish does not add exercise to the saved program');
-        const liveAdditionEvidence={review:true,cancel:true,added:true,stockRefused:true,scopeRefused:true,forgedRefused:true,coldRecovery:true,
+        const evidence={review:true,cancel:true,added:true,stockRefused:true,scopeRefused:true,forgedRefused:true,coldRecovery:true,
             receipt:true,sets:2,load:25,unit:'lb',planUnchanged:true,earlierHistoryUnchanged:true};
+        if(customCase){const snapshot=finishedState.finishedWorkouts.find(x=>x.workoutId===fixtureId+'-workout'),entry=snapshot.liveAddedExercises[0].customCatalog;
+            check(entry?.entry.id===exerciseId&&entry.definition.baseExerciseId==='db_curl'&&addedReceipt.identity.exerciseId===exerciseId,'custom catalog snapshot and independent receipt');
+            const volume=await controller.readPerformanceDashboard({volumeAsOf:addClock.wallMs,catalog:EXERCISES});
+            check(volume.loggedVolume?.status==='ready'&&volume.loggedVolume.direct.some(x=>x.id==='direct.biceps'&&x.sets>=2),'custom verified volume projection');
+            const scope=JSON.stringify([exerciseId,'g',variant,'none','lb']),records=await controller.readPerformanceDashboard({scope});
+            check(records.status==='performance_dashboard_ready'&&records.records.heaviestLoad.value===25,'custom exact performance scope');
+            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true};
+            console.log('M3E_CUSTOM_EXERCISE_EXECUTION',JSON.stringify(customAdditionEvidence));
+        }else liveAdditionEvidence=evidence;
+        }
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(finalAuto,await store.read()),'automatic swap and reconstructed recipe survive cold reopen');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

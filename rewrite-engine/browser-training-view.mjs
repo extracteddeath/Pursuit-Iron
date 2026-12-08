@@ -159,7 +159,7 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
     const disabled=busy||locked||!!review;
     const changed=!existing||name.trim()!==existing.name||notes!==existing.notes;
     return h('details',{'data-custom-exercise-library':true},h('summary',null,'Custom exercise definitions'),
-        h('p',null,'Save your personal exercise name, reference movement and setup notes. Definitions are not yet selectable for programming or logging; the verified engine catalog and existing history remain unchanged.'),
+        h('p',null,'Save your personal exercise name, reference movement and setup notes. Eligible reference movements can be added to an ordinary active workout after exact gym equipment registration and dose review. Automatic programs still use the verified canonical catalog.'),
         !definitions?action('Load custom definitions',onLoad,busy,'tonal'):
             h('div',null,
                 h('label',null,h(UiField,{type:'checkbox',checked:archived,onChange:e=>setArchived(e.target.checked)}),'Show archived definitions'),
@@ -1344,10 +1344,11 @@ function AddStockForm({disabled,onAdd}){
         h('p',null,'New inventory values are editable starting suggestions; verify actual available loads before saving.'),
         action('Add inventory',undefined,disabled||!name.trim(),'tonal',{type:'submit'}));
 }
-function AddMachineForm({gym,disabled,onAdd}){
+function AddMachineForm({gym,disabled,onAdd,customMovements=[]}){
     const [exercise,setExercise]=useState(''),[query,setQuery]=useState(''),[name,setName]=useState(''),[stock,setStock]=useState('');
     const [attachment,setAttachment]=useState('default');
-    const choices=EXERCISES.filter(e=>!query||String(e.name??e.id).toLowerCase().includes(query.toLowerCase())).slice(0,50);
+    const catalog=[...EXERCISES,...customMovements];
+    const choices=catalog.filter(e=>!query||String(e.name??e.id).toLowerCase().includes(query.toLowerCase())).slice(0,50);
     return h('form',{onSubmit:e=>{
         e.preventDefault();if(!exercise||!name.trim()||!stock||!attachment.trim())return;
         const a=attachment.trim();
@@ -1357,7 +1358,7 @@ function AddMachineForm({gym,disabled,onAdd}){
         h('label',null,'Find movement',h(UiField,{value:query,disabled,onChange:e=>setQuery(e.target.value)})),
         h(UiField,{as:'select',value:exercise,disabled,onChange:e=>setExercise(e.target.value)},
             h('option',{value:''},'Choose movement'),
-            [...new Map([...choices,...EXERCISES.filter(e=>e.id===exercise)].map(e=>[e.id,e])).values()].map(e=>h('option',{key:e.id,value:e.id},e.name??label(e.id)))),
+            [...new Map([...choices,...catalog.filter(e=>e.id===exercise)].map(e=>[e.id,e])).values()].map(e=>h('option',{key:e.id,value:e.id},e.name??label(e.id)))),
         h('label',null,'Physical machine / variant name',h(UiField,{value:name,required:true,disabled,onChange:e=>setName(e.target.value)})),
         h(UiField,{as:'select',value:stock,disabled,onChange:e=>setStock(e.target.value)},h('option',{value:''},'Choose inventory'),
             gym.stocks.map(s=>h('option',{key:s.id,value:s.id},s.label))),
@@ -1427,7 +1428,7 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
             g.movements.map(m=>h('details',{key:m.exerciseId},h('summary',null,label(m.exerciseId)+' · '+m.variants.length+' variants'),
                 m.variants.map(v=>h(EquipmentVariant,{key:v.id,variant:v,movement:m,gym:g,disabled:locked,
                     onChange:next=>updateVariant(m,next),onDefault:()=>patch({...g,movements:g.movements.map(x=>x.exerciseId===m.exerciseId?{...m,defaultId:v.id}:x)})})))),
-            h(AddMachineForm,{key:g.id,gym:g,disabled:locked,onAdd:(exerciseId,v)=>{
+            h(AddMachineForm,{key:g.id,gym:g,disabled:locked,customMovements:d.customMovements??[],onAdd:(exerciseId,v)=>{
                 const m=g.movements.find(x=>x.exerciseId===exerciseId);
                 patch({...g,movements:m?g.movements.map(x=>x===m?{...m,variants:[...m.variants,v],defaultId:m.defaultId??v.id}:x):
                     [...g.movements,{exerciseId,variants:[v],defaultId:v.id}]});
@@ -2713,7 +2714,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const focusGroup=focusRow?groupFor(active,focusRow.id):null;
     // Preserve unsaved drafts through focus transitions; hidden slots are inert.
     const visibleRows=active?.rows??[];
-    const railRows=active?[...new Set(active.rows.map(r=>r.identity.slotId))].map(slot=>{const rows=active.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working');const first=active.rows.find(r=>r.identity.slotId===slot);return {id:slot,name:exerciseName(first.identity.exerciseId),workingSets:rows.length,completedSets:rows.filter(r=>r.status==='performed').length};}):[];
+    const railRows=active?[...new Set(active.rows.map(r=>r.identity.slotId))].map(slot=>{const rows=active.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working');const first=active.rows.find(r=>r.identity.slotId===slot);return {id:slot,name:workoutExerciseBySlot(active,slot)?.customCatalog?.entry.name??exerciseName(first.identity.exerciseId),workingSets:rows.length,completedSets:rows.filter(r=>r.status==='performed').length};}):[];
     const automaticSlot=focusRow?.identity.slotId??railRows.at(-1)?.id;
     const selectedWorkoutIndex=Math.max(0,railRows.findIndex(r=>r.id===(focusMode?automaticSlot:(railRows.some(row=>row.id===railSlot)?railSlot:automaticSlot))));
     const selectedWorkoutSlot=railRows[selectedWorkoutIndex]?.id;
@@ -3826,7 +3827,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 // layout, keyboard and accessibility. Only the selected exercise is visible,
                 // as in production WorkoutSession. The engine still owns all issued rows.
                 return h('div',{key:row.id,'data-workout-slot':row.identity.slotId,hidden:row.identity.slotId!==selectedWorkoutSlot,className:'wpb-rewrite-logger-item'},
-                    firstSlot&&h('h2',{className:'wpb-rewrite-logger-exercise'},exerciseName(id)),
+                    firstSlot&&h('h2',{className:'wpb-rewrite-logger-exercise'},issued?.customCatalog?.entry.name??exerciseName(id)),
                     firstSlot&&h(WorkoutExerciseContext,{exerciseId:id,issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&h(OriginalWorkoutTools,{disabled:busy,tools:[
                         {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:!warmupContext||!warmupStock?.loads?.length,unavailableReason:'Only unstarted ordinary exercises with verified stock support added warm-ups',on:()=>setWarmupEditor({workoutId:active.workoutId,slotId:row.identity.slotId})},

@@ -1583,6 +1583,7 @@ export async function runBrowserAutoCoachPilot(){
         };
         const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
         const baseline=structuredClone(w.plans[0]);
+        let futureEligibilityEvidence;
         try{
             root.render(createElement(RewriteTrainingScreen,{session:ui}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
@@ -1592,6 +1593,31 @@ export async function runBrowserAutoCoachPilot(){
             check(same(w,await store.read()),'coach navigation is read only');
             const intent=await waitFor(()=>host.querySelector('[data-coach-preference-summary]'),'saved coach intent');
             check(intent.textContent.includes('Split')&&intent.textContent.includes('Volume approach')&&intent.textContent.includes('Barbell exercises per day')&&intent.textContent.includes('Allow supersets'),'coach displays saved preferences separately from permissions');
+            const intentForm=await waitFor(()=>host.querySelector('[data-future-intent-editor] form'),'future eligibility form');
+            const bodyweight=intentForm.elements.futureBodyweight;
+            bodyweight.value='true';bodyweight.dispatchEvent(new Event('change',{bubbles:true}));
+            intentForm.elements.futureEditExclusions.click();
+            const search=await waitFor(()=>intentForm.querySelector('input[type="search"]'),'future exclusion search');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'Back Squat');
+            search.dispatchEvent(new Event('input',{bubbles:true}));
+            (await waitFor(()=>button('Exclude Back Squat'),'exact future exclusion')).click();
+            (await waitFor(()=>button('Review future preferences'),'future eligibility review')).click();
+            await waitFor(()=>host.querySelector('[data-future-intent-draft-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','future eligibility review rendered');
+            check(same(w,await store.read()),'future eligibility preview read only');
+            check(host.querySelector('[data-future-intent-draft-review]').textContent.includes('Back Squat'),'review shows real exclusion name');
+            (await waitFor(()=>button('Apply reviewed settings'),'save future eligibility draft')).click();
+            await waitFor(()=>host.querySelector('[data-saved-future-intent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','future eligibility draft saved');
+            const intentSaved=await store.read(),intentPlan=intentSaved.plans[0];
+            check(same(intentPlan.futureBlockIntent.proposed,{allowBodyweight:true,excludedExerciseIds:['back_squat']})&&
+                same(intentPlan.weeks,w.plans[0].weeks)&&same(intentPlan.preferences,w.plans[0].preferences)&&same(intentSaved.coachingReceipts,w.coachingReceipts),'draft keeps exact current programming');
+            (await waitFor(()=>button('Review discarding draft'),'discard future eligibility')).click();
+            await waitFor(()=>host.querySelector('[data-future-intent-draft-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','discard future review');
+            (await waitFor(()=>button('Apply reviewed settings'),'apply discard')).click();
+            await waitFor(()=>!host.querySelector('[data-saved-future-intent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','future draft discarded');
+            const intentRestored=await store.read();
+            check(same(intentRestored.plans[0].weeks,w.plans[0].weeks)&&same(intentRestored.plans[0].preferences,w.plans[0].preferences)&&same(intentRestored.coachingReceipts,w.coachingReceipts),'discard protects current training');
+            w=intentRestored;
+            futureEligibilityEvidence={review:true,saved:true,discard:true,exactExclusion:'back_squat',bodyweight:true,sourceUnchanged:true};
             const beforeEvidence=structuredClone(await store.read());
             (await waitFor(()=>button('Review training evidence'),'review coach evidence')).click();
             await waitFor(()=>host.querySelector('[data-coach-evidence="reviewed"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','coach evidence read settled with current comparison');
@@ -2480,7 +2506,7 @@ export async function runBrowserAutoCoachPilot(){
         check(liveSupersetEvidence&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='superset'),'alternating superset survives completed cold replay');liveSupersetEvidence.coldRecovery=true;
         check(liveRosterEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_roster').length===2,'whole exercise omission and restore events survive completed cold replay');liveRosterEvidence.coldRecovery=true;
         w=coachFinished;
-        return {coachJourney:true,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

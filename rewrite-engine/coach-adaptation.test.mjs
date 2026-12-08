@@ -6,7 +6,7 @@ import {calendarToday} from './training-calendar.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentOutcome} from './observed-volume.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
-import {deriveProductiveRenewalConstraints,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
+import {deriveProductiveRenewalConstraints,deriveVolumeExperimentTemplate,deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import test from 'node:test';
@@ -1543,4 +1543,50 @@ test('manual pair review creates reverses converts and removes exact unissued gr
     assert.deepEqual(second.workspace.plans[0].weeks.at(-1).constructionLimits.swapPolicy.excludedExerciseIds,[]);
     assert.equal((await restoreSavedConstruction(second.workspace.plans[0],EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
     assert.deepEqual(second.workspace.finishedWorkouts,completed.finishedWorkouts);
+});
+
+test('authored progression continuity through actual issuance, changed-method boundary and renewal',async()=>{
+    const initial={revision:0,plans:[]},c=construction('h1',4);
+    const made=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,construction:c,calendar:{},recordConstructionRecipe:true});
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    let w=(await accept(initial,made)).workspace;
+    const original=structuredClone(w.plans[0].weeks);
+    for(let i=1;i<4;i++){
+        const p=w.plans[0],week=p.weeks[i],row=week.sessions[0].exercises.find(e=>e.exerciseId==='db_curl');
+        const review=await reviewPlanOperation(w,{operation:'edit_program_prescription',expectedWorkspaceRevision:w.revision,
+            sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,
+            prescriptionEdit:{weekId:week.id,dayId:'upper',slotId:row.slotId,sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:'dynamic'}});
+        assert.equal(review.status,'operation_review',JSON.stringify(review));w=(await accept(w,review)).workspace;
+    }
+    assert.deepEqual(w.plans[0].weeks[0],original[0]);
+    for(let i=1;i<4;i++)assert.deepEqual(w.plans[0].weeks[i].audit,original[i].audit);
+    for(let i=0;i<4;i++){
+        w=await completeVolumeFixtureWorkout(w,'2026-12-'+String(1+i*7).padStart(2,'0'),'authored-method-'+i);
+        const receipt=w.coachingReceipts.find(r=>r.workoutId==='authored-method-'+i&&r.identity.exerciseId==='db_curl');
+        assert.equal(receipt.progressionContext.method,i===0?'double':'dynamic');
+        if(i===1){
+            const prior=w.coachingReceipts.find(r=>r.workoutId==='authored-method-0'&&r.identity.exerciseId==='db_curl');
+            assert.ok(receipt.sets.every((r,j)=>r.load<=prior.sets[j].load));
+        }
+    }
+    const before=structuredClone(w),p=w.plans[0],inputs=await deriveBrowserRenewalInputs(p,EXERCISES,'authored-method-renewal');
+    assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs));
+    const renewal=await reviewContinuousRenewal(w,{planId:p.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+        targetPolicyVersion:p.policyVersion,asOf:Date.parse('2026-12-25T12:00Z'),templates:inputs.templates,
+        recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal));
+    assert.ok(['review_maintain_structure','review_evidence_maintenance'].includes(renewal.action),JSON.stringify(renewal));
+    const proposed=renewal.review.proposal.plan,prior=p.weeks.at(-1).sessions[0].exercises.find(e=>e.exerciseId==='db_curl');
+    const next=proposed.weeks.at(-1).sessions[0].exercises.find(e=>e.exerciseId==='db_curl');
+    assert.deepEqual(next,prior);assert.deepEqual(proposed.weeks.slice(0,-1),p.weeks);
+    const committed=await accept(w,renewal.review);assert.equal(committed.status,'operation_applied_for_persistence',JSON.stringify(committed));
+    assert.deepEqual(committed.workspace.coachingReceipts,before.coachingReceipts);
+    const complete=await completeVolumeFixtureWorkout(committed.workspace,'2026-12-29','authored-method-renewed');
+    const receipt=complete.coachingReceipts.find(r=>r.workoutId==='authored-method-renewed'&&r.identity.exerciseId==='db_curl');
+    assert.equal(receipt.progressionContext.method,'dynamic');
+    assert.deepEqual(complete.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+    assert.deepEqual(w,before);
+    console.log('AUTHORED_PROGRESSION_RENEWAL',JSON.stringify({actualWorkouts:complete.finishedWorkouts.length,receipts:complete.coachingReceipts.length,
+        previousMethod:'double',authoredMethod:'dynamic',conservativeBoundary:true,renewal:renewal.action,retained:true,historyUnchanged:true}));
 });

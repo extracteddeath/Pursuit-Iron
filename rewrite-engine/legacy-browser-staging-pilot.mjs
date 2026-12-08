@@ -572,7 +572,8 @@ try{
                     await page.waitForFunction((selector,index)=>{
                         const rail=document.querySelector(selector),selected=rail.querySelector('[aria-current="step"]');
                         const canvas=document.querySelector('[data-selected-workout-slot]');
-                        return [...rail.children].indexOf(selected)===index&&[...canvas.querySelectorAll('[data-workout-slot]:not([hidden])')].every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot&&el.getBoundingClientRect().height>0);
+                        const shown=[...canvas.querySelectorAll('[data-workout-slot]:not([hidden])')];
+                        return [...rail.children].indexOf(selected)===index&&shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot&&el.getBoundingClientRect().height>0);
                     },{},exerciseRail,alternate);
                     await capture(page,'recommended-selected-exercise');
                     await page.click(exerciseRail+' button:nth-child('+(initial+1)+')');

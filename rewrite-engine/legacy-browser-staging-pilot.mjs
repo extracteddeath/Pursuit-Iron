@@ -507,12 +507,15 @@ try{
                     const header=logger.querySelector('.wpb-m3-set-header');
                     const row=header.parentElement.querySelector('.wpb-rewrite-set-inputs');
                     const title=document.querySelector('.wpb-rewrite-chrome h1');
+                    const headerActions=document.querySelector('[data-original-workout-actions]');
+                    const headerButtons=[...headerActions.querySelectorAll('button')];
+                    const timer=headerActions.querySelector('[data-workout-session-age]');
                     const box=el=>el.getBoundingClientRect();
                     const firstFour=[...header.children].map((el,i)=>Math.abs(
                         (box(el).left+box(el).right)/2-(box(row.children[i]).left+box(row.children[i]).right)/2));
                     const dock=document.querySelector('[data-workout-navigation]');
                     const controls=[header.querySelector('button'),...row.querySelectorAll('input,button'),
-                        ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button'),...dock.querySelectorAll('button')];
+                        ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button'),...dock.querySelectorAll('button'),...headerButtons];
                     const lineup=logger.querySelector('.wpb-workout-side');
                     const lineupShown=!!lineup&&getComputedStyle(lineup).display!=='none';
                     const canvas=logger.querySelector('[data-selected-workout-slot]');
@@ -524,10 +527,10 @@ try{
                         firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
                         undersizedControls:controls.filter(el=>Math.min(box(el).width,box(el).height)<48).map(el=>({name:el.getAttribute('aria-label')||el.name||el.textContent,classes:el.className,width:box(el).width,height:box(el).height})),
                         aligned:getComputedStyle(row).display==='grid',inside:box(row).right<=box(logger).right+1,
-                        firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.scrollWidth<=title.clientWidth,
-                        finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled'),
-                        clockInHeader:!!document.querySelector('.wpb-rewrite-chrome [data-workout-session-age]'),
-                        compactHeader:Math.abs((box(title).top+box(title).bottom)/2-(box(document.querySelector('[data-workout-session-age]')).top+box(document.querySelector('[data-workout-session-age]')).bottom)/2)<=4,
+                        firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.textContent==='Workout',
+                        finishInHeader:!!headerActions.querySelector('button[aria-label="Finish workout"]:disabled'),
+                        clockInHeader:timer?.tagName==='SPAN'&&timer.getAttribute('role')==='timer',
+                        compactHeader:headerButtons.length===4&&headerButtons.every(el=>Math.abs((box(el).top+box(el).bottom)/2-(box(timer).top+box(timer).bottom)/2)<=4&&box(el).left>=0&&box(el).right<=innerWidth+1)&&box(timer).left>=0&&box(timer).right<=innerWidth+1,
                         noIdleRest:!document.querySelector('.wpb-rewrite-rest-card'),
                         nextExerciseNamed:!!dock.querySelector('[data-workout-next-exercise] strong')?.textContent,
                         dockInFlow:box(dock).top>=box(document.querySelector('main')).bottom-1&&box(dock).bottom<=innerHeight+1,
@@ -557,10 +560,13 @@ try{
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
                 console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
                 const exerciseRail='[aria-label="Workout exercises"]';
-                const railCount=await page.$eval(exerciseRail+' button',nodes=>nodes.length);
-                if(railCount>1){
+                const railCount=await page.evaluate(selector=>document.querySelectorAll(selector+' button').length,exerciseRail);
+                assert.ok(railCount>1,'real migrated multi-exercise fixture is required for navigation acceptance');
+                {
                     const initial=await page.$eval(exerciseRail+' [aria-current="step"]',el=>[...el.parentElement.children].indexOf(el));
                     const alternate=initial===0?1:0;
+                    const visibleReps='[data-workout-slot]:not([hidden]) [data-row-id] input[name="reps"]';
+                    const originalDraft=await page.$eval(visibleReps,el=>{const value=el.value;el.value='9';el.dispatchEvent(new Event('input',{bubbles:true}));return value;});
                     await page.click(exerciseRail+' button:nth-child('+(alternate+1)+')');
                     await page.waitForFunction((selector,index)=>{
                         const rail=document.querySelector(selector),selected=rail.querySelector('[aria-current="step"]');
@@ -570,8 +576,10 @@ try{
                     await capture(page,'recommended-selected-exercise');
                     await page.click(exerciseRail+' button:nth-child('+(initial+1)+')');
                     await page.waitForFunction((selector,index)=>[...document.querySelector(selector).children].indexOf(document.querySelector(selector+' [aria-current="step"]'))===index,{},exerciseRail,initial);
+                    assert.equal(await page.$eval(visibleReps,el=>el.value),'9','ordinary exercise navigation preserves unsubmitted numeric draft');
+                    await page.$eval(visibleReps,(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));},originalDraft);
                     assert.deepEqual((await snapshot()).workspace,started.workspace,'ordinary exercise selection changes no issued rows or clock');
-                    console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount,selection:true,sourceUnchanged:true}));
+                    console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount,selection:true,draftRetained:true,sourceUnchanged:true}));
                 }
 
                 const layoutOf=()=>page.evaluate(async()=>{

@@ -16,7 +16,7 @@ export async function navigateTrainingPage(doc,destination){
     // An active logger owns the action dock. Leave via the real Back
     // control (suspends presentation only), then navigate the root shell.
     if(current()?.dataset.rewritePage==='Workout'&&doc.querySelector('[data-workout-navigation]')){
-        (await visible('[data-rewrite-page="Workout"] .wpb-root-back')).click();
+        (await visible('[data-rewrite-page="Workout"] .wpb-workout-close')).click();
         await wait(()=>current()?.dataset.rewritePage==='Home'&&current()?.getAttribute('aria-busy')==='false');
     }
     if(current()?.dataset.rewritePage!==parent){

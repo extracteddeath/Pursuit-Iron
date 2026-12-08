@@ -1446,7 +1446,14 @@ export async function runBrowserAutoCoachPilot(){
                 recoveredPair.activeWorkout.timer.nextRowId===pairOrder[1],'recovery retains exact pair order and actuals');
             (await pairWait(()=>pairButton('Focus mode'),'focus on reopened workout')).click();
             await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'reopened focus selects second member');
-            for(const id of pairOrder.slice(1)){tick(180000);await submit(id);}
+            (await pairWait(()=>pairButton('Exit focus mode'),'exit focus before automatic normal selection')).click();
+            await pairWait(()=>pairRow(pairOrder[1])?.closest('[data-workout-slot]:not([hidden])'),'normal mode displays second member');
+            tick(180000);const secondPair=await submit(pairOrder[1]);
+            const nextNormalSlot=secondPair.activeWorkout.rows.find(r=>r.id===pairOrder[2]).identity.slotId;
+            await pairWait(()=>pairHost.querySelector('[data-selected-workout-slot]')?.dataset.selectedWorkoutSlot===nextNormalSlot&&
+                pairRow(pairOrder[2])?.closest('[data-workout-slot]:not([hidden])'),'normal canvas follows next executable paired member');
+            (await pairWait(()=>pairButton('Focus mode'),'resume focused pair execution')).click();
+            for(const id of pairOrder.slice(2)){tick(180000);await submit(id);}
             (await pairWait(()=>pairButton('Finish workout'),'all paired sets complete')).click();
             await pairWait(()=>pairHost.querySelector('[data-rewrite-page]')?.dataset.rewritePage==='Home'&&!pairHost.querySelector('[data-row-id]'),'paired finish');
             const completion=await pairWait(()=>pairHost.querySelector('[data-workout-completion]'),'committed workout summary');

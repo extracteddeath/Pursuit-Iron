@@ -12,7 +12,7 @@ import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
-import {WorkoutExerciseRail,OriginalWorkoutLineup} from '../modules/workout-exercise-rail.js';
+import {WorkoutExerciseRail,OriginalWorkoutLineup,OriginalWorkoutHeaderActions} from '../modules/workout-exercise-rail.js';
 import {OriginalRestCard} from '../modules/workout-rest-actions.js';
 import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools} from '../modules/original-workout-set-table.js';
 import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
@@ -1937,7 +1937,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         root.scrollTop=Math.max(0,root.scrollTop+anchor.getBoundingClientRect().top-root.getBoundingClientRect().top-(root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect().height??0)-12);
         anchor.setAttribute('tabindex','-1');anchor.focus({preventScroll:true});
     },[page,settingsFocus,busy]);
-    const [restVibration,setRestVibration]=useState(false);
+    const [restVibration,setRestVibration]=useState(false),[workoutOptionsOpen,setWorkoutOptionsOpen]=useState(false);
+    useEffect(()=>setWorkoutOptionsOpen(false),[page]);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const loadBuilderDraft=()=>({session,value:builderDraftStore?.read()??null});
@@ -2519,16 +2520,21 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
         h('main',{ref:trainingRoot,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
-            h(UiRootHeader,{title:creatingPlan?'New plan':PAGE_TITLE[page]??page,
-                onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{if(!busy)changePage(parentPage);}:null,
-                actions:page==='Workout'&&active?[h('div',{key:'session-age',className:'wpb-m3-session-age','data-workout-session-age':sessionAge??'unavailable',
-                    title:'Time since session start, including breaks. Not measured active training time.',role:'timer','aria-live':'off',
-                    'aria-label':sessionAge===null?'Session time unavailable; clock review required':'Time since session start '+ageDigits},
-                    h('span',null,'Since start'),h('strong',null,ageDigits)),
-                    h(UiAction,{key:'finish',className:'wpb-m3-finish',variant:'primary',onClick:()=>event('finish'),
-                    disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
-                    h('span',{className:'wpb-m3-finish-label'},'Finish',h('span',null,' workout')),
-                    h(Check,{size:22,className:'wpb-m3-finish-icon','aria-hidden':true}))]:null}),
+            page==='Workout'&&active?h('header',{className:'wpb-workout-header wpb-rewrite-original-workout-header'},
+                h('h1',{className:'wpb-m3-visually-hidden'},'Workout'),
+                h(OriginalWorkoutHeaderActions,{rewritten:true,focus:focusMode,narrowSet:true,busy,finishDisabled:!canFinishWorkout,
+                    formattedTime:ageDigits,elapsedProps:{'data-workout-session-age':sessionAge??'unavailable',
+                        title:'Time since session start, including breaks. Not measured active training time.',role:'timer','aria-live':'off',
+                        'aria-label':sessionAge===null?'Session time unavailable; clock review required':'Time since session start '+ageDigits},
+                    onLeave:()=>changePage('Home'),onFocus:toggleWorkoutFocus,onOptions:()=>setWorkoutOptionsOpen(v=>!v),
+                    optionsOpen:workoutOptionsOpen,onFinish:()=>event('finish')}),
+                workoutOptionsOpen&&h('div',{className:'wpb-rewrite-workout-options','data-workout-options-panel':true,role:'region','aria-label':'Workout options'},
+                    action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy,'tonal'),
+                    action('Review injuries and recovery',()=>changePage('Recovery'),busy,'tonal'),
+                    action('Rest alerts',()=>{setWorkoutOptionsOpen(false);requestAnimationFrame(()=>{const panel=trainingRoot.current?.querySelector('[data-workout-rest-preferences]');if(panel){panel.open=true;panel.scrollIntoView({block:'nearest'});panel.querySelector('summary')?.focus({preventScroll:true});}});},busy,'tonal'),
+                    action('Close options',()=>setWorkoutOptionsOpen(false),busy,'text'))):
+                h(UiRootHeader,{title:creatingPlan?'New plan':PAGE_TITLE[page]??page,
+                    onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{if(!busy)changePage(parentPage);}:null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
         updateWorker&&!(page==='Workout'&&active)&&h(UiCard,{className:'wpb-rewrite-card','data-rewrite-app-update':true},
@@ -2986,7 +2992,6 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('progress',{value:workingRows.length-remainingWorking,max:Math.max(1,workingRows.length),'aria-label':'Working sets resolved, including omissions'})),
             h(WorkoutExerciseRail,{data:railRows,exIdx:selectedWorkoutIndex,disabled:busy,onSelect:chooseWorkoutExercise}),
             h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display','data-workout-focus':focusMode?'focused':'all'},
-                action(focusMode?'Exit focus mode':'Focus mode',toggleWorkoutFocus,busy,'tonal',{'aria-pressed':focusMode}),
                 h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length),
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
@@ -3043,7 +3048,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
                     ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
                 h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.')),
-            h('div',{className:'wpb-rewrite-management-actions'},action('Review injuries and recovery',()=>changePage('Recovery'),busy),action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy))))),
+            ))),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,onClose:()=>setCalculator(null)}),
         page!=='Home'&&page!=='Workout'&&active&&h('div',{className:'wpb-rewrite-resume'},
             action('Resume workout',()=>changePage('Workout'),busy,'primary')),

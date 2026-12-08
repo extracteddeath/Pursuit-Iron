@@ -154,7 +154,13 @@ for(const cls of ['wpb-workout-header','wpb-workout-close','wpb-workout-summary'
 assert.ok(workout.includes('"aria-label": "Workout completion"') &&
   workout.includes('"aria-valuenow": doneSets') &&
   workout.includes('"aria-label": "Show today\'s exercises"') &&
-  workout.includes('"aria-label": "Leave workout"'),
+  originalRail.includes('"aria-label":"Leave workout"') &&
+  workout.includes('onLeave:()=>setConfirmExit(true)') &&
+  workout.includes('onFocus:()=>setFocus(f=>!f)') &&
+  workout.includes('onOptions:()=>setSessionMenu(true)') &&
+  workout.includes('onFinish:()=>setFinishing(true)') &&
+  workout.includes('onPointerDown:beginTimerHold') &&
+  originalRail.includes('timerProps?_jsxs(UiClickable'),
   'Progress, exercise navigation and Leave actions retain their state owners');
 assert.ok(!workout.includes('className: "wpb-workout-header", style: { padding:') &&
   !workout.includes('className: "wpb-workout-summary", style:') &&

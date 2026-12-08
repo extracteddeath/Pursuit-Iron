@@ -81,7 +81,7 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
-        let automaticFixture,durableRestEvidence,calculatorEvidence,originalWorkoutToolsEvidence,stockStepperEvidence,durationEvidence,scopeComparisonEvidence,pendingEditEvidence;
+        let automaticFixture,durableRestEvidence,calculatorEvidence,originalWorkoutToolsEvidence,stockStepperEvidence,durationEvidence,scopeComparisonEvidence,pendingEditEvidence,manualWarmupEvidence;
         // Exercise the actual automatic builder form, not the explicit
         // fixture above. Match a validated novice/full-body intent.
         {
@@ -778,7 +778,7 @@ export async function runBrowserWorkspacePilot(){
             check(same(w,await store.read()),'focus mode is presentation only');
             const tools=[...host.querySelectorAll('.wpb-workout-tools')];
             check(tools.length===slots.length,'original tool rail appears once per issued slot');
-            check(tools.every(t=>t.querySelector('[data-workout-tool="warm"]').disabled&&t.querySelector('[data-workout-tool="ss"]').disabled&&
+            check(tools.every(t=>t.querySelector('[data-workout-tool="ss"]').disabled&&
                 !t.querySelector('[data-workout-tool="pin"]').disabled&&!t.querySelector('[data-workout-tool="session-note"]').disabled),
                 'unsupported live edits remain disabled and original notes stay available');
             exerciseRail.querySelectorAll('button')[focusedIndex].click();
@@ -794,6 +794,25 @@ export async function runBrowserWorkspacePilot(){
             await waitFor(()=>host.querySelector('[data-row-id]'),'return to issued logger');
             check(same(w,await store.read()),'opening original note tools does not change workspace, issuance or active rows');
             originalWorkoutToolsEvidence={slots:slots.length,exerciseNotes:true,sessionNotes:true,unavailableLiveEditsProtected:true,workspaceUnchanged:true};
+            const warmButton=await waitFor(()=>visibleSlotRows()[0]?.querySelector('[data-workout-tool="warm"]:not(:disabled)'),'available ordinary warm-up editor');
+            warmButton.click();const warmForm=await waitFor(()=>host.querySelector('[data-manual-warmup-form]'),'manual warm-up form');
+            check(same(w,await store.read()),'warm-up review does not write');
+            const q={workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'edit_manual_warmup',
+                warmupChange:{slotId:clockRow.identity.slotId,action:'add',target:{load:0.01,reps:5,rir:null,unit:'lb',restSeconds:60}}};
+            const refusedWarm=await visual.event(q);
+            check(refusedWarm.reason==='MANUAL_WARMUP_REQUIRES_VERIFIED_STOCK'&&same(w,await store.read()),'unverified warm-up weight refused: '+JSON.stringify(refusedWarm));
+            warmForm.requestSubmit();
+            await waitFor(()=>host.querySelector('[data-remove-added-warmup]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','added manual warm-up');
+            const addedWarm=await store.read(),addedRow=addedWarm.activeWorkout.rows.find(r=>r.manualWarmup);
+            check(addedRow?.status==='pending'&&same(addedWarm.activeWorkout.rows.filter(r=>!r.manualWarmup),w.activeWorkout.rows)&&
+                same(addedWarm.activeWorkout.issuance,w.activeWorkout.issuance)&&same(addedWarm.plans,w.plans)&&same(addedWarm.coachingReceipts,w.coachingReceipts)&&same(addedWarm.activeWorkout.timer,w.activeWorkout.timer),'added warm-up preserves original working dose and history');
+            (await waitFor(()=>host.querySelector('[data-remove-added-warmup]:not(:disabled)'),'remove unperformed warm-up')).click();
+            await waitFor(()=>!host.querySelector('[data-remove-added-warmup]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','removed added warm-up');
+            const removedWarm=await store.read();
+            check(removedWarm.revision===w.revision+2&&same(removedWarm.activeWorkout.rows,w.activeWorkout.rows)&&same(removedWarm.activeWorkout.issuance,w.activeWorkout.issuance)&&same(removedWarm.plans,w.plans)&&same(removedWarm.coachingReceipts,w.coachingReceipts),'remove restores exact issued rows');
+            const closeWarm=button('Close warm-up editor');if(closeWarm)closeWarm.click();
+            manualWarmupEvidence={added:true,removed:true,stockRefused:true,workingRowsUnchanged:true,historyUnchanged:true};
+            w=removedWarm;
             uiSample=sample(1000);
             check((await visual.select('other-plan')).reason==='ACTIVE_WORKOUT_OWNS_SELECTION','screen cannot switch active workout');
             check((await visual.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
@@ -957,6 +976,7 @@ export async function runBrowserWorkspacePilot(){
         check(same(await store.read(),clockSnapshot),'clock anchor and timer survive cold reopen');
         check(pendingEditEvidence&&clockSnapshot.activeWorkout.rows.find(r=>r.id===pendingEditEvidence.rowId)?.target.owner==='manual','cold reopen retains the committed pending manual target');
         pendingEditEvidence.coldRecovery=true;
+        check(manualWarmupEvidence&&clockSnapshot.activeWorkout.events.filter(e=>e.type==='edit_manual_warmup').length===2,'warm-up edit events survive exact cold recovery');manualWarmupEvidence.coldRecovery=true;
         const rolled=await controller.reviewClock(sample(31000,wall-3600000));
         check(rolled.status==='workout_clock_ready'&&rolled.wallDiscontinuity&&rolled.remainingSeconds>0,
             'wall rollback cannot extend or expire rest incorrectly');
@@ -1283,7 +1303,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

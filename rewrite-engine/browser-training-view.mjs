@@ -5,7 +5,7 @@ import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Ac
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
-import {ordinaryPendingTargetEditable} from './session-runtime.mjs';
+import {ordinaryPendingTargetEditable,manualWarmupContext} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -624,6 +624,28 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
         controls('load','Weight',busy||readOnlyLoad||!known),controls('reps','Reps',busy),
         !known&&!readOnlyLoad&&h('p',null,'Weight increments need verified stock. Enter the actual weight directly.'));
 }
+function ManualWarmupPanel({context,stock,busy,onChange,onClose}){
+    const {first,added}=context,slotId=first.identity.slotId;
+    const lighter=stock?.unit===first.target.unit?loadAtOrBelow(stock.loads,loadHundredths(first.target.load)-1):null;
+    const [issue,setIssue]=useState('');
+    const submit=e=>{
+        e.preventDefault();const f=new FormData(e.currentTarget),load=Number(f.get('warmupLoad'));
+        if(!stock?.loads.includes(loadHundredths(load))||load<=0||load>=first.target.load){setIssue('Choose an available weight lighter than your first working set.');return;}
+        setIssue('');onChange({slotId,action:'add',target:{load,reps:Number(f.get('warmupReps')),rir:null,unit:first.target.unit,restSeconds:Number(f.get('warmupRest'))}});
+    };
+    return h(UiCard,{'data-manual-warmup-panel':slotId,className:'wpb-rewrite-card'},
+        h('h3',null,'Warm-up sets'),
+        h('p',null,'Optional preparatory work only. Added rows do not change your working-set prescription or future program. Only an unperformed added warm-up can be removed here.'),
+        added.map(r=>h('div',{key:r.id},h('p',null,target(r.target)+' · '+label(r.status)),
+            r.status==='pending'&&action('Remove added warm-up',()=>onChange({slotId,action:'remove',rowId:r.id}),busy,'text',{'data-remove-added-warmup':r.id}))),
+        lighter!==null&&lighter>0&&added.length<5?h('form',{'data-manual-warmup-form':true,onSubmit:submit,key:added.length},
+            h('label',null,'Warm-up load ('+first.target.unit+')',h(UiField,{name:'warmupLoad',type:'number',min:0.01,max:first.target.load-0.01,step:'0.01',defaultValue:lighter/100,required:true,disabled:busy})),
+            h('label',null,'Reps',h(UiField,{name:'warmupReps',type:'number',min:1,max:30,step:1,defaultValue:5,required:true,disabled:busy})),
+            h('label',null,'Rest (seconds)',h(UiField,{name:'warmupRest',type:'number',min:0,max:900,step:1,defaultValue:60,required:true,disabled:busy})),
+            issue&&h('p',{role:'alert'},issue),action('Add reviewed warm-up',undefined,busy,'primary',{type:'submit'})):
+            h('p',null,'No further lighter verified load or added-row capacity available.'),
+        action('Close warm-up editor',onClose,busy,'text'));
+}
 function PendingTargetEditor({row,stock,busy,onSave}){
     const [open,setOpen]=useState(false);
     const [issue,setIssue]=useState('');
@@ -653,8 +675,8 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
     const optionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
-    const rowName=row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.kind==='warmup'?'Warm-up '+row.position:'Set '+(row.position??'');
-    const rowNumber=row.kind==='warmup'?'W'+row.position:row.kind==='extension'?'+'+row.stage:row.position;
+    const rowName=row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.kind==='warmup'?'Warm-up':'Set '+(row.position??'');
+    const rowNumber=row.kind==='warmup'?'W':row.kind==='extension'?'+'+row.stage:row.position;
     const displayed=showLast&&row.kind==='working'?last?.actual:row.target;
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
     return h('section',{'data-row-id':row.id,'data-row-kind':row.kind,'data-row-status':row.status,'data-target-owner':row.target.owner,'data-target-reps':row.target.reps,'data-active':activeRow?'1':'0','data-done':done?'1':'0',className:'wpb-rewrite-logger-row'},
@@ -2247,6 +2269,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     },[draftState,session,builderDraftStore,draftWasApplied]);
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
+    const [warmupEditor,setWarmupEditor]=useState(null);
     // The incumbent App.js update listener is not mounted on this route.
     const [updateWorker,setUpdateWorker]=useState(null),[updateApplying,setUpdateApplying]=useState(false);
     const updateFlight=useRef(false);
@@ -2685,6 +2708,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setPage('Home');setPreview(null);setEquipment(null);
         }
     });
+    const editManualWarmup=warmupChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_manual_warmup',warmupChange}));
     const editWorkoutTarget=(rowId,target)=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_pending',rowId,target}));
     const loadWorkoutAdvice=slotId=>run(()=>session.reviewWorkoutAdvice({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,slotId}),result=>{
@@ -3354,6 +3378,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const firstSlot=visibleRows.find(r=>r.identity.slotId===row.identity.slotId)?.id===row.id;
                 const notes=firstSlot?(screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===id):[];
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
+                const warmupContext=firstSlot?manualWarmupContext(active,row.identity.slotId):null;
+                const warmupStock=screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId];
                 // Normal mode keeps other exact row drafts mounted but hidden from
                 // layout, keyboard and accessibility. Only the selected exercise is visible,
                 // as in production WorkoutSession. The engine still owns all issued rows.
@@ -3361,7 +3387,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&h('h2',{className:'wpb-rewrite-logger-exercise'},exerciseName(id)),
                     firstSlot&&h(WorkoutExerciseContext,{exerciseId:id,issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&h(OriginalWorkoutTools,{disabled:busy,tools:[
-                        {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:true,unavailableReason:'Issued warm-up editing is not yet connected'},
+                        {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:!warmupContext||!warmupStock?.loads?.length,unavailableReason:'Only unstarted ordinary exercises with verified stock support added warm-ups',on:()=>setWarmupEditor({workoutId:active.workoutId,slotId:row.identity.slotId})},
                         {k:'ss',label:'Superset',icon:Layers,active:!!active.issuance.executionGroups?.some(g=>g.kind==='superset'&&g.optionIds?.includes(row.identity.slotId)),disabled:true,unavailableReason:'Live pairing edits are not yet connected; planned pairs remain protected'},
                         {k:'pain',label:'Pain check',icon:Activity,on:()=>changePage('Recovery')},
                         {k:'session-note',label:'Session note',icon:Pencil,on:()=>openWorkoutNotes(active.workoutId)},
@@ -3370,6 +3396,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         {k:'progression',label:'Review workout coaching',icon:TrendingUp,hidden:!issued?.livePolicy||!pendingWorking,on:()=>loadWorkoutAdvice(row.identity.slotId)},
                         {k:'plates',label:'Plates',icon:Dumbbell,hidden:!pendingWorking||!(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)),on:()=>openCalculator('plates',pendingWorking)}
                     ]}),
+                    firstSlot&&warmupContext&&warmupEditor?.workoutId===active.workoutId&&warmupEditor.slotId===row.identity.slotId&&
+                        h(ManualWarmupPanel,{context:warmupContext,stock:warmupStock,busy,onChange:editManualWarmup,onClose:()=>setWarmupEditor(null)}),
                     firstSlot&&notes.length>0&&h('div',{'data-workout-exercise-notes':id},
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text)))),

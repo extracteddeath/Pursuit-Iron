@@ -25,7 +25,7 @@ import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.m
 import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange} from './session-runtime.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
@@ -699,6 +699,16 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
     if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
         return fail('ISSUED_CALENDAR_LINK_MISSING');
+    if(event.type==='edit_manual_warmup'){
+        const review=reviewManualWarmupChange(state,event.warmupChange);
+        if(review.status!=='manual_warmup_review'||event.approved!==true)return fail(review.reason??'EXPLICIT_MANUAL_WARMUP_APPROVAL_REQUIRED');
+        if(event.warmupChange.action==='add'){
+            const identity=review.identity,b=reviewGymBinding(workspace,identity);
+            const stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
+            if(stock?.status!=='inventory_ready'||stock.unit!==review.target.unit||!stock.loads.includes(loadHundredths(review.target.load)))
+                return fail('MANUAL_WARMUP_REQUIRES_VERIFIED_STOCK');
+        }
+    }
     if(event.type==='undo_equipment_switch'){
         const q=event.review,reviewed=reviewScheduledEquipmentSwitchUndo(workspace,{expectedWorkspaceRevision:workspace.revision,
             expectedRevision:state.revision,slotId:q?.slotId,sourceEventId:q?.sourceEventId});

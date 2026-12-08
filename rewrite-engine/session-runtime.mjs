@@ -229,7 +229,7 @@ function retainedRestMaximum(state){
 // New browser-authored target edits use a deliberately narrower boundary than
 // historical replay: existing recorded edit_pending events remain valid.
 export function ordinaryPendingTargetEditable(state,row){
-    if(state?.status!=='active'||!row||row.status!=='pending'||!['working','warmup'].includes(row.kind)||
+    if(state?.status!=='active'||!row||row.manualWarmup===true||row.status!=='pending'||!['working','warmup'].includes(row.kind)||
         state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
         groupFor(state,row.id)||state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))return false;
     const issued=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId);
@@ -249,6 +249,37 @@ export function reviewOrdinaryPendingTarget(state,rowId,target,stock){
         return refuse('PENDING_TARGET_REQUIRES_EXACT_STOCK');
     if(['load','reps','rir','restSeconds','unit'].every(k=>row.target[k]===target[k]))return refuse('PENDING_TARGET_UNCHANGED');
     return {status:'pending_target_review',target:structuredClone(target)};
+}
+// Additional preparatory rows are authored events, never working prescriptions.
+// Existing issued rows keep their identities and original targets.
+export function manualWarmupContext(state,slotId){
+    const rows=state?.rows?.filter(r=>r.identity.slotId===slotId)??[],work=rows.filter(r=>r.kind==='working');
+    const ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slotId);
+    if(!ex||!work.length||!['hypertrophy_isolation','hypertrophy_compound','primary_strength','secondary_strength'].includes(ex.role)||
+        ex.progressionContext?.straightCurve||ex.amplifierHold||ex.amplifierReentry||
+        state.executionGroups?.some(g=>g.optionIds.includes(slotId))||
+        state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===slotId)||
+        work.some(r=>!ordinaryPendingTargetEditable(state,r)||r.target.owner!=='prescription'||r.target.load<=0))return null;
+    return {first:work[0],rows,added:rows.filter(r=>r.manualWarmup===true)};
+}
+export function reviewManualWarmupChange(state,q){
+    const context=manualWarmupContext(state,q?.slotId);
+    if(!context)return refuse('MANUAL_WARMUP_REQUIRES_UNSTARTED_ORDINARY_SLOT');
+    const {first,added}=context;
+    if(q.action==='add'){
+        const t=q.target;
+        if(Object.keys(q).sort().join(',')!=='action,slotId,target'||added.length>=5||
+            !t||Object.keys(t).sort().join(',')!=='load,reps,restSeconds,rir,unit'||
+            !validActual(t)||t.unit!==first.target.unit||t.load<=0||t.load>=first.target.load||
+            !int(t.reps,1,30)||!int(t.restSeconds,0,900))
+            return refuse('INVALID_MANUAL_WARMUP_TARGET');
+        return {status:'manual_warmup_review',identity:structuredClone(first.identity),target:structuredClone(t),firstRowId:first.id};
+    }
+    if(q.action==='remove'&&Object.keys(q).sort().join(',')==='action,rowId,slotId'){
+        const row=added.find(r=>r.id===q.rowId);
+        if(row?.status==='pending')return {status:'manual_warmup_review',rowId:row.id,identity:structuredClone(first.identity)};
+    }
+    return refuse('ONLY_UNPERFORMED_ADDED_WARMUP_CAN_BE_REMOVED');
 }
 export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
 function reduceWorkoutInternal(state,event,retainedMaximum){
@@ -418,8 +449,24 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             row.actual=structuredClone(event.actual);break;
+        case 'edit_manual_warmup':{
+            if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
+                return refuse('EXPLICIT_MANUAL_WARMUP_APPROVAL_REQUIRED');
+            const review=reviewManualWarmupChange(state,event.warmupChange);
+            if(review.status!=='manual_warmup_review')return refuse(review.reason);
+            if(event.warmupChange.action==='remove')next.rows=next.rows.filter(r=>r.id!==review.rowId);
+            else{
+                const id=JSON.stringify([review.identity.slotId,'manual-warmup',event.id]);
+                if(next.rows.some(r=>r.id===id))return refuse('MANUAL_WARMUP_ID_CONFLICT');
+                const target={...review.target,kind:'warmup',owner:'manual'};
+                next.rows.splice(next.rows.findIndex(r=>r.id===review.firstRowId),0,
+                    {id,identity:review.identity,kind:'warmup',position:null,issuedTarget:structuredClone(target),target,
+                        status:'pending',actual:null,completedAt:null,manualWarmup:true});
+            }
+            break;
+        }
         case 'edit_pending':
-            if(!row||row.kind==='extension'||row.status!=='pending'||!validActual(event.target)||
+            if(!row||row.manualWarmup===true||row.kind==='extension'||row.status!=='pending'||!validActual(event.target)||
                 event.target.unit!==row.issuedTarget.unit||!int(event.target.restSeconds,0,900))
                 return refuse('INVALID_PENDING_EDIT');
             if(group?.kind==='superset'&&event.target.restSeconds!==row.issuedTarget.restSeconds)

@@ -788,6 +788,8 @@ try{
         }
         assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.unchangedDose,true);
         console.log('M3E_MANUAL_PROGRAM_ORDER',JSON.stringify(result.M3E_MANUAL_PROGRAM_ORDER));
+        assert.equal(result.M3E_MANUAL_WARMUP_EDIT?.coldRecovery,true);assert.equal(result.M3E_MANUAL_WARMUP_EDIT?.workingRowsUnchanged,true);
+        console.log('M3E_MANUAL_WARMUP_EDIT',JSON.stringify(result.M3E_MANUAL_WARMUP_EDIT));
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();
     }

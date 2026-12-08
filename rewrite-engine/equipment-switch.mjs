@@ -18,6 +18,7 @@ export function reviewUnstartedEquipmentSwitch(state,request){
         return fail('INVALID_OR_STALE_EQUIPMENT_SWITCH');
     const ex=state.issuance.exercises.find(e=>e.identity.slotId===request.slotId),
         rows=state.rows.filter(r=>r.identity.slotId===request.slotId);
+    if(state.events.some(e=>e.type==='edit_manual_warmup'&&e.warmupChange?.slotId===request.slotId))return fail('MANUAL_WARMUP_EQUIPMENT_REVIEW_REQUIRED');
     const warmups=rows.filter(r=>r.kind==='warmup'),working=rows.filter(r=>r.kind==='working');
     const ordinary=['hypertrophy_isolation','hypertrophy_compound'].includes(ex?.role);
     const straightStrength=['primary_strength','secondary_strength'].includes(ex?.role)&&

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewManualWarmupChange} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
 const identity=slotId=>({slotId,exerciseId:slotId==='a'?'db_curl':'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:slotId==='a'?'db-a':'cable-a',attachmentId:'none'});
@@ -203,4 +203,21 @@ test('ordinary warm-up target edits retain issued ramp and preserve separate wor
     const performed=apply(edited,'complete',{rowId:row.id,actual:actual(25,6,4)});
     assert.deepEqual(performed.rows.slice(1),s.rows.slice(1));
     assert.equal(reviewOrdinaryPendingTarget(performed,row.id,q,stock).reason,'PENDING_TARGET_REQUIRES_SPECIALIZED_REVIEW');
+});
+
+
+test('manual warm-up additions and removal replay without changing issued working dose',()=>{
+    const initial=start(),s=issueWorkout({...initial.issuance,exercises:initial.issuance.exercises.map(e=>({...e,role:'hypertrophy_isolation'}))}).state;
+    const q={slotId:'a',action:'add',target:{load:25,reps:5,rir:null,unit:'lb',restSeconds:60}};
+    assert.equal(reviewManualWarmupChange(s,q).status,'manual_warmup_review');
+    assert.equal(reviewManualWarmupChange(s,{...q,target:{...q.target,load:35}}).reason,'INVALID_MANUAL_WARMUP_TARGET');
+    const added=apply(s,'edit_manual_warmup',{warmupChange:q,approved:true}),row=added.rows.find(r=>r.manualWarmup);
+    assert.ok(row);assert.deepEqual(added.rows.filter(r=>!r.manualWarmup),s.rows);assert.deepEqual(added.issuance,s.issuance);assert.deepEqual(restoreWorkout(added).state,added);
+    const removal={slotId:'a',action:'remove',rowId:row.id};
+    const removed=apply(added,'edit_manual_warmup',{warmupChange:removal,approved:true});assert.deepEqual(removed.rows,s.rows);assert.deepEqual(restoreWorkout(removed).state,removed);
+    assert.equal(reviewManualWarmupChange(added,{...removal,rowId:s.rows[0].id}).reason,'ONLY_UNPERFORMED_ADDED_WARMUP_CAN_BE_REMOVED');
+    const performed=apply(added,'complete',{rowId:row.id,actual:actual(25,5,null)});
+    assert.equal(reviewManualWarmupChange(performed,removal).reason,'ONLY_UNPERFORMED_ADDED_WARMUP_CAN_BE_REMOVED');
+    let done=performed;for(const r of performed.rows.filter(r=>r.status==='pending'))done=apply(done,'complete',{rowId:r.id,actual:actual(r.target.load,r.target.reps,r.target.rir)});
+    done=apply(done,'finish');const receipts=workoutReceipts(done);assert.equal(receipts.status,'receipts_ready');assert.equal(receipts.warmupReceipts.length,2);assert.equal(receipts.receipts.reduce((n,r)=>n+r.plannedWorkingSets,0),5);
 });

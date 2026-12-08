@@ -7,7 +7,7 @@ import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {timerIdentity} from './workout-clock.mjs';
-import {reviewOrdinaryPendingTarget} from './session-runtime.mjs';
+import {reviewOrdinaryPendingTarget,reviewManualWarmupChange} from './session-runtime.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
@@ -783,14 +783,20 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        event:({workspaceRevision,workoutRevision,type,rowId,actual,target}={})=>exclusive(async()=>{
+        event:({workspaceRevision,workoutRevision,type,rowId,actual,target,warmupChange}={})=>exclusive(async()=>{
             await read();
             const active=screen?.view?.activeWorkout;
             if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                 return refuse('WORKOUT_VIEW_STALE');
-            if(!['complete','skip','undo','finish','edit_actual','edit_pending','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(type))
+            if(!['complete','skip','undo','finish','edit_actual','edit_pending','edit_manual_warmup','stop_extensions','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(type))
                 return refuse('TRAINING_SCREEN_EVENT_UNSUPPORTED');
-            let reviewedTarget;
+            let reviewedTarget,reviewedWarmup;
+            if(type==='edit_manual_warmup'){
+                if(rowId!==undefined||actual!==undefined||target!==undefined)return refuse('INVALID_MANUAL_WARMUP_COMMAND');
+                const review=reviewManualWarmupChange(active,warmupChange);
+                if(review.status!=='manual_warmup_review')return review;
+                reviewedWarmup=structuredClone(warmupChange);
+            }else if(warmupChange!==undefined)return refuse('UNEXPECTED_MANUAL_WARMUP_COMMAND');
             if(type==='edit_pending'){
                 if(actual!==undefined)return refuse('UNEXPECTED_PENDING_ACTUAL');
                 const row=active.rows.find(r=>r.id===rowId);
@@ -803,7 +809,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
                 id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
                 type,at:projection.logicalNow,...(rowId!==undefined?{rowId}:{}),
-                ...(actual!==undefined?{actual:structuredClone(actual)}:{}),...(reviewedTarget?{target:reviewedTarget}:{})}};
+                ...(actual!==undefined?{actual:structuredClone(actual)}:{}),...(reviewedTarget?{target:reviewedTarget}:{}),...(reviewedWarmup?{warmupChange:reviewedWarmup,approved:true}:{})}};
             const result=await controller.event(request);
             if(result.status==='training_ready')await read();
             return result;

@@ -2149,10 +2149,23 @@ export async function runBrowserWorkspacePilot(){
             const phaseSaved=await store.read(),phaseRenewed=phaseSaved.plans.find(p=>p.id===phasePlanId);
             check((await restoreSavedConstruction(phaseRenewed,EXERCISES)).status==='saved_construction_ready'&&same(phaseSaved.finishedWorkouts,phaseBoundary.finishedWorkouts)&&
                 same(phaseSaved.coachingReceipts,phaseBoundary.coachingReceipts),'personal phase renewal recipe and immutable history');
+            const reconstructionEvidence=[];
+            for(const operation of ['optimize','refresh']){
+                const command=createTrainingScreenSession(controller,{today:()=>phaseNow,clock:()=>({timebaseId:'personal-phase-reconstruction',
+                    wallMs:Date.parse(phaseNow+'T15:00Z'),elapsedMs:0}),newId:()=> 'personal-phase-reconstruct-'+phasePairKind+'-'+(++phaseSerial)});
+                const reopened=await command.read();
+                check(reopened.selectedPlanId===phasePlanId,'exact renewed phase selected');
+                const fromWeekId=phaseRenewed.weeks[operation==='optimize'?4:6].id;
+                const rebuilt=await command.reviewReconstruction({workspaceRevision:phaseSaved.revision,operation,fromWeekId});
+                check(rebuilt.status==='operation_unchanged'&&rebuilt.evidence?.kind==='renewed_personal_phase_reconstructed'&&
+                    rebuilt.evidence.roundWeeks===4&&same(rebuilt.evidence.workingSets,phaseRenewed.weeks.slice(4).map(w=>w.audit.workingSets))&&
+                    same(phaseSaved,await store.read()),'actual renewed phase '+operation+' '+JSON.stringify(rebuilt).slice(0,10000));
+                reconstructionEvidence.push({operation,actualReplay:true,scope:rebuilt.evidence.weekIds.length,noOp:true,historyUnchanged:true,recipeUnchanged:true});
+            }
             check((await phaseSession.undoPlanSettings({accepted:true,workspaceRevision:phaseSaved.revision})).status==='transaction_undone','personal phase renewal undo');
             const phaseUndone=await store.read();
             check(same({...phaseUndone.plans.find(p=>p.id===phasePlanId),revision:phasePrior.revision},phasePrior)&&same(phaseUndone.finishedWorkouts,phaseBoundary.finishedWorkouts)&&same(phaseUndone.coachingReceipts,phaseBoundary.coachingReceipts),'personal phase exact undo');
-            pairedPhaseEvidence.push({kind:phasePairKind,actualWorkouts:12,phasePermission:true,review:true,committed:true,undo:true,protectedPersonalRows:true,exactGroups:true,historyUnchanged:true,recipeReady:true,sets:phaseRenewed.weeks.map(w=>w.audit.workingSets)});
+            pairedPhaseEvidence.push({kind:phasePairKind,actualWorkouts:12,phasePermission:true,review:true,committed:true,undo:true,protectedPersonalRows:true,exactGroups:true,historyUnchanged:true,recipeReady:true,reconstruction:reconstructionEvidence,sets:phaseRenewed.weeks.map(w=>w.audit.workingSets)});
             }
             personalEvidence.pairedPhaseStrategy=pairedPhaseEvidence;
             console.log('M3E_PERSONAL_PAIRED_PHASE_ACCEPTANCE',JSON.stringify(pairedPhaseEvidence));

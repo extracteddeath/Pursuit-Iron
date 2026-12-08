@@ -511,9 +511,11 @@ export function auditFixedSwapWeek(week,catalog){
 // round is not covered by that original block ID. Reconstruct its exact
 // approved prescription from the durable audited round, not from a caller
 // supplied replacement template or guessed recovery dose.
-function reviewRenewedPersonalReconstruction(workspace,request,source,saved){
+async function reviewRenewedPersonalReconstruction(workspace,request,source,saved){
     const failRound=detail=>fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED',detail);
     const w=source.weeks.at(-1),prefix=source.weeks.slice(0,-1);
+    const first=source.weeks.findIndex(p=>p.blockId===w.blockId),round=source.weeks.slice(first);
+    if(round[0]?.coachPhaseDecision)return reviewRenewedPersonalPhaseReconstruction(workspace,request,source,saved,first);
     if(workspace.activeWorkout||source.archivedBlocks?.length||saved.status!=='saved_construction_ready'||
         !same(saved.construction,request.construction)||request.recordConstructionRecipe!==true||
         request.targetPolicyVersion!==source.policyVersion||request.coachAction!==undefined||
@@ -569,6 +571,70 @@ function reviewRenewedPersonalReconstruction(workspace,request,source,saved){
     return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
         evidence:{kind:'renewed_personal_round_reconstructed',weekId:w.id,workingSets:w.audit.workingSets,
             completedPrefix:prefix.length,recipeUnchanged:true}};
+}
+// Multi-week renewed phase reconstruction must use the original actual
+// boundary, not the current week or a reduced recovery prescription. The
+// original saved automatic recipe is retained across renewals. Re-run the
+// same evidence-driven phase review against a read-only historical slice,
+// then require exact executable and audit equality for the entire round.
+// This supports an unchanged reviewed phase, not a new programming intent.
+async function reviewRenewedPersonalPhaseReconstruction(workspace,request,source,saved,first){
+    const refuse=detail=>fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED',detail);
+    const prefix=source.weeks.slice(0,first),round=source.weeks.slice(first),decision=round[0]?.coachPhaseDecision;
+    const scope=round.filter(w=>w.status==='planned').map(w=>w.id);
+    if(workspace.activeWorkout||source.archivedBlocks?.length||!prefix.length||
+        saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||
+        !same(saved.construction,request.construction)||request.recordConstructionRecipe!==true||
+        request.targetPolicyVersion!==source.policyVersion||request.coachAction!==undefined||request.exerciseSwap!==undefined||
+        !scope.length||!Array.isArray(request.scopeWeekIds)||!request.scopeWeekIds.length||
+        !same(request.scopeWeekIds,scope.slice(scope.indexOf(request.scopeWeekIds[0])))||
+        prefix.some(w=>w.status!=='completed')||round.some(w=>w.status==='issued'||w.phase!=='hypertrophy_accumulation')||
+        decision?.fromPhase!=='hypertrophy_accumulation'||decision.nextPhase!=='hypertrophy_accumulation'||
+        source.preferences.goal!=='hypertrophy'||source.continuous.permissions.phase!==true)
+        return refuse('EXACT_REVIEWED_PHASE_SUFFIX_REQUIRED');
+    const catalog=saved.construction.input.catalog,prior=prefix.at(-1);
+    if(decision.sourceWeekId!==prior.id||!same(decision.evidenceWeekIds,prefix.slice(-2).map(w=>w.id)))
+        return refuse('EXACT_PHASE_EVIDENCE_BOUNDARY_REQUIRED');
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    for(const old of source.weeks){
+        const audit=auditFixedSwapWeek(old,catalog);
+        if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(old.audit)))
+            return refuse({reason:'RENEWED_PHASE_AUDIT_MISMATCH',weekId:old.id});
+    }
+    // Derive a transient boundary plan from verified durable bytes. This
+    // is not a persisted revision, migration, history edit or issuance.
+    const boundary={...structuredClone(source),weeks:structuredClone(prefix)};
+    if(boundary.calendar)boundary.calendar.entries=boundary.calendar.entries.filter(e=>prefix.some(w=>w.id===e.weekId));
+    boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const inputs=await deriveBrowserRenewalInputs(boundary,catalog,round[0].blockId);
+    if(inputs.status!=='renewal_inputs_ready'||!inputs.templates.review_next_phase)return refuse('RENEWED_PHASE_TEMPLATE_REQUIRED');
+    // Only real receipts/workouts from the original completed boundary
+    // enter selection. Later observations cannot retroactively authorize it.
+    const prefixIds=new Set(prefix.map(w=>w.id));
+    const evidenceWorkspace={...workspace,
+        coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||prefixIds.has(r.weekId)),
+        finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||prefixIds.has(w.issuance.weekId)),
+        plans:workspace.plans.map(p=>p.id===source.id?boundary:p)};
+    const compiled=compileCoachPhase({plan:boundary,receipts:evidenceWorkspace.coachingReceipts,asOf:decision.asOf,
+        template:inputs.templates.review_next_phase.input,finishedWorkouts:evidenceWorkspace.finishedWorkouts});
+    if(compiled.status!=='phase_compiled'||compiled.evidence.weeks!==round.length)
+        return refuse({reason:'RENEWED_PHASE_EVIDENCE_REPLAY_REQUIRED',detail:compiled.reason??null});
+    const input={...compiled.input,predecessorWeek:prior,retainProtectedPredecessor:true,
+        ...(prior.sessions.some(s=>s.executionGroups?.length)?{carryPairPredecessor:true}:{})};
+    const replay=planAutomaticCycle(input);
+    const weeks=replay.proposal?.weeks;
+    if(replay.status!=='cycle_constructed_for_review'||weeks?.length!==round.length||
+        auditCoachPhase(weeks,compiled.evidence,prior).status!=='phase_audit_pass')
+        return refuse({reason:'RENEWED_PHASE_CONSTRUCTION_REPLAY_REQUIRED',detail:replay.reason??null});
+    for(const [i,w] of round.entries()){
+        if(!same(w.sessions,weeks[i].sessions)||!same(normalized(w.audit),normalized(weeks[i].audit))||
+            !same(w.constructionLimits,weeks[i].constructionLimits)||checkProtection(prior,w,null,null,null,'phase'))
+            return refuse({reason:'RENEWED_PHASE_EXECUTABLE_REPLAY_MISMATCH',weekId:w.id});
+    }
+    return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
+        evidence:{kind:'renewed_personal_phase_reconstructed',weekIds:[...request.scopeWeekIds],roundWeeks:round.length,
+            workingSets:round.map(w=>w.audit.workingSets),completedPrefix:prefix.length,recipeUnchanged:true}};
 }
 // Optional generation decorates a successful, independently audited roster
 // without changing a single row, moving an exercise, adding time credit to

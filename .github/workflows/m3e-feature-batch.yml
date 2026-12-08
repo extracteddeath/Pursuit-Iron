@@ -26,6 +26,7 @@ jobs:
           node verification/b991-workout-program-header-test.mjs
           node verification/b965-workout-shell-layout-owner-test.mjs
           node verification/b1000-workout-controls-test.mjs
+          node --test rewrite-engine/training-profile.test.mjs
       - name: Actual startup and focused feature journeys (development only)
         run: |
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"

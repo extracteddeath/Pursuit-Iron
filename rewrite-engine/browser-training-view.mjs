@@ -128,7 +128,28 @@ function DestinationRows({page,onNavigate,busy}){
 // Canonical catalog projection, not a legacy exercise/store adapter. A multi-primary
 // movement appears once; selecting one of its primary muscles retains that movement.
 const libraryPrimary=e=>Object.keys(e.muscles??{}).filter(id=>e.muscles[id].role==='primary');
-function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerformance}){
+function ScopedExerciseGoal({scope,goal,record,busy,locked,review,onReview,onAccept,onCancel}){
+    const targetLoad=goal?.targetLoad??null,heaviest=record?.value??null;
+    const proposed=review?.proposal.request.event.value.targetLoad;
+    const formKey=scope.id+':'+(goal?.eventId??'new');
+    return h('section',{className:'wpb-exercise-goal','data-exercise-goal':scope.id,'data-goal-load':targetLoad??'','data-goal-reached':targetLoad!==null&&heaviest!==null&&heaviest>=targetLoad},
+        h('h3',null,'Exercise goal'),
+        h('p',{className:'wpb-rewrite-support'},'Goal for this exact gym, equipment and attachment only. It tracks your heaviest verified working-set load and never changes your prescribed weights.'),
+        targetLoad!==null&&h('p',null,'Goal: '+targetLoad+' '+scope.unit+(heaviest!==null?' · best '+heaviest+' '+scope.unit+(heaviest>=targetLoad?' · reached':''):' · no verified load')),
+        locked?h('p',null,'Finish your active workout to change a goal.'):
+        review?h('div',{'data-exercise-goal-review':true},
+            h('p',null,proposed===null?'Remove this goal?':(targetLoad===null?'Set goal to ':'Change goal to ')+proposed+' '+scope.unit+'?'),
+            action('Confirm exercise goal',()=>onAccept(scope.id),busy,'primary'),
+            action('Cancel goal review',onCancel,busy,'text')):
+        h('form',{key:formKey,className:'wpb-exercise-goal-editor',onSubmit:event=>{
+            event.preventDefault();const parsed=readLoadingNumber(new FormData(event.currentTarget).get('goalLoad'),{max:10000});
+            if(parsed.status==='valid'&&parsed.value>0)onReview({scope:scope.id,targetLoad:parsed.value},goal?.eventId??null);
+        }},
+            h('label',null,'Target load ('+scope.unit+')',h(UiField,{name:'goalLoad',type:'number',min:'0.01',max:10000,step:'0.01',required:true,defaultValue:targetLoad??'',disabled:busy})),
+            action('Review exercise goal',undefined,busy,'tonal',{type:'submit'}),
+            targetLoad!==null&&action('Remove exercise goal',()=>onReview({scope:scope.id,targetLoad:null},goal.eventId),busy,'text')));
+}
+function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
     const exclusions=Array.isArray(plan?.preferences?.excludedExerciseIds)?plan.preferences.excludedExerciseIds:null;
@@ -193,7 +214,9 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
                 selected&&h('div',{'data-library-verified-records':true},
                     h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(performance.records).filter(([key])=>['heaviestLoad','estimated1RM','totalReps','workingSets'].includes(key)).map(([key,r])=>
                         h('div',{key},h('dt',null,recordMetric(key,selected.unit)),h('dd',null,recordValue(key,r.value,selected.unit))))),
-                    h(StrengthEvidenceChart,{points:performance.strengthEvidence,unit:selected.unit})))));
+                    h(StrengthEvidenceChart,{points:performance.strengthEvidence,unit:selected.unit}),
+                    onReviewGoal&&h(ScopedExerciseGoal,{key:selected.id,scope:selected,goal:performance.exerciseGoal,record:performance.records.heaviestLoad,busy,locked:goalLocked,
+                        review:goalReview?.proposal.request.event.value.scope===selected.id?goalReview:null,onReview:onReviewGoal,onAccept:onAcceptGoal,onCancel:onCancelGoal})))));
     }}
     const reset=()=>{setQuery('');setPart('all');setEquip('all');setFilter('all');};
     return h('section',{className:'wpb-library','aria-label':'Exercise catalog'},
@@ -207,7 +230,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
                     exclusions&&h('option',{value:'excluded'},'Excluded by selected plan'),
                     performance&&h('option',{value:'verified'},'With verified training history'))),
                 !performance&&onReadPerformance&&action('Load verified exercise history',()=>onReadPerformance(null),busy,'text'),
-                h('p',{className:'wpb-rewrite-support'},'Exclusions apply only to the selected plan. History uses replay-verified actuals; exercise goals are not yet connected.')),
+                h('p',{className:'wpb-rewrite-support'},'Exclusions apply only to the selected plan. History and exercise goals use exact verified equipment scopes.')),
             !query&&part==='all'&&equip==='all'&&selectedFilter==='all'&&onCalc&&h(OriginalLibraryTools,{onCalc}),
             h('div',{className:'wpb-rewrite-library-result-bar'},
                 h('p',{className:'wpb-library-result-count',role:'status'},list.length+' exercises'),
@@ -2435,6 +2458,17 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setProfileChange(null);setStrength(null);setMessage('Profile updated.');
         }else if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')setProfileChange(null);
     });
+    const acceptExerciseGoal=scope=>run(async()=>{
+        const result=await session.acceptProfileChange({fingerprint:profileChange.approvalFingerprint,accepted:true});
+        if(!['profile_event_ready','profile_already_applied'].includes(result.status))return result;
+        const refreshed=await session.readPerformanceDashboard({workspaceRevision:result.workspace.revision,scope});
+        return {...result,refreshed};
+    },result=>{
+        if(['profile_event_ready','profile_already_applied'].includes(result.status)){
+            setProfileChange(null);setProfile(null);setStrength(null);
+            setDashboard(result.refreshed?.status==='performance_dashboard_ready'?result.refreshed:null);setMessage('Exercise goal updated.');
+        }else if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')setProfileChange(null);
+    });
     const loadGyms=()=>run(()=>session.readGymDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
         if(result.status==='gym_registry_ready')setGymDashboard(result);
     });
@@ -2821,7 +2855,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         }),
         page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,plan:v?.plan,busy,
             performance:dashboard?.workspaceRevision===screen?.workspaceRevision?dashboard:null,
-            onReadPerformance:screen?scope=>loadDashboard(scope):null,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
+            goalLocked:!!screen?.selectionLocked,
+            goalReview:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision&&profileChange.proposal.request.event.type==='exercise_goal'?profileChange:null,
+            onReviewGoal:screen?(value,previous)=>reviewProfileChange('exercise_goal',value,previous):null,
+            onAcceptGoal:acceptExerciseGoal,onCancelGoal:()=>setProfileChange(null),
+            onReadPerformance:screen?scope=>{setProfileChange(null);void loadDashboard(scope);}:null,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
         message&&h('p',{role:'status'},message),
         draftStorageIssue&&(page==='Program'||page==='Home'&&screen?.library?.length===0)&&h('p',{role:'status'},draftStorageIssue),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),

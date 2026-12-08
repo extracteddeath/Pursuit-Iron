@@ -799,6 +799,10 @@ try{
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);assert.equal(result.M3E_ARCHIVED_CYCLE_COMPARISON?.writes,0);
         console.log('M3E_ARCHIVED_CYCLE_COMPARISON',JSON.stringify(result.M3E_ARCHIVED_CYCLE_COMPARISON));
+        assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.sourceUnchanged,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.navigation,true);
+        assert.equal(result.M3E_EXERCISE_GOAL?.protectedWorkspace,true);assert.equal(result.M3E_EXERCISE_GOAL?.removed,true);
+        console.log('M3E_LIBRARY_PLANNED_DOSE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE));
+        console.log('M3E_EXERCISE_GOAL',JSON.stringify(result.M3E_EXERCISE_GOAL));
         console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
     if(uiBatchOnly){

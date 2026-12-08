@@ -21,11 +21,18 @@ const dimension=u=>['cm','in'].includes(u)?'length':u==='percent'?'ratio':null;
 const observation=x=>fields(x,['value','unit'])&&finite(x.value)&&x.value>0&&
     (dimension(x.unit)==='length'&&x.value<=(x.unit==='cm'?1000:1000/2.54)||x.unit==='percent'&&x.value<=100);
 const compatible=(a,b)=>dimension(a)===dimension(b);
+// Goal scope is the same exact physical identity used by verified performance.
+const goalScope=s=>{
+    if(typeof s!=='string'||s.length>1024)return false;
+    try{const parts=JSON.parse(s);return Array.isArray(parts)&&parts.length===5&&parts.slice(0,4).every(key)&&unit(parts[4])&&JSON.stringify(parts)===s;}
+    catch{return false;}
+};
+const goalLoad=x=>finite(x)&&x>0&&x<=10000;
 const lengthSites=new Set(['waist','chest','arms','thighs','hips','shoulders','calves','neck','left_arm','right_arm','left_thigh','right_thigh','left_calf','right_calf']);
 const knownDimension=s=>s==='body_fat'?'ratio':lengthSites.has(s)?'length':null;
 export function trainingProfileIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
-    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map();let settings=blank(),previous=null,at=0;
+    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map();let settings=blank(),previous=null,at=0;
     for(const e of events){
         if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
             return fail('INVALID_PROFILE_EVENT');
@@ -57,6 +64,13 @@ export function trainingProfileIndex(events=[]){
                 bodyScopes.set(v.site,d);
             }else if(!fields(v,['measurementId'])||prior?.type!=='body_measurement')return fail('INVALID_BODY_MEASUREMENT_REMOVAL');
             bodyMeasurements.set(v.measurementId,e);
+        }else if(e.type==='exercise_goal'){
+            const v=e.value,prior=goals.get(v?.scope);
+            if(!fields(v,['scope','targetLoad'])||!goalScope(v.scope)||
+                e.previousEventId!==(prior?.id??null)||
+                (v.targetLoad===null?(!prior||prior.value.targetLoad===null):!goalLoad(v.targetLoad)))
+                return fail('INVALID_EXERCISE_GOAL');
+            goals.set(v.scope,e);
         }else return fail('INVALID_PROFILE_EVENT_TYPE');
         ids.add(e.id);at=e.at;
     }
@@ -71,7 +85,7 @@ export function trainingProfileIndex(events=[]){
         dates.add(k);scopes.set(e.site,d);
     }
     body.sort((a,b)=>a.observedAt-b.observedAt||a.site.localeCompare(b.site));
-    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),events:clone(events)};
+    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
 }
 function ageAt(birth,asOf){
     if(!birth)return null;

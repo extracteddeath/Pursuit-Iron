@@ -119,3 +119,25 @@ test('known and custom body measurement dimensions survive deletion without mixi
     assert.equal(trainingProfileIndex(w.profileEvents).bodyMeasurementDimensions.custom_measure,'length');
     assert.equal((await createEncryptedWorkspaceBackup(w,'profile dimensional history passphrase')).status,'encrypted_backup_ready');
 });
+
+
+test('exercise load goals are revision-bound, exact equipment scoped, removable and retained by encrypted backup',async()=>{
+    const scope=JSON.stringify(['db_curl','gym','dumbbell-a','none','lb']);
+    const other=JSON.stringify(['db_curl','gym','dumbbell-b','none','lb']);
+    let w=structuredClone(initial);
+    const goal=(id,s,targetLoad,previousEventId=null)=>event(id,'exercise_goal','2026-12-04',previousEventId,{scope:s,targetLoad});
+    const apply=async e=>{const result=await applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:e});assert.equal(result.status,'profile_event_ready');w=result.workspace;};
+    await apply(goal('goal-a',scope,45));await apply(goal('goal-b',other,30));
+    const stale=await applyProfileEvent(w,{expectedWorkspaceRevision:0,event:goal('stale',scope,50,'goal-a')});assert.equal(stale.reason,'STALE_WORKSPACE');
+    for(const invalid of [goal('wrong-lineage',scope,50),goal('zero',scope,0,'goal-a'),goal('wrong-scope','db_curl',50),goal('wrong-unit',JSON.stringify(['db_curl','gym','dumbbell-a','none','stone']),40),goal('remove-missing',JSON.stringify(['bench','gym','bar','none','lb']),null)])
+        assert.equal((await applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:invalid})).reason,'INVALID_EXERCISE_GOAL');
+    await apply(goal('edit-a',scope,50,'goal-a'));await apply(goal('remove-a',scope,null,'edit-a'));
+    assert.deepEqual(trainingProfileIndex(w.profileEvents).exerciseGoals,[{scope,targetLoad:null,eventId:'remove-a'},{scope:other,targetLoad:30,eventId:'goal-b'}]);
+    await apply(goal('readd-a',scope,55,'remove-a'));
+    assert.deepEqual(w.history,initial.history);assert.deepEqual(w.plans,initial.plans);
+    assert.equal(readTrainingProfile(w,date('2026-12-05')).bodyWeight,null);
+    const backup=await createEncryptedWorkspaceBackup(w,'exercise goal test passphrase');assert.equal(backup.status,'encrypted_backup_ready');
+    const review=await reviewWorkspaceRestore(initial,backup.backup,'exercise goal test passphrase');assert.equal(review.status,'workspace_restore_review');
+    const bad=structuredClone(w);bad.profileEvents.at(-1).value.targetLoad=-1;
+    assert.equal((await createEncryptedWorkspaceBackup(bad,'exercise goal test passphrase')).reason,'INVALID_TRAINING_PROFILE_HISTORY');
+});

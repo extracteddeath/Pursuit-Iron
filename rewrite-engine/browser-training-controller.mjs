@@ -1,4 +1,4 @@
-import {readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
+import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
@@ -257,6 +257,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             });
             if(scope!==null&&!scopes.some(s=>s.id===scope))return refused('PERFORMANCE_SCOPE_UNAVAILABLE');
             const selected=scope===null?null:scopes.find(s=>s.id===scope);
+            const profileIndex=trainingProfileIndex(w.profileEvents);
+            if(profileIndex.status!=='training_profile_index_ready')return profileIndex;
+            const exerciseGoal=selected?profileIndex.exerciseGoals.find(g=>g.scope===scope)??null:null;
             const plateaus=[];
             if(selected)for(const [id,result] of Object.entries(performance.plateaus)){
                 const [planId,slot,phase]=JSON.parse(id);
@@ -266,7 +269,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const series=selected?performance.strengthEvidence.filter(e=>e.scope===scope):[];
             const events=selected?performance.events.filter(e=>e.scope===scope):[];
             return {status:'performance_dashboard_ready',workspaceRevision:w.revision,
-                scopes,selected,records:selected?clone(performance.records[scope]):{},
+                scopes,selected,exerciseGoal,records:selected?clone(performance.records[scope]):{},
                 strengthEvidence:series.slice(-30),strengthEvidenceTotal:series.length,
                 events:events.slice(-30).reverse(),eventTotal:events.length,plateaus,
                 historyCoverage:clone(performance.historyCoverage),
@@ -697,6 +700,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewProfileChange({workspaceRevision,id,at,type,value,previousEventId}={}){
             const w=await store.read();
             if(w.revision!==workspaceRevision||w.activeWorkout)return refused('PROFILE_VIEW_STALE_OR_ACTIVE');
+            if(type==='exercise_goal'){
+                const performance=reviewScheduledPerformance(w);
+                if(performance.status!=='performance_review')return performance;
+                if(typeof value?.scope!=='string'||!Object.hasOwn(performance.records,value.scope))return refused('EXACT_GOAL_EQUIPMENT_SCOPE_REQUIRED');
+            }
             const request={expectedWorkspaceRevision:workspaceRevision,event:{id,at,type,value:clone(value),previousEventId}};
             const result=await applyProfileEvent(w,request);
             if(result.status!=='profile_event_ready')return result;

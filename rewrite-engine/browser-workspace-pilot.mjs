@@ -1746,6 +1746,7 @@ export async function runBrowserAutoCoachPilot(){
         // the actual history editor, not a synthetic receipt replacement.
         const beforeCorrection=structuredClone(w),later=w.finishedWorkouts.find(x=>x.workoutId==='browser-flex-1');
         const correctedRow=later.rows.find(r=>r.kind==='working');
+        let libraryDoseEvidence=null,exerciseGoalEvidence=null;
         const correctionUI=createTrainingScreenSession(controller,{today:()=> '2027-01-13',
             clock:()=>({timebaseId:'history-review',wallMs:Date.parse('2027-01-13T15:00Z'),elapsedMs:0}),
             newId:()=> 'history-flex-'+(++ids)});
@@ -1778,7 +1779,7 @@ export async function runBrowserAutoCoachPilot(){
                 (await wait(()=>button('Apply reviewed correction'),'approve historical correction')).click();
                 await wait(()=>!host.querySelector('[data-history-correction-review]')&&
                     [...host.querySelectorAll('[data-history-workout]')].some(e=>e.dataset.historyWorkout===later.workoutId),'correction applied');
-                const after=await store.read(),changed=after.finishedWorkouts.find(x=>x.workoutId===later.workoutId);
+                let after=await store.read();const changed=after.finishedWorkouts.find(x=>x.workoutId===later.workoutId);
                 check(changed.rows.find(r=>r.id===correctedRow.id).actual.reps===correctedRow.actual.reps-1&&
                     changed.events.at(-1).type==='correct_finished_actual'&&same(changed.issuance,later.issuance)&&
                     changed.finishedAt===later.finishedAt&&same(after.plans,beforeCorrection.plans)&&
@@ -1823,8 +1824,10 @@ export async function runBrowserAutoCoachPilot(){
                         (await wait(()=>button('View programmed exercises'),'return to programmed catalog')).click();
                         await wait(()=>host.querySelector('[data-library-saved-filters] select')?.value==='planned'&&same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),ids),'programmed list restored after detail');
                         check(same(after,await store.read()),'planned summary and navigation read only');
+                        libraryDoseEvidence={weeks:matching.length,sessions:matching.reduce((sum,w)=>sum+w.sessions,0),sets:matching.reduce((sum,w)=>sum+w.sets,0),navigation:true,sourceUnchanged:true};
                     }
                 }
+                check(libraryDoseEvidence?.weeks>0,'exercise dose fixture must actually inspect a nonempty saved program');
                 const currentFilter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled)'),'current catalog filter after detail');
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(currentFilter,'verified');
                 currentFilter.dispatchEvent(new Event('change',{bubbles:true}));
@@ -1844,6 +1847,28 @@ export async function runBrowserAutoCoachPilot(){
                 scope.dispatchEvent(new Event('change',{bubbles:true}));
                 await wait(()=>host.querySelector('[data-library-verified-records]'),'exact equipment records');
                 check(host.querySelector('[data-library-verified-records]').textContent.includes('Heaviest load')&&same(after,await store.read()),'exercise history is exact-scope and read only');
+                const goalForm=await wait(()=>host.querySelector('[data-exercise-goal] form'),'exact scope goal editor');
+                goalForm.elements.goalLoad.value='55';goalForm.requestSubmit();
+                await wait(()=>host.querySelector('[data-exercise-goal-review]'),'goal review');
+                check(same(after,await store.read()),'goal review is read only');
+                (await wait(()=>button('Confirm exercise goal'),'confirm exact goal')).click();
+                await wait(()=>host.querySelector('[data-exercise-goal]')?.dataset.goalLoad==='55'&&host.querySelector('main')?.getAttribute('aria-busy')==='false','saved goal and refreshed exact scope');
+                const savedGoal=await store.read();
+                check(savedGoal.revision===after.revision+1&&savedGoal.profileEvents.at(-1).type==='exercise_goal'&&same(savedGoal.profileEvents.at(-1).value,{scope:flexScope,targetLoad:55}),'goal event committed to canonical profile journal');
+                const protectedWorkspace=({revision,profileEvents,...rest})=>rest;
+                check(same(protectedWorkspace(after),protectedWorkspace(savedGoal)),'goal preserves plans, actuals, receipts and all other workspace fields');
+                (await wait(()=>button('Back to exercises'),'back after goal')).click();
+                await wait(()=>host.querySelector('[data-exercise-id="db_curl"]'),'catalog after goal');
+                host.querySelector('[data-exercise-id="db_curl"]').click();
+                await wait(()=>host.querySelector('[data-exercise-goal]')?.dataset.goalLoad==='55','goal retained after detail remount');
+                (await wait(()=>button('Remove exercise goal'),'review goal removal')).click();
+                await wait(()=>host.querySelector('[data-exercise-goal-review]'),'goal removal review');
+                check(same(savedGoal,await store.read()),'removal review is read only');
+                (await wait(()=>button('Confirm exercise goal'),'confirm goal removal')).click();
+                await wait(()=>host.querySelector('[data-exercise-goal]')?.dataset.goalLoad===''&&host.querySelector('main')?.getAttribute('aria-busy')==='false','goal removed and dashboard reloaded');
+                const removed=await store.read();
+                check(removed.revision===savedGoal.revision+1&&removed.profileEvents.at(-1).previousEventId===savedGoal.profileEvents.at(-1).id&&removed.profileEvents.at(-1).value.targetLoad===null&&same(protectedWorkspace(after),protectedWorkspace(removed)),'removal retains lineage and protected workspace');
+                after=removed;exerciseGoalEvidence={scope:flexScope,created:true,remount:true,removed:true,protectedWorkspace:true};
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Progress');
                 const progressScope=await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)'),'verified Progress scope selector');
                 const originalOptions=[...progressScope.options].filter(o=>o.value).map(o=>o.value);
@@ -2076,7 +2101,7 @@ export async function runBrowserAutoCoachPilot(){
         }
         check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
         w=coachFinished;
-        return {coachJourney:true,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

@@ -209,3 +209,21 @@ test('authorized optional pairs carry into a continuous renewal without touching
     assert.deepEqual(saved.plans[0].weeks,w.plans[0].weeks);
     assert.deepEqual(saved.history,w.history);
 });
+
+test('future exercise eligibility draft validates exact catalog and boolean intent without editing current work',async()=>{
+    const initial=empty(),created=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:config('auto_coach'),construction:construction(),recordConstructionRecipe:true});
+    assert.equal(created.status,'operation_review');
+    const w=(await accept(initial,created)).workspace,before=structuredClone(w);
+    const q=update(w,'configure_future_intent',{futureIntent:{action:'save_draft',allowBodyweight:true,excludedExerciseIds:['back_squat']}});
+    const r=await reviewPlanOperation(w,q);assert.equal(r.status,'operation_review',JSON.stringify(r));
+    assert.deepEqual(r.proposal.plan.futureBlockIntent.before,{allowBodyweight:false,excludedExerciseIds:[]});
+    assert.deepEqual(r.proposal.plan.futureBlockIntent.proposed,{allowBodyweight:true,excludedExerciseIds:['back_squat']});
+    assert.deepEqual(r.proposal.plan.weeks,w.plans[0].weeks);assert.deepEqual(r.proposal.plan.preferences,w.plans[0].preferences);
+    assert.deepEqual(w,before);
+    for(const invalid of ['true',1,null])assert.equal((await reviewPlanOperation(w,{...q,futureIntent:{action:'save_draft',allowBodyweight:invalid}})).reason,'INVALID_FUTURE_INTENT_VALUE');
+    assert.equal((await reviewPlanOperation(w,{...q,futureIntent:{action:'save_draft',excludedExerciseIds:['unknown-exercise']}})).reason,'FUTURE_INTENT_UNKNOWN_EXERCISE');
+    assert.equal((await reviewPlanOperation(w,{...q,futureIntent:{action:'save_draft',excludedExerciseIds:['back_squat','back_squat']}})).reason,'INVALID_FUTURE_INTENT_VALUE');
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence');assert.ok(validateWorkspace(applied.workspace));
+    assert.deepEqual(applied.workspace.history,w.history);
+});

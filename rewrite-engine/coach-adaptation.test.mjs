@@ -1488,7 +1488,7 @@ test('manual pair review creates reverses converts and removes exact unissued gr
     const {workspace:w}=await createVolumeFixtureBaseline();
     const request=(workspace,operation,extra={})=>({operation,expectedWorkspaceRevision:workspace.revision,
         sourcePlanId:'p1',expectedPlanRevision:workspace.plans[0].revision,targetPolicyVersion:'rewrite-v1',...extra});
-    const draft=await reviewPlanOperation(w,request(w,'configure_future_intent',{futureIntent:{action:'save_draft',minutes:60,barbellCap:2}}));
+    const draft=await reviewPlanOperation(w,request(w,'configure_future_intent',{futureIntent:{action:'save_draft',minutes:60,barbellCap:2,allowBodyweight:true,excludedExerciseIds:['back_squat']}}));
     assert.equal(draft.status,'operation_review',JSON.stringify(draft));
     const staged=(await accept(w,draft)).workspace,before=structuredClone(staged);
     const boundary=request(staged,'advance_future_intent',{blockId:'future-reviewed',asOf:Date.parse('2026-12-25T12:00Z')});
@@ -1509,14 +1509,22 @@ test('manual pair review creates reverses converts and removes exact unissued gr
     assert.equal(plan.weeks.at(-1).constructionLimits.days[0].maximumSeconds,3600);
     assert.equal(plan.weeks.at(-1).constructionLimits.days[0].maxBarbellVisits,2);
     assert.equal(plan.preferences.minutes,60);
+    assert.equal(plan.preferences.allowBodyweight,true);assert.deepEqual(plan.preferences.excludedExerciseIds,['back_squat']);
+    assert.equal(plan.weeks.at(-1).constructionLimits.swapPolicy.allowBodyweight,true);
+    assert.deepEqual(plan.weeks.at(-1).constructionLimits.swapPolicy.excludedExerciseIds,['back_squat']);
+    assert.deepEqual(plan.constructionRecipe.input.excludedExerciseIds,['back_squat']);
     assert.equal(plan.futureBlockIntent,undefined);
     assert.deepEqual(applied.workspace.finishedWorkouts,staged.finishedWorkouts);
     assert.deepEqual(applied.workspace.coachingReceipts,staged.coachingReceipts);
     assert.equal((await restoreSavedConstruction(plan,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
+    const conflictingDraft=await reviewPlanOperation(w,request(w,'configure_future_intent',{futureIntent:{action:'save_draft',excludedExerciseIds:[w.plans[0].weeks.at(-1).sessions[0].exercises[0].exerciseId]}}));
+    assert.equal(conflictingDraft.status,'operation_review');
+    const conflict=(await accept(w,conflictingDraft)).workspace;
+    assert.equal((await reviewPlanOperation(conflict,request(conflict,'advance_future_intent',{blockId:'conflicting-future',asOf:Date.parse('2026-12-25T12:00Z')}))).reason,'FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
     const nextDraft=await reviewPlanOperation(applied.workspace,request(applied.workspace,'configure_future_intent',{
-        futureIntent:{action:'save_draft',minutes:75,barbellCap:1}}));
+        futureIntent:{action:'save_draft',minutes:75,barbellCap:1,allowBodyweight:false,excludedExerciseIds:[]}}));
     assert.equal(nextDraft.status,'operation_review',JSON.stringify(nextDraft));
-    assert.deepEqual(nextDraft.proposal.plan.futureBlockIntent.before,{minutes:60,barbellCap:2});
+    assert.deepEqual(nextDraft.proposal.plan.futureBlockIntent.before,{minutes:60,barbellCap:2,allowBodyweight:true,excludedExerciseIds:['back_squat']});
     assert.deepEqual(nextDraft.proposal.plan.weeks,plan.weeks);
     const stagedAgain=(await accept(applied.workspace,nextDraft)).workspace;
     const completed=await completeVolumeFixtureWorkout(stagedAgain,'2026-12-29','future-first',w);
@@ -1530,6 +1538,9 @@ test('manual pair review creates reverses converts and removes exact unissued gr
     assert.equal(second.workspace.plans[0].weeks.at(-1).audit.workingSets,8);
     assert.equal(second.workspace.plans[0].weeks.at(-1).constructionLimits.days[0].maximumSeconds,4500);
     assert.equal(second.workspace.plans[0].preferences.barbellCap,1);
+    assert.equal(second.workspace.plans[0].preferences.allowBodyweight,false);
+    assert.deepEqual(second.workspace.plans[0].preferences.excludedExerciseIds,[]);
+    assert.deepEqual(second.workspace.plans[0].weeks.at(-1).constructionLimits.swapPolicy.excludedExerciseIds,[]);
     assert.equal((await restoreSavedConstruction(second.workspace.plans[0],EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
     assert.deepEqual(second.workspace.finishedWorkouts,completed.finishedWorkouts);
 });

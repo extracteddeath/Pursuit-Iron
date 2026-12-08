@@ -47,16 +47,20 @@ export async function fingerprint(v){
 }
 // A saved future intent is a draft, not a prescription or a renewal
 // authorization. Scope the first slice to exact uniform recipe caps.
-const futureIntentFields={minutes:{min:40,max:240},barbellCap:{min:0,max:12}};
+const futureIntentFields={minutes:{min:40,max:240},barbellCap:{min:0,max:12},allowBodyweight:{policy:true},excludedExerciseIds:{policy:true}};
+const futurePolicyField=k=>futureIntentFields[k]?.policy===true;
+const validFutureValue=(k,v,prior=false)=>k==='allowBodyweight'?typeof v==='boolean':k==='excludedExerciseIds'?
+    Array.isArray(v)&&v.length<=600&&v.every(key)&&new Set(v).size===v.length:
+    int(v,prior?0:futureIntentFields[k].min,prior?1440:futureIntentFields[k].max);
+const futureDayValue=(d,k)=>k==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits;
 function validFutureBlockIntent(v){
     if(v?.schemaVersion!==1||v.status!=='draft_only'||v.effectiveBoundary!=='future_review_only'||
         !/^[a-f0-9]{64}$/.test(v.sourceRecipeFingerprint)||! /^[a-f0-9]{64}$/.test(v.sourcePreferencesFingerprint)||
         !v.before||!v.proposed||Object.keys(v).sort().join(',')!=='before,effectiveBoundary,proposed,schemaVersion,sourcePreferencesFingerprint,sourceRecipeFingerprint,status')return false;
     const fields=Object.keys(v.proposed);
-    return fields.length>0&&fields.length<=2&&Object.keys(v.before).length===fields.length&&
+    return fields.length>0&&fields.length<=Object.keys(futureIntentFields).length&&Object.keys(v.before).length===fields.length&&
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
-            int(v.proposed[k],futureIntentFields[k].min,futureIntentFields[k].max)&&
-            int(v.before[k],0,1440)&&v.before[k]!==v.proposed[k]);
+            validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!same(v.before[k],v.proposed[k]));
 }
 const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','configure_future_intent','advance_future_intent']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
@@ -900,16 +904,19 @@ async function reviewFutureIntentDraft(workspace,request,source){
             input.phases?.flatMap(p=>p.days??[]);
         if(!Array.isArray(days)||!days.length)return fail('FUTURE_DAY_LIMIT_REVIEW_REQUIRED');
         const before={},proposed={};
-        for(const [field,range] of Object.entries(futureIntentFields)){
+        for(const field of Object.keys(futureIntentFields)){
             if(!Object.hasOwn(q,field))continue;
-            if(!int(q[field],range.min,range.max))return fail('INVALID_FUTURE_INTENT_VALUE',field);
-            const prior=days.map(d=>field==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits);
-            if(prior.some(v=>!int(v,0,1440)||v!==prior[0])||
-                (saved.futureOnly&&saved.productive.constructionLimits.days.some(d=>
-                    (field==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits)!==prior[0]))||
-                (source.preferences[field]!==undefined&&source.preferences[field]!==prior[0]))
+            if(!validFutureValue(field,q[field]))return fail('INVALID_FUTURE_INTENT_VALUE',field);
+            if(field==='excludedExerciseIds'&&q[field].some(id=>!catalog.some(e=>e.id===id)))
+                return fail('FUTURE_INTENT_UNKNOWN_EXERCISE');
+            const policy=futurePolicyField(field);
+            const prior=policy?[input[field]]:days.map(d=>futureDayValue(d,field));
+            const productive=saved.futureOnly?saved.productive.constructionLimits:null;
+            if(prior.some(v=>!validFutureValue(field,v,true)||!same(v,prior[0]))||
+                (productive&&(policy?!same(productive.swapPolicy?.[field],prior[0]):productive.days.some(d=>!same(futureDayValue(d,field),prior[0]))))||
+                (source.preferences[field]!==undefined&&!same(source.preferences[field],prior[0])))
                 return fail('NONUNIFORM_OR_CONFLICTING_FUTURE_LIMIT',field);
-            if(q[field]!==prior[0]){before[field]=prior[0];proposed[field]=q[field];}
+            if(!same(q[field],prior[0])){before[field]=structuredClone(prior[0]);proposed[field]=structuredClone(q[field]);}
         }
         if(!Object.keys(proposed).length)return fail('NO_FUTURE_INTENT_CHANGE');
         const draft={schemaVersion:1,status:'draft_only',effectiveBoundary:'future_review_only',
@@ -961,10 +968,19 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     };
     // A change in the actual productive predecessor's limits may not be
     // silently flattened into the saved draft, even if recipe bytes match.
-    if(days.some(d=>Object.entries(draft.before).some(([k,v])=>
-        (k==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits)!==v)))
+    if(Object.entries(draft.before).some(([k,v])=>futurePolicyField(k)?
+        !same(template.input[k],v):days.some(d=>!same(futureDayValue(d,k),v))))
         return fail('FUTURE_INTENT_PREDECESSOR_LIMITS_CHANGED');
-    applyLimits(days);
+    const applyPolicy=input=>{
+        for(const [k,v] of Object.entries(draft.proposed))if(futurePolicyField(k))input[k]=structuredClone(v);
+    };
+    // A conflicting exclusion or bodyweight restriction cannot remove
+    // existing work at this boundary. Do not invoke a compensating solver.
+    const policyAfter={...template.input,...Object.fromEntries(Object.entries(draft.proposed).filter(([k])=>futurePolicyField(k)))};
+    if(exit.sessions.some(s=>s.exercises.some(e=>policyAfter.excludedExerciseIds.includes(e.exerciseId)||
+        !policyAfter.allowBodyweight&&catalog.find(x=>x.id===e.exerciseId)?.flags?.bodyweight)))
+        return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
+    applyLimits(days);applyPolicy(template.input);
     const reviewed=await reviewContinuousRenewal(workspace,{...baseRequest,
         templates:{...baseRequest.templates,review_maintain_structure:template}});
     if(reviewed.status!=='renewal_review_ready'||reviewed.action!=='review_maintain_structure')
@@ -979,8 +995,8 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         return fail('FUTURE_INTENT_CHANGED_PRODUCTIVE_PROGRAMMING');
     const limits=appended[0].constructionLimits?.days;
     if(!Array.isArray(limits)||limits.length!==days.length||
-        limits.some(d=>Object.entries(draft.proposed).some(([k,v])=>
-            (k==='minutes'?d.maximumSeconds/60:d.maxBarbellVisits)!==v)))
+        Object.entries(draft.proposed).some(([k,v])=>futurePolicyField(k)?
+            !same(appended[0].constructionLimits.swapPolicy?.[k],v):limits.some(d=>!same(futureDayValue(d,k),v))))
         return fail('FUTURE_INTENT_EXECUTABLE_LIMIT_MISMATCH');
     const next=structuredClone(proposal.plan);
     next.preferences={...next.preferences,...draft.proposed};
@@ -990,6 +1006,7 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     const recipe=structuredClone(source.constructionRecipe);
     if(recipe.kind==='automatic')applyLimits(recipe.input.days);
     else for(const phase of recipe.input.phases)applyLimits(phase.days);
+    applyPolicy(recipe.input);
     recipe.inputFingerprint=await fingerprint(recipe.input);
     recipe.preferencesFingerprint=await fingerprint(next.preferences);
     next.constructionRecipe=recipe;
@@ -998,7 +1015,8 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         return fail('INVALID_FUTURE_INTENT_RESULT');
     const consent={draft:structuredClone(draft),priorWeekId:exit.id,appendedWeekId:appended[0].id,
         limits:structuredClone(limits),workingSets:appended[0].audit.workingSets,
-        auditedDays:structuredClone(appended[0].audit.days)};
+        auditedDays:structuredClone(appended[0].audit.days),
+        ...(Object.keys(draft.proposed).some(futurePolicyField)?{reviewedPolicy:Object.fromEntries(Object.keys(draft.proposed).filter(futurePolicyField).map(k=>[k,structuredClone(appended[0].constructionLimits.swapPolicy[k])]))}:{})};
     return envelopeReview(workspace,request,source,next,proposal.diff,null,{
         ...proposal.transition,futureIntentBoundaryRequest:structuredClone(request),
         futureIntentConsent:consent,futureIntentConsentFingerprint:await fingerprint(consent),

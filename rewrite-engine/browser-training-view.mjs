@@ -1935,28 +1935,40 @@ function CoachPreferenceSummary({plan,coaching=true}){
         h('dl',{className:'wpb-rewrite-review-metrics'},fields.map(([name,value])=>h('div',{key:name},
             h('dt',null,name),h('dd',null,value??'Not recorded')))),
         plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal&&h('p',null,'A saved next-round configuration requires a separate review at the completed boundary.'),
-        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'Future session time and barbell limits can be reviewed in Coach. Other programming preferences require further support.'));
+        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'Future session time, barbell limits, bodyweight eligibility and exercise exclusions can be reviewed in Coach. Other programming preferences require further support.'));
 }
-const futureFieldLabel={minutes:'Maximum minutes per workout',barbellCap:'Maximum barbell exercises per day'};
+const futureFieldLabel={minutes:'Maximum minutes per workout',barbellCap:'Maximum barbell exercises per day',allowBodyweight:'Allow bodyweight exercises',excludedExerciseIds:'Excluded exercises'};
+const futureValueText=v=>typeof v==='boolean'?(v?'Allowed':'Not allowed'):Array.isArray(v)?(v.length?v.map(exerciseName).join(', '):'None'):String(v);
 function FutureIntentEditor({plan,busy,onReview,onBoundary}){
     const draft=plan.futureBlockIntent,recipe=plan.constructionRecipe;
     const [minutes,setMinutes]=useState(String(draft?.proposed.minutes??''));
     const [barbellCap,setBarbellCap]=useState(String(draft?.proposed.barbellCap??''));
+    const [bodyweight,setBodyweight]=useState(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight));
+    const [editExclusions,setEditExclusions]=useState(Array.isArray(draft?.proposed.excludedExerciseIds));
+    const [exclusions,setExclusions]=useState(()=>[...(draft?.proposed.excludedExerciseIds??recipe?.input?.excludedExerciseIds??[])]);
+    const [query,setQuery]=useState('');
     const fields=[['minutes',minutes,setMinutes,40,240],['barbellCap',barbellCap,setBarbellCap,0,12]];
     const supplied=fields.filter(([,value])=>value!=='');
-    const valid=supplied.length>0&&supplied.every(([,value,,min,max])=>Number.isInteger(Number(value))&&Number(value)>=min&&Number(value)<=max);
+    const valid=(supplied.length>0||bodyweight!==''||editExclusions)&&supplied.every(([,value,,min,max])=>Number.isInteger(Number(value))&&Number(value)>=min&&Number(value)<=max);
     const legacyBlocked=plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal;
     return h('div',{'data-future-intent-editor':true},
-        h('p',null,'Save a future limit for a separate reviewed productive block. Current workouts, dose and exercises stay unchanged. Recovery and phase reviews take priority.'),
+        h('p',null,'Save future programming preferences for a separate reviewed productive block. Current workouts, dose and exercises stay unchanged. Recovery and phase reviews take priority. A change that conflicts with the existing roster requires a separate programming review.'),
         draft&&h('div',{'data-saved-future-intent':true},
             h('h3',null,'Saved draft — not active'),
-            h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(draft.proposed).map(([k,n])=>h('div',{key:k},h('dt',null,futureFieldLabel[k]),h('dd',null,draft.before[k]+' → '+n)))),
+            h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(draft.proposed).map(([k,n])=>h('div',{key:k},h('dt',null,futureFieldLabel[k]),h('dd',null,futureValueText(draft.before[k])+' → '+futureValueText(n))))),
             action('Review discarding draft',()=>onReview({kind:'future_intent',futureIntent:{action:'discard_draft'}}),busy,'tonal'),
             plan.weeks.every(w=>w.status==='completed')&&action('Review future training limits',onBoundary,busy,'primary')),
         legacyBlocked?h('p',null,'Review the saved legacy next round before changing its future intent.'):
         !recipe?h('p',null,'A verified construction recipe is required before editing.'):
-        h('form',{onSubmit:e=>{e.preventDefault();if(valid)onReview({kind:'future_intent',futureIntent:{action:'save_draft',...Object.fromEntries(supplied.map(([k,val])=>[k,Number(val)]))}});}},
+        h('form',{onSubmit:e=>{e.preventDefault();if(valid)onReview({kind:'future_intent',futureIntent:{action:'save_draft',...Object.fromEntries(supplied.map(([k,val])=>[k,Number(val)])),...(bodyweight!==''?{allowBodyweight:bodyweight==='true'}:{}),...(editExclusions?{excludedExerciseIds:exclusions}:{})}});}},
             fields.map(([key,value,set,min,max])=>h('label',{key},futureFieldLabel[key],h(UiField,{type:'number',min,max,step:1,value,disabled:busy,onChange:e=>set(e.target.value)}))),
+            h('label',null,'Future bodyweight eligibility',h(UiField,{as:'select',name:'futureBodyweight',value:bodyweight,disabled:busy,onChange:e=>setBodyweight(e.target.value)},
+                h('option',{value:''},'Leave unchanged'),h('option',{value:'true'},'Allow bodyweight'),h('option',{value:'false'},'Do not allow bodyweight'))),
+            h('label',null,h(UiField,{type:'checkbox',name:'futureEditExclusions',checked:editExclusions,disabled:busy,onChange:e=>setEditExclusions(e.target.checked)}),'Review future exercise exclusions'),
+            editExclusions&&h('div',{'data-future-exclusion-editor':true},
+                h('label',null,'Find an exercise',h(UiField,{type:'search',value:query,disabled:busy,onChange:e=>setQuery(e.target.value)})),
+                query.trim().length>=2&&EXERCISES.filter(e=>!exclusions.includes(e.id)&&exerciseName(e.id).toLowerCase().includes(query.trim().toLowerCase())).slice(0,8).map(e=>action('Exclude '+exerciseName(e.id),()=>{setExclusions(old=>[...old,e.id]);setQuery('');},busy,'tonal',{key:e.id})),
+                exclusions.length?h('ul',null,exclusions.map(id=>h('li',{key:id},exerciseName(id),action('Remove exclusion',()=>setExclusions(old=>old.filter(x=>x!==id)),busy,'text',{'aria-label':'Remove exclusion: '+exerciseName(id)})))):h('p',null,'No exercises excluded.')),
             h('p',{className:'wpb-rewrite-support'},'Leave a field blank to omit it from this replacement draft. Nonuniform limits require a separate review.'),
             action('Review future preferences',undefined,busy||!valid,'tonal',{type:'submit'})));
 }
@@ -1965,7 +1977,7 @@ function FutureIntentConsent({review,busy,onApply}){
     const t=review.proposal.transition,consent=t.futureIntentConsent;
     return h('div',{'data-future-intent-consent':true},
         h('h3',null,'Approve future limits and actual training'),
-        h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(consent.draft.proposed).map(([key,n])=>h('div',{key},h('dt',null,futureFieldLabel[key]),h('dd',null,consent.draft.before[key]+' → '+n)))),
+        h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(consent.draft.proposed).map(([key,n])=>h('div',{key},h('dt',null,futureFieldLabel[key]),h('dd',null,futureValueText(consent.draft.before[key])+' → '+futureValueText(n))))),
         h('p',null,consent.workingSets+' audited working sets. Completed weeks are retained.'),
         h('label',null,h(UiField,{type:'checkbox',checked:accepted,disabled:busy,onChange:e=>setAccepted(e.target.checked)}),'I approve these future limits and the reviewed prescriptions.'),
         action('Apply reviewed future training',()=>onApply({futureIntentConsentFingerprint:t.futureIntentConsentFingerprint}),busy||!accepted,'primary'));
@@ -3356,7 +3368,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 !visibleSettings.proposal.transition.recipeUpdated&&h('p',null,'A later regeneration may need a reviewed construction mapping; this edit does not overwrite the old recipe.')):
             visibleSettings.proposal.operation==='configure_future_intent'?h('div',{'data-future-intent-draft-review':true},
                 h('p',null,visibleSettings.proposal.transition.proposed?'Save this draft only. No current prescription or renewal is changed.':'Discard the saved draft. Current training is unchanged.'),
-                ...Object.entries(visibleSettings.proposal.transition.proposed?.proposed??{}).map(([key,n])=>h('p',{key},futureFieldLabel[key]+': '+visibleSettings.proposal.transition.proposed.before[key]+' → '+n))):
+                ...Object.entries(visibleSettings.proposal.transition.proposed?.proposed??{}).map(([key,n])=>h('p',{key},futureFieldLabel[key]+': '+futureValueText(visibleSettings.proposal.transition.proposed.before[key])+' → '+futureValueText(n)))):
             removalReview?h('ul',null,visibleSettings.proposal.diff.map(d=>h('li',{key:d.weekId},
                 'Week '+d.absoluteWeek+' · '+d.previousSets+' → '+d.proposedSets+' working sets (removed)'))):
             visibleSettings.proposal.operation==='configure_continuous'?

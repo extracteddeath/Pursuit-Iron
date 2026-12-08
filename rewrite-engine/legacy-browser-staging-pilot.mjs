@@ -873,6 +873,9 @@ try{
             assert.ok(result[marker]?.sourceUnchanged===true||marker==='M3E_DURABLE_WORKOUT_DURATION'&&result[marker]?.rowsUnchanged===true,marker);
             console.log(marker,JSON.stringify(result[marker]));
         }
+        assert.equal(result.M3E_BUILDER_STRICT_SCHEDULE?.earlyIssueRefused,true);assert.equal(result.M3E_BUILDER_STRICT_SCHEDULE?.draftRetention,true);
+        assert.deepEqual(result.M3E_BUILDER_STRICT_SCHEDULE?.dates,['2026-12-02','2026-12-04','2026-12-06','2026-12-09','2026-12-11','2026-12-13']);
+        console.log('M3E_BUILDER_STRICT_SCHEDULE',JSON.stringify(result.M3E_BUILDER_STRICT_SCHEDULE));
         assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.unchangedDose,true);
         console.log('M3E_MANUAL_PROGRAM_ORDER',JSON.stringify(result.M3E_MANUAL_PROGRAM_ORDER));
         assert.equal(result.M3E_MANUAL_PROGRAM_REST?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_REST?.unchangedDose,true);

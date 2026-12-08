@@ -1483,3 +1483,53 @@ test('manual pair review creates reverses converts and removes exact unissued gr
         console.log('GENERATED_PAIR_REVIEW',JSON.stringify(evidence));
     }
 });
+
+ test('reviewed future caps append audited productive work only after exact separate consent',async()=>{
+    const {workspace:w}=await createVolumeFixtureBaseline();
+    const request=(workspace,operation,extra={})=>({operation,expectedWorkspaceRevision:workspace.revision,
+        sourcePlanId:'p1',expectedPlanRevision:workspace.plans[0].revision,targetPolicyVersion:'rewrite-v1',...extra});
+    const draft=await reviewPlanOperation(w,request(w,'configure_future_intent',{futureIntent:{action:'save_draft',minutes:60,barbellCap:2}}));
+    assert.equal(draft.status,'operation_review',JSON.stringify(draft));
+    const staged=(await accept(w,draft)).workspace,before=structuredClone(staged);
+    const boundary=request(staged,'advance_future_intent',{blockId:'future-reviewed',asOf:Date.parse('2026-12-25T12:00Z')});
+    const stale=structuredClone(staged);
+    stale.plans[0].futureBlockIntent.sourceRecipeFingerprint='0'.repeat(64);
+    assert.equal((await reviewPlanOperation(stale,boundary)).reason,'STALE_FUTURE_INTENT_DRAFT');
+    const r=await reviewPlanOperation(staged,boundary);
+    assert.equal(r.status,'operation_review',JSON.stringify(r));
+    assert.deepEqual(staged,before);
+    assert.equal((await accept(staged,r)).reason,'EXACT_FUTURE_INTENT_CONSENT_REQUIRED');
+    const applied=await applyPlanOperation(staged,r,{accepted:true,fingerprint:r.approvalFingerprint,
+        futureIntentConsentFingerprint:r.proposal.transition.futureIntentConsentFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+    const plan=applied.workspace.plans[0],prior=staged.plans[0];
+    assert.deepEqual(plan.weeks.slice(0,-1),prior.weeks);
+    assert.equal(plan.weeks.at(-1).audit.workingSets,prior.weeks.at(-1).audit.workingSets);
+    assert.equal(plan.weeks.at(-1).audit.status,'pass');
+    assert.equal(plan.weeks.at(-1).constructionLimits.days[0].maximumSeconds,3600);
+    assert.equal(plan.weeks.at(-1).constructionLimits.days[0].maxBarbellVisits,2);
+    assert.equal(plan.preferences.minutes,60);
+    assert.equal(plan.futureBlockIntent,undefined);
+    assert.deepEqual(applied.workspace.finishedWorkouts,staged.finishedWorkouts);
+    assert.deepEqual(applied.workspace.coachingReceipts,staged.coachingReceipts);
+    assert.equal((await restoreSavedConstruction(plan,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
+    const nextDraft=await reviewPlanOperation(applied.workspace,request(applied.workspace,'configure_future_intent',{
+        futureIntent:{action:'save_draft',minutes:75,barbellCap:1}}));
+    assert.equal(nextDraft.status,'operation_review',JSON.stringify(nextDraft));
+    assert.deepEqual(nextDraft.proposal.plan.futureBlockIntent.before,{minutes:60,barbellCap:2});
+    assert.deepEqual(nextDraft.proposal.plan.weeks,plan.weeks);
+    const stagedAgain=(await accept(applied.workspace,nextDraft)).workspace;
+    const completed=await completeVolumeFixtureWorkout(stagedAgain,'2026-12-29','future-first',w);
+    const nextBoundary=await reviewPlanOperation(completed,request(completed,'advance_future_intent',{
+        blockId:'future-reviewed-again',asOf:Date.parse('2026-12-29T23:00Z')}));
+    assert.equal(nextBoundary.status,'operation_review',JSON.stringify(nextBoundary));
+    const second=await applyPlanOperation(completed,nextBoundary,{accepted:true,fingerprint:nextBoundary.approvalFingerprint,
+        futureIntentConsentFingerprint:nextBoundary.proposal.transition.futureIntentConsentFingerprint});
+    assert.equal(second.status,'operation_applied_for_persistence',JSON.stringify(second));
+    assert.deepEqual(second.workspace.plans[0].weeks.slice(0,-1),completed.plans[0].weeks);
+    assert.equal(second.workspace.plans[0].weeks.at(-1).audit.workingSets,8);
+    assert.equal(second.workspace.plans[0].weeks.at(-1).constructionLimits.days[0].maximumSeconds,4500);
+    assert.equal(second.workspace.plans[0].preferences.barbellCap,1);
+    assert.equal((await restoreSavedConstruction(second.workspace.plans[0],EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
+    assert.deepEqual(second.workspace.finishedWorkouts,completed.finishedWorkouts);
+});

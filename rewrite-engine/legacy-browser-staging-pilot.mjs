@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
 const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
+const screenshotDir=process.env.PURSUIT_UI_PARITY_SCREENSHOTS;
+if(screenshotDir)await mkdir(screenshotDir,{recursive:true});
+const navigate=(page,destination)=>page.evaluate(async destination=>{
+    const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+    await navigateTrainingPage(document,destination);
+},destination);
+const capture=(page,name)=>screenshotDir?page.screenshot({path:resolve(screenshotDir,name+'.png')}):Promise.resolve();
 let startupNetworkBlocked=false;
 const server=createServer(async(req,res)=>{
     try{
@@ -52,12 +59,13 @@ try{
             await page.evaluate(t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t&&!b.disabled).click(),title);
         };
         const visible=s=>page.waitForSelector(s,{visible:true,timeout:30000});
+        const workoutViewport=(width,height=852)=>page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         const snapshot=()=>page.evaluate(async()=>{
             const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
             return {workspace:await inspectExistingEngineWorkspace(indexedDB),fence:localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY),raw:localStorage.getItem('wpb:v1')};
         });
         try{
-            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await workoutViewport(393);
             await page.goto(origin+'/',{waitUntil:'load'});
             const raw=await page.evaluate(async route=>{
                 const api=await import('/modules/engine-api.js');
@@ -66,7 +74,7 @@ try{
                     config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
                     makeId:ids('automatic-stock-upgrade')}).program;
                 const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],drafts:{},custom:[],
-                    pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',seenIntro:999,seenWhatsNew:999,
+                    pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,
                     ...(route==='reviewed-programming'?{bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
                     activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
                         limitUnit:'lb',limits:{machine:200},barWeights:{unit:'lb'},platePairs:{lb:{5:2,25:1}},
@@ -74,6 +82,23 @@ try{
                             instances:[{id:'saved-curl-A',label:'Machine A',active:true,loading:{increment:5}}]}}}]});
                 localStorage.setItem('wpb:v1',bytes);return bytes;
             },route);
+            // Capture the incumbent on a separate disposable origin with the same input bytes.
+            if(screenshotDir&&route==='recommended'){
+                const baseline=await browser.createBrowserContext();
+                try{
+                    const original=await baseline.newPage();
+                    await original.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    await original.goto(origin+'/',{waitUntil:'load'});
+                    await original.evaluate(bytes=>localStorage.setItem('wpb:v1',bytes),raw);
+                    await original.goto(origin+'/startup/index.html',{waitUntil:'load'});
+                    await original.waitForSelector('.wpb-tabbar [data-tab="home"]',{visible:true,timeout:30000});
+                    for(const tab of ['home','plan','progress','library','profile']){
+                        await original.click('.wpb-tabbar [data-tab="'+tab+'"]');
+                        await original.waitForFunction(tab=>document.querySelector('.wpb-tabbar [data-tab="'+tab+'"]')?.getAttribute('aria-current')==='page',{timeout:30000},tab);
+                        await capture(original,'incumbent-'+tab);
+                    }
+                }finally{await baseline.close();}
+            }
             await page.goto(origin+'/startup/index.html#engine-transfer-review',{waitUntil:'load'});
             await visible('[data-exclusive-transfer-review]');
             await click('Review saved training');
@@ -101,6 +126,186 @@ try{
             await click('Upgrade engine');
             await visible('[data-next-session]');
             const saved=await snapshot(),w=saved.workspace;
+            const navigation=await page.evaluate(async()=>{
+                const {inspectOriginalNavigation}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+                return inspectOriginalNavigation(document);
+            });
+            assert.deepEqual(navigation.labels,['Today','Plan','Progress','Exercises','You']);
+            assert.equal(navigation.selected,'home');
+            assert.ok(navigation.noPrototypeStrip&&navigation.icons&&navigation.visible&&navigation.belowContent,JSON.stringify(navigation));
+            await capture(page,route+'-activated-today');
+            if(route==='recommended'){
+                for(const destination of ['Plan','Program','Progress','Exercises','Profile','Settings']){
+                    await navigate(page,destination);
+                    await capture(page,route+'-'+destination.toLowerCase());
+                    if(destination==='Exercises'){
+                        await page.waitForSelector('.wpb-library-filter-strip--muscles button',{timeout:30000});
+                        const filters=await page.evaluate(async()=>{
+                            const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                            const scope=document.querySelector('.wpb-library');
+                            const rows=()=>Array.from(scope.querySelectorAll('[data-exercise-id]')).map(e=>e.dataset.exerciseId).sort();
+                            const tick=()=>new Promise(r=>setTimeout(r,50));
+                            const choose=async(strip,title)=>{
+                                const b=Array.from(scope.querySelectorAll('.wpb-library-filter-strip--'+strip+' button')).find(e=>e.textContent.trim()===title);
+                                if(!b)throw Error('Missing original library '+title+' control');
+                                b.click();await tick();
+                            };
+                            const initial=rows();
+                            await choose('muscles','Chest');await choose('equipment','Barbell');
+                            const actual=rows(),expected=EXERCISES.filter(e=>e.muscles?.chest?.role==='primary'&&e.equipment?.includes('barbell')).map(e=>e.id).sort();
+                            const segments=Array.from(scope.querySelectorAll('[data-exercise-id]')).map(e=>e.dataset.seg);
+                            const selected=Array.from(scope.querySelectorAll('.wpb-library-filter-strip [aria-pressed="true"]')).map(e=>e.textContent.trim());
+                            await choose('muscles','All muscles');await choose('equipment','Any equipment');
+                            const reset=rows();
+                            return {initial,actual,expected,segments,selected,reset,canonical:EXERCISES.map(e=>e.id).sort()};
+                        });
+                        assert.deepEqual(filters.initial,filters.canonical);
+                        assert.deepEqual(filters.actual,filters.expected);
+                        assert.ok(filters.actual.length>1&&filters.actual.length<filters.initial.length);
+                        assert.deepEqual(filters.selected,['Chest','Barbell']);
+                        assert.equal(filters.segments[0],'start');assert.equal(filters.segments.at(-1),'end');
+                        assert.deepEqual(filters.reset,filters.initial);
+                        await page.type('input[aria-label="Search exercises"]','zz-no-matching-exercise-zz');
+                        await page.waitForSelector('.wpb-library-empty-action',{timeout:10000});
+                        await page.click('.wpb-library-empty-action');
+                        await page.waitForFunction(count=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===count,{},filters.initial.length);
+                        await page.click('.wpb-library-tool[data-tool="plates"]');
+                        await page.waitForSelector('[data-calculator-inventory-unavailable]',{timeout:10000});
+                        assert.equal(await page.$eval('#calculator-target',el=>el.disabled),true,'deferred bar cannot fabricate plate layout');
+                        await page.click('[aria-label="Close Calculators"]');
+                        await page.waitForSelector('.wpb-loading-calculator',{hidden:true});
+                        await page.click('.wpb-library-tool[data-tool="rir"]');
+                        await page.waitForSelector('#calculator-orm-weight');
+                        await page.type('#calculator-orm-weight','200');await page.type('#calculator-orm-reps','8');
+                        await page.waitForSelector('[data-estimated-max]');
+                        assert.equal(await page.$eval('[data-estimated-max]',el=>Number(el.dataset.estimatedMax)),253);
+                        assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-rir-load]').length),24);
+                        await capture(page,route+'-calculator-rir');
+                        await page.click('[aria-label="Close Calculators"]');
+                        await page.waitForSelector('.wpb-loading-calculator',{hidden:true});
+                        console.log('ORIGINAL_DEFERRED_CALCULATOR_ACCEPTANCE',JSON.stringify({deferredRefused:true,estimatedMax:253,rirCells:24,workspaceReadOnly:true}));
+                        console.log('ORIGINAL_LIBRARY_FILTER_ACCEPTANCE',JSON.stringify({catalog:filters.initial.length,filtered:filters.actual.length,segments:filters.segments,selected:filters.selected,reset:true}));
+                    }
+                    if(destination==='Profile'){
+                        await page.waitForSelector('[data-original-profile] [data-profile-level]');
+                        const identity=await page.evaluate(async()=>{
+                            const {ACHIEVEMENT_DEFINITIONS}=await import('/rewrite-engine/achievements.mjs');
+                            const root=document.querySelector('[data-original-profile]'),level=root.querySelector('[data-profile-level]');
+                            return {name:root.querySelector('.wpb-profile-name').textContent,level:Number(level.dataset.profileLevel),
+                                earned:Number(level.dataset.profileMilestoneEarned),total:Number(level.dataset.profileMilestoneTotal),
+                                expected:ACHIEVEMENT_DEFINITIONS.length,shareDisabled:root.querySelector('[aria-label="Share profile"]').disabled,
+                                strength:!!root.querySelector('.wpb-profile-strength-link')};
+                        });
+                        assert.ok(identity.name&&identity.strength&&identity.shareDisabled);
+                        assert.equal(identity.level,1);assert.equal(identity.earned,0);assert.equal(identity.total,identity.expected);
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-original-profile] button')].find(b=>b.textContent==='Edit display name').click());
+                        await page.waitForSelector('[data-profile-name-editor] input');
+                        await page.type('[data-profile-name-editor] input','Pursuit Test Athlete');
+                        await page.click('[data-profile-name-editor] button[type=submit]');
+                        await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Pursuit Test Athlete');
+                        assert.deepEqual(await snapshot(),saved,'display name must not change training or legacy authority');
+                        await navigate(page,'Plan');await navigate(page,'Profile');
+                        await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Pursuit Test Athlete');
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-original-profile] button')].find(b=>b.textContent==='Edit display name').click());
+                        await page.$eval('[data-profile-name-editor] input',el=>{
+                            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'');
+                            el.dispatchEvent(new Event('input',{bubbles:true}));
+                        });
+                        await page.click('[data-profile-name-editor] button[type=submit]');
+                        await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Your profile');
+                        await page.click('.wpb-profile-edit');
+                        assert.equal(await page.evaluate(()=>!!document.activeElement?.closest('[data-profile-settings]')),true);
+                        await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-glance').click());
+                        await page.waitForSelector('.wpb-profile-achievement-board .wpb-profile-achievement-tile');
+                        await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-tile').click());
+                        await page.waitForSelector('[role="dialog"][aria-labelledby="profile-achievement-detail-title"]');
+                        const closeAchievement='[role="dialog"][aria-labelledby="profile-achievement-detail-title"] [aria-label="Close"]';
+                        await page.waitForFunction(selector=>{
+                            const button=document.querySelector(selector);
+                            const rect=button?.getBoundingClientRect();
+                            return !!rect?.width&&!!rect.height&&button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+                        },{},closeAchievement);
+                        await page.click(closeAchievement);
+                        await page.waitForSelector('[role="dialog"][aria-labelledby="profile-achievement-detail-title"]',{hidden:true});
+                        await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-glance').click());
+                        await page.evaluate(()=>document.querySelector('[data-rewrite-page]').scrollTop=0);
+                        await capture(page,route+'-original-profile');
+                        console.log('ORIGINAL_PROFILE_ACCEPTANCE',JSON.stringify({...identity,detail:true,edit:true}));
+                        const settings=await page.evaluate(()=>{
+                            const hub=document.querySelector('.wpb-you-settings');
+                            return {headings:[...hub.querySelectorAll('[role="heading"]')].map(e=>e.textContent.trim()),
+                                groups:[...hub.querySelectorAll('.wpb-you-settings-group')].map(g=>[...g.querySelectorAll('button')].map(b=>({title:b.querySelector('.wpb-ui-list-headline').textContent,disabled:b.disabled})))};
+                        });
+                        assert.deepEqual(settings.headings,['Training','App']);
+                        assert.deepEqual(settings.groups.map(g=>g.map(r=>r.title)),[['Gyms & equipment','Training preferences','During a workout','Injuries'],['Training reminders','Appearance','Training engine','Data & backup','About Pursuit Iron','All settings']]);
+                        assert.deepEqual(settings.groups.flat().filter(r=>r.disabled).map(r=>r.title),['Training reminders']);
+                        await navigate(page,'Gyms');await page.waitForSelector('[data-gym-dashboard]');
+                        await navigate(page,'Recovery');await page.waitForSelector('[data-injury-dashboard]');
+                        await navigate(page,'Data');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="appearance"]');
+                        await page.waitForSelector('[data-rewrite-appearance]');
+                        await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="engine"]');
+                        await page.waitForSelector('[data-rewrite-engine-management]');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="preferences"]');
+                        await page.waitForSelector('[data-rewrite-training-preferences] [data-coach-preference-summary]');
+                        assert.ok(await page.$eval('[data-rewrite-training-preferences]',el=>el.textContent.includes('Manage program')));
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="workout"]');
+                        await page.waitForSelector('[data-rewrite-workout-preferences]');
+                        assert.ok(await page.$eval('[data-rewrite-workout-preferences]',el=>el.textContent.includes('Rest alerts')));
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="about"]');
+                        await page.waitForSelector('[data-rewrite-about]');
+                        assert.ok(await page.$eval('[data-rewrite-about]',el=>el.textContent.includes('Workspace revision')));
+                        await navigate(page,'Profile');
+                        await navigate(page,'Settings');
+                        assert.deepEqual(await snapshot(),saved,'original settings navigation is read-only');
+                        console.log('ORIGINAL_YOU_SETTINGS_ACCEPTANCE',JSON.stringify({settings,gyms:true,recovery:true,data:true,appearance:true,engine:true,readOnly:true}));
+                    }
+                    if(destination==='Progress'){
+                        const tabs=await page.evaluate(()=>[...document.querySelectorAll('[aria-label="Progress sections"] [role="tab"]')].map(e=>e.textContent.trim()));
+                        assert.deepEqual(tabs,['Overview','History','Lifts','Volume','Body']);
+                        await navigate(page,'Volume');
+                        await page.waitForSelector('[data-logged-volume]');
+                        assert.equal(await page.$eval('[data-logged-volume]',el=>Number(el.dataset.loggedVolume)),0);
+                        await navigate(page,'Body');
+                        await page.waitForSelector('[data-profile-dashboard]');
+                        await navigate(page,'Lifts');
+                        await page.waitForSelector('[data-performance-dashboard]');
+                        await navigate(page,'History');
+                        await navigate(page,'Progress');
+                        console.log('ORIGINAL_PROGRESS_TABS_ACCEPTANCE',JSON.stringify({tabs,emptyVerifiedVolume:0,body:true,lifts:true,history:true}));
+                    }
+                    if(destination==='Plan'){
+                        await page.waitForSelector('[aria-label="Direct sets"] [role="meter"]',{timeout:30000});
+                        const expectedWeek=w.plans[0].weeks[0];
+                        const dose=await page.evaluate(async week=>{
+                            const {projectOriginalWeekVolume}=await import('/rewrite-engine/original-plan-read-model.mjs');
+                            const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                            const model=projectOriginalWeekVolume(week,EXERCISES);
+                            const values=group=>[...document.querySelectorAll('[aria-label="'+group+'"] [role="meter"]')].map(el=>Number(el.getAttribute('aria-valuenow')));
+                            return {status:model.status,workingSets:model.workingSets,
+                                expectedDirect:model.direct?.map(r=>r.sets),expectedCredited:model.credited?.map(r=>r.sets),
+                                direct:values('Direct sets'),credited:values('Estimated muscle credits')};
+                        },expectedWeek);
+                        assert.equal(dose.status,'ready');
+                        assert.equal(dose.workingSets,expectedWeek.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0));
+                        assert.deepEqual(dose.direct,dose.expectedDirect);
+                        assert.deepEqual(dose.credited,dose.expectedCredited);
+                        assert.ok(dose.direct.length>0&&dose.credited.length>0);
+                        await page.evaluate(()=>document.querySelector('[aria-label="Direct sets"]')?.scrollIntoView({block:'start'}));
+                        await capture(page,route+'-plan-volume');
+                        console.log('ORIGINAL_PLAN_VOLUME_ACCEPTANCE',JSON.stringify(dose));
+                    }
+                }
+                await navigate(page,'Home');
+                assert.deepEqual(await snapshot(),saved,'read-only public navigation preserves the exact migrated workspace and source');
+                console.log('ORIGINAL_APP_NAVIGATION_ACCEPTANCE',JSON.stringify({...navigation,readOnlyNavigation:true}));
+            }
             assert.equal(saved.raw,raw);assert.ok(saved.fence);assert.equal(w.engineAuthority.owner,'rewrite');
             assert.ok(w.initialTransferAssembly&&w.plans.length===1);
             const gym=w.gymRegistry.gyms.find(g=>g.id==='automatic-gym');
@@ -126,7 +331,7 @@ try{
                 return (await inspectExistingEngineWorkspace(indexedDB)).revision===revision;
             },cold.workspace.revision);
             assert.equal(originalReview,true);
-            await click('Data');await visible('[data-original-app-recovery]');
+            await navigate(page,'Data');await visible('[data-original-app-recovery]');
             await click('Review original app recovery');
             await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('No committed post-activation changes detected'),{timeout:30000});
             assert.deepEqual(await snapshot(),cold,'original recovery review is read only');
@@ -184,6 +389,29 @@ try{
                     // optional Focus footer; use the existing working-set owner.
                     if(await target.$('.wpb-workout[data-focus-mode="true"] [aria-label="Exit focused mode"]'))
                         await target.click('[aria-label="Exit focused mode"]');
+                    // Close the real initial readiness and per-session warm-up surfaces using
+                    // their public controls, without permanently hiding the warm-up preference.
+                    // This disposable original workspace is isolated from the activated source.
+                    if(await target.$('.wpb-readiness-skip')){
+                        await target.click('.wpb-readiness-skip');
+                        await target.waitForSelector('.wpb-readiness-dialog',{hidden:true,timeout:30000});
+                    }
+                    if(await target.$('.wpb-warmup-finish')){
+                        await target.click('.wpb-warmup-finish');
+                        await target.waitForSelector('.wpb-warmup-card',{hidden:true,timeout:30000});
+                    }
+                    // Capture the actual isolated original using the same recovered archive
+                    // and viewport flags as the activated comparison. No mock UI.
+                    if(screenshotDir){
+                        for(const width of [393,320,840]){
+                            await target.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                            await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
+                            assert.equal(await target.$('.wpb-readiness-dialog'),null,'readiness must not obscure comparison');
+                            assert.equal(await target.$('.wpb-warmup-card'),null,'session warm-up must not obscure the set table');
+                            await capture(target,'recovered-original-workout-'+width);
+                        }
+                        await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    }
                     const working='.wpb-set-controls:has([aria-label^="Options for working set"]):has([aria-label="Mark set done"])';
                     await target.waitForSelector(working,{visible:true,timeout:30000});
                     const row=await target.$(working);
@@ -206,6 +434,25 @@ try{
                         const sets=(w?.data??[]).flatMap(e=>e.sets??[]).filter(s=>s.done&&!s.warm&&!s.sub);
                         return sets.length===n&&sets.some(s=>Number(s.weight)===20&&Number(s.reps)===8);
                     },{timeout:30000},logged);
+                    if(screenshotDir){
+                        await target.waitForSelector('.wpb-rest-card',{visible:true,timeout:30000});
+                        for(const width of [393,320,840]){
+                            await target.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                            // On wide production layouts the contextual dock intentionally owns active rest.
+                            // Capture its real default, then use its public Close action for footer parity.
+                            if(width===840){
+                                await target.waitForSelector('.wpb-set-dock-prototype[data-mode="rest"]',{visible:true,timeout:30000});
+                                await capture(target,'recovered-original-rest-dock-840');
+                                await target.click('.wpb-set-dock-prototype [aria-label="Close set dock prototype"]');
+                                await target.waitForSelector('.wpb-set-dock-prototype',{hidden:true,timeout:30000});
+                            }
+                            await target.waitForSelector('.wpb-workout-footer .wpb-rest-card',{visible:true,timeout:30000});
+                            assert.equal(await target.$('.wpb-readiness-dialog'),null);
+                            assert.equal(await target.$('.wpb-warmup-card'),null);
+                            await capture(target,'recovered-original-rest-'+width);
+                        }
+                        await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    }
                     const savedOriginalWorkout=await durable();
                     assert.equal(savedOriginalWorkout.programId,expected.pinnedId);
                     await target.reload({waitUntil:'load'});
@@ -223,7 +470,7 @@ try{
                     console.log('ORIGINAL_ISOLATED_RESTORE',JSON.stringify({byteExactArchive:true,safetyCopyOffered:true,originalMounted:true,selectedProgramPreserved:true,coldReopen:true,loggedSets:logged-initialDone,workoutColdRecovery:true,sourceUnchanged:true}));
                 }finally{await isolated.close();}
             }
-            await click('Home');
+            await navigate(page,'Home');
             await click('Review workout');
             await visible('[data-deferred-stock-review]');
             const fields=await page.evaluate(()=>{
@@ -249,20 +496,196 @@ try{
             await click('Review prescribed sets');await visible('[data-preview-row]');
             assert.deepEqual((await snapshot()).workspace,cold.workspace,'preview has no training write');
             await click('Start reviewed workout');await visible('[data-row-id]');
+            await capture(page,route+'-active-workout');
             const started=await snapshot();
             assert.equal(started.raw,raw);assert.deepEqual(started.workspace.gymRegistry,w.gymRegistry);
             assert.ok(started.workspace.activeWorkout?.rows.some(r=>r.kind==='working'));
             assert.ok(started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>[10,20].includes(r.target.load)));
+            if(route==='recommended'){
+                const measure=()=>page.evaluate(()=>{
+                    const logger=document.querySelector('.wpb-m3-workout-logger');
+                    const header=logger.querySelector('.wpb-m3-set-header');
+                    const row=header.parentElement.querySelector('.wpb-rewrite-set-inputs');
+                    const title=document.querySelector('.wpb-rewrite-chrome h1');
+                    const box=el=>el.getBoundingClientRect();
+                    const firstFour=[...header.children].map((el,i)=>Math.abs(
+                        (box(el).left+box(el).right)/2-(box(row.children[i]).left+box(row.children[i]).right)/2));
+                    const dock=document.querySelector('[data-workout-navigation]');
+                    const controls=[header.querySelector('button'),...row.querySelectorAll('input,button'),
+                        ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button'),...dock.querySelectorAll('button')];
+                    const lineup=logger.querySelector('.wpb-workout-side');
+                    const lineupShown=!!lineup&&getComputedStyle(lineup).display!=='none';
+                    const canvas=logger.querySelector('[data-selected-workout-slot]');
+                    const shown=[...canvas.querySelectorAll('[data-workout-slot]')].filter(el=>box(el).height>0);
+                    return {singleExercise:shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot),
+                        hiddenRows:[...canvas.querySelectorAll('[data-workout-slot][hidden]')].every(el=>box(el).height===0),
+                        lineupShown,lineupInside:!lineupShown||box(lineup).right<=innerWidth+1,
+                        lineupMatches:!!lineup&&lineup.querySelectorAll('button').length===logger.querySelectorAll('.wpb-ex-nav-step').length&&lineup.querySelector('[aria-current="step"]')?.getAttribute('aria-label')?.includes('working sets completed'),
+                        firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
+                        undersizedControls:controls.filter(el=>Math.min(box(el).width,box(el).height)<48).map(el=>({name:el.getAttribute('aria-label')||el.name||el.textContent,classes:el.className,width:box(el).width,height:box(el).height})),
+                        aligned:getComputedStyle(row).display==='grid',inside:box(row).right<=box(logger).right+1,
+                        firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.scrollWidth<=title.clientWidth,
+                        finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled'),
+                        clockInHeader:!!document.querySelector('.wpb-rewrite-chrome [data-workout-session-age]'),
+                        compactHeader:Math.abs((box(title).top+box(title).bottom)/2-(box(document.querySelector('[data-workout-session-age]')).top+box(document.querySelector('[data-workout-session-age]')).bottom)/2)<=4,
+                        noIdleRest:!document.querySelector('.wpb-rewrite-rest-card'),
+                        nextExerciseNamed:!!dock.querySelector('[data-workout-next-exercise] strong')?.textContent,
+                        dockInFlow:box(dock).top>=box(document.querySelector('main')).bottom-1&&box(dock).bottom<=innerHeight+1,
+                        noCompetingPrimaryNav:!document.querySelector('[aria-label="Primary"]')};
+                });
+                const layouts=[];
+                for(const width of [393,320,840]){
+                    await workoutViewport(width);
+                    const layout=await measure();
+                    assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader&&layout.clockInHeader&&layout.compactHeader&&layout.noIdleRest&&layout.nextExerciseNamed&&layout.dockInFlow&&layout.noCompetingPrimaryNav,JSON.stringify({width,layout}));
+                    assert.ok(layout.firstFour.every(offset=>offset<=1)&&layout.minimumTouch>=48,JSON.stringify({width,layout}));
+                    assert.ok(layout.lineupMatches&&layout.lineupInside&&layout.lineupShown===(width>=800),JSON.stringify({width,layout}));
+                    assert.ok(layout.singleExercise&&layout.hiddenRows,JSON.stringify({width,layout}));
+                    assert.ok(layout.firstSetBottom<=layout.viewportHeight,JSON.stringify({width,layout}));
+                    layouts.push({width,...layout});
+                    if(width!==393)await capture(page,route+'-active-workout-'+width);
+                }
+                await workoutViewport(393);
+                await page.click('.wpb-m3-set-reference-toggle');await visible('[data-last-performance]');
+                await page.click('.wpb-m3-set-reference-toggle');
+                const option='[data-row-status="pending"] .wpb-m3-set-index[aria-expanded]';
+                const optionPanel=await page.$eval(option,button=>button.getAttribute('aria-controls'));
+                await page.click(option);
+                await page.waitForFunction(id=>!document.getElementById(id).hidden,{},optionPanel);
+                await page.click(option);
+                await page.waitForFunction(id=>document.getElementById(id).hidden,{},optionPanel);
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
+                console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
+                const exerciseRail='[aria-label="Workout exercises"]';
+                const railCount=await page.evaluate(selector=>document.querySelectorAll(selector+' button').length,exerciseRail);
+                const expectedSlots=new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId)).size;
+                assert.equal(railCount,expectedSlots,'real exercise rail matches all issued slots');
+                assert.ok(railCount>1,'recommended migration fixture must exercise real multi-slot navigation');
+                {
+                    const initial=await page.$eval(exerciseRail+' [aria-current="step"]',el=>[...el.parentElement.children].indexOf(el));
+                    const alternate=initial===0?1:0;
+                    const draftField=await page.$('[data-workout-slot]:not([hidden]) [data-row-id] input[name="reps"]');
+                    const initialReps=await draftField.evaluate(el=>el.value);
+                    const draftReps=String(Number(initialReps)===99?98:Number(initialReps)+1);
+                    await draftField.evaluate((el,value)=>{el.value=value;},draftReps);
+                    await page.click(exerciseRail+' button:nth-child('+(alternate+1)+')');
+                    await page.waitForFunction((selector,index)=>{
+                        const rail=document.querySelector(selector),selected=rail.querySelector('[aria-current="step"]');
+                        const canvas=document.querySelector('[data-selected-workout-slot]');
+                        const shown=[...canvas.querySelectorAll('[data-workout-slot]:not([hidden])')];
+                        return [...rail.children].indexOf(selected)===index&&shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot&&el.getBoundingClientRect().height>0);
+                    },{},exerciseRail,alternate);
+                    await capture(page,'recommended-selected-exercise');
+                    await page.click(exerciseRail+' button:nth-child('+(initial+1)+')');
+                    await page.waitForFunction((selector,index)=>{
+                        const rail=document.querySelector(selector),selected=rail.querySelector('[aria-current="step"]'),canvas=document.querySelector('[data-selected-workout-slot]');
+                        const shown=[...canvas.querySelectorAll('[data-workout-slot]:not([hidden])')];
+                        return [...rail.children].indexOf(selected)===index&&shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot&&el.getBoundingClientRect().height>0);
+                    },{},exerciseRail,initial);
+                    assert.equal(await draftField.evaluate(el=>el.isConnected&&el.closest('[data-workout-slot]').hidden===false&&el.value),draftReps,'real visible set retains unsaved reps draft');
+                    await draftField.evaluate((el,value)=>{el.value=value;},initialReps);
+                    assert.deepEqual((await snapshot()).workspace,started.workspace,'ordinary exercise selection changes no issued rows or clock');
+                    console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount,selection:true,draftRetention:true,sourceUnchanged:true}));
+                }
+
+                const layoutOf=()=>page.evaluate(async()=>{
+                    const {m3eLayout}=await import('/modules/m3e-foundation.js');
+                    const main=document.querySelector('[data-rewrite-page]');
+                    const nav=document.querySelector('[role="navigation"][aria-label="Primary"]');
+                    const resume=document.querySelector('.wpb-rewrite-resume'),dock=document.querySelector('[data-workout-navigation]');
+                    const a=main.getBoundingClientRect(),c=resume?.getBoundingClientRect();
+                    if(dock){
+                        const d=dock.getBoundingClientRect();
+                        return {expected:'workout-dock',actual:d.top>=a.bottom-1&&d.bottom<=innerHeight+1?'workout-dock':'overlap',
+                            page:main.dataset.rewritePage,navCount:document.querySelectorAll('[role="navigation"][aria-label="Primary"]').length,
+                            dockControls:[...dock.querySelectorAll('button')].every(el=>{const r=el.getBoundingClientRect();return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth+1;})};
+                    }
+                    const b=nav.getBoundingClientRect();
+                    return {expected:m3eLayout(innerWidth,innerHeight).navigation,
+                        actual:b.top>=a.bottom-1?'bar':b.right<=a.left+1?'rail':'overlap',page:main.dataset.rewritePage,
+                        navCount:document.querySelectorAll('[role="navigation"][aria-label="Primary"]').length,
+                        destination:nav.querySelector('[aria-current="page"]')?.dataset.tab,
+                        resumeInFlow:!c||c.top>=a.bottom-1&&(b.top>=c.bottom-1||b.right<=c.left+1),
+                        visibleDestinations:[...nav.querySelectorAll('[data-tab]')].filter(el=>{
+                            const r=el.getBoundingClientRect();return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1;
+                        }).length};
+                });
+                const loggerField=await page.$('[data-row-id] input[name="reps"]');
+                await loggerField.focus();
+                const adaptive=[];
+                for(const [width,height] of [[599,852],[600,852],[840,852],[844,390],[1200,852],[393,852]]){
+                    await workoutViewport(width,height);
+                    const result=await layoutOf();
+                    assert.equal(result.actual,result.expected,JSON.stringify({width,height,result}));
+                    assert.equal(result.navCount,0);assert.equal(result.page,'Workout');assert.equal(result.dockControls,true);
+                    assert.equal(await loggerField.evaluate(el=>el.isConnected&&el===document.activeElement),true,'resize retains the active workout input');
+                    adaptive.push({width,height,navigation:result.actual});
+                }
+                await navigate(page,'Plan');
+                for(const [width,height] of [[393,852],[599,852],[600,852],[840,852],[844,390],[1200,852]]){
+                    await workoutViewport(width,height);
+                    const result=await layoutOf();
+                    assert.ok(result.resumeInFlow&&result.actual===result.expected,JSON.stringify(result));
+                    assert.equal(result.destination,'plan');assert.equal(result.navCount,1);assert.equal(result.visibleDestinations,5);
+                }
+                await click('Resume workout');await visible('[data-row-id]');
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'adaptive navigation resumes the identical workout without writing');
+                await workoutViewport(393);
+                console.log('M3E_ADAPTIVE_SHELL',JSON.stringify({adaptive,inputFocusRetained:true,workoutUnchanged:true,resumeInFlow:true}));
+            }
+            if(route==='recommended'){
+                // Capture live rest on the same valid clock timebase as issuance. A cold
+                // navigation may require explicit clock review; never log through that safeguard.
+                await page.waitForFunction(()=>{const el=document.querySelector('[data-workout-session-age]');return el&&el.dataset.workoutSessionAge!=='unavailable';},{timeout:30000});
+                await visible('[data-row-id]');
+                const first='[data-row-status="pending"][data-row-kind="working"][data-active="1"]';
+                await visible(first+' button[aria-label="Complete set"]');
+                await page.$eval(first+' input[name="reps"]',el=>{
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'8');
+                    el.dispatchEvent(new Event('input',{bubbles:true}));
+                });
+                await page.click(first+' button[aria-label="Complete set"]');
+                await visible('[data-workout-navigation] [data-rest-card]');
+                const logged=await snapshot();
+                assert.equal(logged.raw,raw);assert.deepEqual(logged.workspace.gymRegistry,started.workspace.gymRegistry);
+                assert.equal(logged.workspace.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,1);
+                assert.equal(logged.workspace.activeWorkout.rows.find(r=>r.status==='performed'&&r.kind==='working').actual.reps,8);
+                const restLayouts=[];
+                for(const width of [393,320,840]){
+                    await workoutViewport(width);
+                    const layout=await page.evaluate(()=>{
+                        const dock=document.querySelector('[data-workout-navigation]'),card=dock?.querySelector('[data-rest-card]');
+                        const main=document.querySelector('main'),box=el=>el.getBoundingClientRect();
+                        const actions=[...(card?.querySelectorAll('.wpb-rest-actions button')??[])];
+                        const names=['Reduce rest by 15 seconds','Add 15 seconds to rest','Restart rest','Pause rest','Skip rest'];
+                        return {namedActions:names.every(name=>actions.some(el=>el.getAttribute('aria-label')===name&&!el.disabled)),cardInDock:!!card&&card.parentElement===dock,ring:!!card?.querySelector('.wpb-rest-ring svg'),
+                            controls:actions.length,minimumTouch:Math.min(...actions.map(el=>Math.min(box(el).width,box(el).height))),
+                            inside:actions.every(el=>box(el).left>=-1&&box(el).right<=innerWidth+1&&box(el).bottom<=innerHeight+1),
+                            dockInFlow:box(dock).top>=box(main).bottom-1&&box(dock).bottom<=innerHeight+1};
+                    });
+                    assert.ok(layout.namedActions&&layout.cardInDock&&layout.ring&&layout.controls===5&&layout.minimumTouch>=47.9&&layout.inside&&layout.dockInFlow,JSON.stringify({width,layout}));
+                    restLayouts.push({width,...layout});
+                    await capture(page,'recommended-active-rest-'+width);
+                }
+                await workoutViewport(393);
+                assert.deepEqual((await snapshot()).workspace,logged.workspace,'active rest layout and timer ticks do not write training state');
+                console.log('M3E_ACTIVE_REST_GEOMETRY',JSON.stringify(restLayouts));
+            }
+            const beforeCold=await snapshot();
             await page.reload({waitUntil:'load'});await visible('[data-row-id]');
             const recovered=await snapshot();
             assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);
-            assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
+            assert.deepEqual(recovered.workspace.activeWorkout.rows,beforeCold.workspace.activeWorkout.rows);
+            assert.deepEqual(recovered.workspace.activeWorkout.timer,beforeCold.workspace.activeWorkout.timer,'cold reopen preserves durable timer identity and control state');
+            if(route==='recommended')assert.equal(recovered.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,1,'logged set survives cold reopen');
+            else assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
+            console.log('REWRITE_ACTIVE_REST_COLD_ACCEPTANCE',JSON.stringify({route,logged:recovered.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,timerPreserved:true,sourceUnchanged:true}));
             await page.evaluate(()=>history.replaceState(null,'','#restore-original-app'));
             await page.reload({waitUntil:'load'});
             await visible('[data-row-id]');
             assert.equal(await page.$('[data-original-isolated-restore]'),null,'activated origin never mounts original restore');
             assert.deepEqual(await snapshot(),recovered,'restore URL cannot bypass activated authority');
-            await click('Data');await visible('[data-original-app-recovery]');
+            await navigate(page,'Data');await visible('[data-original-app-recovery]');
             await click('Review original app recovery');
             await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('current workspace has changed since activation'),{timeout:30000});
             assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes withhold original archive');
@@ -323,7 +746,7 @@ try{
         // isolation. Limit this audit to the installed shell's navigation
         // and program chooser; other controls retain separate acceptance.
         const mobileControls=()=>page.evaluate(()=>{
-            const main=document.querySelector('.wpb-rewrite-training'),nav=main.querySelector('.wpb-rewrite-nav');
+            const main=document.querySelector('.wpb-rewrite-training'),nav=document.querySelector('.wpb-tabbar');
             const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
             const ctx=canvas.getContext('2d',{willReadFrequently:true});
             const rgba=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
@@ -331,11 +754,12 @@ try{
             const blend=(f,b)=>f.slice(0,3).map((v,i)=>v*f[3]+b[i]*(1-f[3]));
             const lum=rgb=>rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;})
                 .reduce((v,c,i)=>v+c*[.2126,.7152,.0722][i],0);
-            const controls=[...main.querySelectorAll('.wpb-rewrite-nav button, [data-program-chooser] button, [data-program-chooser] input[type=search]')]
+            const controls=[...nav.querySelectorAll('button'),...main.querySelectorAll('[data-program-chooser] button, [data-program-chooser] input[type=search]')]
                 .filter(el=>!el.disabled&&el.getBoundingClientRect().height>0).map(el=>{
                     const chain=[];for(let p=el;p;p=p.parentElement)chain.unshift(p);
                     const bg=chain.reduce((b,p)=>blend(rgba(getComputedStyle(p).backgroundColor),b),[255,255,255]);
-                    const fg=blend(rgba(getComputedStyle(el).color),bg),a=lum(fg),b=lum(bg),rect=el.getBoundingClientRect();
+                    const ink=el.matches('.wpb-tab')?el.querySelector('.wpb-tab-label-full'):el;
+                    const fg=blend(rgba(getComputedStyle(ink).color),bg),a=lum(fg),b=lum(bg),rect=el.getBoundingClientRect();
                     const style=getComputedStyle(el);
                     return {label:el.textContent.trim()||el.placeholder,width:rect.width,height:rect.height,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),
                         ink:style.color,fill:style.backgroundColor,fg,bg,transition:style.transitionProperty,
@@ -343,14 +767,14 @@ try{
                         roles:Object.fromEntries(['--pi-color-control','--pi-color-on-control','--pi-color-active','--pi-color-on-active','--wpb-theme-text','--wpb-theme-card-high'].map(k=>[k,style.getPropertyValue(k)])),
                         ancestors:chain.map(p=>({tag:p.tagName,fill:getComputedStyle(p).backgroundColor,opacity:getComputedStyle(p).opacity}))};
                 });
-            const selected=nav.querySelector('[aria-pressed=true]')?.getBoundingClientRect(),bounds=nav.getBoundingClientRect();
+            const selected=nav.querySelector('[aria-current=page]')?.getBoundingClientRect(),bounds=nav.getBoundingClientRect();
             return {width:innerWidth,theme:document.documentElement.style.colorScheme,controls,
                 selectedVisible:!!selected&&selected.left>=bounds.left-1&&selected.right<=bounds.right+1,
                 fit:main.scrollWidth<=main.clientWidth+1};
         });
         const checkMobileControls=async()=>{
             const sample=await mobileControls();
-            assert.ok(sample.controls.length>=11,'mobile controls measured');
+            assert.ok(sample.controls.length>=5,'mobile controls measured');
             assert.ok(sample.fit&&sample.selectedVisible,JSON.stringify(sample));
             assert.ok(sample.controls.every(c=>c.width>=47.9&&c.height>=47.9),JSON.stringify(sample));
             assert.ok(sample.controls.every(c=>c.contrast>=4.5),JSON.stringify(sample));
@@ -375,14 +799,14 @@ try{
             // workspace. Verify actual document paint, no legacy source changes,
             // and use a non-neon default for a pristine origin.
             assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'graphite');
-            await clickText('Profile');
+            await navigate(page,'Settings');
             await visible('[data-rewrite-appearance]');
             await page.click('[data-rewrite-theme-option="clay"]');
             await page.waitForFunction(()=>document.documentElement.style.colorScheme==='light'&&
                 document.querySelector('[data-rewrite-theme-option="clay"]').getAttribute('aria-pressed')==='true',{timeout:30000});
             assert.deepEqual(await probe(),genesis);
             assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'clay');
-            await clickText('Home');
+            await navigate(page,'Home');
             await clickText('Create your first plan');
             await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
             // An exact high-volume, short-session request cannot silently
@@ -402,8 +826,47 @@ try{
                     return [...form.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value===String(value);
                 },{timeout:30000},{title,value});
             };
-            await setBuilderField('Plan name','Constrained high volume review');
+            const builderStep=async step=>{
+                const selector='[data-builder-go-to="'+step+'"]';
+                await page.waitForSelector(selector+':not(:disabled)');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                await page.$eval(selector,el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+                await page.waitForFunction(selector=>{
+                    const b=document.querySelector(selector),r=b?.getBoundingClientRect();
+                    return r?.width>=48&&r.height>=48&&!b.disabled&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                },{timeout:10000},selector);
+                await page.click(selector);
+                await page.waitForFunction(step=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(step),{timeout:10000},step);
+            };
             await setBuilderField('Experience','advanced');
+            await page.click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
+            await clickText('Resume plan draft');
+            await visible('.wpb-rewrite-builder');
+            assert.equal(await page.$eval('.wpb-rewrite-builder',form=>
+                [...form.querySelectorAll('label')].find(label=>label.firstChild?.textContent==='Experience').querySelector('select').value),'advanced');
+            await builderStep(3);
+            await setBuilderField('Exercise','barbell_bench');
+            await setBuilderField('Required working sets','');
+            await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+            await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
+            await page.evaluate(()=>fetch('/__startup-network?blocked=1',{method:'POST'}));
+            try{
+                await page.reload({waitUntil:'load'});
+                await clickText('Resume plan draft');
+                await visible('.wpb-rewrite-builder');
+                const draft=await page.$eval('.wpb-rewrite-builder',form=>{
+                    const value=title=>[...form.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title).querySelector('input,select').value;
+                    return {name:value('Plan name'),experience:value('Experience'),lift:value('Exercise'),sets:value('Required working sets')};
+                });
+                assert.deepEqual(draft,{name:'',experience:'advanced',lift:'barbell_bench',sets:''});
+                assert.equal(await page.$eval('.wpb-rewrite-builder',form=>form.dataset.builderStep),'3');
+                assert.deepEqual(await page.$eval('.wpb-rewrite-builder',form=>[...form.querySelectorAll('fieldset:not([hidden]) legend')].map(x=>x.textContent)),['Required strength lifts','Training blocks']);
+                assert.equal(await page.$('[data-settings-review]'),null);
+                assert.deepEqual(await probe(),genesis);
+            }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
+            await setBuilderField('Exercise','');
+            await setBuilderField('Required working sets','3');
+            await setBuilderField('Plan name','Constrained high volume review');
             await setBuilderField('Volume approach','high_volume');
             await setBuilderField('Weekly split','ppl');
             await setBuilderField('Days per week','3');
@@ -411,12 +874,34 @@ try{
             assert.ok(await page.evaluate(()=>{
                 const builder=document.querySelector('.wpb-rewrite-builder'),summary=builder?.querySelector('[data-builder-summary]');
                 const groups=[...builder?.querySelectorAll('legend')??[]].map(x=>x.textContent);
+                const split=[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Weekly split');
                 return groups.length===8&&groups.includes('Weekly schedule')&&groups.includes('Required strength lifts')&&
+                    split.querySelector('select').selectedOptions[0].textContent==='PPL'&&
                     summary?.textContent.includes('3 days/week · 40 min/workout')&&builder.querySelectorAll('.wpb-rewrite-day-sequence>div').length===3&&
                     builder.scrollWidth<=builder.clientWidth+2;
             }),'compact builder groups, exact selected summary, weekly sequence and no horizontal overflow');
+            await builderStep(1);
+            const stageGeometry=[];
+            for(const width of [320,393,840]){
+                // Keep mobile/touch emulation unchanged: changing those
+                // flags can reload Chromium and exit the open draft.
+                await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await builderStep(2);await builderStep(1);
+                const g=await page.$eval('.wpb-rewrite-builder',form=>{
+                    const buttons=[...form.querySelectorAll('[data-builder-go-to]')];
+                    return {width:window.innerWidth,controls:buttons.length,minimumTouch:Math.min(...buttons.map(b=>Math.min(b.getBoundingClientRect().width,b.getBoundingClientRect().height))),
+                        current:buttons.filter(b=>b.getAttribute('aria-current')==='step').length,noOverflow:form.scrollWidth<=form.clientWidth+2};
+                });
+                assert.equal(g.controls,5);assert.equal(g.current,1);assert.ok(g.minimumTouch>=48);assert.equal(g.noOverflow,true);
+                stageGeometry.push(g);
+            }
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            console.log('M3E_BUILDER_STAGE_GEOMETRY',JSON.stringify(stageGeometry));
+            await capture(page,'fresh-plan-creation');
+            await builderStep(2);
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
+            await builderStep(4);
             await clickText('Review new plan');
             await visible('[data-constrained-session-review]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-constrained-session-review]').textContent.includes('reference shortfalls')));
@@ -434,6 +919,7 @@ try{
                 await page.waitForFunction(checked=>[...document.querySelectorAll('label')].find(l=>l.textContent==='Allow supersets')?.querySelector('input')?.checked===checked,{timeout:30000},checked);
             };
             await setPairPermission(true);
+            await builderStep(4);
             await clickText('Review new plan');
             await visible('[data-superset-advisory]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-superset-advisory]').textContent.includes('audited workout time remain unchanged')));
@@ -446,6 +932,7 @@ try{
             console.log('REWRITE_SUPERSET_ADVISORY_BROWSER',JSON.stringify({explicitPermission:true,reviewOnly:true,cancelUnchanged:true}));
             // An actually impossible authored workload must still fail,
             // even though estimated volume can now be reviewed separately.
+            await builderStep(3);
             await setBuilderField('Training day','d1');
             await setBuilderField('Exercise','barbell_bench');
             await setBuilderField('Required working sets','8');
@@ -453,6 +940,7 @@ try{
             await setBuilderField('Exercise','barbell_ohp');
             await setBuilderField('Required working sets','3');
             await clickText('Add lift exposure');
+            await builderStep(4);
             await clickText('Review new plan');
             await visible('[data-builder-feasibility]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-builder-feasibility]').textContent.includes('week 1')));
@@ -461,25 +949,69 @@ try{
             await page.waitForFunction(()=>!document.querySelector('[data-builder-feasibility]'));
             assert.equal(await page.evaluate(()=>[...document.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Maximum minutes per workout').querySelector('input').value),'55');
             assert.deepEqual(await probe(),genesis);
-            await clickText('Close builder');await clickText('Create plan');
-            await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
-            console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({constrainedReview:true,cancelUnchanged:true,actualHardFailure:true,explicitTimeChange:true,trainingUnchanged:true}));
+            await page.click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
+            await clickText('Resume plan draft');
+            await visible('[data-plan-creation]');
+            assert.deepEqual(await page.evaluate(()=>{
+                const builder=document.querySelector('.wpb-rewrite-builder');
+                return {minutes:[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Maximum minutes per workout').querySelector('input').value,
+                    lifts:[...builder.querySelectorAll('button')].filter(b=>b.textContent==='Remove exposure').length};
+            }),{minutes:'55',lifts:2});
+            await page.click('.wpb-rewrite-draft-discard>summary');
+            await clickText('Discard plan draft');
+            const noStoredBuilderDraft=()=>page.evaluate(async()=>{
+                const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                return sessionStorage.getItem(PLAN_BUILDER_DRAFT_KEY)===null;
+            });
+            await clickText('Create plan');
+            await visible('[data-plan-creation]');
+            assert.equal(await noStoredBuilderDraft(),true);
+            assert.deepEqual(await page.evaluate(()=>{
+                const builder=document.querySelector('.wpb-rewrite-builder');
+                return {name:[...builder.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input').value,
+                    lifts:[...builder.querySelectorAll('button')].filter(b=>b.textContent==='Remove exposure').length};
+            }),{name:'',lifts:0});
+            assert.deepEqual(await probe(),genesis);
+            await builderStep(4);
+            await clickText('Review new plan');
+            await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder [role="status"]')?.textContent.includes('Enter a plan name'));
+            assert.equal(await page.$('[data-settings-review]'),null);
+            assert.deepEqual(await probe(),genesis);
+            await builderStep(0);
+            console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({constrainedReview:true,cancelUnchanged:true,actualHardFailure:true,explicitTimeChange:true,
+                resumedDraft:true,offlineDraftReopen:true,explicitDiscard:true,trainingUnchanged:true}));
             await page.evaluate(()=>{
                 const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Fresh install verification');
                 field.dispatchEvent(new Event('input',{bubbles:true}));
                 field.dispatchEvent(new Event('change',{bubbles:true}));
             });
+            await builderStep(4);
             await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
             await visible('[data-settings-review]');
-            await clickText('Apply reviewed plan');
+            await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Apply reviewed plan'&&!b.disabled));
+            const interruptedApply=await page.evaluate(async()=>{
+                const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                [...document.querySelectorAll('button')].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled).click();
+                return sessionStorage.getItem(PLAN_BUILDER_DRAFT_KEY);
+            });
             await page.waitForFunction(()=>!document.querySelector('[data-settings-review]')&&document.body.textContent.includes('Fresh install verification'),{timeout:30000});
             const saved=await probe();
+            assert.equal(await noStoredBuilderDraft(),true);
             assert.equal(saved.workspace.plans.length,1);
             assert.equal(saved.workspace.selectedTrainingPlanId,saved.workspace.plans[0].id);
             assert.equal(saved.workspace.plans[0].preferences.name,'Fresh install verification');
+            assert.equal(JSON.parse(interruptedApply).draft.applyingPlanId,saved.workspace.plans[0].id);
             assert.deepEqual(saved.marker,genesis.marker);
             assert.equal(saved.old,null);assert.equal(saved.live,null);
+            await page.evaluate(async raw=>{
+                const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                sessionStorage.setItem(PLAN_BUILDER_DRAFT_KEY,raw);
+            },interruptedApply);
+            await page.reload({waitUntil:'load'});
+            await navigate(page,'Program');
+            assert.deepEqual(await probe(),saved);
+            assert.equal(await noStoredBuilderDraft(),true);
             // Create a second plan, then explicitly select the first.
             // Cold reopen must show its real next session, not a library-only screen.
             await clickText('Create plan');
@@ -492,6 +1024,7 @@ try{
             await setBuilderField('Maximum minutes per workout','40');
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
+            await builderStep(4);
             await clickText('Review new plan');
             await visible('[data-constrained-session-review]');
             assert.deepEqual(await probe(),saved);
@@ -545,7 +1078,10 @@ try{
             }
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await clickText('Fresh install verification');
-            await page.waitForFunction(()=>document.querySelector('main header')?.textContent.includes('Fresh install verification'),{timeout:30000});
+            await page.waitForFunction(()=>document.querySelector('main[aria-busy="false"] [data-active-program-name]')?.textContent==='Fresh install verification'&&!document.querySelector('[data-program-chooser]'),{timeout:30000});
+            await navigate(page,'Home');
+            await visible('[data-next-session]');
+            await page.waitForFunction(()=>document.querySelector('main[data-rewrite-page="Home"] [data-active-program-name]')?.textContent==='Fresh install verification',{timeout:30000});
             const selected=await probe();
             assert.equal(selected.workspace.selectedTrainingPlanId,saved.workspace.plans[0].id);
             assert.deepEqual(selected.workspace.plans,second.workspace.plans);
@@ -562,7 +1098,7 @@ try{
                 await visible('[data-next-session]');
                 assert.equal(await page.evaluate(()=>document.documentElement.style.colorScheme),'light');
                 assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.wpb-rewrite-training')).backgroundColor),'rgb(242, 237, 225)');
-                await clickText('Profile');await visible('[data-rewrite-appearance]');
+                await navigate(page,'Settings');await visible('[data-rewrite-appearance]');
                 await page.click('[data-rewrite-theme-option="graphite"]');
                 await page.waitForFunction(()=>document.documentElement.style.colorScheme==='dark',{timeout:30000});
                 assert.deepEqual(await probe(),selected);
@@ -578,13 +1114,14 @@ try{
                 await page.evaluate(()=>{
                     const main=document.querySelector('.wpb-rewrite-training');
                     main.scrollTop=main.scrollHeight;
-                    const nav=main.querySelector('.wpb-rewrite-nav');nav.scrollLeft=nav.scrollWidth;
                 });
-                await page.tap('.wpb-rewrite-nav button:last-child');
+                await page.tap('.wpb-tabbar [data-tab="profile"]');
+                await visible('[data-rewrite-destination="Data"]');
+                await page.tap('[data-rewrite-destination="Data"]');
                 await visible('[data-workspace-backup]');
                 await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-training').scrollTop<=1);
                 mobileSamples.push(await checkMobileControls());
-                await clickText('Home');
+                await navigate(page,'Home');
                 await visible('[data-next-session]');
                 await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-training').scrollTop<=1);
                 mobileSamples.push(await checkMobileControls());
@@ -606,7 +1143,7 @@ try{
                     await target.waitForFunction(title=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===title&&!b.disabled),{timeout:30000},title);
                     await target.evaluate(title=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled).click(),title);
                 };
-                const password=async(title,value)=>target.evaluate(({title,value})=>{
+                const setInput=async(title,value)=>target.evaluate(({title,value})=>{
                     const field=[...document.querySelectorAll('label')].find(l=>l.textContent===title).querySelector('input');
                     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
                     field.dispatchEvent(new Event('input',{bubbles:true}));
@@ -621,17 +1158,24 @@ try{
                 const before=await read();
                 assert.equal(before.workspace.revision,0);
                 assert.notEqual(before.workspace.engineAuthority.operationId,selected.workspace.engineAuthority.operationId);
-                await click('Data');await wait('[data-workspace-backup]');
+                const storedDraft=()=>target.evaluate(async()=>{
+                    const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                    return sessionStorage.getItem(PLAN_BUILDER_DRAFT_KEY);
+                });
+                await click('Create your first plan');await wait('.wpb-rewrite-builder');
+                await setInput('Plan name','Draft before backup restore');
+                await navigate(target,'Data');await wait('[data-workspace-backup]');
+                assert.equal(JSON.parse(await storedDraft()).draft.choices.name,'Draft before backup restore');
                 await target.evaluate(bytes=>{
                     const input=document.querySelector('[data-workspace-backup] input[type=file]');
                     const transfer=new DataTransfer();
                     transfer.items.add(new File([bytes],'pursuit-transfer.json',{type:'application/json'}));
                     input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
                 },exported.backup);
-                await password('Passphrase for selected file',transferPassword);
+                await setInput('Passphrase for selected file',transferPassword);
                 await click('Review restore');await wait('[data-fresh-device-adoption]');
                 assert.deepEqual(await read(),before);
-                await password('Safety-copy passphrase (12 or more characters)',transferPassword);
+                await setInput('Safety-copy passphrase (12 or more characters)',transferPassword);
                 await click('Prepare current safety copy');
                 await wait('[data-restore-review] a[download]');
                 await target.click('[data-restore-review] a[download]');
@@ -645,10 +1189,11 @@ try{
                 assert.deepEqual(restored.workspace.history,selected.workspace.history);
                 assert.equal(restored.workspace.selectedTrainingPlanId,selected.workspace.selectedTrainingPlanId);
                 assert.equal(restored.legacy,null);
+                assert.equal(await storedDraft(),null);
                 await target.reload({waitUntil:'load'});await wait('[data-next-session]');
                 assert.deepEqual(await read(),restored);
                 assert.deepEqual(await probe(),selected);
-                console.log('REWRITE_FRESH_DEVICE_ADOPTION_BROWSER',JSON.stringify({reviewed:true,safetyCopy:true,localAuthorityPreserved:true,sourceUnchanged:true,exactPlans:true,coldReopen:true}));
+                console.log('REWRITE_FRESH_DEVICE_ADOPTION_BROWSER',JSON.stringify({reviewed:true,safetyCopy:true,localAuthorityPreserved:true,sourceUnchanged:true,exactPlans:true,coldReopen:true,draftCleared:true}));
             }finally{await destination.close();}
             // Losing a marker after actual training-plan creation must not
             // manufacture new authority or silently open the old engine.
@@ -658,7 +1203,8 @@ try{
             const refused=await probe();
             assert.deepEqual(refused.workspace,selected.workspace);assert.equal(refused.marker,null);
             assert.equal(refused.old,null);assert.equal(refused.live,null);
-            console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,durableSelection:true,offlineReopen:true,missingFenceBlocked:true,legacyUntouched:true}));
+            console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,durableSelection:true,offlineReopen:true,
+                interruptedApplyReconciled:true,missingFenceBlocked:true,legacyUntouched:true}));
         }finally{await context.close();}
     }
     // Verify the real incumbent Settings navigation, queued-save boundary,
@@ -1863,9 +2409,8 @@ try{
                                         !offlineModules.some(p=>p.endsWith('/modules/App.js'))&&!frame.contentDocument.querySelector('[data-view-frame]'),
                                         'offline cold authority never imports retired incumbent application');
                                     const doc=frame.contentDocument;
-                                    const historyTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='History');
-                                    check(historyTab&&!historyTab.disabled,'offline canonical History tab');
-                                    historyTab.click();
+                                    const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+                                    await navigateTrainingPage(doc,'History');
                                     const historyDeadline=performance.now()+10000;
                                     while(!doc.querySelector('[data-training-history]')&&performance.now()<historyDeadline)
                                         await new Promise(r=>setTimeout(r,30));
@@ -1954,9 +2499,7 @@ try{
                                     check(doc.querySelector('[data-performance-coverage]').innerText.includes('not verified lifetime PRs'),
                                         'archive coverage explicitly limits PR claims');
                                     check(JSON.stringify(await probe())===JSON.stringify(corrected),'progress reads do not mutate history');
-                                    const strengthTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Strength');
-                                    check(strengthTab&&!strengthTab.disabled,'strength tab available offline');
-                                    strengthTab.click();
+                                    await navigateTrainingPage(doc,'Strength');
                                     await waitReady(()=>doc.querySelector('[data-strength-dashboard]'));
                                     const {reviewAchievements}=await import('/rewrite-engine/achievements.mjs');
                                     const expectedLevel=reviewAchievements(corrected.finishedWorkouts,{
@@ -1971,8 +2514,7 @@ try{
                                         'missing reference and archived history remain explicit');
                                     check(JSON.stringify(await probe())===JSON.stringify(corrected),'strength and achievement projections are read-only');
                                     const clickTab=async(name,selector)=>{
-                                        const tab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
-                                        check(tab&&!tab.disabled,name+' tab available');tab.click();
+                                        await navigateTrainingPage(doc,name);
                                         await waitReady(()=>doc.querySelector(selector));
                                     };
                                     const changeField=(field,value)=>{
@@ -2175,18 +2717,22 @@ try{
                                     expectedRestore.revision=feedbackSaved.revision+1;
                                     check(JSON.stringify(restored)===JSON.stringify(expectedRestore),'offline restore recovers exact earlier workspace with a new revision');
                                     const buttonNamed=name=>[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
-                                    buttonNamed('Program').click();
+                                    await navigateTrainingPage(doc,'Program');
                                     await waitReady(()=>buttonNamed('Create plan'));
                                     buttonNamed('Create plan').click();
-                                    await waitReady(()=>buttonNamed('Review new plan'));
-                                    const builder=buttonNamed('Review new plan').form;
+                                    await waitReady(()=>doc.querySelector('.wpb-rewrite-builder'));
+                                    const builder=doc.querySelector('.wpb-rewrite-builder');
                                     const field=name=>[...builder.querySelectorAll('label')].find(l=>l.firstChild.textContent===name)?.querySelector('input,select');
                                     changeField(field('Plan name'),'Offline taper verification');
                                     changeField(field('Training mode'),'create_cycle');
+                                    doc.querySelector('[data-builder-go-to="3"]').click();
+                                    await waitReady(()=>builder.dataset.builderStep==='3');
                                     changeField(field('Phase 1'),'strength_accumulation');
                                     buttonNamed('Add block').click();
                                     await waitReady(()=>field('Phase 2'));
                                     changeField(field('Phase 2'),'peak');
+                                    doc.querySelector('[data-builder-go-to="4"]').click();
+                                    await waitReady(()=>builder.dataset.builderStep==='4');
                                     builder.requestSubmit();
                                     await waitReady(()=>doc.querySelector('[data-settings-review]'));
                                     check(JSON.stringify(await probe())===JSON.stringify(restored),'offline cycle preview preserves existing plan');
@@ -2475,7 +3021,7 @@ try{
             },title);
             const before=await read();
             assert.equal(before.workspace.revision,0);
-            await click('Data');
+            await navigate(target,'Data');
             await target.waitForSelector('[data-workspace-backup]');
             await target.evaluate(bytes=>{
                 const input=document.querySelector('[data-workspace-backup] input[type=file]');
@@ -2828,7 +3374,9 @@ try{
                             clock:()=>({timebaseId:'browser-endless-clock',wallMs:Date.parse('2026-12-20T15:00Z'),elapsedMs:0}),
                             newId:ids('browser-endless-renewal')});
                         root.render(reviewElement(RewriteTrainingScreen,{session}));
-                        (await wait(()=>button('Program'))).click();
+                        await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                        (await wait(()=>button('Open coaching workspace'))).click();
+                        await wait(()=>host.querySelector('[data-coach-workspace]'));
                         (await wait(()=>button('Review next training block'))).click();
                         await wait(()=>host.querySelector('[data-settings-review]'));
                         check(await fingerprint(await store.read())===completedHash,'rendered renewal review is read-only');
@@ -3074,7 +3622,8 @@ try{
                         // old Endless screen's still-mounted Program tab.
                         await wait(()=>host.querySelector('main[aria-busy="false"]')&&
                             host.textContent.includes('10 weeks')&&host.textContent.includes('No remaining workouts'),'queued screen mounted');
-                        (await wait(()=>button('Program'),'queued Program tab')).click();
+                        await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                        (await wait(()=>button('Open coaching workspace'))).click();
                         const topology=await wait(()=>host.querySelector('[data-queued-topology-review]'),'queued topology panel');
                         for(const checkbox of topology.querySelectorAll('input[type=checkbox]'))checkbox.click();
                         (await wait(()=>button('Review saved next round'))).click();

@@ -1,7 +1,7 @@
 /* Replacement screen layout only. Shared UI primitives own paint and control
    anatomy; this file provides the scroll boundary and mobile composition.
    The boot palette preserves the incumbent theme during first cutover. */
-#root .wpb-rewrite-training {
+#root .wpb-rewrite-shell {
   --pi-color-canvas:var(--wpb-theme-bg,var(--boot-bg));
   --pi-color-card:var(--wpb-theme-card);
   --pi-color-control:var(--wpb-theme-card-high);
@@ -14,41 +14,61 @@
   --pi-ui-primary-ink:var(--pi-color-on-active);
   color:var(--wpb-theme-text,var(--boot-fg));
   background:var(--pi-color-canvas);
-  height:100%;min-height:0;min-width:0;
+}
+#root .wpb-rewrite-training {
+  color:var(--wpb-theme-text,var(--boot-fg));background:var(--pi-color-canvas);
+  display:block;flex:1 1 0;height:auto;min-height:0;min-width:0;
   overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
-  scroll-padding-top:144px;
+  scroll-padding-top:84px;
   padding:0 var(--pi-page-inset) calc(env(safe-area-inset-bottom) + var(--pi-space-6));
 }
 #root .wpb-rewrite-training>.wpb-rewrite-chrome {
   position:sticky;top:0;z-index:4;
   margin-inline:calc(-1 * var(--pi-page-inset));
-  padding:calc(env(safe-area-inset-top) + var(--pi-space-3)) var(--pi-page-inset) var(--pi-space-2);
+  padding:var(--pi-space-3) var(--pi-page-inset) var(--pi-space-2);
   background:var(--pi-color-canvas);border-bottom:1px solid var(--pi-color-divider);
 }
 .wpb-rewrite-header-context {font-size:var(--pi-type-support);color:var(--pi-color-on-muted);margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wpb-rewrite-nav,.wpb-rewrite-block-choices {display:flex;gap:var(--pi-space-2);overflow-x:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;padding-block:var(--pi-space-1);align-items:center}
-.wpb-rewrite-nav>button,.wpb-rewrite-block-choices>button {flex:0 0 auto;white-space:nowrap;min-height:var(--pi-control-touch,48px)}
-/* Standalone rewrite navigation uses tab choices, excluded from shared
-   expressive choice paint. Use the live semantic palette in both modes. */
-#root .wpb-rewrite-training .wpb-rewrite-nav>button.wpb-ui-choice[data-choice-kind="tab"] {
-  min-width:var(--pi-control-touch,48px);
-  background:var(--pi-color-control);color:var(--pi-color-on-control);
-  border:1px solid var(--pi-color-divider);border-radius:var(--pi-shape-pill,999px);
-  /* Shared expressive motion applies an important paint transition. Tabs
-     invert ink/fill when selected or when switching themes: interpolating
-     those pairs produces unreadable intermediate colors. Spatial motion is
-     still owned by the existing expressive controller. */
-  transition:none!important;
-  /* Keep the navigation hit surface 48px even during a touch press. */
-  scale:1!important;
+.wpb-rewrite-block-choices {display:flex;gap:var(--pi-space-2);overflow-x:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;padding-block:var(--pi-space-1);align-items:center}
+.wpb-rewrite-block-choices>button {flex:0 0 auto;white-space:nowrap;min-height:var(--pi-control-touch,48px)}
+/* The frame supplies viewport insets. One grid positions the same navigation, content and resume action. */
+.wpb-rewrite-tab-shell{
+  box-sizing:border-box;display:grid;align-content:stretch;max-width:1280px;
+  grid-template-areas:"training" "resume" "navigation";
+  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;
 }
-#root .wpb-rewrite-training .wpb-rewrite-nav>button.wpb-ui-choice[data-choice-kind="tab"][aria-pressed="true"] {
-  background:var(--pi-color-active);color:var(--pi-color-on-active);border-color:var(--pi-color-active);
+.wpb-rewrite-tab-shell>.wpb-rewrite-training{grid-area:training}
+.wpb-rewrite-navigation{grid-area:navigation;min-width:0;min-height:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation>.wpb-tabbar{
+  background:var(--pi-m3-surface-container);border-block-start:1px solid var(--pi-m3-outline-variant);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation .wpb-tab{
+  min-height:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);
+}
+.wpb-rewrite-resume{
+  grid-area:resume;padding:var(--pi-m3-space-8) var(--pi-m3-space-16);text-align:center;
+  background:var(--pi-m3-surface-container);border-block-start:1px solid var(--pi-m3-outline-variant);
+}
+.wpb-rewrite-resume>button{width:min(100%,26rem);min-height:var(--pi-m3-touch-min);white-space:normal}
+@media(min-width:600px){
+  .wpb-rewrite-tab-shell{
+    grid-template-areas:"navigation training" "navigation resume";
+    grid-template-columns:minmax(6rem,max-content) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  }
+  .wpb-rewrite-navigation{overflow-y:auto;overscroll-behavior:contain;background:var(--pi-m3-surface-container)}
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation>.wpb-tabbar{
+    box-sizing:border-box;min-height:100%;flex-direction:column;flex-wrap:nowrap;align-items:stretch;
+    padding:var(--pi-m3-space-8);border-block-start:0;border-inline-end:1px solid var(--pi-m3-outline-variant);
+  }
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation .wpb-tab{
+    flex:0 0 auto;min-height:var(--pi-m3-space-64);
+  }
+  .wpb-rewrite-resume{padding-block-end:max(var(--pi-m3-space-8),env(safe-area-inset-bottom))}
 }
 @media(forced-colors:active){
-  #root .wpb-rewrite-training .wpb-rewrite-nav>button.wpb-ui-choice[data-choice-kind="tab"]{background:ButtonFace;color:ButtonText;border-color:ButtonText}
-  #root .wpb-rewrite-training .wpb-rewrite-nav>button.wpb-ui-choice[data-choice-kind="tab"][aria-pressed="true"]{background:Highlight;color:HighlightText;border-color:Highlight}
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-navigation>.wpb-tabbar,.wpb-rewrite-resume{background:Canvas;border-color:CanvasText}
 }
+#root .wpb-rewrite-training>.wpb-home-hero {margin-block:var(--pi-space-3)}
 #root .wpb-rewrite-training>.wpb-rewrite-card {margin-block:var(--pi-space-3)}
 .wpb-rewrite-training .wpb-rewrite-card {min-width:0;overflow-wrap:anywhere}
 .wpb-rewrite-training .wpb-rewrite-card h2,.wpb-rewrite-training .wpb-rewrite-card h3 {margin-block:0 var(--pi-space-2)}
@@ -92,19 +112,20 @@
 /* Group long training forms without changing their inputs or defaults. */
 .wpb-rewrite-builder-group{min-width:0;margin:0;padding:var(--pi-space-3);border:1px solid var(--pi-color-divider);border-radius:var(--pi-shape-action,20px);display:grid;gap:var(--pi-space-2)}
 .wpb-rewrite-builder-group legend{padding-inline:var(--pi-space-2);font-weight:600;color:var(--pi-color-on-control)}
+.wpb-rewrite-creation{padding-block:var(--pi-m3-space-16)}
+.wpb-rewrite-creation .wpb-rewrite-builder-group{
+  padding:var(--pi-m3-space-16);border-color:var(--pi-m3-outline-variant);border-radius:var(--pi-m3-shape-large);
+  background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);
+}
+.wpb-rewrite-draft-discard{margin-block-start:var(--pi-m3-space-12);border-block-start:1px solid var(--pi-m3-outline-variant)}
+.wpb-rewrite-draft-discard>summary{min-height:var(--pi-m3-touch-min);align-content:center;cursor:pointer}
+.wpb-rewrite-draft-discard>summary:focus-visible{outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px}
 .wpb-rewrite-field-grid,.wpb-rewrite-record-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));gap:var(--pi-space-2)}
 .wpb-rewrite-field-grid>*{min-width:0}
 .wpb-rewrite-coach-choice,.wpb-rewrite-builder-block{background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px);padding:var(--pi-space-3);min-width:0}
 .wpb-rewrite-day-sequence{display:flex;flex-wrap:wrap;gap:var(--pi-space-1)}
 .wpb-rewrite-day-sequence>div{flex:1 0 64px;min-width:0;display:grid;gap:var(--pi-space-1);padding:var(--pi-space-2);background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px)}
 .wpb-rewrite-day-sequence small,.wpb-rewrite-record-grid small{color:var(--pi-color-on-muted);font-size:var(--pi-type-support)}
-.wpb-rewrite-set-inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--pi-space-2)}
-.wpb-rewrite-set-inputs input{width:100%;box-sizing:border-box;min-height:var(--pi-control-touch,48px)}
-.wpb-rewrite-workout-display{display:flex;flex-wrap:wrap;gap:var(--pi-space-2);margin-block:var(--pi-space-2)}
-.wpb-rewrite-workout-display>p{flex-basis:100%;margin-block:var(--pi-space-1)}
-.wpb-rewrite-workout-display>button{flex:1 1 132px;min-width:0;white-space:normal}
-.wpb-rewrite-workout-progress progress{display:block;width:100%;margin-block:var(--pi-space-2);accent-color:var(--pi-color-active)}
-.wpb-rewrite-rest-readout{font-size:clamp(1.25rem,6vw,2rem);font-weight:600;font-variant-numeric:tabular-nums}
 .wpb-rewrite-training .wpb-rewrite-record-grid>div{display:grid;align-content:start;gap:var(--pi-space-2);background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px);padding:var(--pi-space-3)}
 .wpb-rewrite-record-grid dd{display:grid;gap:var(--pi-space-1);overflow-wrap:anywhere}
 
@@ -151,3 +172,226 @@
 #root .wpb-transfer-footer button.wpb-ui-action{width:100%}
 #root .wpb-transfer-content [role=alert]{color:var(--wpb-theme-danger)}
 @media(max-height:440px){#root .wpb-transfer-header{padding-block:6px}#root .wpb-transfer-header p{display:none}#root .wpb-transfer-footer{padding-block:4px}}
+
+/* The logger uses the original five columns and shared workout controls. */
+.wpb-m3-workout-logger{
+  --pi-logger-columns:var(--pi-m3-touch-min) minmax(var(--pi-m3-touch-min),1fr) minmax(var(--pi-m3-touch-min),1fr) minmax(var(--pi-m3-touch-min),1fr) var(--pi-m3-touch-min);
+  --pi-logger-gutter:var(--pi-m3-space-8);
+  color:var(--pi-m3-on-surface);
+}
+.wpb-rewrite-logger-item{min-width:0}
+.wpb-rewrite-logger-exercise{font-size:var(--pi-m3-type-title-large-size);line-height:1.25;margin:var(--pi-m3-space-8) 0 var(--pi-m3-space-4);overflow-wrap:anywhere}
+.wpb-rewrite-logger-row{
+  min-width:0;padding:var(--pi-m3-space-8);margin-block-end:var(--pi-m3-space-4);
+  border-radius:var(--pi-m3-shape-small);background:var(--pi-m3-surface-container-low);
+  color:var(--pi-m3-on-surface-container-low);
+}
+.wpb-rewrite-logger-row[data-active="1"]{
+  background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);
+  box-shadow:inset 3px 0 0 var(--pi-m3-primary);
+}
+.wpb-rewrite-logger-row[data-row-kind="extension"]{border-inline-start:2px solid var(--pi-m3-outline)}
+.wpb-rewrite-logger-row-title{font-size:var(--pi-m3-type-title-small-size);margin:0}
+.wpb-rewrite-logger-row>p{margin-block:var(--pi-m3-space-4)}
+.wpb-m3-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.wpb-m3-set-header,.wpb-rewrite-set-inputs{
+  display:grid;grid-template-columns:var(--pi-logger-columns);align-items:center;gap:var(--pi-logger-gutter);
+}
+.wpb-m3-set-header{
+  padding-inline:var(--pi-m3-space-8);text-align:center;border-radius:var(--pi-m3-shape-large) var(--pi-m3-shape-large) var(--pi-m3-shape-extraSmall) var(--pi-m3-shape-extraSmall);
+  background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface-variant);margin-bottom:var(--pi-m3-space-4);
+  font-size:var(--pi-m3-type-label-medium-size);font-weight:var(--pi-m3-type-label-medium-weight);
+}
+.wpb-m3-set-reference-toggle{
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:var(--pi-m3-space-4);
+  min-height:var(--pi-m3-touch-min);min-width:0;padding:0;color:var(--pi-m3-on-secondary-container);
+  background:var(--pi-m3-secondary-container);border:0;border-radius:var(--pi-m3-shape-small);
+}
+.wpb-rewrite-set-inputs>*{min-width:0}
+.wpb-m3-set-index,.wpb-m3-set-reference{font-size:var(--pi-m3-type-label-medium-size);text-align:center}
+.wpb-rewrite-set-inputs button.wpb-m3-set-index{width:100%;min-height:var(--pi-m3-touch-min);padding:0}
+.wpb-m3-set-index[aria-expanded="true"]{background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container)}
+.wpb-rewrite-set-inputs .wpb-m3-set-reference{
+  display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:0 2px;width:100%;padding:0;
+  min-height:var(--pi-m3-touch-min);font-weight:600;white-space:normal;overflow-wrap:anywhere;color:inherit;
+}
+.wpb-m3-set-reference small{flex-basis:100%;font-size:var(--pi-m3-type-label-small-size)}
+.wpb-m3-workout-logger .wpb-m3-set-value{
+  box-sizing:border-box;width:100%;min-height:var(--pi-m3-touch-min);padding:var(--pi-m3-space-4);
+  text-align:center;line-height:1.25;font-weight:600;appearance:textfield;
+  background:var(--pi-m3-surface-container-lowest);color:var(--pi-m3-on-surface-container-lowest);
+  border:1px solid var(--pi-m3-outline);border-radius:var(--pi-m3-shape-medium);
+}
+.wpb-m3-set-value::-webkit-inner-spin-button{appearance:none}
+.wpb-rewrite-set-inputs .wpb-rewrite-log-submit{width:100%;min-height:var(--pi-m3-touch-min);padding:0}
+.wpb-m3-effort,.wpb-m3-set-options{display:flex;align-items:center;flex-wrap:wrap;gap:var(--pi-m3-space-4) var(--pi-m3-space-8)}
+.wpb-m3-effort>label{display:grid;flex:0 0 auto;justify-items:center;gap:var(--pi-m3-space-4);margin:0;font-size:var(--pi-m3-type-label-small-size)}
+.wpb-m3-effort .wpb-m3-set-value{width:3.25rem}
+.wpb-m3-effort-choices{display:flex;flex:1 1 auto;flex-wrap:wrap;gap:2px}
+.wpb-m3-effort .wpb-m3-effort-choices>button{
+  flex:1 0 var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min);
+  background:var(--pi-m3-surface-container-high);color:var(--pi-m3-on-surface-container-high);
+  border:1px solid transparent;border-radius:var(--pi-m3-shape-extraSmall);
+}
+.wpb-m3-effort-choices>button:first-child{border-start-start-radius:var(--pi-m3-shape-large);border-end-start-radius:var(--pi-m3-shape-large)}
+.wpb-m3-effort-choices>button:last-child{border-start-end-radius:var(--pi-m3-shape-large);border-end-end-radius:var(--pi-m3-shape-large)}
+.wpb-m3-effort-choices>button[aria-pressed="true"],.wpb-rewrite-workout-display>button[aria-pressed="true"]{
+  background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);border-color:var(--pi-m3-outline);
+}
+.wpb-m3-workout-logger :is(button,input,summary):focus-visible{outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px}
+.wpb-m3-workout-logger summary{align-content:center;min-height:var(--pi-m3-touch-min);cursor:pointer;font-size:var(--pi-m3-type-label-large-size)}
+.wpb-m3-set-options>details{flex:1 1 8rem}
+.wpb-m3-set-options>button{align-self:flex-start;min-height:var(--pi-m3-touch-min)}
+.wpb-m3-workout-logger form{gap:var(--pi-m3-space-4)}
+.wpb-rewrite-workout-display{display:flex;flex-wrap:wrap;gap:var(--pi-m3-space-4);margin-block:var(--pi-m3-space-8)}
+.wpb-rewrite-workout-display>p{flex-basis:100%;margin:0;font-size:var(--pi-m3-type-body-small-size)}
+.wpb-rewrite-workout-display>button{flex:0 1 auto;min-width:0;min-height:var(--pi-m3-touch-min);white-space:normal}
+.wpb-rewrite-workout-display{align-items:center;justify-content:space-between}
+.wpb-m3-workout-exercise-position,.wpb-m3-workout-slot-context{font-size:var(--pi-m3-type-body-small-size);color:var(--pi-m3-on-surface-variant)}
+.wpb-m3-workout-slot-context{margin:0 0 var(--pi-m3-space-4);line-height:1.4}
+.wpb-rewrite-workout-progress{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:var(--pi-m3-space-4);padding-block:var(--pi-m3-space-8);font-size:var(--pi-m3-type-body-medium-size)}
+.wpb-rewrite-workout-progress p{margin:0;font-size:var(--pi-m3-type-body-small-size)}
+.wpb-rewrite-workout-progress progress{flex-basis:100%;width:100%;height:var(--pi-m3-space-8);accent-color:var(--pi-m3-primary)}
+.wpb-m3-workout-dock .wpb-rewrite-rest-card{
+  flex:0 0 100%;min-width:0;box-sizing:border-box;margin:0;padding:var(--pi-m3-space-8) var(--pi-m3-space-12);border-radius:12px;
+  background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface-container);
+}
+.wpb-m3-workout-dock .wpb-rest-ring{color:var(--wpb-theme-accent-ink)}
+.wpb-m3-workout-dock .wpb-rest-card[data-paused="true"] .wpb-rest-ring{color:var(--wpb-theme-warning)}
+.wpb-m3-workout-dock .wpb-rest-top{min-width:0;flex-wrap:wrap}
+.wpb-m3-workout-dock .wpb-rest-actions{flex-wrap:wrap;min-width:0;max-width:100%;gap:var(--pi-m3-space-4)}
+.wpb-m3-workout-dock .wpb-rest-actions>.wpb-rest-action{
+  box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 48px;
+  width:48px;min-width:48px;height:48px;min-height:48px;padding:0;border:1px solid var(--wpb-theme-border);
+  border-radius:12px;background:var(--wpb-theme-card);color:var(--wpb-theme-text);font-size:14px;font-weight:600;
+}
+.wpb-rewrite-rest-exact{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:430px){.wpb-m3-workout-dock .wpb-rest-top{display:grid;grid-template-columns:36px minmax(0,1fr);gap:var(--pi-m3-space-8)}
+  .wpb-m3-workout-dock .wpb-rest-actions{grid-column:1/-1;width:100%;justify-content:space-between}}
+@media(forced-colors:active){.wpb-m3-workout-dock .wpb-rest-action{border-color:ButtonText;color:ButtonText;background:ButtonFace}}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-rewrite-chrome>.wpb-root-header{padding-inline:0}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row>.wpb-screen-title{
+  min-width:min-content;white-space:normal;text-overflow:clip;
+}
+@media(max-width:599px){.wpb-m3-finish-label>span{display:none}}
+@media(max-width:360px){
+  .wpb-m3-workout-logger{--pi-logger-gutter:var(--pi-m3-space-4)}
+  /* Five genuine touch columns must fit the compact canvas. Reclaim only
+     the outer row/header inset; leave all five editable targets intact. */
+  .wpb-m3-workout-logger .wpb-rewrite-logger-row,
+  .wpb-m3-workout-logger .wpb-m3-set-header{padding-inline:var(--pi-m3-space-4)}
+}
+@media(forced-colors:active){.wpb-rewrite-logger-row[data-active="1"],.wpb-m3-effort-choices>button[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* Keep calendar spacing with the shared Today surface. */
+#root .wpb-rewrite-training>.wpb-home-strip{margin-block:var(--pi-space-3)}
+
+/* Embedded original Plan owns its presentation, while the app shell owns scroll. */
+#root .wpb-rewrite-training .wpb-original-plan-embedded,#root .wpb-rewrite-training .wpb-original-plan-embedded>.wpb-plan-view{height:auto;min-height:0;overflow:visible;display:block;padding:0}
+
+/* Creation stage navigation: one compact progress surface, not five
+   competing full-width cards. Accessible names remain complete at all widths. */
+.wpb-rewrite-builder-stage-panel{display:grid;gap:var(--pi-m3-space-8);min-width:0;padding:var(--pi-m3-space-12);border-radius:var(--pi-m3-shape-large);background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface-container)}
+.wpb-rewrite-builder-stage-context{display:flex;justify-content:space-between;flex-wrap:wrap;gap:var(--pi-m3-space-4);font-size:var(--pi-m3-type-label-medium-size);color:var(--pi-m3-on-surface-variant)}
+.wpb-rewrite-builder-stages{display:grid;grid-template-columns:repeat(5,minmax(48px,1fr));gap:var(--pi-m3-space-4);overflow-x:auto;scrollbar-width:thin;scroll-padding-inline:4px}
+.wpb-rewrite-builder-stage-panel{scroll-margin-top:8px}
+.wpb-rewrite-builder-stages>button{scroll-margin-block:8px}
+.wpb-rewrite-builder-stages>button{display:flex;flex-direction:column;justify-content:center;min-width:48px;min-height:var(--pi-m3-touch-min);padding:var(--pi-m3-space-4);gap:var(--pi-m3-space-4);white-space:normal}
+.wpb-rewrite-stage-number{font-variant-numeric:tabular-nums;font-weight:600}
+.wpb-rewrite-stage-name{display:none;font-size:var(--pi-m3-type-label-small-size);line-height:1.25;text-align:center}
+.wpb-rewrite-builder-stage-panel h3,.wpb-rewrite-builder-stage-panel p{margin:0}
+.wpb-rewrite-builder-stage-panel h3{scroll-margin-top:84px}
+@media(min-width:900px){.wpb-rewrite-stage-name{display:block}}
+@media(max-width:359px){.wpb-rewrite-builder-stage-panel{padding:var(--pi-m3-space-4)}}
+@media(forced-colors:active){.wpb-rewrite-builder-stages>button[aria-current="step"]{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* Active training has one dedicated action dock, not a second primary
+   navigation bar. The main pane retains its single scroll owner. */
+.wpb-rewrite-tab-shell.wpb-m3-workout-shell{
+  grid-template-areas:"training" "navigation";grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr) auto;
+}
+.wpb-m3-workout-dock{
+  grid-area:navigation;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--pi-m3-space-8);
+  min-width:0;padding:var(--pi-m3-space-8) var(--pi-page-inset) max(var(--pi-m3-space-8),env(safe-area-inset-bottom));
+  background:var(--pi-m3-surface-container);border-block-start:1px solid var(--pi-m3-outline-variant);
+}
+.wpb-m3-workout-dock>button{display:flex;align-items:center;justify-content:center;gap:var(--pi-m3-space-8);min-height:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);white-space:normal}
+.wpb-m3-workout-dock>button:not([data-icon-only]){flex:1 1 0;max-width:28rem;min-width:0}
+.wpb-m3-session-age{display:grid;justify-items:center;align-content:center;white-space:nowrap;line-height:1.2;color:var(--pi-m3-on-surface-variant)}
+.wpb-m3-session-age>span{font-size:var(--pi-m3-type-label-small-size)}
+.wpb-m3-session-age>strong{font-size:var(--pi-m3-type-label-large-size);font-variant-numeric:tabular-nums;color:var(--pi-m3-on-surface)}
+@media(max-width:359px){
+  #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-actions{gap:var(--pi-m3-space-4)}
+  .wpb-m3-session-age>span{font-size:var(--pi-m3-type-label-small-size)}
+}
+@media(forced-colors:active){.wpb-m3-workout-dock{background:Canvas;border-color:CanvasText}}
+
+/* Compact dedicated workout chrome: keep the timer and finish action
+   beside the title even at 320px, without shrinking touch targets. */
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--pi-m3-space-4);
+}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row>.wpb-screen-title{
+  min-width:0;font-size:var(--pi-m3-type-title-large-size);line-height:1.2;
+}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-actions{
+  display:flex;flex-wrap:nowrap;align-items:center;gap:var(--pi-m3-space-4);min-width:0;
+}
+.wpb-m3-finish-icon{display:none}
+.wpb-m3-workout-next-label{display:flex;align-items:baseline;min-width:0;text-align:start;line-height:1.2;gap:var(--pi-m3-space-4)}
+.wpb-m3-workout-next-label>span{white-space:nowrap;font-size:var(--pi-m3-type-label-large-size);font-weight:600;flex-shrink:0}
+.wpb-m3-workout-next-label>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pi-m3-type-label-large-size)}
+.wpb-m3-workout-dock [data-workout-next-exercise]>svg{flex-shrink:0}
+.wpb-m3-workout-rest-preferences{margin-block:var(--pi-m3-space-8);color:var(--pi-m3-on-surface-variant)}
+@media(max-width:359px){
+  #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-root-header .wpb-root-title-row>.wpb-screen-title{font-size:var(--pi-m3-type-title-medium-size)}
+  .wpb-m3-finish-label{display:none}
+  .wpb-m3-finish-icon{display:block}
+  .wpb-m3-finish{box-sizing:border-box;width:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min);padding:0}
+}
+
+/* Reuse the production lineup and its existing tablet grid; the rewritten
+   main pane remains the sole vertical scroll owner. */
+.wpb-rewrite-workout-rows{min-width:0;max-width:100%}
+#root .wpb .wpb-rewrite-workout-canvas{padding-inline:0!important}
+#root .wpb .wpb-rewrite-workout-canvas:not(:has(>.wpb-workout-side)){padding-block:0!important}
+@media(max-width:799px),(max-height:719px){#root .wpb .wpb-rewrite-workout-canvas{padding-block:0!important}}
+
+/* Connected cycle list: one surface, one hierarchy, actual completed-week counts. */
+.wpb-rewrite-cycle-list{display:grid;min-width:0;gap:var(--pi-m3-space-4);margin-block:var(--pi-m3-space-12)}
+.wpb-rewrite-cycle-row{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:start;gap:var(--pi-m3-space-12);padding:var(--pi-m3-space-12);background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);border-radius:var(--pi-m3-shape-small)}
+.wpb-rewrite-cycle-row:first-child{border-start-start-radius:var(--pi-m3-shape-large);border-start-end-radius:var(--pi-m3-shape-large)}
+.wpb-rewrite-cycle-row:last-child{border-end-start-radius:var(--pi-m3-shape-large);border-end-end-radius:var(--pi-m3-shape-large)}
+.wpb-rewrite-cycle-row[data-current-block="true"]{background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container)}
+.wpb-rewrite-cycle-index{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--pi-m3-surface-container-high);color:var(--pi-m3-on-surface-container-high);font-weight:600;font-variant-numeric:tabular-nums}
+.wpb-rewrite-cycle-copy{min-width:0;display:grid;gap:var(--pi-m3-space-4)}
+.wpb-rewrite-cycle-title{display:flex;align-items:center;justify-content:space-between;gap:var(--pi-m3-space-8);flex-wrap:wrap}
+.wpb-rewrite-cycle-title h3,.wpb-rewrite-cycle-copy p{margin:0!important}
+.wpb-rewrite-cycle-copy>button{min-height:var(--pi-m3-touch-min);justify-self:start;max-width:100%;white-space:normal}
+.wpb-rewrite-cycle-copy>progress,.wpb-rewrite-coach-progress{width:100%;height:8px;accent-color:var(--pi-m3-primary)}
+.wpb-rewrite-library-result-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--pi-m3-space-8);flex-wrap:wrap}
+.wpb-rewrite-library-result-bar>button{min-height:var(--pi-m3-touch-min)}
+@media(forced-colors:active){.wpb-rewrite-cycle-row[data-current-block="true"]{outline:2px solid Highlight;outline-offset:-2px}}
+
+/* Original WorkoutSession presents one exercise at a time. Hidden issued
+   rows retain their uncontrolled drafts but never participate in layout. */
+#root .wpb .wpb-rewrite-workout-rows>.wpb-rewrite-logger-item[hidden]{display:none!important}
+.wpb-rewrite-workout-progress>progress{order:-1;flex-basis:100%}
+.wpb-rewrite-workout-progress{padding-block:var(--pi-m3-space-4)}
+.wpb-rewrite-workout-display{margin-block:var(--pi-m3-space-4)}
+
+/* Production timer face: same icon and tabular value; the canonical rewrite
+   clock remains read-only because session age is not active lifting duration. */
+#root .wpb .wpb-m3-session-age{display:flex;align-items:center;justify-content:center;gap:var(--pi-m3-space-4);white-space:nowrap;color:var(--pi-m3-on-surface);font-size:var(--pi-m3-type-label-large-size);font-variant-numeric:tabular-nums;min-height:var(--pi-m3-touch-min)}
+#root .wpb .wpb-m3-session-age .wpb-workout-timer-value{font-variant-numeric:tabular-nums;white-space:nowrap}
+.wpb-rewrite-weekly-change{min-width:0;padding:var(--pi-m3-space-12);border-radius:var(--pi-m3-shape-medium);background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low)}
+.wpb-rewrite-weekly-change h3{margin-block:0 var(--pi-m3-space-8)}
+
+/* Incumbent exercise context and compact footer: preserve hit areas and row tracks. */
+.wpb-m3-workout-slot-context>p{margin:0}
+.wpb-m3-workout-context-meta{display:flex;align-items:center;flex-wrap:wrap;gap:var(--pi-m3-space-4) var(--pi-m3-space-8)}
+.wpb-m3-workout-context-meta>span{display:inline-flex;align-items:center;gap:var(--pi-m3-space-4)}
+.wpb-rewrite-dose-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:var(--pi-m3-type-body-small-size)}
+.wpb-rewrite-dose-table :is(th,td){padding:var(--pi-m3-space-8) var(--pi-m3-space-4);text-align:end;border-block-end:1px solid var(--pi-m3-outline-variant)}
+.wpb-rewrite-dose-table :is(th,td):first-child{text-align:start}

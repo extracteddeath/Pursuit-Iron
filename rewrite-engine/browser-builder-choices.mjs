@@ -18,6 +18,17 @@ export function builderDays(split,count){
         ulppl:['upper','lower','push','pull','legs'],pplul:['push','pull','legs','upper','lower']}[split];
     return Array.from({length:count},(_,i)=>({id:'d'+(i+1),intent:sequence[i%sequence.length]}));
 }
+// Schedule edits retain every authored exposure. A removed day remains an
+// unresolved assignment until the athlete moves or removes it explicitly.
+// The builder draft accepts d1–d6 even if the selected split has fewer days.
+export function editBuilderTopology(q,split,count){
+    if(!BUILDER_SPLITS[split]?.includes(count))return q;
+    return {...q,split,count,anchors:q.anchors.map(a=>({...a}))};
+}
+export function unresolvedBuilderAnchors(q){
+    const days=builderDays(q.split,q.count);
+    return q.anchors.filter(a=>!days.some(d=>d.id===a.dayId));
+}
 export function normalizeBuilderChoices(q){
     if(!q||typeof q.name!=='string'||!q.name.trim()||q.name.trim().length>80||
         !['create_program','create_cycle','create_continuous'].includes(q.operation)||

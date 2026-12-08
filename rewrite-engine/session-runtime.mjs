@@ -1,6 +1,6 @@
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmentSwitches,equipmentActualDependency} from './equipment-switch.mjs';
-import {timerIdentity} from './workout-clock.mjs';
+import {timerIdentity,restRemainingMs} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
 import {validReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {validLegacyAdvancedIssued} from './legacy-advanced-progression.mjs';
@@ -199,9 +199,35 @@ function issueWorkoutWithPolicy(input,replaying){
 }
 export function restRemainingSeconds(state,now){
     if(!state?.timer||!int(now,state.lastEventAt,Number.MAX_SAFE_INTEGER))return null;
-    return Math.max(0,Math.ceil((state.timer.deadline-now)/1000));
+    return Math.ceil(restRemainingMs(state.timer,now)/1000);
 }
-export function reduceWorkout(state,event){
+// Reconstruct the original retained maximum from actual timer transitions.
+ // Old snapshots and clock anchors are unchanged until a new control event is applied.
+function advanceRestMaximum(before,after,event,maximum){
+    const t=after.timer,p=before.timer;
+    if(!t)return 0;
+    if(t.control)return t.control.maximumMs;
+    if(!p||t.sourceRowId!==p.sourceRowId||event.type==='complete'||
+        (t.startedAt!==p.startedAt&&event.type!=='recover_clock')||
+        (event.type==='stop_extensions'&&t.deadline!==p.deadline))
+        return t.deadline-t.startedAt;
+    if(event.type==='adjust_rest'||event.type==='accept_rest_advice')
+        return Math.max(maximum,restRemainingMs(t,event.at));
+    return maximum;
+}
+function retainedRestMaximum(state){
+    let r=issueWorkoutWithPolicy(state.issuance,true),maximum=0;
+    for(const event of state.events){
+        if(r.status!=='session_ready')return null;
+        const before=r.state;
+        r=reduceWorkoutInternal(before,event,maximum);
+        if(r.status!=='session_ready'||r.reason==='ALREADY_APPLIED')return null;
+        maximum=advanceRestMaximum(before,r.state,event,maximum);
+    }
+    return r.status==='session_ready'&&timerIdentity(r.state)===timerIdentity(state)?maximum:null;
+}
+export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
+function reduceWorkoutInternal(state,event,retainedMaximum){
     if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||
         !event||!key(event.id)||!key(event.type)||event.workoutId!==state.workoutId)
         return refuse('INVALID_SESSION_EVENT');
@@ -275,7 +301,7 @@ export function reduceWorkout(state,event){
         }
         case 'recover_clock': {
             const q=event.recovery;
-            const t=next.timer,remaining=t?Math.max(0,t.deadline-state.lastEventAt):0;
+            const t=next.timer,remaining=restRemainingMs(t,state.lastEventAt);
             if(event.approved!==true||q?.status!=='workout_clock_recovery_review'||
                 q.policyVersion!=='clock-recovery-v1'||q.workoutId!==state.workoutId||q.revision!==state.revision||
                 q.previousEventAt!==state.lastEventAt||q.at!==event.at||q.timerIdentity!==timerIdentity(state)||
@@ -290,7 +316,8 @@ export function reduceWorkout(state,event){
             if(q.choice==='dismiss_countdown'&&t?.executionGroupId&&t.nextRowId)
                 return refuse('PENDING_GROUP_REST_REQUIRES_RESTART');
             next.timer=q.choice==='restart_remaining'&&t&&remaining>0?
-                {...t,startedAt:event.at,deadline:event.at+remaining}:null;
+                {...t,startedAt:event.at,deadline:event.at+remaining,
+                    ...(t.control?{control:{...t.control,revision:state.revision+1}}:{})}:null;
             break;
         }
         case 'complete':{
@@ -400,20 +427,42 @@ export function reduceWorkout(state,event){
             row.acceptedRestAdvice=structuredClone(advice);
             break;
         }
+        case 'control_rest': {
+            const t=next.timer;
+            if(!t||event.expectedTimerIdentity!==timerIdentity(state))return refuse('STALE_REST_TIMER');
+            if(t.executionGroupId!==undefined||next.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
+                return refuse('STRUCTURED_REST_CHANGE_REQUIRES_REVIEW');
+            if(!['pause','resume','restart'].includes(event.control))return refuse('INVALID_REST_CONTROL');
+            const maximum=t.control?.maximumMs??retainedMaximum??retainedRestMaximum(state);
+            if(!int(maximum,1,900000))return refuse('REST_MAXIMUM_UNRESOLVED');
+            const remaining=restRemainingMs(t,event.at),paused=t.control?.pausedRemainingMs>0;
+            if(event.control==='pause'&&(paused||remaining<=0)||event.control==='resume'&&!paused)
+                return refuse('REST_CONTROL_STATE_CHANGED');
+            const ms=event.control==='restart'?maximum:remaining;
+            if(!int(ms,1,maximum))return refuse('REST_CONTROL_RANGE');
+            const hold=event.control==='pause'||event.control==='restart'&&paused;
+            next.timer={...t,deadline:event.at+ms,control:{maximumMs:maximum,
+                pausedRemainingMs:hold?ms:null,revision:state.revision+1}};
+            break;
+        }
         case 'adjust_rest': {
             // Explicit adjustment to the active countdown only. Bind to the
             // exact source and deadline so an old screen or delayed tap
             // cannot alter a newer set's timer, including undo/re-complete.
             const t=next.timer;
             if(!t||event.sourceRowId!==t.sourceRowId||event.startedAt!==t.startedAt||
-                event.expectedDeadline!==t.deadline)return refuse('STALE_REST_TIMER');
+                event.expectedDeadline!==t.deadline||
+                (t.control&&event.expectedTimerIdentity!==timerIdentity(state)))return refuse('STALE_REST_TIMER');
             if(t.executionGroupId!==undefined||
                 next.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
                 return refuse('STRUCTURED_REST_CHANGE_REQUIRES_REVIEW');
             if(!int(event.remainingSeconds,0,900))return refuse('INVALID_REST_ADJUSTMENT');
             // A zero adjustment explicitly dismisses the timer. Expired
             // timers may be restarted by a deliberate, revision-bound tap.
-            next.timer=event.remainingSeconds?{...t,deadline:event.at+event.remainingSeconds*1000}:null;
+            const ms=event.remainingSeconds*1000;
+            next.timer=ms?{...t,deadline:event.at+ms,...(t.control?{control:{
+                maximumMs:Math.max(t.control.maximumMs,ms),pausedRemainingMs:t.control.pausedRemainingMs===null?null:ms,
+                revision:state.revision+1}}:{})}:null;
             break;
         }
         case 'dismiss_rest':
@@ -421,7 +470,8 @@ export function reduceWorkout(state,event){
                 (next.issuance.restTimerPolicy==='exact-source-v2'&&
                     (event.startedAt!==next.timer.startedAt||event.expectedDeadline!==next.timer.deadline))||
                 (event.startedAt!==undefined&&event.startedAt!==next.timer.startedAt)||
-                (event.expectedDeadline!==undefined&&event.expectedDeadline!==next.timer.deadline))
+                (event.expectedDeadline!==undefined&&event.expectedDeadline!==next.timer.deadline)||
+                (next.timer.control&&event.expectedTimerIdentity!==timerIdentity(state)))
                 return refuse('STALE_REST_SOURCE');
             next.timer=null;break;
         case 'finish':
@@ -527,10 +577,13 @@ export function restoreWorkout(snapshot){
     function replay(issuance){
         let result=issueWorkoutWithPolicy(issuance,true);
         if(result.status!=='session_ready')return result;
+        let maximum=0;
         for(const event of snapshot.events){
-            result=reduceWorkout(result.state,event);
+            const before=result.state;
+            result=reduceWorkoutInternal(before,event,maximum);
             if(result.status!=='session_ready'||result.reason==='ALREADY_APPLIED')
                 return refuse('RESTORED_EVENT_REPLAY_FAILED');
+            maximum=advanceRestMaximum(before,result.state,event,maximum);
         }
         if(result.state.workoutId!==snapshot.workoutId||result.state.revision!==snapshot.revision)
             return refuse('RESTORED_REVISION_MISMATCH');

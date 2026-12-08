@@ -8,6 +8,8 @@ const exercise=read('modules/program-exercise-options.js');
 const focus=read('modules/program-sheet-focus.js');
 const disclosure=read('modules/ui-disclosure.js');
 const volume=read('modules/program-volume-surfaces.js');
+const volumeMeter=read('modules/program-volume-meter.js');
+const originalPlan=read('modules/original-plan-view.js');
 const progression=read('modules/program-reference-surfaces.js');
 const css=read('app.css');
 
@@ -35,8 +37,12 @@ assert.ok(disclosure.includes("typeof ResizeObserver === 'function'") &&
     disclosure.includes("window.addEventListener('resize', resize)") &&
     disclosure.includes("window.removeEventListener('resize', resize)"),
     'disclosure retains responsive motion without crashing on older embedded webviews');
-assert.equal((volume.match(/role: "meter"/g)||[]).length,2,
+assert.equal(([volume,volumeMeter].join('\n').match(/role: "meter"/g)||[]).length,2,
     'sub-region and major-region progress bars expose accessible numeric values');
+assert.ok(volume.includes('_jsx(OriginalVolumeMeter,')&&originalPlan.includes('_jsx(OriginalVolumeMeter,'),
+    'both training authorities use the extracted original major-region meter');
+for(const attribute of ['role: "meter"','"aria-label": name','"aria-valuemin": 0','"aria-valuemax": scale','"aria-valuenow": v','"aria-valuetext": valueText'])
+    assert.ok(volumeMeter.includes(attribute),'extracted meter preserves numeric accessibility: '+attribute);
 assert.ok(volume.includes('volumeDetailsId = useId()') &&
     volume.includes('aria-controls') && volume.includes('role: "region"'),
     'contributors have scoped labels and stable focus/expanded ownership');

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 // as plain sections; program-level actions are shared buttons.
 const css = fs.readFileSync('app.css', 'utf8');
 const app = fs.readFileSync('modules/App.js', 'utf8');
+const plan=fs.readFileSync('modules/original-plan-view.js','utf8');
 
 const rule = selector => { const i = css.indexOf(selector + '{'); assert.ok(i >= 0, 'missing owner ' + selector); return css.slice(i, css.indexOf('}', i)); };
 const row = rule('#root[data-pi-motion="expressive"] .wpb-program .wpb-program-exercise');
@@ -40,10 +41,10 @@ assert.ok(css.includes('border-radius:0;background:transparent;box-shadow:-1px 0
 assert.ok(css.includes('.wpb-profile-card-metrics>div{min-width:0;padding:0;border:0;') && !css.includes('.wpb-profile-card-metrics>div:nth-child(-n+2)'), 'Profile metrics are flat and uniform');
 // B1040: Plan's overview figures are the flat stat row, its program routes one grouped list,
 // and a finished session is marked by its check rather than struck through.
-assert.ok(app.includes('_jsxs("dl", { className: "wpb-ui-stat-row wpb-plan-glance"'), 'Plan overview uses the flat stat row');
+assert.ok(plan.includes('_jsxs("dl", { className: "wpb-ui-stat-row wpb-plan-glance"'), 'Plan overview uses the flat stat row');
 assert.ok(app.includes('_jsx(UiCard, { className: "wpb-program-create-list", "aria-label": "Start a program"'), 'Program routes are one list card');
-assert.ok(!app.includes('textDecoration: d.done ? "line-through"'), 'Done sessions are not struck through');
-assert.ok(app.includes('const chipCaption = w => w.status === "now" ? "Now" :'), 'The week chip does not repeat the week card count');
+assert.ok(!app.includes('textDecoration: d.done ? "line-through"')&&!plan.includes('textDecoration: d.done ? "line-through"'), 'Done sessions are not struck through');
+assert.ok(plan.includes('const chipCaption = w => w.status === "now" ? "Now" :'), 'The week chip does not repeat the week card count');
 // B1041: the program editor's week chips name the phase when every week carries the same load,
 // the day picker names the day, and only the next-due day's Start is the filled primary.
 assert.ok(app.includes('caption: weekChipText(w),') && app.includes('return chipLoadsSame ? (phaseFor(program, w)?.label || weekChipCaption(w)) : weekChipCaption(w);'),
@@ -61,6 +62,6 @@ assert.ok(app.includes('label: weekChipLabel(w)') && app.includes('className: "w
     app.includes('"aria-label": weekChipName(w)') && app.includes('days done` : ""}`'), 'Week chips show and announce how many days are logged');
 // B1091: Plan's chips are the native compact "W3 · Now"; the week line below them shows done/total, and the
 // chip still announces it.
-assert.ok(app.includes('"aria-description": w.total ? `${w.done} of ${w.total} sessions done` : undefined') &&
-    app.includes('className: "mono wpb-plan-week-count"'), 'Plan week chips announce sessions done; the week line shows them');
+assert.ok(plan.includes('"aria-description": w.total ? `${w.done} of ${w.total} sessions done` : undefined') &&
+    plan.includes('className: "mono wpb-plan-week-count"'), 'Plan week chips announce sessions done; the week line shows them');
 console.log('PASS B1037 program day: one surface with divided exercise rows, compact chips, plain Day focus and shared actions.');

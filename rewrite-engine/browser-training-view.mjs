@@ -3576,7 +3576,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         'Observed: '+b.observedAverageWorkingSets+' working sets/week'),
                     h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
-                        .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week')))))))),'cycle'),
+                        .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),'cycle'),
         screen&&managingProgram&&section('Create training plan',
             action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary'),'create'),
         creatingPlan&&h('div',{className:'wpb-rewrite-creation'},

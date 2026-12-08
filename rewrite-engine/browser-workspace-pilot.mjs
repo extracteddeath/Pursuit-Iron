@@ -1256,7 +1256,7 @@ export async function runBrowserWorkspacePilot(){
                 reconstructed.push({operation,status:visible.hasAttribute('data-reconstruction-overview')?'operation_review':'operation_unchanged',rendered:true});
             }
             check(same(swapped,await store.read()),'reconstruction previews do not mutate source');
-            scopedReconstructionEvidence={selectedWeek:lastWeek.absoluteWeek,reviewed:scopedResults,invalidRefused:true,sourceUnchanged:true};
+            scopedReconstructionEvidence={selectedWeek:lastWeek.absoluteWeek,reviewed:scopedResults,invalidRefused:true,sourceUnchanged:true,programSectionNavigation:{sections:jumpKeys,focus:true,readOnly:true,allEditorsMounted:true}};
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             (await waitAuto(()=>autoButton('Undo last plan change'),'automatic swap undo')).click();
             // A disabled Undo button is not evidence of completion. Wait for

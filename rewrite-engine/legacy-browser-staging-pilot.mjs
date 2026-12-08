@@ -560,7 +560,7 @@ try{
                 await page.waitForFunction(selector=>document.activeElement!==document.querySelector(selector),{},repsSelector);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'numeric Next and Done do not log or edit a set');
                 const stepButtons=numeric+' [data-actual-steppers] button';
-                const geometry=await page.$eval(stepButtons,nodes=>nodes.map(el=>({label:el.getAttribute('aria-label'),width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height})));
+                const geometry=await page.evaluate(selector=>Array.from(document.querySelectorAll(selector),el=>({label:el.getAttribute('aria-label'),width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height})),stepButtons);
                 assert.equal(geometry.length,4);assert.ok(geometry.every(g=>g.width>=48&&g.height>=48),JSON.stringify(geometry));
                 const repsBefore=Number(await page.$eval(repsSelector,el=>el.value));
                 const direction=repsBefore<100?'Increase':'Decrease';

@@ -790,11 +790,24 @@ export async function runBrowserWorkspacePilot(){
             const cycleRows=[...cycleList.querySelectorAll('[data-program-block]')];
             check(cycleRows.length>0&&cycleRows.every(row=>row.querySelector('progress')?.max>0&&row.querySelector('progress').value<=row.querySelector('progress').max),'cycle list exposes completed-week progress and real destinations');
             check(cycleRows.filter(row=>row.dataset.currentBlock==='true').length===1,'active workout identifies exactly one current block');
+            const comparisonScope=await waitFor(()=>host.querySelector('[data-block-comparison-scope]'),'block comparison scope');
+            const options=[...comparisonScope.querySelectorAll('[data-compare-block-id]')];
+            check(options.length===cycleRows.length&&options.every(x=>x.checked),'default scope uses current active blocks');
+            comparisonScope.querySelector('summary').click();
+            for(const box of options)box.click();
+            await waitFor(()=>!button('Compare training blocks'),'empty comparison scope is disabled');
+            (await waitFor(()=>button('Reset block selection'),'reset comparison scope')).click();
+            await waitFor(()=>options.every(x=>x.checked),'scope reset restores active blocks');
             (await waitFor(()=>button('Compare training blocks'),'block comparison action')).click();
             const comparison=await waitFor(()=>host.querySelector('[data-block-comparison]'),'rendered block comparison');
             check(comparison.textContent.includes('Planned: 3 working sets/week')&&
                 comparison.textContent.includes('direct sets/week'),'program comparison reflects canonical dose');
             check(same(w,await store.read()),'program comparison is read only during active workout');
+            check(comparisonScope.querySelector('[data-compared-scope]')?.textContent.includes('Reviewed '+options.length+' selected'),'comparison reports exact reviewed scope');
+            options[0].click();
+            await waitFor(()=>!host.querySelector('[data-block-comparison]'),'scope change clears stale comparison');
+            check(same(w,await store.read()),'comparison scope changes are presentation only');
+            console.log('M3E_SCOPED_BLOCK_COMPARISON',JSON.stringify({options:options.length,reset:true,emptyDisabled:true,staleCleared:true,sourceUnchanged:true}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
             (await waitFor(()=>host.querySelector('.wpb-library-tool[data-tool="plates"]'),'original calculator opener')).click();
             const target=await waitFor(()=>host.querySelector('#calculator-target:not(:disabled)'),'confirmed saved bar inventory');
@@ -1246,6 +1259,7 @@ export async function runBrowserAutoCoachPilot(){
             (await waitFor(()=>button('Review training evidence'),'review coach evidence')).click();
             await waitFor(()=>host.querySelector('[data-coach-evidence="reviewed"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','coach evidence read settled with current comparison');
             check(same(beforeEvidence,await store.read()),'evidence read cannot modify training');
+            check(host.querySelector('[data-coach-workspace]')?.dataset.coachEvidence==='reviewed','coach reviews the exact current block');
             await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
             check(host.querySelector('[data-coach-summary]').textContent.includes('Next assessment at a completed training boundary.'),'unassessed plan does not claim assessment');
             const coachProgress=host.querySelector('[data-coach-block-progress]');

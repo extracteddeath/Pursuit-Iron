@@ -1525,6 +1525,41 @@ function CycleBlockList({blocks,currentWeekId,busy,onOpen}){
 // A read-first workspace. A completed schedule is not proof of comparable
 // training evidence; only the controller's revision-bound comparison can
 // supply observed volume. No adaptation or prescription is computed here.
+// Historical blocks are immutable completed weeks in the existing plan
+// read model. Their inspector never makes them a current editable week.
+function ArchivedBlockInspector({block}){
+    const [weekId,setWeekId]=useState(block.weeks[0]?.id);
+    const week=block.weeks.find(w=>w.id===weekId)??block.weeks[0];
+    return h('details',{'data-archived-cycle-block':block.blockId},
+        h('summary',null,phaseTitle(block.weeks[0].phase)+' · Weeks '+block.weeks[0].absoluteWeek+'–'+block.weeks.at(-1).absoluteWeek),
+        h('p',{className:'wpb-rewrite-support'},'Completed historical block · saved prescriptions, not logged actuals.'),
+        h('label',null,'Historical week',h(UiField,{as:'select',value:week.id,onChange:e=>setWeekId(e.target.value),'data-archived-cycle-week':true},
+            block.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek)))),
+        h('div',{'data-archived-week-inspector':week.id},
+            h('p',null,week.audit?.status==='pass'?week.audit.workingSets+' planned working sets':'Planned set audit not available'),
+            week.sessions.map(s=>h('details',{key:s.dayId},
+                h('summary',null,sessionName(s)),
+                h('ul',null,s.exercises.map(e=>h('li',{key:e.slotId},exerciseName(e.exerciseId)+' · '+e.sets+' working sets · '+(e.prescription?.reps?.join('–')??'Saved prescription')+' reps')))))));
+}
+function ScopedBlockComparison({plan,currentBlockId,blocks,busy,comparison,onCompare,onClear}){
+    const archived=(plan.archivedBlocks??[]).map(b=>({id:b.blockId,phase:b.weeks[0].phase,weeks:b.weeks,archived:true}));
+    const all=[...archived,...blocks];
+    const defaults=()=>{const ids=blocks.slice(-8).map(b=>b.id);return currentBlockId&&!ids.includes(currentBlockId)?[currentBlockId,...ids.slice(-7)]:ids;};
+    const [selected,setSelected]=useState(defaults);
+    const ids=all.filter(b=>selected.includes(b.id)).map(b=>b.id);
+    const scopeMatches=comparison&&comparison.blocks.length===ids.length&&comparison.blocks.every(b=>ids.includes(b.blockId));
+    const change=id=>{setSelected(old=>old.includes(id)?old.filter(x=>x!==id):old.length<8?[...old,id]:old);onClear();};
+    return h('div',{'data-block-comparison-scope':true},
+        h('details',null,h('summary',null,'Choose blocks to compare ('+ids.length+' selected)'),
+            h('p',{className:'wpb-rewrite-support'},'Select up to eight blocks, including completed archived blocks. Comparisons do not change training.'),
+            h('div',{className:'wpb-rewrite-permission-grid'},all.map(b=>h('label',{key:b.id},
+                h('input',{type:'checkbox',checked:ids.includes(b.id),disabled:busy||(!ids.includes(b.id)&&ids.length>=8),
+                    'data-compare-block-id':b.id,onChange:()=>change(b.id)}),
+                phaseTitle(b.phase)+' · Weeks '+b.weeks[0].absoluteWeek+'–'+b.weeks.at(-1).absoluteWeek+(b.archived?' · Archived':b.id===currentBlockId?' · Current':'')))),
+            action('Reset block selection',()=>{setSelected(defaults());onClear();},busy,'text')),
+        action('Compare training blocks',()=>onCompare(ids),busy||!ids.length,'primary'),
+        scopeMatches&&h('p',{'data-compared-scope':true,role:'status'},'Reviewed '+ids.length+' selected '+(ids.length===1?'block':'blocks')+'.'));
+}
 function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram,onWorkout}){
     const plan=view.plan,mode=view.mode,next=view.nextSession,active=view.activeWorkout;
     const week=plan.weeks.find(w=>w.id===(active?.issuance?.weekId??next?.weekId))??plan.weeks.at(-1);
@@ -1548,7 +1583,7 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
             h('div',null,h('dt',null,'Observed average per verified week'),h('dd',null,evidence?.observedAverageWorkingSets!=null?evidence.observedAverageWorkingSets:'Not available')),
             h('div',null,h('dt',null,'Verified observed weeks in block'),h('dd',null,evidence?evidence.completedObservedWeeks:'Not reviewed'))),
         h('p',{className:'wpb-rewrite-support'},'The observed average covers complete verified weeks in this block, not a prediction of recovery.'),
-        action('Review training evidence',onCompare,busy,'tonal'),
+        action('Review training evidence',()=>onCompare(week?.blockId?[week.blockId]:undefined),busy||!week,'tonal'),
         h('h3',null,'Next action'),
         h('p',null,active?'Resume the active workout before reviewing future programming.':boundary?'Review the next training block before continuing.':next?'Continue '+sessionName(next.session)+' in week '+next.absoluteWeek+'.':'Review your training schedule.'),
         active?action('Resume workout',onWorkout,busy,'primary'):!boundary&&action('View training plan',onPlan,busy,'primary'),
@@ -2506,7 +2541,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         preview?.request?.today===v?.calendar?.today&&v?.canStart===true?preview:null;
     const week=v?.plan.weeks.find(w=>w.id===(planWeek??next?.weekId))??v?.plan.weeks.at(-1);
     const compared=comparison?.workspaceRevision===screen?.workspaceRevision&&comparison?.planId===screen?.selectedPlanId?comparison:null;
-    const reviewComparison=()=>run(()=>session.comparePlan({workspaceRevision:screen.workspaceRevision}),result=>{
+    const reviewComparison=blockIds=>run(()=>session.comparePlan({workspaceRevision:screen.workspaceRevision,...(Array.isArray(blockIds)?{blockIds}:{})}),result=>{
         setComparison(result.status==='plan_comparison_ready'?result:null);
     });
     const reviewSettings=values=>{
@@ -2743,7 +2778,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 v.mode.customized&&h(UiTag,null,'Custom permissions')),
             h(CycleBlockList,{blocks,currentWeekId:active?.issuance?.weekId??next?.weekId,busy,
                 onOpen:id=>{changePage('Plan');setPlanWeek(id);}}),
-            action('Compare training blocks',reviewComparison,busy,'primary'),
+            (v.plan.archivedBlocks??[]).length>0&&h('details',{'data-archived-cycle-history':true},
+                h('summary',null,'Completed block history ('+v.plan.archivedBlocks.length+')'),
+                v.plan.archivedBlocks.map(b=>h(ArchivedBlockInspector,{key:b.blockId,block:b}))),
+            h(ScopedBlockComparison,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,blocks,currentBlockId:blocks.find(b=>b.weeks.some(w=>w.id===(active?.issuance?.weekId??next?.weekId)))?.id??blocks.at(-1)?.id,
+                busy,comparison:compared,onCompare:reviewComparison,onClear:()=>setComparison(null)}),
             compared&&h('div',{'data-block-comparison':true},
                 h('p',null,'Planned working sets per week. Observed values include complete verified weeks only.'),
                 h(MuscleVolumeComparison,{key:compared.planId+':'+compared.planRevision,comparison:compared}),

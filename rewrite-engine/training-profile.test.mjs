@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readTrainingProfile,reviewHistoricalBodyWeight,projectBodyWeightTrend,projectBodyMeasurementTrend,savedStrengthOptions,applyProfileEvent,commitProfileEvent,trainingProfileIndex} from './training-profile.mjs';
+import {readTrainingProfile,reviewHistoricalBodyWeight,projectBodyWeightTrend,projectBodyMeasurementTrend,savedStrengthOptions,applyProfileEvent,commitProfileEvent,trainingProfileIndex,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore} from './workspace-backup.mjs';
 import {fingerprint} from './plan-operations.mjs';
 const date=s=>Date.parse(s+'T12:00Z');
@@ -140,4 +140,22 @@ test('exercise load goals are revision-bound, exact equipment scoped, removable 
     const review=await reviewWorkspaceRestore(initial,backup.backup,'exercise goal test passphrase');assert.equal(review.status,'workspace_restore_review');
     const bad=structuredClone(w);bad.profileEvents.at(-1).value.targetLoad=-1;
     assert.equal((await createEncryptedWorkspaceBackup(bad,'exercise goal test passphrase')).reason,'INVALID_TRAINING_PROFILE_HISTORY');
+});
+
+
+test('archived exercise goals remain read-only and require an explicit same-unit physical scope',async()=>{
+    const archive={store:JSON.stringify({unit:'lb',goals:{db_curl:45,'cable-triceps':'60.5',bad:'unknown'}}),live:null},rawFingerprint=await fingerprint(archive);
+    const w={...structuredClone(initial),legacyLibraryStage:{archive,integrityFingerprint:'stage',inventory:{rawFingerprint}},legacyLibraryMaterialization:{stageFingerprint:'stage',sourceFingerprint:rawFingerprint}};
+    const before=structuredClone(w),r=await readArchivedExerciseGoals(w);assert.equal(r.status,'archived_exercise_goals_ready');
+    const ref=r.goals.find(g=>g.exerciseId==='db_curl'),scope=JSON.stringify(['db_curl','gym','db-a','none','lb']);
+    assert.deepEqual(ref,{exerciseId:'db_curl',targetLoad:45,unit:'lb'});assert.equal(r.goals.find(g=>g.exerciseId==='bad').targetLoad,null);
+    const value=archivedGoalCopyValue(ref,scope,null);assert.deepEqual(value,{scope,targetLoad:45});
+    assert.equal(archivedGoalCopyValue(ref,JSON.stringify(['db_curl','gym','db-a','none','kg']),null),null);
+    assert.equal(archivedGoalCopyValue(ref,JSON.stringify(['other','gym','db-a','none','lb']),null),null);
+    assert.equal(archivedGoalCopyValue(ref,scope,{targetLoad:null,eventId:'removed'}),null);
+    const applied=await applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:event('copied-goal','exercise_goal','2026-12-08',null,value)});
+    assert.equal(applied.status,'profile_event_ready');assert.deepEqual(applied.workspace.legacyLibraryStage,w.legacyLibraryStage);assert.deepEqual(applied.workspace.legacyLibraryMaterialization,w.legacyLibraryMaterialization);
+    assert.deepEqual(applied.workspace.history,w.history);assert.deepEqual(w,before);
+    const corrupt=structuredClone(w);corrupt.legacyLibraryStage.archive.store='{}';assert.equal((await readArchivedExerciseGoals(corrupt)).reason,'ARCHIVED_GOAL_SOURCE_MISMATCH');
+    const absent=await readArchivedExerciseGoals(initial);assert.deepEqual(absent.goals,[]);
 });

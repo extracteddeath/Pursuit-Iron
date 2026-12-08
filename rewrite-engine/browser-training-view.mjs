@@ -204,6 +204,13 @@ function RewriteExerciseLibrary({palette,onCalc,plan,performance,busy,onReadPerf
                             sessions.flatMap(({session:s,rows})=>rows.map(x=>
                                 h('p',{key:s.dayId+':'+x.slotId},sessionName(s)+' · '+x.sets+' working sets'+(Array.isArray(x.prescription?.reps)?' · '+x.prescription.reps.join('–')+' reps':'')))))),
                 action('View programmed exercises',()=>{setQuery('');setPart('all');setEquip('all');setFilter('planned');setDetail(null);},busy,'text',{'data-library-show-planned':true}))),
+            performance?.legacyGoalIssue&&h('p',{'data-archived-goal-issue':true},'Archived goal data requires review; the original archive remains intact.'),
+            performance?.legacyGoals?.filter(g=>g.exerciseId===detail).map(g=>section('Archived exercise goal',h('div',{key:g.exerciseId,'data-archived-exercise-goal':g.exerciseId},
+                h('p',null,g.targetLoad===null?'Original goal requires review.':g.targetLoad+' '+(g.unit??'(unit unconfirmed)')),
+                h('p',null,'Original exercise-level goal. No equipment or attachment was recorded; it is not a verified lift or an active scoped goal.'),
+                selected&&performance.legacyGoalCopy?.scope===selected.id&&!goalLocked&&onReviewGoal?
+                    action('Review copying archived goal to this equipment',()=>onReviewGoal(performance.legacyGoalCopy,null),busy||!!goalReview,'tonal',{'data-copy-archived-goal':true}):
+                    h('p',null,selected?'Copy unavailable for this scope or an existing goal. You may review a new goal separately.':'Choose a verified equipment history below to review a goal copy.')))),
             section('Verified training history',h('div',{'data-library-performance':true},
                 h('p',{className:'wpb-rewrite-support'},'Equipment and attachment histories remain separate. Archived reference records are not counted as verified performance.'),
                 !performance?action('Load verified exercise history',()=>onReadPerformance(null),busy||!onReadPerformance,'tonal'):

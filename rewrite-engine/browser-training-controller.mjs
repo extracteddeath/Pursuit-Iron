@@ -1,4 +1,4 @@
-import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions} from './training-profile.mjs';
+import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
@@ -260,6 +260,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const profileIndex=trainingProfileIndex(w.profileEvents);
             if(profileIndex.status!=='training_profile_index_ready')return profileIndex;
             const exerciseGoal=selected?profileIndex.exerciseGoals.find(g=>g.scope===scope)??null:null;
+            const archiveGoals=await readArchivedExerciseGoals(w);
+            const legacyGoals=archiveGoals.status==='archived_exercise_goals_ready'?archiveGoals.goals:[];
+            const legacyGoalCopy=selected?archivedGoalCopyValue(legacyGoals.find(g=>g.exerciseId===selected.exerciseId),scope,exerciseGoal):null;
             const plateaus=[];
             if(selected)for(const [id,result] of Object.entries(performance.plateaus)){
                 const [planId,slot,phase]=JSON.parse(id);
@@ -269,7 +272,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const series=selected?performance.strengthEvidence.filter(e=>e.scope===scope):[];
             const events=selected?performance.events.filter(e=>e.scope===scope):[];
             return {status:'performance_dashboard_ready',workspaceRevision:w.revision,
-                scopes,selected,exerciseGoal,records:selected?clone(performance.records[scope]):{},
+                scopes,selected,exerciseGoal,legacyGoals,legacyGoalCopy,legacyGoalIssue:archiveGoals.reason??null,records:selected?clone(performance.records[scope]):{},
                 strengthEvidence:series.slice(-30),strengthEvidenceTotal:series.length,
                 events:events.slice(-30).reverse(),eventTotal:events.length,plateaus,
                 historyCoverage:clone(performance.historyCoverage),

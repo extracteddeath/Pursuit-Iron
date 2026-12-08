@@ -76,7 +76,7 @@ try{
                     config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
                     makeId:ids('automatic-stock-upgrade')}).program;
                 const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],drafts:{},custom:[],
-                    pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,
+                    pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,goals:{db_curl:45},
                     ...(route==='reviewed-programming'?{bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
                     activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
                         limitUnit:'lb',limits:{machine:200},barWeights:{unit:'lb'},platePairs:{lb:{5:2,25:1}},
@@ -171,6 +171,17 @@ try{
                         await page.waitForSelector('.wpb-library-empty-action',{timeout:10000});
                         await page.click('.wpb-library-empty-action');
                         await page.waitForFunction(count=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===count,{},filters.initial.length);
+                        await page.evaluate(()=>document.querySelector('.wpb-library [data-exercise-id="db_curl"]').click());
+                        await page.waitForSelector('[data-library-exercise-detail="db_curl"]');
+                        const loadArchiveGoal=await page.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent==='Load verified exercise history');if(b){b.click();return true;}return false;});
+                        await page.waitForSelector('[data-archived-exercise-goal="db_curl"]');
+                        const goalRef=await page.$eval('[data-archived-exercise-goal="db_curl"]',el=>({text:el.textContent,copy:!!el.querySelector('[data-copy-archived-goal]')}));
+                        assert.ok(goalRef.text.includes('45 lb')&&goalRef.text.includes('No equipment or attachment was recorded'));
+                        assert.equal(goalRef.copy,false,'cannot assign a legacy goal to an invented scope');
+                        assert.deepEqual(await snapshot(),saved,'archived goal reference read only');
+                        console.log('M3E_ARCHIVED_EXERCISE_GOAL',JSON.stringify({reference:true,load:45,unit:'lb',unscopedRefused:true,sourceUnchanged:true}));
+                        await click('Back to exercises');
+                        await page.waitForSelector('.wpb-library-tool[data-tool="plates"]');
                         await page.click('.wpb-library-tool[data-tool="plates"]');
                         await page.waitForSelector('[data-calculator-inventory-unavailable]',{timeout:10000});
                         assert.equal(await page.$eval('#calculator-target',el=>el.disabled),true,'deferred bar cannot fabricate plate layout');

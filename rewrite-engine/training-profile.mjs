@@ -28,6 +28,33 @@ const goalScope=s=>{
     catch{return false;}
 };
 const goalLoad=x=>finite(x)&&x>0&&x<=10000;
+// Incumbent goals were scalars keyed by exercise, converted together with
+// the saved display unit. They have no machine or attachment provenance.
+// Read only the immutable materialized archive, never incumbent localStorage.
+export async function readArchivedExerciseGoals(workspace){
+    const stage=workspace?.legacyLibraryStage,materialized=workspace?.legacyLibraryMaterialization;
+    if(!stage||!materialized)return {status:'archived_exercise_goals_ready',goals:[]};
+    try{
+        if(materialized.stageFingerprint!==stage.integrityFingerprint||materialized.sourceFingerprint!==stage.inventory?.rawFingerprint||
+            typeof stage.archive?.store!=='string'||await fingerprint(stage.archive)!==materialized.sourceFingerprint)
+            return fail('ARCHIVED_GOAL_SOURCE_MISMATCH');
+        const data=JSON.parse(stage.archive.store),source=data.goals;
+        if(source===undefined||source===null)return {status:'archived_exercise_goals_ready',goals:[]};
+        if(typeof source!=='object'||Array.isArray(source)||Object.keys(source).length>10000)return fail('ARCHIVED_GOAL_FORMAT_REQUIRES_REVIEW');
+        const goals=Object.entries(source).filter(([id])=>key(id)).map(([exerciseId,raw])=>{
+            const n=typeof raw==='number'?raw:typeof raw==='string'&&/^\d+(?:\.\d+)?$/.test(raw.trim())?Number(raw):null;
+            return {exerciseId,targetLoad:goalLoad(n)?n:null,unit:unit(data.unit)?data.unit:null};
+        }).sort((a,b)=>a.exerciseId.localeCompare(b.exerciseId));
+        return {status:'archived_exercise_goals_ready',goals};
+    }catch{return fail('ARCHIVED_GOAL_SOURCE_UNREADABLE');}
+}
+// A copy is a new scoped goal, not an imported performance record.
+// Existing goals (including a deliberate removal) are never overwritten.
+export function archivedGoalCopyValue(reference,scope,prior){
+    if(prior||!reference||!goalScope(scope)||!goalLoad(reference.targetLoad)||!unit(reference.unit))return null;
+    const [exerciseId,,,,unitId]=JSON.parse(scope);
+    return exerciseId===reference.exerciseId&&unitId===reference.unit?{scope,targetLoad:reference.targetLoad}:null;
+}
 const lengthSites=new Set(['waist','chest','arms','thighs','hips','shoulders','calves','neck','left_arm','right_arm','left_thigh','right_thigh','left_calf','right_calf']);
 const knownDimension=s=>s==='body_fat'?'ratio':lengthSites.has(s)?'length':null;
 export function trainingProfileIndex(events=[]){

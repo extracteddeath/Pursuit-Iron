@@ -1414,9 +1414,9 @@ export async function runBrowserWorkspacePilot(){
         }finally{additionRoot.unmount();additionHost.remove();}
         const addedSnapshot=await store.read();store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(addedSnapshot,await store.read()),'added exercise cold store recovery');
-        additionSession=makeAddSession();const recovered=await additionSession.read();
-        check(recovered.view.activeWorkout.rows.filter(r=>r.liveAddition).length===2&&same(recovered.view.activeWorkout,addedSnapshot.activeWorkout),'cold replay of added rows');
-        for(const r of recovered.view.activeWorkout.rows){
+        additionSession=makeAddSession();const additionRecovered=await additionSession.read();
+        check(additionRecovered.view.activeWorkout.rows.filter(r=>r.liveAddition).length===2&&same(additionRecovered.view.activeWorkout,addedSnapshot.activeWorkout),'cold replay of added rows');
+        for(const r of additionRecovered.view.activeWorkout.rows){
             addState=await store.read();addClock={...addClock,wallMs:addClock.wallMs+1000,elapsedMs:addClock.elapsedMs+1000};
             const logged=await additionSession.event({workspaceRevision:addState.revision,workoutRevision:addState.activeWorkout.revision,type:'complete',rowId:r.id,
                 actual:{load:r.target.load,reps:r.target.reps,rir:r.target.rir,unit:r.target.unit}});

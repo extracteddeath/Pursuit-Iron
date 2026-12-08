@@ -926,6 +926,71 @@ try{
                 await page.waitForFunction(()=>document.querySelector('[data-exercise-goal]')?.dataset.goalLoad==='45',{timeout:30000});
                 assert.equal(await page.$('[data-copy-archived-goal]'),null);assert.deepEqual(await snapshot(),copied);
                 console.log('M3E_MIGRATED_GOAL_COPY',JSON.stringify({scope,load:45,review:true,cancel:true,confirmed:true,existingGoalProtected:true,coldRecovery:true,sourceUnchanged:true}));
+                // The full release-only fixture also exercises gyms, but
+                // this focused route now proves the new sections offline
+                // using the already migrated, completed-workout workspace.
+                await navigate(page,'Gyms');
+                await visible('[data-gym-dashboard]');
+                const gymBefore=await snapshot();
+                assert.deepEqual(gymBefore,copied);
+                await page.setOfflineMode(true);
+                try{
+                    assert.equal(await page.evaluate(()=>navigator.onLine),false);
+                    const section=async key=>{
+                        await page.click('[data-gym-section="'+key+'"]');
+                        await page.waitForFunction(key=>document.querySelector('[data-gym-section="'+key+'"]')?.getAttribute('aria-pressed')==='true'&&
+                            document.querySelector('[data-gym-panel="'+key+'"]')?.hidden===false,{},key);
+                        assert.equal(await page.$eval('[data-gym-panel]',els=>els.filter(el=>!el.hidden&&el.getBoundingClientRect().height>0).length),1);
+                    };
+                    const geometry=[],original=page.viewport();
+                    for(const width of [320,393,840]){
+                        await page.setViewport({...original,width});
+                        const m=await page.evaluate(()=>{
+                            const main=document.querySelector('main'),buttons=[...document.querySelectorAll('[data-gym-section]')].map(e=>e.getBoundingClientRect());
+                            return {minHeight:Math.min(...buttons.map(r=>r.height)),minWidth:Math.min(...buttons.map(r=>r.width)),
+                                overflow:main.scrollWidth>main.clientWidth+1||buttons.some(r=>r.right>innerWidth+1||r.left<0)};
+                        });
+                        assert.ok(m.minHeight>=48&&m.minWidth>=48&&!m.overflow,JSON.stringify(m));
+                        geometry.push({width,...m});await capture(page,route+'-gym-sections-'+width);
+                    }
+                    await page.setViewport(original);
+                    await page.type('[data-add-gym] input[name="gymName"]','Offline section fixture gym');
+                    await click('Add gym');
+                    await page.waitForFunction(()=>document.querySelector('[data-gym-select]')?.selectedOptions[0]?.textContent==='Offline section fixture gym');
+                    await section('loads');
+                    await page.type('[data-add-stock] input[name="stockName"]','Offline verified bar');
+                    await page.select('[data-add-stock] select[name="stockKind"]','barbell');
+                    await section('machines');await section('details');await section('loads');
+                    assert.equal(await page.$eval('[data-add-stock] input[name="stockName"]',el=>el.value),'Offline verified bar');
+                    assert.equal(await page.$eval('[data-add-stock] select[name="stockKind"]',el=>el.value),'barbell');
+                    await click('Add inventory');await visible('[data-stock-editor]');
+                    await section('details');await section('loads');
+                    assert.ok(await page.$('[data-gym-unsaved]'));assert.deepEqual(await snapshot(),gymBefore);
+                    await click('Review gym changes');await visible('[data-gym-review]');
+                    assert.deepEqual(await snapshot(),gymBefore);
+                    await click('Cancel gym review');await page.waitForSelector('[data-gym-review]',{hidden:true});
+                    assert.deepEqual(await snapshot(),gymBefore);assert.ok(await page.$('[data-gym-unsaved]'));
+                    await click('Review gym changes');await visible('[data-gym-review]');
+                    await click('Apply reviewed gym changes');await page.waitForSelector('[data-gym-review]',{hidden:true});
+                    await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                    const gymAfter=await snapshot(),added=gymAfter.workspace.gymRegistry.gyms.find(g=>g.label==='Offline section fixture gym');
+                    assert.ok(added&&added.stocks.length===1&&added.stocks[0].inventory.kind==='barbell'&&added.stocks[0].inventory.barWeight===45);
+                    assert.equal(gymAfter.workspace.revision,gymBefore.workspace.revision+1);
+                    assert.deepEqual(gymAfter.workspace.plans,gymBefore.workspace.plans);
+                    assert.deepEqual(gymAfter.workspace.finishedWorkouts,gymBefore.workspace.finishedWorkouts);
+                    assert.deepEqual(gymAfter.workspace.coachingReceipts,gymBefore.workspace.coachingReceipts);
+                    assert.deepEqual(gymAfter.workspace.profileEvents,gymBefore.workspace.profileEvents);
+                    assert.equal(gymAfter.raw,gymBefore.raw);assert.equal(gymAfter.fence,gymBefore.fence);
+                    assert.ok(gymBefore.workspace.gymRegistry.gyms.every(g=>gymAfter.workspace.gymRegistry.gyms.some(x=>JSON.stringify(x)===JSON.stringify(g))));
+                    await page.select('[data-gym-select]',added.id);
+                    await section('plates');await page.select('[data-plate-stock]',added.stocks[0].id);
+                    await page.type('[data-plate-target]','45');await click('Calculate plates');await visible('[data-plate-result]');
+                    assert.ok((await page.$eval('[data-plate-result]',el=>el.innerText)).includes('Exact load available'));
+                    assert.ok((await page.$eval('[data-plate-result]',el=>el.innerText)).includes('45 lb'));
+                    assert.deepEqual(await snapshot(),gymAfter);
+                    console.log('M3E_GYM_SECTIONS_ACCEPTANCE',JSON.stringify({sections:['details','loads','machines','plates'],geometry,oneVisible:true,formDraftRetained:true,cancel:true,reviewedCommit:true,offline:true,plateReadOnly:true,historyUnchanged:true}));
+                }finally{await page.setOfflineMode(false);}
+
             }
         }catch(e){
             const diagnostic=await page.evaluate(()=>({url:location.href,text:document.body.innerText.slice(-8000)})).catch(()=>null);

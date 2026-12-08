@@ -1815,6 +1815,9 @@ export async function runBrowserWorkspacePilot(){
             };
             const weekSelect=await waitPersonal(()=>personalHost.querySelector('[data-program-edit-week]:not(:disabled)'),'personal pair week selector');
             if(weekSelect.value!==pairWeek.id)changePairSelect(weekSelect,pairWeek.id);
+            const orderLabel=await waitPersonal(()=>[...personalHost.querySelectorAll('[data-program-order-slot]')].find(el=>el.dataset.programOrderSlot===personalRow.slotId),'personal order editor');
+            check(orderLabel.textContent.includes(personalName)&&[...orderLabel.querySelectorAll('button')].every(b=>b.getAttribute('aria-label').includes(personalName)),
+                'personal program order uses immutable plan exercise name');
             const pairEditor=await waitPersonal(()=>[...personalHost.querySelectorAll('[data-exercise-pair-editor]')].find(el=>el.querySelector('summary')?.textContent==='Edit exercise pairs · Week '+pairWeek.absoluteWeek),'personal fixed pair editor');
             pairEditor.open=true;
             const field=title=>[...personalHost.querySelectorAll('[data-exercise-pair-editor] label')].find(l=>l.firstChild?.textContent===title)?.querySelector('select');
@@ -1827,6 +1830,13 @@ export async function runBrowserWorkspacePilot(){
             await waitPersonal(()=>field('Second exercise')?.value===partner.slotId,'second personal member selected');
             changePairSelect(field('Scope'),'week');
             await waitPersonal(()=>field('Scope')?.value==='week','personal week scope selected');
+            for(const key of ['management','week']){
+                const target=personalHost.querySelector('[data-program-section="'+key+'"]');
+                personalHost.querySelector('[data-program-section-link="'+key+'"]').click();
+                await waitPersonal(()=>document.activeElement===target,'personal program section focus '+key);
+            }
+            check(pairEditor.open&&field('First exercise').value===personalRow.slotId&&field('Second exercise').value===partner.slotId&&field('Scope').value==='week'&&same(pairBefore,await store.read()),
+                'actual pair form draft survives Program navigation');
             (await waitPersonal(()=>personalButton('Review pair change'),'personal fixed pair review button')).click();
             const pairReview=await waitPersonal(()=>personalHost.querySelector('[data-pair-edit-review]'),'mounted personal pair review');
             check(pairReview.textContent.includes(personalName)&&pairReview.textContent.includes('Reviewed order:')&&same(pairBefore,await store.read()),'personal pair reviewed name and read-only state');
@@ -1849,7 +1859,7 @@ export async function runBrowserWorkspacePilot(){
             await waitPersonal(()=>!personalButton('Undo last plan change')&&personalHost.querySelector('main')?.getAttribute('aria-busy')==='false','personal pair undone');
             const pairAfter=await store.read(),unpaired=pairAfter.plans.find(p=>p.id===pairSource.id);
             check(same({...unpaired,revision:pairSource.revision},pairSource)&&same(pairAfter.finishedWorkouts,pairBefore.finishedWorkouts)&&same(pairAfter.coachingReceipts,pairBefore.coachingReceipts),'personal pair exact undo');
-            personalEvidence.mountedFixedPair={review:true,cancel:true,committed:true,undo:true,recipeReady:true,historyUnchanged:true,namesVisible:true,scope:'week'};
+            personalEvidence.mountedFixedPair={review:true,cancel:true,committed:true,undo:true,recipeReady:true,historyUnchanged:true,namesVisible:true,programOrderName:true,sectionDraftRetained:true,scope:'week'};
             console.log('M3E_MOUNTED_FIXED_PERSONAL_PAIR',JSON.stringify(personalEvidence.mountedFixedPair));
 
             console.log('M3E_PLANNED_CUSTOM_SCOPED_RECONSTRUCTION',JSON.stringify(commits));
@@ -3544,7 +3554,18 @@ export async function runBrowserAutoCoachPilot(){
                 (await wait(()=>button('Clear history search'),'clear Progress history search')).click();
                 await wait(()=>host.querySelector('[data-performance-search-count]')?.dataset.performanceSearchCount===String(originalOptions.length)&&!host.querySelector('[data-retained-performance-scope]'),'all verified scopes restored');
                 check(same([...host.querySelector('[data-performance-scope]').options].filter(o=>o.value).map(o=>o.value),originalOptions)&&same(after,await store.read()),'clear search restores exact scope list without writing training');
-                console.log('M3E_PROGRESS_EXACT_SCOPE_SEARCH',JSON.stringify({scopes:originalOptions.length,selectionPreserved:true,recordsPreserved:true,sourceUnchanged:true}));
+                const recentScopes=await controller.readPerformanceDashboard({scope:flexScope});
+                check(recentScopes.status==='performance_dashboard_ready'&&recentScopes.scopes.every(s=>Number.isSafeInteger(s.lastVerifiedAt)),'verified scope recency projection');
+                const orderedIds=[...recentScopes.scopes].sort((a,b)=>b.lastVerifiedAt-a.lastVerifiedAt||a.id.localeCompare(b.id)).map(s=>s.id);
+                const scopeOrder=await wait(()=>host.querySelector('[data-performance-scope-order]:not(:disabled)'),'Progress scope ordering');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(scopeOrder,'recent');
+                scopeOrder.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>same([...host.querySelectorAll('[data-performance-scope] option')].filter(o=>o.value).map(o=>o.value),orderedIds),'recent exact equipment scope order');
+                check(host.querySelector('[data-performance-scope]').value===flexScope&&same([...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent),recordTexts)&&
+                    Number(host.querySelector('[data-performance-last-verified]')?.dataset.performanceLastVerified)===recentScopes.selected.lastVerifiedAt&&same(after,await store.read()),
+                    'scope order preserves selection, actual timestamps, records and source');
+                libraryDoseEvidence.progressScopeRecency={exactOrder:true,selectionPreserved:true,recordsPreserved:true,readOnly:true};
+                console.log('M3E_PROGRESS_EXACT_SCOPE_SEARCH',JSON.stringify({scopes:originalOptions.length,selectionPreserved:true,recordsPreserved:true,sourceUnchanged:true,recentScopeOrder:true}));
                 w=after;
             }finally{root.unmount();host.remove();}
         }

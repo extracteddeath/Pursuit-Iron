@@ -663,7 +663,7 @@ function ReviewedDoseComparison({comparison}){
                 ' working sets; '+(prior?prior.singleSetAccessories+' → ':'')+day.singleSetAccessories+' one-set accessories');
         })));
 }
-function ReviewedTimeAndProtection({week,prior}){
+function ReviewedTimeAndProtection({week,prior,plan}){
     if(!week)return null;
     const minutes=w=>w?.audit?.status==='pass'&&w.audit.days?.length===w.sessions.length&&w.audit.days.every(d=>Number.isFinite(d.seconds))?
         (w.audit.days.reduce((sum,d)=>sum+d.seconds,0)/60).toLocaleString(undefined,{maximumFractionDigits:1}):null;
@@ -673,15 +673,15 @@ function ReviewedTimeAndProtection({week,prior}){
         h('p',null,'Audited weekly session time: '+(before!==null?before+' → ':'')+(after!==null?after+' min':'Not available')),
         h('p',null,protectedRows.length+' explicitly protected exercise slots in this proposed week'),
         protectedRows.length>0&&h('details',null,h('summary',null,'Inspect protected exercise slots'),
-            h('ul',null,protectedRows.map(({e,day})=>h('li',{key:e.slotId},day+' · '+exerciseName(e.exerciseId)+' · '+e.sets+' sets')))));
+            h('ul',null,protectedRows.map(({e,day})=>h('li',{key:e.slotId},day+' · '+planExerciseName(plan,e.exerciseId)+' · '+e.sets+' sets')))));
 }
-function ReviewedProgrammingChanges({diff,week,prior}){
+function ReviewedProgrammingChanges({diff,week,prior,plan,priorPlan}){
     const slots=w=>new Map((w?.sessions??[]).flatMap(s=>s.exercises.map(e=>[e.slotId,{day:s.label??label(s.dayId),exercise:e}])));
     const next=slots(week),before=slots(prior);
-    const describe=row=>{
+    const describe=(row,sourcePlan)=>{
         if(!row)return null;
         const e=row.exercise,p=e.prescription??{};
-        return row.day+' · '+(EXERCISES.find(x=>x.id===e.exerciseId)?.name??label(e.exerciseId))+' · '+e.sets+' sets'+
+        return row.day+' · '+planExerciseName(sourcePlan,e.exerciseId)+' · '+e.sets+' sets'+
             (Array.isArray(p.reps)?' · '+p.reps.join('–')+' reps':'')+(Number.isFinite(p.rir)?' · '+p.rir+' RIR':'')+
             (Number.isFinite(p.restSeconds)?' · '+p.restSeconds+'s rest':'');
     };
@@ -690,10 +690,10 @@ function ReviewedProgrammingChanges({diff,week,prior}){
     return h('details',{'data-review-programming-changes':true},
         h('summary',null,'Exercise and technique changes'),
         changed.length>0&&h('ul',null,changed.map(id=>h('li',{key:id},h('strong',null,'Changed · '+label(id)),
-            before.has(id)&&h('p',null,'Before: '+describe(before.get(id))),
-            next.has(id)&&h('p',null,'Proposed: '+describe(next.get(id)))))),
-        removed.length>0&&h('ul',null,removed.map(id=>h('li',{key:id},'Removed · '+(describe(before.get(id))??label(id))))),
-        prior&&added.length>0&&h('ul',null,added.map(id=>h('li',{key:id},'Added · '+(describe(next.get(id))??label(id))))),
+            before.has(id)&&h('p',null,'Before: '+describe(before.get(id),priorPlan)),
+            next.has(id)&&h('p',null,'Proposed: '+describe(next.get(id),plan))))),
+        removed.length>0&&h('ul',null,removed.map(id=>h('li',{key:id},'Removed · '+(describe(before.get(id),priorPlan)??label(id))))),
+        prior&&added.length>0&&h('ul',null,added.map(id=>h('li',{key:id},'Added · '+(describe(next.get(id),plan)??label(id))))),
         amp&&h('p',null,'Advanced technique prescriptions: '+amp.before+' → '+amp.after),
         amp?.removed?.length>0&&h('ul',null,amp.removed.map((a,i)=>h('li',{key:a.slotId+':'+i},
             'Removed '+label(a.type)+' · '+label(a.slotId)+' · '+label(a.reason)))),
@@ -804,14 +804,14 @@ function ProgramPrescriptionEditor({week,busy,onReview,hasRecipe}){
                 action('Review prescription change',undefined,busy,'text',{type:'submit'}));
         }));
 }
-function ProgramRestEditor({week,busy,onReview}){
+function ProgramRestEditor({week,plan,busy,onReview}){
     return h('details',{'data-program-rest-editor':true},h('summary',null,'Edit programmed rest'),
         h('p',null,'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
         week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map(e=>{
             const p=e.prescription,reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
             if(reference===null||p.policyVersion!=='reference-prescription-v1'||e.userOwned||e.protected||week.protectedSlotIds?.includes(e.slotId)||p.owner==='manual'||p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)))return null;
             return h('form',{key:e.slotId,'data-program-rest-slot':e.slotId,onSubmit:event=>{event.preventDefault();onReview({kind:'edit_program_rest',restEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,restSeconds:Number(new FormData(event.currentTarget).get('restSeconds'))}});}},
-                h('label',null,exerciseName(e.exerciseId)+' · rest (seconds)',h(UiField,{name:'restSeconds',type:'number',min:reference,max:reference===90?180:300,step:1,required:true,defaultValue:p.restSeconds,disabled:busy})),
+                h('label',null,planExerciseName(plan,e.exerciseId)+' · rest (seconds)',h(UiField,{name:'restSeconds',type:'number',min:reference,max:reference===90?180:300,step:1,required:true,defaultValue:p.restSeconds,disabled:busy})),
                 action('Review rest change',undefined,busy,'text',{type:'submit'}));
         }))));
 }
@@ -1075,10 +1075,11 @@ function StrengthEvidenceChart({points,unit}){
 }
 function PerformancePanel({dashboard,busy,onScope}){
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
-    const [scopeSearch,setScopeSearch]=useState('');
+    const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name');
     const terms=scopeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const scopeText=v=>(v.exerciseName??exerciseName(v.exerciseId))+(v.customArchived?' (archived)':'')+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit;
     const matchingScopes=d.scopes.filter(v=>terms.every(term=>scopeText(v).toLowerCase().includes(term)));
+    if(scopeOrder==='recent')matchingScopes.sort((a,b)=>(b.lastVerifiedAt??0)-(a.lastVerifiedAt??0)||a.id.localeCompare(b.id));
     // Keep an existing selected scope visible even when the search excludes it.
     const retainedScope=s&&!matchingScopes.some(v=>v.id===s.id)?s:null;
     const offeredScopes=retainedScope?[retainedScope,...matchingScopes]:matchingScopes;
@@ -1091,6 +1092,8 @@ function PerformancePanel({dashboard,busy,onScope}){
             h('p',null,d.historyCoverage.replayedWorkouts+' verified workouts'),
             d.scopes.length>0&&h('div',{'data-performance-scope-search':true},
                 h('label',null,'Find movement or equipment',h(UiField,{type:'search',value:scopeSearch,disabled:busy,onChange:e=>setScopeSearch(e.target.value)})),
+                h('label',null,'History order',h(UiField,{as:'select',value:scopeOrder,disabled:busy,'data-performance-scope-order':true,onChange:e=>setScopeOrder(e.target.value)},
+                    h('option',{value:'name'},'Exercise and equipment'),h('option',{value:'recent'},'Latest verified performance'))),
                 h('p',{role:'status','data-performance-search-count':matchingScopes.length},matchingScopes.length+' of '+d.scopes.length+' matching equipment histories'),
                 retainedScope&&h('p',{className:'wpb-rewrite-support','data-retained-performance-scope':retainedScope.id},'Current history remains selected while you search.'),
                 scopeSearch&&action('Clear history search',()=>setScopeSearch(''),busy,'text')),
@@ -1100,6 +1103,7 @@ function PerformancePanel({dashboard,busy,onScope}){
                 offeredScopes.map(v=>h('option',{key:v.id,value:v.id},scopeText(v)+(retainedScope?.id===v.id?' (current selection)':''))))),
             !d.scopes.length&&h('p',null,'Complete a workout to begin tracking performance.'))),
         s&&section('Best verified performances',h('div',null,
+            Number.isSafeInteger(s.lastVerifiedAt)&&h('p',{'data-performance-last-verified':s.lastVerifiedAt},'Latest verified performance: '+date(s.lastVerifiedAt)),
             h('dl',{className:'wpb-rewrite-record-grid'},Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>
                 h('div',{key:m,'data-performance-metric':m},h('dt',null,recordMetric(m,s.unit)),
                     h('dd',null,h('strong',null,recordValue(m,r.value,s.unit)),h('small',null,' · '+date(r.completedAt)))))),
@@ -3598,12 +3602,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,'Move adjacent ordinary isolation exercises in this unissued week. Paired and specialized sessions stay protected. Sets and prescriptions do not change.'),
                     week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map((x,i)=>{
                         const eligible=e=>e?.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression;
-                        return h('div',{key:x.slotId,'data-program-order-slot':x.slotId},h('p',null,exerciseName(x.exerciseId)+' · '+x.sets+' sets'),
+                        return h('div',{key:x.slotId,'data-program-order-slot':x.slotId},h('p',null,planExerciseName(v.plan,x.exerciseId)+' · '+x.sets+' sets'),
                             [-1,1].map(direction=>action(direction===-1?'Move earlier':'Move later',()=>reviewSettings({kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:s.dayId,slotId:x.slotId,direction}}),
-                                busy||!!active||!!visibleSettings||!!s.executionGroups?.length||!eligible(x)||!eligible(s.exercises[i+direction]),'text',{'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+exerciseName(x.exerciseId),'data-order-direction':direction})));
+                                busy||!!active||!!visibleSettings||!!s.executionGroups?.length||!eligible(x)||!eligible(s.exercises[i+direction]),'text',{'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+planExerciseName(v.plan,x.exerciseId),'data-order-direction':direction})));
                     })))),
                 h(ProgramPrescriptionEditor,{key:'prescription:'+week.id+':'+v.plan.revision,week,hasRecipe:!!v.plan.constructionRecipe,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
-                h(ProgramRestEditor,{key:'rest:'+week.id+':'+v.plan.revision,week,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
+                h(ProgramRestEditor,{key:'rest:'+week.id+':'+v.plan.revision,week,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
                 v.plan.continuous&&v.plan.customCatalogSnapshots&&week.phase==='recovery'?
                     h('p',{'data-personal-continuous-pairing-protected':true},'Recovery pairing follows the reviewed productive baseline. Finish recovery before editing future productive groups.'):
                     h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})):
@@ -3744,9 +3748,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('h3',null,'Week '+d.week+(reviewedWeek?' · '+phaseTitle(reviewedWeek.phase):'')),
                     h('p',null,(fresh?'':d.previousSets+' → ')+d.proposedSets+' working sets'),
                     h('p',null,(d.added?.length??0)+' added · '+(d.removed?.length??0)+' removed · '+(d.changed?.length??0)+' changed slots'),
-                    h(ReviewedTimeAndProtection,{week:reviewedWeek,prior}),
+                    h(ReviewedTimeAndProtection,{week:reviewedWeek,prior,plan:proposal.plan}),
                     h(ReviewedWeekRoster,{week:reviewedWeek,plan:visibleSettings.proposal.plan}),
-                    h(ReviewedProgrammingChanges,{diff:d,week:reviewedWeek,prior}),
+                    h(ReviewedProgrammingChanges,{diff:d,week:reviewedWeek,prior,plan:proposal.plan,priorPlan:prior?v.plan:null}),
                     d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
                         h(ReviewedDoseComparison,{comparison:d.doseComparison}));
             })):
@@ -3768,7 +3772,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds; '+d.proposedSets+' working sets unchanged.')))):
             orderEditReview?h('div',{'data-exercise-order-review':true},
                 h('p',null,'Only exercise order changes. All working sets, prescriptions and audited duration stay unchanged.'),
-                visibleSettings.proposal.diff.map(d=>{const names=new Map(visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId).sessions.find(s=>s.dayId===d.dayId).exercises.map(e=>[e.slotId,exerciseName(e.exerciseId)]));
+                visibleSettings.proposal.diff.map(d=>{const names=new Map(visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId).sessions.find(s=>s.dayId===d.dayId).exercises.map(e=>[e.slotId,planExerciseName(visibleSettings.proposal.plan,e.exerciseId)]));
                     return h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+d.previousSets+' working sets'),
                         h('p',null,'Before: '+d.beforeOrder.map(id=>names.get(id)).join(' → ')),h('p',null,'After: '+d.afterOrder.map(id=>names.get(id)).join(' → ')));})):
             visibleSettings.proposal.operation==='edit_exercise_pair'?h('div',{'data-pair-edit-review':true},

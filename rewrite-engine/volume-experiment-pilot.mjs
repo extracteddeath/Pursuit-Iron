@@ -115,6 +115,8 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
         check(committed.status==='transaction_committed','actual append '+JSON.stringify(committed).slice(0,2000));
         const renewed=await store.read(),last=renewed.plans[0].weeks.at(-1);
         check(last.audit.workingSets===8&&same(renewed.plans[0].weeks.slice(0,-1),source.weeks)&&same(renewed.coachingReceipts,baseline.coachingReceipts),'exact ordinary maintenance append');
+        check(renewal.action==='review_maintain_structure'&&!!last.coachMaintenanceDecision&&same(last.sessions,source.weeks.at(-1).sessions)&&
+            same(last.coachMaintenanceDecision.evidenceWeekIds,source.weeks.slice(-2).map(w=>w.id)),'first native unchanged maintenance decision retained');
         const ui=createTrainingScreenSession(pc,{today:()=>new Date(asOf).toISOString().slice(0,10),
             clock:()=>({wallMs:asOf,timebaseId:'ordinary-reconstruction',elapsedMs:0}),newId:()=> 'ordinary-'+(++serial)});
         host=document.createElement('div');document.body.append(host);root=createRoot(host);
@@ -128,6 +130,8 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
         for(const operation of ['Optimize','Refresh']){
             const independent=await ui.reviewReconstruction({workspaceRevision:renewed.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
             check(independent.status==='operation_unchanged'&&independent.evidence?.kind==='renewed_ordinary_round_reconstructed'&&independent.evidence.actualPredecessorVerified&&independent.evidence.workingSets===8,'independent actual reconstruction '+JSON.stringify(independent));
+            check(independent.evidence.maintenanceDecisionReplayed===true&&independent.evidence.reviewedEffortReset===false&&
+                same(independent.evidence.evidenceWeeksVerified,source.weeks.slice(-2).map(w=>w.id)),'actual unchanged native decision replay');
             await click(operation);
             await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed 8 working sets from the verified completed predecessor.')),'mounted '+operation+' exact evidence');
             check(same(renewed,await store.read())&&!host.querySelector('[data-settings-review]'),'unchanged review is not a mutation or fake proposal');

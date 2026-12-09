@@ -1714,11 +1714,21 @@ test('authored progression continuity: ordinary renewed maintenance Optimize and
         targetPolicyVersion:p.policyVersion,asOf:Date.parse('2026-12-25T12:00Z'),templates:inputs.templates,
         recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
     assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal));
-    assert.ok(['review_maintain_structure','review_evidence_maintenance'].includes(renewal.action));
+    assert.equal(renewal.action,'review_maintain_structure','four comparable actual workouts support native maintenance');
+    const missingFirst=structuredClone(w);
+    missingFirst.finishedWorkouts=missingFirst.finishedWorkouts.filter(x=>x.workoutId!=='experiment-2');
+    const missingSnapshot=structuredClone(missingFirst);
+    const denied=await reviewContinuousRenewal(missingFirst,{planId:p.id,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,asOf:Date.parse('2026-12-25T12:00Z'),
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    assert.notEqual(denied.status,'renewal_review_ready','even an unchanged first maintenance decision needs both actual weeks');
+    assert.deepEqual(missingFirst,missingSnapshot);
     const committed=await accept(w,renewal.review);assert.equal(committed.status,'operation_applied_for_persistence');
     const next=committed.workspace,plan=next.plans[0],last=plan.weeks.at(-1),before=structuredClone(next);
     assert.equal((await restoreSavedConstruction(plan,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
     assert.deepEqual(plan.weeks.slice(0,-1),p.weeks);assert.deepEqual(last.sessions,p.weeks.at(-1).sessions);
+    assert.ok(last.coachMaintenanceDecision,'first unchanged native maintenance retains exact decision');
+    assert.deepEqual(last.coachMaintenanceDecision.evidenceWeekIds,p.weeks.slice(-2).map(x=>x.id));
     const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
     const q={operation:'optimize',expectedWorkspaceRevision:next.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
         targetPolicyVersion:plan.policyVersion,scopeWeekIds:[last.id]};
@@ -1726,6 +1736,12 @@ test('authored progression continuity: ordinary renewed maintenance Optimize and
         const r=await reviewRenewedOrdinaryReconstruction(next,{...q,operation},EXERCISES);
         assert.equal(r.status,'operation_unchanged',JSON.stringify(r));assert.equal(r.evidence.kind,'renewed_ordinary_round_reconstructed');
         assert.equal(r.evidence.workingSets,8);assert.equal(r.evidence.actualPredecessorVerified,true);assert.equal(r.proposal,null);
+        assert.equal(r.evidence.maintenanceDecisionReplayed,true);assert.equal(r.evidence.reviewedEffortReset,false);
+        assert.deepEqual(r.evidence.evidenceWeeksVerified,p.weeks.slice(-2).map(x=>x.id));
+        const missing=structuredClone(next);missing.finishedWorkouts=missing.finishedWorkouts.filter(x=>x.workoutId!=='experiment-2');
+        const saved=structuredClone(missing);
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(missing,{...q,operation},EXERCISES)).status,'operation_unchanged');
+        assert.deepEqual(missing,saved);
     }
     for(const changed of [n=>{n.coachingReceipts=n.coachingReceipts.slice(0,-1);},n=>{n.plans[0].constructionRecipe.input.phases[0].weeks++;},
         n=>{n.plans[0].weeks.at(-1).sessions[0].exercises[0].prescription.rir++;}]){
@@ -1744,6 +1760,8 @@ test('authored progression continuity: ordinary renewed maintenance Optimize and
     assert.deepEqual(next,before);
     console.log('RENEWED_ORDINARY_OPTIMIZE_REFRESH',JSON.stringify({actualPredecessors:w.finishedWorkouts.length,workingSets:8,optimize:true,refresh:true,missingReceiptRefused:true,
         tamperedRecipeRefused:true,changedPrescriptionRefused:true,lockedScopeRefused:true,immutable:true}));
+    console.log('NATIVE_UNCHANGED_MAINTENANCE_DECISION',JSON.stringify({actualPredecessors:4,workingSets:8,firstDecision:true,
+        unchangedPrescriptions:true,effortReset:false,bothEvidenceWeeks:true,missingEarlierActualRefused:true,optimize:true,refresh:true,immutable:true}));
 });
 
 

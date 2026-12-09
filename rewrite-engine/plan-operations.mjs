@@ -1078,7 +1078,7 @@ async function restoreFutureIntentRecipe(plan,catalog){
 // session in the reviewed evidence window. Receipt-only legacy histories
 // retain their separate structural authority, never this native decision.
 async function exactOrdinaryMaintenanceEvidence(workspace,source,weeks){
-    if(!Array.isArray(weeks)||!weeks.length)return 'EXACT_COMPLETED_PREDECESSOR_REQUIRED';
+    if(!Array.isArray(weeks)||!weeks.length||!Array.isArray(source.calendar?.entries))return 'EXACT_COMPLETED_PREDECESSOR_REQUIRED';
     const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
     for(const week of weeks)for(const session of week.sessions){
         const entries=source.calendar.entries.filter(e=>e.weekId===week.id&&e.dayId===session.dayId),
@@ -2219,11 +2219,11 @@ async function reviewPlanOperationOnce(workspace,request){
                         return fail('EVIDENCE_MAINTENANCE_CHANGED_PRODUCTIVE_PRESCRIPTION');
                     transition.evidenceMaintenanceRequest=structuredClone(request);
                 }
-                // Retain the exact native reviewed effort reset and each subsequent
-                // ordinary maintenance decision in that same reviewed chain.
-                // Only the browser-derived saved template qualifies; custom,
-                // experiment, recovery, paired and specialized paths keep
-                // their independent authorities.
+                // Every native canonical maintenance decision needs exact
+                // historical authority, including an unchanged FIRST round.
+                // Receipt-only unscheduled histories retain their existing
+                // structural path; custom, paired and specialized operations
+                // keep their independent authorities.
                 const baseline=source.weeks.at(-1);
                 if(adaptation.action==='review_maintain_structure'&&appended.length===1&&source.constructionRecipe&&
                     !source.customCatalogSnapshots&&!source.archivedBlocks?.length&&!source.legacyContinuousRehearsal&&
@@ -2231,7 +2231,7 @@ async function reviewPlanOperationOnce(workspace,request){
                     !adaptation.amplifierRestoration&&!adaptation.recoveryAmplifierSuspensions?.length&&
                     !request.userDirectedChanges?.length&&priorWeeks.length>=2&&
                     priorWeeks.slice(-2).every(w=>w.phase===baseline.phase)&&!['peak','recovery'].includes(baseline.phase)&&
-                    (!same(appended[0].sessions,baseline.sessions)||baseline.coachMaintenanceDecision!==undefined)&&
+                    (!!source.calendar||!same(appended[0].sessions,baseline.sessions)||baseline.coachMaintenanceDecision!==undefined)&&
                     [baseline,appended[0]].every(w=>w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
                         !e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&!e.prescription.straightCurve&&
                         !e.prescription.advancedTechnique&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&

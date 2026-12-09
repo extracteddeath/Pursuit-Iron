@@ -3114,7 +3114,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),[planSessionDetail,setPlanSessionDetail]=useState(null),[railSlot,setRailSlot]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),[volumeCandidates,setVolumeCandidates]=useState(null),
-        [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),[libraryExactId,setLibraryExactId]=useState(null),[libraryMode,setLibraryMode]=useState('all'),[libraryStatus,setLibraryStatus]=useState('all'),
+        [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),[libraryExactId,setLibraryExactId]=useState(null),[libraryMode,setLibraryMode]=useState('all'),[libraryStatus,setLibraryStatus]=useState('all'),[libraryOrder,setLibraryOrder]=useState('saved'),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
@@ -3323,7 +3323,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);setArchivedNoteInventory(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
-        setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');
+        setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryOrder('saved');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(readRestVibrationPreference());setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
@@ -3838,6 +3838,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         (libraryMode==='all'||(p.mode?.status==='mode_ready'?p.mode.mode:'unresolved')===libraryMode)&&
         (libraryStatus==='all'||libraryStatus==='remaining'&&p.plannedWeeks+p.issuedWeeks>0||libraryStatus==='completed'&&p.completedWeeks===p.weeks)&&
         libraryTerms.every(term=>[p.name,p.split?label(p.split):'',p.weeks+' weeks',libraryModeName(p)].join(' ').toLowerCase().includes(term)));
+    const compareProgramNames=(a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id);
+    if(libraryOrder==='name')listedPlans.sort(compareProgramNames);
+    if(libraryOrder==='current')listedPlans.sort((a,b)=>Number(b.id===screen.selectedPlanId)-Number(a.id===screen.selectedPlanId)||compareProgramNames(a,b));
+    if(libraryOrder==='remaining')listedPlans.sort((a,b)=>(b.plannedWeeks+b.issuedWeeks)-(a.plannedWeeks+a.issuedWeeks)||compareProgramNames(a,b));
     const settingsPanel=page==='Settings'&&Object.hasOwn(SETTINGS_TITLES,settingsFocus)?settingsFocus:null;
     const fromSettingsDirectory=['Gyms','Recovery','Data'].includes(page)&&settingsFocus==='directory';
     const openSettingsSection=key=>{
@@ -4038,7 +4042,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             h('option',{value:'all'},'All modes'),h('option',{value:'fixed_program'},'Fixed programs'),h('option',{value:'fixed_cycle'},'Training cycles'),h('option',{value:'continuous'},'Continuous training'),h('option',{value:'unresolved'},'Requires mode review'))),
                         h('label',null,'Training status',h(UiField,{as:'select',value:libraryStatus,disabled:busy,onChange:e=>setLibraryStatus(e.target.value),'data-library-status-filter':true},
                             h('option',{value:'all'},'All statuses'),h('option',{value:'remaining'},'Training remaining'),h('option',{value:'completed'},'Current block completed'))),
-                        (libraryMode!=='all'||libraryStatus!=='all')&&action('Clear program filters',()=>{setLibraryMode('all');setLibraryStatus('all');},busy,'text'),
+                        h('label',null,'Program order',h(UiField,{as:'select',value:libraryOrder,disabled:busy,onChange:e=>setLibraryOrder(e.target.value),'data-library-order':true},
+                            h('option',{value:'saved'},'Saved order'),h('option',{value:'current'},'Current program first'),h('option',{value:'name'},'Program name'),h('option',{value:'remaining'},'Most remaining weeks'))),
+                        (libraryMode!=='all'||libraryStatus!=='all'||libraryOrder!=='saved')&&action('Clear program filters',()=>{setLibraryMode('all');setLibraryStatus('all');setLibraryOrder('saved');},busy,'text'),
                         h('p',{role:'status',className:'wpb-rewrite-support'},listedPlans.length+' of '+screen.library.length+' programs')),
                     listedPlans.map(p=>h('div',{key:p.id,'data-library-plan':p.id},h(UiChoice,{selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                         className:'wpb-rewrite-program-option',onClick:()=>select(p.id)},p.name),

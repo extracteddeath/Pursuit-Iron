@@ -1554,9 +1554,25 @@ export async function runBrowserWorkspacePilot(){
             await waitOrder(()=>same(shown(),expected(()=>true)),'all programs restored');
             for(const p of orderBefore.plans){const row=[...chooser.querySelectorAll('[data-library-plan]')].find(e=>e.dataset.libraryPlan===p.id);
                 check(row.querySelector('[data-library-plan-progress]').textContent.includes(p.weeks.filter(w=>w.status==='completed').length+' of '+p.weeks.length+' current weeks complete'),'exact program progress');}
+            const orderChoice=chooser.querySelector('[data-library-order]');
+            const exactLibrary=(await orderSession.read()).library;
+            const idsInOrder=()=>[...chooser.querySelectorAll('[data-library-plan]')].map(e=>e.dataset.libraryPlan);
+            const byName=(a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id);
+            check(same(idsInOrder(),exactLibrary.map(p=>p.id)),'original saved order');
+            await chooseFilter(orderChoice,'name');
+            await waitOrder(()=>same(idsInOrder(),[...exactLibrary].sort(byName).map(p=>p.id)),'exact name ordering');
+            await chooseFilter(orderChoice,'current');
+            await waitOrder(()=>same(idsInOrder(),[...exactLibrary].sort((a,b)=>Number(b.id===orderPlan.id)-Number(a.id===orderPlan.id)||byName(a,b)).map(p=>p.id)),'current plan first without switching');
+            await chooseFilter(orderChoice,'remaining');
+            await waitOrder(()=>same(idsInOrder(),[...exactLibrary].sort((a,b)=>(b.plannedWeeks+b.issuedWeeks)-(a.plannedWeeks+a.issuedWeeks)||byName(a,b)).map(p=>p.id)),'exact remaining week order');
+            await chooseFilter(status,'remaining');
+            await waitOrder(()=>same(idsInOrder(),[...exactLibrary].filter(p=>p.plannedWeeks+p.issuedWeeks>0).sort((a,b)=>(b.plannedWeeks+b.issuedWeeks)-(a.plannedWeeks+a.issuedWeeks)||byName(a,b)).map(p=>p.id)),'order combined with status filter');
+            (await waitOrder(()=>orderButton('Clear program filters'),'reset ordering and status')).click();
+            await waitOrder(()=>same(idsInOrder(),exactLibrary.map(p=>p.id))&&orderChoice.value==='saved','original saved order restored');
+            check(same(orderBefore,await store.read()),'program order and filters never change selected plan or workspace');
             (await waitOrder(()=>orderButton('Close programs'),'close program library')).click();
             check(same(orderBefore,await store.read()),'program filtering is read only');
-            programLibraryEvidence={mode:true,status:true,progress:true,readOnly:true,plans:orderBefore.plans.length};
+            programLibraryEvidence={mode:true,status:true,progress:true,readOnly:true,plans:orderBefore.plans.length,order:{name:true,currentFirst:true,remaining:true,combined:true,restored:true}};
             const originalName=orderPlan.preferences.name??orderPlan.name??orderPlan.id,newName='Reviewed program name';
             const submitName=async()=>{const panel=await waitOrder(()=>orderHost.querySelector('[data-program-name-editor]'),'name editor');panel.open=true;
                 const field=panel.querySelector('input[name="programName"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,newName);

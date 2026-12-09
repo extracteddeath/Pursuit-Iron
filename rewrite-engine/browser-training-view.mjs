@@ -4947,6 +4947,26 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,[visibleSettings.proposal.diff[0]?.previousSets,...visibleSettings.proposal.diff.map(d=>d.proposedSets)].join(' → ')+' audited weekly working sets'),
                 h('p',null,'Review the phase-specific volume changes and required strength exposures. This is not a same-phase dose adjustment.'),
                 visibleSettings.proposal.transition.phaseSelection.requiredAnchors.map(a=>h('p',{key:a.slotId},exerciseName(a.exerciseId)+' · '+label(a.dayId)+' · '+a.sets+' productive baseline sets'))),
+            visibleSettings.proposal.transition?.coachMaintenanceRequest&&(()=>{
+                const proposed=visibleSettings.proposal.plan,weeks=proposed.weeks,next=weeks.at(-1),decision=next.coachMaintenanceDecision,
+                    prior=weeks.find(w=>w.id===decision?.sourceWeekId);
+                if(!decision||!prior)return null;
+                const before=new Map(prior.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e]))),
+                    changed=next.sessions.flatMap(s=>s.exercises).filter(e=>before.get(e.slotId)?.prescription.rir!==e.prescription.rir),
+                    priorDose=new Map(prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>[t.id,t.actual])),
+                    newDose=next.audit.ledgers.filter(t=>t.id.startsWith('direct.')),
+                    exactDose=priorDose.size===newDose.length&&newDose.every(t=>priorDose.get(t.id)===t.actual);
+                return h('div',{'data-native-maintenance-review':true},
+                    h('h3',null,'Continue productive training'),
+                    h('p',null,prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
+                    h('p',null,exactDose?'Direct muscle volume is retained.':'Review the changed direct muscle volume before accepting.'),
+                    h('p',null,changed.length?changed.length+' exercise effort targets change for the next week.':'Prescribed effort targets are unchanged.'),
+                    h('p',null,'Evidence: two completed training weeks. Recorded workouts are not changed.'),
+                    h('ul',null,decision.evidenceWeekIds.map(id=>{const w=weeks.find(x=>x.id===id);return h('li',{key:id,'data-maintenance-evidence-week':true},'Week '+w.absoluteWeek+' · '+w.sessions.length+' completed workouts');})),
+                    h('details',{open:true},h('summary',null,'Week '+next.absoluteWeek+' workout breakdown'),
+                        h('ul',null,next.sessions.map(s=>h('li',{key:s.dayId,'data-maintenance-day':true},label(s.intent??s.dayId)+' · '+s.exercises.length+' exercises · '+s.exercises.reduce((n,e)=>n+e.sets,0)+' working sets')))),
+                    changed.length>0&&h('details',null,h('summary',null,'Changed effort targets'),h('ul',null,changed.map(e=>h('li',{key:e.slotId},exerciseName(e.exerciseId)+' · '+label(next.sessions.find(s=>s.exercises.some(x=>x.slotId===e.slotId)).dayId)+' · '+before.get(e.slotId).prescription.rir+' → '+e.prescription.rir+' RIR')))));
+            })(),
             visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},
                 h('h3',null,visibleSettings.proposal.transition.adaptation.volumeExperiment.disposition==='reverse'?'Remove the experimental set':'Add one experimental set'),
                 h('p',null,'All unrelated prescriptions are retained. This changes only the reviewed future week; completed training is unchanged.'),

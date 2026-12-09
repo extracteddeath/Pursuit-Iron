@@ -299,7 +299,66 @@ export async function runHighVolumeOrdinaryBrowserPilot(){
         check(w.finishedWorkouts.length===15&&same(w.plans[0].weeks.map(x=>x.audit.workingSets),[120,120,120])&&
             same(w.finishedWorkouts.slice(0,10),baseline.finishedWorkouts)&&same(w.coachingReceipts.slice(0,baseline.coachingReceipts.length),baseline.coachingReceipts),'actual renewed completion and immutable predecessor history');
         store.close();store=await open();check(same(w,await store.read()),'cold actual completion exact');
-        return {actual:true,completedPredecessors:10,renewedCompletions:5,workingSets:[120,120,120],visits:30,exactRoster:true,directDoseRetained:true,
+        const first={actual:true,completedPredecessors:10,renewedCompletions:5,workingSets:[120,120,120],visits:30,exactRoster:true,directDoseRetained:true,
             reviewedEffortReset:true,maintenanceDecisionReplayed:true,operations,exactScope:true,historyUnchanged:true,coldReplay:true};
+        // Continue in the same durable workspace through the actual Coach
+        // review, cancel, re-review and approval, not a fabricated proposal.
+        const completed=await store.read(),secondSource=completed.plans[0],secondAsOf=Date.parse(highVolumeOrdinaryDates[15]+'T12:00Z');
+        const secondController=createBrowserTrainingController(store);
+        const secondUI=createTrainingScreenSession(secondController,{today:()=>highVolumeOrdinaryDates[15],
+            clock:()=>({wallMs:secondAsOf,timebaseId:'high-volume-chain',elapsedMs:0}),newId:()=> 'high-volume-chain-'+(++serial)});
+        host=document.createElement('div');document.body.append(host);root=createRoot(host);
+        root.render(createElement(RewriteTrainingScreen,{session:secondUI}));
+        await navigateTrainingPage(host,'Program');
+        const click=async title=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled),title)).click();
+        await click('Open coaching workspace');
+        await wait(()=>host.querySelector('main[data-rewrite-page="Coach"][aria-busy="false"]'),'actual Coach boundary');
+        const reviewPanel=()=>host.querySelector('[data-native-maintenance-review]');
+        const review=async()=>{
+            await click('Review next training block');
+            await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&reviewPanel(),'actual second maintenance review');
+            check(reviewPanel().textContent.includes('120 → 120 working sets')&&reviewPanel().querySelectorAll('[data-maintenance-day]').length===5&&
+                reviewPanel().querySelectorAll('[data-maintenance-evidence-week]').length===2&&same(completed,await store.read()),'exact readable review and immutable workspace');
+        };
+        await review();
+        await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'actual cancellation');
+        check(same(completed,await store.read()),'cancelled second renewal is read only');
+        await review();
+        await click('Apply reviewed settings');
+        await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&!host.querySelector('[data-settings-review]')&&
+            [...host.querySelectorAll('button')].some(b=>b.textContent==='Undo last settings change'),'actual second renewal saved');
+        const fourthWorkspace=await store.read(),fourthPlan=fourthWorkspace.plans[0],fourth=fourthPlan.weeks.at(-1),prior=secondSource.weeks.at(-1);
+        check(same(fourthPlan.weeks.map(x=>x.audit.workingSets),[120,120,120,120])&&fourth.sessions.length===5&&
+            fourth.sessions.flatMap(s=>s.exercises).length===30&&same(roster(fourth),roster(prior))&&same(dose(fourth),dose(prior))&&
+            !!fourth.coachMaintenanceDecision&&same(fourth.coachMaintenanceDecision.evidenceWeekIds,secondSource.weeks.slice(-2).map(x=>x.id))&&
+            same(fourthPlan.weeks.slice(0,-1),secondSource.weeks)&&same(fourthWorkspace.finishedWorkouts,completed.finishedWorkouts)&&
+            same(fourthWorkspace.coachingReceipts,completed.coachingReceipts),'actual second reviewed append and exact history');
+        await navigateTrainingPage(host,'Program');
+        const fourthSelector=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'actual second reconstruction scope');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(fourthSelector,fourth.id);
+        fourthSelector.dispatchEvent(new Event('change',{bubbles:true}));
+        await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact fourth week scope');
+        const secondOperations=[];
+        for(const operation of ['Optimize','Refresh']){
+            const independent=await secondUI.reviewReconstruction({workspaceRevision:fourthWorkspace.revision,operation:operation.toLowerCase(),fromWeekId:fourth.id});
+            check(independent.status==='operation_unchanged'&&independent.evidence?.kind==='renewed_ordinary_round_reconstructed'&&
+                independent.evidence.workingSets===120&&independent.evidence.maintenanceDecisionReplayed&&
+                same(independent.evidence.evidenceWeeksVerified,secondSource.weeks.slice(-2).map(x=>x.id)),'exact second decision reconstruction '+JSON.stringify(independent));
+            await click(operation);
+            await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>
+                n.textContent.includes(operation+': already up to date. Reconstructed 120 working sets from the verified completed predecessor.')),'actual fourth week '+operation);
+            check(same(fourthWorkspace,await store.read())&&!host.querySelector('[data-settings-review]'),'second reconstruction remains read only');
+            secondOperations.push(operation);
+        }
+        unmount();store.close();store=await open();
+        check(same(fourthWorkspace,await store.read()),'cold second renewal exact');
+        w=await store.read();
+        for(let i=15;i<20;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist);
+        check(w.finishedWorkouts.length===20&&same(w.plans[0].weeks.map(x=>x.audit.workingSets),[120,120,120,120])&&
+            same(w.finishedWorkouts.slice(0,15),completed.finishedWorkouts)&&same(w.coachingReceipts.slice(0,completed.coachingReceipts.length),completed.coachingReceipts),'actual fourth week completion and immutable history');
+        store.close();store=await open();check(same(w,await store.read()),'cold second renewed completion exact');
+        return {...first,chain:{actual:true,actualWorkouts:20,completedPredecessors:15,renewedCompletions:5,workingSets:[120,120,120,120],
+            visits:30,exactRoster:true,directDoseRetained:true,twoReviewedDecisions:true,fullEvidenceWindows:true,actualCoachReview:true,
+            exactReviewDisclosure:true,cancel:true,commit:true,operations:secondOperations,exactScope:true,historyUnchanged:true,coldReplay:true}};
     }finally{unmount();store?.close();owner.release();}
 }

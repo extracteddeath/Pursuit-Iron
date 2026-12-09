@@ -66,7 +66,10 @@ try{
             await highPage.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
             const high=await highPage.evaluate(async()=>{const {runHighVolumeOrdinaryBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runHighVolumeOrdinaryBrowserPilot();});
             assert.equal(high.actual,true);assert.deepEqual(high.workingSets,[120,120,120]);assert.equal(high.renewedCompletions,5);
-            console.log('M3E_RENEWED_HIGH_VOLUME_ULPPL',JSON.stringify(high));
+            const {chain,...first}=high;
+            console.log('M3E_RENEWED_HIGH_VOLUME_ULPPL',JSON.stringify(first));
+            assert.equal(chain?.actual,true);assert.equal(chain.actualWorkouts,20);assert.deepEqual(chain.workingSets,[120,120,120,120]);
+            console.log('M3E_RENEWED_HIGH_VOLUME_ULPPL_CHAIN',JSON.stringify(chain));
         }finally{await highContext.close();}
     }else{
     // Real mobile shell: no physical stock list, one final consent, exact

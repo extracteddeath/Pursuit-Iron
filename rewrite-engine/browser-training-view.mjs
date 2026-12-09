@@ -7,7 +7,7 @@ import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './training-calendar.mjs';
-import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderDays,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
@@ -3495,6 +3495,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
     });
     const phaseChange=(i,k,v)=>setQ(old=>({...old,phases:old.phases.map((p,j)=>i===j?{...p,[k]:v}:p)}));
     const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight&&!q.excludedExerciseIds.includes(e.id)).map(e=>({value:e.id,label:e.name??label(e.id)}));
+    const percentageOption=BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===lift.percentage?.scheme);
+    const selectedLift=EXERCISES.find(e=>e.id===lift.exerciseId);
     const group=(title,children)=>h('fieldset',{className:'wpb-rewrite-builder-group',hidden:BUILDER_GROUP_STAGE[title]!==step,
         style:BUILDER_GROUP_STAGE[title]!==step?{display:'none'}:undefined},h('legend',null,title),...children);
     const grid=(...children)=>h('div',{className:'wpb-rewrite-field-grid'},...children);
@@ -3508,7 +3510,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 !Number.isInteger(q.barbellCap)||q.barbellCap<0||q.barbellCap>12?'Choose 0–12 barbell exercises per day in Schedule & equipment.':
                 !q.equipment.length?'Select available equipment in Schedule & equipment.':
                 q.phases.some(p=>!Number.isInteger(p.weeks)||p.weeks<1||p.weeks>104)||q.phases.reduce((n,p)=>n+p.weeks,0)>104?'Choose valid block lengths totaling no more than 104 weeks in Lifts & blocks.':
-                ({REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Add a primary strength lift in Lifts & blocks.',AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK:'Auto Coach needs a peak of at least two weeks. Edit Lifts & blocks.',REVIEWED_PHASE_STRATEGY_REQUIRED:'Check the selected goal and its permitted phase lengths.',INVALID_LIFT_SELECTION:'Check the required lifts, working sets and training days in Lifts & blocks.',REQUIRED_LIFT_EXCLUDED:'A required lift is excluded. Review lift selections and exclusions.',BUILDER_STRICT_DATES_REQUIRED:'Choose a valid first training week date in Schedule & equipment.',BUILDER_STRICT_ORDER_REQUIRED:'Assign each training day a different, increasing offset in Schedule & equipment.',PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED:'Choose a productive block. Continuous personal exercises require one block, a manual or hypertrophy phase strategy and no automatic pairing.'}[normalized.reason]??'Review your choices: '+label(normalized.reason));
+                ({REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Add a primary strength lift in Lifts & blocks.',AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK:'Auto Coach needs a peak of at least two weeks. Edit Lifts & blocks.',REVIEWED_PHASE_STRATEGY_REQUIRED:'Check the selected goal and its permitted phase lengths.',INVALID_LIFT_SELECTION:'Check the required lifts, working sets and training days in Lifts & blocks.',BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'Percentage loading currently requires a finite program or cycle. Your authored choices are retained.',BUILDER_PERCENTAGE_EQUIPMENT_REQUIRED:'Select barbell equipment for the percentage lift.',BUILDER_PERCENTAGE_SPEC_REQUIRED:'Check the authored primary lift protocol.',BUILDER_PERCENTAGE_DOSE_REQUIRED:'Use the exact working-set count required by the selected protocol.',BUILDER_PERCENTAGE_PHASE_REQUIRED:'Every selected block must match the percentage protocol’s supported phase and duration. Edit the blocks or remove that exposure.',REQUIRED_LIFT_EXCLUDED:'A required lift is excluded. Review lift selections and exclusions.',BUILDER_STRICT_DATES_REQUIRED:'Choose a valid first training week date in Schedule & equipment.',BUILDER_STRICT_ORDER_REQUIRED:'Assign each training day a different, increasing offset in Schedule & equipment.',PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED:'Choose a productive block. Continuous personal exercises require one block, a manual or hypertrophy phase strategy and no automatic pairing.'}[normalized.reason]??'Review your choices: '+label(normalized.reason));
             setError(message);return;
         }
         if(normalized.calendar.mode==='strict'&&today&&normalized.calendar.anchorDate<today){setError('Choose a start date on or after today in Schedule & equipment.');return;}
@@ -3601,11 +3603,20 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         choose('Strength style',q.strengthStyle,values(['straight_curve','top_backoff']),v=>update('strengthStyle',v)),
         choose('Training day',days.some(d=>d.id===lift.dayId)?lift.dayId:days[0]?.id,days.map(d=>({value:d.id,label:d.id+' · '+label(d.intent)})),v=>setLift(old=>({...old,dayId:v}))),
         choose('Exercise',lift.exerciseId,[{value:'',label:'Choose a lift'},...lifts],v=>setLift(old=>({...old,exerciseId:v}))),
-        num('Required working sets',lift.sets,1,8,v=>setLift(old=>({...old,sets:v}))),
-        choose('Exposure role',lift.role,values(['primary_strength','secondary_strength']),v=>setLift(old=>({...old,role:v}))),
+        choose('Lift loading protocol',lift.percentage?.scheme??'standard',[{value:'standard',label:'Standard strength loading'},
+            ...BUILDER_PERCENTAGE_OPTIONS.map(x=>({value:x.scheme,label:x.label}))],v=>setLift(old=>{
+            const {percentage,...rest}=old,o=BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===v);
+            return o?{...rest,sets:o.sets,role:'primary_strength',percentage:{scheme:o.scheme,tier:'t1',...(o.stage?{stage:o.stage}:{})}}:rest;
+        })),
+        percentageOption?h('div',{'data-builder-percentage-lift':percentageOption.scheme},
+            h('p',null,percentageOption.label+' · '+percentageOption.sets+' exact working sets · '+percentageOption.weeks.join(' or ')+' week blocks. Every block must be compatible.'),
+            h('p',null,'This is a lift-loading protocol, not a complete branded program. Review the load basis separately on the exact registered gym equipment before starting.'),
+            (!selectedLift?.flags?.barbell||q.operation==='create_continuous')&&h('p',{role:'status'},'Choose a barbell lift and finite program or cycle.')):
+            h('div',null,num('Required working sets',lift.sets,1,8,v=>setLift(old=>({...old,sets:v}))),
+                choose('Exposure role',lift.role,values(['primary_strength','secondary_strength']),v=>setLift(old=>({...old,role:v})))),
         action('Add lift exposure',()=>update('anchors',[...q.anchors,{...lift,dayId:days.some(d=>d.id===lift.dayId)?lift.dayId:days[0].id}]),
-            busy||!lift.exerciseId||q.excludedExerciseIds.includes(lift.exerciseId)||!Number.isSafeInteger(lift.sets)||lift.sets<1||lift.sets>8||q.anchors.some(a=>a.dayId===(days.some(d=>d.id===lift.dayId)?lift.dayId:days[0]?.id)&&a.exerciseId===lift.exerciseId)),
-        q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day')),
+            busy||!lift.exerciseId||q.excludedExerciseIds.includes(lift.exerciseId)||!Number.isSafeInteger(lift.sets)||lift.sets<1||lift.sets>(percentageOption?percentageOption.sets:8)||!!percentageOption&&(!selectedLift?.flags?.barbell||q.operation==='create_continuous'||lift.sets!==percentageOption.sets)||q.anchors.some(a=>a.dayId===(days.some(d=>d.id===lift.dayId)?lift.dayId:days[0]?.id)&&a.exerciseId===lift.exerciseId)),
+        q.anchors.map((a,i)=>h('div',{key:a.dayId+':'+a.exerciseId},h('p',null,a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(a.percentage?' · '+(BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===a.percentage.scheme)?.label??label(a.percentage.scheme)):'')+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day')),
             choose('Move '+label(a.exerciseId)+' exposure',a.dayId,[...(!days.some(d=>d.id===a.dayId)?[{value:a.dayId,label:'Choose a new day ('+a.dayId+' unavailable)'}]:[]),...days.filter(d=>d.id===a.dayId||!q.anchors.some((b,j)=>j!==i&&b.dayId===d.id&&b.exerciseId===a.exerciseId)).map(d=>({value:d.id,label:d.id+' · '+label(d.intent)}))],
                 v=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,dayId:v}:b))),
             action('Remove exposure',()=>update('anchors',q.anchors.filter((_,j)=>i!==j)),busy)))]),
@@ -3628,7 +3639,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 h('div',null,h('dt',null,'Equipment types'),h('dd',null,q.equipment.length)),
                 h('div',null,h('dt',null,'Required lift exposures'),h('dd',null,q.anchors.length))),
             unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},'Required lift assignments need review before construction.'),
-            q.anchors.length>0&&h('details',null,h('summary',null,'Required lift placements'),h('ul',null,q.anchors.map(a=>h('li',{key:a.dayId+':'+a.exerciseId},a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day'))))),
+            q.anchors.length>0&&h('details',null,h('summary',null,'Required lift placements'),h('ul',null,q.anchors.map(a=>h('li',{key:a.dayId+':'+a.exerciseId},a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(a.percentage?' · '+(BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===a.percentage.scheme)?.label??label(a.percentage.scheme)):'')+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day'))))),
             h('h4',null,'Training blocks'),h('ul',null,q.phases.map((p,i)=>h('li',{key:i},phaseTitle(p.phase)+' · '+(p.weeks===''?'Weeks not set':p.weeks+' weeks')))),
             h('p',null,'Focused muscles: '+(Object.entries(q.musclePriorities).filter(([,priority])=>['high','specialization','primary'].includes(priority)).map(([id])=>label(id)).join(', ')||'No explicit focus')),
             h('p',null,'Excluded exercises: '+q.excludedExerciseIds.length+' · '+(q.automaticPairing==='none'?'No automatic pairing':label(q.automaticPairing))),

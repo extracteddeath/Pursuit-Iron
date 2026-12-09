@@ -95,3 +95,20 @@ test('strict creation intent is explicit, ordered, backward compatible and survi
     assert.equal(openBuilderDraftStore({scope,storage}).write({...d,choices:{...strict,scheduleOffsets:{d1:8}}}),false);
     assert.deepEqual(openBuilderDraftStore({scope,storage}).read(),d);
 });
+
+
+test('authored finite percentage anchors persist as exact intent and reject incompatible phase, equipment, role and dose',()=>{
+    const ready={...choices,name:'Reviewed 5/3/1',operation:'create_cycle',minutes:120,equipment:['barbell','bench','rack'],
+        phases:[{phase:'strength_accumulation',weeks:4},{phase:'strength_accumulation',weeks:4}],anchors:[{...choices.anchors[0],percentage:{scheme:'531',tier:'t1'}}]};
+    const result=normalizeBuilderChoices(ready);assert.equal(result.status,'builder_ready');
+    assert.deepEqual(result.preferences.anchors,ready.anchors);assert.deepEqual(result.input.phases.map(p=>p.anchors),[ready.anchors,ready.anchors]);
+    const store=openBuilderDraftStore({scope:'percentage',storage:inMemoryStorage()}),d={choices:ready,lift:ready.anchors[0],step:3};
+    assert.equal(store.write(d),true);assert.deepEqual(store.read(),d);
+    assert.equal(normalizeBuilderChoices({...ready,operation:'create_continuous'}).reason,'BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED');
+    assert.equal(normalizeBuilderChoices({...ready,equipment:['dumbbell']}).reason,'BUILDER_PERCENTAGE_EQUIPMENT_REQUIRED');
+    assert.equal(normalizeBuilderChoices({...ready,phases:[{phase:'peak',weeks:4}]}).reason,'BUILDER_PERCENTAGE_PHASE_REQUIRED');
+    assert.equal(normalizeBuilderChoices({...ready,anchors:[{...ready.anchors[0],sets:2}]}).reason,'BUILDER_PERCENTAGE_DOSE_REQUIRED');
+    assert.equal(normalizeBuilderChoices({...ready,anchors:[{...ready.anchors[0],role:'secondary_strength'}]}).reason,'BUILDER_PERCENTAGE_SPEC_REQUIRED');
+    assert.equal(store.write({...d,lift:{...d.lift,percentage:{scheme:'gzclp',tier:'t1',stage:3}}}),false);
+    assert.deepEqual(store.read(),d);
+});

@@ -1,3 +1,4 @@
+import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
 import {dayNumber} from './training-calendar.mjs';
@@ -11,6 +12,22 @@ export const BUILDER_SPLITS=Object.freeze({
 export const BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands']);
 export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back']);
 export const BUILDER_PHASES=Object.freeze(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance','recovery']);
+// Finite, independently reviewed primary-lift prescriptions. Linked groups
+// and stage-changing blocks require separate authoring; never imply a whole branded program.
+export const BUILDER_PERCENTAGE_OPTIONS=Object.freeze([
+    {scheme:'531',label:'5/3/1 main lift',sets:3,weeks:[4]},
+    {scheme:'nsuns',label:'nSuns main lift',sets:9,weeks:[1]},
+    {scheme:'madcow',label:'Madcow ramp',sets:5,weeks:[1]},
+    {scheme:'gvt',label:'German Volume Training',sets:10,weeks:[1]},
+    {scheme:'rippler',label:'Rippler wave',sets:5,weeks:[3]},
+    {scheme:'jt',label:'J&T wave',sets:6,weeks:[3,4]},
+    {scheme:'gzclp',label:'GZCLP stage 1',sets:5,weeks:[1],stage:1}
+].map(x=>Object.freeze({...x,weeks:Object.freeze(x.weeks)})));
+export function validBuilderPercentage(spec){
+    const o=BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===spec?.scheme);
+    return !!o&&spec.tier==='t1'&&spec.stage===o.stage&&
+        Object.keys(spec).every(k=>['scheme','tier','stage'].includes(k));
+}
 const fail=reason=>({status:'builder_unresolved',reason});
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 export function builderDays(split,count){
@@ -63,10 +80,22 @@ export function normalizeBuilderChoices(q){
         calendar={mode:'strict',anchorDate:q.scheduleAnchor,patterns,minimumGapDays:1};
     }
     if(!Array.isArray(q.anchors)||q.anchors.some(a=>!days.some(d=>d.id===a.dayId)||
-        typeof a.exerciseId!=='string'||!a.exerciseId||!integer(a.sets,1,8)||
+        typeof a.exerciseId!=='string'||!a.exerciseId||!integer(a.sets,1,a.percentage===undefined?8:20)||
         !['primary_strength','secondary_strength'].includes(a.role))||
         new Set(q.anchors.map(a=>a.dayId+':'+a.exerciseId)).size!==q.anchors.length)
         return fail('INVALID_LIFT_SELECTION');
+    const authoredPercentage=q.anchors.filter(a=>a.percentage!==undefined);
+    if(authoredPercentage.length){
+        if(q.operation==='create_continuous')return fail('BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED');
+        if(!q.equipment.includes('barbell'))return fail('BUILDER_PERCENTAGE_EQUIPMENT_REQUIRED');
+        for(const a of authoredPercentage){
+            if(!validBuilderPercentage(a.percentage)||a.role!=='primary_strength')return fail('BUILDER_PERCENTAGE_SPEC_REQUIRED');
+            const o=BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===a.percentage.scheme);
+            if(a.sets!==o.sets)return fail('BUILDER_PERCENTAGE_DOSE_REQUIRED');
+            if(q.phases.some((p,i)=>!o.weeks.includes(p.weeks)||!compilePercentagePrescription({...a.percentage,
+                blockId:'block'+i,week:1,weeks:p.weeks,phase:p.phase})))return fail('BUILDER_PERCENTAGE_PHASE_REQUIRED');
+        }
+    }
     if(!Array.isArray(q.excludedExerciseIds)||q.excludedExerciseIds.some(id=>typeof id!=='string'||!id)||
         new Set(q.excludedExerciseIds).size!==q.excludedExerciseIds.length)return fail('INVALID_EXCLUSIONS');
     if(q.anchors.some(a=>q.excludedExerciseIds.includes(a.exerciseId)))return fail('REQUIRED_LIFT_EXCLUDED');

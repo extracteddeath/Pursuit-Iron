@@ -1,4 +1,4 @@
-import {BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_SPLITS} from './browser-builder-choices.mjs';
+import {BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_SPLITS,validBuilderPercentage} from './browser-builder-choices.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 
 export const PLAN_BUILDER_DRAFT_KEY='wpb:rewrite-plan-builder:v1';
@@ -16,7 +16,8 @@ const toggles=['allowBodyweight','allowTricepsOnLower','allowSupersets','include
 const priorityLevels=['maintenance','normal','high','specialization','primary'];
 const validLift=(lift,pending=false)=>isRecord(lift)&&typeof lift.dayId==='string'&&/^d[1-6]$/.test(lift.dayId)&&
     (isId(lift.exerciseId)||pending&&lift.exerciseId==='')&&draftNumber(lift.sets)&&
-    ['primary_strength','secondary_strength'].includes(lift.role);
+    ['primary_strength','secondary_strength'].includes(lift.role)&&
+    (lift.percentage===undefined||validBuilderPercentage(lift.percentage));
 
 // A partial form may have an empty name, incomplete equipment, or a number
 // outside its goal range. The creation review still validates the complete intent.
@@ -49,7 +50,7 @@ function copyChoices(choices){
         phases:choices.phases.map(({phase,weeks})=>({phase,weeks})),anchors:choices.anchors.map(copyLift),
         excludedExerciseIds:[...choices.excludedExerciseIds]};
 }
-function copyLift({dayId,exerciseId,sets,role}){return {dayId,exerciseId,sets,role};}
+function copyLift({dayId,exerciseId,sets,role,percentage}){return {dayId,exerciseId,sets,role,...(percentage===undefined?{}:{percentage:{...percentage}})};}
 function copyDraft(draft){
     if(!isRecord(draft)||draft.step!==undefined&&(!Number.isInteger(draft.step)||draft.step<0||draft.step>4)||
         (draft.choices===null&&draft.lift===null&&draft.step===undefined))return null;

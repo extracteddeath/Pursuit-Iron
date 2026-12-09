@@ -3174,7 +3174,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setLibraryOpen(false);setLibraryQuery('');setLibraryMode('all');setLibraryStatus('all');setCalculator(null);
         setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
-        if(name==='History'&&screen){setHistory(null);void loadHistory();}
+        if(name==='History'&&screen){
+            // Keep only the prior applied query on return from notes or another
+            // destination. Re-read at the current revision; never display stale
+            // rows or infer that a replaced archive has the same references.
+            const prior=history;
+            setHistory(null);
+            void loadHistory(prior?.offset??0,prior?.archive?.offset??0,prior?.filter??{},prior?.archive?.programId??'');
+        }
         if(['Progress','Lifts','Volume'].includes(name)&&screen){setDashboard(null);void loadDashboard(null,name==='Volume');}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
         if(['Profile','Body'].includes(name)&&screen){setProfile(null);if(name==='Profile')setStrength(null);void loadProfile('lb',name==='Profile');}

@@ -25,13 +25,13 @@ import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday,dayNumber} from './training-calendar.mjs';
-import {peakEventChoices,reviewPeakEvent} from './peak-event.mjs';
+import {peakEventChoices,reviewPeakEvent,reviewEventStrengthTest} from './peak-event.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
-import {restoreWorkout,workoutExerciseBySlot} from './session-runtime.mjs';
+import {restoreWorkout,workoutExerciseBySlot,workoutReceipts} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
@@ -226,6 +226,40 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     return Object.freeze({
         readView,
         readTrainingScreen,
+        async readPeakForecast({workspaceRevision,planId,today,forecast}={}){
+            const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
+            if(w.revision!==workspaceRevision||w.activeWorkout||!plan?.peakEvent)return refused('PEAK_EVENT_VIEW_STALE_OR_ACTIVE');
+            return reviewPeakEvent({plan,today,forecast:clone(forecast)});
+        },
+        async readPeakStrengthTest({workspaceRevision,planId,today,asOf,exerciseId}={}){
+            const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
+            if(w.revision!==workspaceRevision||w.activeWorkout||!plan?.peakEvent)return refused('PEAK_EVENT_VIEW_STALE_OR_ACTIVE');
+            const schedule=reviewPeakEvent({plan,today});
+            if(schedule.status!=='peak_event_review'||schedule.state!=='planned_peak_completed'||schedule.event.kind!=='strength_test'||today!==schedule.event.date)
+                return refused('COMPLETED_ALIGNED_TEST_EVENT_REQUIRED');
+            const lift=schedule.lifts.find(l=>l.exerciseId===exerciseId);
+            if(!lift?.productive||!lift.taper)return refused('EXACT_TEST_LIFT_REQUIRED');
+            const finished=w.finishedWorkouts??[];
+            let identity=null;
+            for(const exposure of [lift.productive,lift.taper]){
+                const entry=plan.calendar.entries.find(e=>e.id===exposure.sessionId),matches=finished.filter(x=>x.workoutId===entry?.workoutId);
+                if(matches.length!==1)return refused('EXACT_PEAK_WORKOUT_REPLAY_REQUIRED');
+                const snapshot=matches[0],replay=restoreWorkout(snapshot);
+                if(replay.status!=='session_ready'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))return refused('EXACT_PEAK_WORKOUT_REPLAY_REQUIRED');
+                const receipts=workoutReceipts(replay.state),stored=(w.coachingReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId);
+                if(receipts.status!=='receipts_ready'||stored.length!==receipts.receipts.length||receipts.receipts.some(r=>!stored.some(x=>JSON.stringify(x)===JSON.stringify(r))))
+                    return refused('EXACT_PEAK_RECEIPTS_REQUIRED');
+                const top=replay.state.rows.find(r=>r.kind==='working'&&r.identity.slotId===exposure.slotId&&r.position===1&&r.status==='performed');
+                if(!top)return refused('SUCCESSFUL_COMPARABLE_PEAK_WORK_REQUIRED');
+                const exact=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,top.identity[k]]));
+                if(identity&&JSON.stringify(identity)!==JSON.stringify(exact))return refused('EXACT_TEST_EQUIPMENT_REQUIRED');
+                identity=exact;
+            }
+            const binding=reviewGymBinding(w,identity);
+            if(binding.status!=='gym_binding_ready'||Object.keys(identity).some(k=>k!=='exerciseId'&&binding.binding[k]!==identity[k]))
+                return refused('TEST_LOAD_STOCK_REVIEW_REQUIRED');
+            return reviewEventStrengthTest({plan,today,asOf,finishedWorkouts:finished,identity,inventory:binding.binding.inventory});
+        },
         // Selecting a plan changes only durable presentation preference.
         // Issued workouts own their plan; stale selection cannot overwrite it.
         async selectTrainingPlan({planId,expectedWorkspaceRevision}={}){

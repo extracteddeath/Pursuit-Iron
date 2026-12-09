@@ -68,6 +68,22 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('LIBRARY_PREVIEW_STALE_OR_ACTIVE');
             return {status:'library_plan_ready',workspaceRevision,planId,plan:result.plan,nextSession:result.nextSession};
         }),
+        readPeakForecast:({workspaceRevision,forecast}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('PEAK_EVENT_VIEW_STALE_OR_ACTIVE');
+            const date=today(),result=await controller.readPeakForecast({workspaceRevision,planId:current.selectedPlanId,today:date,forecast});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId&&today()===date?result:refuse('PEAK_EVENT_VIEW_STALE_OR_ACTIVE');
+        }),
+        readPeakStrengthTest:({workspaceRevision,exerciseId}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('PEAK_EVENT_VIEW_STALE_OR_ACTIVE');
+            const date=today(),result=await controller.readPeakStrengthTest({workspaceRevision,planId:current.selectedPlanId,today:date,asOf:clock().wallMs,exerciseId});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId&&today()===date?result:refuse('PEAK_EVENT_VIEW_STALE_OR_ACTIVE');
+        }),
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.

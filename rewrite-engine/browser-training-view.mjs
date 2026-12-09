@@ -3183,7 +3183,39 @@ function PeakEventAssessment({assessment,plan}){
             c.sessionId&&h('span',null,' · '+c.sessionId)))),
         h('p',{className:'wpb-rewrite-support'},'This review does not change training dates or authorize a maximum attempt.'));
 }
-function PeakEventEditor({view,busy,onReview}){
+function PeakEventForecast({view,busy,onForecast}){
+    const {plan,calendar}=view;
+    const last=plan.calendar.entries.findLastIndex(e=>plan.weeks.some(w=>w.id===e.weekId&&w.blockId===plan.peakEvent.blockId));
+    const pending=plan.calendar.entries.slice(0,last+1).filter(e=>e.status==='planned');
+    const [dates,setDates]=useState({}),[review,setReview]=useState(null);
+    const forecast=pending.filter(e=>dates[e.id]).map(e=>({sessionId:e.id,date:dates[e.id]}));
+    return h('details',{'data-peak-forecast':true},h('summary',null,'Review possible training dates'),
+        h('p',null,'Hypothetical dates only. Leave any uncertain workout blank. No actual dates or prescriptions will change.'),
+        pending.map(e=>h('label',{key:e.id},h(ScheduleEntryName,{plan,entry:e}),h(UiField,{type:'date',min:calendar.today,value:dates[e.id]??'',disabled:busy,
+            'data-peak-forecast-session':e.id,onChange:ev=>{setReview(null);setDates(old=>({...old,[e.id]:ev.target.value}));}}))),
+        action('Review hypothetical peak dates',()=>onForecast(forecast,setReview),busy||!forecast.length,'tonal'),
+        review&&h('div',{'data-peak-forecast-result':review.status},h(PeakEventAssessment,{assessment:review,plan})),
+        review&&action('Discard peak forecast',()=>setReview(null),busy,'text'));
+}
+function PeakStrengthTestPanel({view,busy,onTest}){
+    const {plan,calendar}=view,event=plan.peakEvent;
+    const [exerciseId,setExerciseId]=useState(''),[result,setResult]=useState(null);
+    return h('details',{'data-peak-strength-test':true},h('summary',null,'Optional submaximal strength test review'),
+        h('p',null,'Only an aligned, completed peak and taper on the event date qualify. The review requires exact replayed working sets, matching equipment, registered stock and sufficient rest. This never starts or logs a workout.'),
+        h('label',null,'Event lift',h(UiField,{as:'select',value:exerciseId,disabled:busy,'data-peak-test-lift':true,onChange:e=>{setExerciseId(e.target.value);setResult(null);}},
+            h('option',{value:''},'Choose lift'),event.exerciseIds.map(id=>h('option',{key:id,value:id},planExerciseName(plan,id))))),
+        action('Review optional strength test',()=>onTest(exerciseId,setResult),busy||!exerciseId,'tonal'),
+        result&&h('div',{'data-peak-test-result':result.status},
+            result.status==='event_strength_test_review'?h('div',null,
+                h('p',null,'Optional single: '+result.target.load+' '+result.target.unit+' · '+result.target.reps+' rep · '+result.target.rir+' RIR'),
+                h('p',null,'Exact equipment: '+result.identity.gymId+' · '+result.identity.equipmentInstanceId+' · '+result.identity.attachmentId),
+                h('p',null,'Prior estimated 1RM: '+result.priorEstimated1RM.toFixed(2)+' '+result.target.unit),
+                h('ul',null,result.referenceWorkouts.map(r=>h('li',{key:r.workoutId,'data-peak-test-source':r.workoutId},new Date(r.finishedAt).toLocaleString()+' · '+r.load+' '+result.target.unit+' × '+r.reps+' · '+r.rir+' RIR'))),
+                h('p',null,'This is not a maximum attempt or authorization to perform a test.')):
+                h('p',{role:'status'},label(result.reason??'Strength test review unavailable')),
+            action('Close strength test review',()=>setResult(null),busy,'text')));
+}
+function PeakEventEditor({view,busy,onReview,onForecast,onTest}){
     const {plan,calendar}=view,choices=view.peakEventChoices??[],saved=plan.peakEvent;
     const [blockId,setBlock]=useState(saved?.blockId??choices[0]?.blockId??''),[date,setDate]=useState(saved?.date??''),
         [kind,setKind]=useState(saved?.kind??'strength_test'),[rest,setRest]=useState(saved?.minimumRestDays??2),[ids,setIds]=useState(saved?.exerciseIds??[]);
@@ -3201,6 +3233,8 @@ function PeakEventEditor({view,busy,onReview}){
             choice&&h('div',null,h('p',null,'Select lifts for this event'),choice.exerciseIds.map(id=>h('label',{key:id},
                 h(UiField,{type:'checkbox',checked:selected.includes(id),disabled:busy||selected.length>=6&&!selected.includes(id),'data-peak-lift':id,onChange:e=>setIds(old=>e.target.checked?[...old,id]:old.filter(x=>x!==id))}),planExerciseName(plan,id)))),
             action('Review peak event',undefined,busy||!valid,'tonal',{type:'submit'})),
+        saved&&calendar.mode==='flexible'&&h(PeakEventForecast,{view,busy,onForecast}),
+        saved?.kind==='strength_test'&&h(PeakStrengthTestPanel,{view,busy,onTest}),
         saved&&action('Review clearing peak event',()=>onReview({kind:'peak_event',peakEvent:{action:'clear'}}),busy,'text'));
 }
 function PeakStartConsent({preview,plan,busy,onStart}){
@@ -4622,7 +4656,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 deload:{blockId:lastPlanWeek.blockId,reason:'Athlete chose to remove the final deload'}}),
                 busy||!!active||!!visibleSettings,'tonal')),'deload'),
         v&&managingProgram&&(v.plan.peakEvent||v.peakEventChoices?.length>0)&&section('Peak event and taper',h(PeakEventEditor,{
-            key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'peak-event'),
+            key:v.plan.id+':'+v.plan.revision+':'+screen.workspaceRevision+':'+v.calendar.today,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings,
+            onForecast:(forecast,after)=>run(()=>session.readPeakForecast({workspaceRevision:screen.workspaceRevision,forecast}),after),
+            onTest:(exerciseId,after)=>run(()=>session.readPeakStrengthTest({workspaceRevision:screen.workspaceRevision,exerciseId}),after)}),'peak-event'),
         v&&managingProgram&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'schedule'),
         v&&page==='Coach'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&

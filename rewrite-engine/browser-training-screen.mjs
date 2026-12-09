@@ -1001,7 +1001,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const exercises=screen.view.nextSession.session.exercises,ids=new Set(calibrations.map(c=>c?.slotId));
             if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
             if(ids.size!==calibrations.length||calibrations.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||
-                typeof c.load!=='number'||!Number.isFinite(c.load)||c.load<0))return refuse('INVALID_CALIBRATION_REVIEW');
+                typeof c.load!=='number'||!Number.isFinite(c.load)||c.load<0||
+                (c.kind!==undefined&&(c.kind!=='initial_top_set'||c.load<=0||!exercises.some(e=>e.slotId===c.slotId&&e.prescription?.strengthScheme)))))return refuse('INVALID_CALIBRATION_REVIEW');
             const requiredManual=exercises.filter(e=>requiresManualPrescriptionReview(e.prescription));
             if(!Array.isArray(manualTargets)||manualTargets.length!==requiredManual.length||
                 new Set(manualTargets.map(m=>m?.slotId)).size!==manualTargets.length||
@@ -1014,7 +1015,14 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 const bound=await controller.reviewGymBinding(bindingRequest(e,selections));
                 if(bound.status!=='gym_binding_ready')return refuse('GYM_BINDING_REVIEW_REQUIRED',{slotId:e.slotId,review:bound});
                 const c=calibrations.find(c=>c.slotId===e.slotId),manual=manualTargets.find(m=>m.slotId===e.slotId);
-                equipment.push({...bound.binding,...(c?{calibrationLoad:c.load}:{}),
+                // A first top/back-off calibration is explicitly chosen, not an
+                // ordinary starting load or an inferred new maximum. Null source
+                // makes the canonical strength review refuse any existing exact
+                // history; no replacement or arbitrary load transfer is granted.
+                const initialTop=c?.kind==='initial_top_set'?{approved:true,
+                    identity:Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,bound.binding[k]])),
+                    unit:bound.binding.inventory.unit,load:c.load,referenceReceiptId:null}:null;
+                equipment.push({...bound.binding,...(initialTop?{strengthBasis:initialTop}:c?{calibrationLoad:c.load}:{}),
                     ...(manual?{manualPrescription:{accepted:false,targets:manual.targets.map(t=>({
                         position:t.position,load:t.load,reps:t.reps,rir:t.rir,unit:bound.binding.inventory.unit}))}}:{})});
             }

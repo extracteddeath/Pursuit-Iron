@@ -4322,7 +4322,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         const data=new FormData(event.currentTarget);
         const calibrations=equipment.bindings.flatMap(b=>{
             const v=data.get(b.slotId);
-            return v===null||v===''?[]:[{slotId:b.slotId,load:Number(v)}];
+            const initialTop=equipment.bindings.some(x=>x.slotId===b.slotId)&&data.get(JSON.stringify(['initial-top-set',b.slotId]))==='yes';
+            return v===null||v===''?[]:[{slotId:b.slotId,load:Number(v),...(initialTop?{kind:'initial_top_set'}:{})}];
         });
         const manualTargets=v.nextSession.session.exercises.filter(e=>requiresManualPrescriptionReview(e.prescription)).map(e=>({
             slotId:e.slotId,targets:Array.from({length:e.sets},(_,i)=>{
@@ -5089,11 +5090,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                                     current.inventory.unit===null&&h('label',null,'Unit override',h(UiField,{as:'select',name:JSON.stringify(['manual-stock-unit',b.slotId]),disabled:busy,defaultValue:prior?.inventory.unit??''},
                                         h('option',{value:''},'Use session unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
                                     h('label',null,'Other available weights (comma separated)',h(UiField,{name:JSON.stringify(['manual-stock-loads',b.slotId]),disabled:busy,defaultValue:prior?.inventory.loads.join(', ')??'',placeholder:'Optional, include lighter warm-up loads'})))),
-                            h('label',null,(b.review.status==='gym_binding_deferred'?'Actual available starting load':'Optional reviewed starting load')+' ('+(current.inventory.unit??'selected unit')+')',
+                            exercise?.prescription?.strengthScheme?h('div',{'data-initial-top-set-calibration':b.slotId},
+                                h('p',null,'For your first exposure on this exact equipment, enter a conservative top-set load. The engine checks the available back-off weights. If you have verified history, leave it blank to use that history.'),
+                                h('input',{type:'hidden',name:JSON.stringify(['initial-top-set',b.slotId]),value:'yes'}),
+                                h('label',null,'Initial top-set load ('+(current.inventory.unit??'selected unit')+')',h(UiField,{key:JSON.stringify([current,'initial-top-set']),name:b.slotId,type:'number',min:.01,step:'0.01',disabled:busy,defaultValue:''}))):
+                                h('label',null,(b.review.status==='gym_binding_deferred'?'Actual available starting load':'Optional reviewed starting load')+' ('+(current.inventory.unit??'selected unit')+')',
                                 h(UiField,{key:JSON.stringify([current,archivedLoads[b.slotId]?.fingerprint??null]),name:b.slotId,type:'number',
                                     min:0,step:'0.01',disabled:busy,defaultValue:archivedLoads[b.slotId]?.load??prior?.startingLoad??''})),
                             requiresManualPrescriptionReview(exercise?.prescription)&&h(ManualTargetFields,{key:JSON.stringify([b.slotId,current.inventory,exercise.prescription]),exercise,unit:current.inventory.unit??'selected unit',busy}),
-                            screen.hasArchivedLoadReference&&action('Review archived starting load',event=>reviewArchived(b,event),busy),
+                            screen.hasArchivedLoadReference&&!exercise?.prescription?.strengthScheme&&action('Review archived starting load',event=>reviewArchived(b,event),busy),
                             archivedReview?.proposal.slotId===b.slotId&&h('div',{'data-archived-load-review':true},
                                 h('p',null,'Recorded comparable load: '+archivedReview.proposal.binding.calibrationLoad+' '+archivedReview.proposal.binding.inventory.unit),
                                 h('p',null,'Same registered equipment. This uses recorded performance only as an explicit starting calibration, not new history or an automatic increase.'),

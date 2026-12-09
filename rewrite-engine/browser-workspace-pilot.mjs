@@ -4880,6 +4880,7 @@ export async function runBrowserWorkspacePilot(){
                     check(again.status==='operation_review'&&(await ui.acceptPlanSettings({accepted:true,fingerprint:again.approvalFingerprint})).status==='transaction_committed','linked reviewed basis reapplied');
                     root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'linked builder unmount');
                     const {restoreWorkout:replayWorkout,workoutReceipts:readReceipts}=await import('./session-runtime.mjs'),issuedMembers=[];
+                    let ordinaryTopSetReviewed=false;
                     // Complete every actual workout in the first week, including ordinary exercises.
                     for(let i=0;i<3;i++){
                         const date=addCalendarDays(barDay,i*2),issuedAt=Date.parse(date+'T15:00Z');
@@ -4888,7 +4889,29 @@ export async function runBrowserWorkspacePilot(){
                         const equipment=[];for(const e of session.exercises){const b=await pc.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId,gymId});
                             check(b.status==='gym_binding_ready','linked exact exercise stock');equipment.push({...b.binding,calibrationLoad:25});}
                         const workoutId='linked-builder-'+authoring+'-'+i;
-                        const preview=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:current.revision,planId,sessionId:entry.id,workoutId,today:date,issuedAt,equipment});
+                        const startRequest={expectedWorkspaceRevision:w.revision,expectedPlanRevision:current.revision,planId,sessionId:entry.id,workoutId,today:date,issuedAt,equipment};
+                        let preview;
+                        const initialTop=session.exercises.filter(e=>e.prescription.strengthScheme);
+                        if(initialTop.length){
+                            // The actual original refusal is required before supplying
+                            // explicit user-owned top-set calibration. Do not relax
+                            // the boundary or substitute a straight-set prescription.
+                            const missing=await pc.reviewStart(startRequest);
+                            check(missing.reason==='LOAD_REVIEW_REQUIRED'&&missing.detail?.reviewed?.reason==='COMPLETE_BOUNDARY_EXPOSURE_REQUIRED'&&same(w,await fork.read()),'first top-backoff basis refusal preserves workspace');
+                            // Exercise the real screen adapter, which translates an
+                            // explicit first top-set choice into a revision-bound
+                            // canonical basis and never reuses ordinary calibration.
+                            const startUI=createTrainingScreenSession(pc,{today:()=>date,clock:()=>({...barClock,wallMs:issuedAt}),newId:()=>workoutId});
+                            const screen=await startUI.read();check(screen.selectedPlanId===planId&&screen.workspaceRevision===w.revision,'linked screen exact selection');
+                            preview=await startUI.reviewStart({workspaceRevision:w.revision,
+                                selections:equipment.map(b=>({slotId:b.slotId,gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId})),
+                                calibrations:session.exercises.filter(e=>!e.prescription.percentageProtocol).map(e=>({slotId:e.slotId,load:25,...(e.prescription.strengthScheme?{kind:'initial_top_set'}:{})}))});
+                            check(preview.status==='workout_start_review'&&initialTop.every(e=>{
+                                const b=preview.request.equipment.find(b=>b.slotId===e.slotId)?.strengthBasis,rows=preview.rows.filter(r=>r.kind==='working'&&r.identity.slotId===e.slotId);
+                                return b?.referenceReceiptId===null&&b.load===25&&rows.length===e.sets&&rows[0].target.load===25&&rows.slice(1).every(r=>r.target.load===22.5);
+                            })&&same(w,await fork.read()),'explicit initial top-set and backoff forecast '+JSON.stringify(preview).slice(0,1800));
+                            ordinaryTopSetReviewed=true;
+                        }else preview=await pc.reviewStart(startRequest);
                         check(preview.status==='workout_start_review'&&same(w,await fork.read()),'linked actual issuance preview '+JSON.stringify(preview).slice(0,1800));
                         for(const e of session.exercises.filter(e=>e.prescription.percentageProtocol?.scheme===authoring)){
                             const target=forecast.forecasts.find(x=>x.weekId===entry.weekId&&x.slotId===e.slotId);
@@ -4906,12 +4929,12 @@ export async function runBrowserWorkspacePilot(){
                         check(replay.status==='session_ready'&&same(replay.state,actual)&&receipt?.status==='receipts_ready'&&stored.length===receipt.receipts.length&&
                             stored.length>0&&receipt.receipts.every(r=>stored.some(x=>same(x,r))),'linked exact actual replay and receipts');
                     }
-                    check(same(issuedMembers, f.anchors.map(a=>a.dayId+':'+a.exerciseId))&&same(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts)&&
+                    check(ordinaryTopSetReviewed&&same(issuedMembers, f.anchors.map(a=>a.dayId+':'+a.exerciseId))&&same(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts)&&
                         same(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'all actual linked members and immutable previous history');
                     const finalCold=await openFork();try{check(same(w,await finalCold.read()),'linked actual completed cold replay');}finally{finalCold.close();}
                     const evidence={actual:true,scheme:authoring,parts:f.parts,sets:f.sets,partialRefused:true,draftRetained:true,exactTables:expected.length,
                         auditedWeeks:f.weeks,weeklySets:plan.weeks.map(w=>w.audit.workingSets),ordinaryLiftRetained:true,cancel:true,commit:true,recipeReady:true,registeredStock:true,
-                        sharedBasis:true,atomicUndo:true,reapply:true,actualIssuance:issuedMembers.length,completedWorkouts:3,exactReceipts:true,coldReplay:true,historyUnchanged:true};
+                        sharedBasis:true,atomicUndo:true,reapply:true,ordinaryTopSetReviewed,actualIssuance:issuedMembers.length,completedWorkouts:3,exactReceipts:true,coldReplay:true,historyUnchanged:true};
                     linkedBuilderEvidence.push(evidence);console.log('M3E_LINKED_PERCENTAGE_BUILDER',JSON.stringify(evidence));
                     check(same(bw,await store.read()),'linked builder fork retains original workspace');
                     continue;

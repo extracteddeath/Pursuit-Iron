@@ -847,6 +847,15 @@ try{
                 const listHit=await page.$eval(trigger,el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {w:r.width,h:r.height,hit:hit===el||el.contains(hit),underline:getComputedStyle(el).textDecorationLine.includes('underline'),text:el.innerText};});
                 assert.ok(listHit.w>=48&&listHit.h>=48&&listHit.hit&&listHit.underline&&listHit.text==='Exercise 1 of 7',JSON.stringify({listHit}));
                 await page.click(trigger);await visible(list);
+                // The shared expressive dialog animates scale and opacity. Measure and
+                // capture the settled surface, never a transient 47.94px transform.
+                await page.waitForFunction(selector=>{
+                    const list=document.querySelector(selector),dialog=list?.closest('[role="dialog"]');
+                    const buttons=[...(list?.querySelectorAll('[data-live-order-slot] button')??[])];
+                    return !!dialog&&buttons.length>0&&buttons.every(b=>{
+                        const r=b.getBoundingClientRect();return r.width>=48&&r.height>=48;
+                    })&&dialog.getAnimations({subtree:true}).every(a=>a.playState!=='running');
+                },{timeout:5000},list);
                 await capture(page,route+'-full-workout-lineup');
                 const fullList=await page.$$eval(list+' [data-live-order-slot]',els=>els.map(el=>({
                     id:el.dataset.liveOrderSlot,name:el.querySelector('[data-workout-lineup-select]').innerText,

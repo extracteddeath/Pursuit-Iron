@@ -31,7 +31,7 @@ import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
-import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs,saveProfileCardName,saveProfileShareChoices,PROFILE_SHARE_CHOICES,ProfileShareCard,exportProfileCard} from '../modules/original-you-settings.js';
+import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs,saveProfileCardName,saveProfileShareChoices,PROFILE_SHARE_CHOICES,ProfileShareCard,exportProfileCard,readChartPins,saveChartPins} from '../modules/original-you-settings.js';
 
 // Isolated replacement screen candidate. The controller owns all training
 // data; this component owns presentation and transient form inputs only.
@@ -1188,9 +1188,35 @@ function StrengthEvidenceChart({points,unit}){
             h('ul',null,points.map(p=>h('li',{key:p.workoutId},
                 new Date(p.completedAt).toLocaleDateString()+' · '+recordValue('estimated1RM',p.estimated1RM,unit))))));
 }
+function ChartPinOrder({prefs,scopes,busy,onSave}){
+    const [draft,setDraft]=useState(null),[choice,setChoice]=useState(''),[notice,setNotice]=useState('');
+    const choices=[...new Map(scopes.map(s=>[s.exerciseId,{id:s.exerciseId,name:s.exerciseName??exerciseName(s.exerciseId)}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
+    const name=id=>choices.find(e=>e.id===id)?.name??id+' (no verified history)';
+    const pins=draft??prefs.current,changed=JSON.stringify(pins)!==JSON.stringify(prefs.current)||prefs.raw===null&&draft!==null;
+    const move=(id,offset)=>setDraft(old=>{const next=[...(old??prefs.current)],i=next.indexOf(id),j=i+offset;if(i<0||j<0||j>=next.length)return next;[next[i],next[j]]=[next[j],next[i]];return next;});
+    const originalAvailable=prefs.raw===null&&Array.isArray(prefs.original)&&prefs.original.length>0;
+    return h('details',{'data-chart-pin-order':true,className:'wpb-chart-favorites'},
+        h('summary',null,'Favorite chart order · '+prefs.current.length+' saved'),
+        h('p',null,'Chart pins are separate from exercise favorites. Pin movements, not pooled records: all equipment histories stay distinct. Saved on this device only.'),
+        !prefs.ready?h('p',{role:'status'},'Saved chart preferences are unreadable; original values are retained.'):
+            h('div',null,
+                prefs.originalIssue&&h('p',null,'Original chart preferences require review and have not been changed.'),
+                originalAvailable&&action('Copy original chart pins to draft',()=>{setDraft([...prefs.original]);setNotice('');},busy||draft!==null,'tonal'),
+                pins.map((id,i)=>h('div',{key:id,'data-chart-pin-row':id},
+                    h('p',null,name(id)),h('div',null,
+                        action('Move '+name(id)+' up',()=>move(id,-1),busy||i===0,'text'),
+                        action('Move '+name(id)+' down',()=>move(id,1),busy||i===pins.length-1,'text'),
+                        action('Remove '+name(id)+' pin',()=>setDraft(pins.filter(x=>x!==id)),busy,'text')))),
+                h('label',null,'Pin a verified movement',h(UiField,{as:'select',value:choice,disabled:busy,'data-chart-pin-choice':true,onChange:e=>setChoice(e.target.value)},
+                    h('option',{value:''},'Choose movement'),choices.filter(e=>!pins.includes(e.id)).map(e=>h('option',{key:e.id,value:e.id},e.name)))),
+                action('Add chart pin',()=>{if(choice&&!pins.includes(choice)){setDraft([...pins,choice]);setChoice('');}},busy||!choice||pins.length>=50,'tonal'),
+                action('Save chart order',()=>{const result=onSave(pins,prefs.raw);if(result){setDraft(null);setNotice('Chart order saved.');}else setNotice('Unable to save chart order; previous preference retained.');},busy||!changed,'primary'),
+                action('Discard chart order draft',()=>{setDraft(null);setNotice('');},busy||draft===null,'text'),
+                notice&&h('p',{role:'status'},notice)));
+}
 function PerformancePanel({dashboard,busy,onScope,favorites=[],favoriteReview,locked,onReviewFavorite,onAcceptFavorite,onCancelFavorite}){
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
-    const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name'),[onlyFavorites,setOnlyFavorites]=useState(false);
+    const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name'),[onlyFavorites,setOnlyFavorites]=useState(false),[chartPins,setChartPins]=useState(readChartPins);
     const terms=scopeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const scopeText=v=>(v.exerciseName??exerciseName(v.exerciseId))+(v.customArchived?' (archived)':'')+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit;
     const favoriteIds=new Set(favorites.filter(f=>f.favorite).map(f=>f.exerciseId));
@@ -1198,6 +1224,7 @@ function PerformancePanel({dashboard,busy,onScope,favorites=[],favoriteReview,lo
     const selectedFavorite=s?favorites.find(f=>f.exerciseId===s.exerciseId):null;
     const review=s&&favoriteReview?.proposal.request.event.value.exerciseId===s.exerciseId?favoriteReview:null;
     if(scopeOrder==='recent')matchingScopes.sort((a,b)=>(b.lastVerifiedAt??0)-(a.lastVerifiedAt??0)||a.id.localeCompare(b.id));
+    if(scopeOrder==='pinned'){const rank=id=>{const i=chartPins.current.indexOf(id);return i<0?Infinity:i;};matchingScopes.sort((a,b)=>rank(a.exerciseId)===rank(b.exerciseId)?0:rank(a.exerciseId)<rank(b.exerciseId)?-1:1);}
     // Keep an existing selected scope visible even when the search excludes it.
     const retainedScope=s&&!matchingScopes.some(v=>v.id===s.id)?s:null;
     const offeredScopes=retainedScope?[retainedScope,...matchingScopes]:matchingScopes;
@@ -1208,15 +1235,16 @@ function PerformancePanel({dashboard,busy,onScope,favorites=[],favoriteReview,lo
                 'Verified replacement-engine history only. Earlier archived or unmatched records are not included; these are not verified lifetime PRs.':
                 'Records derived from available replay-verified workouts.'),
             h('p',null,d.historyCoverage.replayedWorkouts+' verified workouts'),
+            d.scopes.length>0&&h(ChartPinOrder,{prefs:chartPins,scopes:d.scopes,busy:busy||!!review,onSave:(ids,raw)=>{const result=saveChartPins(ids,raw);if(result.persisted)setChartPins(result.value);return result.persisted;}}),
             d.scopes.length>0&&h('div',{'data-performance-scope-search':true},
                 h('label',null,'Find movement or equipment',h(UiField,{type:'search',value:scopeSearch,disabled:busy,onChange:e=>setScopeSearch(e.target.value)})),
                 h('label',null,'History order',h(UiField,{as:'select',value:scopeOrder,disabled:busy,'data-performance-scope-order':true,onChange:e=>setScopeOrder(e.target.value)},
-                    h('option',{value:'name'},'Exercise and equipment'),h('option',{value:'recent'},'Latest verified performance'))),
+                    h('option',{value:'name'},'Exercise and equipment'),h('option',{value:'recent'},'Latest verified performance'),h('option',{value:'pinned'},'Favorite chart order'))),
                 h('label',null,h(UiField,{type:'checkbox',checked:onlyFavorites,disabled:busy||!!review,'data-performance-favorites-only':true,onChange:e=>setOnlyFavorites(e.target.checked)}),'Favorite exercises only'),
                 h('p',{role:'status','data-performance-search-count':matchingScopes.length},matchingScopes.length+' of '+d.scopes.length+' matching equipment histories'),
                 retainedScope&&h('p',{className:'wpb-rewrite-support','data-retained-performance-scope':retainedScope.id},'Current history remains selected while you search.'),
                 scopeSearch&&action('Clear history search',()=>setScopeSearch(''),busy,'text')),
-            h('label',null,'Movement and equipment',h(UiField,{as:'select',value:s?.id??'',disabled:busy,
+            h('label',null,'Movement and equipment',h(UiField,{as:'select',value:s?.id??'',
                 'data-performance-scope':true,disabled:busy||!!review,onChange:e=>onScope(e.target.value||null)},
                 h('option',{value:''},'Choose exact movement and equipment'),
                 offeredScopes.map(v=>h('option',{key:v.id,value:v.id},scopeText(v)+(retainedScope?.id===v.id?' (current selection)':''))))),

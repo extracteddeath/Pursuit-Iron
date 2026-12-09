@@ -86,6 +86,32 @@ export function saveProfileShareChoices(share,favorites,storage=globalThis.local
 }
 export {PROFILE_SHARE_CHOICES,PROFILE_PREFERENCE_KEY,normalizeProfilePrefs,readProfilePrefs};
 
+// Ordered chart pins are presentation preferences, not training identities.
+// Keep the incumbent key intact for original-app recovery; a new device-local
+// preference is created only after an explicit Save.
+export const ORIGINAL_CHART_PIN_KEY='wpb:chart-favorites-v1';
+export const REWRITE_CHART_PIN_KEY='wpb:rewrite-chart-pins-v1';
+const validPins=ids=>Array.isArray(ids)&&ids.length<=50&&new Set(ids).size===ids.length&&ids.every(id=>typeof id==='string'&&id.length>0&&id.length<=160);
+export function readChartPins(storage=globalThis.localStorage){
+    try{
+        const raw=storage.getItem(REWRITE_CHART_PIN_KEY),originalRaw=storage.getItem(ORIGINAL_CHART_PIN_KEY);
+        const current=raw===null?[]:JSON.parse(raw);
+        let original=null,originalIssue=false;
+        try{if(originalRaw!==null){const value=JSON.parse(originalRaw);if(validPins(value))original=value;else originalIssue=true;}}
+        catch{originalIssue=true;}
+        return validPins(current)?{ready:true,raw,current,original,originalIssue}:{ready:false,current:[],original:null,originalIssue:true};
+    }catch{return {ready:false,current:[],original:null,originalIssue:true};}
+}
+export function saveChartPins(ids,expectedRaw,storage=globalThis.localStorage){
+    if(!validPins(ids))return {persisted:false,reason:'INVALID_CHART_PINS'};
+    try{
+        const before=readChartPins(storage);
+        if(!before.ready||before.raw!==expectedRaw)return {persisted:false,reason:'CHART_PIN_PREFERENCES_CHANGED'};
+        storage.setItem(REWRITE_CHART_PIN_KEY,JSON.stringify(ids));
+        return {persisted:true,value:readChartPins(storage)};
+    }catch{return {persisted:false,reason:'CHART_PIN_STORAGE_UNAVAILABLE'};}
+}
+
 export function ProfileShareCard({ rows }) {
     return _jsxs(UiCard, { as: "section", className: "wpb-profile-share-card", "aria-labelledby": "profile-share-heading", children: [
         _jsx("h2", { id: "profile-share-heading", className: "wpb-profile-share-heading", children: "On your share card" }),

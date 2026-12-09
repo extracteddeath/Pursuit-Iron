@@ -3899,6 +3899,49 @@ export async function runBrowserAutoCoachPilot(){
                     Number(host.querySelector('[data-performance-last-verified]')?.dataset.performanceLastVerified)===recentScopes.selected.lastVerifiedAt&&same(after,await store.read()),
                     'scope order preserves selection, actual timestamps, records and source');
                 libraryDoseEvidence.progressScopeRecency={exactOrder:true,selectionPreserved:true,recordsPreserved:true,readOnly:true};
+                // Actual original preference bytes; no synthetic workout or
+                // chart record. Unknown original IDs remain explicit.
+                const pinAPI=await import('/modules/original-you-settings.js');
+                const fake=new Map([[pinAPI.ORIGINAL_CHART_PIN_KEY,JSON.stringify(['db_curl','retired-chart-id'])]]);
+                const fakeStorage={getItem:key=>fake.get(key)??null,setItem:(key,value)=>fake.set(key,value)};
+                const oldPins=pinAPI.readChartPins(fakeStorage);
+                check(oldPins.ready&&same(oldPins.original,['db_curl','retired-chart-id'])&&oldPins.raw===null,'original chart pin identity and order');
+                check(!pinAPI.saveChartPins(['db_curl','db_curl'],null,fakeStorage).persisted,'duplicate chart pins refused');
+                check(pinAPI.saveChartPins(oldPins.original,null,fakeStorage).persisted&&fake.get(pinAPI.ORIGINAL_CHART_PIN_KEY)===JSON.stringify(oldPins.original),'explicit chart copy preserves original bytes');
+                check(!pinAPI.saveChartPins([],null,fakeStorage).persisted,'stale chart preference write refused');
+                const originalPinRaw=localStorage.getItem(pinAPI.ORIGINAL_CHART_PIN_KEY),rewritePinRaw=localStorage.getItem(pinAPI.REWRITE_CHART_PIN_KEY);
+                try{
+                    const ids=[...new Set(recentScopes.scopes.map(s=>s.exerciseId))];
+                    const other=ids.find(id=>id!=='db_curl');check(!!other,'distinct verified chart movement fixture');
+                    const legacyPins=[other,'retired-chart-id','db_curl'];
+                    localStorage.setItem(pinAPI.ORIGINAL_CHART_PIN_KEY,JSON.stringify(legacyPins));localStorage.removeItem(pinAPI.REWRITE_CHART_PIN_KEY);
+                    await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
+                    await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Lifts');
+                    const pins=await wait(()=>host.querySelector('[data-chart-pin-order]'),'actual chart order panel');pins.open=true;
+                    (await wait(()=>button('Copy original chart pins to draft'),'copy original chart pins')).click();
+                    await wait(()=>same([...pins.querySelectorAll('[data-chart-pin-row]')].map(e=>e.dataset.chartPinRow),legacyPins),'original chart order and unmatched reference retained in draft');
+                    check(localStorage.getItem(pinAPI.REWRITE_CHART_PIN_KEY)===null&&same(after,await store.read()),'chart copy draft read-only');
+                    (await wait(()=>button('Discard chart order draft'),'discard chart order')).click();
+                    await wait(()=>!pins.querySelector('[data-chart-pin-row]'),'discard restores saved empty order');
+                    (await wait(()=>button('Copy original chart pins to draft'),'copy chart pins again')).click();
+                    (await wait(()=>button('Move retired-chart-id (no verified history) down'),'move original unknown chart pin')).click();
+                    const expectedPins=[other,'db_curl','retired-chart-id'];
+                    await wait(()=>same([...pins.querySelectorAll('[data-chart-pin-row]')].map(e=>e.dataset.chartPinRow),expectedPins),'chart pin reorder');
+                    (await wait(()=>button('Save chart order'),'save chart order')).click();
+                    await wait(()=>localStorage.getItem(pinAPI.REWRITE_CHART_PIN_KEY)===JSON.stringify(expectedPins),'chart order saved separately');
+                    const order=await wait(()=>host.querySelector('[data-performance-scope-order]:not(:disabled)'),'chart order choice');
+                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(order,'pinned');order.dispatchEvent(new Event('change',{bubbles:true}));
+                    const expectedScopes=[...recentScopes.scopes].sort((a,b)=>{const rank=id=>expectedPins.includes(id)?expectedPins.indexOf(id):Infinity;return rank(a.exerciseId)===rank(b.exerciseId)?0:rank(a.exerciseId)<rank(b.exerciseId)?-1:1;}).map(s=>s.id);
+                    await wait(()=>same([...host.querySelectorAll('[data-performance-scope] option')].filter(o=>o.value).map(o=>o.value),expectedScopes),'pinned ordering preserves all exact equipment scopes');
+                    await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
+                    await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Lifts');
+                    await wait(()=>same([...host.querySelectorAll('[data-chart-pin-row]')].map(e=>e.dataset.chartPinRow),expectedPins),'saved chart order remount');
+                    check(localStorage.getItem(pinAPI.ORIGINAL_CHART_PIN_KEY)===JSON.stringify(legacyPins)&&same(after,await store.read()),'chart order never writes original or training workspace');
+                    libraryDoseEvidence.chartPins={original:true,unknownRetained:true,draft:true,discard:true,reorder:true,saved:true,exactScopes:true,remount:true,readOnlyWorkspace:true};
+                }finally{
+                    if(originalPinRaw===null)localStorage.removeItem(pinAPI.ORIGINAL_CHART_PIN_KEY);else localStorage.setItem(pinAPI.ORIGINAL_CHART_PIN_KEY,originalPinRaw);
+                    if(rewritePinRaw===null)localStorage.removeItem(pinAPI.REWRITE_CHART_PIN_KEY);else localStorage.setItem(pinAPI.REWRITE_CHART_PIN_KEY,rewritePinRaw);
+                }
                 const searchFor=async(query,result)=>{
                     (await wait(()=>host.querySelector('button[aria-label="Search"]:not(:disabled)'),'global search header action')).click();
                     const field=await wait(()=>host.querySelector('[aria-label="Search exercises, programs, settings and app destinations"]'),'actual global search field');

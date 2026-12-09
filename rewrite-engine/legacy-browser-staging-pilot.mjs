@@ -81,7 +81,13 @@ try{
                 // so whichever ordinary exercise is issued has an original goal.
                 const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
                 const goals=route==='reviewed-programming'?Object.fromEntries(EXERCISES.map(e=>[e.id,45])):{db_curl:45};
-                const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],drafts:{},custom:[],
+                const archive=route==='reviewed-programming'?[
+                    {id:'archive-a',programId:'deleted-program',date:1000},
+                    {id:'archive-missing-reference',date:2000},
+                    {id:'archive-b',programId:'deleted-program',date:3000},
+                    {id:'archive-c',programId:'other-deleted-program',date:4000}
+                ]:[];
+                const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:archive,drafts:{},custom:[],
                     pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,goals,
                     ...(route==='reviewed-programming'?{bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
                     activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
@@ -1008,6 +1014,65 @@ try{
                     console.log('M3E_GYM_SECTIONS_ACCEPTANCE',JSON.stringify({sections:['details','loads','machines','plates'],geometry,oneVisible:true,formDraftRetained:true,cancel:true,reviewedCommit:true,offline:true,plateReadOnly:true,historyUnchanged:true}));
                 }finally{await page.setOfflineMode(false);}
 
+                // The original records are actual migrated archive bytes, not
+                // fixtures inserted into replacement-engine performance.
+                const archiveBefore=await snapshot();
+                const verified=archiveBefore.workspace.finishedWorkouts.find(x=>x.workoutId===receipt.workoutId);
+                assert.ok(verified);assert.equal(JSON.parse(raw).history.length,4);
+                await navigate(page,'History');await visible('[data-training-history]');
+                const archiveSelect='[data-archive-program-filter]',exerciseSelect='[data-history-exercise-filter]';
+                const settled=()=>page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&!!document.querySelector('[data-training-history]'),{timeout:30000});
+                await settled();
+                const archiveRows=()=>page.evaluate(()=>[...document.querySelectorAll('[data-archived-history-ordinal]')].map(el=>Number(el.dataset.archivedHistoryOrdinal)));
+                const verifiedRows=()=>page.evaluate(()=>[...document.querySelectorAll('[data-history-row]')].map(el=>el.dataset.historyRow));
+                const chooseArchive=async(id,ordinals)=>{
+                    await page.select(archiveSelect,id);
+                    await page.waitForFunction((id,ordinals)=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&document.querySelector('[data-archive-program-filter]')?.value===id&&JSON.stringify([...document.querySelectorAll('[data-archived-history-ordinal]')].map(el=>Number(el.dataset.archivedHistoryOrdinal)))===JSON.stringify(ordinals),{timeout:30000},id,ordinals);
+                    assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
+                };
+                assert.deepEqual(await archiveRows(),[0,1,2,3]);
+                assert.ok((await page.$eval('[data-archived-history-ordinal="1"]',el=>el.innerText)).includes('Not recorded'));
+                assert.deepEqual(await page.$eval(archiveSelect,el=>[...el.options].map(o=>o.value)),['','deleted-program','other-deleted-program']);
+                await chooseArchive('other-deleted-program',[3]);
+                await chooseArchive('deleted-program',[0,2]);
+                await page.select(exerciseSelect,exerciseId);await click('Apply history filters');await settled();
+                await page.waitForFunction(id=>document.querySelector('[data-history-exercise-filter]')?.value===id&&document.querySelector('[data-history-match-count]')?.dataset.historyMatchCount==='1'&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000},exerciseId);
+                assert.equal(await page.$eval(archiveSelect,el=>el.value),'deleted-program');
+                await chooseArchive('',[0,1,2,3]);
+                assert.equal(await page.$eval(exerciseSelect,el=>el.value),exerciseId);
+                await chooseArchive('deleted-program',[0,2]);
+                assert.deepEqual(await snapshot(),archiveBefore,'both filter queries and clearing archive are read-only');
+                const row=verified.rows.find(r=>r.kind==='working'&&r.status==='performed');
+                const reps=row.actual.reps===100?99:row.actual.reps+1;
+                await page.evaluate((rowId,reps)=>{
+                    const form=[...document.querySelectorAll('[data-history-edit]')].find(el=>el.dataset.historyEdit===rowId);
+                    if(!form)throw Error('Missing actual correction editor');
+                    for(let el=form.parentElement;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
+                    form.elements.namedItem('reps').value=String(reps);
+                    form.requestSubmit();
+                },row.id,reps);
+                await visible('[data-history-correction-review]');
+                assert.deepEqual(await snapshot(),archiveBefore,'review does not write history or archive');
+                await click('Cancel correction');await page.waitForSelector('[data-history-correction-review]',{hidden:true});await settled();
+                assert.deepEqual(await snapshot(),archiveBefore,'cancel preserves all workspace bytes');
+                await page.evaluate(rowId=>[...document.querySelectorAll('[data-history-edit]')].find(el=>el.dataset.historyEdit===rowId).requestSubmit(),row.id);
+                await visible('[data-history-correction-review]');await click('Apply reviewed correction');
+                await page.waitForSelector('[data-history-correction-review]',{hidden:true});await settled();
+                const after=await snapshot(),actual=after.workspace.finishedWorkouts.find(x=>x.workoutId===verified.workoutId);
+                assert.equal(after.workspace.revision,archiveBefore.workspace.revision+1);
+                assert.equal(actual.rows.find(r=>r.id===row.id).actual.reps,reps);
+                assert.deepEqual(actual.issuance,verified.issuance);assert.deepEqual(actual.events.slice(0,-1),verified.events);
+                assert.deepEqual(after.workspace.legacyLibraryStage,archiveBefore.workspace.legacyLibraryStage);
+                assert.deepEqual(after.workspace.plans,archiveBefore.workspace.plans);
+                assert.deepEqual(after.workspace.gymRegistry,archiveBefore.workspace.gymRegistry);
+                assert.deepEqual(after.workspace.profileEvents,archiveBefore.workspace.profileEvents);
+                assert.equal(after.raw,raw);assert.equal(after.fence,archiveBefore.fence);
+                assert.equal(await page.$eval(archiveSelect,el=>el.value),'deleted-program');
+                assert.equal(await page.$eval(exerciseSelect,el=>el.value),exerciseId);
+                assert.deepEqual(await archiveRows(),[0,2]);
+                assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
+                await capture(page,route+'-reference-archive-filter');
+                console.log('M3E_ORIGINAL_ARCHIVE_FILTER',JSON.stringify({deletedReferences:true,missingReference:true,originalOrdinals:true,independentFilters:true,reviewCancel:true,correctionRetained:true,immutableArchive:true,readOnlyFilters:true}));
             }
         }catch(e){
             const diagnostic=await page.evaluate(()=>({url:location.href,text:document.body.innerText.slice(-8000)})).catch(()=>null);

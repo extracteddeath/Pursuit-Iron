@@ -216,3 +216,21 @@ test('verified recency tracks latest eligible completed exposure rather than PR 
     assert.equal(r.strengthEvidence.filter(e=>e.scope===id).at(-1).completedAt,1000);
     assert.equal(reviewPerformanceReceipts([first]).latestVerifiedByScope,undefined);
 });
+
+
+test('supplemental actuals count toward records without changing prescribed set count or comparison eligibility',()=>{
+    const one=receipt(1,a),extra={rowId:'extra',baseRowId:'base',position:4,status:'performed',completedAt:1900,
+        target:{kind:'working',owner:'manual',load:205,reps:8,rir:2,unit:'lb',restSeconds:90},actual:{load:205,reps:8,rir:2,unit:'lb'}};
+    const two=receipt(2,a,{supplementalSets:[extra]});
+    const before=structuredClone(two),r=review(one,two);
+    assert.equal(r.status,'performance_review');assert.equal(plateau(r).status,'insufficient_comparable_history');
+    assert.ok(r.events.some(e=>e.metric==='workingSets'&&e.value===4));
+    assert.ok(r.events.some(e=>e.metric==='totalLoadVolume'&&e.value===672000));
+    assert.deepEqual(two,before);assert.equal(two.plannedWorkingSets,3);
+    const forged=structuredClone(two);forged.supplementalSets[0].actual.unit='kg';
+    assert.equal(review(one,forged).status,'performance_unresolved');
+    const skipped=structuredClone(two);skipped.supplementalSets[0].status='skipped';skipped.supplementalSets[0].actual=null;
+    assert.equal(review(one,skipped).events.length,0);
+    const duplicated=structuredClone(two);duplicated.supplementalSets.push(extra);
+    assert.equal(review(one,duplicated).status,'performance_unresolved');
+});

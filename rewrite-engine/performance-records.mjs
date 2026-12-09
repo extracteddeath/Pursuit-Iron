@@ -37,11 +37,22 @@ const metrics=sets=>{
     return {...m,...Object.fromEntries(Object.entries(byLoad).map(([l,r])=>['repsAtLoad:'+l,r])),
         ...Object.fromEntries(Object.entries(byReps).map(([r,l])=>['loadAtReps:'+r,l]))};
 };
+function validSupplemental(r){
+    if(r.supplementalSets===undefined)return true;
+    if(!Array.isArray(r.supplementalSets)||r.supplementalSets.length!==1||r.mixedEquipment||r.plannedWorkingSets>=20)return false;
+    const e=r.supplementalSets[0];
+    return e&&key(e.rowId)&&key(e.baseRowId)&&e.rowId!==e.baseRowId&&e.position===r.plannedWorkingSets+1&&
+        e.target?.kind==='working'&&e.target.owner==='manual'&&e.target.unit===r.unit&&cents(e.target.load)!==null&&
+        integer(e.target.reps,1,100)&&integer(e.target.rir,1,10)&&integer(e.completedAt,1,r.completedAt)&&
+        (e.status==='skipped'?e.actual===null:e.status==='performed'&&e.actual?.unit===r.unit&&
+            cents(e.actual.load)!==null&&integer(e.actual.reps,1,100)&&
+            (e.actual.rir===null||integer(e.actual.rir,0,10)));
+}
 function valid(r){
     return r?.verified===true&&r.completed===true&&key(r.receiptId)&&key(r.workoutId)&&
         ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(r.identity?.[k]))&&
         ['lb','kg'].includes(r.unit)&&integer(r.completedAt,1,Number.MAX_SAFE_INTEGER)&&
-        integer(r.plannedWorkingSets,1,20)&&Array.isArray(r.sets)&&r.sets.length===r.plannedWorkingSets&&
+        integer(r.plannedWorkingSets,1,20)&&validSupplemental(r)&&Array.isArray(r.sets)&&r.sets.length===r.plannedWorkingSets&&
         new Set(r.sets.map(s=>s.position)).size===r.sets.length&&r.sets.every(s=>integer(s.position,1,r.plannedWorkingSets)&&
         (s.status==='skipped'||s.status==='performed'&&cents(s.load)!==null&&integer(s.reps,1,100)&&
             (s.rir===null||integer(s.rir,0,10))));

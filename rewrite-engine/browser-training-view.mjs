@@ -526,7 +526,7 @@ function InlineWorkoutHistory({entry,busy,onClose,onPage}){
         h('p',null,'Matching gym, equipment, attachment and '+unit+' only. Original archive is reference-only.'),
         ready?sessions.length?sessions.map(({w,rows})=>h('div',{key:w.workoutId},
             h('strong',null,new Date(w.finishedAt).toLocaleDateString()),
-            h('ul',null,rows.map(r=>h('li',{key:r.id,'data-workout-history-row':r.id},'Set '+r.position+' · '+target(r.actual)))))):
+            h('ul',null,rows.map(r=>h('li',{key:r.id,'data-workout-history-row':r.id},(r.manualSupplementalSet?'Added set ':'Set ')+r.position+' · '+target(r.actual)))))):
             h('p',null,'No matching verified working sets on this page.'):
             h('p',{role:'status'},result.reason==='HISTORY_EXERCISE_UNAVAILABLE'?'No verified completed exercise history yet.':'Verified history is unavailable.'),
         ready&&h('div',null,action('Newer history',()=>onPage(Math.max(0,result.offset-result.limit)),busy||result.offset===0,'text'),
@@ -2169,11 +2169,14 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy),
                 h('details',null,h('summary',null,'View '+w.rows.length+' recorded rows'),
                     w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id},
-                        h('h4',null,(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+(row.position??row.kind)),
+                        h('h4',null,(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+(row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind))),
+                        row.manualSupplementalSet&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'supplemental'},'Extra working set · not part of prescribed progression.'),
+                        row.manualAmplifier&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'amplifier'},'Manual amplifier · separate from ordinary working sets.'),
                         h('p',{className:'wpb-rewrite-support'},row.identity.gymId+' / '+row.identity.equipmentInstanceId+' / '+row.identity.attachmentId),
                         h('p',null,'Issued: '+target(row.issuedTarget)),
                         h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+target(row.actual):label(row.status)),
-                        !history.activeWorkout&&row.status==='performed'&&row.actual&&h('details',null,
+                        !history.activeWorkout&&row.status==='performed'&&row.actual&&w.rows.some(r=>r.identity.slotId===row.identity.slotId&&(r.manualSupplementalSet||r.manualAmplifier))&&h('p',{className:'wpb-rewrite-support'},'This exercise contains reviewed extra work; its linked actuals require reconciliation before correction.'),
+                        !history.activeWorkout&&row.status==='performed'&&row.actual&&!w.rows.some(r=>r.identity.slotId===row.identity.slotId&&(r.manualSupplementalSet||r.manualAmplifier))&&h('details',null,
                             h('summary',null,'Correct actual performance'),
                             h(HistoryActualEditor,{key:JSON.stringify(row.actual),row,busy:busy||!!review,
                                 onReview:actual=>onReview(w,row,actual)}))))))),

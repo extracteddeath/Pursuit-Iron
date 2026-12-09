@@ -364,6 +364,11 @@ export async function runBrowserWorkspacePilot(){
             check(same((await store.read()),w),'detached fixture cannot mutate primary workspace');
             const performance=await dc.readPerformanceDashboard({volumeAsOf:sample.wallMs,catalog:EXERCISES});
             check(performance.loggedVolume?.status==='ready'&&performance.loggedVolume.workingSets===4,'supplemental actual volume '+JSON.stringify(performance.loggedVolume));
+            const {reviewObservedVolume}=await import('./observed-volume.mjs');
+            const observation=reviewObservedVolume({workspace:detached,planId:dp.id,catalog:EXERCISES,asOf:sample.wallMs});
+            check(observation.status==='volume_observation_ready'&&observation.weeks[0].workingSets===4&&observation.comparableWeeks===0,'supplemental counted but not a controlled dose exposure '+JSON.stringify(observation).slice(0,2000));
+            const extraHistory=await dc.readHistory({filter:{planId:dp.id}});
+            check(extraHistory.status==='training_history_ready'&&extraHistory.workouts[0].rows.some(r=>r.manualSupplementalSet&&r.status==='performed'&&r.actual.load===40),'supplemental exact verified history');
             console.log('M3E_LIVE_SET_ADDITION',JSON.stringify({actualToolbar:true,review:true,cancel:true,added:true,removed:true,coldReplay:true,receipt:true,originalSets:3,extraSets:1,actualVolume:4,sourceUnchanged:true}));
             // Each manual technique gets its own independent cloned active
             // baseline, not a mutation or replay of a finished live workout.

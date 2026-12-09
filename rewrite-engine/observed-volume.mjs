@@ -20,7 +20,7 @@ const identity=r=>JSON.stringify([r.dayId,r.identity.slotId,r.identity.exerciseI
         // Preserve changes in rest, but not repeated identical positions.
         working:r.observedRest.working.filter((v,i,a)=>i===0||!eq(v,a[i-1]))}:null]);
 const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&!r.mixedEquipment&&!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&
-    !r.clockInterruptedExposure&&!r.observedTechniqueAdverse&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
+    !r.supplementalSets?.length&&!r.clockInterruptedExposure&&!r.observedTechniqueAdverse&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
     r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.recordIneligible!==true&&s.rir!==null);
 
 function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},internal=false){

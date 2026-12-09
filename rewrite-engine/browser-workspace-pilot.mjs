@@ -4696,9 +4696,15 @@ export async function runBrowserWorkspacePilot(){
             let fork=await openFork(),pc=createBrowserTrainingController(fork),serial=0;
             const {openBuilderDraftStore}=await import('./browser-builder-draft.mjs'),draftStore=openBuilderDraftStore({scope:'percentage-builder-isolated-'+authoring}),
                 {compilePercentagePrescription}=await import('./percentage-prescription.mjs'),{navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
-            const prefs=automaticFixture.preferences,exerciseId='barbell_bench',name=staged?'Mounted staged GZCLP builder':'Mounted 5/3/1 builder',baseAnchor=prefs.anchors.find(a=>a.exerciseId===exerciseId);
-            const choices={name,operation:staged?'create_cycle':'create_program',preset:'auto_coach',goal:'manual',experience:staged?'advanced':prefs.experience,volumeApproach:staged?'balanced':prefs.volumeApproach,
-                split:prefs.split,count:prefs.days,minutes:120,barbellCap:prefs.barbellCap,equipment:prefs.equipment,musclePriorities:staged?{...prefs.musclePriorities,chest:'specialization'}:prefs.musclePriorities,
+            const stagedProfile={...automaticFixture.preferences,experience:'advanced',volumeApproach:'high_volume',split:'ulppl',days:5,barbellCap:2,
+                equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+                musclePriorities:{chest:'specialization',triceps:'specialization',biceps:'high',traps:'high',forearms:'high',front_delts:'maintenance'},
+                anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d2',exerciseId:'back_squat',sets:3,role:'primary_strength'},
+                    {dayId:'d3',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'},{dayId:'d5',exerciseId:'back_squat',sets:3,role:'primary_strength'}],
+                excludedExerciseIds:['conventional_deadlift','barbell_ohp'],allowBodyweight:false,allowTricepsOnLower:true,strengthStyle:'top_backoff'};
+            const prefs=staged?stagedProfile:automaticFixture.preferences,exerciseId='barbell_bench',name=staged?'Mounted staged GZCLP builder':'Mounted 5/3/1 builder',baseAnchor=prefs.anchors.find(a=>a.exerciseId===exerciseId);
+            const choices={name,operation:staged?'create_cycle':'create_program',preset:'auto_coach',goal:'manual',experience:prefs.experience,volumeApproach:prefs.volumeApproach,
+                split:prefs.split,count:prefs.days,minutes:120,barbellCap:prefs.barbellCap,equipment:prefs.equipment,musclePriorities:prefs.musclePriorities,
                 allowBodyweight:prefs.allowBodyweight,allowTricepsOnLower:prefs.allowTricepsOnLower,allowSupersets:false,includeWarmups:false,
                 automaticPairing:'none',liveAdjustmentEnabled:false,adaptiveRestEnabled:false,scheduleMode:'flexible',strengthStyle:prefs.strengthStyle,
                 phases:staged?[1,2,3,1].map(()=>({phase:'strength_accumulation',weeks:1})):[{phase:'strength_accumulation',weeks:2}],anchors:prefs.anchors.filter(a=>a!==baseAnchor),excludedExerciseIds:prefs.excludedExerciseIds};
@@ -4749,6 +4755,13 @@ export async function runBrowserWorkspacePilot(){
                     ui=makeUI();await render('staged-valid-remount');await openDraft();
                     check(same(get(),authored)&&field('Block 2 GZCLP stage').value==='2'&&field('Block 3 GZCLP stage').value==='3','all exact stages recovered');
                     await go(4);check(host.querySelector('[data-builder-choice-details]')?.textContent.includes('1 → 2 → 3 → 1'),'actual staged summary');
+                    const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+                    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+                    const normalized=normalizeBuilderChoices(draftStore.read().choices);
+                    check(normalized.status==='builder_ready','actual staged normalized intent');
+                    const exactCanonical=planAutomaticCycle({...normalized.input,catalog:EXERCISES});
+                    check(exactCanonical.status==='cycle_constructed_for_review','actual staged draft canonical feasibility '+JSON.stringify({reason:exactCanonical.reason,detail:exactCanonical.detail}).slice(0,10000));
+                    check(same(exactCanonical.proposal.weeks.map(w=>w.audit.workingSets),[123,123,125,122]),'same proven high-volume staged construction');
                     const review=async()=>{(await wait(()=>button('Review new plan'),'review staged GZCLP builder')).click();await wait(()=>button('Apply reviewed plan'),'actual audited staged proposal');};
                     await review();
                     const preview=[...host.querySelectorAll('[data-reviewed-percentage-protocol="gzclp"]')],stages=[1,2,3,1];
@@ -4761,7 +4774,9 @@ export async function runBrowserWorkspacePilot(){
                     await review();(await wait(()=>button('Apply reviewed plan'),'apply actual staged plan')).click();await wait(()=>button('Undo last settings change'),'staged plan committed');
                     const saved=await fork.read(),plan=saved.plans.find(p=>p.preferences.name===name);
                     const stageRows=plan?.weeks.map(w=>w.sessions.flatMap(s=>s.exercises).filter(e=>e.prescription.percentageProtocol?.scheme==='gzclp'));
-                    check(plan?.kind==='cycle'&&plan.weeks.length===4&&plan.weeks.every(w=>w.audit.status==='pass')&&stageRows.every(a=>a.length===1)&&
+                    check(plan?.kind==='cycle'&&plan.weeks.length===4&&plan.weeks.every(w=>w.audit.status==='pass'&&w.sessions.length===5)&&
+                        same(plan.weeks.map(w=>w.audit.workingSets),exactCanonical.proposal.weeks.map(w=>w.audit.workingSets))&&stageRows.every(a=>a.length===1)&&
+                        plan.weeks.every(w=>prefs.anchors.filter(a=>a.exerciseId!==exerciseId).every(a=>w.sessions.flatMap(s=>s.exercises).some(e=>e.slotId===a.dayId+':'+a.exerciseId&&e.sets===a.sets)))&&
                         same(stageRows.map(a=>[a[0].prescription.percentageProtocol.stage,a[0].sets]),[[1,5],[2,6],[3,10],[1,5]])&&
                         same(plan.preferences.anchors.find(a=>a.percentage?.scheme===authoring),authored)&&
                         (await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready'&&same(saved.plans.filter(p=>p.id!==plan.id),before.plans)&&
@@ -4770,7 +4785,7 @@ export async function runBrowserWorkspacePilot(){
                     (await wait(()=>button('Undo last settings change'),'undo staged creation')).click();await wait(()=>!button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','staged creation undo settled');
                     check(same((await fork.read()).plans,before.plans)&&same((await fork.read()).finishedWorkouts,before.finishedWorkouts),'staged creation exact undo');
                     stagedPercentageBuilderEvidence={actual:true,stages,sets:[5,6,10,5],invalidSequenceRefused:true,invalidDraftRetained:true,validDraftRetained:true,
-                        exactTables:4,auditedWeeks:4,cancel:true,commit:true,recipeReady:true,coldReplay:true,undo:true,historyUnchanged:true};
+                        exactTables:4,auditedWeeks:4,weeklySets:plan.weeks.map(w=>w.audit.workingSets),ordinaryLiftsRetained:true,cancel:true,commit:true,recipeReady:true,coldReplay:true,undo:true,historyUnchanged:true};
                     console.log('M3E_STAGED_PERCENTAGE_BUILDER',JSON.stringify(stagedPercentageBuilderEvidence));
                 }else{
                 ui=makeUI();await render('percentage-builder-remount');await openDraft();

@@ -3899,6 +3899,25 @@ export async function runBrowserAutoCoachPilot(){
                     Number(host.querySelector('[data-performance-last-verified]')?.dataset.performanceLastVerified)===recentScopes.selected.lastVerifiedAt&&same(after,await store.read()),
                     'scope order preserves selection, actual timestamps, records and source');
                 libraryDoseEvidence.progressScopeRecency={exactOrder:true,selectionPreserved:true,recordsPreserved:true,readOnly:true};
+                // Inspect real replay-verified chart points without writing the workspace.
+                const evidence=recentScopes.strengthEvidence;
+                check(evidence.length>0,'verified strength chart has actual exposures');
+                const chart=await wait(()=>host.querySelector('[data-strength-evidence-chart]'),'actual strength evidence chart');
+                const chartRows=()=>[...chart.querySelectorAll('[data-strength-chart-row]')].map(e=>({id:e.dataset.strengthChartRow,value:Number(e.dataset.estimate),at:Number(e.dataset.completedAt)}));
+                const exactChartRows=points=>points.map(p=>({id:p.workoutId,value:p.estimated1RM,at:p.completedAt}));
+                check(same(chartRows(),exactChartRows(evidence)),'chart table exact controller values and timestamps');
+                const chooseChart=(field,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));};
+                const inspect=chart.querySelector('[data-strength-chart-inspect]');
+                chooseChart(inspect,evidence[0].workoutId);
+                await wait(()=>{const row=chart.querySelector('[data-strength-chart-selected]');return row?.dataset.strengthChartSelected===evidence[0].workoutId&&Number(row.dataset.strengthChartValue)===evidence[0].estimated1RM&&Number(row.dataset.strengthChartAt)===evidence[0].completedAt;},'inspect exact first exposure');
+                const chartWindow=chart.querySelector('[data-strength-chart-window]');
+                chooseChart(chartWindow,'1');
+                await wait(()=>same(chartRows(),exactChartRows(evidence.slice(-1)))&&chart.querySelector('[data-strength-chart-selected]')?.dataset.strengthChartSelected===evidence.at(-1).workoutId,'latest exposure filter and valid inspection');
+                chooseChart(chartWindow,'all');
+                await wait(()=>same(chartRows(),exactChartRows(evidence)),'restore all available exact exposures');
+                check(host.querySelector('[data-performance-scope]').value===flexScope&&same([...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent),recordTexts)&&same(after,await store.read()),'chart inspection and filtering preserve selected scope, best records and entire workspace');
+                libraryDoseEvidence.strengthChart={actualExposures:evidence.length,exactValues:true,inspection:true,latestWindow:true,allRestored:true,scopePreserved:true,readOnly:true};
+                console.log('M3E_STRENGTH_CHART_INSPECTION',JSON.stringify(libraryDoseEvidence.strengthChart));
                 // Actual original preference bytes; no synthetic workout or
                 // chart record. Unknown original IDs remain explicit.
                 const pinAPI=await import('/modules/original-you-settings.js');

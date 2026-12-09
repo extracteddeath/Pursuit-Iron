@@ -1173,20 +1173,31 @@ function WorkoutCompletionSummary({performance,onDismiss}){
         action('Dismiss summary',onDismiss,false,'tonal'));
 }
 function StrengthEvidenceChart({points,unit}){
+    const [windowSize,setWindowSize]=useState('all'),[inspected,setInspected]=useState(null);
     if(!points.length)return h('p',null,'No eligible strength estimates yet.');
-    const values=points.map(p=>p.estimated1RM/100);
+    const visible=windowSize==='all'?points:points.slice(-Number(windowSize));
+    const chosen=visible.find(p=>p.workoutId===inspected)??visible.at(-1);
+    const values=visible.map(p=>p.estimated1RM/100);
     const low=Math.min(...values),high=Math.max(...values),span=high-low||1;
-    const x=i=>points.length===1?160:20+280*i/(points.length-1);
+    const x=i=>visible.length===1?160:20+280*i/(visible.length-1);
     const y=value=>high===low?65:108-86*(value-low)/span;
-    return h('div',null,
-        h('svg',{viewBox:'0 0 320 130',width:'100%',role:'img','aria-label':'Estimated one-rep max across recorded exposures, '+unit},
+    const date=p=>new Date(p.completedAt).toLocaleDateString();
+    return h('div',{'data-strength-evidence-chart':true},
+        h('label',null,'Chart exposures',h(UiField,{as:'select',value:windowSize,'data-strength-chart-window':true,onChange:e=>{setWindowSize(e.target.value);setInspected(null);}},
+            [['all','All available exposures'],['20','Latest 20'],['10','Latest 10'],['5','Latest 5'],['1','Latest exposure']].map(([id,title])=>h('option',{key:id,value:id},title)))),
+        h('p',{'data-strength-chart-count':visible.length},'Showing '+visible.length+' of '+points.length+' available exposures. Horizontal spacing represents exposure order, not elapsed time.'),
+        h('svg',{viewBox:'0 0 320 130',width:'100%',role:'img','aria-label':'Estimated one-rep max across selected recorded exposures, '+unit},
             h('path',{d:'M20 15 V108 H300',stroke:'currentColor',opacity:.25,fill:'none'}),
             h('polyline',{points:values.map((v,i)=>x(i)+','+y(v)).join(' '),stroke:'currentColor',strokeWidth:2,fill:'none'}),
-            values.map((v,i)=>h('circle',{key:i,cx:x(i),cy:y(v),r:3,fill:'currentColor'}))),
-        h('p',null,'First: '+recordValue('estimated1RM',points[0].estimated1RM,unit)+' · Latest: '+recordValue('estimated1RM',points.at(-1).estimated1RM,unit)),
+            values.map((v,i)=>h('circle',{key:visible[i].workoutId,cx:x(i),cy:y(v),r:visible[i].workoutId===chosen.workoutId?5:3,fill:'currentColor'}))),
+        h('label',null,'Inspect exposure',h(UiField,{as:'select',value:chosen.workoutId,'data-strength-chart-inspect':true,onChange:e=>setInspected(e.target.value)},
+            visible.map((p,i)=>h('option',{key:p.workoutId,value:p.workoutId},(i+1)+'. '+date(p)+' · '+recordValue('estimated1RM',p.estimated1RM,unit))))),
+        h('p',{role:'status','data-strength-chart-selected':chosen.workoutId,'data-strength-chart-value':chosen.estimated1RM,'data-strength-chart-at':chosen.completedAt},
+            date(chosen)+' · '+recordValue('estimated1RM',chosen.estimated1RM,unit)+' estimated 1RM'),
+        h('p',null,'First: '+recordValue('estimated1RM',visible[0].estimated1RM,unit)+' · Latest: '+recordValue('estimated1RM',visible.at(-1).estimated1RM,unit)),
         h('details',null,h('summary',null,'View exact chart values'),
-            h('ul',null,points.map(p=>h('li',{key:p.workoutId},
-                new Date(p.completedAt).toLocaleDateString()+' · '+recordValue('estimated1RM',p.estimated1RM,unit))))));
+            h('ul',null,visible.map(p=>h('li',{key:p.workoutId,'data-strength-chart-row':p.workoutId,'data-estimate':p.estimated1RM,'data-completed-at':p.completedAt},
+                date(p)+' · '+recordValue('estimated1RM',p.estimated1RM,unit))))));
 }
 function ChartPinOrder({prefs,scopes,busy,onSave}){
     const [draft,setDraft]=useState(null),[choice,setChoice]=useState(''),[notice,setNotice]=useState('');
@@ -1264,7 +1275,7 @@ function PerformancePanel({dashboard,busy,onScope,favorites=[],favoriteReview,lo
                     h('div',{key:m},h('dt',null,recordMetric(m,s.unit)),h('dd',null,recordValue(m,r.value,s.unit)))))))),
         s&&section('Estimated strength trend',h('div',null,
             h('p',null,'Epley estimate from actual performed sets of 1–10 reps, not a tested maximum. Showing '+d.strengthEvidence.length+' of '+d.strengthEvidenceTotal+' exposures.'),
-            h(StrengthEvidenceChart,{points:d.strengthEvidence,unit:s.unit}))),
+            h(StrengthEvidenceChart,{key:s.id,points:d.strengthEvidence,unit:s.unit}))),
         s&&section('Record improvements',h('div',null,
             h('p',null,'Showing '+d.events.length+' of '+d.eventTotal+' verified improvements.'),
             !d.events.length&&h('p',null,'No verified improvements beyond the initial baseline yet.'),

@@ -52,6 +52,22 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status!=='training_selection_ready')return result;
             preview=null;planReview=null;lastCommit=null;legacyReview=null;selected=planId;return read();
         }),
+        // Inspect saved prescriptions without changing selection or its undo
+        // transaction. ReadView is the existing authoritative read projection.
+        readLibraryPlan:({workspaceRevision,planId}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('LIBRARY_PREVIEW_STALE_OR_ACTIVE');
+            const entry=current.library.find(p=>p.id===planId);
+            if(!entry)return refuse('LIBRARY_PLAN_NOT_FOUND');
+            const result=await controller.readView({planId,today:today()});
+            if(result.status!=='training_view_ready')return result;
+            const after=await read();
+            if(after.workspaceRevision!==workspaceRevision||after.selectedPlanId!==current.selectedPlanId||after.selectionLocked||
+                result.workspaceRevision!==workspaceRevision||result.plan.id!==planId||result.planRevision!==entry.revision)
+                return refuse('LIBRARY_PREVIEW_STALE_OR_ACTIVE');
+            return {status:'library_plan_ready',workspaceRevision,planId,plan:result.plan,nextSession:result.nextSession};
+        }),
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.

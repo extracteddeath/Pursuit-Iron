@@ -2675,6 +2675,24 @@ function CycleBlockList({blocks,currentWeekId,busy,onOpen}){
 // supply observed volume. No adaptation or prescription is computed here.
 // Historical blocks are immutable completed weeks in the existing plan
 // read model. Their inspector never makes them a current editable week.
+function LibraryPlanPreview({preview,busy,onClose}){
+    const {plan,nextSession}=preview;
+    const historical=(plan.archivedBlocks??[]).flatMap(b=>b.weeks);
+    const weeks=[...historical,...plan.weeks];
+    const [weekId,setWeekId]=useState(nextSession?.weekId??plan.weeks[0]?.id??weeks[0]?.id);
+    const week=weeks.find(w=>w.id===weekId);
+    return h('div',{'data-library-preview':plan.id,'data-library-preview-revision':preview.workspaceRevision},
+        h('h3',null,plan.preferences?.name??plan.name??plan.id),
+        h('p',{className:'wpb-rewrite-support'},'Saved prescriptions only. Previewing this program does not switch training, start a workout or change your undo history.'),
+        nextSession&&h('p',{'data-library-next-week':nextSession.weekId,'data-library-next-day':nextSession.session.dayId},'Next planned workout: Week '+nextSession.absoluteWeek+' · '+sessionName(nextSession.session)),
+        !nextSession&&h('p',null,'No next workout in the saved schedule.'),
+        h('label',null,'Preview training week',h(UiField,{as:'select',value:weekId??'',disabled:busy,'data-library-preview-week':true,onChange:e=>setWeekId(e.target.value)},
+            weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+(historical.includes(w)?' · Archived':' · '+label(w.status)))))),
+        week&&h('div',{'data-library-preview-roster':week.id},
+            h('p',null,week.audit?.status==='pass'?week.audit.workingSets+' planned working sets':'Planned set audit not available'),
+            h(ReviewedWeekRoster,{key:week.id,week,plan})),
+        action('Close program preview',onClose,busy,'text'));
+}
 function ArchivedBlockInspector({block,plan}){
     const [weekId,setWeekId]=useState(block.weeks[0]?.id);
     const week=block.weeks.find(w=>w.id===weekId)??block.weeks[0];
@@ -3336,7 +3354,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),[planSessionDetail,setPlanSessionDetail]=useState(null),[railSlot,setRailSlot]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),[volumeCandidates,setVolumeCandidates]=useState(null),
-        [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),[libraryExactId,setLibraryExactId]=useState(null),[libraryMode,setLibraryMode]=useState('all'),[libraryStatus,setLibraryStatus]=useState('all'),[libraryOrder,setLibraryOrder]=useState('saved'),
+        [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),[libraryExactId,setLibraryExactId]=useState(null),[libraryMode,setLibraryMode]=useState('all'),[libraryStatus,setLibraryStatus]=useState('all'),[libraryOrder,setLibraryOrder]=useState('saved'),[libraryPreview,setLibraryPreview]=useState(null),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),[historyReceiptRepair,setHistoryReceiptRepair]=useState(null),[performanceReturn,setPerformanceReturn]=useState(null),
@@ -3545,7 +3563,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setSettingsQuery('');settingsReturnFocus.current=null;setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);setArchivedNoteInventory(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
-        setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryOrder('saved');
+        setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryOrder('saved');setLibraryPreview(null);
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setHistoryReceiptRepair(null);setPerformanceReturn(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(readRestVibrationPreference());setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
@@ -3816,7 +3834,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setPerformanceReturn(null);
         if(!retainSettingsSearch){setSettingsQuery('');settingsReturnFocus.current=null;}
         setGlobalSearchOpen(false);setExerciseSearchTarget(null);setSettingsFocus(focus);
-        setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setCalculator(null);
+        setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryPreview(null);setCalculator(null);
         setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);setHistoryReceiptRepair(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
         if(name==='History'&&screen){
@@ -3839,7 +3857,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         changePage('History',null,workoutId);
         setPerformanceReturn({page,scopeId,workoutId});
     };
-    const select=id=>run(()=>session.select(id),result=>{if(result.status!=='training_screen_ready')return;setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
+    const inspectLibraryPlan=id=>{
+        if(!screen||busy||screen.selectionLocked)return;
+        setLibraryPreview(null);
+        return run(()=>session.readLibraryPlan({workspaceRevision:screen.workspaceRevision,planId:id}),
+            result=>setLibraryPreview(result.status==='library_plan_ready'?result:null));
+    };
+    const select=id=>run(()=>session.select(id),result=>{if(result.status!=='training_screen_ready')return;setLibraryPreview(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
         setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);setArchivedReview(null);setArchivedLoads({});
     });
@@ -4271,7 +4295,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 selectedPlan&&h('div',{className:'wpb-rewrite-current-plan'},
                     h('div',{'data-active-program-id':selectedPlan.id},h('strong',{'data-active-program-name':true},selectedPlan.name),
                         h('p',null,(selectedPlan.split?label(selectedPlan.split)+' · ':'')+selectedPlan.weeks+' weeks')),
-                    screen.library.length>1&&action(libraryOpen?'Close programs':'Switch program',()=>{setLibraryOpen(!libraryOpen);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');},
+                    screen.library.length>1&&action(libraryOpen?'Close programs':'Switch program',()=>{setLibraryOpen(!libraryOpen);setLibraryPreview(null);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');},
                         busy||screen.selectionLocked,'tonal',{'aria-expanded':libraryOpen})),
                 libraryExpanded&&h('div',{'data-program-chooser':true,className:'wpb-rewrite-program-chooser'},
                     screen.library.length>1&&h('div',null,
@@ -4289,7 +4313,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('p',{role:'status',className:'wpb-rewrite-support'},listedPlans.length+' of '+screen.library.length+' programs')),
                     listedPlans.map(p=>h('div',{key:p.id,'data-library-plan':p.id},h(UiChoice,{selected:p.id===screen.selectedPlanId,disabled:busy||screen.selectionLocked,
                         className:'wpb-rewrite-program-option',onClick:()=>select(p.id)},p.name),
-                        h('p',{className:'wpb-rewrite-support','data-library-plan-progress':true},libraryModeName(p)+' · '+p.completedWeeks+' of '+p.weeks+' current weeks complete · '+libraryStatusName(p)))),
+                        h('p',{className:'wpb-rewrite-support','data-library-plan-progress':true},libraryModeName(p)+' · '+p.completedWeeks+' of '+p.weeks+' current weeks complete · '+libraryStatusName(p)),
+                        action('Preview program',()=>inspectLibraryPlan(p.id),busy||screen.selectionLocked,'text',{'data-preview-library-plan':p.id,'aria-label':'Preview program '+p.name}),
+                        libraryPreview?.planId===p.id&&libraryPreview.workspaceRevision===screen.workspaceRevision&&!screen.selectionLocked&&
+                            h(LibraryPlanPreview,{key:p.id+':'+p.revision,preview:libraryPreview,busy,onClose:()=>setLibraryPreview(null)}))),
                     !listedPlans.length&&h('p',null,'No matching programs.')))),
         screen&&page==='Home'&&screen.library?.length===0&&section('Start training',h('div',null,
             h('p',null,'Create your first training plan, configure your gym, or restore a compatible backup.'),

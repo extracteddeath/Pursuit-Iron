@@ -1931,9 +1931,34 @@ export async function runBrowserWorkspacePilot(){
             (await waitOrder(()=>orderButton('Clear program filters'),'reset ordering and status')).click();
             await waitOrder(()=>same(idsInOrder(),exactLibrary.map(p=>p.id))&&orderChoice.value==='saved','original saved order restored');
             check(same(orderBefore,await store.read()),'program order and filters never change selected plan or workspace');
+            const other=orderBefore.plans.find(p=>p.id!==orderPlan.id&&p.weeks.length>0);
+            check(!!other,'inactive program preview fixture exists');
+            const stale=await orderSession.readLibraryPlan({workspaceRevision:orderBefore.revision-1,planId:other.id});
+            check(stale.reason==='LIBRARY_PREVIEW_STALE_OR_ACTIVE','stale library preview refused');
+            const missing=await orderSession.readLibraryPlan({workspaceRevision:orderBefore.revision,planId:'missing-preview-plan'});
+            check(missing.reason==='LIBRARY_PLAN_NOT_FOUND','unknown library plan refused');
+            const previewButton=[...chooser.querySelectorAll('[data-preview-library-plan]')].find(b=>b.dataset.previewLibraryPlan===other.id);
+            check(!!previewButton&&!previewButton.disabled,'actual inactive preview action');previewButton.click();
+            const inspected=await waitOrder(()=>{const p=chooser.querySelector('[data-library-preview]');return p?.dataset.libraryPreview===other.id&&orderHost.querySelector('main')?.getAttribute('aria-busy')==='false'&&p;},'inactive program preview mounted');
+            check(Number(inspected.dataset.libraryPreviewRevision)===orderBefore.revision,'preview exact revision');
+            const previewWeeks=[...(other.archivedBlocks??[]).flatMap(b=>b.weeks),...other.weeks];
+            const picker=inspected.querySelector('[data-library-preview-week]');
+            check(same([...picker.options].map(o=>o.value),previewWeeks.map(w=>w.id)),'exact preview week options');
+            for(const week of [previewWeeks[0],previewWeeks.at(-1)]){
+                await chooseFilter(picker,week.id);
+                const roster=await waitOrder(()=>{const p=inspected.querySelector('[data-library-preview-roster]');return p?.dataset.libraryPreviewRoster===week.id&&p;},'preview exact week');
+                check(same([...roster.querySelectorAll('[data-reviewed-day]')].map(e=>e.dataset.reviewedDay),week.sessions.map(s=>s.dayId)),'exact preview day order');
+                check(same([...roster.querySelectorAll('[data-reviewed-slot]')].map(e=>[e.dataset.reviewedSlot,e.dataset.reviewedExercise]),week.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId]))),'exact preview exercise identities');
+                const rows=[...roster.querySelectorAll('[data-reviewed-core]')];
+                check(rows.every((r,i)=>r.textContent.includes(week.sessions.flatMap(s=>s.exercises)[i].sets+' working sets')),'exact preview working sets');
+            }
+            check(same(orderBefore,await store.read()),'preview retains selected plan, all prescriptions, history and undo');
+            (await waitOrder(()=>orderButton('Close program preview'),'close program preview')).click();
+            await waitOrder(()=>!chooser.querySelector('[data-library-preview]'),'preview closed');
+            check(same(orderBefore,await store.read()),'closing preview read only');
             (await waitOrder(()=>orderButton('Close programs'),'close program library')).click();
             check(same(orderBefore,await store.read()),'program filtering is read only');
-            programLibraryEvidence={mode:true,status:true,progress:true,readOnly:true,plans:orderBefore.plans.length,order:{name:true,currentFirst:true,remaining:true,combined:true,restored:true}};
+            programLibraryEvidence={mode:true,status:true,progress:true,readOnly:true,plans:orderBefore.plans.length,order:{name:true,currentFirst:true,remaining:true,combined:true,restored:true},preview:{actual:true,exactWeeks:true,exactRoster:true,workingSets:true,staleRefused:true,unknownRefused:true,closed:true,readOnly:true}};
             const originalName=orderPlan.preferences.name??orderPlan.name??orderPlan.id,newName='Reviewed program name';
             const submitName=async()=>{const panel=await waitOrder(()=>orderHost.querySelector('[data-program-name-editor]'),'name editor');panel.open=true;
                 const field=panel.querySelector('input[name="programName"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,newName);

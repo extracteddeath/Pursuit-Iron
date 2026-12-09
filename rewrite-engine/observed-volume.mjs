@@ -72,7 +72,7 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},interna
             }))return fail('ACTUAL_ROSTER_MISMATCH',w.id);
             receipts.push(...actual);
             rows.push({dayId:session.dayId,exercises:session.exercises.map(e=>({slotId:e.slotId,
-                exerciseId:e.exerciseId,sets:bySlot.get(e.slotId).flatMap(r=>r.sets).filter(s=>s.status==='performed').length}))
+                exerciseId:e.exerciseId,sets:bySlot.get(e.slotId).flatMap(r=>[...r.sets,...(r.supplementalSets??[])]).filter(s=>s.status==='performed').length}))
                 .filter(e=>e.sets>0)});
         }
         const stored=storedByWeek.get(w.id)??[];

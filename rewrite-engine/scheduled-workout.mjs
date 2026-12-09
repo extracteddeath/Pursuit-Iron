@@ -25,7 +25,7 @@ import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.m
 import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -819,11 +819,9 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
     const validated=reviewLiveExerciseAddition(c.state,review);
     return validated.status==='live_exercise_addition_ready'?review:fail(validated.reason);
 }
-// Read-only first-stage review for one supplemental ordinary working set.
-// Reuse the existing audited productive-session, exact gym, injury and
-// replay gates. No event is admitted by this function; a future commit
-// authority must reconstruct this proposal and account for its distinct
-// progression exposure before enabling the original Add set control.
+// Scheduled authority for one supplemental ordinary working set. Recompute
+// the complete audit and exact stock at commit; replay independently checks
+// the approved event and preserves the original prescribed exposure.
 export function reviewScheduledLiveSetAddition(workspace,request){
     const c=liveAdditionContext(workspace,request),q=request?.choice;
     if(c.status!=='live_addition_context_ready')return c;
@@ -862,12 +860,15 @@ export function reviewScheduledLiveSetAddition(workspace,request){
     if(!int(target.reps,1,100)||!int(target.rir,1,10))return fail('SUPPLEMENTAL_SET_TARGET_UNRESOLVED');
     const after=auditFixedSwapWeek(candidate,c.auditCatalog);
     if(after?.status!=='pass'||after.workingSets!==before.workingSets+1)return fail('SUPPLEMENTAL_SET_DOSE_OR_TIME_REFUSED',after);
-    return {status:'live_set_addition_preview',policyVersion:'manual-supplemental-set-v1',
+    const review={status:'live_set_addition_review',policyVersion:'manual-supplemental-set-v1',
         workspaceRevision:workspace.revision,workoutRevision:c.state.revision,workoutId:c.state.workoutId,
-        slotId:q.slotId,baseRowId:base.id,identity:structuredClone(base.identity),target,
-        audit:{beforeSets:before.workingSets,afterSets:after.workingSets,
-            beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===day.dayId).seconds},
-        mayAutoApply:false,executionAvailable:false};
+        slotId:q.slotId,baseRowId:base.id,identity:structuredClone(base.identity),target,inventory:structuredClone(b.binding.inventory),
+        audit:{beforeSets:before.workingSets,afterSets:after.workingSets,activeSeconds:row.activeSeconds,
+            beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===day.dayId).seconds,
+            maximumSeconds:c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds},
+        mayAutoApply:false};
+    const valid=reviewLiveSetAddition(c.state,review);
+    return valid.status==='live_set_addition_ready'?review:fail(valid.reason);
 }
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
@@ -900,6 +901,12 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(event.type==='edit_live_sequence'&&event.sequenceChange?.action==='add_superset'){
         const reviewed=reviewLiveSequence(state,event.sequenceChange,EXERCISES);
         if(reviewed.status!=='live_sequence_review'||event.approved!==true)return fail(reviewed.reason??'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
+    }
+    if(event.type==='add_live_set'){
+        const reviewed=reviewScheduledLiveSetAddition(workspace,{expectedWorkspaceRevision:workspace.revision,
+            expectedRevision:state.revision,choice:{slotId:event.review?.slotId}});
+        if(reviewed.status!=='live_set_addition_review'||event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(event.review))
+            return fail(reviewed.reason??'EXACT_SUPPLEMENTAL_SET_APPROVAL_REQUIRED',reviewed);
     }
     if(event.type==='add_live_exercise'){
         const reviewed=reviewScheduledLiveExerciseAddition(workspace,{expectedWorkspaceRevision:workspace.revision,

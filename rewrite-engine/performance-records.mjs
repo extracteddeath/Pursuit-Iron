@@ -49,7 +49,7 @@ function valid(r){
 const plateauEligible=r=>validProgressionContext(r.progressionContext)&&r.progressionContext.sets===r.plannedWorkingSets&&['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification'].includes(r.progressionContext.phase)&&
     !r.progressionContext.straightCurve&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&
     !r.mixedEquipment&&!r.clockInterruptedExposure&&!r.temporarySession&&!r.temporaryLoad&&!r.interruptionReturn&&!r.shortened&&!r.timeLimitedSession&&!r.observedTechniqueAdverse&&
-    r.sets.every(s=>s.status==='performed'&&!bad(s)&&!s.nonComparable&&s.rir!==null);
+    !r.supplementalSets?.length&&r.sets.every(s=>s.status==='performed'&&!bad(s)&&!s.nonComparable&&s.rir!==null);
 const standard=['heaviestLoad','totalLoadVolume','highestSetVolume','totalReps','estimated1RM','workingSets'];
 function compare(a,b){
     const am=metrics(a.sets),bm=metrics(b.sets);
@@ -102,6 +102,7 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4,includeSt
         const g=groups.get(id)??{scope:scope(r),workoutId:r.workoutId,completedAt:r.completedAt,sets:[]};
         if(g.completedAt!==r.completedAt)return {status:'performance_unresolved',reason:'AMBIGUOUS_WORKOUT_TIME'};
         g.sets.push(...r.sets.filter(s=>s.status==='performed'&&!bad(s)));
+        for(const e of r.supplementalSets??[])if(e.status==='performed'&&e.actual&&!bad(e.actual))g.sets.push({...e.actual,position:e.position,status:'performed'});
         groups.set(id,g);
         const k=stream(r),slot=continuitySlot(r),last=lastStreams.get(slot);
         if(last&&last!==k){streams.delete(last);plateaus.delete(last);}

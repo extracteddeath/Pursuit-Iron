@@ -314,3 +314,27 @@ test('live added exercise replays separately, preserves issuance and publishes m
     assert.equal(result.status,'receipts_ready');assert.equal(receipt.plannedWorkingSets,2);assert.deepEqual(receipt.identity,i);
     assert.equal(receipt.progressionContext,undefined);assert.ok(receipt.sets.every(r=>r.status==='performed'&&r.load===25&&r.nonComparable===true));
 });
+
+
+test('reviewed supplemental set executes, removes pending work, cold replays and preserves original progression receipt',()=>{
+    let s=issueWorkout({workoutId:'supplemental-fixture',planRevision:'plan-1',issuedAt:1000,
+        exercises:[{identity:identity('a'),unit:'lb',role:'hypertrophy_isolation',targets:[target(),target()]}]}).state;
+    for(const row of s.rows)s=apply(s,'complete',{rowId:row.id,actual:actual(35,12,2)});
+    const original=structuredClone(s),proposal=()=>({status:'live_set_addition_review',policyVersion:'manual-supplemental-set-v1',
+        workoutId:s.workoutId,workoutRevision:s.revision,slotId:'a',baseRowId:s.rows[1].id,identity:identity('a'),
+        target:{load:35,reps:8,rir:2,unit:'lb',restSeconds:90},inventory:{kind:'exact',unit:'lb',loads:[30,35,40]},
+        audit:{beforeSets:2,afterSets:3,activeSeconds:35,beforeSeconds:205,afterSeconds:330,maximumSeconds:600}});
+    assert.equal(reduceWorkout(s,event(s,'add_live_set',{review:proposal()})).reason,'EXPLICIT_SUPPLEMENTAL_SET_APPROVAL_REQUIRED');
+    const forged=proposal();forged.target.load=40;
+    assert.equal(reduceWorkout(s,event(s,'add_live_set',{review:forged,approved:true})).reason,'SUPPLEMENTAL_SET_EXACT_STOCK_REQUIRED');
+    s=apply(s,'add_live_set',{review:proposal(),approved:true});
+    assert.deepEqual(s.rows.slice(0,2),original.rows);assert.equal(s.rows[2].manualSupplementalSet,true);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+    assert.equal(reduceWorkout(s,event(s,'undo',{rowId:s.rows[1].id})).reason,'SUPPLEMENTAL_SET_PROTECTS_BASE');
+    s=apply(s,'remove_live_set',{rowId:s.rows[2].id,approved:true});assert.deepEqual(s.rows,original.rows);
+    s=apply(s,'add_live_set',{review:proposal(),approved:true});s=apply(s,'complete',{rowId:s.rows[2].id,actual:actual(35,8,1)});
+    assert.equal(reduceWorkout(s,event(s,'remove_live_set',{rowId:s.rows[2].id,approved:true})).reason,'ONLY_PENDING_SUPPLEMENTAL_SET_CAN_BE_REMOVED');
+    s=apply(s,'finish');assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+    const receipt=workoutReceipts(s).receipts[0];assert.equal(receipt.plannedWorkingSets,2);assert.equal(receipt.sets.length,2);
+    assert.equal(receipt.supplementalSets[0].actual.reps,8);assert.equal(receipt.supplementalSets[0].position,3);
+});

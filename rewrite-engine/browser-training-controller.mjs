@@ -15,7 +15,7 @@ import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewPlateLoading,resolveLoadInventory} from './load-inventory.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
-import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote} from './training-notes.mjs';
+import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote,readArchivedExerciseNotes} from './training-notes.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
@@ -759,6 +759,17 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const feedback=performed.map(r=>({...r,event:clone(index.latest.get(JSON.stringify([workoutId,r.slotId]))??null)}));
             return {status:'workout_notes_ready',workspaceRevision:w.revision,workoutId,exerciseId,scope,exercises,
                 notes:notes.notes,feedback,finished:state.status==='finished'};
+        },
+        async readExerciseNotes({exerciseId}={}){
+            const w=await store.read(),profile=trainingProfileIndex(w.profileEvents);
+            if(profile.status!=='training_profile_index_ready')return profile;
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            if(!EXERCISES.some(e=>e.id===exerciseId)&&!profile.customExercises.some(e=>e.exerciseId===exerciseId))return refused('NOTE_EXERCISE_UNAVAILABLE');
+            const scope={kind:'exercise',exerciseId},notes=readTrainingNotes(w,scope);
+            if(notes.status!=='training_notes_ready')return notes;
+            const archived=await readArchivedExerciseNotes(w,exerciseId);
+            return {status:'exercise_notes_ready',workspaceRevision:w.revision,exerciseId,scope,notes:notes.notes,activeWorkout:!!w.activeWorkout,
+                archived:archived.status==='archived_exercise_notes_ready'?archived.reference:null,archiveIssue:archived.status!=='archived_exercise_notes_ready'?archived.reason:null};
         },
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},

@@ -27,7 +27,7 @@ jobs:
           node verification/b991-workout-program-header-test.mjs
           node verification/b965-workout-shell-layout-owner-test.mjs
           node verification/b1000-workout-controls-test.mjs
-          node --test rewrite-engine/training-profile.test.mjs rewrite-engine/session-runtime.test.mjs rewrite-engine/browser-builder-draft.test.mjs
+          node --test rewrite-engine/training-profile.test.mjs rewrite-engine/training-notes.test.mjs rewrite-engine/session-runtime.test.mjs rewrite-engine/browser-builder-draft.test.mjs
           node --test --test-name-pattern='manual exercise order|manual program rest edit|manual program prescription edit|workout review preferences|manual program progression selection|reviewed program name' rewrite-engine/plan-operations.test.mjs
           node --test --test-name-pattern='manual Drop and Myo' rewrite-engine/technique-runtime.test.mjs
           node --test --test-name-pattern='planned custom exercise scoped catalog|supplemental set preview' rewrite-engine/scheduled-workout.test.mjs

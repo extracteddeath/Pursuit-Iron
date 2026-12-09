@@ -89,7 +89,7 @@ try{
                 ]:[];
                 const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:archive,drafts:{},custom:[],
                     pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,goals,
-                    ...(route==='reviewed-programming'?{bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
+                    ...(route==='reviewed-programming'?{exNotes:Object.fromEntries(EXERCISES.map(e=>[e.id,'Original cue for '+e.id])),exSetup:Object.fromEntries(EXERCISES.map(e=>[e.id,{seat:'4',old_field:'Unmapped original'}])),bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
                     activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
                         limitUnit:'lb',limits:{machine:200},barWeights:{unit:'lb'},platePairs:{lb:{5:2,25:1}},
                         machineVariants:{'seated-curl':{defaultId:'saved-curl-A',legacyHistoryMachineId:'saved-curl-A',
@@ -1190,6 +1190,42 @@ try{
                     assert.deepEqual(await snapshot(),gymAfter);
                     console.log('M3E_GYM_SECTIONS_ACCEPTANCE',JSON.stringify({sections:['details','loads','machines','plates'],geometry,oneVisible:true,formDraftRetained:true,cancel:true,reviewedCommit:true,offline:true,plateReadOnly:true,historyUnchanged:true}));
                 }finally{await page.setOfflineMode(false);}
+
+                // Read exact incumbent note/setup, stage a new note without
+                // writing, discard, then save via the existing note journal.
+                await navigate(page,'Exercises');
+                await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                const notesBefore=await snapshot();
+                await click('Load exercise notes');await visible('[data-archived-exercise-note]');
+                const originalNote=JSON.parse(raw).exNotes[exerciseId];
+                assert.ok((await page.$eval('[data-archived-exercise-note]',el=>el.textContent)).includes(originalNote));
+                assert.ok((await page.$eval('[data-archived-exercise-note]',el=>el.textContent)).includes('Unmapped original'));
+                assert.deepEqual(await snapshot(),notesBefore);
+                await click('Copy original pinned note to draft');await visible('[data-archived-note-draft]');
+                assert.equal(await page.$eval('[data-library-exercise-notes] [data-note-form="new"] textarea',el=>el.value),originalNote);
+                assert.equal(await page.$eval('[data-library-exercise-notes] [data-note-form="new"] input[name="pinned"]',el=>el.checked),true);
+                assert.deepEqual(await snapshot(),notesBefore);
+                await click('Discard copied note draft');await page.waitForSelector('[data-archived-note-draft]',{hidden:true});
+                assert.deepEqual(await snapshot(),notesBefore);
+                await click('Copy original pinned note to draft');await visible('[data-archived-note-draft]');
+                await click('Save note');await visible('[data-library-saved-note]');
+                await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                const notesAfter=await snapshot(),newNote=notesAfter.workspace.trainingNotes.at(-1);
+                assert.deepEqual(newNote.scope,{kind:'exercise',exerciseId});assert.equal(newNote.text,originalNote);assert.equal(newNote.pinned,true);
+                assert.equal(notesAfter.workspace.revision,notesBefore.workspace.revision+1);
+                const protectNotes=({revision,trainingNotes,trainingNoteJournal,...rest})=>rest;
+                assert.deepEqual(protectNotes(notesAfter.workspace),protectNotes(notesBefore.workspace));
+                assert.equal(notesAfter.raw,notesBefore.raw);assert.equal(notesAfter.fence,notesBefore.fence);
+                await page.goto(origin+'/startup/index.html',{waitUntil:'load'});await visible('[data-rewrite-app-shell]');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                assert.deepEqual(await snapshot(),notesAfter);
+                await navigate(page,'Exercises');await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await click('Load exercise notes');await visible('[data-library-saved-note]');
+                assert.ok((await page.$eval('[data-library-saved-note]',el=>el.textContent)).includes(originalNote));
+                assert.deepEqual(await snapshot(),notesAfter);
+                console.log('M3E_ARCHIVED_PINNED_NOTE_COPY',JSON.stringify({exactSource:true,setupReferenceOnly:true,draft:true,discard:true,newPinnedNote:true,coldReplay:true,sourceUnchanged:true,protectedWorkspace:true}));
 
                 // The original records are actual migrated archive bytes, not
                 // fixtures inserted into replacement-engine performance.

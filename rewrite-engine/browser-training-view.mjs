@@ -223,7 +223,7 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
                     action('Save reviewed definition',async()=>{await onAccept();setMode(null);},busy,'primary'),
                     action('Cancel definition review',onCancel,busy,'text'))));
 }
-function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy,requestedDetail}){
+function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy,requestedDetail,noteDashboard,onLoadNotes,onSaveNote}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
     useEffect(()=>{if(requestedDetail?.exerciseId)setDetail(requestedDetail.exerciseId);},[requestedDetail]);
@@ -293,6 +293,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                     h('p',{className:'wpb-rewrite-support'},e.archived?'Archived from new choices. Existing saved programs and verified history remain available.':'Discovery uses your current name. Existing workout snapshots retain their recorded names and prescriptions.')),
                 exclusions?.includes(detail)&&h(UiTag,null,'Excluded by selected plan'),
                 h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role))))),
+            h(ExerciseLibraryNotes,{key:detail,exerciseId:detail,dashboard:noteDashboard?.exerciseId===detail?noteDashboard:null,busy,locked:goalLocked||profileReviewBusy,onLoad:()=>onLoadNotes(detail),onSave:choices=>onSaveNote(detail,choices)}),
             plan&&section('Upcoming program use',h('div',{'data-library-planned-usage':true},
                 h('p',null,'Exact saved unissued workouts in the selected program; prescribed working sets, not logged actuals.'),
                 h('dl',{className:'wpb-rewrite-review-metrics','data-library-planned-summary':true,
@@ -2064,8 +2065,8 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
             review.rampUndo&&h('p',null,'Restore '+review.rampUndo.restoreRows.length+' previous warmup rows'),
             action('Apply reviewed equipment change',onAccept,busy,'primary'),action('Cancel equipment review',onCancel,busy))));
 }
-function NoteEditor({note=null,scope,busy,onSave}){
-    const [text,setText]=useState(note?.text??''),[pinned,setPinned]=useState(note?.pinned??false);
+function NoteEditor({note=null,scope,busy,onSave,initialText='',initialPinned=false}){
+    const [text,setText]=useState(note?.text??initialText),[pinned,setPinned]=useState(note?.pinned??initialPinned);
     return h('form',{'data-note-form':note?.id??'new',onSubmit:e=>{
         e.preventDefault();
         if(text.trim())onSave({action:'save',noteId:note?.id??null,noteRevision:note?.revision??0,text,pinned});
@@ -2075,6 +2076,29 @@ function NoteEditor({note=null,scope,busy,onSave}){
         scope.kind==='exercise'&&h('label',null,h(UiField,{type:'checkbox',name:'pinned',checked:pinned,disabled:busy,
             onChange:e=>setPinned(e.target.checked)}),'Pin to this exercise across workouts'),
         action(note?'Save note changes':'Save note',undefined,busy||!text.trim(),'primary',{type:'submit'}));
+}
+function ExerciseLibraryNotes({exerciseId,dashboard:d,busy,locked,onLoad,onSave}){
+    const [draft,setDraft]=useState(null);
+    useEffect(()=>{setDraft(null);},[d?.workspaceRevision]);
+    const archived=d?.archived,copyAvailable=!!archived?.text.trim()&&!d?.notes.some(n=>n.text===archived.text&&n.pinned);
+    return section('Exercise notes',h('div',{'data-library-exercise-notes':exerciseId},
+        h('p',{className:'wpb-rewrite-support'},'Pinned notes follow this exercise across workouts. They do not change prescribed loads or equipment.'),
+        !d?action('Load exercise notes',onLoad,busy,'tonal'):h('div',null,
+            d.archiveIssue&&h('p',{role:'status'},'Original note or setup requires review. The original archive remains unchanged.'),
+            archived&&h('div',{'data-archived-exercise-note':exerciseId},
+                h('h3',null,'Original pinned note and setup'),
+                archived.text&&h('p',null,archived.text),
+                archived.setup.length>0&&h('dl',null,archived.setup.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value)))),
+                h('p',{className:'wpb-rewrite-support'},'Reference from the original app under this exact exercise ID. Setup text is not a verified equipment assignment.'),
+                copyAvailable&&action('Copy original pinned note to draft',()=>setDraft({text:archived.text,pinned:true}),busy||locked||!!draft,'tonal',{'data-copy-archived-note':true})),
+            locked||d.activeWorkout?h('p',null,'Finish the active workout or pending review before editing notes here.'):
+                h('div',null,
+                    draft&&h('div',{'data-archived-note-draft':true},h('p',null,'Review the copied text before saving a new pinned note.'),action('Discard copied note draft',()=>setDraft(null),busy,'text')),
+                    h(NoteEditor,{key:d.workspaceRevision+':'+(draft?'copy':'new'),scope:d.scope,busy,onSave,initialText:draft?.text??'',initialPinned:draft?.pinned??false}),
+                    d.notes.map(n=>h(UiCard,{key:n.id,'data-library-saved-note':n.id,className:'wpb-rewrite-card'},
+                        h('p',null,n.pinned?'Pinned exercise note':'Saved note'),h('p',null,n.text),
+                        h('details',null,h('summary',null,'Edit note'),h(NoteEditor,{key:n.revision,note:n,scope:d.scope,busy,onSave}),
+                            action('Delete note',()=>onSave({action:'delete',noteId:n.id,noteRevision:n.revision}),busy))))))));
 }
 function ExerciseFeedbackForm({row,busy,onSave}){
     const options={stimulus:['low','moderate','high'],fatigue:['low','moderate','high'],
@@ -2938,7 +2962,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),[calculator,setCalculator]=useState(null),
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[workoutAddition,setWorkoutAddition]=useState(null),[workoutAdditionReview,setWorkoutAdditionReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
-    const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null);
+    const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null),[exerciseNotes,setExerciseNotes]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const trainingRoot=useRef(null),reviewAnchor=useRef(null),fullWorkoutPosition=useRef(null),pendingFocusScroll=useRef(null);
     const settingsReturnFocus=useRef(null),lastSettingsDetail=useRef(null);
@@ -3132,7 +3156,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         // exclusive read is still pending. Wait for that read to settle
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
-        setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);
+        setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
         setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
@@ -3219,6 +3243,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         workspaceRevision:screen.workspaceRevision,offset,filter:{exerciseId:row.identity.exerciseId}}),result=>{
         setWorkoutHistory({workoutId:active.workoutId,slotId:row.identity.slotId,revision:screen.workspaceRevision,
             result,scope:row.identity,unit:row.target.unit});
+    });
+    const loadExerciseNotes=exerciseId=>run(()=>session.readExerciseNotes({workspaceRevision:screen.workspaceRevision,exerciseId}),result=>setExerciseNotes(result.status==='exercise_notes_ready'?result:null));
+    const saveExerciseNote=(exerciseId,choices)=>run(()=>session.saveExerciseNote({workspaceRevision:screen.workspaceRevision,exerciseId,...choices}),result=>{
+        if(['training_note_ready','training_note_already_applied'].includes(result.status)){setExerciseNotes(result.dashboard?.status==='exercise_notes_ready'?result.dashboard:null);setMessage('Exercise note saved.');}
     });
     const loadDashboard=(scope=null,volume=false)=>run(()=>session.readPerformanceDashboard({
         workspaceRevision:screen.workspaceRevision,scope,volume}),result=>{
@@ -3806,6 +3834,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             performance:dashboard?.workspaceRevision===screen?.workspaceRevision?dashboard:null,
             goalLocked:!!screen?.selectionLocked,
             favorites:screen?.exerciseFavorites,profileReviewBusy:!!profileChange,
+            noteDashboard:exerciseNotes?.workspaceRevision===screen?.workspaceRevision?exerciseNotes:null,onLoadNotes:loadExerciseNotes,onSaveNote:saveExerciseNote,
             favoriteReview:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision&&profileChange.proposal.request.event.type==='exercise_favorite'?profileChange:null,
             onReviewFavorite:screen?(value,previous)=>reviewProfileChange('exercise_favorite',value,previous):null,
             onAcceptFavorite:acceptProfileChange,onCancelFavorite:()=>setProfileChange(null),

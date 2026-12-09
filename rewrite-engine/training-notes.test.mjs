@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readTrainingNotes,applyTrainingNote,commitTrainingNote} from './training-notes.mjs';
+import {readTrainingNotes,applyTrainingNote,commitTrainingNote,readArchivedExerciseNotes} from './training-notes.mjs';
 import {fingerprint} from './plan-operations.mjs';
 test('pinned exercise and session notes are athlete-owned, revision-bound and independent from coaching',async()=>{
     const w={revision:0,plans:[{id:'p'}],history:[{id:'actual'}],
@@ -34,4 +34,21 @@ test('pinned exercise and session notes are athlete-owned, revision-bound and in
     assert.equal((await applyTrainingNote(saved,{...edit,operationId:'resurrect',expectedWorkspaceRevision:4,expectedNoteRevision:3})).reason,'STALE_OR_DELETED_NOTE');
     for(const k of ['plans','history','activeWorkout','coachingReceipts'])assert.deepEqual(saved[k],before[k]);
     assert.deepEqual(w,before);
+});
+
+ test('original pinned notes and setup are exact archived references, never silently applied',async()=>{
+    const archive={store:JSON.stringify({exNotes:{db_curl:'  Original cue  ',unknown:'Keep original'},exSetup:{db_curl:{seat:' 4 ',old_field:'Unmapped'}}}),live:null};
+    const sourceFingerprint=await fingerprint(archive);
+    const w={revision:0,plans:[],legacyLibraryStage:{archive,integrityFingerprint:'stage',inventory:{rawFingerprint:sourceFingerprint}},legacyLibraryMaterialization:{stageFingerprint:'stage',sourceFingerprint}};
+    const before=structuredClone(w);
+    const r=await readArchivedExerciseNotes(w,'db_curl');
+    assert.deepEqual(r.reference,{exerciseId:'db_curl',text:'  Original cue  ',setup:[{key:'seat',value:' 4 '},{key:'old_field',value:'Unmapped'}]});
+    assert.equal((await readArchivedExerciseNotes(w,'other')).reference,null);
+    assert.equal(readTrainingNotes(w,{kind:'exercise',exerciseId:'db_curl'}).notes.length,0);
+    assert.deepEqual(w,before);
+    const forged=structuredClone(w);forged.legacyLibraryStage.archive.store='{}';
+    assert.equal((await readArchivedExerciseNotes(forged,'db_curl')).reason,'ARCHIVED_NOTE_SOURCE_MISMATCH');
+    const copied=await applyTrainingNote(w,{operationId:'copy',noteId:'new-note',action:'save',scope:{kind:'exercise',exerciseId:'db_curl'},text:r.reference.text,pinned:true,expectedWorkspaceRevision:0,expectedNoteRevision:0,at:100});
+    assert.equal(copied.status,'training_note_ready');assert.deepEqual(copied.workspace.legacyLibraryStage,w.legacyLibraryStage);
+    assert.deepEqual(readTrainingNotes(copied.workspace,{kind:'exercise',exerciseId:'db_curl'}).notes.map(n=>n.text),['  Original cue  ']);
 });

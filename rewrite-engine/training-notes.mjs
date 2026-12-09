@@ -29,6 +29,29 @@ export function readTrainingNotes(w,scope){
             (a.id<b.id?-1:a.id>b.id?1:0));
     return {status:'training_notes_ready',workspaceRevision:w.revision,notes:structuredClone(notes)};
 }
+// Incumbent App.js persisted exNotes[id] and exSetup[id][field] as
+// user-authored strings. Preserve original text; never interpret setup
+// labels as equipment bindings, units or current physical calibration.
+export async function readArchivedExerciseNotes(w,exerciseId){
+    if(!key(exerciseId))return fail('INVALID_NOTE_SCOPE_OR_STATE');
+    const stage=w?.legacyLibraryStage,materialized=w?.legacyLibraryMaterialization;
+    if(!stage||!materialized)return {status:'archived_exercise_notes_ready',reference:null};
+    try{
+        if(materialized.stageFingerprint!==stage.integrityFingerprint||materialized.sourceFingerprint!==stage.inventory?.rawFingerprint||
+            typeof stage.archive?.store!=='string'||await fingerprint(stage.archive)!==materialized.sourceFingerprint)
+            return fail('ARCHIVED_NOTE_SOURCE_MISMATCH');
+        const data=JSON.parse(stage.archive.store),notes=data.exNotes??{},setup=data.exSetup??{};
+        const record=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length<=10000;
+        if(!record(notes)||!record(setup))return fail('ARCHIVED_NOTE_FORMAT_REQUIRES_REVIEW');
+        const note=Object.hasOwn(notes,exerciseId)?notes[exerciseId]:null;
+        const fields=Object.hasOwn(setup,exerciseId)?setup[exerciseId]:{};
+        if(note!==null&&(typeof note!=='string'||note.length>4000)||!record(fields)||Object.entries(fields).some(([k,v])=>!key(k)||typeof v!=='string'||v.length>4000))
+            return fail('ARCHIVED_NOTE_FORMAT_REQUIRES_REVIEW');
+        return {status:'archived_exercise_notes_ready',reference:note?.trim()||Object.keys(fields).length?
+            {exerciseId,text:note??'',setup:cloneNoteFields(fields)}:null};
+    }catch{return fail('ARCHIVED_NOTE_SOURCE_UNREADABLE');}
+}
+const cloneNoteFields=fields=>Object.entries(fields).map(([key,value])=>({key,value}));
 // Select once from the same durable revision as the workout projection.
 // One note scan for all active movements, never a storage read per set.
 export function readPinnedWorkoutNotes(w,exerciseIds){

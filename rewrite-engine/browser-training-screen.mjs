@@ -530,6 +530,33 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
+        readExerciseNotes:({workspaceRevision,exerciseId}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
+            const result=await controller.readExerciseNotes({exerciseId});
+            if(result.status==='exercise_notes_ready'&&result.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
+            return result;
+        }),
+        saveExerciseNote:({workspaceRevision,exerciseId,noteId=null,noteRevision=0,action,text,pinned=false}={})=>exclusive(async()=>{
+            const key=JSON.stringify({kind:'exercise_library',workspaceRevision,exerciseId,noteId,noteRevision,action,text,pinned});
+            let request;
+            if(noteRetry?.key===key)request=noteRetry.request;
+            else{
+                const current=await read();
+                if(current?.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('NOTES_VIEW_STALE_OR_ACTIVE');
+                const view=await controller.readExerciseNotes({exerciseId});
+                if(view.status!=='exercise_notes_ready'||view.workspaceRevision!==workspaceRevision||view.activeWorkout)return refuse('NOTES_VIEW_STALE_OR_ACTIVE');
+                if(noteId!==null&&!view.notes.some(n=>n.id===noteId&&n.revision===noteRevision))return refuse('NOTE_VIEW_STALE');
+                if(!['save','delete'].includes(action)||action==='delete'&&noteId===null)return refuse('INVALID_NOTE_ACTION');
+                request={operationId:newId(),noteId:noteId??newId(),expectedNoteRevision:noteRevision,expectedWorkspaceRevision:workspaceRevision,
+                    at:clock().wallMs,scope:view.scope,action,...(action==='save'?{text,pinned}:{})};
+                noteRetry={key,request};
+            }
+            const result=await controller.saveNote(request);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')noteRetry=null;
+            if(!['training_note_ready','training_note_already_applied'].includes(result.status))return result;
+            await read();return {...result,dashboard:await controller.readExerciseNotes({exerciseId})};
+        }),
         readWorkoutNotes:({workspaceRevision,workoutId,exerciseId=null}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');

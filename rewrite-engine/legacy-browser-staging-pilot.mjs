@@ -626,14 +626,21 @@ try{
             // activation revision; the recovery boundary must remain conservative.
             if(route==='reviewed-programming'){
                 assert.equal(cold.workspace.revision,cold.workspace.engineAuthority.activatedAtRevision+4,'exact two reconstruction commits and two undo revisions survive cold reopen');
-                await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('POST ACTIVATION CHANGE REQUIRES REVERSE REVIEW'),{timeout:30000});
+                await visible('[data-original-app-recovery] [data-original-recovery-result="POST_ACTIVATION_CHANGE_REQUIRES_REVERSE_REVIEW"]');
+                assert.equal(await page.$eval('[data-original-recovery-result]',el=>Number(el.dataset.reviewedRevision)),cold.workspace.revision);
+                assert.equal(await page.$eval('[data-original-recovery-revisions]',el=>Number(el.dataset.originalRecoveryRevisions)),4);
+                assert.ok(await page.$eval('[data-original-recovery-result]',el=>el.textContent.includes('a reverse migration review is required.')&&el.textContent.includes('An undo does not reset the activation boundary.')));
+                assert.deepEqual(cold.workspace.operationJournal,saved.workspace.operationJournal,'exact transaction receipts survive cold reopen');
+                assert.deepEqual(cold.workspace.plans,saved.workspace.plans,'exact restored prescriptions survive cold reopen');
                 assert.equal(await page.$('[data-original-app-recovery] input[type=checkbox]'),null,'post-activation reconstruction cannot authorize direct original restore');
                 assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes must withhold original archive');
                 assert.deepEqual(await snapshot(),cold,'reverse review refusal must preserve all training, receipts, archive and authority');
                 console.log('M3E_MIGRATED_RECONSTRUCTION_RECOVERY_FENCE',JSON.stringify({actualCommitUndoPairs:2,activationRevision:cold.workspace.engineAuthority.activatedAtRevision,revision:cold.workspace.revision,coldReplay:true,reverseReviewRequired:true,originalDownloadWithheld:true,sourceUnchanged:true}));
                 await capture(page,route+'-reconstruction-recovery-fence');
             }else{
-                await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('No committed post-activation changes detected'),{timeout:30000});
+                await visible('[data-original-app-recovery] [data-original-recovery-result="ORIGINAL_ARCHIVE_VERIFIED_NO_POST_ACTIVATION_WRITES"]');
+                assert.ok(await page.$eval('[data-original-recovery-result]',el=>el.textContent.includes('No committed post-activation changes detected')));
+                assert.equal(await page.$('[data-original-recovery-revisions]'),null,'unchanged workspace must not display a post-activation warning');
             }
             assert.deepEqual(await snapshot(),cold,'original recovery review is read only');
             assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'original download needs current encrypted safety copy');

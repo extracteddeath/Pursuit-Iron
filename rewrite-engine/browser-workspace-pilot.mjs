@@ -7,7 +7,7 @@ export async function runBrowserWorkspacePilot(){
     const {fingerprint}=await import('./plan-operations.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
-    const {calendarToday}=await import('./training-calendar.mjs');
+    const {addCalendarDays,calendarToday}=await import('./training-calendar.mjs');
     const check=(v,m)=>{if(!v)throw Error(m);};
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const owner=createAppStorageOwnership(navigator.locks);
@@ -192,6 +192,38 @@ export async function runBrowserWorkspacePilot(){
                     'actual builder persists audited automatic plan without modifying original');
                 check(plan.calendar.mode==='strict'&&same(plan.calendar.entries.map(e=>e.date),exactDates)&&calendarToday(plan,today).issueEligible===false&&calendarToday(plan,exactDates[0]).issueEligible===true,'exact strict dates persisted, no early issuance');
                 strictCreationEvidence={dates:exactDates,review:true,draftRetention:true,earlyIssueRefused:true,sourceUnchanged:true};
+                // Calendar export is an actual local Blob based on the
+                // selected durable strict plan, never a training mutation.
+                await navigateTrainingPage(document,'Settings');
+                (await waitFor(()=>host.querySelector('[data-settings-directory-key="reminders"]:not(:disabled)'),'open reminders directory')).click();
+                const exportPanel=await waitFor(()=>host.querySelector('[data-training-calendar-export]'),'calendar export panel');
+                const range=exportPanel.querySelector('select');
+                change(range,7);
+                const expectedDates=plan.calendar.entries.filter(e=>e.status==='planned'&&e.date>=today&&e.date<=addCalendarDays(today,6)).map(e=>e.date);
+                check(expectedDates.length>0,'strict calendar fixture must contain exportable dates');
+                await waitFor(()=>exportPanel.querySelector('[data-calendar-export-count]')?.dataset.calendarExportCount===String(expectedDates.length),'actual upcoming count');
+                check(same([...exportPanel.querySelectorAll('[data-calendar-export-date]')].map(el=>el.dataset.calendarExportDate),expectedDates),'exact displayed export dates');
+                (await waitFor(()=>button('Prepare calendar file'),'prepare actual calendar snapshot')).click();
+                const file=await waitFor(()=>exportPanel.querySelector('a[download="pursuit-iron-training.ics"]'),'actual calendar Blob');
+                const response=await fetch(file.href),blob=await response.blob(),bytes=await blob.text();
+                check(blob.type.startsWith('text/calendar')&&bytes.endsWith('END:VCALENDAR\r\n'),'calendar MIME and CRLF');
+                const lines=bytes.replace(/\r\n /g,'').split('\r\n');
+                check(same(lines.filter(x=>x.startsWith('DTSTART;VALUE=DATE:')).map(x=>x.split(':')[1]),expectedDates.map(x=>x.replaceAll('-','')))&&
+                    same(lines.filter(x=>x.startsWith('DTEND;VALUE=DATE:')).map(x=>x.split(':')[1]),expectedDates.map(x=>addCalendarDays(x,1).replaceAll('-',''))),'actual exact all-day event dates and exclusive end');
+                const uids=lines.filter(x=>x.startsWith('UID:'));
+                check(uids.length===expectedDates.length&&new Set(uids).size===uids.length&&lines.filter(x=>x==='SUMMARY:Pursuit Iron workout').length===expectedDates.length&&
+                    !bytes.includes(plan.id)&&!bytes.includes(plan.preferences.name)&&!bytes.includes('VALARM'),'generic event privacy and unique IDs');
+                (await waitFor(()=>button('Discard calendar file'),'discard actual calendar file')).click();
+                await waitFor(()=>!exportPanel.querySelector('[data-calendar-export-ready]'),'discard revokes download');
+                (await waitFor(()=>button('Prepare calendar file'),'repeat calendar export')).click();
+                const repeat=await waitFor(()=>exportPanel.querySelector('a[download="pursuit-iron-training.ics"]'),'repeat calendar Blob');
+                const repeated=(await (await fetch(repeat.href)).text()).replace(/\r\n /g,'').split('\r\n');
+                check(same(repeated.filter(x=>x.startsWith('UID:')),uids),'stable event identity across exports');
+                change(range,14);await waitFor(()=>!exportPanel.querySelector('[data-calendar-export-ready]'),'changed range discards old file');
+                check(same(created,await store.read()),'calendar export and discard are read-only');
+                strictCreationEvidence.calendarExport={actualBlob:true,dates:expectedDates,privacy:true,stableIdentity:true,discard:true,rangeInvalidation:true,readOnly:true};
+                console.log('M3E_CALENDAR_EXPORT_ACCEPTANCE',JSON.stringify(strictCreationEvidence.calendarExport));
+                await navigateTrainingPage(document,'Program');
                 const automaticSaved=await restoreSavedConstruction(plan,EXERCISES);
                 check(automaticSaved.status==='saved_construction_ready','builder recipe supports reconstruction');
                 automaticFixture=automaticSaved.construction;

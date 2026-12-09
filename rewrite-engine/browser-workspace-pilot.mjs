@@ -830,7 +830,7 @@ export async function runBrowserWorkspacePilot(){
                 'fresh machine does not inherit actuals from previous machines');
             check(same(w,await store.read()),'last performance view is read only');
             (await waitFor(()=>host.querySelector('.wpb-m3-set-reference-toggle[aria-label="Show prescribed targets"]'),'set-table target display control')).click();
-            check(host.querySelector('.wpb-m3-workout-exercise-position')?.textContent==='Exercise 1 of '+new Set(w.activeWorkout.rows.map(r=>r.identity.slotId)).size,'workout exercise position reflects issued slots');
+            check(host.querySelector('[data-workout-lineup-trigger]')?.textContent==='Exercise 1 of '+new Set(w.activeWorkout.rows.map(r=>r.identity.slotId)).size,'original exercise count link reflects issued slots');
             const exerciseRail=host.querySelector('[aria-label="Workout exercises"]');
             const railButtons=[...exerciseRail.querySelectorAll('button')];
             const slotOrder=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];

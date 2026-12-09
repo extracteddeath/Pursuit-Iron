@@ -616,3 +616,20 @@
 @media(max-width:340px){
   #root .wpb .wpb-m3-workout-logger .wpb-m3-effort-exact-link{flex-basis:56px;max-width:56px}
 }
+
+/* Original title/actions sit together, rather than spending a second
+   horizontal tool slot on history. Keep true 48px heading hit targets. */
+#root .wpb .wpb-m3-exercise-heading{display:flex;align-items:center;gap:4px;padding-inline:8px;min-width:0}
+#root .wpb .wpb-m3-exercise-heading>.wpb-rewrite-logger-exercise{flex:1;min-width:0;padding-inline:0;margin-block:4px}
+.wpb-m3-exercise-head-actions{display:flex;align-items:center;gap:0;flex:none}
+#root .wpb .wpb-m3-exercise-head-actions>.wpb-m3-heading-action{box-sizing:border-box;width:48px;height:48px;min-width:48px;min-height:48px;padding:0;color:var(--pi-m3-on-surface-variant)}
+#root .wpb .wpb-m3-workout-logger .wpb-m3-labeled-tools{margin-block:4px!important}
+#root .wpb .wpb-m3-workout-logger .wpb-m3-row-details{display:flex;flex-direction:column;gap:2px}
+#root .wpb .wpb-m3-workout-logger .wpb-m3-row-details[hidden]{display:none}
+@container (max-width:447px){
+  .wpb-m3-actual-steppers{grid-template-columns:minmax(0,1fr) repeat(2,100px) clamp(12px,calc(25cqw - 68px),32px);gap:4px}
+  .wpb-m3-actual-step-group:first-child{grid-column:2}
+  .wpb-m3-actual-step-group:nth-child(2){grid-column:3}
+  .wpb-m3-actual-step-group>span{line-height:1.1}
+  .wpb-m3-actual-steppers>p{padding-inline:4px}
+}

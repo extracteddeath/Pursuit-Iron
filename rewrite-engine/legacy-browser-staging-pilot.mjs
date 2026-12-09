@@ -877,13 +877,23 @@ try{
                         full:Math.abs(row.getBoundingClientRect().width-wrap.getBoundingClientRect().width)<1&&
                             Math.abs(row.getBoundingClientRect().width-row.closest('.wpb-rewrite-training').clientWidth)<1,
                         labels:tools.every(b=>b.querySelector('.wpb-m3-tool-label')?.innerText.trim()&&b.getBoundingClientRect().height>=48),
-                        history:tools.some(b=>b.dataset.workoutTool==='history')};
+                        history:!!document.querySelector('[data-workout-slot]:not([hidden]) [data-workout-exercise-heading] [data-workout-tool="history"]')};
                 });
                 assert.deepEqual(anatomy,{flat:true,full:true,labels:true,history:true});
                 const noRedundantRir=await page.evaluate(()=>!document.querySelector('[data-workout-slot]:not([hidden]) [data-target-effort]')&&
                     document.querySelector('[data-workout-slot]:not([hidden]) [data-active="1"] input[name="rir"]')?.getBoundingClientRect().height===0);
                 assert.ok(noRedundantRir,'no redundant visible RIR box or target badge');
                 console.log('M3E_ORIGINAL_FULL_PANE',JSON.stringify({fullPane:true,originalProgressLink:true,noRedundantRir:true,exactDisclosure:true}));
+                const heading='[data-workout-slot]:not([hidden]) [data-workout-exercise-heading]';
+                const headingGeometry=await page.$eval(heading+' .wpb-m3-heading-action',buttons=>buttons.map(b=>({kind:b.dataset.workoutTool,w:b.offsetWidth,h:b.offsetHeight})));
+                assert.deepEqual(headingGeometry.map(b=>b.kind),['info','history','skip-exercise']);
+                assert.ok(headingGeometry.every(b=>b.w>=48&&b.h>=48));
+                await page.click(heading+' [data-workout-tool="info"]');
+                await visible('[data-workout-exercise-info]');
+                await click('Close exercise info');
+                await page.waitForFunction(()=>!document.querySelector('[data-workout-exercise-info]'));
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'original info dialog is read-only');
+                console.log('M3E_ORIGINAL_HEADING_ACTIONS',JSON.stringify({geometry:headingGeometry,info:true,readOnly:true}));
                 const quickHistory='[data-workout-slot]:not([hidden]) [data-workout-tool="history"]';
                 await page.click(quickHistory);
                 await visible('[data-workout-inline-history]');

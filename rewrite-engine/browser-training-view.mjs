@@ -1,7 +1,7 @@
 import {createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
 import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
-import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp,X,Maximize2,Minimize2,MoreHorizontal,CheckCircle2,Target,Timer,Heart,Clock,Palette,Info,ChevronUp,ChevronDown} from 'lucide-react';
+import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp,X,Maximize2,Minimize2,MoreHorizontal,CheckCircle2,Target,Timer,Heart,Clock,Palette,Info,ChevronUp,ChevronDown,SkipForward} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
@@ -533,6 +533,38 @@ function InlineWorkoutHistory({entry,busy,onClose,onPage}){
             action('Older history',()=>onPage(result.offset+result.limit),busy||!result.hasMore,'text')),
         action('Close history',onClose,busy,'tonal'));
 }
+// The original heading owns info, history and skip. These controls only
+// present exact issued facts or invoke the existing revision-bound roster event.
+function WorkoutExerciseHeading({name,issued,active,slotId,busy,onHistory,onEquipment,onRoster}){
+    const [panel,setPanel]=useState(null);
+    const catalog=issued?.customCatalog?.entry??EXERCISES.find(e=>e.id===issued?.identity.exerciseId);
+    const choice={slotId,action:'omit'},review=reviewLiveRosterOmission(active,choice);
+    const skipReview=panel?.kind==='skip'&&panel.revision===active.revision&&review.status==='live_roster_review';
+    const close=()=>setPanel(null);
+    const rows=active.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working');
+    const icon=(kind,title,Icon,onClick,disabled=false)=>h(UiAction,{type:'button',variant:'text','data-icon-only':true,
+        className:'wpb-m3-heading-action','data-workout-tool':kind,'aria-label':title,title,disabled:busy||disabled,onClick},
+        h(Icon,{size:18,'aria-hidden':true}));
+    return h('div',{className:'wpb-m3-exercise-heading','data-workout-exercise-heading':slotId},
+        h('h2',{className:'wpb-rewrite-logger-exercise'},name),
+        h('div',{className:'wpb-m3-exercise-head-actions','aria-label':'Exercise heading actions'},
+            icon('info','Exercise info for '+name,Info,()=>setPanel({kind:'info'})),
+            icon('history','History for '+name,HistoryIcon,onHistory),
+            icon('skip-exercise','Skip this exercise for today',SkipForward,()=>setPanel({kind:'skip',revision:active.revision}),review.status!=='live_roster_review')),
+        panel?.kind==='info'&&h(SessionChoiceDialog,{title:name,onClose:close},
+            h('div',{'data-workout-exercise-info':slotId},
+                catalog&&h('p',null,libraryPrimary(catalog).map(label).join(' · ')),
+                Array.isArray(catalog?.equipment)&&h('p',null,'Equipment: '+catalog.equipment.map(label).join(', ')),
+                h('p',null,rows.length+' issued working sets'),
+                h('ul',null,rows.map(r=>h('li',{key:r.id},'Set '+r.position+' · '+target(r.target)))),
+                onEquipment&&action('Switch equipment',()=>{close();onEquipment();},busy,'tonal'),
+                action('Close exercise info',close,busy,'text'))),
+        skipReview&&h(SessionChoiceDialog,{title:'Skip this exercise for today?',onClose:close},
+            h('div',{'data-heading-roster-review':slotId},
+                h('p',null,'Skip '+name+' · '+review.workingSets+' working sets. The saved program is unchanged. You can restore this exercise before finishing.'),
+                action('Apply exercise change',()=>{close();onRoster(choice);},busy,'primary'),
+                action('Cancel exercise change',close,busy,'text'))));
+}
 function WorkoutExerciseContext({exerciseId,issued,rows}){
     const catalog=EXERCISES.find(e=>e.id===exerciseId),working=rows.filter(r=>r.kind==='working');
     const next=working.find(r=>r.status==='pending'),logged=working.filter(r=>r.status==='performed').length;
@@ -784,7 +816,7 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
         h(OriginalActualStepButton,{label:'Increase '+name,glyph:'+',disabled,onStep:el=>step(el,name,1)}));
     return h('div',{'data-actual-steppers':true,'data-verified-step-stock':known?'yes':'no',className:'wpb-m3-actual-steppers'},
         controls('load','Weight',busy||readOnlyLoad||!known),controls('reps','Reps',busy),
-        !known&&!readOnlyLoad&&h('p',null,'Weight increments need verified stock. Enter the actual weight directly.'));
+        !known&&!readOnlyLoad&&h('p',null,'Enter weight directly · stock unverified.'));
 }
 const workoutReviewLabels={liveAdjustmentEnabled:'Live target review',adaptiveRestEnabled:'Adaptive rest review'};
 function ProgramNameEditor({plan,busy,onReview}){
@@ -4214,10 +4246,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 // layout, keyboard and accessibility. Only the selected exercise is visible,
                 // as in production WorkoutSession. The engine still owns all issued rows.
                 return h('div',{key:row.id,'data-workout-slot':row.identity.slotId,hidden:row.identity.slotId!==selectedWorkoutSlot,className:'wpb-rewrite-logger-item'},
-                    firstSlot&&h('h2',{className:'wpb-rewrite-logger-exercise'},issued?.customCatalog?.entry.name??exerciseName(id)),
+                    firstSlot&&h(WorkoutExerciseHeading,{name:issued?.customCatalog?.entry.name??exerciseName(id),issued,active,slotId:row.identity.slotId,busy,
+                        onHistory:()=>openInlineWorkoutHistory(row),
+                        onEquipment:pendingWorking&&!issued?.liveAddition?()=>openWorkoutEquipment(row.identity.slotId):null,
+                        onRoster:rosterChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_roster',rosterChange}))}),
                     firstSlot&&h(WorkoutExerciseContext,{exerciseId:id,issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&h(OriginalWorkoutTools,{disabled:busy,labeled:true,tools:[
-                        {k:'history',label:'Exercise history',shortLabel:'History',icon:HistoryIcon,on:()=>openInlineWorkoutHistory(row)},
                         {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:!warmupContext||!warmupStock?.loads?.length,unavailableReason:'Only unstarted ordinary exercises with verified stock support added warm-ups',on:()=>setWarmupEditor({workoutId:active.workoutId,slotId:row.identity.slotId})},
                         {k:'pin',label:notes.length?'Edit pinned note':'Exercise notes',shortLabel:'Notes',icon:Pin,hasNote:notes.length>0,on:()=>openWorkoutNotes(active.workoutId,id)},
                         {k:'session-note',label:'Session note',shortLabel:'Session note',icon:Pencil,on:()=>openWorkoutNotes(active.workoutId)},

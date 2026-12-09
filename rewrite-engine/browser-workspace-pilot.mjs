@@ -3913,7 +3913,7 @@ export async function runBrowserWorkspacePilot(){
                 check(excessive.reason==='PERCENTAGE_RECALIBRATION_UNRESOLVED'&&excessive.detail.reason==='BOUNDED_RECALIBRATION_LOAD_REQUIRED'&&same(before,await fork.read()),'excessive return basis refused');
                 const canonical=await ui.reviewInitialPercentageBasis(args),f=canonical.initialPercentageForecast;
                 check(canonical.status==='operation_review'&&f.record.basis.load===90&&f.effectiveWeek===2&&f.forecasts.length===3&&
-                    f.record.interruption.days>=21&&same(f.evidence.forecasts.map(r=>r.targets),f.forecasts.map(r=>r.targets))&&same(before,await fork.read()),'canonical return reduction '+JSON.stringify(canonical).slice(0,2000));
+                    f.record.interruption.days>=21&&same(f.evidence.forecasts.map(r=>r.targets.map(t=>({...t,percentage:true}))),f.forecasts.map(r=>r.targets))&&same(before,await fork.read()),'canonical return reduction '+JSON.stringify(canonical).slice(0,2000));
                 root.render(createElement(RewriteTrainingScreen,{session:ui}));await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 (await wait(()=>button('Review return after time off'),'actual return options')).click();
                 await wait(()=>host.querySelector('[data-percentage-mode="return_recalibrate"]'),'actual return mode');
@@ -4013,7 +4013,7 @@ export async function runBrowserWorkspacePilot(){
                 check(excessive.reason==='PERCENTAGE_RECALIBRATION_UNRESOLVED'&&excessive.detail.reason==='BOUNDED_RECALIBRATION_LOAD_REQUIRED','hard reduction bound refused');
                 const reviewed=await ui.reviewInitialPercentageBasis(args),f=reviewed.initialPercentageForecast;
                 check(reviewed.status==='operation_review'&&f.record.basis.load===88&&f.effectiveWeek===2&&f.forecasts.length===3&&
-                    same(f.evidence.hardPositions,[3])&&f.evidence.workoutId===completedIds[0]&&same(f.evidence.forecasts.map(r=>r.targets),f.forecasts.map(r=>r.targets))&&
+                    same(f.evidence.hardPositions,[3])&&f.evidence.workoutId===completedIds[0]&&same(f.evidence.forecasts.map(r=>r.targets.map(t=>({...t,percentage:true}))),f.forecasts.map(r=>r.targets))&&
                     same(before,await fork.read()),'canonical hard miss reduction '+JSON.stringify(reviewed).slice(0,2200));
                 root.render(createElement(RewriteTrainingScreen,{session:ui}));await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 const fill=async(title,mode,scope,binding,load,reviewTitle,marker)=>{
@@ -4061,7 +4061,7 @@ export async function runBrowserWorkspacePilot(){
                 check(increase.reason==='TRAINING_MAX_REVIEW_UNRESOLVED'&&increase.detail.reason==='RECOVERY_BOUNDED_BASIS_REQUIRED','recovery increase refused');
                 const next=await ui.reviewInitialPercentageBasis(recoverArgs),nf=next.initialPercentageForecast;
                 check(next.status==='operation_review'&&nf.basis.load===88&&nf.evidence.reason==='RECOVERY_CARRY_REDUCED_BASIS'&&
-                    same(nf.evidence.workoutIds,completedIds)&&nf.forecasts.length===4&&same(nf.evidence.forecasts,nf.forecasts.map(r=>r.targets))&&same(completed,await fork.read()),'canonical recovery carry '+JSON.stringify(next).slice(0,2200));
+                    same(nf.evidence.workoutIds,completedIds)&&nf.forecasts.length===4&&same(nf.evidence.forecasts.map(rows=>rows.map(t=>({...t,percentage:true}))),nf.forecasts.map(r=>r.targets))&&same(completed,await fork.read()),'canonical recovery carry '+JSON.stringify(next).slice(0,2200));
                 root.render(createElement(RewriteTrainingScreen,{session:ui}));await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 const mr=await fill('Load recovery block options','recover',target,stock,88,'Review next recovery basis','[data-percentage-recovery-review]');
                 check(mr.panel.querySelector('[data-percentage-recovery-reason]').dataset.percentageRecoveryReason===nf.evidence.reason&&
@@ -4378,7 +4378,7 @@ export async function runBrowserWorkspacePilot(){
                     date=addCalendarDays(barDay,30);
                     const reviewed=await ui.reviewInitialPercentageBasis(args),f=reviewed.initialPercentageForecast;
                     check(reviewed.status==='operation_review'&&f.records.length===2&&f.records.every(r=>r.basis.load===90&&r.fromWeek===2&&r.interruption.days>=21)&&
-                        f.forecasts.length===6&&f.evidence.members.every(m=>same(m.forecasts.map(x=>x.targets),f.forecasts.filter(x=>x.slotId===m.slotId).map(x=>x.targets)))&&same(before,await fork.read()),
+                        f.forecasts.length===6&&f.evidence.members.every(m=>same(m.forecasts.map(x=>x.targets.map(t=>({...t,percentage:true}))),f.forecasts.filter(x=>x.slotId===m.slotId).map(x=>x.targets)))&&same(before,await fork.read()),
                         'canonical atomic return '+JSON.stringify(reviewed).slice(0,2400));
                     root.render(createElement(RewriteTrainingScreen,{session:ui}));await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                     const mounted=await fill('Review linked return after time off','shared_return_recalibrate',scope,binding,'Review reduced remaining basis','[data-percentage-recalibration-review]');

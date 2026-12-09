@@ -636,6 +636,7 @@ try{
                 assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes must withhold original archive');
                 assert.deepEqual(await snapshot(),cold,'reverse review refusal must preserve all training, receipts, archive and authority');
                 console.log('M3E_MIGRATED_RECONSTRUCTION_RECOVERY_FENCE',JSON.stringify({actualCommitUndoPairs:2,activationRevision:cold.workspace.engineAuthority.activatedAtRevision,revision:cold.workspace.revision,coldReplay:true,reverseReviewRequired:true,originalDownloadWithheld:true,sourceUnchanged:true}));
+                await page.$eval('[data-original-recovery-result]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
                 await capture(page,route+'-reconstruction-recovery-fence');
             }else{
                 await visible('[data-original-app-recovery] [data-original-recovery-result="ORIGINAL_ARCHIVE_VERIFIED_NO_POST_ACTIVATION_WRITES"]');

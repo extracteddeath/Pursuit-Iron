@@ -2721,16 +2721,20 @@ function LibraryPlanPreview({preview,busy,onClose}){
     const weeks=[...historical,...plan.weeks];
     const [weekId,setWeekId]=useState(nextSession?.weekId??plan.weeks[0]?.id??weeks[0]?.id);
     const week=weeks.find(w=>w.id===weekId);
+    const [volumeOpen,setVolumeOpen]=useState(false);
+    const volume=useMemo(()=>volumeOpen&&week?projectOriginalWeekVolume(week,planCustomCatalog(plan,EXERCISES)):null,[volumeOpen,week,plan]);
     return h('div',{'data-library-preview':plan.id,'data-library-preview-revision':preview.workspaceRevision},
         h('h3',null,plan.preferences?.name??plan.name??plan.id),
         h('p',{className:'wpb-rewrite-support'},'Saved prescriptions only. Previewing this program does not switch training, start a workout or change your undo history.'),
         nextSession&&h('p',{'data-library-next-week':nextSession.weekId,'data-library-next-day':nextSession.session.dayId},'Next planned workout: Week '+nextSession.absoluteWeek+' · '+sessionName(nextSession.session)),
         !nextSession&&h('p',null,'No next workout in the saved schedule.'),
-        h('label',null,'Preview training week',h(UiField,{as:'select',value:weekId??'',disabled:busy,'data-library-preview-week':true,onChange:e=>setWeekId(e.target.value)},
+        h('label',null,'Preview training week',h(UiField,{as:'select',value:weekId??'',disabled:busy,'data-library-preview-week':true,onChange:e=>{setWeekId(e.target.value);setVolumeOpen(false);}},
             weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+(historical.includes(w)?' · Archived':' · '+label(w.status)))))),
         week&&h('div',{'data-library-preview-roster':week.id},
             h('p',null,week.audit?.status==='pass'?week.audit.workingSets+' planned working sets':'Planned set audit not available'),
-            h(ReviewedWeekRoster,{key:week.id,week,plan})),
+            h(ReviewedWeekRoster,{key:week.id,week,plan}),
+            h('div',{'data-library-preview-volume':week.id,'data-library-volume-status':volume?.status??'not_reviewed'},
+                h(OriginalPlanVolumeCard,{key:week.id,model:volume,week:week.absoluteWeek,open:volumeOpen,onToggle:()=>setVolumeOpen(open=>!open),label}))),
         action('Close program preview',onClose,busy,'text'));
 }
 function ArchivedBlockInspector({block,plan}){

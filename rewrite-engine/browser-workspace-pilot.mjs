@@ -1952,7 +1952,9 @@ export async function runBrowserWorkspacePilot(){
             (await waitOrder(()=>orderButton('Clear program filters'),'reset ordering and status')).click();
             await waitOrder(()=>same(idsInOrder(),exactLibrary.map(p=>p.id))&&orderChoice.value==='saved','original saved order restored');
             check(same(orderBefore,await store.read()),'program order and filters never change selected plan or workspace');
-            const other=orderBefore.plans.find(p=>p.id!==orderPlan.id&&p.weeks.length>0);
+            const {projectOriginalWeekVolume:projectPreviewVolume}=await import('./original-plan-read-model.mjs');
+            const {planCustomCatalog:previewCatalog}=await import('./custom-exercise-catalog.mjs');
+            const other=orderBefore.plans.find(p=>p.id!==orderPlan.id&&p.weeks.length>0&&projectPreviewVolume(p.weeks[0],previewCatalog(p,EXERCISES)).status==='ready');
             check(!!other,'inactive program preview fixture exists');
             const stale=await orderSession.readLibraryPlan({workspaceRevision:orderBefore.revision-1,planId:other.id});
             check(stale.reason==='LIBRARY_PREVIEW_STALE_OR_ACTIVE','stale library preview refused');
@@ -1965,21 +1967,37 @@ export async function runBrowserWorkspacePilot(){
             const previewWeeks=[...(other.archivedBlocks??[]).flatMap(b=>b.weeks),...other.weeks];
             const picker=inspected.querySelector('[data-library-preview-week]');
             check(same([...picker.options].map(o=>o.value),previewWeeks.map(w=>w.id)),'exact preview week options');
-            for(const week of [previewWeeks[0],previewWeeks.at(-1)]){
+            let readyVolumeCount=0;
+            for(const week of [...new Map([previewWeeks[0],other.weeks[0],previewWeeks.at(-1)].map(w=>[w.id,w])).values()]){
                 await chooseFilter(picker,week.id);
                 const roster=await waitOrder(()=>{const p=inspected.querySelector('[data-library-preview-roster]');return p?.dataset.libraryPreviewRoster===week.id&&p;},'preview exact week');
                 check(same([...roster.querySelectorAll('[data-reviewed-day]')].map(e=>e.dataset.reviewedDay),week.sessions.map(s=>s.dayId)),'exact preview day order');
                 check(same([...roster.querySelectorAll('[data-reviewed-slot]')].map(e=>[e.dataset.reviewedSlot,e.dataset.reviewedExercise]),week.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e.exerciseId]))),'exact preview exercise identities');
                 const rows=[...roster.querySelectorAll('[data-reviewed-core]')];
                 check(rows.every((r,i)=>r.textContent.includes(week.sessions.flatMap(s=>s.exercises)[i].sets+' working sets')),'exact preview working sets');
+                const expectedVolume=projectPreviewVolume(week,previewCatalog(other,EXERCISES));
+                const volumePanel=roster.querySelector('[data-library-preview-volume]');
+                const toggle=volumePanel.querySelector('button[aria-expanded]');
+                check(!!toggle,'actual preview volume disclosure');
+                if(toggle.getAttribute('aria-expanded')!=='true')toggle.click();
+                await waitOrder(()=>volumePanel.dataset.libraryVolumeStatus===expectedVolume.status,'canonical preview volume result');
+                if(expectedVolume.status==='ready'){
+                    readyVolumeCount++;
+                    const values=kind=>[...volumePanel.querySelectorAll('[aria-label="'+kind+'"] [role="meter"]')].map(e=>Number(e.getAttribute('aria-valuenow')));
+                    check(same(values('Direct sets'),expectedVolume.direct.map(r=>r.sets))&&same(values('Estimated muscle credits'),expectedVolume.credited.map(r=>r.sets)),'exact separate direct and credited volume for inspected week');
+                    check(volumePanel.textContent.includes(expectedVolume.workingSets+' working sets'),'exact planned working-set total');
+                }else{
+                    check(!volumePanel.querySelector('[role="meter"]')&&volumePanel.textContent.includes('No zero-volume estimate has been substituted.'),'unavailable volume is disclosed, not fabricated');
+                }
             }
+            check(readyVolumeCount>0,'real verified preview volume exercised');
             check(same(orderBefore,await store.read()),'preview retains selected plan, all prescriptions, history and undo');
             (await waitOrder(()=>orderButton('Close program preview'),'close program preview')).click();
             await waitOrder(()=>!chooser.querySelector('[data-library-preview]'),'preview closed');
             check(same(orderBefore,await store.read()),'closing preview read only');
             (await waitOrder(()=>orderButton('Close programs'),'close program library')).click();
             check(same(orderBefore,await store.read()),'program filtering is read only');
-            programLibraryEvidence={mode:true,status:true,progress:true,readOnly:true,plans:orderBefore.plans.length,order:{name:true,currentFirst:true,remaining:true,combined:true,restored:true},preview:{actual:true,exactWeeks:true,exactRoster:true,workingSets:true,staleRefused:true,unknownRefused:true,closed:true,readOnly:true}};
+            programLibraryEvidence={mode:true,status:true,progress:true,readOnly:true,plans:orderBefore.plans.length,order:{name:true,currentFirst:true,remaining:true,combined:true,restored:true},preview:{actual:true,exactWeeks:true,exactRoster:true,workingSets:true,volume:{actual:true,verifiedWeeks:readyVolumeCount,directAndCredited:true,unavailableExplicit:true},staleRefused:true,unknownRefused:true,closed:true,readOnly:true}};
             const originalName=orderPlan.preferences.name??orderPlan.name??orderPlan.id,newName='Reviewed program name';
             const submitName=async()=>{const panel=await waitOrder(()=>orderHost.querySelector('[data-program-name-editor]'),'name editor');panel.open=true;
                 const field=panel.querySelector('input[name="programName"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,newName);

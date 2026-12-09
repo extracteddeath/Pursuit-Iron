@@ -3198,10 +3198,21 @@ function NativeWaveAppendReview({review}){
     const {plan,transition}=review.proposal,ids=transition.appendedWeekIds??[],weeks=plan.weeks.filter(w=>ids.includes(w.id));
     return h('div',{'data-native-wave-review':true},
         h('p',null,'Four new audited weeks are appended only after approval. All completed workouts and their load bases remain unchanged.'),
-        (transition.reviews??[]).map(r=>h('p',{key:r.basis.identity.slotId,'data-native-wave-reviewed-basis':r.basis.identity.slotId},
-            planExerciseName(plan,r.basis.identity.exerciseId)+' · '+r.basis.load+' '+r.basis.unit+' · '+label(r.evidence?.reason??'reviewed basis'))),
+        (review.nativeWaveForecast?.forecasts??[]).map(f=>h('div',{key:f.slotId,'data-native-wave-forecast':f.slotId},
+            h('p',{'data-native-wave-reviewed-basis':f.slotId},planExerciseName(plan,f.identity.exerciseId)+' · '+f.previous+' → '+f.proposed+' '+f.unit+' · '+label(f.reason)),
+            h('p',{'data-native-wave-equipment':f.identity.equipmentInstanceId},f.gymLabel+' · '+f.equipmentLabel+' · '+f.identity.attachmentId),
+            h('p',null,'Requested increment: '+f.requestedIncrement+' '+f.unit),
+            h('details',null,h('summary',null,'Completed evidence'),
+                h('ul',null,f.samples.map(x=>h('li',{key:x.workoutId,'data-native-wave-source':x.workoutId},
+                    'Block week '+x.week+' · '+x.load+' '+f.unit+' × '+x.reps+' · '+x.rir+' RIR'+(x.estimated1RM===null?' · Not used for estimated max':' · Estimated max '+x.estimated1RM.toFixed(1)+' '+f.unit))))),
+            h('ul',{'data-native-wave-load-forecast':true},f.weeks.map(w=>h('li',{key:w.weekId,'data-native-wave-forecast-week':w.week},
+                'Week '+w.week,h('ol',null,w.targets.map(t=>h('li',{key:t.position,'data-native-wave-forecast-load':t.load},
+                    t.load+' '+f.unit+' × '+t.reps+' · '+t.rir+' RIR'+(t.amrap?' · Optional extra reps with reserve':''))))))))),
         weeks.map(w=>h('div',{key:w.id,'data-native-wave-week':w.absoluteWeek},h('p',null,'Week '+w.absoluteWeek+' · '+w.audit.workingSets+' working sets'),
-            h(ReviewedWeekRoster,{week:w,plan}))),
+            h(ReviewedWeekRoster,{week:w,plan}),
+            h('details',null,h('summary',null,'Saved day limits'),
+                h('ul',null,(review.nativeWaveForecast?.weekDays[weeks.indexOf(w)]??[]).map(day=>h('li',{key:day.id,'data-native-wave-day-limit':day.id},
+                    label(day.id)+' · '+Math.floor(day.maximumSeconds/60)+' min maximum · '+day.maxBarbellVisits+' barbell visits maximum')))))),
         h('p',null,'This reviewed append is not Auto Coach phase rotation. Later regeneration requires its own compatible construction review.'));
 }
 function InitialPercentageBasisPanel({plan,busy,onLoad,onReview}){

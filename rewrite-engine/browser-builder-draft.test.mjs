@@ -299,3 +299,74 @@ test('screen initial top-set review uses movement identity from prescription wit
     assert.equal(next.status,'workout_start_review',JSON.stringify(next));assert.equal(request.equipment[0].strengthBasis,undefined);
     console.log('INITIAL_TOP_SET_EXACT_BINDING',JSON.stringify({identity:true,loads:[25,22.5,22.5],historyRefused:true,blankHistory:true}));
 });
+
+
+test('native finite wave controller reviews four real completed predecessor workouts and canonical appended forecasts',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {reviewPlanOperation,applyPlanOperation}=await import('./plan-operations.mjs');
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {reviewProtocolLoads}=await import('./percentage-prescription.mjs');
+    const preferences={name:'Native reviewed wave',includeWarmups:false},planId='native-wave-source',slotId='wave:bench',
+        identity={exerciseId:'barbell_bench',slotId,gymId:'native-gym',equipmentInstanceId:'native-bench',attachmentId:'none'},
+        inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5};
+    const equipment=['barbell','bench','rack'],construction={kind:'explicit',preferences,input:{
+        policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment,excludedExerciseIds:[],allowBodyweight:false,
+        athleteDoseBounds:[{id:'direct.chest',min:3000,preferred:3000,max:3000,weight:3}],
+        phases:[{id:'wave1',phase:'strength_accumulation',weeks:4,doseCurve:{entryPermille:1000,exitPermille:1000},
+            days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:1}],
+            visits:[{id:slotId,exerciseId:identity.exerciseId,dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,
+                setupSeconds:60,activeSeconds:40,restSeconds:240,role:'primary_strength',
+                percentage:{scheme:'531',tier:'t1'},loadingMode:'external_load',
+                progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'BROWSER_PERCENTAGE_FIXTURE'}}],
+            minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000}]}};
+    let w={revision:0,plans:[]};
+    const apply=async r=>{assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,5000));
+        const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
+        assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a).slice(0,5000));w=a.workspace;};
+    await apply(await reviewPlanOperation(w,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:planId,preferences,construction,calendar:{},recordConstructionRecipe:true}));
+    const gym={id:identity.gymId,label:'Native verified stock',active:true,equipment,
+        stocks:[{id:'stock',label:'Half-pound stock',inventory}],movements:[{exerciseId:identity.exerciseId,defaultId:identity.equipmentInstanceId,
+            variants:[{id:identity.equipmentInstanceId,label:'Verified bench',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const gymRequest={operationId:'native-register',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:gym.id,gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(w,gymRequest),ga=await applyGymRegistryUpdate(w,{request:gymRequest,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});
+    assert.equal(ga.status,'gym_registry_update_ready',JSON.stringify(ga));w=ga.workspace;
+    const pc=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('read-only fixture');}});
+    assert.notEqual((await pc.readNativeWaveOptions({workspaceRevision:w.revision,planId})).status,'native_wave_options_ready');
+    const day=i=>new Date(Date.UTC(2026,11,1+i*7)).toISOString().slice(0,10),wall=i=>Date.parse(day(i)+'T15:00Z');
+    await apply(await reviewPlanOperation(w,{operation:'configure_training_max',sourcePlanId:planId,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',
+        trainingMax:{action:'initialize',identity,blockId:'wave1',revision:'initial-basis',asOf:wall(0),load:100,unit:'lb'}}));
+    const sourceIds=[];
+    const request=i=>({expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,planId,
+        sessionId:calendarToday(w.plans[0],day(i)).next.id,workoutId:'native-source-'+i,today:day(i),issuedAt:wall(i),
+        equipment:[{slotId,gymId:gym.id,equipmentInstanceId:identity.equipmentInstanceId,attachmentId:'none',inventory}]});
+    for(let i=0;i<4;i++){
+        const q=request(i),issued=startScheduledWorkout(w,q);assert.equal(issued.status,'training_ready',JSON.stringify(issued));w=issued.workspace;
+        const event=(type,extra={})=>{const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:day(i),
+            event:{id:q.workoutId+':'+(a.revision+1),type,workoutId:q.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify(r));w=r.workspace;};
+        for(const row of [...w.activeWorkout.rows])event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps+(row.target.amrap?4:0),rir:row.target.rir,unit:'lb'}});
+        event('finish');sourceIds.push(q.workoutId);
+    }
+    const before=structuredClone(w),options=await pc.readNativeWaveOptions({workspaceRevision:w.revision,planId});
+    assert.equal(options.status,'native_wave_options_ready',JSON.stringify(options));assert.deepEqual(options.sourceWeeks,[1,2,3,4]);
+    const args={workspaceRevision:w.revision,planId,choices:[{slotId,increment:5}],blockId:'wave2',basisRevision:'next-basis',asOf:wall(4)};
+    const r=await pc.reviewNativeWaveAppend(args);assert.equal(r.status,'operation_review',JSON.stringify({reason:r.reason,detail:r.detail}).slice(0,10000));
+    const f=r.nativeWaveForecast.forecasts[0],basis=r.proposal.plan.trainingMaxBases.at(-1);
+    assert.deepEqual(f.identity,identity);assert.deepEqual(f.samples.map(x=>x.workoutId),sourceIds);
+    assert.deepEqual(f.weeks.map(x=>x.week),[5,6,7,8]);assert.deepEqual(r.proposal.plan.weeks.slice(0,4),before.plans[0].weeks);
+    assert.deepEqual(f.weeks.map(x=>x.targets),r.proposal.plan.weeks.slice(4).map(x=>reviewProtocolLoads({
+        protocol:x.sessions[0].exercises[0].prescription.percentageProtocol,basis,identity,inventory,planId,asOf:wall(4)}).targets));
+    assert.notEqual((await pc.reviewNativeWaveAppend({...args,choices:[]})).status,'operation_review');
+    assert.notEqual((await pc.reviewNativeWaveAppend({...args,choices:[{slotId,increment:100}]})).status,'operation_review');
+    assert.deepEqual(w,before);
+    const {nativeWaveForecast,...canonical}=r;
+    await apply(canonical);assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    const next=startScheduledWorkout(w,request(4));assert.equal(next.status,'training_ready',JSON.stringify(next));
+    assert.deepEqual(next.workspace.activeWorkout.rows.filter(x=>x.kind==='working').map(x=>x.target.load),f.weeks[0].targets.map(x=>x.load));
+    console.log('NATIVE_531_CANONICAL_APPEND',JSON.stringify({sourceIds,previous:f.previous,next:f.proposed,appended:f.weeks.map(x=>x.week),exactForecast:true,actualIssuance:true,immutableHistory:true}));
+});

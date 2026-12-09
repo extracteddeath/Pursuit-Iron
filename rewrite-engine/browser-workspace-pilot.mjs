@@ -3575,7 +3575,12 @@ export async function runBrowserWorkspacePilot(){
                     const panel=await review(),approved=canonical.proposal.plan.trainingMaxBases.at(-1);
                     check(same([...panel.querySelectorAll('[data-native-wave-week]')].map(e=>Number(e.dataset.nativeWaveWeek)),[5,6,7,8])&&
                         panel.querySelector('[data-native-wave-reviewed-basis="'+slotId+'"]')?.textContent.includes(String(approved.load)+' lb')&&
-                        panel.querySelectorAll('[data-reviewed-percentage-protocol="531"]').length===4&&same(before,await fork.read()),'exact mounted appended weeks and basis');
+                        panel.querySelectorAll('[data-reviewed-percentage-protocol="531"]').length===4&&
+                        same([...panel.querySelectorAll('[data-native-wave-source]')].map(e=>e.dataset.nativeWaveSource),completedIds)&&
+                        panel.querySelector('[data-native-wave-equipment="'+equipmentInstanceId+'"]')&&
+                        same([...panel.querySelectorAll('[data-native-wave-forecast-week]')].map(el=>[...el.querySelectorAll('[data-native-wave-forecast-load]')].map(e=>Number(e.dataset.nativeWaveForecastLoad))),
+                            canonical.nativeWaveForecast.forecasts[0].weeks.map(w=>w.targets.map(t=>t.load)))&&
+                        panel.querySelectorAll('[data-native-wave-day-limit]').length===4&&same(before,await fork.read()),'exact mounted appended weeks, basis, evidence, registered equipment, day limits and load forecasts');
                     (await wait(()=>button('Cancel review'),'cancel native wave')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'native cancellation settled');
                     check(same(before,await fork.read()),'native cancel immutable');
                     await review();(await wait(()=>button('Apply reviewed settings'),'commit native append')).click();

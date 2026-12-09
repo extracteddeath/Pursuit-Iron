@@ -85,7 +85,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 blockId:'wave-'+newId(),basisRevision:'basis-'+newId(),asOf:clock().wallMs});
             const after=await read();
             if(after.workspaceRevision!==workspaceRevision||after.selectedPlanId!==current.selectedPlanId)return refuse('NATIVE_WAVE_VIEW_STALE_OR_ACTIVE');
-            if(result.status==='operation_review')planReview={review:structuredClone(result),id:newId()};
+            if(result.status==='operation_review'){
+                const {nativeWaveForecast,...canonical}=result;
+                planReview={review:structuredClone(canonical),id:newId()};
+            }
             return result;
         }),
         readInitialPercentageOptions:({workspaceRevision}={})=>exclusive(async()=>{

@@ -398,9 +398,30 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const options=native531WaveOptions(w,plan,EXERCISES);
             if(options.status!=='native_wave_options_ready')return options;
-            return reviewPlanOperation(w,{operation:'renew_531_wave',sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
+            const reviewed=await reviewPlanOperation(w,{operation:'renew_531_wave',sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
                 expectedWorkspaceRevision:w.revision,targetPolicyVersion:plan.policyVersion,
                 wave:{blockId,revision:basisRevision,asOf,choices:clone(choices),constraints:options.constraints}});
+            if(reviewed.status!=='operation_review')return reviewed;
+            // Display-only projection from the already canonical reviewed append.
+            // A forecast never grants approval or replaces the canonical basis.
+            const {transition,plan:proposed}=reviewed.proposal,forecasts=[];
+            for(const r of transition.reviews){
+                const basis=r.basis,stock=reviewGymBinding(w,basis.identity);
+                if(stock.status!=='gym_binding_ready')return refused('NATIVE_WAVE_FORECAST_STOCK_REQUIRED');
+                const targets=[];
+                for(const week of proposed.weeks.filter(x=>transition.appendedWeekIds.includes(x.id))){
+                    const row=week.sessions.flatMap(x=>x.exercises).find(x=>x.slotId===basis.identity.slotId);
+                    const f=reviewProtocolLoads({protocol:row?.prescription?.percentageProtocol,basis,identity:basis.identity,
+                        inventory:stock.binding.inventory,planId:proposed.id,asOf});
+                    if(f.status!=='progression_review')return refused('NATIVE_WAVE_FORECAST_UNRESOLVED',f);
+                    targets.push({weekId:week.id,week:week.absoluteWeek,targets:clone(f.targets)});
+                }
+                forecasts.push({slotId:basis.identity.slotId,identity:clone(basis.identity),unit:basis.unit,
+                    previous:r.evidence.previousBasis.load,proposed:basis.load,reason:r.evidence.reason,
+                    gymLabel:stock.gymLabel,equipmentLabel:stock.equipmentLabel,
+                    requestedIncrement:r.evidence.requestedIncrement,samples:clone(r.evidence.samples),weeks:targets});
+            }
+            return {...reviewed,nativeWaveForecast:{forecasts,sourceWeeks:options.sourceWeeks,weekDays:clone(options.constraints.weekDays)}};
         },
         async readInitialPercentageOptions({workspaceRevision,planId}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);

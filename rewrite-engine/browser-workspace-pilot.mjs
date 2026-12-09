@@ -3591,7 +3591,7 @@ export async function runBrowserAutoCoachPilot(){
         };
         const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
         const baseline=structuredClone(w.plans[0]);
-        let futureEligibilityEvidence;
+        let futureEligibilityEvidence,individualScheduleEvidence;
         try{
             root.render(createElement(RewriteTrainingScreen,{session:ui}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
@@ -3704,7 +3704,52 @@ export async function runBrowserAutoCoachPilot(){
             (await waitFor(()=>button('Review schedule mode'),'availability strict review')).click();
             (await waitFor(()=>button('Apply reviewed settings'),'apply availability strict mode')).click();
             await waitFor(()=>button('Undo last settings change'),'availability strict mode committed');
-            const strict=await store.read();
+            let strict=await store.read();
+            const single=await waitFor(()=>host.querySelector('[data-individual-schedule-editor]'),'individual schedule editor');
+            single.open=true;
+            const pickDate=async(selector,date)=>{const f=await waitFor(()=>host.querySelector(selector),'date field '+selector);
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(f,date);f.dispatchEvent(new Event('input',{bubbles:true}));};
+            await pickDate('[data-individual-date]','2026-12-02');
+            (await waitFor(()=>button('Review single workout move'),'review single workout date')).click();
+            await waitFor(()=>host.querySelector('[data-settings-review]'),'single workout review');
+            check(same(strict,await store.read()),'single workout review read only');
+            (await waitFor(()=>button('Apply reviewed settings'),'apply single workout move')).click();
+            await waitFor(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main').getAttribute('aria-busy')==='false','single workout move committed');
+            const moved=await store.read();
+            check(moved.plans[0].calendar.entries[0].date==='2026-12-02'&&same(moved.plans[0].calendar.entries.slice(1),strict.plans[0].calendar.entries.slice(1))&&same(moved.plans[0].weeks,strict.plans[0].weeks),'single move changes exact date only');
+            (await waitFor(()=>button('Undo last settings change'),'undo single workout move')).click();
+            await waitFor(()=>!button('Undo last settings change')&&host.querySelector('main').getAttribute('aria-busy')==='false','single move undo');
+            check(same((await store.read()).plans[0].calendar,strict.plans[0].calendar),'single move undo exact calendar');
+            const beforeSkip=await store.read();
+            const skipReason=await waitFor(()=>host.querySelector('[data-individual-skip-reason]'),'skip reason field');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(skipReason,'Unavailable today');
+            skipReason.dispatchEvent(new Event('input',{bubbles:true}));
+            (await waitFor(()=>button('Review workout skip'),'review explicit skip')).click();
+            await waitFor(()=>host.querySelector('[data-settings-review]'),'skip review');
+            check(same(beforeSkip,await store.read()),'skip review read only');
+            (await waitFor(()=>button('Apply reviewed settings'),'apply reviewed skip')).click();
+            await waitFor(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main').getAttribute('aria-busy')==='false','skip committed');
+            const skipped=await store.read(),skippedEntry=skipped.plans[0].calendar.entries[0];
+            check(skippedEntry.status==='skipped'&&skippedEntry.skipReason==='Unavailable today'&&same(skipped.finishedWorkouts,beforeSkip.finishedWorkouts)&&same(skipped.coachingReceipts,beforeSkip.coachingReceipts),'skip is not a performed workout');
+            (await waitFor(()=>button('Review skipped workout restoration'),'review eligible skipped workout')).click();
+            await waitFor(()=>host.querySelector('[data-settings-review]'),'restore skip review');
+            check(same(skipped,await store.read()),'restore review read only');
+            (await waitFor(()=>button('Apply reviewed settings'),'restore skipped workout')).click();
+            await waitFor(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main').getAttribute('aria-busy')==='false','restore skip committed');
+            const restored=await store.read(),restoredEntry=restored.plans[0].calendar.entries[0];
+            check(restoredEntry.status==='planned'&&restoredEntry.id===skippedEntry.id&&restoredEntry.recoveredSkips.at(-1).skipReason==='Unavailable today'&&same(restored.plans[0].weeks,beforeSkip.plans[0].weeks)&&same(restored.finishedWorkouts,beforeSkip.finishedWorkouts)&&same(restored.coachingReceipts,beforeSkip.coachingReceipts),'restored exact prescription with retained skip lineage');
+            (await waitFor(()=>button('Undo last settings change'),'undo restoration')).click();
+            await waitFor(()=>!button('Undo last settings change')&&host.querySelector('main').getAttribute('aria-busy')==='false','restore undo settled');
+            check(same((await store.read()).plans[0].calendar,skipped.plans[0].calendar),'restore undo exact skipped state');
+            // Complete the original availability journey on its original
+            // strict fixture: the undo of restoration retains the skip.
+            // Restore again via the same reviewed command, then retain its
+            // skip history in the downstream baseline calendar comparison.
+            (await waitFor(()=>button('Review skipped workout restoration'),'restore skipped workout again')).click();
+            (await waitFor(()=>button('Apply reviewed settings'),'apply second restoration')).click();
+            await waitFor(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main').getAttribute('aria-busy')==='false','second restoration settled');
+            strict=await store.read();
+            individualScheduleEvidence={actual:true,singleMove:true,otherDatesUnchanged:true,moveUndo:true,skip:true,restore:true,restoreUndo:true,skipLineage:true,historyUnchanged:true,readOnlyReviews:true};
             const panel=await waitFor(()=>[...host.querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent==='Train on available dates'),'availability panel');
             panel.open=true;
             const chosen=await waitFor(()=>[...panel.querySelectorAll('label')].find(l=>l.textContent==='2026-12-02')?.querySelector('input'),'specific available date');
@@ -3727,7 +3772,9 @@ export async function runBrowserAutoCoachPilot(){
             (await waitFor(()=>button('Apply reviewed settings'),'apply flexible mode')).click();
             await waitFor(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]'),'flexible mode committed');
             w=await store.read();
-            check(same(w.plans[0].calendar,baseline.calendar)&&same(w.plans[0].weeks,baseline.weeks),'availability journey preserves original flexible programming');
+            const flexibleBaseline=structuredClone(baseline.calendar);
+            flexibleBaseline.entries[0].recoveredSkips=structuredClone(strict.plans[0].calendar.entries[0].recoveredSkips);
+            check(same(w.plans[0].calendar,flexibleBaseline)&&same(w.plans[0].weeks,baseline.weeks),'availability journey preserves flexible programming and exact recovered skip lineage');
         }finally{root.unmount();host.remove();}
         const reopen=async()=>{const prior=structuredClone(w);store.close();store=await open();
             controller=createBrowserTrainingController(store);w=await store.read();check(same(w,prior),'coach cold reopen');};
@@ -5005,7 +5052,7 @@ export async function runBrowserAutoCoachPilot(){
         const authoredTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true});
         const phaseStrategyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true,phaseStrategy:true});
         w=coachFinished;
-        return {coachJourney:true,M3E_FUTURE_PHASE_STRATEGY:phaseStrategyEvidence,M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS:authoredTopologyEvidence,M3E_FUTURE_TOPOLOGY:futureTopologyEvidence,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_HISTORY_CALENDAR:historyCalendarEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_INDIVIDUAL_SCHEDULE:individualScheduleEvidence,M3E_FUTURE_PHASE_STRATEGY:phaseStrategyEvidence,M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS:authoredTopologyEvidence,M3E_FUTURE_TOPOLOGY:futureTopologyEvidence,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_HISTORY_CALENDAR:historyCalendarEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

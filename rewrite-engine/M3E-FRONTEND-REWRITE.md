@@ -921,3 +921,7 @@ Profile/Body exposes a local JSON export for exactly one explicitly selected dat
 
 ### Verified original migration inventory candidate
 Data offers explicit read-only original materialization receipt disclosure: exact stage dispositions, mapped plan existence/name, original source and program IDs, history coverage, and consented draft IDs. No raw archive or draft payload, engine switch or write. Revision-bound adapter uses existing integrity verifier. Mounted migration fixtures check exact fingerprint, mapping, consented drafts, close and full workspace/archive/fence equality. Previous three runs source contracts passed and browser acceptance active at preparation; none cancelled. Exact-head acceptance pending.
+
+
+### Individual reviewed calendar management candidate
+Expose existing canonical move_session, skip and restore_skipped actions in Program schedule. Single-date change keeps other dates; skip requires reason and eligibility; restore keeps append-only correction lineage. Existing exact proposal, consent, CAS and undo remain sole authority. Mounted Coach fixture verifies actual strict single move, undo, skip without actuals, restore exact prescriptions and retained reason, restoration undo and repeated restore, then existing availability/flexible journey with explicit correction lineage. No engine policy changes. Three predecessor runs source contracts passed and browser acceptance active; not cancelled. Exact-head acceptance pending.

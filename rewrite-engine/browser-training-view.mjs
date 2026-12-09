@@ -3095,6 +3095,40 @@ function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,onCancelCan
                 ()=>onChange({...candidateReport.selection,selectedSlotId:c.slotId}),busy,'tonal',{key:c.slotId})),
             action('Cancel exercise selection',onCancelCandidates,busy,'tonal')));
 }
+function IndividualScheduleEditor({view,busy,onReview}){
+    const {plan,calendar}=view,entries=plan.calendar.entries,strict=calendar.mode==='strict';
+    const eligible=entries.filter((e,i)=>e.status==='planned'&&plan.weeks.some(w=>w.id===e.weekId&&w.status!=='completed')&&
+        !entries.some(x=>x.weekId===e.weekId&&x.status==='issued'));
+    const skipped=entries.filter((e,i)=>e.status==='skipped'&&!e.workoutId&&e.resolvedOn<=calendar.today&&
+        !entries.some(x=>x.status==='issued')&&!entries.slice(0,i).some(x=>x.status==='planned'||(x.status==='completed'&&(x.completedOn??x.date)>calendar.today))&&
+        !entries.slice(i+1).some(x=>x.status==='completed'||x.status==='issued')&&(e.recoveredSkips??[]).length<32);
+    const [id,setId]=useState(calendar.next?.id??eligible[0]?.id??''),[date,setDate]=useState(calendar.next?.date>=calendar.today?calendar.next.date:calendar.today);
+    const [reason,setReason]=useState(''),[restoreId,setRestoreId]=useState(skipped[0]?.id??''),[restoreDate,setRestoreDate]=useState(calendar.today);
+    const target=eligible.find(e=>e.id===id);
+    const describe=e=>'Week '+e.absoluteWeek+' · '+sessionName(plan.weeks.find(w=>w.id===e.weekId)?.sessions.find(s=>s.dayId===e.dayId)??{dayId:e.dayId})+(e.date?' · '+e.date:'');
+    const canSkip=!!target&&(strict?target.date<=calendar.today:target.id===calendar.next?.id);
+    const validDate=value=>dayNumber(value)!==null&&value>=calendar.today;
+    return h('details',{'data-individual-schedule-editor':true},h('summary',null,'Manage individual workouts'),
+        h('p',null,'Review a single workout change. Moving one date does not shift the remaining schedule; invalid order or recovery spacing will be refused. Skipping does not log performed sets.'),
+        eligible.length>0&&h('div',null,
+            h('label',null,'Workout to change',h(UiField,{as:'select',value:id,disabled:busy,'data-individual-session':true,onChange:e=>{
+                const next=eligible.find(x=>x.id===e.target.value);setId(e.target.value);setDate(next?.date>=calendar.today?next.date:calendar.today);setReason('');
+            }},eligible.map(e=>h('option',{key:e.id,value:e.id},describe(e))))),
+            strict&&h('form',{onSubmit:e=>{e.preventDefault();if(target&&validDate(date)&&date!==target.date)onReview({kind:'calendar',calendar:{action:'move_session',sessionId:target.id,date}});}},
+                h('label',null,'New date for this workout only',h(UiField,{type:'date',required:true,min:calendar.today,value:date,disabled:busy,'data-individual-date':true,onChange:e=>setDate(e.target.value)})),
+                action('Review single workout move',undefined,busy||!target||!validDate(date)||date===target.date,'tonal',{type:'submit'})),
+            h('form',{onSubmit:e=>{e.preventDefault();if(canSkip&&reason.trim())onReview({kind:'calendar',calendar:{action:'skip',sessionId:target.id,reason:reason.trim()}});}},
+                h('label',null,'Reason for skipping',h(UiField,{value:reason,maxLength:120,required:true,disabled:busy||!canSkip,'data-individual-skip-reason':true,onChange:e=>setReason(e.target.value)})),
+                !canSkip&&h('p',null,'Only due or missed dated workouts, or the next flexible workout, can be skipped here.'),
+                action('Review workout skip',undefined,busy||!canSkip||!reason.trim(),'tonal',{type:'submit'}))),
+        !eligible.length&&h('p',null,'No unissued workouts available to change.'),
+        skipped.length>0&&h('form',{'data-restore-skipped-workout':true,onSubmit:e=>{e.preventDefault();if(skipped.some(x=>x.id===restoreId)&&(!strict||validDate(restoreDate)))onReview({kind:'calendar',calendar:{action:'restore_skipped',sessionId:restoreId,...(strict?{date:restoreDate}:{})}});}},
+            h('h3',null,'Restore a skipped workout'),
+            h('p',null,'Only an unperformed skipped workout with no later issued or completed workout can be restored. The skip remains in the correction history. Dated restoration may move later workouts forward.'),
+            h('label',null,'Skipped workout',h(UiField,{as:'select',value:restoreId,disabled:busy,'data-skipped-session':true,onChange:e=>setRestoreId(e.target.value)},skipped.map(e=>h('option',{key:e.id,value:e.id},describe(e))))),
+            strict&&h('label',null,'Restore on date',h(UiField,{type:'date',required:true,min:calendar.today,value:restoreDate,disabled:busy,'data-skipped-restore-date':true,onChange:e=>setRestoreDate(e.target.value)})),
+            action('Review skipped workout restoration',undefined,busy||!restoreId||strict&&!validDate(restoreDate),'tonal',{type:'submit'})));
+}
 function ScheduleSettings({view,busy,onReview}){
     const calendar=view.calendar,plan=view.plan;
     const dayIds=[...new Set(plan.calendar.entries.filter(e=>e.status==='planned').map(e=>e.dayId))];
@@ -3129,6 +3163,7 @@ function ScheduleSettings({view,busy,onReview}){
             h('label',null,'Move next workout and remaining schedule',h(UiField,{type:'date',required:true,min:calendar.today,
                 value:date,disabled:busy,onChange:e=>setDate(e.target.value)})),
             action('Review reschedule',undefined,busy,'tonal',{type:'submit'})),
+        h(IndividualScheduleEditor,{view,busy,onReview}),
         calendar.mode==='strict'&&calendar.next?.status==='planned'&&h('details',null,
             h('summary',null,'Train on available dates'),
             h('p',null,'Choose dates you can train. The review keeps the existing workout order and spacing. Sessions after your selected horizon are provisional.'),
@@ -4673,7 +4708,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('details',{open:true},h('summary',null,visibleSettings.proposal.diff.length+' reviewed changes'),
                         h('ul',null,visibleSettings.proposal.diff.map((d,i)=>h('li',{key:i},
                             label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
-                            (d.availability?' · '+label(d.availability):'')))))),
+                            (d.availability?' · '+label(d.availability):'')+
+                            (d.restoredSkip?' · Original skip retained: '+d.restoredSkip.skipReason:'')))))),
+
             visibleSettings.proposal.transition?.adaptation?.action==='review_evidence_maintenance'&&h('p',{'data-evidence-maintenance-review':true},'This is a maintenance week with the same productive prescriptions. Two completed comparable productive weeks are still required before adaptive coaching. Review and approve this week to continue.'),
             visibleSettings.proposal.operation==='advance_future_topology'?h(FutureTopologyConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
             visibleSettings.proposal.operation==='advance_future_intent'?h(FutureIntentConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):

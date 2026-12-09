@@ -25,6 +25,7 @@ import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday,dayNumber} from './training-calendar.mjs';
+import {peakEventChoices,reviewPeakEvent} from './peak-event.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
@@ -174,6 +175,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,actualEntryStock:actualEntryStock(w,active),
             planRevision:plan.revision,plan:clone(plan),calendar,
             mode:trainingModeView(plan),
+            peakEventChoices:active?[]:peakEventChoices(plan,today),
+            peakEventAssessment:plan.peakEvent?reviewPeakEvent({plan,today}):null,
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
                 phase:week.phase,session:clone(session)}:null,
             activeWorkout:active?clone(active):null,
@@ -697,6 +700,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const project=()=>request?.clockSample!==undefined?
                 applyClockedScheduledTraining(w,request,'start'):startScheduledWorkout(w,request);
             let r=project();
+            // Build the read-only issuance preview with the exact timing
+            // review. The screen must obtain separate explicit consent
+            // before invoking start; direct start still validates it.
+            if(r.reason==='PEAK_EVENT_TIMING_REVIEW_REQUIRED'&&r.detail?.status==='peak_event_review'&&request.peakEvent===undefined){
+                request.peakEvent={accepted:true,review:clone(r.detail)};
+                r=project();
+            }
             // Build an exact read-only start preview for each source-bound
             // advanced row. Only accepting the complete preview may start.
             // The scheduled owner recompiles each review at commit time.

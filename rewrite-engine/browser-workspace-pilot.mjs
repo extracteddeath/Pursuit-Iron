@@ -3423,6 +3423,74 @@ export async function runBrowserWorkspacePilot(){
         const bp=bw.plans.find(p=>p.id===barPlanId),bn=calendarToday(bp,barDay).next,be=bp.weeks[0].sessions[0].exercises[0];
         const bb=await controller.reviewGymBinding({gymId:barGymId,slotId:be.slotId,exerciseId:be.exerciseId,equipmentInstanceId:'physical-bench'});
         check(bb.status==='gym_binding_ready'&&bb.binding.gymId===barGymId,'exact physical bar binding');
+        // Separate browser fixture: construct a real peak block and exercise
+        // metadata, explicit timing acknowledgement and actual scheduled issuance.
+        let peakEventEvidence;
+        {
+            const {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs');
+            const dbName=REWRITE_WORKSPACE_DB+'-peak-event-ui';
+            const raw=JSON.stringify({schemaVersion:1,workspace:structuredClone(bw),fingerprint:await fingerprint(bw)});
+            await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
+                req.onupgradeneeded=()=>req.result.createObjectStore('workspace');req.onerror=()=>reject(req.error);
+                req.onsuccess=()=>{const db=req.result,tx=db.transaction('workspace','readwrite');
+                    tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('workspace').put(raw,'current');};});
+            const openFork=()=>openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>indexedDB.open(dbName,version)},ownership:owner});
+            let fork=await openFork();const pc=createBrowserTrainingController(fork);
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=Date.now()+15000;while(Date.now()<until){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-3500));};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            try{
+                const peakConstruction=structuredClone(barConstruction),phase=peakConstruction.input.phases[0];
+                peakConstruction.preferences.name='Peak event fixture';phase.id='peak';phase.phase='peak';phase.weeks=3;
+                phase.visits[0].role='primary_strength';phase.visits[0].id='peak:bench';
+                const made=await pc.reviewPlan({operation:'create_program',expectedWorkspaceRevision:bw.revision,targetPolicyVersion:'rewrite-v1',
+                    newPlanId:'browser-peak-event',preferences:peakConstruction.preferences,construction:peakConstruction,calendar:{},recordConstructionRecipe:true});
+                check(made.status==='operation_review','peak event constructed fixture '+JSON.stringify(made).slice(0,2500));
+                check((await pc.acceptPlan(made,{accepted:true,fingerprint:made.approvalFingerprint},'peak-event-create')).status==='transaction_committed','peak event fixture saved');
+                let serial=0;
+                const ui=createTrainingScreenSession(pc,{today:()=>barDay,clock:()=>barClock,newId:()=> 'peak-event-ui-'+(++serial)});
+                await ui.select('browser-peak-event');
+                const before=await fork.read(),plan=before.plans.find(p=>p.id==='browser-peak-event');
+                const view=await ui.read(),choice=view.view.peakEventChoices[0];
+                check(choice?.exerciseIds.includes('barbell_bench'),'exact compatible peak choice');
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                const panel=await wait(()=>host.querySelector('[data-peak-event-editor]'),'actual peak event panel');
+                const date=panel.querySelector('[data-peak-date]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(date,barDay);date.dispatchEvent(new Event('input',{bubbles:true}));
+                panel.querySelector('[data-peak-lift="barbell_bench"]').click();
+                (await wait(()=>button('Review peak event'),'peak event review')).click();
+                await wait(()=>host.querySelector('[data-peak-event-review] [data-peak-event-assessment]'),'exact event review');
+                check(same(before,await fork.read()),'peak event review read only');
+                (await wait(()=>button('Cancel review'),'cancel peak event')).click();
+                await wait(()=>!host.querySelector('[data-settings-review]'),'peak event cancelled');
+                check(same(before,await fork.read()),'peak cancel read only');
+                (await wait(()=>button('Review peak event'),'re-review peak event')).click();
+                (await wait(()=>button('Apply reviewed settings'),'apply peak event')).click();
+                await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('[data-peak-event-editor] [data-peak-event-assessment]'),'peak event saved');
+                const saved=await fork.read(),configured=saved.plans.find(p=>p.id===plan.id);
+                check(configured.peakEvent.date===barDay&&same(configured.weeks,plan.weeks)&&same(configured.calendar,plan.calendar)&&same(saved.finishedWorkouts,before.finishedWorkouts)&&same(saved.coachingReceipts,before.coachingReceipts),'event metadata only');
+                (await wait(()=>button('Review clearing peak event'),'review clear event')).click();
+                (await wait(()=>button('Apply reviewed settings'),'apply clear event')).click();
+                await wait(()=>!host.querySelector('[data-settings-review]')&&!host.querySelector('[data-peak-event-editor] [data-peak-event-assessment]'),'clear saved');
+                check(!(await fork.read()).plans.find(p=>p.id===plan.id).peakEvent,'event cleared');
+                (await wait(()=>button('Undo last settings change'),'undo event clear')).click();
+                await wait(()=>host.querySelector('[data-peak-event-editor] [data-peak-event-assessment]')&&!button('Undo last settings change'),'clear undo');
+                const restored=await fork.read(),rp=restored.plans.find(p=>p.id===plan.id);
+                check(same(rp.peakEvent,configured.peakEvent)&&same(rp.weeks,plan.weeks)&&same(rp.calendar,plan.calendar),'exact event restored');
+                const row=rp.weeks[0].sessions[0].exercises[0],selection={slotId:row.slotId,gymId:barGymId,equipmentInstanceId:'physical-bench',attachmentId:'none'};
+                const preview=await ui.reviewStart({workspaceRevision:restored.revision,selections:[selection],calibrations:[{slotId:row.slotId,load:95}]});
+                check(preview.status==='workout_start_review'&&preview.request.peakEvent?.review.conflicts.some(c=>c.kind==='TRAINING_INSIDE_REST_WINDOW'),'exact conflict issuance preview '+JSON.stringify(preview).slice(0,3000));
+                check((await ui.acceptStart()).reason==='EXACT_PEAK_EVENT_TIMING_APPROVAL_REQUIRED'&&
+                    (await ui.acceptStart({peakEventAccepted:true,peakEventReview:{...preview.request.peakEvent.review,conflicts:[]}})).reason==='EXACT_PEAK_EVENT_TIMING_APPROVAL_REQUIRED'&&same(restored,await fork.read()),'missing and wrong timing consent refused');
+                const issued=await ui.acceptStart({peakEventAccepted:true,peakEventReview:preview.request.peakEvent.review});
+                check(issued.status==='training_ready'&&same(issued.workspace.activeWorkout.issuance.peakEvent,preview.request.peakEvent.review),'exact approved event issued');
+                const persisted=await fork.read();fork.close();fork=await openFork();
+                check(same(persisted,await fork.read())&&same(persisted.finishedWorkouts,before.finishedWorkouts)&&same(persisted.coachingReceipts,before.coachingReceipts),'event issuance cold replay and immutable prior actuals');
+                peakEventEvidence={actualConfig:true,exactChoices:true,cancel:true,clear:true,undo:true,metadataOnly:true,exactTimingPreview:true,missingRefused:true,wrongRefused:true,actualIssuance:true,coldReplay:true,historyUnchanged:true};
+                console.log('M3E_PEAK_EVENT',JSON.stringify(peakEventEvidence));
+            }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('peak fork cleanup blocked'));});}
+            check(same(bw,await store.read()),'peak event fork retains original workspace');
+        }
         const bs={expectedWorkspaceRevision:bw.revision,expectedPlanRevision:bp.revision,planId:bp.id,sessionId:bn.id,today:barDay,
             workoutId:'physical-bar-workout',issuedAt:barWall,equipment:[{...bb.binding,calibrationLoad:95}],clockSample:barClock};
         const bpreview=await controller.reviewStart(bs);check(bpreview.status==='workout_start_review'&&same(bw,await store.read()),'physical bar issuance review');
@@ -3523,7 +3591,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

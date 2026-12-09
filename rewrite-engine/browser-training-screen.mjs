@@ -71,7 +71,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,workoutReviews,programName,phaseStrategy}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
             planReview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -87,6 +87,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 request={...request,operation:'configure_continuous',configuration:result.configuration};
             }else if(kind==='future_intent'){
                 request={...request,operation:'configure_future_intent',futureIntent:structuredClone(futureIntent)};
+            }else if(kind==='peak_event'){
+                if(!peakEvent||!['set','clear'].includes(peakEvent.action))return refuse('INVALID_PEAK_EVENT_ACTION');
+                request={...request,operation:'configure_peak_event',event:{...structuredClone(peakEvent),today:today()}};
             }else if(kind==='calendar'){
                 if(!calendar||!['set_mode','move_session','shift_remaining','skip','restore_skipped','redistribute_available'].includes(calendar.action))
                     return refuse('INVALID_CALENDAR_ACTION');
@@ -965,9 +968,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='workout_start_review')preview=structuredClone(result);
             return result;
         }),
-        acceptStart:()=>exclusive(async()=>{
+        acceptStart:({peakEventAccepted=false,peakEventReview}={})=>exclusive(async()=>{
             if(!preview)return refuse('WORKOUT_START_REVIEW_REQUIRED');
             const request=preview.request,sample=clock();
+            if(request.peakEvent&&(peakEventAccepted!==true||JSON.stringify(peakEventReview)!==JSON.stringify(request.peakEvent.review)))
+                return refuse('EXACT_PEAK_EVENT_TIMING_APPROVAL_REQUIRED');
             if(request.today!==today()||sample.timebaseId!==request.clockSample.timebaseId||
                 sample.elapsedMs<request.clockSample.elapsedMs||sample.elapsedMs-request.clockSample.elapsedMs>30000){
                 preview=null;return refuse('WORKOUT_START_REVIEW_EXPIRED');

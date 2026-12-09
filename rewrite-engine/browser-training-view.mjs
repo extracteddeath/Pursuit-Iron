@@ -3166,6 +3166,51 @@ function IndividualScheduleEditor({view,busy,onReview}){
             strict&&h('label',null,'Restore on date',h(UiField,{type:'date',required:true,min:calendar.today,value:restoreDate,disabled:busy,'data-skipped-restore-date':true,onChange:e=>setRestoreDate(e.target.value)})),
             action('Review skipped workout restoration',undefined,busy||!restoreId||strict&&!validDate(restoreDate),'tonal',{type:'submit'})));
 }
+function PeakEventAssessment({assessment,plan}){
+    if(!assessment||assessment.status!=='peak_event_review')return h('p',{role:'status'},'Event timing review unavailable: '+label(assessment?.reason??'No assessment'));
+    const {event,lifts,conflicts}=assessment;
+    const conflictText={EVENT_DATE_PASSED:'The event date has passed.',TRAINING_INSIDE_REST_WINDOW:'Training falls inside the requested rest window.',
+        FLEXIBLE_FORECAST_INCOMPLETE:'Flexible workouts have no confirmed dates.',PAST_PLANNED_SESSION:'An uncompleted planned workout is in the past.',
+        REQUIRED_PEAK_EXPOSURE_SKIPPED:'A required peak or taper exposure was skipped.',TAPER_FINISH_TOO_EARLY:'The taper may finish too early.',
+        PRODUCTIVE_PEAK_TOO_EARLY:'The productive peak may finish too early.'};
+    return h('div',{'data-peak-event-assessment':assessment.state},
+        h('p',null,label(event.kind)+' · '+event.date+' · '+event.minimumRestDays+' rest days'),
+        h('p',null,assessment.remainingPeakSessions+' remaining peak workouts · '+label(assessment.state)),
+        h('ul',null,lifts.map(l=>h('li',{key:l.exerciseId},planExerciseName(plan,l.exerciseId)+
+            ' · Productive: '+(l.productive?.date??(l.productive?'Undated':'Missing'))+' · Taper: '+(l.taper?.date??(l.taper?'Undated':'Missing'))))),
+        conflicts.length>0&&h('ul',{'data-peak-event-conflicts':true},conflicts.map((c,i)=>h('li',{key:i,'data-peak-conflict':c.kind},
+            (conflictText[c.kind]??label(c.kind))+(c.date?' '+c.date:'')+(c.exerciseId?' · '+planExerciseName(plan,c.exerciseId):'')+(c.count?' · '+c.count+' workouts':''),
+            c.sessionId&&h('span',null,' · '+c.sessionId)))),
+        h('p',{className:'wpb-rewrite-support'},'This review does not change training dates or authorize a maximum attempt.'));
+}
+function PeakEventEditor({view,busy,onReview}){
+    const {plan,calendar}=view,choices=view.peakEventChoices??[],saved=plan.peakEvent;
+    const [blockId,setBlock]=useState(saved?.blockId??choices[0]?.blockId??''),[date,setDate]=useState(saved?.date??''),
+        [kind,setKind]=useState(saved?.kind??'strength_test'),[rest,setRest]=useState(saved?.minimumRestDays??2),[ids,setIds]=useState(saved?.exerciseIds??[]);
+    const choice=choices.find(c=>c.blockId===blockId),selected=ids.filter(id=>choice?.exerciseIds.includes(id));
+    const valid=!!choice&&selected.length>0&&selected.length<=6&&dayNumber(date)!==null&&date>=calendar.today;
+    return h('div',{'data-peak-event-editor':true},
+        saved?h(PeakEventAssessment,{assessment:view.peakEventAssessment,plan}):h('p',null,'No peak event configured.'),
+        !choices.length&&h('p',null,'No compatible unfinished peak block is available. A verified productive exposure and taper are required.'),
+        choices.length>0&&h('form',{onSubmit:e=>{e.preventDefault();if(valid)onReview({kind:'peak_event',peakEvent:{action:'set',blockId,date,kind,exerciseIds:selected,minimumRestDays:rest}});}},
+            h('label',null,'Peak block',h(UiField,{as:'select',value:blockId,disabled:busy,'data-peak-block':true,onChange:e=>{setBlock(e.target.value);setIds([]);}},h('option',{value:''},'Choose peak block'),
+                choices.map(c=>h('option',{key:c.blockId,value:c.blockId},'Weeks '+c.firstWeek+'–'+c.lastWeek)))),
+            h('label',null,'Event date',h(UiField,{type:'date',required:true,value:date,min:calendar.today,disabled:busy,'data-peak-date':true,onChange:e=>setDate(e.target.value)})),
+            h('label',null,'Event type',h(UiField,{as:'select',value:kind,disabled:busy,onChange:e=>setKind(e.target.value)},['strength_test','competition','training_goal'].map(k=>h('option',{key:k,value:k},label(k))))),
+            h('label',null,'Minimum rest days',h(UiField,{as:'select',value:rest,disabled:busy,onChange:e=>setRest(Number(e.target.value))},[1,2,3,4,5,6,7].map(n=>h('option',{key:n,value:n},n)))),
+            choice&&h('div',null,h('p',null,'Select lifts for this event'),choice.exerciseIds.map(id=>h('label',{key:id},
+                h(UiField,{type:'checkbox',checked:selected.includes(id),disabled:busy||selected.length>=6&&!selected.includes(id),'data-peak-lift':id,onChange:e=>setIds(old=>e.target.checked?[...old,id]:old.filter(x=>x!==id))}),planExerciseName(plan,id)))),
+            action('Review peak event',undefined,busy||!valid,'tonal',{type:'submit'})),
+        saved&&action('Review clearing peak event',()=>onReview({kind:'peak_event',peakEvent:{action:'clear'}}),busy,'text'));
+}
+function PeakStartConsent({preview,plan,busy,onStart}){
+    const [accepted,setAccepted]=useState(false),review=preview.request.peakEvent?.review;
+    return h('div',{'data-peak-start-consent':true},
+        h(PeakEventAssessment,{assessment:review,plan}),
+        h('p',{role:'status'},'Starting this workout conflicts with the reviewed event timing. Consider moving the workout or event instead.'),
+        h('label',null,h(UiField,{type:'checkbox',checked:accepted,disabled:busy,'data-peak-start-acknowledgement':true,onChange:e=>setAccepted(e.target.checked)}),'I understand the timing conflict and choose to perform the reviewed workout.'),
+        action('Start reviewed workout',()=>onStart({peakEventAccepted:true,peakEventReview:review}),busy||!accepted,'primary'));
+}
 function ScheduleSettings({view,busy,onReview}){
     const calendar=view.calendar,plan=view.plan;
     const dayIds=[...new Set(plan.calendar.entries.filter(e=>e.status==='planned').map(e=>e.dayId))];
@@ -4316,6 +4361,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             ['management','Program management','Rename, Optimize, Refresh or copy',Settings2],
             ...(screen.hasArchivedLoadReference?[['archive','Original archived plan','Review archived restart options',HistoryIcon]]:[]),
             ...(finalRecovery?[['deload','Final deload','Review removal of the unissued recovery block',Clock]]:[]),
+            ...(v.plan.peakEvent||v.peakEventChoices?.length>0?[['peak-event','Peak event and taper','Event date, lifts and rest window',Target]]:[]),
             ['schedule','Training schedule','Availability and scheduling preferences',Clock]]:[]),
         ['create',hasBuilderDraft?'Resume plan draft':'Create training plan','Build a separate program or cycle',Target]
     ];
@@ -4575,6 +4621,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             action('Review final deload removal',()=>reviewSettings({kind:'remove_planned_deload',
                 deload:{blockId:lastPlanWeek.blockId,reason:'Athlete chose to remove the final deload'}}),
                 busy||!!active||!!visibleSettings,'tonal')),'deload'),
+        v&&managingProgram&&(v.plan.peakEvent||v.peakEventChoices?.length>0)&&section('Peak event and taper',h(PeakEventEditor,{
+            key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'peak-event'),
         v&&managingProgram&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'schedule'),
         v&&page==='Coach'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
@@ -4700,6 +4748,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             workoutReviewPreferences?h('div',{'data-workout-permissions-review':true},
                 h('p',null,'Only future eligible workout reviews change. All weeks, equipment, progression, current prescriptions and actual history remain intact.'),
                 visibleSettings.proposal.diff.map(d=>h('p',{key:d.kind},workoutReviewLabels[d.kind]+': '+(d.from?'Enabled':'Disabled')+' → '+(d.to?'Enabled':'Disabled')))):
+            visibleSettings.proposal.operation==='configure_peak_event'?h('div',{'data-peak-event-review':true},
+                visibleSettings.proposal.plan.peakEvent?h(PeakEventAssessment,{assessment:visibleSettings.proposal.transition?.peakEvent,plan:visibleSettings.proposal.plan}):
+                    h('p',null,'Clear the saved event only. Existing training dates, prescriptions and recorded workouts stay unchanged.')):
             prescriptionEditReview?h('div',{'data-program-prescription-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},
                 h('p',null,'Week '+d.week+' · '+exerciseName(d.exerciseId)),
                 h('p',null,d.from.sets+' × '+d.from.reps.join('–')+' · '+d.from.rir+' RIR → '+d.to.sets+' × '+d.to.reps.join('–')+' · '+d.to.rir+' RIR'),
@@ -4827,6 +4878,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)})),
             preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},
                 label(row.identity.exerciseId)+' · '+target(row.target)+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''))),
+            preview.request.peakEvent?h(PeakStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
+                setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
+            })}):
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
             }),busy,'primary'))),

@@ -28,6 +28,18 @@ export function validPeakEvent(plan,event=plan.peakEvent){
         curve(e).blockId===w.blockId&&curve(e).week===w.weekInBlock&&curve(e).weeks===weeks.length&&
         (w===last?curve(e).stage==='taper':curve(e).stage!=='taper')))));
 }
+// Enumerate only lifts the existing exact event validator supports. A
+// picker does not confer authorization to change a plan or start a test.
+export function peakEventChoices(plan,today){
+    if(!validatePlanHistory(plan)||!validateCalendar(plan)||dayNumber(today)===null||plan.customCatalogSnapshots)return [];
+    const blocks=[...new Set(plan.weeks.filter(w=>w.phase==='peak'&&w.status==='planned').map(w=>w.blockId))];
+    return blocks.flatMap(blockId=>{
+        const weeks=peakBlock(plan,blockId);
+        const exerciseIds=[...new Set(weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(primary).map(e=>e.exerciseId))))].filter(id=>
+            configurePeakEvent(plan,{action:'set',today,date:today,kind:'strength_test',blockId,exerciseIds:[id],minimumRestDays:2}).status==='peak_event_ready');
+        return exerciseIds.length?[{blockId,firstWeek:weeks[0].absoluteWeek,lastWeek:weeks.at(-1).absoluteWeek,exerciseIds}]:[];
+    });
+}
 // Event configuration is metadata only. Flexible scheduling is not
 // converted to strict scheduling; dates in a forecast are not promises.
 export function configurePeakEvent(plan,request){

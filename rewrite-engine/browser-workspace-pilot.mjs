@@ -3644,7 +3644,7 @@ export async function runBrowserWorkspacePilot(){
             check(same(bw,await store.read()),'peak event fork retains original workspace');
         }
         let initialPercentageEvidence,percentageRebindEvidence,percentageAdvanceEvidence,percentageRecalibrationEvidence;
-        let interruptionSource;
+        let interruptionSource,hardPercentageSource,percentageHardRecoveryEvidence;
         const sharedPercentageEvidence=[];
         // Actual initial percentage basis review in an independent
         // disposable store. No changes to the existing peak or main fixture.
@@ -3785,7 +3785,7 @@ export async function runBrowserWorkspacePilot(){
                     equipment:[{slotId:scope.slotId,gymId,equipmentInstanceId,attachmentId,inventory}]});
                 check(start.status==='workout_start_review'&&same(start.rows.filter(r=>r.kind==='working').map(r=>r.target.load),expected[0].targets.map(t=>t.load))&&same(w,await fork.read()),'registered basis exact workout preview '+JSON.stringify(start).slice(0,2200));
                 check((await pc.start(start.request)).status==='training_ready','actual registered basis issuance');
-                const issued=await fork.read();fork.close();fork=await openFork();
+                const issued=await fork.read();hardPercentageSource=structuredClone(issued);fork.close();fork=await openFork();
                 check(same(issued,await fork.read())&&same(issued.finishedWorkouts,before.finishedWorkouts)&&same(issued.coachingReceipts,before.coachingReceipts),'basis and issuance cold replay');
                 initialPercentageEvidence={actual:true,canonicalForecasts:4,stock:true,invalidRefused:true,staleRefused:true,wrongApprovalRefused:true,
                     cancel:true,commit:true,undo:true,actualIssuance:true,coldReplay:true,historyUnchanged:true};
@@ -3957,6 +3957,144 @@ export async function runBrowserWorkspacePilot(){
                     cleanEffortRefused:true,excessiveBasisRefused:true,cancel:true,commit:true,undo:true,reapply:true,actualIssuance:true,coldReplay:true,historyUnchanged:true};
             }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('return fork cleanup blocked'));});}
             check(same(bw,await store.read()),'return fork retains original workspace');
+        }
+        // Fork the actual first issued percentage workout, record a hard
+        // miss through the runtime, then review reduction and recovery.
+        {
+            const {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs'),dbName=REWRITE_WORKSPACE_DB+'-percentage-hard-recovery';
+            const raw=JSON.stringify({schemaVersion:1,workspace:hardPercentageSource,fingerprint:await fingerprint(hardPercentageSource)});
+            await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
+                req.onupgradeneeded=()=>req.result.createObjectStore('workspace');req.onerror=()=>reject(req.error);
+                req.onsuccess=()=>{const db=req.result,tx=db.transaction('workspace','readwrite');
+                    tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('workspace').put(raw,'current');};});
+            const openFork=()=>openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>indexedDB.open(dbName,version)},ownership:owner});
+            let fork=await openFork(),pc=createBrowserTrainingController(fork),w=await fork.read(),date=barDay;
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=Date.now()+15000;while(Date.now()<until){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-3500));};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            const {restoreWorkout:replay,workoutReceipts:receipts}=await import('./session-runtime.mjs');
+            const source=w,planId='browser-initial-percentage',plan=source.plans.find(p=>p.id===planId),original=plan.trainingMaxBases[0],identity=original.identity,
+                {gymId,equipmentInstanceId,attachmentId,slotId}=identity,inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5};
+            const completedIds=[];
+            const finish=async(hard=false)=>{
+                const workoutId=w.activeWorkout.workoutId;
+                const apply=async(type,extra={})=>{
+                    const a=w.activeWorkout,r=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
+                        id:workoutId+':'+(a.revision+1),type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                    check(r.status==='training_ready','hard recovery '+type+' '+JSON.stringify(r).slice(0,1800));w=await fork.read();
+                };
+                for(const row of [...w.activeWorkout.rows]){
+                    const miss=hard&&row.position===3;
+                    await apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:miss?3:row.target.reps,rir:miss?0:row.target.rir,unit:row.target.unit}});
+                }
+                await apply('finish');
+                const snapshot=w.finishedWorkouts.find(x=>x.workoutId===workoutId),r=replay(snapshot),stored=w.coachingReceipts.filter(x=>x.workoutId===workoutId);
+                const actual=r.status==='session_ready'?receipts(r.state):null;
+                check(r.status==='session_ready'&&same(r.state,snapshot)&&actual?.status==='receipts_ready'&&stored.length===actual.receipts.length&&stored.length>0&&
+                    actual.receipts.every(x=>stored.some(y=>same(x,y))),'hard recovery exact completed receipts');
+                completedIds.push(workoutId);
+            };
+            const reviewStart=async(id)=>{
+                const current=w.plans.find(p=>p.id===planId),entry=calendarToday(current,date).next;
+                return pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:current.revision,planId,sessionId:entry.id,
+                    workoutId:id,today:date,issuedAt:Date.parse(date+'T15:00Z'),equipment:[{slotId,gymId,equipmentInstanceId,attachmentId,inventory}]});
+            };
+            try{
+                await finish(true);date=addCalendarDays(barDay,7);
+                const before=w,failedPlan=before.plans.find(p=>p.id===planId),blocked=await reviewStart('hard-recovery-blocked');
+                check(blocked.status!=='workout_start_review'&&JSON.stringify(blocked).includes('PERCENTAGE_EXPOSURE_REVIEW_REQUIRED')&&same(before,await fork.read()),'actual failed exposure blocks next issuance');
+                let serial=0;const ui=createTrainingScreenSession(pc,{today:()=>date,clock:()=>({...barClock,wallMs:Date.parse(date+'T15:00Z')}),newId:()=> 'hard-recovery-ui-'+(++serial)});
+                await ui.select(planId);
+                const choices=await ui.readInitialPercentageOptions({workspaceRevision:before.revision}),scope=choices.recalibrationScopes[0],binding=scope.bindings[0];
+                check(choices.recalibrationScopes.length===1&&scope.fromWeek===2&&same(scope.previousBasis,original)&&binding.equipmentInstanceId===equipmentInstanceId,'hard exact suffix and stock');
+                const args={workspaceRevision:before.revision,scopeId:scope.id,gymId,equipmentInstanceId,attachmentId,mode:'recalibrate',load:88};
+                const excessive=await ui.reviewInitialPercentageBasis({...args,load:99});
+                check(excessive.reason==='PERCENTAGE_RECALIBRATION_UNRESOLVED'&&excessive.detail.reason==='BOUNDED_RECALIBRATION_LOAD_REQUIRED','hard reduction bound refused');
+                const reviewed=await ui.reviewInitialPercentageBasis(args),f=reviewed.initialPercentageForecast;
+                check(reviewed.status==='operation_review'&&f.record.basis.load===88&&f.effectiveWeek===2&&f.forecasts.length===3&&
+                    same(f.evidence.hardPositions,[3])&&f.evidence.workoutId===completedIds[0]&&same(f.evidence.forecasts.map(r=>r.targets),f.forecasts.map(r=>r.targets))&&
+                    same(before,await fork.read()),'canonical hard miss reduction '+JSON.stringify(reviewed).slice(0,2200));
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                const fill=async(title,mode,scope,binding,load,reviewTitle,marker)=>{
+                    (await wait(()=>button(title),'load '+mode)).click();await wait(()=>host.querySelector('[data-percentage-mode="'+mode+'"]'),'actual '+mode);
+                    for(const [selector,value] of [['[data-percentage-scope]',scope.id],['[data-percentage-binding]',binding.id]]){
+                        const field=await wait(()=>{const e=host.querySelector(selector);return e&&!e.disabled?e:null;},selector);
+                        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));
+                    }
+                    const field=await wait(()=>{const e=host.querySelector('[data-percentage-load]');return e&&!e.disabled?e:null;},'load '+mode);
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,String(load));field.dispatchEvent(new Event('input',{bubbles:true}));
+                    const review=async()=>{(await wait(()=>button(reviewTitle),'review '+mode)).click();return wait(()=>host.querySelector(marker),'actual review '+mode);};
+                    return {panel:await review(),review};
+                };
+                const mounted=await fill('Review a mid-block reduction','recalibrate',scope,binding,88,'Review reduced remaining basis','[data-percentage-recalibration-review]');
+                check(mounted.panel.textContent.includes('Verified hard set positions: 3')&&mounted.panel.textContent.includes(completedIds[0])&&
+                    same([...mounted.panel.querySelectorAll('[data-percentage-forecast-week]')].map(el=>[...el.querySelectorAll('[data-percentage-forecast-load]')].map(t=>Number(t.dataset.percentageForecastLoad))),f.forecasts.map(r=>r.targets.map(t=>t.load)))&&
+                    same(before,await fork.read()),'mounted hard source and canonical forecasts');
+                (await wait(()=>button('Cancel review'),'cancel hard reduction')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'hard cancelled');
+                check(same(before,await fork.read()),'hard cancel read only');
+                await mounted.review();(await wait(()=>button('Apply reviewed settings'),'apply hard reduction')).click();
+                await wait(()=>host.querySelector('[data-saved-percentage-recalibration]')&&!host.querySelector('[data-settings-review]'),'hard record saved');
+                const committed=await fork.read(),cp=committed.plans.find(p=>p.id===planId);
+                check(cp.percentageRecalibrations.length===1&&cp.percentageRecalibrations[0].basis.load===88&&same(cp.trainingMaxBases,failedPlan.trainingMaxBases)&&
+                    same(cp.weeks,failedPlan.weeks)&&same(cp.calendar,failedPlan.calendar)&&same(committed.finishedWorkouts,before.finishedWorkouts)&&same(committed.coachingReceipts,before.coachingReceipts),'hard record append only');
+                const cold=await openFork();try{check(same(committed,await cold.read()),'hard record cold replay');}finally{cold.close();}
+                (await wait(()=>button('Undo last settings change'),'undo hard reduction')).click();await wait(()=>!host.querySelector('[data-saved-percentage-recalibration]')&&!button('Undo last settings change'),'hard undone');
+                const undone=await fork.read(),up=undone.plans.find(p=>p.id===planId);
+                check(same(up.percentageRecalibrations,failedPlan.percentageRecalibrations)&&same(up.trainingMaxBases,failedPlan.trainingMaxBases)&&same(up.weeks,failedPlan.weeks)&&
+                    same(up.calendar,failedPlan.calendar)&&same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'hard exact undo');
+                const again=await ui.reviewInitialPercentageBasis({...args,workspaceRevision:undone.revision});
+                check(again.status==='operation_review'&&(await ui.acceptPlanSettings({accepted:true,fingerprint:again.approvalFingerprint})).status==='transaction_committed','hard basis reapplied');
+                root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'unmount hard review');
+                for(let i=0;i<3;i++){
+                    date=addCalendarDays(barDay,(i+1)*7);w=await fork.read();
+                    const next=await reviewStart('hard-recovery-resumed-'+i);
+                    check(next.status==='workout_start_review'&&same(next.rows.filter(r=>r.kind==='working').map(r=>r.target.load),f.forecasts[i].targets.map(t=>t.load))&&same(w,await fork.read()),'hard exact resumed preview '+JSON.stringify(next).slice(0,1800));
+                    check((await pc.start(next.request)).status==='training_ready','hard actual resumed issuance');w=await fork.read();
+                    check(w.activeWorkout.issuance.exercises[0].percentageBasis.load===88,'actual reduced basis retained');await finish();
+                }
+                const completed=w,completedPlan=w.plans.find(p=>p.id===planId);date=addCalendarDays(barDay,28);
+                const opts=await ui.readInitialPercentageOptions({workspaceRevision:completed.revision}),target=opts.recoverScopes[0],stock=target.bindings[0];
+                check(opts.recoverScopes.length===1&&target.previousBasis.load===88&&stock.equipmentInstanceId===equipmentInstanceId&&same(completed,await fork.read()),'next recovery scope effective reduced basis');
+                const recoverArgs={...args,mode:'recover',scopeId:target.id,workspaceRevision:completed.revision};
+                const increase=await ui.reviewInitialPercentageBasis({...recoverArgs,load:90});
+                check(increase.reason==='TRAINING_MAX_REVIEW_UNRESOLVED'&&increase.detail.reason==='RECOVERY_BOUNDED_BASIS_REQUIRED','recovery increase refused');
+                const next=await ui.reviewInitialPercentageBasis(recoverArgs),nf=next.initialPercentageForecast;
+                check(next.status==='operation_review'&&nf.basis.load===88&&nf.evidence.reason==='RECOVERY_CARRY_REDUCED_BASIS'&&
+                    same(nf.evidence.workoutIds,completedIds)&&nf.forecasts.length===4&&same(nf.evidence.forecasts,nf.forecasts.map(r=>r.targets))&&same(completed,await fork.read()),'canonical recovery carry '+JSON.stringify(next).slice(0,2200));
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                const mr=await fill('Load recovery block options','recover',target,stock,88,'Review next recovery basis','[data-percentage-recovery-review]');
+                check(mr.panel.querySelector('[data-percentage-recovery-reason]').dataset.percentageRecoveryReason===nf.evidence.reason&&
+                    same([...mr.panel.querySelectorAll('[data-percentage-recovery-source]')].map(x=>x.dataset.percentageRecoverySource),completedIds)&&
+                    same([...mr.panel.querySelectorAll('[data-percentage-forecast-week]')].map(el=>[...el.querySelectorAll('[data-percentage-forecast-load]')].map(t=>Number(t.dataset.percentageForecastLoad))),nf.forecasts.map(r=>r.targets.map(t=>t.load)))&&
+                    same(completed,await fork.read()),'mounted recovery carry exact review');
+                (await wait(()=>button('Cancel review'),'cancel recovery carry')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'carry cancelled');
+                check(same(completed,await fork.read()),'carry cancel read only');
+                await mr.review();(await wait(()=>button('Apply reviewed settings'),'apply recovery carry')).click();
+                await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===2&&!host.querySelector('[data-settings-review]'),'carry committed');
+                const carried=await fork.read(),carriedPlan=carried.plans.find(p=>p.id===planId);
+                check(carriedPlan.trainingMaxBases[1].load===88&&same(carriedPlan.trainingMaxBases[0],original)&&
+                    same(carriedPlan.percentageRecalibrations,completedPlan.percentageRecalibrations)&&same(carriedPlan.weeks,completedPlan.weeks)&&
+                    same(carriedPlan.calendar,completedPlan.calendar)&&same(carried.finishedWorkouts,completed.finishedWorkouts)&&same(carried.coachingReceipts,completed.coachingReceipts),'carry append only');
+                const coldCarry=await openFork();try{check(same(carried,await coldCarry.read()),'carry cold replay');}finally{coldCarry.close();}
+                (await wait(()=>button('Undo last settings change'),'undo carry')).click();await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===1&&!button('Undo last settings change'),'carry undone');
+                const restore=await fork.read(),restored=restore.plans.find(p=>p.id===planId);
+                check(same(restored.trainingMaxBases,completedPlan.trainingMaxBases)&&same(restored.percentageRecalibrations,completedPlan.percentageRecalibrations)&&
+                    same(restored.weeks,completedPlan.weeks)&&same(restored.calendar,completedPlan.calendar)&&same(restore.finishedWorkouts,completed.finishedWorkouts)&&
+                    same(restore.coachingReceipts,completed.coachingReceipts),'carry exact undo');
+                const reapplied=await ui.reviewInitialPercentageBasis({...recoverArgs,workspaceRevision:restore.revision});
+                check(reapplied.status==='operation_review'&&(await ui.acceptPlanSettings({accepted:true,fingerprint:reapplied.approvalFingerprint})).status==='transaction_committed','carry reapplied');
+                w=await fork.read();const issuance=await reviewStart('hard-recovery-next-issued');
+                check(issuance.status==='workout_start_review'&&same(issuance.rows.filter(r=>r.kind==='working').map(r=>r.target.load),nf.forecasts[0].targets.map(t=>t.load))&&
+                    same(w,await fork.read()),'carry next preview');
+                check((await pc.start(issuance.request)).status==='training_ready','carry next actual issuance');
+                const final=await fork.read();root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'unmount carry');
+                fork.close();fork=await openFork();check(same(final,await fork.read())&&same(final.finishedWorkouts,completed.finishedWorkouts)&&
+                    same(final.coachingReceipts,completed.coachingReceipts)&&final.activeWorkout.issuance.exercises[0].percentageBasis.load===88,'carry actual next cold replay');
+                percentageHardRecoveryEvidence={actual:true,hardPositions:[3],previous:100,reduced:88,effectiveWeek:2,completedWorkouts:4,exactReceipts:true,blockedBeforeReview:true,
+                    reductionBoundRefused:true,remainingForecasts:3,reductionCommit:true,reductionUndo:true,reductionColdReplay:true,actualResumed:3,
+                    carry:88,carryForecasts:4,carryIncreaseRefused:true,carryCommit:true,carryUndo:true,carryReapply:true,carryActualIssuance:true,carryColdReplay:true,historyUnchanged:true};
+            }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('hard recovery fork cleanup blocked'));});}
+            check(same(bw,await store.read()),'hard recovery fork retains original workspace');
         }
         // Real constructed shared blocks in isolated forks, with one
         // reviewed basis for every saved linked slot. No fabricated actuals.
@@ -4262,7 +4400,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_PERCENTAGE_RECALIBRATION:percentageRecalibrationEvidence,M3E_SHARED_PERCENTAGE_BASIS:sharedPercentageEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_PERCENTAGE_RECALIBRATION:percentageRecalibrationEvidence,M3E_PERCENTAGE_HARD_RECOVERY:percentageHardRecoveryEvidence,M3E_SHARED_PERCENTAGE_BASIS:sharedPercentageEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

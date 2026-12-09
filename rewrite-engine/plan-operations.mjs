@@ -1074,6 +1074,29 @@ async function restoreFutureIntentRecipe(plan,catalog){
         construction:{kind:r.kind,preferences:structuredClone(plan.preferences),
             input:{...structuredClone(r.input),catalog:structuredClone(catalog)}}};
 }
+// Require a durable scheduled completion and its exact receipts for every
+// session in the reviewed evidence window. Receipt-only legacy histories
+// retain their separate structural authority, never this native decision.
+async function exactOrdinaryMaintenanceEvidence(workspace,source,weeks){
+    if(!Array.isArray(weeks)||!weeks.length)return 'EXACT_COMPLETED_PREDECESSOR_REQUIRED';
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    for(const week of weeks)for(const session of week.sessions){
+        const entries=source.calendar.entries.filter(e=>e.weekId===week.id&&e.dayId===session.dayId),
+            entry=entries[0],snaps=(workspace.finishedWorkouts??[]).filter(x=>x.workoutId===entry?.workoutId);
+        if(entries.length!==1||entry?.status!=='completed'||snaps.length!==1)return 'EXACT_COMPLETED_PREDECESSOR_REQUIRED';
+        const snap=snaps[0],replay=restoreWorkout(snap);
+        if(replay.status!=='session_ready'||!same(replay.state,snap)||snap.status!=='finished'||
+            snap.issuance.planId!==source.id||snap.issuance.weekId!==week.id||snap.issuance.dayId!==session.dayId||
+            snap.issuance.shortSession||snap.issuance.temporarySession||snap.issuance.interruptionReturn)
+            return 'EXACT_COMPLETED_PREDECESSOR_REQUIRED';
+        const receipts=workoutReceipts(replay.state),stored=(workspace.coachingReceipts??[]).filter(x=>x.workoutId===snap.workoutId);
+        if(receipts.status!=='receipts_ready'||receipts.receipts.length!==session.exercises.length||
+            stored.length!==receipts.receipts.length||receipts.receipts.some(r=>!stored.some(x=>same(x,r))||
+                r.sets.some(t=>t.status!=='performed'||t.pain||t.interrupted||t.techniqueBreakdown||t.nonComparable)))
+            return 'EXACT_COMPLETED_PREDECESSOR_RECEIPTS_REQUIRED';
+    }
+    return null;
+}
 // Narrow reconstruction authority for a completed ordinary continuous
 // predecessor followed by one unchanged, unissued productive round.
 // The original recipe remains the historical athlete intent; it is NOT
@@ -1107,22 +1130,9 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
             return refuse('EXACT_HISTORICAL_RECIPE_REQUIRED');
         // Verify actual durable predecessor completions; an audit alone
         // does not establish that the source was performed.
-        const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
-        for(const session of baseline.sessions){
-            const entry=source.calendar.entries.find(e=>e.weekId===baseline.id&&e.dayId===session.dayId),
-                snaps=(workspace.finishedWorkouts??[]).filter(x=>x.workoutId===entry?.workoutId);
-            if(entry?.status!=='completed'||snaps.length!==1)return refuse('EXACT_COMPLETED_PREDECESSOR_REQUIRED');
-            const snap=snaps[0],replay=restoreWorkout(snap);
-            if(replay.status!=='session_ready'||!same(replay.state,snap)||snap.status!=='finished'||
-                snap.issuance.planId!==source.id||snap.issuance.weekId!==baseline.id||snap.issuance.dayId!==session.dayId||
-                snap.issuance.shortSession||snap.issuance.temporarySession||snap.issuance.interruptionReturn)
-                return refuse('EXACT_COMPLETED_PREDECESSOR_REQUIRED');
-            const receipts=workoutReceipts(replay.state),stored=(workspace.coachingReceipts??[]).filter(x=>x.workoutId===snap.workoutId);
-            if(receipts.status!=='receipts_ready'||receipts.receipts.length!==session.exercises.length||
-                stored.length!==receipts.receipts.length||receipts.receipts.some(r=>!stored.some(x=>same(x,r))||
-                    r.sets.some(t=>t.status!=='performed'||t.pain||t.interrupted||t.techniqueBreakdown||t.nonComparable)))
-                return refuse('EXACT_COMPLETED_PREDECESSOR_RECEIPTS_REQUIRED');
-        }
+        const evidenceWeeks=last.coachMaintenanceDecision?prefix.slice(-2):[baseline];
+        const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,evidenceWeeks);
+        if(evidenceProblem)return refuse(evidenceProblem);
         if(last.coachMaintenanceDecision){
             const decision=last.coachMaintenanceDecision;
             if(decision.sourceRecipeFingerprint!==await fingerprint(source.constructionRecipe)||
@@ -1155,7 +1165,8 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,evidence:{
                 kind:'renewed_ordinary_round_reconstructed',weekId:last.id,workingSets:last.audit.workingSets,
                 completedPrefix:prefix.length,recipeUnchanged:true,sourceWeekId:baseline.id,actualPredecessorVerified:true,
-                reviewedEffortReset:true,maintenanceDecisionReplayed:true}};
+                reviewedEffortReset:baseline.sessions.some(s=>s.exercises.some(row=>{const next=bySlot(last)?.get(row.slotId)?.exercise;return next?.prescription.rir!==row.prescription.rir;})),
+                evidenceWeeksVerified:evidenceWeeks.map(w=>w.id),maintenanceDecisionReplayed:true}};
         }
         const reviewed=await reviewRenewedPersonalReconstruction(workspace,{...request,
             construction:saved.construction,recordConstructionRecipe:true},source,saved);
@@ -2208,8 +2219,8 @@ async function reviewPlanOperationOnce(workspace,request){
                         return fail('EVIDENCE_MAINTENANCE_CHANGED_PRODUCTIVE_PRESCRIPTION');
                     transition.evidenceMaintenanceRequest=structuredClone(request);
                 }
-                // For native ordinary maintenance that changes effort at the
-                // opening week, retain the exact reviewed historical decision.
+                // Retain the exact native reviewed effort reset and each subsequent
+                // ordinary maintenance decision in that same reviewed chain.
                 // Only the browser-derived saved template qualifies; custom,
                 // experiment, recovery, paired and specialized paths keep
                 // their independent authorities.
@@ -2220,7 +2231,7 @@ async function reviewPlanOperationOnce(workspace,request){
                     !adaptation.amplifierRestoration&&!adaptation.recoveryAmplifierSuspensions?.length&&
                     !request.userDirectedChanges?.length&&priorWeeks.length>=2&&
                     priorWeeks.slice(-2).every(w=>w.phase===baseline.phase)&&!['peak','recovery'].includes(baseline.phase)&&
-                    !same(appended[0].sessions,baseline.sessions)&&
+                    (!same(appended[0].sessions,baseline.sessions)||baseline.coachMaintenanceDecision!==undefined)&&
                     [baseline,appended[0]].every(w=>w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
                         !e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&!e.prescription.straightCurve&&
                         !e.prescription.advancedTechnique&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
@@ -2228,6 +2239,8 @@ async function reviewPlanOperationOnce(workspace,request){
                     const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
                     const inputs=await deriveBrowserRenewalInputs(source,constructionInput.catalog,appended[0].blockId);
                     if(inputs.status==='renewal_inputs_ready'&&same(inputs.templates.review_maintain_structure,request.construction)){
+                        const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,priorWeeks.slice(-2));
+                        if(evidenceProblem)return fail('COACH_MAINTENANCE_ACTUAL_EVIDENCE_REQUIRED',evidenceProblem);
                         appended[0].coachMaintenanceDecision={policyVersion:'coach-maintenance-decision-v1',action:adaptation.action,
                             sourceWeekId:baseline.id,sourcePlanRevision:source.revision,evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),
                             asOf:request.asOf,sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),

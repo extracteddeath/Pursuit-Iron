@@ -1803,6 +1803,9 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
         assert.equal(review.status,'operation_unchanged',JSON.stringify(review));assert.equal(review.evidence.kind,'renewed_ordinary_round_reconstructed');
         assert.equal(review.evidence.workingSets,120);assert.equal(review.evidence.actualPredecessorVerified,true);
         assert.equal(review.evidence.maintenanceDecisionReplayed,true);assert.equal(review.evidence.reviewedEffortReset,true);
+        assert.deepEqual(review.evidence.evidenceWeeksVerified,source.weeks.slice(-2).map(x=>x.id));
+        const missingEarlier=structuredClone(w);missingEarlier.finishedWorkouts=missingEarlier.finishedWorkouts.slice(1);
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(missingEarlier,q,EXERCISES)).status,'operation_unchanged');
         const altered=structuredClone(w);altered.plans[0].weeks.at(-1).coachMaintenanceDecision.templateFingerprint='0'.repeat(64);
         assert.notEqual((await reviewRenewedOrdinaryReconstruction(altered,q,EXERCISES)).status,'operation_unchanged');
         const missing=structuredClone(w);missing.finishedWorkouts=missing.finishedWorkouts.slice(0,-1);
@@ -1815,4 +1818,43 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
     assert.deepEqual(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
     console.log('RENEWED_HIGH_VOLUME_ULPPL',JSON.stringify({actualWorkouts:trained.length,predecessors:10,renewed:5,weeklySets:[120,120,120],
         visits:30,directDoseRetained:true,exactRoster:true,reviewedEffortReset:true,maintenanceDecisionReplayed:true,optimize:true,refresh:true,missingWorkoutRefused:true,historyUnchanged:true}));
+
+    // A second ordinary renewal must retain exact native decision lineage,
+    // even if the opening-week effort is already the intended prescription.
+    const secondSource=w.plans[0],completed=structuredClone(w),secondInputs=await deriveBrowserRenewalInputs(secondSource,EXERCISES,'high-volume-maintenance-2');
+    assert.equal(secondInputs.status,'renewal_inputs_ready');
+    const secondRequest={planId:secondSource.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:secondSource.revision,
+        targetPolicyVersion:secondSource.policyVersion,asOf:Date.parse(dates[15]+'T12:00Z'),templates:secondInputs.templates,
+        recoveryConstraints:secondInputs.recoveryConstraints,restorationConstraints:secondInputs.restorationConstraints};
+    const missingBoundary=structuredClone(w);missingBoundary.finishedWorkouts=missingBoundary.finishedWorkouts.filter(x=>x.workoutId!=='high-ordinary-5');
+    const denied=await reviewContinuousRenewal(missingBoundary,secondRequest);
+    assert.notEqual(denied.status,'renewal_review_ready','missing first evidence-week actual cannot authorize reviewed chain');
+    const second=await reviewContinuousRenewal(w,secondRequest);
+    assert.equal(second.status,'renewal_review_ready',JSON.stringify({reason:second.reason,detail:second.detail}).slice(0,6000));
+    assert.equal(second.action,'review_maintain_structure');
+    const next=await accept(w,second.review);
+    assert.equal(next.status,'operation_applied_for_persistence',JSON.stringify(next).slice(0,3000));w=next.workspace;
+    const fourth=w.plans[0].weeks.at(-1),prior=secondSource.weeks.at(-1),reconstructionSnapshot=structuredClone(w);
+    assert.ok(fourth.coachMaintenanceDecision,'second reviewed maintenance decision retained');
+    assert.deepEqual(w.plans[0].weeks.slice(0,-1),secondSource.weeks);
+    assert.deepEqual(roster(fourth),roster(prior));assert.deepEqual(dose(fourth),dose(prior));
+    assert.equal(fourth.audit.workingSets,120);
+    for(const operation of ['optimize','refresh']){
+        const q={operation,expectedWorkspaceRevision:w.revision,sourcePlanId:secondSource.id,expectedPlanRevision:w.plans[0].revision,
+            targetPolicyVersion:secondSource.policyVersion,scopeWeekIds:[fourth.id]};
+        const reviewed=await reviewRenewedOrdinaryReconstruction(w,q,EXERCISES);
+        assert.equal(reviewed.status,'operation_unchanged',JSON.stringify(reviewed));assert.equal(reviewed.evidence.maintenanceDecisionReplayed,true);
+        assert.deepEqual(reviewed.evidence.evidenceWeeksVerified,secondSource.weeks.slice(-2).map(x=>x.id));
+        assert.equal(reviewed.evidence.workingSets,120);
+        const earlier=structuredClone(w);earlier.finishedWorkouts=earlier.finishedWorkouts.filter(x=>x.workoutId!=='high-ordinary-5');
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(earlier,q,EXERCISES)).status,'operation_unchanged');
+    }
+    assert.deepEqual(w,reconstructionSnapshot);
+    for(let i=15;i<20;i++)train(i);
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),[120,120,120,120]);
+    assert.deepEqual(w.finishedWorkouts.slice(0,15),completed.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,completed.coachingReceipts.length),completed.coachingReceipts);
+    console.log('RENEWED_HIGH_VOLUME_ULPPL_CHAIN',JSON.stringify({actualWorkouts:trained.length,weeklySets:[120,120,120,120],
+        exactRoster:true,directDoseRetained:true,twoReviewedDecisions:true,fullEvidenceWindows:true,missingEarlierActualRefused:true,
+        optimize:true,refresh:true,historyUnchanged:true}));
 });

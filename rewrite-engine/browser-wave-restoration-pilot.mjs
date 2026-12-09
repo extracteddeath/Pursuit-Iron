@@ -64,7 +64,7 @@ export async function runMountedWaveRestoration(fixture){
         const direct={...structuredClone(request),expectedWorkspaceRevision:before.revision};
         const reference=await controller.reviewStart(direct);
         check(reference.status==='workout_start_review'&&same(reference.waveRestorationReviews,expected)&&same(before,await store.read()),'canonical review exact after registered stock '+JSON.stringify({reason:reference.reason,detail:reference.detail}));
-        const host=document.createElement('div');document.body.append(host);root=createRoot(host);
+        const host=document.createElement('div');host.id='root';document.body.append(host);root=createRoot(host);
         const wait=async(fn,msg)=>{const end=Date.now()+30000;while(Date.now()<end){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-3000));};
         const button=(title,enabled=true)=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&(!enabled||!b.disabled));
         const change=(el,value)=>{const proto=el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
@@ -102,7 +102,20 @@ export async function runMountedWaveRestoration(fixture){
         ack.click();await wait(()=>!start()?.disabled,'explicit approval enables start');
         ack.click();await wait(()=>start()?.disabled,'revoked approval disables start');
         check(same(before,await store.read()),'revocation unchanged');
-        await globalThis.captureWaveRestoration?.('native-wave-restoration-review');
+        // Inspect the actual styled review rather than the Today header.
+        // The scroll container is the production training pane.
+        const pane=host.querySelector('[data-rewrite-page]'),chrome=pane.querySelector('.wpb-rewrite-chrome');
+        const reveal=async(el,name)=>{
+            pane.scrollTop=Math.max(0,pane.scrollTop+el.getBoundingClientRect().top-pane.getBoundingClientRect().top-(chrome?.getBoundingClientRect().height??0)-12);
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const r=el.getBoundingClientRect(),bounds=pane.getBoundingClientRect(),header=chrome?.getBoundingClientRect();
+            check(r.top>=Math.max(bounds.top,header?.bottom??bounds.top)-2&&r.top<bounds.bottom&&r.bottom>bounds.top,
+                'screenshot target must be visible '+name+' '+JSON.stringify({top:r.top,bottom:r.bottom,pane:bounds.bottom,header:header?.bottom}));
+            await globalThis.captureWaveRestoration?.(name);
+        };
+        check(getComputedStyle(pane).overflowY==='auto','production scroll styling loaded');
+        await reveal(panel.querySelector('h3'),'native-wave-restoration-review');
+        await reveal(ack,'native-wave-restoration-consent-revoked');
         ack.click();(await wait(()=>button('Start reviewed workout'),'exact approval starts')).click();
         await wait(()=>host.querySelector('[data-row-id]'),'actual mounted issued workout');
         let w=await store.read();

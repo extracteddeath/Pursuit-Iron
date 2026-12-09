@@ -4257,33 +4257,35 @@ export async function runBrowserAutoCoachPilot(){
                 chooseChart(chartWindow,'all');
                 await wait(()=>same(chartRows(),exactChartRows(evidence)),'restore all available exact exposures');
                 check(host.querySelector('[data-performance-scope]').value===chartScope&&same([...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent),chartRecordTexts)&&same(after,await store.read()),'chart inspection and filtering preserve selected scope, best records and entire workspace');
-                // Local snapshot of the full available selected dashboard;
-                // chart-window filtering must not silently truncate the export.
-                const exportPanel=await wait(()=>host.querySelector('[data-performance-export]'),'actual performance export');
-                exportPanel.open=true;
-                chooseChart(chartWindow,'1');
-                await wait(()=>same(chartRows(),exactChartRows(evidence.slice(-1))),'chart window before export');
-                (await wait(()=>button('Prepare performance export'),'prepare scoped dashboard export')).click();
-                const link=await wait(()=>host.querySelector('[data-performance-export-ready] a[download="pursuit-iron-performance.json"]'),'actual scoped export Blob');
-                const blob=await (await fetch(link.href)).blob(),snapshot=JSON.parse(await blob.text());
-                check(blob.type==='application/json'&&snapshot.format==='pursuit-iron-verified-performance-v1'&&same(Object.keys(snapshot).sort(),['format','scope','coverage','records','estimatedStrength','improvements'].sort()),'exact export format and root allowlist');
-                const selected=chartSource.selected;
-                check(same(snapshot.scope,{exerciseId:selected.exerciseId,exerciseName:selected.exerciseName??EXERCISES.find(e=>e.id===selected.exerciseId)?.name,gymId:selected.gymId,equipmentInstanceId:selected.equipmentInstanceId,attachmentId:selected.attachmentId,unit:selected.unit})&&same(snapshot.coverage,{scope:chartSource.historyCoverage.scope,replayedWorkouts:chartSource.historyCoverage.replayedWorkouts,sourceArchiveIncluded:false}),'exact selected equipment and history coverage');
-                check(same(snapshot.records.map(r=>({metric:r.metric,rawValue:r.rawValue,completedAt:r.completedAt})),Object.entries(chartSource.records).map(([metric,r])=>({metric,rawValue:r.value,completedAt:r.completedAt})))&&snapshot.records.every(r=>same(Object.keys(r).sort(),['metric','rawValue','displayValue','completedAt'].sort())),'actual records and field allowlist');
-                check(snapshot.estimatedStrength.available===chartSource.strengthEvidenceTotal&&snapshot.estimatedStrength.exported===evidence.length&&same(snapshot.estimatedStrength.exposures,evidence.map(p=>({completedAt:p.completedAt,estimated1RM:p.estimated1RM/100,unit:selected.unit})))&&snapshot.improvements.available===chartSource.eventTotal&&snapshot.improvements.exported===chartSource.events.length&&same(snapshot.improvements.events.map(e=>({metric:e.metric,previousRaw:e.previousRaw,valueRaw:e.valueRaw,completedAt:e.completedAt})),chartSource.events.map(e=>({metric:e.metric,previousRaw:e.previous,valueRaw:e.value,completedAt:e.completedAt}))), 'exact available estimates and improvements despite chart window');
-                check(same(after,await store.read()),'export preparation and Blob read do not mutate workspace');
-                (await wait(()=>button('Discard performance export'),'discard scoped export')).click();
-                await wait(()=>!host.querySelector('[data-performance-export-ready]'),'discard hides prepared export');
-                (await wait(()=>button('Prepare performance export'),'prepare before scope switch')).click();
-                await wait(()=>host.querySelector('[data-performance-export-ready] a[download]'),'second export prepared');
-                const otherScope=recentScopes.scopes.find(s=>s.id!==chartScope)?.id;
-                check(!!otherScope,'distinct exact scope for export isolation');
-                await selectChartScope(otherScope);
-                await wait(()=>!host.querySelector('[data-performance-export-ready]'),'changing exact equipment invalidates export');
-                await selectChartScope(chartScope);
-                check(!host.querySelector('[data-performance-export-ready]')&&same(after,await store.read()),'return to original scope does not restore old export');
-                if(chartScope!==flexScope)await selectChartScope(flexScope);
-                libraryDoseEvidence.scopedPerformanceExport={actualBlob:true,exactScope:true,rawRecords:true,exactAvailableEstimates:true,exactImprovements:true,coverage:true,privacyAllowlist:true,chartWindowIndependent:true,discard:true,scopeInvalidation:true,readOnly:true};
+                {
+                    // Local snapshot of the full available selected dashboard;
+                    // chart-window filtering must not silently truncate the export.
+                    const exportPanel=await wait(()=>host.querySelector('[data-performance-export]'),'actual performance export');
+                    exportPanel.open=true;
+                    chooseChart(chartWindow,'1');
+                    await wait(()=>same(chartRows(),exactChartRows(evidence.slice(-1))),'chart window before export');
+                    (await wait(()=>button('Prepare performance export'),'prepare scoped dashboard export')).click();
+                    const link=await wait(()=>host.querySelector('[data-performance-export-ready] a[download="pursuit-iron-performance.json"]'),'actual scoped export Blob');
+                    const blob=await (await fetch(link.href)).blob(),snapshot=JSON.parse(await blob.text());
+                    check(blob.type==='application/json'&&snapshot.format==='pursuit-iron-verified-performance-v1'&&same(Object.keys(snapshot).sort(),['format','scope','coverage','records','estimatedStrength','improvements'].sort()),'exact export format and root allowlist');
+                    const selected=chartSource.selected;
+                    check(same(snapshot.scope,{exerciseId:selected.exerciseId,exerciseName:selected.exerciseName??EXERCISES.find(e=>e.id===selected.exerciseId)?.name,gymId:selected.gymId,equipmentInstanceId:selected.equipmentInstanceId,attachmentId:selected.attachmentId,unit:selected.unit})&&same(snapshot.coverage,{scope:chartSource.historyCoverage.scope,replayedWorkouts:chartSource.historyCoverage.replayedWorkouts,sourceArchiveIncluded:false}),'exact selected equipment and history coverage');
+                    check(same(snapshot.records.map(r=>({metric:r.metric,rawValue:r.rawValue,completedAt:r.completedAt})),Object.entries(chartSource.records).map(([metric,r])=>({metric,rawValue:r.value,completedAt:r.completedAt})))&&snapshot.records.every(r=>same(Object.keys(r).sort(),['metric','rawValue','displayValue','completedAt'].sort())),'actual records and field allowlist');
+                    check(snapshot.estimatedStrength.available===chartSource.strengthEvidenceTotal&&snapshot.estimatedStrength.exported===evidence.length&&same(snapshot.estimatedStrength.exposures,evidence.map(p=>({completedAt:p.completedAt,estimated1RM:p.estimated1RM/100,unit:selected.unit})))&&snapshot.improvements.available===chartSource.eventTotal&&snapshot.improvements.exported===chartSource.events.length&&same(snapshot.improvements.events.map(e=>({metric:e.metric,previousRaw:e.previousRaw,valueRaw:e.valueRaw,completedAt:e.completedAt})),chartSource.events.map(e=>({metric:e.metric,previousRaw:e.previous,valueRaw:e.value,completedAt:e.completedAt}))), 'exact available estimates and improvements despite chart window');
+                    check(same(after,await store.read()),'export preparation and Blob read do not mutate workspace');
+                    (await wait(()=>button('Discard performance export'),'discard scoped export')).click();
+                    await wait(()=>!host.querySelector('[data-performance-export-ready]'),'discard hides prepared export');
+                    (await wait(()=>button('Prepare performance export'),'prepare before scope switch')).click();
+                    await wait(()=>host.querySelector('[data-performance-export-ready] a[download]'),'second export prepared');
+                    const otherScope=recentScopes.scopes.find(s=>s.id!==chartScope)?.id;
+                    check(!!otherScope,'distinct exact scope for export isolation');
+                    await selectChartScope(otherScope);
+                    await wait(()=>!host.querySelector('[data-performance-export-ready]'),'changing exact equipment invalidates export');
+                    await selectChartScope(chartScope);
+                    check(!host.querySelector('[data-performance-export-ready]')&&same(after,await store.read()),'return to original scope does not restore old export');
+                    if(chartScope!==flexScope)await selectChartScope(flexScope);
+                    libraryDoseEvidence.scopedPerformanceExport={actualBlob:true,exactScope:true,rawRecords:true,exactAvailableEstimates:true,exactImprovements:true,coverage:true,privacyAllowlist:true,chartWindowIndependent:true,discard:true,scopeInvalidation:true,readOnly:true};
+                }
                 libraryDoseEvidence.strengthChart={actualExposures:evidence.length,exactValues:true,inspection:true,latestWindow:true,allRestored:true,scopePreserved:true,readOnly:true};
                 console.log('M3E_STRENGTH_CHART_INSPECTION',JSON.stringify(libraryDoseEvidence.strengthChart));
                 // Actual original preference bytes; no synthetic workout or

@@ -3257,7 +3257,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         const form=row?.querySelector('form'),submit=form?.querySelector('button[type="submit"]');
         if(form&&submit&&!submit.disabled)form.requestSubmit(submit);
     };
-    function run(command,after,resultIsScreen=false){
+    function run(command,after,resultIsScreen=false,settleTogether=false){
         if(updateFlight.current)return Promise.resolve();
         if(pending.current)return pending.current.promise;
         const token=generation.current,job={promise:null};
@@ -3268,9 +3268,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 if(token!==generation.current)return;
                 if(result?.reason&&!['training_ready','workout_start_review','screen_equipment_review','training_screen_ready','training_screen_selection_required'].includes(result.status))
                     setMessage(label(result.reason));
-                if(after)after(result);
+                if(after&&!settleTogether)after(result);
                 const next=resultIsScreen?result:await session.read();
                 if(token===generation.current){
+                    if(after&&settleTogether)after(result);
                     setScreen(next);
                     if(next.status==='training_screen_ready'&&next.selectionLocked&&!screen?.selectionLocked)setPage('Workout');
                     if(next.reason)setMessage(label(next.reason));
@@ -3426,7 +3427,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setProfileChange(null);setProfile(null);setStrength(null);
             setDashboard(result.refreshed?.status==='performance_dashboard_ready'?result.refreshed:null);setMessage(successMessage);
         }else if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')setProfileChange(null);
-    });
+    },false,true);
     const loadGyms=()=>run(()=>session.readGymDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
         if(result.status==='gym_registry_ready')setGymDashboard(result);
     });

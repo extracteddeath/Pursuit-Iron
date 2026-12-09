@@ -3900,8 +3900,23 @@ export async function runBrowserAutoCoachPilot(){
                     'scope order preserves selection, actual timestamps, records and source');
                 libraryDoseEvidence.progressScopeRecency={exactOrder:true,selectionPreserved:true,recordsPreserved:true,readOnly:true};
                 // Inspect real replay-verified chart points without writing the workspace.
-                const evidence=recentScopes.strengthEvidence;
+                let chartSource=recentScopes;
+                // A verified hypertrophy history can legitimately have no 1–10 rep estimates.
+                for(const candidate of recentScopes.scopes){
+                    if(chartSource.strengthEvidence.length)break;
+                    const read=await controller.readPerformanceDashboard({scope:candidate.id});
+                    if(read.status==='performance_dashboard_ready'&&read.strengthEvidence.length)chartSource=read;
+                }
+                const evidence=chartSource.strengthEvidence;
                 check(evidence.length>0,'verified strength chart has actual exposures');
+                const chartScope=chartSource.selected.id;
+                const selectChartScope=async id=>{
+                    const field=await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)'),'chart exact scope selector');
+                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,id);field.dispatchEvent(new Event('change',{bubbles:true}));
+                    await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)')?.value===id&&host.querySelector('[data-performance-metric]'),'chart scope loaded');
+                };
+                if(chartScope!==flexScope)await selectChartScope(chartScope);
+                const chartRecordTexts=[...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent);
                 const chart=await wait(()=>host.querySelector('[data-strength-evidence-chart]'),'actual strength evidence chart');
                 const chartRows=()=>[...chart.querySelectorAll('[data-strength-chart-row]')].map(e=>({id:e.dataset.strengthChartRow,value:Number(e.dataset.estimate),at:Number(e.dataset.completedAt)}));
                 const exactChartRows=points=>points.map(p=>({id:p.workoutId,value:p.estimated1RM,at:p.completedAt}));
@@ -3915,7 +3930,8 @@ export async function runBrowserAutoCoachPilot(){
                 await wait(()=>same(chartRows(),exactChartRows(evidence.slice(-1)))&&chart.querySelector('[data-strength-chart-selected]')?.dataset.strengthChartSelected===evidence.at(-1).workoutId,'latest exposure filter and valid inspection');
                 chooseChart(chartWindow,'all');
                 await wait(()=>same(chartRows(),exactChartRows(evidence)),'restore all available exact exposures');
-                check(host.querySelector('[data-performance-scope]').value===flexScope&&same([...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent),recordTexts)&&same(after,await store.read()),'chart inspection and filtering preserve selected scope, best records and entire workspace');
+                check(host.querySelector('[data-performance-scope]').value===chartScope&&same([...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent),chartRecordTexts)&&same(after,await store.read()),'chart inspection and filtering preserve selected scope, best records and entire workspace');
+                if(chartScope!==flexScope)await selectChartScope(flexScope);
                 libraryDoseEvidence.strengthChart={actualExposures:evidence.length,exactValues:true,inspection:true,latestWindow:true,allRestored:true,scopePreserved:true,readOnly:true};
                 console.log('M3E_STRENGTH_CHART_INSPECTION',JSON.stringify(libraryDoseEvidence.strengthChart));
                 // Actual original preference bytes; no synthetic workout or

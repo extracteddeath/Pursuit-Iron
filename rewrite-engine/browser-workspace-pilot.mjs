@@ -4459,12 +4459,13 @@ export async function runBrowserWorkspacePilot(){
         }
         // Actual renewal journeys use the existing protocol-specific authorities.
         // Single-exposure and corresponding-ordinal wave reviews share the mounted contract.
-        for(const scheme of ['nsuns','madcow','gvt','rippler','jt','gzclp']){
-            const wave=['rippler','jt'].includes(scheme),weeks=wave?3:1,
+        for(const scenario of ['nsuns','madcow','gvt','rippler','jt','gzclp','gzclp-staged']){
+            const staged=scenario==='gzclp-staged',scheme=staged?'gzclp':scenario,
+                wave=['rippler','jt'].includes(scheme),weeks=wave?3:1,
                 sets={nsuns:9,madcow:5,gvt:10,rippler:5,jt:6,gzclp:5}[scheme],
                 earned=!['nsuns','madcow'].includes(scheme),expectedBasis=scheme==='gzclp'?100.5:earned?101:100,
-                planId='browser-renew-'+scheme,
-                {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs'),dbName=REWRITE_WORKSPACE_DB+'-renew-'+scheme;
+                planId='browser-renew-'+scenario,
+                {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs'),dbName=REWRITE_WORKSPACE_DB+'-renew-'+scenario;
             const raw=JSON.stringify({schemaVersion:1,workspace:structuredClone(bw),fingerprint:await fingerprint(bw)});
             await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
                 req.onupgradeneeded=()=>req.result.createObjectStore('workspace');req.onerror=()=>reject(req.error);
@@ -4482,7 +4483,16 @@ export async function runBrowserWorkspacePilot(){
                 phase.days[0].maximumSeconds=3600;
                 Object.assign(phase.visits[0],{id:slotId,role:'primary_strength',restSeconds:240,requiredSets:sets,minimumVisitSets:sets,maximumSets:sets,
                     percentage:{scheme,tier:'t1',...(scheme==='gzclp'?{stage:1}:{})},loadingMode:'external_load',progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'BROWSER_PROTOCOL_RENEWAL'}});
-                construction.input.phases.push({...structuredClone(phase),id:'next'});
+                if(staged){
+                    construction.input.athleteDoseBounds=[{id:'direct.chest',min:5000,preferred:5000,max:10000,weight:3}];
+                    Object.assign(phase,{minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:3000});
+                    for(const [index,stage] of [2,3,1].entries()){
+                        const next=structuredClone(phase),count=[5,6,10][stage-1];
+                        Object.assign(next,{id:'stage-'+(index+2),minimumWorkingSets:count,maximumWorkingSets:count});
+                        Object.assign(next.visits[0],{requiredSets:count,minimumVisitSets:count,maximumSets:count,percentage:{scheme,tier:'t1',stage}});
+                        construction.input.phases.push(next);
+                    }
+                }else construction.input.phases.push({...structuredClone(phase),id:'next'});
                 const made=await pc.reviewPlan({operation:'create_cycle',expectedWorkspaceRevision:bw.revision,targetPolicyVersion:'rewrite-v1',
                     newPlanId:planId,preferences:construction.preferences,construction,calendar:{},recordConstructionRecipe:true});
                 check(made.status==='operation_review','actual '+scheme+' construction '+JSON.stringify(made).slice(0,2200));
@@ -4512,6 +4522,85 @@ export async function runBrowserWorkspacePilot(){
                     check((await pc.start(r.request)).status==='training_ready','actual protocol issuance');w=await fork.read();
                 };
                 const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),workoutIds=[];
+                if(staged){
+                    const trace=[],source=await fork.read(),sourcePlan=source.plans.find(p=>p.id===planId);
+                    let forecast=initial.initialPercentageForecast;
+                    for(const [index,stage] of [1,2,3,1].entries()){
+                        date=addCalendarDays(barDay,index*7);
+                        await start('gz-staged-'+index,forecast);
+                        const workoutId=w.activeWorkout.workoutId,active=w.activeWorkout,issued=active.issuance.exercises[0];
+                        check(issued.percentageProtocol.stage===stage&&active.rows.filter(r=>r.kind==='working').length===[5,6,10][stage-1]&&
+                            issued.percentageBasis.load===(index===3?85:100),'staged exact actual issuance');
+                        const apply=async(type,extra={})=>{
+                            const a=w.activeWorkout,r=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
+                                id:workoutId+':'+(a.revision+1),type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                            check(r.status==='training_ready','staged '+type+' '+JSON.stringify(r).slice(0,1500));w=await fork.read();
+                        };
+                        for(const row of [...active.rows]){
+                            const hard=index<3&&row.kind==='working'&&row.target.amrap;
+                            await apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps-(hard&&stage<3?1:0),rir:hard?0:row.target.rir,unit:row.target.unit}});
+                        }
+                        await apply('finish');
+                        const snap=w.finishedWorkouts.find(x=>x.workoutId===workoutId),replay=restoreWorkout(snap),
+                            receipts=workoutReceipts(replay.state),stored=w.coachingReceipts.filter(x=>x.workoutId===workoutId);
+                        check(replay.status==='session_ready'&&same(replay.state,snap)&&receipts.status==='receipts_ready'&&stored.length===receipts.receipts.length&&
+                            stored.length>0&&receipts.receipts.every(x=>stored.some(y=>same(x,y))),'staged exact completed receipts');
+                        trace.push({stage,sets:[5,6,10][stage-1],load:issued.percentageBasis.load,workoutId});
+                        if(index===3)break;
+                        date=addCalendarDays(barDay,(index+1)*7);
+                        const before=w,plan=before.plans.find(p=>p.id===planId),reset=index===2,mode=reset?'protocol_reset':'protocol_advance',nextStage=[2,3,1][index],
+                            opts=await ui.readInitialPercentageOptions({workspaceRevision:before.revision}),scopes=reset?opts.protocolResetScopes:opts.protocolAdvanceScopes,
+                            scope=scopes[0],binding=scope?.bindings[0],load=reset?85:1;
+                        check(scopes.length===1&&scope.priorStage===stage&&scope.nextStage===nextStage&&scope.bindings.length===1&&binding.gymId===gymId&&
+                            same(before,await fork.read()),'staged exact compatible scope');
+                        const req={...args,workspaceRevision:before.revision,scopeId:scope.id,mode,load};
+                        if(reset)check((await ui.reviewInitialPercentageBasis({...req,load:100})).reason==='TRAINING_MAX_REVIEW_UNRESOLVED'&&same(before,await fork.read()),'unsafe reset refused');
+                        const canonical=await ui.reviewInitialPercentageBasis(req),f=canonical.initialPercentageForecast;
+                        check(canonical.status==='operation_review'&&f.evidence.workoutId===workoutId&&f.evidence.previousStage===stage&&f.evidence.nextStage===nextStage&&
+                            f.evidence.reason===(reset?'GZCLP_APPROVED_CONSERVATIVE_RESET':'GZCLP_STAGE_ADVANCE_SAME_LOAD')&&
+                            f.basis.load===(reset?85:100)&&same(before,await fork.read()),'canonical staged transition '+JSON.stringify(canonical).slice(0,2000));
+                        root.render(createElement(RewriteTrainingScreen,{session:ui}));await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                        (await wait(()=>button(reset?'Load GZCLP reset options':'Load next protocol options'),'staged actual options')).click();
+                        await wait(()=>host.querySelector('[data-percentage-mode="'+mode+'"]'),'staged mode');
+                        for(const [selector,value] of [['[data-percentage-scope]',scope.id],['[data-percentage-binding]',binding.id]]){
+                            const field=await wait(()=>{const e=host.querySelector(selector);return e&&!e.disabled?e:null;},selector);
+                            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));
+                        }
+                        check(host.querySelector('[data-protocol-stage-pair]')?.dataset.protocolStagePair===stage+':'+nextStage,'saved stage pair visible');
+                        const field=await wait(()=>{const e=host.querySelector('[data-percentage-load]');return e&&!e.disabled?e:null;},'staged load');
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,String(load));field.dispatchEvent(new Event('input',{bubbles:true}));
+                        const review=async()=>{(await wait(()=>button('Review next protocol basis'),'staged review')).click();return wait(()=>host.querySelector('[data-protocol-advance-reason]'),'staged mounted evidence');};
+                        const panel=await review();
+                        check(panel.dataset.protocolAdvanceReason===f.evidence.reason&&panel.querySelector('[data-protocol-reviewed-stage]')?.dataset.protocolReviewedStage===stage+':'+nextStage&&
+                            panel.querySelector('[data-protocol-advance-source]')?.dataset.protocolAdvanceSource===workoutId&&
+                            same([...host.querySelectorAll('[data-initial-percentage-review] [data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad)),f.forecasts[0].targets.map(t=>t.load))&&
+                            same(before,await fork.read()),'staged exact mounted forecast');
+                        (await wait(()=>button('Cancel review'),'staged cancel')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'staged cancelled');
+                        check(same(before,await fork.read()),'staged cancel immutable');
+                        await review();(await wait(()=>button('Apply reviewed settings'),'staged apply')).click();
+                        await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===index+2&&!host.querySelector('[data-settings-review]'),'staged committed');
+                        const committed=await fork.read(),cp=committed.plans.find(p=>p.id===planId);
+                        check(same(cp.trainingMaxBases.slice(0,-1),plan.trainingMaxBases)&&cp.trainingMaxBases.at(-1).load===f.basis.load&&
+                            same(cp.weeks,plan.weeks)&&same(cp.calendar,plan.calendar)&&same(committed.finishedWorkouts,before.finishedWorkouts)&&
+                            same(committed.coachingReceipts,before.coachingReceipts),'staged append only');
+                        const cold=await openFork();try{check(same(committed,await cold.read()),'staged commit cold replay');}finally{cold.close();}
+                        (await wait(()=>button('Undo last settings change'),'staged undo')).click();
+                        await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===index+1&&!button('Undo last settings change'),'staged undone');
+                        const undone=await fork.read(),up=undone.plans.find(p=>p.id===planId);
+                        check(same(up.trainingMaxBases,plan.trainingMaxBases)&&same(up.weeks,plan.weeks)&&same(up.calendar,plan.calendar)&&
+                            same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'staged exact undo');
+                        const again=await ui.reviewInitialPercentageBasis({...req,workspaceRevision:undone.revision});
+                        check(again.status==='operation_review'&&(await ui.acceptPlanSettings({accepted:true,fingerprint:again.approvalFingerprint})).status==='transaction_committed','staged reapply');
+                        root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'staged unmount');forecast=f;
+                    }
+                    const final=await fork.read(),fp=final.plans.find(p=>p.id===planId);
+                    check(same(fp.weeks.map(x=>x.sessions),sourcePlan.weeks.map(x=>x.sessions))&&same(final.finishedWorkouts.slice(0,source.finishedWorkouts.length),source.finishedWorkouts)&&
+                        same(final.coachingReceipts.slice(0,source.coachingReceipts.length),source.coachingReceipts),'staged prescriptions and original history immutable');
+                    fork.close();fork=await openFork();check(same(final,await fork.read()),'staged final cold replay');
+                    otherProtocolEvidence.push({actual:true,scheme:'gzclp-staged',trace,exactReceipts:true,exactForecast:true,unsafeResetRefused:true,cancel:true,commit:true,undo:true,reapply:true,nextIssuance:true,coldReplay:true,historyUnchanged:true});
+                    check(same(bw,await store.read()),'staged fork retains original workspace');
+                    continue;
+                }
                 for(let ordinal=0;ordinal<weeks;ordinal++){
                     date=addCalendarDays(barDay,ordinal*7);
                     await start('renew-'+scheme+'-first'+(ordinal?'-'+ordinal:''),initial.initialPercentageForecast,ordinal);

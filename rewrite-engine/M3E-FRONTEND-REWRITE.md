@@ -999,3 +999,7 @@ Accepted d474d406 workflow 48286965871/job 148244142650 (61/61 source tests) con
 
 ### Initial finite percentage authoring
 Expose seven independently reviewed primary-lift loading protocols through Lifts & blocks. Persist exact protocol intent in the existing tab-local builder draft and forward it to the existing automatic constructor, never a parallel prescription engine. Exact set count, compatible phase and block length, explicit barbell equipment and primary role required. Restrict this first authoring path to finite compatible programs/cycles; mixed incompatible phases, continuous protocols, linked-group and stage-changing authoring are not silently converted. Existing constructor still audits catalog, practical reps, roster, dose, time and equipment. Add normalization and draft refusal/retention coverage. Mounted creation and actual issuance acceptance pending.
+
+
+### Mounted staged GZCLP candidate
+Add a separately isolated constructed 5/6/10/5-set stage 1→2→3→1 sequence. Use actual logged hard rep misses on the final stage-one and stage-two sets, difficult completed singles (not zero-rep fabrication) for stage three, and a conservative explicit 85 lb reset from 100 lb. Review each saved stage in the actual Program UI with exact registered stock, receipts, forecasts, cancel/commit/undo/reapply and final completed cold replay. Preserve prior six protocol journeys. Exact-head acceptance pending.

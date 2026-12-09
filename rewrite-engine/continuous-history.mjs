@@ -43,6 +43,17 @@ export function validatePlanHistory(plan){
     // source window. Historical plans without this metadata remain readable.
     const history=planWeekHistory(plan);
     for(const [i,w] of history.entries()){
+        const maintenance=w.coachMaintenanceDecision;
+        if(maintenance!==undefined){
+            const prior=history.slice(i-2,i);
+            if(!plan.continuous||i<2||w.weekInBlock!==1||!maintenance||w.coachRecoveryDecision!==undefined||w.coachPhaseDecision!==undefined||
+                maintenance.policyVersion!=='coach-maintenance-decision-v1'||maintenance.action!=='review_maintain_structure'||
+                !int(maintenance.asOf,1,Number.MAX_SAFE_INTEGER)||!int(maintenance.sourcePlanRevision,1,plan.revision)||
+                !/^[0-9a-f]{64}$/.test(maintenance.sourceRecipeFingerprint)||!/^[0-9a-f]{64}$/.test(maintenance.templateFingerprint)||
+                !Array.isArray(maintenance.evidenceWeekIds)||maintenance.evidenceWeekIds.length!==2||prior.length!==2||
+                prior.some((p,j)=>p.id!==maintenance.evidenceWeekIds[j]||p.status!=='completed'||p.phase!==w.phase)||
+                maintenance.sourceWeekId!==prior[1].id||['peak','recovery'].includes(w.phase))return false;
+        }
         const recovery=w.coachRecoveryDecision;
         if(recovery!==undefined){
             const prior=history.slice(i-2,i),restoring=recovery?.action==='review_productive_restoration';

@@ -1814,9 +1814,15 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
     assert.ok(['review_maintain_structure','review_evidence_maintenance'].includes(renewal.action),JSON.stringify({action:renewal.action}));
     const applied=await accept(w,renewal.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,4000));w=applied.workspace;
     const plan=w.plans[0],round=plan.weeks.at(-1),snapshot=structuredClone(w);
-    assert.deepEqual(plan.weeks.slice(0,-1),source.weeks);assert.deepEqual(round.sessions,source.weeks.at(-1).sessions);
+    assert.deepEqual(plan.weeks.slice(0,-1),source.weeks);
+    const roster=week=>week.sessions.map(s=>({dayId:s.dayId,exercises:s.exercises.map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets,role:e.prescription.role,rest:e.prescription.restSeconds,reps:e.prescription.reps}))}));
+    assert.deepEqual(roster(round),roster(source.weeks.at(-1)));
+    const beforeRows=source.weeks.at(-1).sessions.flatMap(s=>s.exercises),afterRows=round.sessions.flatMap(s=>s.exercises);
+    assert.ok(afterRows.every((e,i)=>e.prescription.rir===beforeRows[i].prescription.rir+2),'canonical opening-week effort reset');
+    assert.ok(round.coachMaintenanceDecision,'durable actual maintenance decision');
     assert.equal(round.audit.workingSets,120);assert.equal(round.sessions.length,5);assert.equal(round.sessions.flatMap(s=>s.exercises).length,30);
-    assert.deepEqual(round.audit.ledgers.map(t=>[t.id,t.actual]),source.weeks.at(-1).audit.ledgers.map(t=>[t.id,t.actual]));
+    const dose=w=>w.audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>a[0].localeCompare(b[0]));
+    assert.deepEqual(dose(round),dose(source.weeks.at(-1)));
     const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
     for(const operation of ['optimize','refresh']){
         const q={operation,expectedWorkspaceRevision:w.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
@@ -1824,6 +1830,9 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
         const review=await reviewRenewedOrdinaryReconstruction(w,q,EXERCISES);
         assert.equal(review.status,'operation_unchanged',JSON.stringify(review));assert.equal(review.evidence.kind,'renewed_ordinary_round_reconstructed');
         assert.equal(review.evidence.workingSets,120);assert.equal(review.evidence.actualPredecessorVerified,true);
+        assert.equal(review.evidence.maintenanceDecisionReplayed,true);assert.equal(review.evidence.reviewedEffortReset,true);
+        const altered=structuredClone(w);altered.plans[0].weeks.at(-1).coachMaintenanceDecision.templateFingerprint='0'.repeat(64);
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(altered,q,EXERCISES)).status,'operation_unchanged');
         const missing=structuredClone(w);missing.finishedWorkouts=missing.finishedWorkouts.slice(0,-1);
         assert.notEqual((await reviewRenewedOrdinaryReconstruction(missing,q,EXERCISES)).status,'operation_unchanged');
     }
@@ -1833,5 +1842,5 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
     assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
     assert.deepEqual(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
     console.log('RENEWED_HIGH_VOLUME_ULPPL',JSON.stringify({actualWorkouts:trained.length,predecessors:10,renewed:5,weeklySets:[120,120,120],
-        visits:30,directDoseRetained:true,exactRoster:true,optimize:true,refresh:true,missingWorkoutRefused:true,historyUnchanged:true}));
+        visits:30,directDoseRetained:true,exactRoster:true,reviewedEffortReset:true,maintenanceDecisionReplayed:true,optimize:true,refresh:true,missingWorkoutRefused:true,historyUnchanged:true}));
 });

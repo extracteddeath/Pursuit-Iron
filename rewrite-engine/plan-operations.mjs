@@ -1123,6 +1123,40 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
                     r.sets.some(t=>t.status!=='performed'||t.pain||t.interrupted||t.techniqueBreakdown||t.nonComparable)))
                 return refuse('EXACT_COMPLETED_PREDECESSOR_RECEIPTS_REQUIRED');
         }
+        if(last.coachMaintenanceDecision){
+            const decision=last.coachMaintenanceDecision;
+            if(decision.sourceRecipeFingerprint!==await fingerprint(source.constructionRecipe)||
+                decision.sourceWeekId!==baseline.id||!same(decision.evidenceWeekIds,prefix.slice(-2).map(w=>w.id)))
+                return refuse('EXACT_MAINTENANCE_DECISION_REQUIRED');
+            const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+            for(const w of source.weeks){
+                const audit=auditFixedSwapWeek(w,catalog);
+                if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
+                    return refuse({reason:'MAINTENANCE_ROUND_AUDIT_MISMATCH',weekId:w.id});
+            }
+            const boundary={...structuredClone(source),revision:decision.sourcePlanRevision,weeks:structuredClone(prefix)};
+            boundary.calendar.entries=boundary.calendar.entries.filter(e=>prefix.some(w=>w.id===e.weekId));
+            const prefixIds=new Set(prefix.map(w=>w.id));
+            const evidenceWorkspace={...workspace,plans:workspace.plans.map(p=>p.id===source.id?boundary:p),
+                finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||prefixIds.has(w.issuance.weekId)),
+                coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||prefixIds.has(r.weekId))};
+            const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+            const inputs=await deriveBrowserRenewalInputs(boundary,catalog,last.blockId);
+            if(inputs.status!=='renewal_inputs_ready'||decision.templateFingerprint!==await fingerprint(inputs.templates.review_maintain_structure))
+                return refuse('EXACT_MAINTENANCE_TEMPLATE_REQUIRED');
+            const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
+            const replay=await reviewContinuousRenewal(evidenceWorkspace,{planId:boundary.id,expectedWorkspaceRevision:workspace.revision,
+                expectedPlanRevision:boundary.revision,targetPolicyVersion:boundary.policyVersion,asOf:decision.asOf,
+                templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+            const rebuilt=replay.review?.proposal?.plan;
+            if(replay.status!=='renewal_review_ready'||replay.action!=='review_maintain_structure'||
+                !rebuilt||!same(rebuilt.weeks,source.weeks)||!same(rebuilt.calendar,source.calendar))
+                return refuse({reason:'MAINTENANCE_DECISION_REPLAY_MISMATCH',detail:replay.reason??null});
+            return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,evidence:{
+                kind:'renewed_ordinary_round_reconstructed',weekId:last.id,workingSets:last.audit.workingSets,
+                completedPrefix:prefix.length,recipeUnchanged:true,sourceWeekId:baseline.id,actualPredecessorVerified:true,
+                reviewedEffortReset:true,maintenanceDecisionReplayed:true}};
+        }
         const reviewed=await reviewRenewedPersonalReconstruction(workspace,{...request,
             construction:saved.construction,recordConstructionRecipe:true},source,saved);
         if(reviewed.status!=='operation_unchanged'||reviewed.evidence?.kind!=='renewed_personal_round_reconstructed')
@@ -2045,7 +2079,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
                 if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
                     return fail('RENEWED_PREFIX_AUDIT_REQUIRED',w.id);
-                if(isCopy&&(w.coachPhaseDecision||w.coachRecoveryDecision||w.accessoryRecoverySlotIds?.length||
+                if(isCopy&&(w.coachPhaseDecision||w.coachRecoveryDecision||w.coachMaintenanceDecision||w.accessoryRecoverySlotIds?.length||
                     w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference||
                         e.prescription?.percentageProtocol||e.prescription?.legacyAdvancedProgression))))
                     return fail('RENEWED_PREFIX_COPY_PROTOCOL_REVIEW_REQUIRED',w.id);
@@ -2173,6 +2207,33 @@ async function reviewPlanOperationOnce(workspace,request){
                         !same(appended[0].audit.ledgers.map(t=>[t.id,t.actual]),prior.audit.ledgers.map(t=>[t.id,t.actual])))
                         return fail('EVIDENCE_MAINTENANCE_CHANGED_PRODUCTIVE_PRESCRIPTION');
                     transition.evidenceMaintenanceRequest=structuredClone(request);
+                }
+                // For native ordinary maintenance that changes effort at the
+                // opening week, retain the exact reviewed historical decision.
+                // Only the browser-derived saved template qualifies; custom,
+                // experiment, recovery, paired and specialized paths keep
+                // their independent authorities.
+                const baseline=source.weeks.at(-1);
+                if(adaptation.action==='review_maintain_structure'&&appended.length===1&&source.constructionRecipe&&
+                    !source.customCatalogSnapshots&&!source.archivedBlocks?.length&&!source.legacyContinuousRehearsal&&
+                    !source.peakEvent&&!source.legacyPercentageMigration&&!adaptation.volumeExperiment&&!adaptation.amplifierSuspension&&
+                    !adaptation.amplifierRestoration&&!adaptation.recoveryAmplifierSuspensions?.length&&
+                    !request.userDirectedChanges?.length&&priorWeeks.length>=2&&
+                    priorWeeks.slice(-2).every(w=>w.phase===baseline.phase)&&!['peak','recovery'].includes(baseline.phase)&&
+                    !same(appended[0].sessions,baseline.sessions)&&
+                    [baseline,appended[0]].every(w=>w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
+                        !e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&!e.prescription.straightCurve&&
+                        !e.prescription.advancedTechnique&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
+                        !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange)))){
+                    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+                    const inputs=await deriveBrowserRenewalInputs(source,constructionInput.catalog,appended[0].blockId);
+                    if(inputs.status==='renewal_inputs_ready'&&same(inputs.templates.review_maintain_structure,request.construction)){
+                        appended[0].coachMaintenanceDecision={policyVersion:'coach-maintenance-decision-v1',action:adaptation.action,
+                            sourceWeekId:baseline.id,sourcePlanRevision:source.revision,evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),
+                            asOf:request.asOf,sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),
+                            templateFingerprint:await fingerprint(request.construction)};
+                        transition.coachMaintenanceRequest=structuredClone(request);
+                    }
                 }
                 // Maintenance has independent experiment and amplifier
                 // provenance. Recovery/reduction/return decisions depend
@@ -2639,6 +2700,11 @@ export async function applyPlanOperation(workspace,review,approval){
                             return fail('AUTOMATIC_RECOVERY_REVIEW_CHANGED');
                     }
                     const old=planWeekHistory(current),next=planWeekHistory(p.plan);
+                    if(p.transition?.coachMaintenanceRequest||next.slice(old.length).some(w=>w.coachMaintenanceDecision)){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition?.coachMaintenanceRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('COACH_MAINTENANCE_REVIEW_CHANGED');
+                    }
                     if(p.transition?.coachRecoveryRequest||
                         (next.slice(old.length).some(w=>w.coachRecoveryDecision)&&!p.transition?.automaticRecoveryRequest)){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition?.coachRecoveryRequest);

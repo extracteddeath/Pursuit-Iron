@@ -914,7 +914,12 @@ try{
                 const quickHistory='[data-workout-slot]:not([hidden]) [data-workout-tool="history"]';
                 await page.click(quickHistory);
                 await visible('[data-workout-inline-history]');
+                await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                assert.ok((await page.$eval('[data-workout-inline-history]',el=>el.textContent)).includes('No verified completed exercise history yet.'));
                 await click('Close history');
+                assert.equal(await page.$('[data-workout-inline-history]'),null);
+                assert.equal(await page.evaluate(()=>[...document.querySelectorAll('main [role="status"]')].some(el=>el.textContent.trim()==='History Exercise Unavailable')),false,'empty inline history must not leak a global error banner');
+                console.log('M3E_INLINE_HISTORY_EMPTY',JSON.stringify({localEmpty:true,closed:true,noGlobalError:true,readOnly:true}));
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'full lineup and workout history are read-only');
                 console.log('M3E_ORIGINAL_WORKOUT_LAYOUT',JSON.stringify({flat:true,fullWidth:true,labels:true,lineup:fullList.length,reorderTargets:true,history:true,readOnly:true}));
                 const exerciseRail='[aria-label="Workout exercises"]';

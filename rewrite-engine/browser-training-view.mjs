@@ -3239,8 +3239,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         workspaceRevision:screen.workspaceRevision,offset,archiveOffset,archiveProgramId,filter}),result=>{
         setHistory(result.status==='training_history_ready'?result:null);setHistoryCorrection(null);
     });
-    const openInlineWorkoutHistory=(row,offset=0)=>run(()=>session.readHistory({
-        workspaceRevision:screen.workspaceRevision,offset,filter:{exerciseId:row.identity.exerciseId}}),result=>{
+    // The inline panel owns its scoped empty/unavailable state. Do not also
+    // emit a persistent global error banner for an untrained movement.
+    const openInlineWorkoutHistory=(row,offset=0)=>run(async()=>({history:await session.readHistory({
+        workspaceRevision:screen.workspaceRevision,offset,filter:{exerciseId:row.identity.exerciseId}})}),({history:result})=>{
         setWorkoutHistory({workoutId:active.workoutId,slotId:row.identity.slotId,revision:screen.workspaceRevision,
             result,scope:row.identity,unit:row.target.unit});
     });

@@ -430,34 +430,47 @@ function PlannedPairActions({session,plan,weekId,busy,editable,onReview}){
 // Regional back estimates are not extra direct sets, and unobserved weeks
 // are not plotted as zero. The metric selector keeps long cycles compact.
 function MuscleVolumeComparison({comparison}){
-    const [muscle,setMuscle]=useState('lats');
-    const keys=Object.keys(comparison.blocks[0]?.plannedAverageMilliSets??{}).filter(k=>k.startsWith('direct.')).map(k=>k.slice(7));
+    const [muscle,setMuscle]=useState('lats'),[blockId,setBlockId]=useState(null);
+    const keys=[...new Set(comparison.blocks.flatMap(b=>Object.keys(b.plannedAverageMilliSets??{}).filter(k=>k.startsWith('direct.')).map(k=>k.slice(7))))];
     const selected=keys.includes(muscle)?muscle:keys[0];
-    const region=['lats','upper_back'].includes(selected);
-    const direct='direct.'+selected,credited=(region?'region.':'fractional.')+selected;
+    const selectedBlock=comparison.blocks.find(b=>b.blockId===blockId)??comparison.blocks[0];
+    const blockTitle=b=>{
+        const weeks=comparison.weeks.filter(w=>w.blockId===b.blockId);
+        return phaseTitle(b.phase)+(weeks.length?' · W'+weeks[0].absoluteWeek+'–'+weeks.at(-1).absoluteWeek:'');
+    };
     const value=n=>Number.isFinite(n)?(n/1000).toLocaleString(undefined,{maximumFractionDigits:2}):'—';
-    const row=(key,title,planned,observed)=>h('tr',{key},
-        h('th',{scope:'row'},title),
-        h('td',{'data-dose-direct':planned[direct]},value(planned[direct])),
-        h('td',{'data-dose-credited':planned[credited]},value(planned[credited])),
-        h('td',{'data-dose-observed':observed?.[direct]??null},value(observed?.[direct])),
-        h('td',null,value(observed?.[credited])));
+    const row=(key,title,planned,observed,muscleId=selected)=>{
+        const direct='direct.'+muscleId,credited=(['lats','upper_back'].includes(muscleId)?'region.':'fractional.')+muscleId;
+        return h('tr',{key,'data-volume-row':key},
+            h('th',{scope:'row'},title),
+            h('td',{'data-dose-direct':planned[direct]??null},value(planned[direct])),
+            h('td',{'data-dose-credited':planned[credited]??null},value(planned[credited])),
+            h('td',{'data-dose-observed':observed?.[direct]??null},value(observed?.[direct])),
+            h('td',{'data-dose-observed-credited':observed?.[credited]??null},value(observed?.[credited])));
+    };
     const head=title=>h('thead',null,h('tr',null,
         h('th',{scope:'col'},title),h('th',{scope:'col'},'Plan direct'),
         h('th',{scope:'col'},'Plan credited'),h('th',{scope:'col'},'Actual direct'),
         h('th',{scope:'col'},'Actual credited')));
-    if(!selected)return null;
+    if(!selected||!selectedBlock)return null;
     return h('div',{'data-muscle-volume-comparison':true},
         h('h3',null,'Muscle volume'),
         h('label',null,'Muscle',h(UiField,{as:'select',value:selected,onChange:e=>setMuscle(e.target.value)},
             keys.map(m=>h('option',{key:m,value:m},label(m))))),
-        h('p',{className:'wpb-rewrite-support'},'Direct sets are full-credit work. Credited sets include estimated fractional contributions; do not add them to direct sets. Actuals are shown only for complete verified weeks.'),
+        h('p',{className:'wpb-rewrite-support'},'Direct sets are full-credit work. Credited sets include estimated fractional contributions; do not add them to direct sets. Actuals are shown only for complete verified weeks. A dash means unavailable, not zero.'),
         h('table',{'data-muscle-block-volume':true},head('Block avg.'),
-            h('tbody',null,comparison.blocks.map(b=>row(b.blockId,phaseTitle(b.phase),b.plannedAverageMilliSets,b.observedAverageMilliSets)))),
+            h('tbody',null,comparison.blocks.map(b=>row(b.blockId,blockTitle(b),b.plannedAverageMilliSets,b.observedAverageMilliSets)))),
         h('details',null,h('summary',null,'Weekly muscle volume'),
             h('table',{'data-muscle-week-volume':true},head('Week'),
                 h('tbody',null,comparison.weeks.map(w=>row(w.weekId,'Week '+w.absoluteWeek,w.planned.milliSets,
-                    w.observed?.completeWeek?w.observed.milliSets:null))))));
+                    w.observed?.completeWeek?w.observed.milliSets:null))))),
+        h('details',{'data-all-muscle-comparison':true},
+            h('summary',null,'All muscles in a block'),
+            h('label',null,'Reviewed block',h(UiField,{as:'select',value:selectedBlock.blockId,'data-all-muscle-block':true,onChange:e=>setBlockId(e.target.value)},
+                comparison.blocks.map(b=>h('option',{key:b.blockId,value:b.blockId},blockTitle(b))))),
+            h('p',{'data-all-muscle-coverage':selectedBlock.completedObservedWeeks},selectedBlock.completedObservedWeeks+' of '+selectedBlock.weekCount+' complete verified weeks. Values are weekly averages.'),
+            h('table',{'data-all-muscle-volume':selectedBlock.blockId},head('Muscle'),
+                h('tbody',null,keys.map(id=>row(id,label(id),selectedBlock.plannedAverageMilliSets,selectedBlock.observedAverageMilliSets,id))))));
 }
 function AppearanceSettings({onThemeChange}){
     const [selected,setSelected]=useState(()=>readPresentationTheme()),[notice,setNotice]=useState('');

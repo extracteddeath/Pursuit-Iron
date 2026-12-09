@@ -1300,10 +1300,34 @@ export async function runBrowserWorkspacePilot(){
                 comparison.textContent.includes('direct sets/week'),'program comparison reflects canonical dose');
             check(same(w,await store.read()),'program comparison is read only during active workout');
             check(comparisonScope.querySelector('[data-compared-scope]')?.textContent.includes('Reviewed '+options.length+' selected'),'comparison reports exact reviewed scope');
+            {
+                const panel=await waitFor(()=>comparison.querySelector('[data-all-muscle-comparison]'),'all-muscle comparison');
+                panel.open=true;
+                const authoritative=await visual.comparePlan({workspaceRevision:w.revision,blockIds:options.map(o=>o.dataset.compareBlockId)});
+                check(authoritative.status==='plan_comparison_ready','authoritative selected block comparison');
+                const choice=panel.querySelector('[data-all-muscle-block]');
+                check(same([...choice.options].map(o=>o.value),authoritative.blocks.map(b=>b.blockId)),'all-muscle selector exact reviewed blocks');
+                const attr=(el,key)=>el.hasAttribute(key)?Number(el.getAttribute(key)):null;
+                const keys=[...new Set(authoritative.blocks.flatMap(b=>Object.keys(b.plannedAverageMilliSets).filter(k=>k.startsWith('direct.')).map(k=>k.slice(7))))];
+                for(const block of authoritative.blocks){
+                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(choice,block.blockId);
+                    choice.dispatchEvent(new Event('change',{bubbles:true}));
+                    const table=await waitFor(()=>panel.querySelector('[data-all-muscle-volume="'+block.blockId+'"]'),'selected reviewed block all muscles');
+                    const rows=[...table.querySelectorAll('tbody tr')];
+                    check(same(rows.map(r=>r.dataset.volumeRow),keys),'all canonical direct muscle keys retained');
+                    for(const r of rows){
+                        const id=r.dataset.volumeRow,direct='direct.'+id,credited=(['lats','upper_back'].includes(id)?'region.':'fractional.')+id;
+                        const cells=['data-dose-direct','data-dose-credited','data-dose-observed','data-dose-observed-credited'].map(k=>attr(r.querySelectorAll('td')[['data-dose-direct','data-dose-credited','data-dose-observed','data-dose-observed-credited'].indexOf(k)],k));
+                        check(same(cells,[block.plannedAverageMilliSets[direct]??null,block.plannedAverageMilliSets[credited]??null,block.observedAverageMilliSets?.[direct]??null,block.observedAverageMilliSets?.[credited]??null]),'all-muscle exact planned and observed milli-sets');
+                    }
+                    check(Number(panel.querySelector('[data-all-muscle-coverage]').dataset.allMuscleCoverage)===block.completedObservedWeeks,'exact observed week coverage');
+                }
+                check(same(w,await store.read()),'all-muscle comparison is read only');
+            }
             options[0].click();
             await waitFor(()=>!host.querySelector('[data-block-comparison]'),'scope change clears stale comparison');
             check(same(w,await store.read()),'comparison scope changes are presentation only');
-            scopeComparisonEvidence={options:options.length,reset:true,emptyDisabled:true,staleCleared:true,sourceUnchanged:true};console.log('M3E_SCOPED_BLOCK_COMPARISON',JSON.stringify(scopeComparisonEvidence));
+            scopeComparisonEvidence={options:options.length,reset:true,emptyDisabled:true,staleCleared:true,allMuscles:{actual:true,exactReviewedBlocks:true,exactPlannedAndObserved:true,coverage:true,readOnly:true},sourceUnchanged:true};console.log('M3E_SCOPED_BLOCK_COMPARISON',JSON.stringify(scopeComparisonEvidence));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
             (await waitFor(()=>host.querySelector('.wpb-library-tool[data-tool="plates"]'),'original calculator opener')).click();
             const target=await waitFor(()=>host.querySelector('#calculator-target:not(:disabled)'),'confirmed saved bar inventory');
@@ -3758,7 +3782,17 @@ export async function runBrowserAutoCoachPilot(){
             const result=await archiveWait(()=>archiveHost.querySelector('[data-block-comparison]'),'archived comparison result');
             check(result.textContent.includes('Planned: 8 working sets/week')&&result.textContent.includes('Observed: 8 working sets/week'),'actual archived planned and observed evidence');
             check(archiveWrites===0&&same(coachFinished,await store.read()),'historical inspection cannot write training');
-            archivedCycleEvidence={blockId:firstBlock,weeks:prefix.length,scope:'archived only',writes:archiveWrites,sourceUnchanged:true};
+            const allMuscles=result.querySelector('[data-all-muscle-comparison]');check(!!allMuscles,'archived all-muscle comparison');allMuscles.open=true;
+            const actual=await archiveSession.comparePlan({workspaceRevision:archivedFixture.revision,blockIds:[firstBlock]});
+            check(actual.status==='plan_comparison_ready'&&actual.blocks.length===1&&actual.blocks[0].completedObservedWeeks>0,'authoritative archived observed comparison');
+            const archivedRows=[...allMuscles.querySelectorAll('[data-all-muscle-volume] tbody tr')],observed=actual.blocks[0].observedAverageMilliSets;
+            check(archivedRows.length>0&&archivedRows.every(r=>{
+                const id=r.dataset.volumeRow,credited=(['lats','upper_back'].includes(id)?'region.':'fractional.')+id;
+                const values=r.querySelectorAll('td');
+                const raw=(el,k)=>el.hasAttribute(k)?Number(el.getAttribute(k)):null;
+                return raw(values[2],'data-dose-observed')===(observed?.['direct.'+id]??null)&&raw(values[3],'data-dose-observed-credited')===(observed?.[credited]??null);
+            })&&archiveWrites===0&&same(coachFinished,await store.read()),'archived all-muscle observed values and immutable source');
+            archivedCycleEvidence={blockId:firstBlock,weeks:prefix.length,scope:'archived only',writes:archiveWrites,sourceUnchanged:true,allMuscles:{actual:true,observedExact:true,readOnly:true}};
             console.log('M3E_ARCHIVED_CYCLE_COMPARISON',JSON.stringify(archivedCycleEvidence));
         }finally{archiveRoot.unmount();archiveHost.remove();}
         const pairPrefs={...preferences,allowSupersets:true};

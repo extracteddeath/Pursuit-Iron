@@ -1071,10 +1071,14 @@ try{
                     assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
                 };
                 assert.deepEqual(await archiveRows(),[0,1,2,3]);
+                const coverage=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('[data-archive-coverage-kind]')].map(el=>[el.dataset.archiveCoverageKind,Number(el.dataset.archiveCoverageCount)])));
+                const expectedCoverage={savedSource:0,deletedOrUnknownSource:4,ambiguousSource:0,withoutUsableProgramId:1};
+                assert.deepEqual(await coverage(),expectedCoverage);
                 assert.ok((await page.$eval('[data-archived-history-ordinal="1"]',el=>el.innerText)).includes('Not recorded'));
                 assert.deepEqual(await page.$eval(archiveSelect,el=>[...el.options].map(o=>o.value)),['','deleted-program','other-deleted-program']);
                 await chooseArchive('other-deleted-program',[3]);
                 await chooseArchive('deleted-program',[0,2]);
+                assert.deepEqual(await coverage(),expectedCoverage,'source coverage is archive-wide, not current filtered page');
                 await page.select(exerciseSelect,exerciseId);await click('Apply history filters');await settled();
                 await page.waitForFunction(id=>document.querySelector('[data-history-exercise-filter]')?.value===id&&document.querySelector('[data-history-match-count]')?.dataset.historyMatchCount==='1'&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000},exerciseId);
                 assert.equal(await page.$eval(archiveSelect,el=>el.value),'deleted-program');
@@ -1128,6 +1132,8 @@ try{
                 assert.deepEqual(await archiveRows(),[0,2]);
                 assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
                 assert.deepEqual(await snapshot(),after,'root navigation retains both queries without writing');
+                assert.deepEqual(await coverage(),expectedCoverage,'original coverage survives correction and navigation');
+                console.log('M3E_ARCHIVE_SOURCE_COVERAGE',JSON.stringify({counts:expectedCoverage,independentFilter:true,correctionRetained:true,readOnly:true}));
                 console.log('M3E_HISTORY_ROUTE_CONTINUITY',JSON.stringify({notesReturn:true,rootReturn:true,verifiedFilter:true,archiveFilter:true,readOnly:true}));
                 await capture(page,route+'-reference-archive-filter');
                 console.log('M3E_ORIGINAL_ARCHIVE_FILTER',JSON.stringify({deletedReferences:true,missingReference:true,originalOrdinals:true,independentFilters:true,reviewCancel:true,correctionRetained:true,immutableArchive:true,readOnlyFilters:true}));

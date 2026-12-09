@@ -3643,6 +3643,7 @@ export async function runBrowserWorkspacePilot(){
             }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('peak fork cleanup blocked'));});}
             check(same(bw,await store.read()),'peak event fork retains original workspace');
         }
+        let initialPercentageEvidence,percentageRebindEvidence,percentageAdvanceEvidence;
         // Actual initial percentage basis review in an independent
         // disposable store. No changes to the existing peak or main fixture.
         {
@@ -3653,7 +3654,7 @@ export async function runBrowserWorkspacePilot(){
                 req.onsuccess=()=>{const db=req.result,tx=db.transaction('workspace','readwrite');
                     tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('workspace').put(raw,'current');};});
             const openFork=()=>openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>indexedDB.open(dbName,version)},ownership:owner});
-            let fork=await openFork();const pc=createBrowserTrainingController(fork);
+            let fork=await openFork();let pc=createBrowserTrainingController(fork);
             const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
             const wait=async(fn,msg)=>{const until=Date.now()+15000;while(Date.now()<until){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-3500));};
             const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
@@ -3663,7 +3664,8 @@ export async function runBrowserWorkspacePilot(){
                 Object.assign(phase.visits[0],{id:'percentage:bench',role:'primary_strength',restSeconds:240,
                     percentage:{scheme:'531',tier:'t1'},loadingMode:'external_load',
                     progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'BROWSER_PERCENTAGE_FIXTURE'}});
-                const made=await pc.reviewPlan({operation:'create_program',expectedWorkspaceRevision:bw.revision,targetPolicyVersion:'rewrite-v1',
+                construction.input.phases.push({...structuredClone(phase),id:'percentage-next'});
+                const made=await pc.reviewPlan({operation:'create_cycle',expectedWorkspaceRevision:bw.revision,targetPolicyVersion:'rewrite-v1',
                     newPlanId:'browser-initial-percentage',preferences:construction.preferences,construction,calendar:{},recordConstructionRecipe:true});
                 check(made.status==='operation_review','initial percentage constructed fixture '+JSON.stringify(made).slice(0,2500));
                 check((await pc.acceptPlan(made,{accepted:true,fingerprint:made.approvalFingerprint},'percentage-fixture-create')).status==='transaction_committed','percentage fixture saved');
@@ -3707,7 +3709,7 @@ export async function runBrowserWorkspacePilot(){
                     panel.textContent.includes('Percentage verified stock')&&panel.textContent.includes('Percentage bench')&&same(before,await fork.read()),'exact mounted four-week percentage disclosure');
                 const expectedBasis={approved:true,planId:plan.id,blockId:scope.blockId,kind:scope.basisKind,identity,revision:'expected-basis',
                     approvedAt:barWall,load:100,unit:'lb'};
-                const expected=plan.weeks.map(week=>reviewProtocolLoads({protocol:week.sessions[0].exercises[0].prescription.percentageProtocol,basis:expectedBasis,
+                const expected=plan.weeks.filter(w=>w.blockId===scope.blockId).map(week=>reviewProtocolLoads({protocol:week.sessions[0].exercises[0].prescription.percentageProtocol,basis:expectedBasis,
                     identity,planId:plan.id,inventory,asOf:barWall}));
                 check(expected.every(r=>r.status==='progression_review')&&displayed.every((el,i)=>same([...el.querySelectorAll('[data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad)),expected[i].targets.map(t=>t.load))),'exact canonical stock forecasts');
                 check((await ui.acceptPlanSettings({accepted:true,fingerprint:'wrong'})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(before,await fork.read()),'incorrect basis approval refused');
@@ -3749,7 +3751,7 @@ export async function runBrowserWorkspacePilot(){
                 const reviewRebind=async()=>{(await wait(()=>button('Review percentage equipment rebind'),'review rebind')).click();return wait(()=>host.querySelector('[data-percentage-rebind-review]'),'actual rebind review');};
                 const rebindPanel=await reviewRebind(),newIdentity={...identity,equipmentInstanceId:replacementId};
                 const newBasis={...expectedBasis,identity:newIdentity,load:90,approvedAt:basisWall};
-                const rebindExpected=plan.weeks.map(week=>reviewProtocolLoads({protocol:week.sessions[0].exercises[0].prescription.percentageProtocol,basis:newBasis,
+                const rebindExpected=plan.weeks.filter(w=>w.blockId===scope.blockId).map(week=>reviewProtocolLoads({protocol:week.sessions[0].exercises[0].prescription.percentageProtocol,basis:newBasis,
                     identity:newIdentity,planId:plan.id,inventory,asOf:basisWall}));
                 check(Number(rebindPanel.querySelector('[data-reviewed-previous-percentage-basis]').dataset.reviewedPreviousPercentageBasis)===100&&
                     Number(rebindPanel.querySelector('[data-reviewed-percentage-basis]').dataset.reviewedPercentageBasis)===90&&
@@ -3772,8 +3774,8 @@ export async function runBrowserWorkspacePilot(){
                 const rebindUndone=await fork.read(),restoredPlan=rebindUndone.plans.find(p=>p.id===plan.id);
                 check(same(restoredPlan.trainingMaxBases,reboundPlan.trainingMaxBases)&&same(restoredPlan.weeks,reboundPlan.weeks)&&
                     same(restoredPlan.calendar,reboundPlan.calendar)&&same(rebindUndone.finishedWorkouts,reboundBefore.finishedWorkouts),'exact basis restored');
-                console.log('M3E_INITIAL_PERCENTAGE_REBIND',JSON.stringify({actual:true,explicitNewBasis:true,exactOptions:true,sameEquipmentRefused:true,otherGymRefused:true,
-                    canonicalForecasts:4,cancel:true,commit:true,coldReplay:true,undo:true,historyUnchanged:true}));
+                percentageRebindEvidence={actual:true,explicitNewBasis:true,exactOptions:true,sameEquipmentRefused:true,otherGymRefused:true,
+                    canonicalForecasts:4,cancel:true,commit:true,coldReplay:true,undo:true,historyUnchanged:true};
                 basisWall=barWall+1000;
                 w=await fork.read();const issuedPlan=w.plans.find(p=>p.id===plan.id),next=calendarToday(issuedPlan,barDay).next;
                 const start=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:issuedPlan.revision,
@@ -3783,8 +3785,81 @@ export async function runBrowserWorkspacePilot(){
                 check((await pc.start(start.request)).status==='training_ready','actual registered basis issuance');
                 const issued=await fork.read();fork.close();fork=await openFork();
                 check(same(issued,await fork.read())&&same(issued.finishedWorkouts,before.finishedWorkouts)&&same(issued.coachingReceipts,before.coachingReceipts),'basis and issuance cold replay');
-                console.log('M3E_INITIAL_PERCENTAGE_BASIS',JSON.stringify({actual:true,canonicalForecasts:4,stock:true,invalidRefused:true,staleRefused:true,wrongApprovalRefused:true,
-                    cancel:true,commit:true,undo:true,actualIssuance:true,coldReplay:true,historyUnchanged:true}));
+                initialPercentageEvidence={actual:true,canonicalForecasts:4,stock:true,invalidRefused:true,staleRefused:true,wrongApprovalRefused:true,
+                    cancel:true,commit:true,undo:true,actualIssuance:true,coldReplay:true,historyUnchanged:true};
+                root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'unmount initial percentage fixture');
+                pc=createBrowserTrainingController(fork);
+                const {restoreWorkout:restorePercentage,workoutReceipts:percentageReceipts}=await import('./session-runtime.mjs');
+                const completedIds=[];
+                for(let i=0;i<4;i++){
+                    const date=addCalendarDays(barDay,i*7);
+                    w=await fork.read();
+                    if(i>0){
+                        const current=w.plans.find(p=>p.id===plan.id),entry=calendarToday(current,date).next;
+                        const reviewed=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:current.revision,
+                            planId:plan.id,sessionId:entry.id,workoutId:'percentage-exposure-'+i,today:date,issuedAt:Date.parse(date+'T15:00Z'),
+                            equipment:[{slotId:scope.slotId,gymId,equipmentInstanceId,attachmentId,inventory}]});
+                        check(reviewed.status==='workout_start_review'&&same(w,await fork.read()),'percentage successor actual preview '+JSON.stringify(reviewed).slice(0,2500));
+                        check((await pc.start(reviewed.request)).status==='training_ready','percentage successor issued');
+                        w=await fork.read();
+                    }
+                    const workoutId=w.activeWorkout.workoutId;
+                    const apply=async(type,extra={})=>{
+                        const a=w.activeWorkout,result=await pc.event({expectedWorkspaceRevision:w.revision,today:date,
+                            event:{id:a.workoutId+':'+(a.revision+1),type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                        check(result.status==='training_ready','percentage completed '+type+' '+JSON.stringify(result).slice(0,1800));w=await fork.read();
+                    };
+                    for(const r of [...w.activeWorkout.rows])await apply('complete',{rowId:r.id,actual:{load:r.target.load,reps:r.target.reps+(r.target.amrap?4:0),rir:r.target.rir,unit:'lb'}});
+                    await apply('finish');
+                    const snapshot=w.finishedWorkouts.find(x=>x.workoutId===workoutId),replay=restorePercentage(snapshot);
+                    check(replay.status==='session_ready'&&same(replay.state,snapshot),'percentage exact completed replay');
+                    const receipts=percentageReceipts(replay.state),stored=w.coachingReceipts.filter(x=>x.workoutId===workoutId);
+                    check(receipts.status==='receipts_ready'&&stored.length===receipts.receipts.length&&stored.length>0&&receipts.receipts.every(r=>stored.some(x=>same(x,r))),'percentage exact receipt replay');
+                    completedIds.push(workoutId);
+                }
+                const advanceBefore=await fork.read(),advancePlan=advanceBefore.plans.find(p=>p.id===plan.id);
+                check(advancePlan.weeks.slice(0,4).every(w=>w.status==='completed')&&advancePlan.weeks.slice(4).every(w=>w.status==='planned'),'actual predecessor completed, future untouched');
+                const date=addCalendarDays(barDay,28),wall=Date.parse(date+'T15:00Z');
+                let advanceSerial=0;const advanceUI=createTrainingScreenSession(pc,{today:()=>date,clock:()=>({...barClock,wallMs:wall}),newId:()=> 'percentage-advance-'+(++advanceSerial)});
+                await advanceUI.read();
+                const available=await advanceUI.readInitialPercentageOptions({workspaceRevision:advanceBefore.revision});
+                const target=available.advanceScopes?.[0],targetBinding=target?.bindings[0];
+                check(available.advanceScopes?.length===1&&target.previousBasis.load===100&&targetBinding?.equipmentInstanceId===equipmentInstanceId&&target.bindings.length===1&&same(advanceBefore,await fork.read()),'exact next basis discovery');
+                const advanceArgs={workspaceRevision:advanceBefore.revision,scopeId:target.id,gymId,equipmentInstanceId,attachmentId,mode:'advance',load:5};
+                check((await advanceUI.reviewInitialPercentageBasis({...advanceArgs,equipmentInstanceId:replacementId})).reason==='EXACT_PREDECESSOR_PERCENTAGE_EQUIPMENT_REQUIRED'&&
+                    (await advanceUI.reviewInitialPercentageBasis({...advanceArgs,load:100})).reason==='TRAINING_MAX_REVIEW_UNRESOLVED'&&same(advanceBefore,await fork.read()),'wrong equipment and oversized increment refused');
+                const canonical=await advanceUI.reviewInitialPercentageBasis(advanceArgs);
+                check(canonical.status==='operation_review'&&canonical.initialPercentageForecast.evidence.samples.length===4&&
+                    same(canonical.initialPercentageForecast.evidence.samples.map(x=>x.workoutId),completedIds)&&canonical.initialPercentageForecast.evidence.samples[3].estimated1RM===null&&
+                    same(advanceBefore,await fork.read()),'actual next basis canonical evidence '+JSON.stringify(canonical).slice(0,3000));
+                root.render(createElement(RewriteTrainingScreen,{session:advanceUI}));
+                await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                (await wait(()=>button('Load next 5/3/1 basis options'),'next block options')).click();
+                await wait(()=>host.querySelector('[data-percentage-mode="advance"]'),'mounted advance mode');
+                await selectEnabled('[data-percentage-scope]',target.id);await selectEnabled('[data-percentage-binding]',targetBinding.id);
+                const increment=await wait(()=>{const e=host.querySelector('[data-percentage-load]');return e&&!e.disabled?e:null;},'next block increment');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(increment,'5');increment.dispatchEvent(new Event('input',{bubbles:true}));
+                const reviewNext=async()=>{(await wait(()=>button('Review next 5/3/1 basis'),'review next basis')).click();return wait(()=>host.querySelector('[data-percentage-advance-review]'),'mounted next basis review');};
+                const nextPanel=await reviewNext(),forecast=canonical.initialPercentageForecast;
+                check(Number(nextPanel.querySelector('[data-reviewed-percentage-basis]').dataset.reviewedPercentageBasis)===forecast.basis.load&&
+                    same([...nextPanel.querySelectorAll('[data-percentage-advance-source]')].map(e=>e.dataset.percentageAdvanceSource),completedIds)&&
+                    same([...nextPanel.querySelectorAll('[data-percentage-forecast-week]')].map(el=>[...el.querySelectorAll('[data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad))),forecast.forecasts.map(f=>f.targets.map(t=>t.load)))&&
+                    same(advanceBefore,await fork.read()),'exact mounted earned or held basis and forecasts');
+                (await wait(()=>button('Cancel review'),'cancel advance')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'advance cancelled');
+                check(same(advanceBefore,await fork.read()),'advance cancellation read only');
+                await reviewNext();(await wait(()=>button('Apply reviewed settings'),'apply next basis')).click();
+                await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===2&&!host.querySelector('[data-settings-review]'),'next basis saved');
+                const advanced=await fork.read(),advancedPlan=advanced.plans.find(p=>p.id===plan.id);
+                check(advancedPlan.trainingMaxBases.length===2&&same(advancedPlan.trainingMaxBases[0],advancePlan.trainingMaxBases[0])&&advancedPlan.trainingMaxBases[1].load===forecast.basis.load&&
+                    same(advancedPlan.weeks,advancePlan.weeks)&&same(advancedPlan.calendar,advancePlan.calendar)&&same(advanced.finishedWorkouts,advanceBefore.finishedWorkouts)&&same(advanced.coachingReceipts,advanceBefore.coachingReceipts),'only next basis committed');
+                const coldAdvance=await openFork();try{check(same(advanced,await coldAdvance.read()),'advance cold replay');}finally{coldAdvance.close();}
+                (await wait(()=>button('Undo last settings change'),'undo advance')).click();
+                await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===1&&!button('Undo last settings change'),'next basis undone');
+                const undoneAdvance=await fork.read(),undoneAdvancePlan=undoneAdvance.plans.find(p=>p.id===plan.id);
+                check(same(undoneAdvancePlan.trainingMaxBases,advancePlan.trainingMaxBases)&&same(undoneAdvancePlan.weeks,advancePlan.weeks)&&
+                    same(undoneAdvancePlan.calendar,advancePlan.calendar)&&same(undoneAdvance.finishedWorkouts,advanceBefore.finishedWorkouts),'advance exact undo');
+                percentageAdvanceEvidence={actual:true,completedWorkouts:4,exactReceipts:true,exactEquipment:true,oversizedRefused:true,wrongEquipmentRefused:true,
+                    previous:100,next:forecast.basis.load,reason:forecast.evidence.reason,canonicalForecasts:4,actualCommit:true,cancel:true,undo:true,coldReplay:true,historyUnchanged:true};
             }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);
                 req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('percentage fork cleanup blocked'));});}
             check(same(bw,await store.read()),'initial percentage fork retains original workspace');
@@ -3889,7 +3964,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

@@ -2299,6 +2299,33 @@ function HistoryCalendarNavigation({history,draft,busy,onRange}){
         h('div',{className:'wpb-rewrite-management-actions'},action('Previous month',()=>moveMonth(-1),busy||!stepMonth(-1),'text'),action('Next month',()=>moveMonth(1),busy||!stepMonth(1),'text')),
         action('All dates in selected program',()=>onRange('',''),busy||(!applied.from&&!applied.to&&!draft.from&&!draft.to),'text'));
 }
+// Explicit local export of one verified replayed workout, not a backup.
+function WorkoutHistoryExport({workout,revision,busy}){
+    const [prepared,setPrepared]=useState(null);
+    const current=!busy&&prepared?.revision===revision?prepared:null;
+    const values=t=>t?{load:t.load??null,unit:t.unit??null,reps:t.reps??null,rir:t.rir??null}:null;
+    const prepare=()=>{
+        if(busy||!Number.isSafeInteger(revision))return;
+        const rows=workout.rows.map(r=>({
+            rowId:r.id,exerciseId:r.identity.exerciseId,slotId:r.identity.slotId,
+            gymId:r.identity.gymId,equipmentInstanceId:r.identity.equipmentInstanceId,attachmentId:r.identity.attachmentId,
+            kind:r.kind,position:r.position??null,status:r.status,
+            supplemental:r.manualSupplementalSet===true,manualAmplifier:r.manualAmplifier===true,
+            techniqueType:r.techniqueType??null,stage:r.stage??null,
+            issued:values(r.issuedTarget),actual:r.status==='performed'?values(r.actual):null
+        }));
+        setPrepared({revision,bytes:JSON.stringify({schemaVersion:1,source:'verified_replayed_workout',workoutId:workout.workoutId,
+            planId:workout.planId,dayId:workout.dayId,finishedAt:workout.finishedAt,rows},null,2),count:rows.length});
+    };
+    return h('details',{'data-history-export':workout.workoutId},
+        h('summary',null,'Export this workout'),
+        h('p',{className:'wpb-rewrite-support'},'Local unencrypted JSON with this workout’s date, exercise and equipment identifiers, issued targets and actual recorded rows. Does not include notes, profile, original archive, or other workouts. Share only if you intend to disclose these training details. Not a restorable backup.'),
+        action('Prepare workout export',prepare,busy,'tonal'),
+        current&&h('div',{'data-history-export-ready':true},
+            h('p',{role:'status'},current.count+' recorded rows ready for download.'),
+            h(BackupDownload,{bytes:current.bytes,name:'pursuit-iron-workout.json',caption:'Download workout JSON'}),
+            action('Discard workout export',()=>setPrepared(null),busy,'text')));
+}
 function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onNotes}){
     const emptyFilter={from:'',to:'',planId:'',exerciseId:'',workoutId:''};
     const [draft,setDraft]=useState({...emptyFilter,...history.filter});
@@ -2338,6 +2365,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 h('h3',null,label(w.dayId)+' · '+date(w.finishedAt)),
                 h('p',{className:'wpb-rewrite-support'},(history.historyPlans.find(p=>p.id===w.planId)?.name??w.planId)+' · '+w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length+' performed working rows'),
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy),
+                !review&&!history.activeWorkout&&h(WorkoutHistoryExport,{key:w.workoutId+':'+history.workspaceRevision,workout:w,revision:history.workspaceRevision,busy}),
                 h('details',null,h('summary',null,'View '+w.rows.length+' recorded rows'),
                     w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id},
                         h('h4',null,(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+(row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind))),

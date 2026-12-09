@@ -202,3 +202,31 @@ test('builder refusal disclosure remains explicit even without capacity evidence
     assert.equal(unknown.reason,'PLAN_REVIEW_UNRESOLVED');assert.equal(unknown.detail,null);
     assert.ok(!JSON.stringify(unknown).includes('private'));
 });
+
+
+test('finite linked percentage authoring preserves exact groups and refuses partial, misordered, wrong-role or wrong-lift scopes',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
+    const {compilePercentagePrescription}=await import('./percentage-prescription.mjs');
+    const common={...choices,name:'Linked percentage builder',operation:'create_cycle',minutes:120,split:'full_body',count:3,
+        automaticPairing:'none',equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},excludedExerciseIds:['conventional_deadlift','barbell_ohp']};
+    for(const scheme of ['531beg','texas']){
+        const supplemental=scheme==='531beg',parts=supplemental?['t1','t2']:['tx_volume','tx_recovery','tx_intensity'],sets=supplemental?[3,5]:[5,2,1],weeks=supplemental?4:1;
+        const anchors=parts.map((part,i)=>({dayId:'d'+(i+1),exerciseId:'barbell_bench',sets:sets[i],role:supplemental&&i===1?'secondary_strength':'primary_strength',percentage:{scheme,tier:supplemental?part:'t1',...(!supplemental?{dayType:part}:{})}}));
+        const q={...common,phases:[{phase:'strength_accumulation',weeks},{phase:'strength_accumulation',weeks}],anchors};
+        const r=normalizeBuilderChoices(q);assert.equal(r.status,'builder_ready');assert.deepEqual(r.preferences.anchors,anchors);assert.deepEqual(r.input.phases.map(p=>p.anchors),[anchors,anchors]);
+        const store=openBuilderDraftStore({scope:scheme,storage:inMemoryStorage()}),draft={choices:q,lift:anchors.at(-1),step:3};
+        assert.equal(store.write(draft),true);assert.deepEqual(store.read(),draft);
+        const partial={...draft,choices:{...q,anchors:anchors.slice(0,-1)}};
+        assert.equal(store.write(partial),true);assert.deepEqual(store.read(),partial);assert.equal(normalizeBuilderChoices(partial.choices).reason,'BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED');
+        assert.equal(normalizeBuilderChoices({...q,anchors:anchors.map((a,i)=>i===0?{...a,exerciseId:'back_squat'}:a)}).reason,'BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED');
+        assert.equal(normalizeBuilderChoices({...q,anchors:anchors.map((a,i)=>i===0?{...a,role:'secondary_strength'}:a)}).reason,'BUILDER_PERCENTAGE_SPEC_REQUIRED');
+        if(!supplemental)assert.equal(normalizeBuilderChoices({...q,anchors:anchors.map((a,i)=>({...a,dayId:'d'+(3-i)}))}).reason,'BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED');
+        const compiled=compileAutomaticIntent({...r.input,catalog:EXERCISES});assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify({reason:compiled.reason,detail:compiled.detail}).slice(0,2000));
+        for(const phase of compiled.contract.phases)for(const a of anchors){const row=phase.visits.find(v=>v.id===a.dayId+':'+a.exerciseId);
+            assert.equal(row.requiredSets,a.sets);assert.equal(row.role,a.role);assert.deepEqual(row.percentage,a.percentage);
+            assert.equal(compilePercentagePrescription({...a.percentage,blockId:phase.id,week:1,weeks,phase:'strength_accumulation'}).rows.length,a.sets);}
+        console.log('BUILDER_CANONICAL_LINKED_INTENT',JSON.stringify({scheme,parts,sets,weeks,compiled:true,partialRefused:true,draftRetained:true}));
+    }
+});

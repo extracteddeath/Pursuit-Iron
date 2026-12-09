@@ -12,8 +12,7 @@ export const BUILDER_SPLITS=Object.freeze({
 export const BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands']);
 export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back']);
 export const BUILDER_PHASES=Object.freeze(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance','recovery']);
-// Finite, independently reviewed primary-lift prescriptions. Linked groups
-// and stage-changing blocks require separate authoring; never imply a whole branded program.
+// Finite reviewed lift loading, including exact authored linked exposures.
 export const BUILDER_PERCENTAGE_OPTIONS=Object.freeze([
     {scheme:'531',label:'5/3/1 main lift',sets:3,weeks:[4]},
     {scheme:'nsuns',label:'nSuns main lift',sets:9,weeks:[1]},
@@ -21,12 +20,32 @@ export const BUILDER_PERCENTAGE_OPTIONS=Object.freeze([
     {scheme:'gvt',label:'German Volume Training',sets:10,weeks:[1]},
     {scheme:'rippler',label:'Rippler wave',sets:5,weeks:[3]},
     {scheme:'jt',label:'J&T wave',sets:6,weeks:[3,4]},
-    {scheme:'gzclp',label:'GZCLP stage 1',sets:5,weeks:[1],stage:1}
-].map(x=>Object.freeze({...x,weeks:Object.freeze(x.weeks)})));
+    {scheme:'gzclp',label:'GZCLP stage 1',sets:5,weeks:[1],stage:1},
+    {scheme:'531beg',key:'531beg-main',label:'5/3/1 Beginner · main lift',sets:3,weeks:[4],group:'531beg-fsl-v1'},
+    {scheme:'531beg',key:'531beg-fsl',label:'5/3/1 Beginner · FSL',sets:5,weeks:[4],tier:'t2',group:'531beg-fsl-v1'},
+    {scheme:'texas',key:'texas-volume',label:'Texas Method · volume',sets:5,weeks:[1],dayType:'tx_volume',group:'texas-v1'},
+    {scheme:'texas',key:'texas-recovery',label:'Texas Method · recovery',sets:2,weeks:[1],dayType:'tx_recovery',group:'texas-v1'},
+    {scheme:'texas',key:'texas-intensity',label:'Texas Method · intensity',sets:1,weeks:[1],dayType:'tx_intensity',group:'texas-v1'}
+].map(x=>Object.freeze({...x,key:x.key??x.scheme,tier:x.tier??'t1',role:x.tier==='t2'?'secondary_strength':'primary_strength',weeks:Object.freeze(x.weeks)})));
+export function builderPercentageOption(spec){
+    return spec&&BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===spec.scheme&&x.tier===spec.tier&&x.stage===spec.stage&&x.dayType===spec.dayType);
+}
 export function validBuilderPercentage(spec){
-    const o=BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===spec?.scheme);
-    return !!o&&spec.tier==='t1'&&spec.stage===o.stage&&
-        Object.keys(spec).every(k=>['scheme','tier','stage'].includes(k));
+    return !!builderPercentageOption(spec)&&Object.keys(spec).every(k=>['scheme','tier','stage','dayType'].includes(k));
+}
+// Complete linked groups are required; no standalone basis for partial groups.
+function completeBuilderPercentageGroups(anchors,days){
+    const ordered=anchors.slice().sort((a,b)=>days.findIndex(d=>d.id===a.dayId)-days.findIndex(d=>d.id===b.dayId));
+    for(const scheme of ['531beg','texas']){
+        const linked=ordered.filter(a=>a.percentage?.scheme===scheme);
+        for(const exerciseId of new Set(linked.map(a=>a.exerciseId))){
+            const members=linked.filter(a=>a.exerciseId===exerciseId),parts=members.map(a=>scheme==='531beg'?a.percentage.tier:a.percentage.dayType);
+            if(scheme==='531beg'?(parts.length!==2||!parts.includes('t1')||!parts.includes('t2')):
+                parts.join(',')!=='tx_volume,tx_recovery,tx_intensity')return false;
+            if(new Set(members.map(a=>a.dayId)).size!==members.length)return false;
+        }
+    }
+    return true;
 }
 // Explicit finite-cycle intent; actual predecessor evidence still governs issuance.
 export function validBuilderStageSequence(stages){
@@ -106,12 +125,13 @@ export function normalizeBuilderChoices(q){
         if(q.operation==='create_continuous')return fail('BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED');
         if(!q.equipment.includes('barbell'))return fail('BUILDER_PERCENTAGE_EQUIPMENT_REQUIRED');
         for(const a of authoredPercentage){
-            if(!validBuilderPercentage(a.percentage)||a.role!=='primary_strength')return fail('BUILDER_PERCENTAGE_SPEC_REQUIRED');
-            const o=BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===a.percentage.scheme);
+            const o=builderPercentageOption(a.percentage);
+            if(!validBuilderPercentage(a.percentage)||a.role!==o.role)return fail('BUILDER_PERCENTAGE_SPEC_REQUIRED');
             if(a.sets!==o.sets)return fail('BUILDER_PERCENTAGE_DOSE_REQUIRED');
             if(q.phases.some((p,i)=>!o.weeks.includes(p.weeks)||!compilePercentagePrescription({...a.percentage,
                 blockId:'block'+i,week:1,weeks:p.weeks,phase:p.phase})))return fail('BUILDER_PERCENTAGE_PHASE_REQUIRED');
         }
+        if(!completeBuilderPercentageGroups(authoredPercentage,days))return fail('BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED');
     }
     if(!Array.isArray(q.excludedExerciseIds)||q.excludedExerciseIds.some(id=>typeof id!=='string'||!id)||
         new Set(q.excludedExerciseIds).size!==q.excludedExerciseIds.length)return fail('INVALID_EXCLUSIONS');

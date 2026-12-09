@@ -1047,3 +1047,7 @@ The previously rejected staged fixture showed that not every failed review has a
 
 ### Actual mounted canonical refusal and correction
 Add a real mounted negative journey to the staged ULPPL builder: move the authored compound bench press onto its lower day, verify the independently requested canonical REQUIRED_LIFT_UNAVAILABLE refusal, submit through the actual builder, require the explicit sanitized inline refusal with exact draft and unchanged workspace, then restore the original day and clear the stale refusal. Positive staged acceptance remains fully audited and unchanged. No fake response, dose reduction, equipment relaxation or data changes. Exact-head verification pending.
+
+
+### Linked finite percentage authoring candidate
+Expose exact Beginner main/FSL and Texas volume/recovery/intensity choices in the existing builder. The draft retains partial groups for correction; review rejects missing or duplicate parts, different lifts, incorrect roles and misordered Texas days. Use the canonical prescription compiler and existing automatic construction, shared equipment basis and renewal operations. No automatic completion or unreviewed load transfer. Add focused normalized draft and full-catalog automatic-intent compilation tests. Full audited construction, mounted creation and actual group issuance remain pending. Continuous percentage authoring remains explicitly refused until renewal parity is demonstrated. Earlier percentage acceptance and active workflows are preserved.

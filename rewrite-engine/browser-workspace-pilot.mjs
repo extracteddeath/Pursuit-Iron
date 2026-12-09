@@ -735,9 +735,62 @@ export async function runBrowserWorkspacePilot(){
         const cycleUndo=await controller.undoPlan({operationId:'browser-cycle-import',undoId:'browser-cycle-undo',
             accepted:true,expectedWorkspaceRevision:cycleSnapshot.revision});
         check(cycleUndo.status==='transaction_undone',JSON.stringify(cycleUndo));
-        const finalShare=await store.read();
+        let finalShare=await store.read();
         check(same(finalShare.plans,afterShare.plans)&&same(finalShare.finishedWorkouts,afterShare.finishedWorkouts),
             'multiweek import undo preserves original programs and history');
+        // Separate reviewed legacy import uses its own screen session and
+        // generated identifiers. The preceding portable-share fixture is untouched.
+        let mappedImportEvidence;
+        {
+            const before=structuredClone(finalShare);
+            const original={n:'Audited original import fixture',w:6,d:[['Upper',[['db_curl',3,'8-12','2',90],['db_overhead_tricep',2,'10-15','']],0]],c:['hypertrophy','advanced','s60',0]};
+            const encode=raw=>{const body='j'+btoa(JSON.stringify(raw)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');let hash=0x811c9dc5;for(let i=0;i<body.length;i++){hash^=body.charCodeAt(i);hash=Math.imul(hash,0x01000193)>>>0;}return 'PI2-'+body+'-'+(hash%1679616).toString(36).padStart(4,'0');};
+            // Use exact catalog identities from the fixture, not a guessed alias.
+            const triceps=EXERCISES.find(e=>e.id==='db_overhead_tricep');
+            check(!!triceps,'supported original triceps fixture identity');
+            const code=encode(original),source=await controller.decodeSharedWeek(code);
+            check(source.status==='legacy_share_decoded'&&source.days[0].slots.every(s=>s.canonicalCandidates.includes(s.legacyExerciseId)),'exact supported original identities');
+            let ids=0;
+            const ui=createTrainingScreenSession(controller,{today:()=>today,clock:()=>({wallMs:Date.parse(today+'T18:00Z'),elapsedMs:0,timebaseId:'mapped-import-screen'}),newId:()=> 'browser-pi2-import-'+(++ids)});
+            const view=await ui.select(p.id),baseline=await store.read();
+            check(same(before,baseline),'select original unchanged');
+            const mapping={sourceFingerprint:source.sourceFingerprint,phase:'hypertrophy_accumulation',resolutions:[
+                {dayIndex:0,slotIndex:0,exerciseId:'db_curl',role:'hypertrophy_isolation',method:'double',loadingMode:'external_load',activeSeconds:40,setupSeconds:30},
+                {dayIndex:0,slotIndex:1,exerciseId:triceps.id,role:'hypertrophy_isolation',method:'double',loadingMode:'external_load',activeSeconds:45,setupSeconds:30,rir:3,restSeconds:100}
+            ]};
+            const args={workspaceRevision:view.workspaceRevision,code,repeatWeeks:2,equipment:['dumbbell'],allowBodyweight:false,allowSupersets:false,includeWarmups:false,maximumSessionSeconds:3600,legacyMapping:mapping};
+            check((await ui.reviewProgramShare({...args,legacyMapping:{...mapping,sourceFingerprint:'not-the-source'}})).reason==='LEGACY_SHARE_SOURCE_MISMATCH','mismatched original fingerprint refused');
+            const missing=await ui.reviewProgramShare({...args,legacyMapping:{...mapping,resolutions:mapping.resolutions.slice(0,1)}});
+            check(missing.status!=='operation_review','incomplete original mapping refused');
+            const unknown=await ui.reviewProgramShare({...args,legacyMapping:{...mapping,resolutions:[mapping.resolutions[0],{...mapping.resolutions[1],exerciseId:'unverified-exercise'}]}});
+            check(unknown.status!=='operation_review'&&same(baseline,await store.read()),'unsupported replacement refused without writes');
+            const review=await ui.reviewProgramShare(args);
+            check(review.status==='operation_review',JSON.stringify(review));
+            const plan=review.proposal.plan;
+            check(plan.sharedImport.sourceFingerprint===source.sourceFingerprint&&plan.sharedImport.legacySource.format==='PI2'&&plan.sharedImport.legacySource.sourceWeeks===6&&same(plan.sharedImport.legacySource.sourceConfig,source.sourceConfig)&&plan.sharedImport.independentLoadCalibrationRequired===true&&plan.sharedImport.originalHistoryNotImported===true,'exact original provenance and independent calibration');
+            check(plan.weeks.length===2&&plan.weeks.every(w=>w.status==='planned'&&w.sessions.length===1&&same(w.sessions[0].exercises.map(e=>({id:e.exerciseId,sets:e.sets,reps:e.prescription.reps,rir:e.prescription.rir,rest:e.prescription.restSeconds,method:e.prescription.progressionMethod,loadStatus:e.prescription.loadStatus})),[
+                {id:'db_curl',sets:3,reps:[8,12],rir:2,rest:90,method:'double',loadStatus:'calibration_or_verified_history_required'},
+                {id:triceps.id,sets:2,reps:[10,15],rir:3,rest:100,method:'double',loadStatus:'calibration_or_verified_history_required'}])),'exact original and explicitly completed prescriptions');
+            check((await ui.acceptPlanSettings({accepted:true,fingerprint:'wrong-fingerprint'})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(baseline,await store.read()),'wrong approval refused');
+            const applied=await ui.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+            check(applied.status==='transaction_committed',JSON.stringify(applied));
+            const committed=await store.read();
+            const protectedFields=w=>({plans:w.plans.filter(x=>x.id!==plan.id),finishedWorkouts:w.finishedWorkouts,coachingReceipts:w.coachingReceipts,history:w.history,profileEvents:w.profileEvents,gyms:w.gyms});
+            check(same(committed.plans.find(x=>x.id===plan.id),plan)&&same(protectedFields(committed),protectedFields(baseline)),'mapped import exact plan and protected existing history');
+            // Independently reopen a second IndexedDB connection while the
+            // original screen retains its reviewed undo authority.
+            const cold=await open();
+            try{check(same(committed,await cold.read()),'mapped original import durable cold reopen');}
+            finally{cold.close();}
+            const undo=await ui.undoPlanSettings({workspaceRevision:committed.revision,accepted:true});
+            check(undo.status==='transaction_undone',JSON.stringify(undo));
+            const undone=await store.read();
+            check(same(protectedFields(undone),protectedFields(baseline))&&!undone.plans.some(x=>x.id===plan.id),'undo restores original plans and history');
+            store.close();store=await open();controller=createBrowserTrainingController(store);
+            check(same(undone,await store.read())&&localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'mapped undo cold replay and legacy keys unchanged');
+            finalShare=undone;
+            mappedImportEvidence={actualCommit:true,sourceFingerprint:true,exactPrescriptions:true,missingFieldsCompleted:true,independentCalibration:true,wrongApprovalRefused:true,incompleteRefused:true,unsupportedRefused:true,immutableHistory:true,coldReplay:true,undo:true,undoColdReplay:true};
+        }
         // Independently verify the new local measurement journal through the
         // same durable browser controller, rather than only its pure kernel.
         let measurementWorkspace=finalShare;
@@ -3204,7 +3257,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

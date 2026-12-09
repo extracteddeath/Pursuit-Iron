@@ -59,7 +59,7 @@ export async function createVolumeFixtureBaseline(initial={revision:0,plans:[]},
 }
 // Isolated test origin only. Exercise the real rendered screen against the
 // same actual training fixture, using the real IndexedDB CAS adapter.
-export async function runVolumeExperimentBrowserPilot(){
+export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
@@ -142,6 +142,7 @@ export async function runVolumeExperimentBrowserPilot(){
         baseline=restoredBaseline;
         const ordinaryReconstruction={actual:true,completedPredecessors:4,workingSets:8,operations:acceptedOps,exactScope:true,historyUnchanged:true,coldReplay:true,appendUndo:true};
         console.log('M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH',JSON.stringify(ordinaryReconstruction));
+        if(ordinaryOnly)return {M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH:ordinaryReconstruction};
         await mount();
         const intent=await wait(()=>host.querySelector('[data-future-intent-editor]'),'future intent editor');
         const input=intent.querySelector('input[type="number"]');

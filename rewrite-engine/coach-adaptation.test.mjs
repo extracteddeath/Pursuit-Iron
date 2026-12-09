@@ -1744,3 +1744,94 @@ test('authored progression continuity: ordinary renewed maintenance Optimize and
     console.log('RENEWED_ORDINARY_OPTIMIZE_REFRESH',JSON.stringify({actualPredecessors:w.finishedWorkouts.length,workingSets:8,optimize:true,refresh:true,missingReceiptRefused:true,
         tamperedRecipeRefused:true,changedPrescriptionRefused:true,lockedScopeRefused:true,immutable:true}));
 });
+
+
+test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Optimize and Refresh and actual completion',async()=>{
+    const definitions=new Map(EXERCISES.map(e=>[e.id,e]));
+    const rosters=[
+        ['upper',['barbell_bench','chest_supported_row','neutral_pulldown','cable_lateral_raise','db_curl','cable_triceps']],
+        ['lower',['back_squat','leg_press','seated_leg_curl','leg_extension','db_calf_raise','overhead_cable_triceps']],
+        ['push',['incline_db_press','machine_press','cable_fly','db_lateral_raise','cable_triceps','overhead_cable_triceps']],
+        ['pull',['neutral_pulldown','chest_supported_row','rear_delt_fly','db_rear_delt_raise','preacher_curl','cable_curl']],
+        ['legs',['back_squat','hack_squat','seated_leg_curl','hip_thrust','leg_extension','db_calf_raise']]
+    ];
+    const days=rosters.map(([id])=>({id,intent:id,maximumSeconds:7200,overheadSeconds:420,maxVisits:8,maxBarbellVisits:2}));
+    const visits=rosters.flatMap(([dayId,exercises])=>exercises.map(exerciseId=>{
+        const ex=definitions.get(exerciseId);assert.ok(ex,exerciseId);
+        const role=['barbell_bench','back_squat'].includes(exerciseId)?'primary_strength':
+            exerciseId==='incline_db_press'?'secondary_strength':ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
+        return {id:dayId+':'+exerciseId,dayId,exerciseId,role,requiredSets:4,minimumVisitSets:2,maximumSets:4,
+            setupSeconds:role==='primary_strength'?405:role==='secondary_strength'?165:45,activeSeconds:35,
+            restSeconds:role==='primary_strength'?240:role==='secondary_strength'?180:role==='hypertrophy_compound'?150:90};
+    }));
+    const direct=new Map();
+    for(const v of visits)for(const [m,c] of Object.entries(definitions.get(v.exerciseId).muscles))
+        if(c.credit===1)direct.set('direct.'+m,(direct.get('direct.'+m)??0)+4000);
+    const athleteDoseBounds=[...direct].map(([id,dose])=>({id,min:dose,preferred:dose,max:dose,weight:1}));
+    const input={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,
+        equipment:['barbell','rack','bench','dumbbell','cable','machine','leg_press'],
+        allowBodyweight:false,excludedExerciseIds:['barbell_ohp','conventional_deadlift'],athleteDoseBounds,
+        phases:[{id:'productive',phase:'hypertrophy_accumulation',weeks:2,days,visits,
+            doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:120,maximumWorkingSets:120,
+            minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000}]};
+    const prefs={split:'ulppl',volumeApproach:'high_volume',focus:['chest','biceps','triceps']},empty={revision:0,plans:[]};
+    const r=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'high',preferences:prefs,configuration:continuousPreset('auto_coach').configuration,
+        construction:{kind:'explicit',preferences:prefs,input},calendar:{},recordConstructionRecipe:true});
+    assert.equal(r.status,'operation_review',JSON.stringify(r));let w=(await accept(empty,r)).workspace;
+
+    const dates=['2026-12-01','2026-12-02','2026-12-04','2026-12-05','2026-12-06',
+        '2026-12-08','2026-12-09','2026-12-11','2026-12-12','2026-12-13',
+        '2026-12-15','2026-12-16','2026-12-18','2026-12-19','2026-12-20'];
+    const trained=[];
+    const train=i=>{
+        const p=w.plans[0],today=dates[i],next=calendarToday(p,today).next,
+            week=p.weeks.find(x=>x.id===next.weekId),session=week.sessions.find(s=>s.dayId===next.dayId),workoutId='high-ordinary-'+i;
+        const start=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:next.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,
+                attachmentId:'none',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:100}))});
+        assert.equal(start.status,'training_ready',JSON.stringify({reason:start.reason,detail:start.detail}));w=start.workspace;
+        const apply=(type,extra={})=>{
+            const a=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
+                id:'high-ordinary-event-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify({reason:result.reason,detail:result.detail}));w=result.workspace;
+        };
+        for(const row of [...w.activeWorkout.rows])apply('complete',{rowId:row.id,actual:{
+            load:row.target.load,unit:'lb',reps:row.target.reps,rir:row.target.rir}});
+        apply('finish');
+        const receipts=w.coachingReceipts.filter(r=>r.workoutId===workoutId);
+        assert.equal(receipts.length,6);assert.equal(receipts.reduce((a,r)=>a+r.sets.length,0),24);
+        trained.push({week:week.absoluteWeek,workoutId,sets:24});
+    };
+    for(let i=0;i<10;i++)train(i);
+    const before=structuredClone(w),source=w.plans[0],inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'high-volume-maintenance');
+    assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,4000));
+    const renewal=await reviewContinuousRenewal(w,{planId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
+        targetPolicyVersion:source.policyVersion,asOf:Date.parse(dates[10]+'T12:00Z'),templates:inputs.templates,
+        recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify({reason:renewal.reason,detail:renewal.detail}).slice(0,12000));
+    assert.ok(['review_maintain_structure','review_evidence_maintenance'].includes(renewal.action),JSON.stringify({action:renewal.action}));
+    const applied=await accept(w,renewal.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,4000));w=applied.workspace;
+    const plan=w.plans[0],round=plan.weeks.at(-1),snapshot=structuredClone(w);
+    assert.deepEqual(plan.weeks.slice(0,-1),source.weeks);assert.deepEqual(round.sessions,source.weeks.at(-1).sessions);
+    assert.equal(round.audit.workingSets,120);assert.equal(round.sessions.length,5);assert.equal(round.sessions.flatMap(s=>s.exercises).length,30);
+    assert.deepEqual(round.audit.ledgers.map(t=>[t.id,t.actual]),source.weeks.at(-1).audit.ledgers.map(t=>[t.id,t.actual]));
+    const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
+    for(const operation of ['optimize','refresh']){
+        const q={operation,expectedWorkspaceRevision:w.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
+            targetPolicyVersion:plan.policyVersion,scopeWeekIds:[round.id]};
+        const review=await reviewRenewedOrdinaryReconstruction(w,q,EXERCISES);
+        assert.equal(review.status,'operation_unchanged',JSON.stringify(review));assert.equal(review.evidence.kind,'renewed_ordinary_round_reconstructed');
+        assert.equal(review.evidence.workingSets,120);assert.equal(review.evidence.actualPredecessorVerified,true);
+        const missing=structuredClone(w);missing.finishedWorkouts=missing.finishedWorkouts.slice(0,-1);
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(missing,q,EXERCISES)).status,'operation_unchanged');
+    }
+    assert.deepEqual(w,snapshot);
+    for(let i=10;i<15;i++)train(i);
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),[120,120,120]);
+    assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+    assert.deepEqual(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
+    console.log('RENEWED_HIGH_VOLUME_ULPPL',JSON.stringify({actualWorkouts:trained.length,predecessors:10,renewed:5,weeklySets:[120,120,120],
+        visits:30,directDoseRetained:true,exactRoster:true,optimize:true,refresh:true,missingWorkoutRefused:true,historyUnchanged:true}));
+});

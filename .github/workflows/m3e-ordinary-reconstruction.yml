@@ -1,0 +1,36 @@
+name: M3E focused ordinary reconstruction
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/plan-operations.mjs'
+      - 'rewrite-engine/browser-training-screen.mjs'
+      - 'rewrite-engine/browser-training-controller.mjs'
+      - 'rewrite-engine/coach-adaptation.test.mjs'
+      - 'rewrite-engine/volume-experiment-pilot.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+      - '.github/workflows/m3e-ordinary-reconstruction.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-ordinary-reconstruction-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  focused-reconstruction:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Actual ordinary and high-volume reconstruction contracts
+        run: |
+          node --test --test-name-pattern='ordinary renewed maintenance Optimize|ordinary renewed high-volume' rewrite-engine/coach-adaptation.test.mjs
+      - name: Actual mounted ordinary Optimize Refresh
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_ORDINARY_RECONSTRUCTION_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

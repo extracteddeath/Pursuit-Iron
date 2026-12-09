@@ -1251,6 +1251,32 @@ function ChartPinOrder({prefs,scopes,busy,onSave}){
                 action('Discard chart order draft',()=>{setDraft(null);setNotice('');},busy||draft===null,'text'),
                 notice&&h('p',{role:'status'},notice)));
 }
+// Explicit local export of the selected revision-bound read model only.
+// No additional history lookup, inferred values, workspace serialization or write.
+function ScopedPerformanceExport({dashboard:d,busy}){
+    const s=d.selected,[prepared,setPrepared]=useState(null);
+    const current=prepared?.revision===d.workspaceRevision&&prepared?.scopeId===s.id;
+    const prepare=()=>{
+        if(busy)return;
+        const snapshot={
+            format:'pursuit-iron-verified-performance-v1',
+            scope:{exerciseId:s.exerciseId,exerciseName:s.exerciseName??exerciseName(s.exerciseId),gymId:s.gymId,equipmentInstanceId:s.equipmentInstanceId,attachmentId:s.attachmentId,unit:s.unit},
+            coverage:{scope:d.historyCoverage.scope,replayedWorkouts:d.historyCoverage.replayedWorkouts,sourceArchiveIncluded:false},
+            records:Object.entries(d.records).map(([metric,r])=>({metric,rawValue:r.value,displayValue:recordValue(metric,r.value,s.unit),completedAt:r.completedAt})),
+            estimatedStrength:{method:'Epley, actual performed sets of 1–10 reps',available:d.strengthEvidenceTotal,exported:d.strengthEvidence.length,exposures:d.strengthEvidence.map(p=>({completedAt:p.completedAt,estimated1RM:p.estimated1RM/100,unit:s.unit}))},
+            improvements:{available:d.eventTotal,exported:d.events.length,events:d.events.map(e=>({metric:e.metric,previousRaw:e.previous,valueRaw:e.value,previousDisplay:recordValue(e.metric,e.previous,s.unit),valueDisplay:recordValue(e.metric,e.value,s.unit),completedAt:e.completedAt}))}
+        };
+        setPrepared({revision:d.workspaceRevision,scopeId:s.id,bytes:JSON.stringify(snapshot,null,2)});
+    };
+    return h('details',{'data-performance-export':true},h('summary',null,'Export verified performance'),
+        h('p',null,'Save a local JSON snapshot of the selected movement, gym, equipment and attachment. It contains the available dashboard records, estimates and improvements, not all workouts or original archived history.'),
+        h('p',{className:'wpb-rewrite-support'},'The file includes equipment identities and performance dates. It does not include notes, profile measurements, other equipment histories or a restorable backup.'),
+        h('p',null,d.strengthEvidence.length+' of '+d.strengthEvidenceTotal+' strength exposures · '+d.events.length+' of '+d.eventTotal+' improvements'),
+        action('Prepare performance export',prepare,busy,'tonal'),
+        current&&!busy&&h('div',{'data-performance-export-ready':true},
+            h(BackupDownload,{bytes:prepared.bytes,name:'pursuit-iron-performance.json',caption:'Download performance JSON',actionVariant:'tonal'}),
+            action('Discard performance export',()=>setPrepared(null),busy,'text')));
+}
 function PerformancePanel({dashboard,busy,onScope,favorites=[],favoriteReview,locked,onReviewFavorite,onAcceptFavorite,onCancelFavorite}){
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
     const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name'),[onlyFavorites,setOnlyFavorites]=useState(false),[chartPins,setChartPins]=useState(readChartPins);
@@ -1299,6 +1325,7 @@ function PerformancePanel({dashboard,busy,onScope,favorites=[],favoriteReview,lo
             h('details',null,h('summary',null,'Rep-specific and load-specific records'),
                 h('dl',null,Object.entries(d.records).filter(([m])=>!Object.hasOwn(metricNames,m)).map(([m,r])=>
                     h('div',{key:m},h('dt',null,recordMetric(m,s.unit)),h('dd',null,recordValue(m,r.value,s.unit)))))))),
+        s&&section('Performance export',h(ScopedPerformanceExport,{key:d.workspaceRevision+':'+s.id,dashboard:d,busy:busy||!!review})),
         s&&section('Estimated strength trend',h('div',null,
             h('p',null,'Epley estimate from actual performed sets of 1–10 reps, not a tested maximum. Showing '+d.strengthEvidence.length+' of '+d.strengthEvidenceTotal+' exposures.'),
             h(StrengthEvidenceChart,{key:s.id,points:d.strengthEvidence,unit:s.unit}))),

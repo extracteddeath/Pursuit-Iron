@@ -4813,19 +4813,27 @@ export async function runBrowserWorkspacePilot(){
                 const request=state=>({expectedWorkspaceRevision:state.revision,expectedPlanRevision:state.plans.find(p=>p.id===committedPlanId).revision,
                     planId:committedPlanId,sessionId:next.id,workoutId:'percentage-builder-workout',today:barDay,issuedAt:barWall,equipment});
                 const missing=await pc.reviewStart(request(w));check(missing.status!=='workout_start_review'&&same(w,await fork.read()),'initial basis required before actual issuance');
+                // Read the independent canonical reference before the UI starts
+                // its exclusive command. Do not race the screen session's
+                // asynchronous Load initial basis options action.
+                const options=await pc.readInitialPercentageOptions({workspaceRevision:w.revision,planId:committedPlanId});
+                check(options.status==='initial_percentage_options_ready','canonical authored options '+JSON.stringify(options).slice(0,2500));
+                const scope=options.scopes.find(s=>s.slotId===slot.slotId),
+                    binding=scope?.bindings.find(b=>b.gymId===gymId);
+                check(!!binding&&scope.scheme==='531'&&same(w,await fork.read()),'exact authored scope and registered stock');
+                const basisReview=await pc.reviewInitialPercentageBasis({workspaceRevision:w.revision,planId:committedPlanId,scopeId:scope.id,gymId,
+                    equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId,load:100,asOf:barWall,basisRevision:'percentage-builder-reference'});
+                check(basisReview.status==='operation_review'&&same(w,await fork.read()),'canonical authored basis review '+JSON.stringify(basisReview).slice(0,2500));
                 await render('percentage-builder-basis');await navigateTrainingPage(host,'Program');
                 (await wait(()=>button('Load initial basis options'),'actual initial basis options')).click();
-                const options=await ui.readInitialPercentageOptions({workspaceRevision:w.revision}),scope=options.scopes.find(s=>s.slotId===slot.slotId),
-                    binding=scope?.bindings.find(b=>b.gymId===gymId);
-                check(!!binding&&scope.scheme==='531','exact authored scope and registered stock');
+                await wait(()=>host.querySelector('[data-initial-percentage-options]')?.dataset.percentageMode==='initialize','mounted basis options settled');
                 for(const [selector,value] of [['[data-percentage-scope]',scope.id],['[data-percentage-binding]',binding.id],['[data-percentage-load]',100]]){
                     const el=await wait(()=>{const e=host.querySelector(selector);return e&&!e.disabled?e:null;},selector);change(el,value);}
-                const basisReview=await ui.reviewInitialPercentageBasis({workspaceRevision:w.revision,scopeId:scope.id,gymId,equipmentInstanceId:exerciseId,attachmentId:'none',load:100});
-                check(basisReview.status==='operation_review','canonical authored basis review');
                 (await wait(()=>button('Review initial percentage basis'),'actual initial basis review')).click();
                 const panel=await wait(()=>host.querySelector('[data-initial-percentage-review]'),'actual basis forecast');
                 const forecast=basisReview.initialPercentageForecast;
-                check(same([...panel.querySelectorAll('[data-percentage-forecast-week]')].map(el=>[...el.querySelectorAll('[data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad))),forecast.forecasts.map(f=>f.targets.map(t=>t.load)))&&
+                check(forecast.forecasts.length===4&&Number(panel.querySelector('[data-reviewed-percentage-basis]')?.dataset.reviewedPercentageBasis)===100&&
+                    same([...panel.querySelectorAll('[data-percentage-forecast-week]')].map(el=>[...el.querySelectorAll('[data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad))),forecast.forecasts.map(f=>f.targets.map(t=>t.load)))&&
                     same(w,await fork.read()),'exact mounted basis forecasts');
                 (await wait(()=>button('Apply reviewed settings'),'approve exact initial basis')).click();
                 await wait(()=>host.querySelector('[data-saved-percentage-basis]')&&!host.querySelector('[data-settings-review]'),'actual basis committed');

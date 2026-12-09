@@ -684,7 +684,20 @@ try{
                         return {groups:groups.length,targets:buttons.length,inside:groupsFit,minimum:Math.min(...buttons.map(el=>Math.min(el.getBoundingClientRect().width,el.getBoundingClientRect().height)))};
                     });
                     assert.ok(steps.groups===2&&steps.targets===4&&steps.inside&&steps.minimum>=48,JSON.stringify({width,steps}));
-                    layouts.push({width,...layout,steps});
+                    const effort=await page.evaluate(()=>{
+                        const root=document.querySelector('[data-workout-slot]:not([hidden]) [data-row-id][data-active="1"] [data-effort-picker]');
+                        if(!root)return null;
+                        const exact=root.querySelector('input[name="rir"]'),choices=[...root.querySelectorAll('[aria-label="Reps in reserve"] button')];
+                        const bounds=root.getBoundingClientRect(),targets=[exact,...choices].filter(Boolean);
+                        const rects=targets.map(el=>el.getBoundingClientRect());
+                        const contained=rects.every(r=>r.left>=bounds.left-1&&r.right<=bounds.right+1&&r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1);
+                        const nonoverlap=rects.every((r,i)=>rects.slice(i+1).every(s=>r.right<=s.left+1||s.right<=r.left+1||r.bottom<=s.top+1||s.bottom<=r.top+1));
+                        const stepGroups=[...root.closest('[data-row-id]').querySelectorAll('.wpb-m3-actual-step-group')].map(el=>el.getBoundingClientRect());
+                        return {choices:choices.length,exact:!!exact,contained,nonoverlap,minimum:Math.min(...rects.map(r=>Math.min(r.width,r.height))),height:bounds.height,sideBySide:stepGroups.length===2&&Math.abs(stepGroups[0].top-stepGroups[1].top)<=1};
+                    });
+                    assert.ok(effort?.choices===5&&effort.exact&&effort.contained&&effort.nonoverlap&&effort.minimum>=48,JSON.stringify({width,effort}));
+                    if(width===320)assert.ok(effort.sideBySide,JSON.stringify({width,effort}));
+                    layouts.push({width,...layout,steps,effort});
                     if(width!==393)await capture(page,route+'-active-workout-'+width);
                 }
                 await workoutViewport(393);

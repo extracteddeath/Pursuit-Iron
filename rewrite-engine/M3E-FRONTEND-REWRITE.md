@@ -1023,3 +1023,7 @@ Extend isolated actual builder acceptance with an ordinary GZCLP draft, real inv
 
 ### Percentage builder fixture cleanup ownership
 Workflow 48294840566 passed 70/70 focused source tests but its isolated IndexedDB deletion was blocked. The cleanup exception masked any earlier assertion; do not infer mounted builder success. Track all raw and store handles for this fixture, close them after unmount, allow pending transactions to settle within a bounded deletion timeout, and report the primary assertion separately from cleanup. A cleanup failure still fails otherwise successful acceptance. Artifact 16279444838 contains 42 independently decoded PNGs; CRC and SHA-256 1f2c47c2b2c1075fbeb9595df237f1b74a2416e45fc7aef706f2074ca9739321 match. No engine or production changes.
+
+
+### Incomplete stage-list alignment correction
+Source inspection identified a concrete ordinal-alignment defect: appending an unreviewed block and deleting an earlier block could leave the stage list unchanged, making its length match the new block count while silently assigning a different stage to an existing block. Remove only the corresponding stage when present, retain the incomplete trailing state for explicit review, and test both deleting an earlier reviewed block and deleting the unreviewed appended block. No changes to canonical dose, equipment or progression constraints.

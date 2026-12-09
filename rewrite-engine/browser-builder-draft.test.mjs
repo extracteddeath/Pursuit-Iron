@@ -134,3 +134,18 @@ test('removing an explicit staged block removes its corresponding stage and reta
     const r=removeBuilderBlock(q,1);assert.deepEqual(r.phases.map(p=>p.id),[1,3,4]);assert.deepEqual(r.anchors[0].percentageStages,[1,3,1]);
     assert.deepEqual(q.anchors[0].percentageStages,[1,2,3,1]);assert.deepEqual(r.anchors[1],q.anchors[1]);assert.equal(removeBuilderBlock(q,0),q);
 });
+
+
+test('appending an unreviewed staged block then deleting an earlier block never silently reassigns a later stage',()=>{
+    const a={...choices.anchors[0],sets:5,percentage:{scheme:'gzclp',tier:'t1',stage:1},percentageStages:[1,2,3,1]};
+    const q={...choices,name:'Staged cycle',operation:'create_cycle',minutes:120,equipment:['barbell','bench','rack'],
+        phases:[1,2,3,4,5].map(()=>({phase:'strength_accumulation',weeks:1})),anchors:[a]};
+    assert.equal(normalizeBuilderChoices(q).reason,'BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED');
+    const r=removeBuilderBlock(q,1);assert.equal(r.phases.length,4);assert.deepEqual(r.anchors[0].percentageStages,[1,3,1]);
+    assert.equal(normalizeBuilderChoices(r).reason,'BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED');
+    assert.deepEqual(q.anchors[0].percentageStages,[1,2,3,1]);
+    const removedUnreviewed=removeBuilderBlock(q,4);assert.deepEqual(removedUnreviewed.anchors[0].percentageStages,[1,2,3,1]);
+    assert.equal(normalizeBuilderChoices(removedUnreviewed).status,'builder_ready');
+    const store=openBuilderDraftStore({scope:'incomplete-stage-deletion',storage:inMemoryStorage()}),d={choices:r,lift:null,step:3};
+    assert.equal(store.write(d),true);assert.deepEqual(store.read(),d);
+});

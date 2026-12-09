@@ -50,11 +50,13 @@ export function editBuilderTopology(q,split,count){
     return {...q,split,count,anchors:q.anchors.map(a=>({...a}))};
 }
 // Removing a block explicitly removes only its corresponding authored stage.
-// An incomplete stage list is left intact for explicit review, never realigned.
+// Appending an unreviewed block leaves a missing trailing stage. Removing an
+// existing block must still remove its corresponding stage, even when the
+// list is incomplete; otherwise the edit could silently align the wrong stages.
 export function removeBuilderBlock(q,index){
     if(!Number.isInteger(index)||index<1||index>=q.phases.length)return q;
     return {...q,phases:q.phases.filter((_,i)=>i!==index),anchors:q.anchors.map(a=>
-        a.percentageStages?.length===q.phases.length?{...a,percentageStages:a.percentageStages.filter((_,i)=>i!==index)}:a)};
+        Array.isArray(a.percentageStages)&&index<a.percentageStages.length?{...a,percentageStages:a.percentageStages.filter((_,i)=>i!==index)}:a)};
 }
 export function unresolvedBuilderAnchors(q){
     const days=builderDays(q.split,q.count);

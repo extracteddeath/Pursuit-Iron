@@ -222,7 +222,7 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
                     action('Save reviewed definition',async()=>{await onAccept();setMode(null);},busy,'primary'),
                     action('Cancel definition review',onCancel,busy,'text'))));
 }
-function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal}){
+function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
     const exclusions=Array.isArray(plan?.preferences?.excludedExerciseIds)?plan.preferences.excludedExerciseIds:null;
@@ -243,7 +243,8 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
         lastVerified.set(s.exerciseId,Math.max(lastVerified.get(s.exerciseId)??0,s.lastVerifiedAt));
     const dateLabel=at=>Number.isFinite(new Date(at).getTime())?new Date(at).toLocaleDateString():null;
     const planned=new Set((plan?.weeks??[]).filter(w=>w.status==='planned').flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))));
-    const selectedFilter=['verified','recent'].includes(filter)&&!performance||['included','excluded'].includes(filter)&&!exclusions||['planned','unplanned'].includes(filter)&&!plan?'all':filter;
+    const favoriteIds=new Set((favorites??[]).filter(x=>x.favorite).map(x=>x.exerciseId));
+    const selectedFilter=filter==='favorites'&&!favorites||['verified','recent'].includes(filter)&&!performance||['included','excluded'].includes(filter)&&!exclusions||['planned','unplanned'].includes(filter)&&!plan?'all':filter;
     const searchRef=useRef(null);
     const parts=useMemo(()=>{
         const ids=new Set(EXERCISES.flatMap(libraryPrimary));
@@ -255,7 +256,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const list=libraryCatalog.filter(e=>(!e.archived||['archived_personal','verified','recent','planned'].includes(selectedFilter))&&(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
         (equip==='all'||(equip==='bodyweight'?e.flags?.bodyweight===true:(e.equipment??[]).includes(equip)))&&
-        (selectedFilter==='all'||selectedFilter==='personal'&&e.custom&&!e.archived||selectedFilter==='archived_personal'&&e.custom&&e.archived||selectedFilter==='verified'&&trained.has(e.id)||selectedFilter==='recent'&&lastVerified.has(e.id)||selectedFilter==='planned'&&planned.has(e.id)||selectedFilter==='unplanned'&&!planned.has(e.id)||
+        (selectedFilter==='all'||selectedFilter==='favorites'&&favoriteIds.has(e.id)||selectedFilter==='personal'&&e.custom&&!e.archived||selectedFilter==='archived_personal'&&e.custom&&e.archived||selectedFilter==='verified'&&trained.has(e.id)||selectedFilter==='recent'&&lastVerified.has(e.id)||selectedFilter==='planned'&&planned.has(e.id)||selectedFilter==='unplanned'&&!planned.has(e.id)||
             selectedFilter==='included'&&!exclusions.includes(e.id)||selectedFilter==='excluded'&&exclusions.includes(e.id))&&
         terms.every(t=>[e.name,e.id,...(e.equipment??[]),...Object.keys(e.muscles??{})].join(' ').toLowerCase().includes(t)))
         .map(e=>({id:e.id,name:e.name,part:part==='all'?(libraryPrimary(e)[0]??'unclassified'):part,
@@ -264,6 +265,8 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
             ...(selectedFilter==='recent'?{lastVerifiedAt:lastVerified.get(e.id),lastVerifiedLabel:dateLabel(lastVerified.get(e.id))}:{})}))
         .sort((a,b)=>(selectedFilter==='recent'?b.lastVerifiedAt-a.lastVerifiedAt:parts.indexOf(a.part)-parts.indexOf(b.part))||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
     if(detail){const e=libraryCatalog.find(x=>x.id===detail);if(e){
+        const favorite=(favorites??[]).find(x=>x.exerciseId===detail),isFavorite=favorite?.favorite===true;
+        const pendingFavorite=favoriteReview?.proposal.request.event.value.exerciseId===detail?favoriteReview:null;
         const scopes=performance?.scopes.filter(s=>s.exerciseId===detail)??[];
         const selected=performance?.selected?.exerciseId===detail?performance.selected:null;
         const plannedWeeks=(plan?.weeks??[]).filter(w=>w.status==='planned').map(w=>{
@@ -274,7 +277,12 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
         const plannedSessions=plannedWeeks.reduce((sum,w)=>sum+w.sessions.length,0);
         return h('div',{'data-library-exercise-detail':detail},
             h(UiCard,{className:'wpb-rewrite-card'},
-                action('Back to exercises',()=>setDetail(null),busy,'text'),h('h2',null,e.name),
+                action('Back to exercises',()=>{if(pendingFavorite)onCancelFavorite();setDetail(null);},busy,'text'),h('h2',null,e.name),
+                favorites&&h('div',{'data-exercise-favorite':detail,'data-favorited':String(isFavorite)},
+                    pendingFavorite?h('div',{'data-exercise-favorite-review':true},
+                        h('p',null,(pendingFavorite.proposal.request.event.value.favorite?'Add ':'Remove ')+e.name+(pendingFavorite.proposal.request.event.value.favorite?' to favorites?':' from favorites?')+' Your program and workout history stay unchanged.'),
+                        action('Confirm favorite change',onAcceptFavorite,busy||goalLocked,'primary'),action('Cancel favorite change',onCancelFavorite,busy,'text')):
+                        action(isFavorite?'Remove from favorites':'Add to favorites',()=>onReviewFavorite({exerciseId:detail,favorite:!isFavorite},favorite?.eventId??null),busy||goalLocked||profileReviewBusy||(!isFavorite&&e.archived)||!onReviewFavorite,'tonal',{'aria-pressed':isFavorite,'data-review-exercise-favorite':true})),
                 h('p',null,(e.equipment??[]).map(label).join(' · ')),
                 e.custom&&h('div',{'data-library-personal-detail':true},
                     h(UiTag,null,e.archived?'Archived personal exercise':'Personal exercise'),
@@ -328,6 +336,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
             h('div',{'data-library-saved-filters':true},
                 h('label',null,'Exercise list',h(UiField,{as:'select',value:selectedFilter,disabled:busy,onChange:e=>setFilter(e.target.value)},
                     h('option',{value:'all'},'All exercises'),
+                    favorites&&h('option',{value:'favorites'},'Favorites'),
                     h('option',{value:'personal'},'Personal exercises'),
                     h('option',{value:'archived_personal'},'Archived personal exercises'),
                     plan&&h('option',{value:'planned'},'In remaining unissued weeks'),
@@ -336,6 +345,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                     exclusions&&h('option',{value:'excluded'},'Excluded by selected plan'),
                     performance&&h('option',{value:'verified'},'With verified training history'),
                     performance&&h('option',{value:'recent'},'Recently trained (verified)'))),
+                selectedFilter==='favorites'&&h('p',{className:'wpb-rewrite-support'},'Your saved active favorites. Archived personal exercises remain in their archived list.'),
                 selectedFilter==='recent'&&h('p',{className:'wpb-rewrite-support'},'Latest eligible performed working sets in replayed completed workouts, newest first. Archived records and skipped or ineligible sets are excluded.'),
                 !performance&&onReadPerformance&&action('Load verified exercise history',()=>onReadPerformance(null),busy,'text'),
                 h('p',{className:'wpb-rewrite-support'},'Exclusions apply only to the selected plan. History and exercise goals use exact verified equipment scopes.')),
@@ -3735,6 +3745,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,plan:v?.plan,personalDefinitions:screen?.personalExerciseLibrary,busy,
             performance:dashboard?.workspaceRevision===screen?.workspaceRevision?dashboard:null,
             goalLocked:!!screen?.selectionLocked,
+            favorites:screen?.exerciseFavorites,profileReviewBusy:!!profileChange,
+            favoriteReview:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision&&profileChange.proposal.request.event.type==='exercise_favorite'?profileChange:null,
+            onReviewFavorite:screen?(value,previous)=>reviewProfileChange('exercise_favorite',value,previous):null,
+            onAcceptFavorite:acceptProfileChange,onCancelFavorite:()=>setProfileChange(null),
             goalReview:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision&&profileChange.proposal.request.event.type==='exercise_goal'?profileChange:null,
             onReviewGoal:screen?(value,previous)=>reviewProfileChange('exercise_goal',value,previous):null,
             onAcceptGoal:acceptExerciseGoal,onCancelGoal:()=>setProfileChange(null),

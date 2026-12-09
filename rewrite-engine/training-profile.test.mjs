@@ -190,3 +190,29 @@ test('custom exercise definitions are revision-bound durable reference records, 
     assert.equal(await fingerprint(EXERCISES),catalog);
     console.log('CUSTOM_EXERCISE_DEFINITION_ACCEPTANCE',JSON.stringify({create:true,edit:true,archive:true,restore:true,duplicateRefused:true,lineageProtected:true,catalogUnchanged:true,historyUnchanged:true}));
 });
+
+ test('exercise favorites preserve explicit identity, lineage, source bytes and journal replay',async()=>{
+    let w=structuredClone(initial);
+    const favorite=(id,exerciseId,value,previous=null)=>event(id,'exercise_favorite','2026-12-01',previous,{exerciseId,favorite:value});
+    const apply=e=>applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:e});
+    assert.equal((await apply(favorite('bad','unknown-exercise',true))).reason,'EXERCISE_FAVORITE_REFERENCE_REQUIRED');
+    assert.equal((await apply(favorite('none','db_curl',false))).reason,'INVALID_EXERCISE_FAVORITE');
+    const first=favorite('star','db_curl',true);
+    const saved=await apply(first);assert.equal(saved.status,'profile_event_ready');w=saved.workspace;
+    assert.deepEqual(readTrainingProfile(w,date('2026-12-02')).exerciseFavorites,[{exerciseId:'db_curl',favorite:true,eventId:'star'}]);
+    assert.equal((await apply(first)).status,'profile_already_applied');
+    assert.equal((await apply(favorite('duplicate','db_curl',true,'star'))).reason,'INVALID_EXERCISE_FAVORITE');
+    assert.equal((await apply(favorite('stale','db_curl',false))).reason,'INVALID_EXERCISE_FAVORITE');
+    assert.equal((await applyProfileEvent({...w,activeWorkout:{id:'active'}},{expectedWorkspaceRevision:w.revision,event:favorite('locked','db_curl',false,'star')})).reason,'EXERCISE_FAVORITE_ACTIVE_WORKOUT_LOCK');
+    const removed=await apply(favorite('unstar','db_curl',false,'star'));assert.equal(removed.status,'profile_event_ready');w=removed.workspace;
+    const replay=trainingProfileIndex(structuredClone(w.profileEvents));assert.equal(replay.status,'training_profile_index_ready');assert.deepEqual(replay.exerciseFavorites,[{exerciseId:'db_curl',favorite:false,eventId:'unstar'}]);
+    assert.deepEqual(w.history,initial.history);assert.deepEqual(w.plans,initial.plans);
+    const created=await apply(event('personal','custom_exercise','2026-12-01',null,{exerciseId:'custom:favorite',name:'Favorite curl',baseExerciseId:'db_curl',notes:'',archived:false}));
+    assert.equal(created.status,'profile_event_ready');w=created.workspace;
+    const starred=await apply(favorite('personal-star','custom:favorite',true));assert.equal(starred.status,'profile_event_ready');w=starred.workspace;
+    const archive=await apply(event('personal-archive','custom_exercise','2026-12-01','personal',{exerciseId:'custom:favorite',name:'Favorite curl',baseExerciseId:'db_curl',notes:'',archived:true}));
+    assert.equal(archive.status,'profile_event_ready');w=archive.workspace;
+    assert.equal(trainingProfileIndex(w.profileEvents).exerciseFavorites.find(x=>x.exerciseId==='custom:favorite').favorite,true);
+    const unstar=await apply(favorite('personal-unstar','custom:favorite',false,'personal-star'));assert.equal(unstar.status,'profile_event_ready');w=unstar.workspace;
+    assert.equal((await apply(favorite('personal-restar','custom:favorite',true,'personal-unstar'))).reason,'EXERCISE_FAVORITE_REFERENCE_REQUIRED');
+});

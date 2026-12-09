@@ -198,6 +198,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         const personalExerciseLibrary=profile.status==='training_profile_index_ready'?profile.customExercises.map(d=>({
             exerciseId:d.exerciseId,name:d.name,baseExerciseId:d.baseExerciseId,notes:d.notes,archived:d.archived
         })):null;
+        const exerciseFavorites=profile.status==='training_profile_index_ready'?profile.exerciseFavorites:null;
         const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
             name:p.preferences?.name??p.name??p.id,split:p.preferences?.split??null,
             weeks:p.weeks.length,plannedWeeks:p.weeks.filter(w=>w.status==='planned').length,
@@ -205,12 +206,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             mode:trainingModeView(p)}));
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary};
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
-        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,
+        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
@@ -760,7 +761,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const after=readTrainingProfile(result.workspace,at);
             if(after.status!=='training_profile_ready')return after;
             const proposal={request,after:{settings:after.settings,bodyWeight:after.bodyWeight,bodyWeightSource:after.bodyWeightSource,age:after.age,
-                ...(type==='custom_exercise'?{customExercise:after.customExercises.find(x=>x.exerciseId===request.event.value.exerciseId)}:{})}};
+                ...(type==='custom_exercise'?{customExercise:after.customExercises.find(x=>x.exerciseId===request.event.value.exerciseId)}:{}),
+                ...(type==='exercise_favorite'?{exerciseFavorite:after.exerciseFavorites.find(x=>x.exerciseId===request.event.value.exerciseId)}:{})}};
             return {status:'profile_change_review',proposal,approvalFingerprint:await fingerprint(proposal)};
         },
         async readTrainingProfile(asOf){return readTrainingProfile(await store.read(),asOf);},

@@ -67,7 +67,7 @@ const lengthSites=new Set(['waist','chest','arms','thighs','hips','shoulders','c
 const knownDimension=s=>s==='body_fat'?'ratio':lengthSites.has(s)?'length':null;
 export function trainingProfileIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
-    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map();let settings=blank(),previous=null,at=0;
+    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map(),favorites=new Map();let settings=blank(),previous=null,at=0;
     for(const e of events){
         if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
             return fail('INVALID_PROFILE_EVENT');
@@ -108,6 +108,13 @@ export function trainingProfileIndex(events=[]){
                 x.value.name.toLowerCase()===v.name.toLowerCase()))
                 return fail('DUPLICATE_CUSTOM_EXERCISE_NAME');
             customExercises.set(v.exerciseId,e);
+        }else if(e.type==='exercise_favorite'){
+            const v=e.value,prior=favorites.get(v?.exerciseId);
+            if(!fields(v,['exerciseId','favorite'])||!key(v.exerciseId)||typeof v.favorite!=='boolean'||
+                e.previousEventId!==(prior?.id??null)||v.favorite===(prior?.value.favorite??false)||
+                customId(v.exerciseId)&&(!customExercises.has(v.exerciseId)||v.favorite&&customExercises.get(v.exerciseId).value.archived))
+                return fail('INVALID_EXERCISE_FAVORITE');
+            favorites.set(v.exerciseId,e);
         }else if(e.type==='exercise_goal'){
             const v=e.value,prior=goals.get(v?.scope);
             if(!fields(v,['scope','targetLoad'])||!goalScope(v.scope)||
@@ -129,7 +136,7 @@ export function trainingProfileIndex(events=[]){
         dates.add(k);scopes.set(e.site,d);
     }
     body.sort((a,b)=>a.observedAt-b.observedAt||a.site.localeCompare(b.site));
-    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
+    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseFavorites:[...favorites.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
 }
 function ageAt(birth,asOf){
     if(!birth)return null;
@@ -147,7 +154,7 @@ export function readTrainingProfile(workspace,asOf){
     const useOverride=!!settings.bodyWeightOverride&&(!latest||latest.observedAt<=index.profileAt);
     const weight=useOverride?settings.bodyWeightOverride:latest?.mass??null;
     return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,profileEventId:index.profileEventId,
-        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
+        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseFavorites:index.exerciseFavorites,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
         age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
 }
 // A weigh-in is historical observed mass. A scalar profile value is not a
@@ -205,6 +212,13 @@ export async function applyProfileEvent(workspace,request){
         if(existing)return await fingerprint(existing)===await fingerprint(e)?{status:'profile_already_applied',workspace}:fail('PROFILE_EVENT_ID_CONFLICT');
         if(e.id.startsWith('legacy-profile:'))return fail('RESERVED_LEGACY_PROFILE_EVENT_ID');
         if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+        if(e.type==='exercise_favorite'){
+            if(workspace.activeWorkout)return fail('EXERCISE_FAVORITE_ACTIVE_WORKOUT_LOCK');
+            if(!fields(e.value,['exerciseId','favorite'])||!key(e.value.exerciseId)||typeof e.value.favorite!=='boolean')return fail('INVALID_EXERCISE_FAVORITE');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const definition=index.customExercises.find(x=>x.exerciseId===e.value.exerciseId);
+            if(!EXERCISES.some(x=>x.id===e.value.exerciseId)&&(!definition||definition.archived&&e.value.favorite))return fail('EXERCISE_FAVORITE_REFERENCE_REQUIRED');
+        }
         if(e.type==='custom_exercise'){
             if(workspace.activeWorkout)return fail('CUSTOM_EXERCISE_ACTIVE_WORKOUT_LOCK');
             if(!customDefinition(e.value))return fail('INVALID_CUSTOM_EXERCISE_LINEAGE');

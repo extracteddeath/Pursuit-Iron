@@ -269,3 +269,33 @@ test('native wave options never expose generic continuous or incomplete plan ren
     assert.equal(native531WaveOptions(w,null,EXERCISES).reason,'REVIEWED_NATIVE_WAVE_APPEND_REQUIRED');
     assert.deepEqual(plan,{continuous:{preset:'auto_coach'}});
 });
+
+
+test('screen initial top-set review uses movement identity from prescription with exact registered stock',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {compileTopBackoff,reviewTopBackoff}=await import('./strength-scheme.mjs');
+    const exerciseId='back_squat',slotId='d3:back_squat',gymId='reviewed-gym',equipmentInstanceId='reviewed-rack',attachmentId='none',
+        inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5};
+    const scheme=compileTopBackoff({phase:'strength_accumulation',role:'primary_strength',sets:3,rir:2,experience:'advanced'}),
+        identity={exerciseId,slotId,gymId,equipmentInstanceId,attachmentId};
+    const projection={status:'training_screen_ready',workspaceRevision:7,selectedPlanId:'p',selectionLocked:false,
+        view:{canStart:true,planRevision:2,calendar:{next:{id:'session'}},nextSession:{session:{exercises:[{exerciseId,slotId,sets:3,prescription:{strengthScheme:scheme}}]}}}};
+    let history=[],request;
+    const controller={readTrainingScreen:async()=>structuredClone(projection),
+        reviewGymBinding:async q=>{assert.deepEqual(q,{slotId,exerciseId,gymId,equipmentInstanceId,attachmentId});
+            return {status:'gym_binding_ready',exerciseId,binding:{slotId,gymId,equipmentInstanceId,attachmentId,inventory}};},
+        reviewStart:async q=>{request=q;const b=q.equipment[0],r=reviewTopBackoff({scheme,identity,inventory,basis:b.strengthBasis,history,asOf:q.issuedAt});
+            return r.status==='progression_review'?{status:'workout_start_review',request:q,targets:r.targets}:r;}};
+    const ui=createTrainingScreenSession(controller,{today:()=> '2026-12-09',clock:()=>({wallMs:5000,elapsedMs:0,timebaseId:'test'}),newId:()=> 'test-workout'});
+    const args={workspaceRevision:7,selections:[{slotId,gymId,equipmentInstanceId,attachmentId}],calibrations:[{slotId,load:25,kind:'initial_top_set'}]};
+    const first=await ui.reviewStart(args);
+    assert.equal(first.status,'workout_start_review',JSON.stringify(first));
+    assert.deepEqual(request.equipment[0].strengthBasis,{approved:true,identity,unit:'lb',load:25,referenceReceiptId:null});
+    assert.deepEqual(first.targets.map(t=>t.load),[25,22.5,22.5]);assert.equal(request.equipment[0].calibrationLoad,undefined);
+    history=[{identity,unit:'lb',verified:true,completed:true,completedAt:1000,receiptId:'prior',plannedWorkingSets:3,strengthScheme:scheme,
+        sets:first.targets.map(t=>({position:t.position,status:'performed',strengthSetKind:t.strengthSetKind,load:t.load,reps:t.reps,rir:t.rir}))}];
+    assert.equal((await ui.reviewStart(args)).reason,'APPROVED_TOP_SET_BASIS_REQUIRED');
+    const next=await ui.reviewStart({...args,calibrations:[]});
+    assert.equal(next.status,'workout_start_review',JSON.stringify(next));assert.equal(request.equipment[0].strengthBasis,undefined);
+    console.log('INITIAL_TOP_SET_EXACT_BINDING',JSON.stringify({identity:true,loads:[25,22.5,22.5],historyRefused:true,blankHistory:true}));
+});

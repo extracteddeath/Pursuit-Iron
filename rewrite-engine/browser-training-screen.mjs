@@ -1020,7 +1020,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 // makes the canonical strength review refuse any existing exact
                 // history; no replacement or arbitrary load transfer is granted.
                 const initialTop=c?.kind==='initial_top_set'?{approved:true,
-                    identity:Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,bound.binding[k]])),
+                    // The registry exposes exerciseId on the reviewed movement, not its binding.
+                    identity:{exerciseId:e.exerciseId,slotId:bound.binding.slotId,gymId:bound.binding.gymId,
+                        equipmentInstanceId:bound.binding.equipmentInstanceId,attachmentId:bound.binding.attachmentId},
                     unit:bound.binding.inventory.unit,load:c.load,referenceReceiptId:null}:null;
                 equipment.push({...bound.binding,...(initialTop?{strengthBasis:initialTop}:c?{calibrationLoad:c.load}:{}),
                     ...(manual?{manualPrescription:{accepted:false,targets:manual.targets.map(t=>({

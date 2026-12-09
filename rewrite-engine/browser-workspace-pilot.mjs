@@ -3465,7 +3465,10 @@ export async function runBrowserWorkspacePilot(){
             };
             const finish=async()=>{
                 let w=await fork.read();const workoutId=w.activeWorkout.workoutId;
-                const apply=async(type,extra={})=>{const a=w.activeWorkout,result=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
+                const apply=async(type,extra={})=>{
+                    const a=w.activeWorkout,anchor=w.workoutClockAnchor,
+                        clockSample=anchor?{timebaseId:anchor.timebaseId,wallMs:anchor.wallMs+1000,elapsedMs:anchor.elapsedMs+1000}:undefined;
+                    const result=await pc.event({expectedWorkspaceRevision:w.revision,today:date,...(clockSample?{clockSample}:{}),event:{
                     id:workoutId+':'+(a.revision+1),type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
                     check(result.status==='training_ready',mode+' '+type+' '+JSON.stringify(result).slice(0,1800));w=await fork.read();};
                 for(const r of [...w.activeWorkout.rows])await apply('complete',{rowId:r.id,actual:{load:r.target.load,reps:r.target.reps+(r.target.amrap?4:0),rir:r.target.rir,unit:r.target.unit}});
@@ -5105,7 +5108,10 @@ export async function runBrowserWorkspacePilot(){
                             issuedMembers.push(e.slotId);
                         }
                         check((await pc.start(preview.request)).status==='training_ready','linked actual workout issued');w=await fork.read();
-                        const apply=async(type,extra={})=>{const a=w.activeWorkout,result=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
+                        const apply=async(type,extra={})=>{
+                            const a=w.activeWorkout,anchor=w.workoutClockAnchor,
+                                clockSample=anchor?{timebaseId:anchor.timebaseId,wallMs:anchor.wallMs+1000,elapsedMs:anchor.elapsedMs+1000}:undefined;
+                            const result=await pc.event({expectedWorkspaceRevision:w.revision,today:date,...(clockSample?{clockSample}:{}),event:{
                             id:workoutId+':'+(a.revision+1),type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
                             check(result.status==='training_ready','linked actual '+type+' '+JSON.stringify(result).slice(0,1800));w=await fork.read();};
                         for(const row of [...w.activeWorkout.rows])await apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});

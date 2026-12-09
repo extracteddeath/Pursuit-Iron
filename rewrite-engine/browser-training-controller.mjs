@@ -97,21 +97,24 @@ function loggedProgressVolume(w,catalog,asOf,coverage){
 // or copy a different machine's numbers. Bound interactive history replay.
 const performanceScope=r=>JSON.stringify([r.identity.exerciseId,r.identity.gymId,
     r.identity.equipmentInstanceId,r.identity.attachmentId,r.target.unit]);
-function previousWorkoutActuals(w,active){
-    const scopes=new Set(active.rows.filter(r=>r.kind==='working').map(performanceScope)),last=new Map();
+// Supplemental rows remain visible in verified history, but must not
+// become the previous prescribed value when a future plan changes dose.
+export function previousWorkoutActuals(w,active){
+    const comparable=r=>r.kind==='working'&&!r.manualSupplementalSet;
+    const scopes=new Set(active.rows.filter(comparable).map(performanceScope)),last=new Map();
     const snapshots=w.finishedWorkouts??[];
     if(!Array.isArray(snapshots)||snapshots.some(s=>!s||!Number.isFinite(s.finishedAt)||!Array.isArray(s.rows)))
         return {status:'previous_actuals_unresolved'};
     const recent=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId)).slice(0,120);
     for(const snapshot of recent){
         if(!scopes.size)break;
-        if(!snapshot.rows.some(r=>r.kind==='working'&&r.status==='performed'&&r.identity&&r.target&&scopes.has(performanceScope(r))))continue;
+        if(!snapshot.rows.some(r=>comparable(r)&&r.status==='performed'&&r.identity&&r.target&&scopes.has(performanceScope(r))))continue;
         const replay=restoreWorkout(snapshot);
         if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))
             return {status:'previous_actuals_unresolved'};
         const matches=new Map();
         for(const r of replay.state.rows){
-            if(r.kind!=='working'||r.status!=='performed')continue;
+            if(!comparable(r)||r.status!=='performed')continue;
             const scope=performanceScope(r);
             if(!scopes.has(scope))continue;
             const rows=matches.get(scope)??[];rows.push(r);matches.set(scope,rows);
@@ -124,7 +127,7 @@ function previousWorkoutActuals(w,active){
             scopes.delete(scope);
         }
     }
-    const byRowId=Object.fromEntries(active.rows.filter(r=>r.kind==='working').flatMap(r=>{
+    const byRowId=Object.fromEntries(active.rows.filter(comparable).flatMap(r=>{
         const visit=last.get(performanceScope(r)),prior=visit?.rows.find(x=>x.position===r.position);
         return prior?[[r.id,{workoutId:visit.workoutId,finishedAt:visit.finishedAt,actual:clone(prior.actual)}]]:[];
     }));

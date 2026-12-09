@@ -332,7 +332,10 @@ test('reviewed supplemental set executes, removes pending work, cold replays and
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
     assert.equal(reduceWorkout(s,event(s,'undo',{rowId:s.rows[1].id})).reason,'SUPPLEMENTAL_SET_PROTECTS_BASE');
     s=apply(s,'remove_live_set',{rowId:s.rows[2].id,approved:true});assert.deepEqual(s.rows,original.rows);
-    s=apply(s,'add_live_set',{review:proposal(),approved:true});s=apply(s,'complete',{rowId:s.rows[2].id,actual:actual(35,8,1)});
+    s=apply(s,'add_live_set',{review:proposal(),approved:true});
+    assert.equal(reduceWorkout(s,event(s,'complete',{rowId:s.rows[2].id,actual:actual(36,8,1)})).reason,'SUPPLEMENTAL_ACTUAL_STOCK_REQUIRED');
+    s=apply(s,'complete',{rowId:s.rows[2].id,actual:actual(35,8,1)});
+    assert.equal(reduceWorkout(s,event(s,'edit_actual',{rowId:s.rows[2].id,actual:actual(36,8,1)})).reason,'SUPPLEMENTAL_ACTUAL_STOCK_REQUIRED');
     assert.equal(reduceWorkout(s,event(s,'remove_live_set',{rowId:s.rows[2].id,approved:true})).reason,'ONLY_PENDING_SUPPLEMENTAL_SET_CAN_BE_REMOVED');
     s=apply(s,'finish');assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
     const receipt=workoutReceipts(s).receipts[0];assert.equal(receipt.plannedWorkingSets,2);assert.equal(receipt.sets.length,2);

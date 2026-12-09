@@ -28,6 +28,13 @@ const ok=(state,reason)=>({status:'session_ready',reason,state});
 const validActual=a=>a&&loadHundredths(a.load)!==null&&int(a.reps,1,100)&&
     (a.rir===null||int(a.rir,0,10))&&['lb','kg'].includes(a.unit);
 const identityKey=i=>JSON.stringify(fields.map(k=>i[k]));
+// Use the reviewed event's inventory, not a mutable row or guessed grid.
+function supplementalActualStock(state,row,actual){
+    if(!row.manualSupplementalSet)return true;
+    const event=state.events.find(e=>e.type==='add_live_set'&&JSON.stringify([e.review?.slotId,'supplemental',e.id])===row.id);
+    const stock=resolveLoadInventory(event?.review?.inventory);
+    return stock.status==='inventory_ready'&&stock.unit===actual.unit&&stock.loads.includes(loadHundredths(actual.load));
+}
 export function issueWorkout(input){return issueWorkoutWithPolicy(input,false);}
 function issueWorkoutWithPolicy(input,replaying){
     if(!input||!key(input.workoutId)||!key(input.planRevision)||!int(input.issuedAt,1,Number.MAX_SAFE_INTEGER)||
@@ -551,6 +558,7 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
         case 'complete':{
             if(!row||row.status!=='pending'||!validActual(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_COMPLETION');
+            if(!supplementalActualStock(state,row,event.actual))return refuse('SUPPLEMENTAL_ACTUAL_STOCK_REQUIRED');
             if(!groupAllowsResolve(next,row))return refuse('EXECUTION_GROUP_ORDER_REQUIRED');
             if(row.kind==='extension'&&!extensionCanComplete(next,row,event.actual))
                 return refuse('EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
@@ -608,6 +616,7 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
         case 'edit_actual':
             if(!row||row.status!=='performed'||!validActual(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_ACTUAL_EDIT');
+            if(!supplementalActualStock(state,row,event.actual))return refuse('SUPPLEMENTAL_ACTUAL_STOCK_REQUIRED');
             if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
             if(!row.manualSupplementalSet&&next.rows.some(r=>r.manualSupplementalSet&&r.identity.slotId===row.identity.slotId))return refuse('SUPPLEMENTAL_SET_PROTECTS_BASE');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');

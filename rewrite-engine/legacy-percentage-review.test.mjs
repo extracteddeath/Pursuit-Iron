@@ -725,6 +725,16 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                 assert.equal(explicit.status,'training_ready');
                 assert.deepEqual(projected.rows,explicit.workspace.activeWorkout.rows);
                 console.log('NATIVE_WAVE_ACCESSORY_RESTORATION_PREVIEW',JSON.stringify({waveNumber,workoutId,slots:restored.length,exactReceipts:true,exactTargets:true,immutable:true}));
+                // Development-only handoff to the dedicated mounted test.
+                // This snapshot contains exclusively generated test data and
+                // actual scheduled predecessor completions, never user data.
+                if(waveNumber===2&&i===0&&process.env.PURSUIT_WAVE_RESTORATION_FIXTURE){
+                    const {writeFile}=await import('node:fs/promises');
+                    await writeFile(process.env.PURSUIT_WAVE_RESTORATION_FIXTURE,JSON.stringify({
+                        workspace:native,request:unapproved,expected:projected.waveRestorationReviews,
+                        expectedWorking:projected.rows.filter(r=>r.kind==='working').map(r=>({identity:r.identity,target:r.target}))
+                    }));
+                }
                 if(i===0){
                     const damaged=structuredClone(native),selected=equipment.find(b=>b.restoration);
                     const receipt=damaged.coachingReceipts.find(r=>r.receiptId===selected.restoration.recoveryReceiptId);

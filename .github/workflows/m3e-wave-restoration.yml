@@ -1,0 +1,48 @@
+name: M3E focused native wave restoration
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/browser-wave-restoration-pilot.mjs'
+      - 'rewrite-engine/wave-restoration-browser-test.mjs'
+      - 'rewrite-engine/legacy-percentage-review.test.mjs'
+      - 'rewrite-engine/browser-training-controller.mjs'
+      - 'rewrite-engine/browser-training-screen.mjs'
+      - 'rewrite-engine/browser-training-view.mjs'
+      - '.github/workflows/m3e-wave-restoration.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-native-wave-restoration-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  focused-restoration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PURSUIT_WAVE_RESTORATION_FIXTURE: ${{ runner.temp }}/native-wave-actual.json
+      PURSUIT_UI_PARITY_SCREENSHOTS: ${{ runner.temp }}/native-wave-restoration
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Actual legacy-to-native multi-wave runtime and exact restoration preview
+        run: |
+          node --test --test-name-pattern='percentage suffix manifest.*\(both\)' rewrite-engine/legacy-percentage-review.test.mjs
+          test -s "$PURSUIT_WAVE_RESTORATION_FIXTURE"
+      - name: Mounted native accessory restoration
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          node rewrite-engine/wave-restoration-browser-test.mjs
+      - name: Retain restoration visuals
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-native-wave-restoration-visuals
+          path: ${{ runner.temp }}/native-wave-restoration/
+          if-no-files-found: ignore
+          retention-days: 7

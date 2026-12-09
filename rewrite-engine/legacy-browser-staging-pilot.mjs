@@ -89,7 +89,7 @@ try{
                 ]:[];
                 const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:archive,drafts:{},custom:[],
                     pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,goals,
-                    ...(route==='reviewed-programming'?{exNotes:Object.fromEntries(EXERCISES.map(e=>[e.id,'Original cue for '+e.id])),exSetup:Object.fromEntries(EXERCISES.map(e=>[e.id,{seat:'4',old_field:'Unmapped original'}])),bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
+                    ...(route==='reviewed-programming'?{exNotes:{...Object.fromEntries(EXERCISES.map(e=>[e.id,'Original cue for '+e.id])),'retired-original-exercise':'Keep this original cue'},exSetup:{...Object.fromEntries(EXERCISES.map(e=>[e.id,{seat:'4',old_field:'Unmapped original'}])),'retired-original-exercise':{old_field:'Original retired setup'}},bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
                     activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
                         limitUnit:'lb',limits:{machine:200},barWeights:{unit:'lb'},platePairs:{lb:{5:2,25:1}},
                         machineVariants:{'seated-curl':{defaultId:'saved-curl-A',legacyHistoryMachineId:'saved-curl-A',
@@ -1231,6 +1231,27 @@ try{
                 assert.ok((await page.$eval('[data-library-saved-note]',el=>el.textContent)).includes(originalNote));
                 assert.deepEqual(await snapshot(),notesAfter);
                 console.log('M3E_ARCHIVED_PINNED_NOTE_COPY',JSON.stringify({exactSource:true,setupReferenceOnly:true,draft:true,discard:true,newPinnedNote:true,coldReplay:true,sourceUnchanged:true,protectedWorkspace:true}));
+
+                await navigate(page,'Data');await click('Review original note inventory');await visible('[data-archived-note-counts]');
+                const noteSource=JSON.parse(raw),expectedNoteIds=new Set([...Object.keys(noteSource.exNotes),...Object.keys(noteSource.exSetup)]);
+                const noteCounts=await page.$eval('[data-archived-note-counts]',el=>({...el.dataset}));
+                assert.equal(Number(noteCounts.countTotal),expectedNoteIds.size);assert.equal(Number(noteCounts.countUnmatched),1);
+                assert.equal(Number(noteCounts.countNotes),Object.keys(noteSource.exNotes).length);assert.equal(Number(noteCounts.countSetup),Object.keys(noteSource.exSetup).length);
+                await page.select('[data-archived-note-filter]','unmatched');await click('Apply original note filters');
+                await page.waitForFunction(()=>document.querySelector('[data-archived-note-total]')?.dataset.archivedNoteTotal==='1'&&document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                const retired='[data-archived-note-row="retired-original-exercise"]';
+                await page.click(retired+' summary');
+                assert.ok((await page.$eval(retired,el=>el.innerText)).includes('Keep this original cue'));
+                assert.ok((await page.$eval(retired,el=>el.innerText)).includes('Original retired setup'));
+                assert.equal(await page.$(retired+' button'),null,'unmatched notes cannot be silently assigned');
+                assert.deepEqual(await snapshot(),notesAfter);
+                await page.select('[data-archived-note-filter]','matched');
+                await page.type('[data-archived-note-query]',exerciseId);await click('Apply original note filters');
+                await page.waitForFunction(id=>document.querySelector('[data-archived-note-row="'+id+'"]')&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{},exerciseId);
+                await page.evaluate(id=>document.querySelector('[data-archived-note-row="'+id+'"]').open=true,exerciseId);
+                await click('Open exact exercise notes');await visible('[data-library-saved-note]');
+                assert.deepEqual(await snapshot(),notesAfter);
+                console.log('M3E_ARCHIVED_NOTE_INVENTORY',JSON.stringify({exactCounts:true,unmatchedVisible:true,unmatchedAssignmentRefused:true,matchedNavigation:true,sourceUnchanged:true}));
 
                 // The original records are actual migrated archive bytes, not
                 // fixtures inserted into replacement-engine performance.

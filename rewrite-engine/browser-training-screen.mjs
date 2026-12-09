@@ -530,6 +530,13 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
+        readArchivedNoteInventory:({workspaceRevision,offset=0,query='',filter='all'}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
+            const result=await controller.readArchivedNoteInventory({offset,query,filter});
+            if(result.status==='archived_note_inventory_ready'&&result.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');
+            return result;
+        }),
         readExerciseNotes:({workspaceRevision,exerciseId}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.workspaceRevision!==workspaceRevision)return refuse('NOTES_VIEW_STALE');

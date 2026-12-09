@@ -15,7 +15,7 @@ import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewPlateLoading,resolveLoadInventory} from './load-inventory.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
-import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote,readArchivedExerciseNotes} from './training-notes.mjs';
+import {readTrainingNotes,readPinnedWorkoutNotes,commitTrainingNote,readArchivedExerciseNotes,readArchivedExerciseNoteInventory} from './training-notes.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from './legacy-app-source.mjs';
 import {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive,reviewLibraryCutoverContinuity,readArchivedLegacyHistory,commitReviewedLibraryMaterialization,verifyLibraryMaterialization} from './legacy-library-stage.mjs';
@@ -759,6 +759,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const feedback=performed.map(r=>({...r,event:clone(index.latest.get(JSON.stringify([workoutId,r.slotId]))??null)}));
             return {status:'workout_notes_ready',workspaceRevision:w.revision,workoutId,exerciseId,scope,exercises,
                 notes:notes.notes,feedback,finished:state.status==='finished'};
+        },
+        async readArchivedNoteInventory(options={}){
+            const w=await store.read(),profile=trainingProfileIndex(w.profileEvents);
+            if(profile.status!=='training_profile_index_ready')return profile;
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const catalog=[...EXERCISES.map(e=>({id:e.id,name:e.name})),...profile.customExercises.map(e=>({id:e.exerciseId,name:e.name}))];
+            const {offset,limit,query,filter}=options;
+            return readArchivedExerciseNoteInventory(w,{catalog,offset,limit,query,filter});
         },
         async readExerciseNotes({exerciseId}={}){
             const w=await store.read(),profile=trainingProfileIndex(w.profileEvents);

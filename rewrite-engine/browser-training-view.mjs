@@ -2077,6 +2077,33 @@ function NoteEditor({note=null,scope,busy,onSave,initialText='',initialPinned=fa
             onChange:e=>setPinned(e.target.checked)}),'Pin to this exercise across workouts'),
         action(note?'Save note changes':'Save note',undefined,busy||!text.trim(),'primary',{type:'submit'}));
 }
+function ArchivedNoteInventory({inventory:d,busy,onLoad,onOpen}){
+    const [query,setQuery]=useState(d?.query??''),[filter,setFilter]=useState(d?.filter??'all');
+    const reload=(offset=0)=>onLoad({offset,query,filter});
+    return section('Original exercise notes and setup',h('div',{'data-archived-note-inventory':true},
+        h('p',{className:'wpb-rewrite-support'},'Review preserved original notes, including retired exercise IDs. Nothing here automatically changes training or equipment.'),
+        !d?action('Review original note inventory',()=>reload(),busy,'tonal'):
+        h('div',null,
+            h('dl',{'data-archived-note-counts':true,...Object.fromEntries(Object.entries(d.counts).map(([k,v])=>['data-count-'+k,v]))},
+                Object.entries(d.counts).map(([k,v])=>h('div',{key:k},h('dt',null,({total:'Original exercise IDs',matched:'Exact catalog matches',unmatched:'Unmatched IDs',review:'Format requires review',notes:'Original note keys',setup:'Original setup keys'})[k]),h('dd',null,v)))),
+            h('form',{onSubmit:e=>{e.preventDefault();reload();}},
+                h('label',null,'Original exercise ID or name',h(UiField,{value:query,maxLength:160,disabled:busy,onChange:e=>setQuery(e.target.value),'data-archived-note-query':true})),
+                h('label',null,'Original note filter',h(UiField,{as:'select',value:filter,disabled:busy,onChange:e=>setFilter(e.target.value),'data-archived-note-filter':true},
+                    [['all','All original IDs'],['matched','Exact catalog matches'],['unmatched','Unmatched IDs'],['review','Requires format review']].map(([id,name])=>h('option',{key:id,value:id},name)))),
+                action('Apply original note filters',undefined,busy,'tonal',{type:'submit'}),
+                action('Clear original note filters',()=>{setQuery('');setFilter('all');onLoad({offset:0,query:'',filter:'all'});},busy,'text')),
+            h('p',{'data-archived-note-total':d.total,role:'status'},d.total+' matching original exercise IDs'),
+            d.rows.map(r=>h('details',{key:r.exerciseId,'data-archived-note-row':r.exerciseId},
+                h('summary',null,r.name+' · '+(r.matched?'Exact catalog match':'Unmatched original ID')),
+                h('p',null,'Original ID: '+r.exerciseId),
+                r.issue?h('p',null,'Original format requires review. The original archive remains intact.'):
+                    r.reference?h('div',null,r.reference.text&&h('p',null,r.reference.text),
+                        h('dl',null,r.reference.setup.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value))))):h('p',null,'No nonempty note or setup values.'),
+                !r.matched&&h('p',null,'No exact current exercise identity. This reference has not been assigned to another exercise.'),
+                r.matched&&!r.issue&&action('Open exact exercise notes',()=>onOpen(r.exerciseId),busy,'text'))),
+            h('div',null,action('Previous original note page',()=>onLoad({offset:Math.max(0,d.offset-d.limit),query:d.query,filter:d.filter}),busy||d.offset===0,'text'),
+                action('Next original note page',()=>onLoad({offset:d.offset+d.limit,query:d.query,filter:d.filter}),busy||!d.hasMore,'text')))));
+}
 function ExerciseLibraryNotes({exerciseId,dashboard:d,busy,locked,onLoad,onSave}){
     const [draft,setDraft]=useState(null);
     useEffect(()=>{setDraft(null);},[d?.workspaceRevision]);
@@ -2962,7 +2989,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),[calculator,setCalculator]=useState(null),
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[workoutAddition,setWorkoutAddition]=useState(null),[workoutAdditionReview,setWorkoutAdditionReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
-    const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null),[exerciseNotes,setExerciseNotes]=useState(null);
+    const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null),[exerciseNotes,setExerciseNotes]=useState(null),[archivedNoteInventory,setArchivedNoteInventory]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const trainingRoot=useRef(null),reviewAnchor=useRef(null),fullWorkoutPosition=useRef(null),pendingFocusScroll=useRef(null);
     const settingsReturnFocus=useRef(null),lastSettingsDetail=useRef(null);
@@ -3156,7 +3183,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         // exclusive read is still pending. Wait for that read to settle
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
-        setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);
+        setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);setArchivedNoteInventory(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
         setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
@@ -3246,6 +3273,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setWorkoutHistory({workoutId:active.workoutId,slotId:row.identity.slotId,revision:screen.workspaceRevision,
             result,scope:row.identity,unit:row.target.unit});
     });
+    const loadArchivedNoteInventory=options=>run(()=>session.readArchivedNoteInventory({workspaceRevision:screen.workspaceRevision,...options}),result=>setArchivedNoteInventory(result.status==='archived_note_inventory_ready'?result:null));
     const loadExerciseNotes=exerciseId=>run(()=>session.readExerciseNotes({workspaceRevision:screen.workspaceRevision,exerciseId}),result=>setExerciseNotes(result.status==='exercise_notes_ready'?result:null));
     const saveExerciseNote=(exerciseId,choices)=>run(()=>session.saveExerciseNote({workspaceRevision:screen.workspaceRevision,exerciseId,...choices}),result=>{
         if(['training_note_ready','training_note_already_applied'].includes(result.status)){setExerciseNotes(result.dashboard?.status==='exercise_notes_ready'?result.dashboard:null);setMessage('Exercise note saved.');}
@@ -4310,6 +4338,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         page==='Volume'&&(dashboard?.workspaceRevision===screen?.workspaceRevision?
             h(OriginalLoggedVolume,{model:dashboard?.loggedVolume,label}):
             action('Load logged volume',()=>loadDashboard(null,true),busy||!screen)),
+        page==='Data'&&screen&&h(ArchivedNoteInventory,{inventory:archivedNoteInventory?.workspaceRevision===screen.workspaceRevision?archivedNoteInventory:null,busy,onLoad:loadArchivedNoteInventory,onOpen:id=>{changePage('Exercises');setExerciseSearchTarget({exerciseId:id});void loadExerciseNotes(id);}}),
         page==='Data'&&screen&&h(ProgramSharePanel,{key:screen.selectedPlanId??'no-plan',session,screen,busy,run,onImported:result=>{
             setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setPlanWeek(null);
             setMessage('Shared program imported.');setPage('Program');
@@ -4318,7 +4347,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             resetBuilderDraft();
             setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setUndoRevision(null);
             setSettingsReview(null);setHistory(null);setDashboard(null);setStrength(null);setProfile(null);
-            setGymDashboard(null);setInjuries(null);setWorkoutNotes(null);setAlternatives(null);
+            setGymDashboard(null);setInjuries(null);setWorkoutNotes(null);setAlternatives(null);setExerciseNotes(null);setArchivedNoteInventory(null);setWorkoutSearchIndex(null);
             setMessage('Workspace restored.');setPage('Home');
         }}),
         page==='Alternatives'&&(alternatives&&alternatives.workspaceRevision===screen?.workspaceRevision?

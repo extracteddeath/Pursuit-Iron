@@ -32,26 +32,58 @@ export function readTrainingNotes(w,scope){
 // Incumbent App.js persisted exNotes[id] and exSetup[id][field] as
 // user-authored strings. Preserve original text; never interpret setup
 // labels as equipment bindings, units or current physical calibration.
-export async function readArchivedExerciseNotes(w,exerciseId){
-    if(!key(exerciseId))return fail('INVALID_NOTE_SCOPE_OR_STATE');
+const archiveRecord=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length<=10000;
+async function archivedExerciseNoteSource(w){
     const stage=w?.legacyLibraryStage,materialized=w?.legacyLibraryMaterialization;
-    if(!stage||!materialized)return {status:'archived_exercise_notes_ready',reference:null};
+    if(!stage&&!materialized)return {status:'archived_note_source_ready',notes:{},setup:{}};
+    if(!stage||!materialized)return fail('ARCHIVED_NOTE_SOURCE_MISMATCH');
     try{
         if(materialized.stageFingerprint!==stage.integrityFingerprint||materialized.sourceFingerprint!==stage.inventory?.rawFingerprint||
             typeof stage.archive?.store!=='string'||await fingerprint(stage.archive)!==materialized.sourceFingerprint)
             return fail('ARCHIVED_NOTE_SOURCE_MISMATCH');
         const data=JSON.parse(stage.archive.store),notes=data.exNotes??{},setup=data.exSetup??{};
-        const record=x=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length<=10000;
-        if(!record(notes)||!record(setup))return fail('ARCHIVED_NOTE_FORMAT_REQUIRES_REVIEW');
-        const note=Object.hasOwn(notes,exerciseId)?notes[exerciseId]:null;
-        const fields=Object.hasOwn(setup,exerciseId)?setup[exerciseId]:{};
-        if(note!==null&&(typeof note!=='string'||note.length>4000)||!record(fields)||Object.entries(fields).some(([k,v])=>!key(k)||typeof v!=='string'||v.length>4000))
-            return fail('ARCHIVED_NOTE_FORMAT_REQUIRES_REVIEW');
-        return {status:'archived_exercise_notes_ready',reference:note?.trim()||Object.keys(fields).length?
-            {exerciseId,text:note??'',setup:cloneNoteFields(fields)}:null};
+        if(!archiveRecord(notes)||!archiveRecord(setup))return fail('ARCHIVED_NOTE_FORMAT_REQUIRES_REVIEW');
+        return {status:'archived_note_source_ready',notes,setup};
     }catch{return fail('ARCHIVED_NOTE_SOURCE_UNREADABLE');}
 }
-const cloneNoteFields=fields=>Object.entries(fields).map(([key,value])=>({key,value}));
+function archivedNoteReference(source,exerciseId){
+    const {notes,setup}=source;
+    const note=Object.hasOwn(notes,exerciseId)?notes[exerciseId]:null;
+    const fields=Object.hasOwn(setup,exerciseId)?setup[exerciseId]:{};
+    if(!key(exerciseId)||note!==null&&(typeof note!=='string'||note.length>4000)||!archiveRecord(fields)||Object.entries(fields).some(([k,v])=>!key(k)||typeof v!=='string'||v.length>4000))
+        return fail('ARCHIVED_NOTE_FORMAT_REQUIRES_REVIEW');
+    return {status:'archived_exercise_notes_ready',reference:note?.trim()||Object.keys(fields).length?
+        {exerciseId,text:note??'',setup:Object.entries(fields).map(([key,value])=>({key,value}))}:null};
+}
+export async function readArchivedExerciseNotes(w,exerciseId){
+    if(!key(exerciseId))return fail('INVALID_NOTE_SCOPE_OR_STATE');
+    const source=await archivedExerciseNoteSource(w);
+    return source.status==='archived_note_source_ready'?archivedNoteReference(source,exerciseId):source;
+}
+// Enumerate every original key, including unrecognized or malformed entries.
+// No alias matching, auto-copy, or physical equipment calibration.
+export async function readArchivedExerciseNoteInventory(w,{catalog=[],offset=0,limit=25,query='',filter='all'}={}){
+    if(!Array.isArray(catalog)||catalog.some(e=>!key(e?.id)||!key(e?.name))||new Set(catalog.map(e=>e.id)).size!==catalog.length||
+        !Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>50||
+        typeof query!=='string'||query.length>160||!['all','matched','unmatched','review'].includes(filter))
+        return fail('INVALID_ARCHIVED_NOTE_QUERY');
+    const source=await archivedExerciseNoteSource(w);
+    if(source.status!=='archived_note_source_ready')return source;
+    const names=new Map(catalog.map(e=>[e.id,e.name]));
+    const ids=[...new Set([...Object.keys(source.notes),...Object.keys(source.setup)])].sort();
+    const rows=ids.map(exerciseId=>{
+        const result=archivedNoteReference(source,exerciseId),matched=names.has(exerciseId);
+        return {exerciseId,name:names.get(exerciseId)??exerciseId,matched,
+            issue:result.status!=='archived_exercise_notes_ready'?result.reason:null,reference:result.reference??null};
+    });
+    const counts={total:rows.length,matched:rows.filter(r=>r.matched).length,unmatched:rows.filter(r=>!r.matched).length,
+        review:rows.filter(r=>r.issue).length,notes:Object.keys(source.notes).length,setup:Object.keys(source.setup).length};
+    const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const filtered=rows.filter(r=>(filter==='all'||filter==='matched'&&r.matched||filter==='unmatched'&&!r.matched||filter==='review'&&!!r.issue)&&
+        terms.every(term=>(r.exerciseId+' '+r.name).toLowerCase().includes(term)));
+    return {status:'archived_note_inventory_ready',workspaceRevision:w.revision,counts,rows:filtered.slice(offset,offset+limit),
+        total:filtered.length,offset,limit,hasMore:offset+limit<filtered.length,query,filter};
+}
 // Select once from the same durable revision as the workout projection.
 // One note scan for all active movements, never a storage read per set.
 export function readPinnedWorkoutNotes(w,exerciseIds){

@@ -400,7 +400,11 @@ export async function readArchivedLegacyHistory(workspace,{offset=0,limit=50,pro
         const inactiveCycles=stage.batch.results.filter(r=>r.status==='inactive_cycle_archived').map(r=>({...describeCycle(r),issues:r.evidence.issues}));
         const drafts=(stage.batch.archivedDraftIds??[]).map(id=>({id,name:savedName(raw.drafts?.[id],id),draft:structuredClone(raw.drafts?.[id]??null)}));
         return {status:'archived_history_ready',sourceFingerprint:stage.inventory.rawFingerprint,
-            ...(includeProgramIndex?{allTotal:history.length,programs:[...programs.values()],programId:programId??''}:{}),
+            ...(includeProgramIndex?{allTotal:history.length,programs:[...programs.values()],programId:programId??'',
+                coverage:{savedSource:stage.inventory.history.savedSource,
+                    deletedOrUnknownSource:stage.inventory.history.deletedOrUnknownSource,
+                    ambiguousSource:stage.inventory.history.ambiguousSource,
+                    withoutUsableProgramId:history.length-[...programs.values()].reduce((sum,p)=>sum+p.count,0)}}:{}),
             ...(completedCycles.length?{completedCycles}:{}),
             ...(inactiveCycles.length?{inactiveCycles}:{}),...(drafts.length?{drafts}:{}),
             records:matching.slice(offset,offset+limit).map(({ordinal,record})=>({

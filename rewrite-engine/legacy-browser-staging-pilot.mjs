@@ -1243,7 +1243,8 @@ try{
                 await page.click(retired+' summary');
                 assert.ok((await page.$eval(retired,el=>el.innerText)).includes('Keep this original cue'));
                 assert.ok((await page.$eval(retired,el=>el.innerText)).includes('Original retired setup'));
-                assert.equal(await page.$(retired+' button'),null,'unmatched notes cannot be silently assigned');
+                assert.equal(await page.$eval(retired+' [data-note-link-target]',el=>el.value),'','unmatched notes require explicit target selection');
+                assert.equal(await page.evaluate(selector=>[...document.querySelectorAll(selector+' button')].find(b=>b.textContent==='Review reference link')?.disabled,retired),true,'unmatched notes cannot be silently assigned');
                 assert.deepEqual(await snapshot(),notesAfter);
                 await page.select('[data-archived-note-filter]','matched');
                 await page.type('[data-archived-note-query]',exerciseId);await click('Apply original note filters');
@@ -1274,6 +1275,31 @@ try{
                 assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('[data-saved-exercise-setup] div'),el=>({key:el.querySelector('dt').textContent,value:el.querySelector('dd').textContent}))),originalSetup);
                 assert.deepEqual(await snapshot(),setupSaved);
                 console.log('M3E_EXERCISE_SETUP_CUES',JSON.stringify({exactOriginalFields:true,review:true,cancel:true,discard:true,confirmed:true,coldReplay:true,protectedWorkspace:true,sourceUnchanged:true}));
+
+                // Explicitly link the retired reference only after a reviewed
+                // target choice. Original IDs, notes, equipment and actuals
+                // must remain byte-identical.
+                await navigate(page,'Data');await click('Review original note inventory');await visible('[data-archived-note-counts]');
+                await page.select('[data-archived-note-filter]','unmatched');await click('Apply original note filters');
+                await page.waitForFunction(()=>document.querySelector('[data-archived-note-total]')?.dataset.archivedNoteTotal==='1'&&document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                await page.click(retired+' summary');await page.select(retired+' [data-note-link-target]',exerciseId);
+                await click('Review reference link');await visible('[data-note-link-review]');assert.deepEqual(await snapshot(),setupSaved);
+                await click('Cancel reference link');await page.waitForSelector('[data-note-link-review]',{hidden:true});assert.deepEqual(await snapshot(),setupSaved);
+                await click('Review reference link');await visible('[data-note-link-review]');await click('Confirm reference link');
+                await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&!document.querySelector('[data-note-link-review]'));
+                const linkSaved=await snapshot(),linkEvent=linkSaved.workspace.profileEvents.at(-1);
+                assert.equal(linkEvent.type,'legacy_note_link');assert.equal(linkEvent.value.sourceExerciseId,'retired-original-exercise');assert.equal(linkEvent.value.targetExerciseId,exerciseId);
+                assert.equal(linkSaved.workspace.revision,setupSaved.workspace.revision+1);assert.deepEqual(protectedSetup(linkSaved.workspace),protectedSetup(setupSaved.workspace));
+                assert.equal(linkSaved.raw,setupSaved.raw);assert.equal(linkSaved.fence,setupSaved.fence);
+                await page.goto(origin+'/startup/index.html',{waitUntil:'load'});await visible('[data-rewrite-app-shell]');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                assert.deepEqual(await snapshot(),linkSaved);
+                await navigate(page,'Exercises');await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await click('Load exercise notes');await visible('[data-linked-original-note="retired-original-exercise"]');
+                assert.ok((await page.$eval('[data-linked-original-note="retired-original-exercise"]',el=>el.textContent)).includes('Keep this original cue'));
+                assert.deepEqual(await snapshot(),linkSaved);
+                console.log('M3E_LEGACY_NOTE_LINK',JSON.stringify({explicitTarget:true,review:true,cancel:true,confirmed:true,exactSource:true,coldReplay:true,referenceOnly:true,protectedWorkspace:true}));
 
                 // The original records are actual migrated archive bytes, not
                 // fixtures inserted into replacement-engine performance.

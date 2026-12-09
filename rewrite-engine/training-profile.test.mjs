@@ -237,3 +237,23 @@ test('custom exercise definitions are revision-bound durable reference records, 
     assert.deepEqual(trainingProfileIndex(JSON.parse(JSON.stringify(w.profileEvents))).exerciseSetups,[{exerciseId:'db_curl',fields:[],eventId:'setup-3'}]);
     assert.deepEqual(w.history,initial.history);assert.deepEqual(w.plans,initial.plans);
 });
+
+ test('explicit original note links bind exact source bytes and known target without merging training identities',async()=>{
+    const archive={store:JSON.stringify({exNotes:{'retired-id':'Original cue',db_curl:'Known cue'},exSetup:{'retired-id':{seat:'4'}}}),live:null};
+    const sourceFingerprint=await fingerprint(archive),referenceFingerprint=await fingerprint({exerciseId:'retired-id',text:'Original cue',setup:[{key:'seat',value:'4'}]});
+    let w={...structuredClone(initial),legacyLibraryStage:{archive,integrityFingerprint:'stage',inventory:{rawFingerprint:sourceFingerprint}},legacyLibraryMaterialization:{stageFingerprint:'stage',sourceFingerprint}};
+    const before=structuredClone(w);
+    const make=(id,previous,target,extra={})=>event(id,'legacy_note_link','2026-12-01',previous,{sourceExerciseId:'retired-id',targetExerciseId:target,sourceFingerprint,referenceFingerprint,...extra});
+    const apply=e=>applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:e});
+    assert.equal((await apply(make('bad',null,'no-target'))).reason,'LEGACY_NOTE_LINK_IDENTITY_REQUIRED');
+    assert.equal((await apply(make('tampered',null,'db_curl',{referenceFingerprint:'0'.repeat(64)}))).reason,'LEGACY_NOTE_LINK_SOURCE_REQUIRED');
+    const first=make('link-1',null,'db_curl'),saved=await apply(first);
+    assert.equal(saved.status,'profile_event_ready');w=saved.workspace;
+    assert.deepEqual(readTrainingProfile(w,date('2026-12-02')).legacyNoteLinks,[{...first.value,eventId:first.id}]);
+    assert.equal((await apply(make('stale',null,'barbell_bench'))).reason,'INVALID_LEGACY_NOTE_LINK');
+    assert.equal((await applyProfileEvent({...w,activeWorkout:{id:'active'}},{expectedWorkspaceRevision:w.revision,event:make('locked','link-1',null)})).reason,'LEGACY_NOTE_LINK_ACTIVE_WORKOUT_LOCK');
+    const removed=await apply(make('link-2','link-1',null));assert.equal(removed.status,'profile_event_ready');w=removed.workspace;
+    assert.equal(trainingProfileIndex(JSON.parse(JSON.stringify(w.profileEvents))).legacyNoteLinks[0].targetExerciseId,null);
+    const protect=({revision,profileEvents,...rest})=>rest;
+    assert.deepEqual(protect(w),protect(before));
+});

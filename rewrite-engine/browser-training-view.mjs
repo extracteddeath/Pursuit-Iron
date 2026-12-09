@@ -2080,7 +2080,25 @@ function NoteEditor({note=null,scope,busy,onSave,initialText='',initialPinned=fa
             onChange:e=>setPinned(e.target.checked)}),'Pin to this exercise across workouts'),
         action(note?'Save note changes':'Save note',undefined,busy||!text.trim(),'primary',{type:'submit'}));
 }
-function ArchivedNoteInventory({inventory:d,busy,onLoad,onOpen}){
+function ArchivedNoteLinkEditor({row,targets,busy,locked,review,onReview,onAccept,onCancel,onOpen}){
+    const [target,setTarget]=useState(row.link?.targetExerciseId??'');
+    const saved=row.link?.targetExerciseId??null,proposed=review?.proposal.request.event.value.targetExerciseId;
+    const name=id=>targets.find(t=>t.id===id)?.name??id;
+    return h('div',{'data-archived-note-link':row.exerciseId},
+        saved&&h('p',{'data-linked-target':saved},'Reviewed reference link: '+name(saved)),
+        h('p',{className:'wpb-rewrite-support'},'Optional reference link only. This does not merge movement identities, copy notes, alter setup or change training history.'),
+        h('label',null,'Current exercise for reference',h(UiField,{as:'select',value:target,disabled:busy||locked||!!review,'data-note-link-target':true,onChange:e=>setTarget(e.target.value)},
+            h('option',{value:''},'Choose an exercise'),targets.map(t=>h('option',{key:t.id,value:t.id},t.name)))),
+        action('Review reference link',()=>onReview({sourceExerciseId:row.exerciseId,targetExerciseId:target},row.link?.eventId??null),busy||locked||!!review||!target||target===saved,'tonal'),
+        saved&&action('Review removal of reference link',()=>onReview({sourceExerciseId:row.exerciseId,targetExerciseId:null},row.link?.eventId??null),busy||locked||!!review,'text'),
+        saved&&targets.some(t=>t.id===saved)&&action('Open linked exercise notes',()=>onOpen(saved),busy||!!review,'text'),
+        review&&h('div',{'data-note-link-review':true},
+            h('p',null,'Original ID: '+row.exerciseId),
+            h('p',null,proposed?'Link reference to '+name(proposed):'Remove the reference link. Original data stays preserved.'),
+            h('p',null,'Only the reviewed reference link is saved. No original or current note, setup, program or history is changed.'),
+            action('Confirm reference link',onAccept,busy,'primary'),action('Cancel reference link',onCancel,busy,'text')));
+}
+function ArchivedNoteInventory({inventory:d,busy,onLoad,onOpen,review,locked,onReview,onAccept,onCancel}){
     const [query,setQuery]=useState(d?.query??''),[filter,setFilter]=useState(d?.filter??'all');
     const reload=(offset=0)=>onLoad({offset,query,filter});
     return section('Original exercise notes and setup',h('div',{'data-archived-note-inventory':true},
@@ -2102,8 +2120,10 @@ function ArchivedNoteInventory({inventory:d,busy,onLoad,onOpen}){
                 r.issue?h('p',null,'Original format requires review. The original archive remains intact.'):
                     r.reference?h('div',null,r.reference.text&&h('p',null,r.reference.text),
                         h('dl',null,r.reference.setup.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value))))):h('p',null,'No nonempty note or setup values.'),
-                !r.matched&&h('p',null,'No exact current exercise identity. This reference has not been assigned to another exercise.'),
-                r.matched&&!r.issue&&action('Open exact exercise notes',()=>onOpen(r.exerciseId),busy,'text'))),
+                !r.matched&&h('p',null,'No exact current exercise identity. Any reviewed reference link is informational only.'),
+                r.matched&&!r.issue&&action('Open exact exercise notes',()=>onOpen(r.exerciseId),busy,'text'),
+                !r.matched&&!r.issue&&r.reference&&h(ArchivedNoteLinkEditor,{key:r.exerciseId+':'+(r.link?.eventId??'new'),row:r,targets:d.targets??[],busy,locked:d.activeWorkout||locked,
+                    review:review?.proposal.request.event.value.sourceExerciseId===r.exerciseId?review:null,onReview,onAccept,onCancel,onOpen}))),
             h('div',null,action('Previous original note page',()=>onLoad({offset:Math.max(0,d.offset-d.limit),query:d.query,filter:d.filter}),busy||d.offset===0,'text'),
                 action('Next original note page',()=>onLoad({offset:d.offset+d.limit,query:d.query,filter:d.filter}),busy||!d.hasMore,'text')))));
 }
@@ -2149,6 +2169,12 @@ function ExerciseLibraryNotes({exerciseId,dashboard:d,busy,locked,onLoad,onSave}
                 archived.setup.length>0&&h('dl',null,archived.setup.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value)))),
                 h('p',{className:'wpb-rewrite-support'},'Reference from the original app under this exact exercise ID. Setup text is not a verified equipment assignment.'),
                 copyAvailable&&action('Copy original pinned note to draft',()=>setDraft({text:archived.text,pinned:true}),busy||locked||!!draft,'tonal',{'data-copy-archived-note':true})),
+            (d.linked??[]).map(ref=>h('details',{key:ref.exerciseId,'data-linked-original-note':ref.exerciseId},
+                h('summary',null,'Linked original reference · '+ref.exerciseId),
+                ref.text&&h('p',null,ref.text),
+                h('dl',null,ref.setup.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value)))),
+                h('p',{className:'wpb-rewrite-support'},'Reviewed reference only. Original movement history and equipment remain separate.'),
+                !!ref.text.trim()&&!d.notes.some(n=>n.text===ref.text&&n.pinned)&&action('Copy linked note to draft',()=>setDraft({text:ref.text,pinned:true}),busy||locked||!!draft||d.activeWorkout,'tonal'))),
             locked||d.activeWorkout?h('p',null,'Finish the active workout or pending review before editing notes here.'):
                 h('div',null,
                     draft&&h('div',{'data-archived-note-draft':true},h('p',null,'Review the copied text before saving a new pinned note.'),action('Discard copied note draft',()=>setDraft(null),busy,'text')),
@@ -4371,7 +4397,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         page==='Volume'&&(dashboard?.workspaceRevision===screen?.workspaceRevision?
             h(OriginalLoggedVolume,{model:dashboard?.loggedVolume,label}):
             action('Load logged volume',()=>loadDashboard(null,true),busy||!screen)),
-        page==='Data'&&screen&&h(ArchivedNoteInventory,{inventory:archivedNoteInventory?.workspaceRevision===screen.workspaceRevision?archivedNoteInventory:null,busy,onLoad:loadArchivedNoteInventory,onOpen:id=>{changePage('Exercises');setExerciseSearchTarget({exerciseId:id});void loadExerciseNotes(id);}}),
+        page==='Data'&&screen&&h(ArchivedNoteInventory,{inventory:archivedNoteInventory?.workspaceRevision===screen.workspaceRevision?archivedNoteInventory:null,busy,
+            locked:!!profileChange&&profileChange.proposal.request.event.type!=='legacy_note_link',
+            review:profileChange?.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision&&profileChange.proposal.request.event.type==='legacy_note_link'?profileChange:null,
+            onReview:(value,previous)=>reviewProfileChange('legacy_note_link',value,previous),onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null),
+            onLoad:loadArchivedNoteInventory,onOpen:id=>{changePage('Exercises');setExerciseSearchTarget({exerciseId:id});void loadExerciseNotes(id);}}),
         page==='Data'&&screen&&h(ProgramSharePanel,{key:screen.selectedPlanId??'no-plan',session,screen,busy,run,onImported:result=>{
             setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setPlanWeek(null);
             setMessage('Shared program imported.');setPage('Program');

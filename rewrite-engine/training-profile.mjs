@@ -73,7 +73,7 @@ const lengthSites=new Set(['waist','chest','arms','thighs','hips','shoulders','c
 const knownDimension=s=>s==='body_fat'?'ratio':lengthSites.has(s)?'length':null;
 export function trainingProfileIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
-    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map(),favorites=new Map(),setups=new Map();let settings=blank(),previous=null,at=0;
+    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map(),favorites=new Map(),setups=new Map(),noteLinks=new Map();let settings=blank(),previous=null,at=0;
     for(const e of events){
         if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
             return fail('INVALID_PROFILE_EVENT');
@@ -114,6 +114,15 @@ export function trainingProfileIndex(events=[]){
                 x.value.name.toLowerCase()===v.name.toLowerCase()))
                 return fail('DUPLICATE_CUSTOM_EXERCISE_NAME');
             customExercises.set(v.exerciseId,e);
+        }else if(e.type==='legacy_note_link'){
+            const v=e.value,prior=noteLinks.get(v?.sourceExerciseId),digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+            if(!fields(v,['sourceExerciseId','targetExerciseId','sourceFingerprint','referenceFingerprint'])||!key(v.sourceExerciseId)||
+                !(v.targetExerciseId===null||key(v.targetExerciseId)&&v.targetExerciseId!==v.sourceExerciseId)||
+                !digest(v.sourceFingerprint)||!digest(v.referenceFingerprint)||
+                e.previousEventId!==(prior?.id??null)||v.targetExerciseId===(prior?.value.targetExerciseId??null)||
+                prior&&(v.sourceFingerprint!==prior.value.sourceFingerprint||v.referenceFingerprint!==prior.value.referenceFingerprint))
+                return fail('INVALID_LEGACY_NOTE_LINK');
+            noteLinks.set(v.sourceExerciseId,e);
         }else if(e.type==='exercise_setup'){
             const v=e.value,prior=setups.get(v?.exerciseId);
             if(!fields(v,['exerciseId','fields'])||!key(v.exerciseId)||!validExerciseSetupFields(v.fields)||
@@ -149,7 +158,7 @@ export function trainingProfileIndex(events=[]){
         dates.add(k);scopes.set(e.site,d);
     }
     body.sort((a,b)=>a.observedAt-b.observedAt||a.site.localeCompare(b.site));
-    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseFavorites:[...favorites.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseSetups:[...setups.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
+    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseFavorites:[...favorites.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseSetups:[...setups.values()].map(e=>({...clone(e.value),eventId:e.id})),legacyNoteLinks:[...noteLinks.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
 }
 function ageAt(birth,asOf){
     if(!birth)return null;
@@ -167,7 +176,7 @@ export function readTrainingProfile(workspace,asOf){
     const useOverride=!!settings.bodyWeightOverride&&(!latest||latest.observedAt<=index.profileAt);
     const weight=useOverride?settings.bodyWeightOverride:latest?.mass??null;
     return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,profileEventId:index.profileEventId,
-        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseFavorites:index.exerciseFavorites,exerciseSetups:index.exerciseSetups,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
+        weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseFavorites:index.exerciseFavorites,exerciseSetups:index.exerciseSetups,legacyNoteLinks:index.legacyNoteLinks,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
         age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
 }
 // A weigh-in is historical observed mass. A scalar profile value is not a
@@ -225,6 +234,20 @@ export async function applyProfileEvent(workspace,request){
         if(existing)return await fingerprint(existing)===await fingerprint(e)?{status:'profile_already_applied',workspace}:fail('PROFILE_EVENT_ID_CONFLICT');
         if(e.id.startsWith('legacy-profile:'))return fail('RESERVED_LEGACY_PROFILE_EVENT_ID');
         if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+        if(e.type==='legacy_note_link'){
+            if(workspace.activeWorkout)return fail('LEGACY_NOTE_LINK_ACTIVE_WORKOUT_LOCK');
+            const v=e.value;
+            if(!fields(v,['sourceExerciseId','targetExerciseId','sourceFingerprint','referenceFingerprint'])||!key(v.sourceExerciseId))return fail('INVALID_LEGACY_NOTE_LINK');
+            const {readArchivedExerciseNotes}=await import('./training-notes.mjs');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const known=id=>EXERCISES.some(x=>x.id===id)||index.customExercises.some(x=>x.exerciseId===id);
+            const targetKnown=id=>EXERCISES.some(x=>x.id===id)||index.customExercises.some(x=>x.exerciseId===id&&!x.archived);
+            const source=await readArchivedExerciseNotes(workspace,v.sourceExerciseId);
+            if(source.status!=='archived_exercise_notes_ready'||!source.reference||
+                v.sourceFingerprint!==workspace.legacyLibraryMaterialization?.sourceFingerprint||
+                v.referenceFingerprint!==await fingerprint(source.reference))return fail('LEGACY_NOTE_LINK_SOURCE_REQUIRED');
+            if(v.targetExerciseId!==null&&(known(v.sourceExerciseId)||!targetKnown(v.targetExerciseId)))return fail('LEGACY_NOTE_LINK_IDENTITY_REQUIRED');
+        }
         if(e.type==='exercise_setup'){
             if(workspace.activeWorkout)return fail('EXERCISE_SETUP_ACTIVE_WORKOUT_LOCK');
             if(!fields(e.value,['exerciseId','fields'])||!key(e.value.exerciseId)||!validExerciseSetupFields(e.value.fields))return fail('INVALID_EXERCISE_SETUP');

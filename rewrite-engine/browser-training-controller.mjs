@@ -767,7 +767,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const catalog=[...EXERCISES.map(e=>({id:e.id,name:e.name})),...profile.customExercises.map(e=>({id:e.exerciseId,name:e.name}))];
             const {offset,limit,query,filter}=options;
-            return readArchivedExerciseNoteInventory(w,{catalog,offset,limit,query,filter});
+            const result=await readArchivedExerciseNoteInventory(w,{catalog,offset,limit,query,filter});
+            if(result.status!=='archived_note_inventory_ready')return result;
+            return {...result,activeWorkout:!!w.activeWorkout,
+                targets:catalog.filter(e=>!profile.customExercises.some(x=>x.exerciseId===e.id&&x.archived)).sort((a,b)=>a.name.localeCompare(b.name)),
+                rows:result.rows.map(row=>({...row,link:profile.legacyNoteLinks.find(x=>x.sourceExerciseId===row.exerciseId)??null}))};
         },
         async readExerciseNotes({exerciseId}={}){
             const w=await store.read(),profile=trainingProfileIndex(w.profileEvents);
@@ -776,9 +780,16 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(!EXERCISES.some(e=>e.id===exerciseId)&&!profile.customExercises.some(e=>e.exerciseId===exerciseId))return refused('NOTE_EXERCISE_UNAVAILABLE');
             const scope={kind:'exercise',exerciseId},notes=readTrainingNotes(w,scope);
             if(notes.status!=='training_notes_ready')return notes;
-            const archived=await readArchivedExerciseNotes(w,exerciseId);
+            const archived=await readArchivedExerciseNotes(w,exerciseId),linked=[];
+            for(const link of profile.legacyNoteLinks.filter(x=>x.targetExerciseId===exerciseId)){
+                const reference=await readArchivedExerciseNotes(w,link.sourceExerciseId);
+                if(reference.status!=='archived_exercise_notes_ready'||!reference.reference||
+                    link.sourceFingerprint!==w.legacyLibraryMaterialization?.sourceFingerprint||link.referenceFingerprint!==await fingerprint(reference.reference))
+                    return refused('LEGACY_NOTE_LINK_SOURCE_REQUIRED');
+                linked.push({...reference.reference,linkEventId:link.eventId});
+            }
             return {status:'exercise_notes_ready',workspaceRevision:w.revision,exerciseId,scope,notes:notes.notes,activeWorkout:!!w.activeWorkout,
-                archived:archived.status==='archived_exercise_notes_ready'?archived.reference:null,archiveIssue:archived.status!=='archived_exercise_notes_ready'?archived.reason:null};
+                linked,archived:archived.status==='archived_exercise_notes_ready'?archived.reference:null,archiveIssue:archived.status!=='archived_exercise_notes_ready'?archived.reason:null};
         },
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},
@@ -800,6 +811,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 if(performance.status!=='performance_review')return performance;
                 if(typeof value?.scope!=='string'||!Object.hasOwn(performance.records,value.scope))return refused('EXACT_GOAL_EQUIPMENT_SCOPE_REQUIRED');
             }
+            if(type==='legacy_note_link'){
+                if(!value||typeof value.sourceExerciseId!=='string'||Object.keys(value).length!==2||!Object.hasOwn(value,'targetExerciseId'))return refused('INVALID_LEGACY_NOTE_LINK');
+                const source=await readArchivedExerciseNotes(w,value.sourceExerciseId);
+                if(source.status!=='archived_exercise_notes_ready'||!source.reference)return refused('LEGACY_NOTE_LINK_SOURCE_REQUIRED');
+                value={...value,sourceFingerprint:w.legacyLibraryMaterialization?.sourceFingerprint,referenceFingerprint:await fingerprint(source.reference)};
+            }
             const request={expectedWorkspaceRevision:workspaceRevision,event:{id,at,type,value:clone(value),previousEventId}};
             const result=await applyProfileEvent(w,request);
             if(result.status!=='profile_event_ready')return result;
@@ -808,7 +825,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const proposal={request,after:{settings:after.settings,bodyWeight:after.bodyWeight,bodyWeightSource:after.bodyWeightSource,age:after.age,
                 ...(type==='custom_exercise'?{customExercise:after.customExercises.find(x=>x.exerciseId===request.event.value.exerciseId)}:{}),
                 ...(type==='exercise_favorite'?{exerciseFavorite:after.exerciseFavorites.find(x=>x.exerciseId===request.event.value.exerciseId)}:{}),
-                ...(type==='exercise_setup'?{exerciseSetup:after.exerciseSetups.find(x=>x.exerciseId===request.event.value.exerciseId)}:{})}};
+                ...(type==='exercise_setup'?{exerciseSetup:after.exerciseSetups.find(x=>x.exerciseId===request.event.value.exerciseId)}:{}),
+                ...(type==='legacy_note_link'?{legacyNoteLink:after.legacyNoteLinks.find(x=>x.sourceExerciseId===request.event.value.sourceExerciseId)}:{})}};
             return {status:'profile_change_review',proposal,approvalFingerprint:await fingerprint(proposal)};
         },
         async readTrainingProfile(asOf){return readTrainingProfile(await store.read(),asOf);},

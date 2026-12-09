@@ -21,6 +21,7 @@ import {HomeWeekStripSurface} from '../modules/home-week-strip-surface.js';
 import {OriginalPlanView,OriginalPlanVolumeCard} from '../modules/original-plan-view.js';
 import {OriginalLibraryFilters,OriginalLibraryRows,OriginalLibraryEmpty,OriginalLibraryTools} from '../modules/original-library-surfaces.js';
 import {PlateCalcSheet} from '../modules/loading-calculator.js';
+import {SessionChoiceDialog} from '../modules/session-choice-dialog.js';
 import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {holdWorkoutScreenAwake,readKeepAwakePreference,writeKeepAwakePreference,screenWakeLockSupported} from '../modules/mobile-lifecycle.js';
@@ -751,10 +752,18 @@ function ReviewedWeekRoster({week,plan}){
 // applying a previous load cannot mutate an issued prescription or its history.
 function WorkoutEffortDraft({initial,palette,busy}){
     const [value,setValue]=useState(initial??'');
+    const [exactOpen,setExactOpen]=useState(false);
+    const beyond=value!==''&&Number(value)>4;
     return h('div',{'data-effort-picker':true,className:'wpb-m3-effort'},
-        h('label',null,'Reps left',h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
-            'aria-label':'RIR (optional)',disabled:busy,value,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,null,'form'),onChange:e=>setValue(e.target.value)})),
-        h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>setValue(String(v))}));
+        h('button',{type:'button',className:'hit wpb-m3-effort-exact-link','data-effort-exact-toggle':true,
+            'aria-label':'Enter exact reps in reserve (optional)','aria-expanded':exactOpen,disabled:busy,onClick:()=>setExactOpen(v=>!v)},
+            beyond?'Reps left · '+value:'Reps left'),
+        h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>{setValue(String(v));setExactOpen(false);}}),
+        h('div',{hidden:!exactOpen,className:'wpb-m3-effort-exact-field'},
+            h('label',null,'Exact RIR (0–10, or blank)',h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
+                'aria-label':'RIR (optional)',disabled:busy,value,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,
+                onKeyDown:e=>{workoutNumericEnter(e,null,'form');if(e.key==='Enter')setExactOpen(false);},onChange:e=>setValue(e.target.value)}))));
+
 }
 function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
     const known=stock?.unit===unit&&Array.isArray(stock.loads)&&stock.loads.length>0;
@@ -907,28 +916,31 @@ function LiveSequenceEditor({active,railRows,busy,onApply}){
             }));
 }
 function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,selectedIndex}){
-    const [draft,setDraft]=useState(null);
+    const [open,setOpen]=useState(false),[draft,setDraft]=useState(null);
     const current=draft?.revision===active.revision?reviewLiveExerciseOrder(active,draft.choice):null;
     const names=new Map(railRows.map(r=>[r.id,r.name]));
-    return h('details',{'data-live-exercise-order':true},h('summary',{'aria-label':'Exercise list & reorder · '+railRows.length+' exercises',
-            onClick:e=>{e.preventDefault();const details=e.currentTarget.parentElement;details.open=!details.open;}},
-            h('span',null,'List & reorder'),h('small',null,railRows.length+' exercises')),
-        h('p',null,'Move adjacent unstarted isolation exercises. The saved program, working prescriptions and completed sets are unchanged.'),
-        current?.status==='live_exercise_order_review'?h('div',{'data-live-order-review':true},
-            h('p',null,'Before: '+current.before.map(id=>names.get(id)).join(' → ')),
-            h('p',null,'After: '+current.after.map(id=>names.get(id)).join(' → ')),
-            action('Apply workout order',()=>onApply(draft.choice),busy,'primary'),
-            action('Cancel workout order',()=>setDraft(null),busy,'text')):
-            h('div',{className:'wpb-m3-lineup-list'},railRows.map((r,index)=>h('div',{key:r.id,'data-live-order-slot':r.id,className:'wpb-m3-lineup-entry'},
-                h(UiAction,{variant:'text',disabled:busy,'data-workout-lineup-select':true,'aria-current':index===selectedIndex?'step':undefined,
-                    onClick:e=>{const panel=e.currentTarget.closest('details');if(panel)panel.open=false;onSelect(index);}},
-                    h('strong',null,(index+1)+'. '+r.name),h('small',null,r.completedSets+' / '+r.workingSets+' sets')),
-                [-1,1].map(direction=>h(UiAction,{key:direction,variant:'tonal','data-icon-only':true,
-                    onClick:()=>setDraft({revision:active.revision,choice:{slotId:r.id,direction}}),
-                    disabled:busy||reviewLiveExerciseOrder(active,{slotId:r.id,direction}).status!=='live_exercise_order_review',
-                    'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+r.name,
-                    title:direction===-1?'Move earlier':'Move later','data-live-order-direction':direction},
-                    h(direction===-1?ChevronUp:ChevronDown,{size:20,'aria-hidden':true})))))));
+    const close=()=>{setOpen(false);setDraft(null);};
+    return h('div',{className:'wpb-m3-exercise-position-wrap'},
+        h('button',{type:'button',className:'hit wpb-workout-exercise-link','data-workout-lineup-trigger':true,
+            'aria-label':'Show today’s exercises and reorder','aria-expanded':open,'aria-haspopup':'dialog',disabled:busy,onClick:()=>setOpen(true)},
+            'Exercise '+(selectedIndex+1)+' of '+railRows.length),
+        open&&h(SessionChoiceDialog,{title:'Today’s exercises',onClose:close,className:'wpb-m3-workout-lineup-dialog'},
+            h('div',{'data-live-exercise-order':true},
+                h('p',{className:'wpb-rewrite-support'},'Move adjacent unstarted isolation exercises. The saved program, working prescriptions and completed sets are unchanged.'),
+                current?.status==='live_exercise_order_review'?h('div',{'data-live-order-review':true},
+                    h('p',null,'Before: '+current.before.map(id=>names.get(id)).join(' → ')),
+                    h('p',null,'After: '+current.after.map(id=>names.get(id)).join(' → ')),
+                    action('Apply workout order',()=>onApply(draft.choice),busy,'primary'),
+                    action('Cancel workout order',()=>setDraft(null),busy,'text')):
+                    h('div',{className:'wpb-m3-lineup-list'},railRows.map((r,index)=>h('div',{key:r.id,'data-live-order-slot':r.id,className:'wpb-m3-lineup-entry'},
+                        h(UiAction,{variant:'text',disabled:busy,'data-workout-lineup-select':true,'aria-current':index===selectedIndex?'step':undefined,
+                            onClick:()=>{close();onSelect(index);}},h('strong',null,(index+1)+'. '+r.name),h('small',null,r.completedSets+' / '+r.workingSets+' sets')),
+                        [-1,1].map(direction=>h(UiAction,{key:direction,variant:'tonal','data-icon-only':true,
+                            onClick:()=>setDraft({revision:active.revision,choice:{slotId:r.id,direction}}),
+                            disabled:busy||reviewLiveExerciseOrder(active,{slotId:r.id,direction}).status!=='live_exercise_order_review',
+                            'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+r.name,
+                            title:direction===-1?'Move earlier':'Move later','data-live-order-direction':direction},
+                            h(direction===-1?ChevronUp:ChevronDown,{size:20,'aria-hidden':true})))))))));
 }
 function ManualWarmupPanel({context,stock,busy,onChange,onClose}){
     const {first,added}=context,slotId=first.identity.slotId;
@@ -1051,10 +1063,10 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
                 displayed&&!done&&row.kind!=='extension'&&Number.isFinite(displayed.load)&&displayed.unit===row.target.unit?
                     h(UiAction,{type:'button',variant:'text',disabled:busy,className:'mono wpb-m3-set-reference',
                         'data-reference-action':showLast&&row.kind==='working'?'last':'target',
-                        'aria-label':(showLast&&row.kind==='working'?'Apply previous weight ':'Use target ')+displayed.load+' '+row.target.unit+' to set '+row.position,
+                        'aria-label':(showLast&&row.kind==='working'?'Apply previous weight ':'Use target ')+displayed.load+' '+row.target.unit+' to set '+row.position+
+                            ((!showLast||row.kind!=='working')&&row.target.rir!=null?' · Target '+row.target.rir+' RIR':''),
                         onClick:e=>{const input=e.currentTarget.closest('form')?.elements.namedItem('load');if(input&&!input.disabled&&!input.readOnly){input.value=String(displayed.load);input.dispatchEvent(new Event('input',{bubbles:true}));}}},
-                        h('span',null,displayed.load),h('span',null,'×'+displayed.reps),
-                        (!showLast||row.kind!=='working')&&row.target.rir!=null&&h('small',{'data-target-effort':true},row.target.rir+' RIR')):
+                        h('span',null,displayed.load),h('span',null,'×'+displayed.reps)):
                     h('span',{className:'mono wpb-m3-set-reference'},displayed?displayed.load+' × '+displayed.reps:'—')),
             h('div',null,
                 h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
@@ -4171,13 +4183,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',{className:'wpb-m3-workout-logger'},
             h('div',{className:'wpb-rewrite-workout-progress'},
-                h('strong',null,completedWorking+' / '+workingRows.length+' sets · ',h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length)),
-                h('p',null,omittedWorking?omittedWorking+' skipped or omitted':remainingWorking+' remaining'),
+                h('div',{className:'wpb-m3-workout-summary-line'},
+                    h('strong',null,completedWorking+' / '+workingRows.length+' sets · '),
+                    focusMode?h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length):
+                        h(LiveExerciseOrder,{key:'order:'+active.workoutId,active,railRows,busy,selectedIndex:selectedWorkoutIndex,onSelect:chooseWorkoutExercise,
+                            onApply:exerciseOrder=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'reorder_live_exercises',exerciseOrder}))}),
+                    h('p',null,omittedWorking?omittedWorking+' skipped or omitted':remainingWorking+' remaining')),
                 h('progress',{value:workingRows.length-remainingWorking,max:Math.max(1,workingRows.length),'aria-label':'Working sets resolved, including omissions'})),
-            h('div',{className:'wpb-m3-workout-nav'},
-                h(WorkoutExerciseRail,{data:railRows,exIdx:selectedWorkoutIndex,disabled:busy,onSelect:chooseWorkoutExercise}),
-                !focusMode&&h(LiveExerciseOrder,{key:'order:'+active.workoutId,active,railRows,busy,selectedIndex:selectedWorkoutIndex,onSelect:chooseWorkoutExercise,
-                    onApply:exerciseOrder=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'reorder_live_exercises',exerciseOrder}))})),
+            h(WorkoutExerciseRail,{data:railRows,exIdx:selectedWorkoutIndex,disabled:busy,onSelect:chooseWorkoutExercise}),
             h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display','data-workout-focus':focusMode?'focused':'all'},
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),

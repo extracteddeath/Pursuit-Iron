@@ -694,14 +694,15 @@ try{
                         const root=document.querySelector('[data-workout-slot]:not([hidden]) [data-row-id][data-active="1"] [data-effort-picker]');
                         if(!root)return null;
                         const exact=root.querySelector('input[name="rir"]'),choices=[...root.querySelectorAll('[aria-label="Reps in reserve"] button')];
-                        const bounds=root.getBoundingClientRect(),targets=[exact,...choices].filter(Boolean);
+                        const toggle=root.querySelector('[data-effort-exact-toggle]');
+                        const bounds=root.getBoundingClientRect(),targets=[toggle,...choices].filter(Boolean);
                         const rects=targets.map(el=>el.getBoundingClientRect());
                         const contained=rects.every(r=>r.left>=bounds.left-1&&r.right<=bounds.right+1&&r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1);
                         const nonoverlap=rects.every((r,i)=>rects.slice(i+1).every(s=>r.right<=s.left+1||s.right<=r.left+1||r.bottom<=s.top+1||s.bottom<=r.top+1));
                         const stepGroups=[...root.closest('[data-row-id]').querySelectorAll('.wpb-m3-actual-step-group')].map(el=>el.getBoundingClientRect());
-                        return {choices:choices.length,exact:!!exact,contained,nonoverlap,minimum:Math.min(...rects.map(r=>Math.min(r.width,r.height))),height:bounds.height,sideBySide:stepGroups.length===2&&Math.abs(stepGroups[0].top-stepGroups[1].top)<=1};
+                        return {choices:choices.length,exact:!!exact,exactHidden:exact?.getBoundingClientRect().height===0,contained,nonoverlap,minimum:Math.min(...rects.map(r=>Math.min(r.width,r.height))),height:bounds.height,sideBySide:stepGroups.length===2&&Math.abs(stepGroups[0].top-stepGroups[1].top)<=1};
                     });
-                    assert.ok(effort?.choices===5&&effort.exact&&effort.contained&&effort.nonoverlap&&effort.minimum>=48,JSON.stringify({width,effort}));
+                    assert.ok(effort?.choices===5&&effort.exact&&effort.exactHidden&&effort.contained&&effort.nonoverlap&&effort.minimum>=48,JSON.stringify({width,effort}));
                     if(width===320)assert.ok(effort.sideBySide,JSON.stringify({width,effort}));
                     const stepAlignment=await page.evaluate(()=>{
                         const pane=document.querySelector('.wpb-rewrite-workout-rows'),row=pane.querySelector('[data-workout-slot]:not([hidden]) [data-active="1"]');
@@ -809,10 +810,13 @@ try{
                     if(value!=='')await page.keyboard.type(value);
                     await page.waitForFunction((selector,value)=>document.querySelector(selector)?.value===value,{},rirSelector,value);
                 };
+                await page.click(numeric+' [data-effort-exact-toggle]');
+                await visible(rirSelector);
                 await typeRir('5');
                 assert.equal(await page.$$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').length),0);
                 await typeRir(originalRir);
                 await page.keyboard.press('Enter');
+                await page.waitForFunction(selector=>document.querySelector(selector)?.getBoundingClientRect().height===0,{},rirSelector);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'RIR draft controls do not log or edit a set');
                 console.log('M3E_WORKOUT_EFFORT_DRAFT',JSON.stringify({quickChoice:true,exactBeyondScale:true,restored:true,readOnly:true}));
                 console.log('M3E_WORKOUT_ACTUAL_STEPPERS',JSON.stringify({geometry,reps:true,hold:true,released,sourceUnchanged:true}));
@@ -832,12 +836,13 @@ try{
                 await page.waitForFunction(id=>document.getElementById(id).hidden,{},optionPanel);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
                 console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
-                const list='[data-live-exercise-order]';
-                const listHit=await page.$eval(list+' summary',el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {w:r.width,h:r.height,hit:hit?.closest('summary')===el};});
-                assert.ok(listHit.w>=48&&listHit.h>=48&&listHit.hit,JSON.stringify({listHit}));
-                await page.click(list+' summary');
-                await page.waitForFunction(selector=>document.querySelector(selector)?.open,{timeout:5000},list);
-                await page.waitForFunction(selector=>[...document.querySelectorAll(selector+' [data-live-order-slot] button')].every(b=>b.getBoundingClientRect().width>=48&&b.getBoundingClientRect().height>=48),{timeout:5000},list);
+                const list='[data-live-exercise-order]',trigger='[data-workout-lineup-trigger]';
+                // Scroll real original progress link into view before hit
+                // testing (the preceding row controls can scroll the pane).
+                await page.$eval(trigger,el=>el.scrollIntoView({block:'center'}));
+                const listHit=await page.$eval(trigger,el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {w:r.width,h:r.height,hit:hit===el||el.contains(hit),underline:getComputedStyle(el).textDecorationLine.includes('underline'),text:el.innerText};});
+                assert.ok(listHit.w>=48&&listHit.h>=48&&listHit.hit&&listHit.underline&&listHit.text==='Exercise 1 of 7',JSON.stringify({listHit}));
+                await page.click(trigger);await visible(list);
                 await capture(page,route+'-full-workout-lineup');
                 const fullList=await page.$$eval(list+' [data-live-order-slot]',els=>els.map(el=>({
                     id:el.dataset.liveOrderSlot,name:el.querySelector('[data-workout-lineup-select]').innerText,
@@ -845,23 +850,27 @@ try{
                 })));
                 assert.deepEqual(fullList.map(x=>x.id),[...new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId))]);
                 assert.ok(fullList.every(x=>x.name&&x.buttons.length===3&&x.buttons.every(b=>b.w>=48&&b.h>=48)),JSON.stringify({fullList}));
-                await page.click(list+' summary');
-                await page.waitForFunction(selector=>!document.querySelector(selector)?.open,{timeout:5000},list);
-                await page.focus(list+' summary');await page.keyboard.press('Enter');
-                await page.waitForFunction(selector=>document.querySelector(selector)?.open,{timeout:5000},list);
-                await page.keyboard.press('Space');
-                await page.waitForFunction(selector=>!document.querySelector(selector)?.open,{timeout:5000},list);
+                await page.click('[aria-label="Close Today’s exercises"]');
+                await page.waitForFunction(selector=>!document.querySelector(selector),{timeout:5000},list);
+                await page.focus(trigger);await page.keyboard.press('Enter');await visible(list);
+                await page.keyboard.press('Escape');
+                await page.waitForFunction(selector=>!document.querySelector(selector),{timeout:5000},list);
                 console.log('M3E_COMPACT_LINEUP_INTERACTION',JSON.stringify({pointer:true,keyboard:true,hit:listHit,rows:fullList.length,readOnly:true}));
                 const anatomy=await page.evaluate(()=>{
                     const row=document.querySelector('[data-workout-slot]:not([hidden]) .wpb-rewrite-logger-row');
                     const wrap=row.closest('.wpb-rewrite-logger-item'),css=getComputedStyle(row);
                     const tools=[...document.querySelectorAll('[data-workout-slot]:not([hidden]) .wpb-m3-labeled-tools button')];
                     return {flat:parseFloat(css.borderRadius)===0&&parseFloat(css.paddingInlineStart)===0,
-                        full:Math.abs(row.getBoundingClientRect().width-wrap.getBoundingClientRect().width)<1,
+                        full:Math.abs(row.getBoundingClientRect().width-wrap.getBoundingClientRect().width)<1&&
+                            Math.abs(row.getBoundingClientRect().width-row.closest('.wpb-rewrite-training').clientWidth)<1,
                         labels:tools.every(b=>b.querySelector('.wpb-m3-tool-label')?.innerText.trim()&&b.getBoundingClientRect().height>=48),
                         history:tools.some(b=>b.dataset.workoutTool==='history')};
                 });
                 assert.deepEqual(anatomy,{flat:true,full:true,labels:true,history:true});
+                const noRedundantRir=await page.evaluate(()=>!document.querySelector('[data-workout-slot]:not([hidden]) [data-target-effort]')&&
+                    document.querySelector('[data-workout-slot]:not([hidden]) [data-active="1"] input[name="rir"]')?.getBoundingClientRect().height===0);
+                assert.ok(noRedundantRir,'no redundant visible RIR box or target badge');
+                console.log('M3E_ORIGINAL_FULL_PANE',JSON.stringify({fullPane:true,originalProgressLink:true,noRedundantRir:true,exactDisclosure:true}));
                 const quickHistory='[data-workout-slot]:not([hidden]) [data-workout-tool="history"]';
                 await page.click(quickHistory);
                 await visible('[data-workout-inline-history]');

@@ -576,3 +576,28 @@
 .wpb-m3-workout-nav{isolation:isolate}
 .wpb-m3-workout-nav>details>summary>*{pointer-events:none}
 .wpb-m3-lineup-entry>[data-workout-lineup-select]{min-width:48px}
+
+/* Athlete-directed original WorkoutSession hierarchy: full pane width
+   instead of the generic page inset. Header, row and all five fields share
+   the same grid; contextual text retains a small readability inset. */
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"]{padding-inline:0}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"]>.wpb-rewrite-chrome{margin-inline:0;padding-inline:8px}
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-rewrite-workout-rows{width:100%;max-width:none}
+#root .wpb .wpb-m3-workout-logger :is(.wpb-m3-set-header,.wpb-rewrite-logger-row,.wpb-rewrite-logger-item){box-sizing:border-box;width:100%;margin-inline:0}
+#root .wpb .wpb-m3-workout-logger :is(.wpb-m3-set-header,.wpb-rewrite-set-inputs,.wpb-m3-actual-steppers){box-sizing:border-box;padding-inline:4px}
+#root .wpb .wpb-m3-workout-logger :is(.wpb-rewrite-logger-exercise,.wpb-m3-workout-slot-context,.wpb-m3-labeled-tools,.wpb-m3-workout-summary-line){padding-inline:8px}
+#root .wpb .wpb-m3-workout-logger .wpb-m3-row-details{padding-inline:0}
+.wpb-m3-workout-summary-line{display:flex;align-items:center;gap:4px;flex:1 1 100%;min-width:0;flex-wrap:wrap}
+.wpb-m3-workout-summary-line>p{margin-inline-start:auto}
+.wpb-m3-exercise-position-wrap{min-width:0}
+#root .wpb .wpb-m3-workout-logger .wpb-workout-exercise-link{min-height:48px;padding-inline:2px;color:var(--pi-m3-primary);font-size:var(--pi-m3-type-label-large-size);background:transparent;border:0;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+#root .wpb .wpb-m3-workout-logger .wpb-m3-workout-lineup-dialog{max-width:min(100%,42rem)}
+/* Effort is one original-style choice row. Exact entry is available by
+   selecting its existing Reps left label; it is not an extra visible box. */
+#root .wpb .wpb-m3-effort{display:flex;flex-wrap:wrap;gap:4px;padding-inline:4px;align-items:center}
+#root .wpb .wpb-m3-effort-exact-link{flex:0 0 auto;min-height:48px;min-width:48px;padding:0 2px;font-size:var(--pi-m3-type-label-small-size);color:var(--pi-m3-on-surface-variant);background:transparent;border:0;text-decoration:underline;text-underline-offset:2px}
+#root .wpb .wpb-m3-effort .wpb-m3-effort-choices{display:flex;flex:1 1 248px;min-width:0;flex-wrap:nowrap}
+#root .wpb .wpb-m3-effort-exact-field{flex:1 0 100%;padding:4px}
+#root .wpb .wpb-m3-effort-exact-field[hidden]{display:none!important}
+.wpb-m3-effort-exact-field label{display:flex;align-items:center;gap:8px}
+@media(max-width:340px){#root .wpb .wpb-m3-effort-exact-link{font-size:11px;max-width:60px;white-space:normal;line-height:1.2}}

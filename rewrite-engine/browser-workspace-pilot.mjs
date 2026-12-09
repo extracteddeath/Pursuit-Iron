@@ -708,9 +708,10 @@ export async function runBrowserWorkspacePilot(){
             }),'original exercise navigation shows exact issued working set counts');
             const inputs=host.querySelector('.wpb-rewrite-set-inputs'),loggingForm=inputs?.closest('form');
             check(inputs&&loggingForm&&loggingForm.querySelectorAll('input[type=number]').length===3&&
-                ['load','reps','rir'].every(name=>{const el=loggingForm.elements.namedItem(name);return el&&!el.disabled&&el.getBoundingClientRect().width>0&&el.getBoundingClientRect().height>0;})&&
+                ['load','reps'].every(name=>{const el=loggingForm.elements.namedItem(name);return el&&!el.disabled&&el.getBoundingClientRect().width>0&&el.getBoundingClientRect().height>0;})&&
+                loggingForm.elements.rir?.getBoundingClientRect().height===0&&
                 ['load','reps'].every(name=>inputs.querySelector('[name="'+name+'"]'))&&loggingForm.querySelector('[data-effort-picker] [aria-label="RIR (optional)"]'),
-                'compact logging retains all three exact visible input fields in one form, with effort below the original row');
+                'compact logging retains both visible numeric fields and exact effort draft behind original Reps left label');
             const initialDraft=JSON.stringify(await store.read());
             const initialReps=Number(loggingForm.elements.reps.value),initialLoad=Number(loggingForm.elements.load.value);
             const steps=loggingForm.querySelector('[data-actual-steppers]');
@@ -3992,7 +3993,9 @@ export async function runBrowserAutoCoachPilot(){
                     (await restore()).click();(await wait(()=>button('Apply exercise change'),'restore reviewed exercise')).click();await omit();await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false','roster restored');
                     const restoredRoster=await store.read();check(same(restoredRoster.activeWorkout.rows,active.rows)&&same(restoredRoster.plans,issued.plans),'restored exact rows');rosterPanel.open=false;
                     liveRosterEvidence={review:true,cancel:true,omitted:true,restored:true,protectedWorkspace:true};
-                    const slots=[...new Set(active.rows.map(r=>r.identity.slotId))],panel=await wait(()=>host.querySelector('[data-live-exercise-order]'),'live exercise order editor');panel.open=true;
+                    const slots=[...new Set(active.rows.map(r=>r.identity.slotId))];
+                    (await wait(()=>host.querySelector('[data-workout-lineup-trigger]'),'original exercise count link')).click();
+                    const panel=await wait(()=>host.querySelector('[data-live-exercise-order]'),'live exercise order editor');
                     const choose=()=>wait(()=>panel.querySelector('[data-live-order-slot="'+slots[0]+'"] [data-live-order-direction="1"]:not(:disabled)'),'move unstarted exercise later');
                     (await choose()).click();await wait(()=>host.querySelector('[data-live-order-review]'),'live order preview');
                     check(same(restoredRoster,await store.read()),'live order preview is read only');
@@ -4005,7 +4008,7 @@ export async function runBrowserAutoCoachPilot(){
                     const reverse=await wait(()=>panel.querySelector('[data-live-order-slot="'+slots[0]+'"] [data-live-order-direction="-1"]:not(:disabled)'),'reverse reviewed order');reverse.click();
                     (await wait(()=>button('Apply workout order'),'restore original order')).click();
                     await wait(()=>!host.querySelector('[data-live-order-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','restored live order settled');
-                    const restored=await store.read();check(same(restored.activeWorkout.rows,active.rows)&&same(restored.plans,issued.plans),'explicit reverse restores original rows');panel.open=false;
+                    const restored=await store.read();check(same(restored.activeWorkout.rows,active.rows)&&same(restored.plans,issued.plans),'explicit reverse restores original rows');(await wait(()=>host.querySelector('[aria-label="Close Today’s exercises"]'),'close original exercise list')).click();
                     liveOrderEvidence={review:true,cancel:true,applied:true,restored:true,protectedWorkspace:true};
                     const sequencePanel=await wait(()=>host.querySelector('[data-live-sequence-editor]'),'live sequential pair editor');sequencePanel.open=true;
                     const choosePair=()=>wait(()=>sequencePanel.querySelector('[data-live-sequence-slot="'+slots[0]+'"] [data-live-sequence-add]:not(:disabled)'),'pair first two exercises');

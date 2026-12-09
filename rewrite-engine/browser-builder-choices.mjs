@@ -212,3 +212,23 @@ export function describeBuilderConstructionFailure(result){
         ...(nearest?{sessionCapacity,capacityClassification:missingCandidates?'no_eligible_candidates':
             timeBlocked?'time_saturated_attempt':allBlocked?'capacity_blocked_attempt':'unresolved_search'}:{})};
 }
+
+
+// A refusal is not a plan, and an unresolved search is not proof that the
+// requested training is impossible. Keep only stable reason codes in the
+// presentation; never expose the raw request, stack or archived data.
+export function describeBuilderReviewRefusal(result){
+    if(!result||result.status==='operation_review')return null;
+    const safeCode=value=>typeof value==='string'&&/^[A-Z][A-Z0-9_]{1,95}$/.test(value)?value:null;
+    const reason=safeCode(result.reason)??'PLAN_REVIEW_UNRESOLVED';
+    const detail=reason==='CONSTRUCTION_UNRESOLVED'?safeCode(result.detail?.reason):null;
+    const message=({
+        PLAN_CREATION_STALE:'The saved workspace changed during review. Review the current choices again.',
+        ACTIVE_WORKOUT_LOCK:'Finish or safely leave the active workout before creating a separate plan.',
+        CREATION_SCHEDULE_START_MUST_NOT_PRECEDE_TODAY:'Choose a first training date that is today or later.',
+        EXACT_BUILDER_PERSONAL_EQUIPMENT_REQUIRED:'Review the availability and equipment of your selected personal exercises.',
+        NORMALIZED_CREATION_CHOICES_REQUIRED:'Check the training choices before requesting a new review.',
+        CONSTRUCTION_UNRESOLVED:'The engine could not construct an audited plan from these exact choices. Review the requested lifts, schedule, equipment and volume. This does not establish that every possible allocation is infeasible.'
+    })[reason]??'The engine did not approve this training plan. Review the saved choices and try again. No automatic changes have been made.';
+    return {reason,detail,message};
+}

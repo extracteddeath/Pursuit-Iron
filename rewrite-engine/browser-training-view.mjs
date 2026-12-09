@@ -7,7 +7,7 @@ import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './training-calendar.mjs';
-import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
@@ -3489,7 +3489,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         onChange:e=>key==='allowSupersets'&&!e.target.checked?setQ(old=>({...old,allowSupersets:false,automaticPairing:old.automaticPairing==='superset'?'none':old.automaticPairing})):update(key,e.target.checked)}),title);
     const days=builderDays(q.split,q.count);
     const currentRequest=normalizeBuilderChoices(q);
-    const failure=failedReview?.key===JSON.stringify(currentRequest)?failedReview.report:null;
+    const currentRefusal=failedReview?.key===JSON.stringify(currentRequest)?failedReview:null;
+    const failure=currentRefusal?.report??null,refusal=currentRefusal?.refusal??null;
     const unassigned=unresolvedBuilderAnchors(q);
     const setSplit=split=>setQ(old=>editBuilderTopology(old,split,BUILDER_SPLITS[split].includes(old.count)?old.count:BUILDER_SPLITS[split][0]));
     const setOperation=operation=>setQ(old=>({...old,operation,goal:operation==='create_continuous'?old.goal:'manual',phases:operation==='create_program'?old.phases.slice(0,1):old.phases}));
@@ -3661,6 +3662,12 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             h('p',null,'Excluded exercises: '+q.excludedExerciseIds.length+' · '+(q.automaticPairing==='none'?'No automatic pairing':label(q.automaticPairing))),
             (q.personalExerciseIds??[]).length>0&&h('p',{'data-builder-personal-summary':true},'Personal exercise preferences: '+q.personalExerciseIds.map(id=>personalOptions.find(x=>x.entry.id===id)?.entry.name??id).join(' · ')),
             h('p',{className:'wpb-rewrite-support'},'These are your requested choices, not generated training. Review new plan constructs the actual proposal.')),
+        step===4&&refusal&&h(UiCard,{className:'wpb-rewrite-card','data-builder-review-refusal':refusal.reason},
+            h('h3',null,'Plan not ready'),
+            h('p',{role:'status'},refusal.message),
+            h('p',null,'Nothing was saved. Your draft is retained; edit the choices and review again.'),
+            h('details',null,h('summary',null,'Review reason'),
+                h('p',null,refusal.reason),refusal.detail&&h('p',null,refusal.detail))),
         step===4&&failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
             h('h3',null,'Training constraints need review'),
             h('p',{role:'status'},'No plan was saved. The bounded search could not satisfy the requested constraints'+
@@ -4394,7 +4401,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             if(result.status==='operation_review')setSettingsReview(result);
             else{
                 const report=describeBuilderConstructionFailure(result);
-                if(report)setBuilderFailure({key:JSON.stringify(choices),report});
+                setBuilderFailure({key:JSON.stringify(choices),report,refusal:describeBuilderReviewRefusal(result)});
             }
         });
     };

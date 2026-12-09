@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {openBuilderDraftStore,PLAN_BUILDER_DRAFT_KEY} from './browser-builder-draft.mjs';
-import {normalizeBuilderChoices,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,describeBuilderReviewRefusal,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 
 const inMemoryStorage=()=>{
     const entries=new Map();
@@ -185,4 +185,20 @@ test('finite percentage builder intent produces exact canonical audited 5/3/1 an
         }
         console.log('BUILDER_CANONICAL_PERCENTAGE',JSON.stringify({scheme,sets:weeks.map(w=>w.audit.workingSets),stages,exact:true,audited:true}));
     }
+});
+
+
+test('builder refusal disclosure remains explicit even without capacity evidence and never exposes raw diagnostic payloads',()=>{
+    assert.equal(describeBuilderReviewRefusal({status:'operation_review'}),null);
+    const rejected=describeBuilderReviewRefusal({status:'operation_unresolved',reason:'CONSTRUCTION_UNRESOLVED',
+        detail:{reason:'PERCENTAGE_ANCHOR_DOSE_OR_REP_CONFLICT',raw:'private fixture'}});
+    assert.equal(rejected.reason,'CONSTRUCTION_UNRESOLVED');
+    assert.equal(rejected.detail,'PERCENTAGE_ANCHOR_DOSE_OR_REP_CONFLICT');
+    assert.match(rejected.message,/does not establish/);
+    assert.ok(!JSON.stringify(rejected).includes('private fixture'));
+    assert.match(describeBuilderReviewRefusal({status:'training_screen_unresolved',reason:'PLAN_CREATION_STALE'}).message,/workspace changed/);
+    assert.match(describeBuilderReviewRefusal({status:'training_screen_unresolved',reason:'ACTIVE_WORKOUT_LOCK'}).message,/active workout/);
+    const unknown=describeBuilderReviewRefusal({status:'operation_unresolved',reason:'Error: private path',detail:{reason:'private payload'}});
+    assert.equal(unknown.reason,'PLAN_REVIEW_UNRESOLVED');assert.equal(unknown.detail,null);
+    assert.ok(!JSON.stringify(unknown).includes('private'));
 });

@@ -4762,7 +4762,7 @@ export async function runBrowserWorkspacePilot(){
                     const exactCanonical=planAutomaticCycle({...normalized.input,catalog:EXERCISES});
                     check(exactCanonical.status==='cycle_constructed_for_review','actual staged draft canonical feasibility '+JSON.stringify({reason:exactCanonical.reason,detail:exactCanonical.detail}).slice(0,10000));
                     check(same(exactCanonical.proposal.weeks.map(w=>w.audit.workingSets),[123,123,125,122]),'same proven high-volume staged construction');
-                    const review=async()=>{(await wait(()=>button('Review new plan'),'review staged GZCLP builder')).click();await wait(()=>button('Apply reviewed plan'),'actual audited staged proposal');};
+                    const review=async()=>{(await wait(()=>button('Review new plan'),'review staged GZCLP builder')).click();await wait(()=>{const rejected=host.querySelector('[data-builder-review-refusal]');if(rejected)throw Error('actual audited staged proposal: '+rejected.dataset.builderReviewRefusal+' '+rejected.textContent);return button('Apply reviewed plan');},'actual audited staged proposal');};
                     await review();
                     const preview=[...host.querySelectorAll('[data-reviewed-percentage-protocol="gzclp"]')],stages=[1,2,3,1];
                     check(preview.length===4&&preview.every((el,i)=>same([...el.querySelectorAll('[data-reviewed-percentage-position]')].map(e=>[
@@ -4795,7 +4795,7 @@ export async function runBrowserWorkspacePilot(){
                 check(!button('Apply reviewed plan')&&same(before,await fork.read()),'incompatible duration cannot construct');
                 await go(3);change(field('Weeks'),4);await wait(()=>draftStore.read()?.choices.phases[0].weeks===4,'compatible duration retained');
                 await go(4);check(host.querySelector('[data-builder-choice-details]')?.textContent.includes(name),'actual choice summary');
-                const review=async()=>{(await wait(()=>button('Review new plan'),'review percentage builder')).click();await wait(()=>button('Apply reviewed plan'),'actual audited percentage proposal');};
+                const review=async()=>{(await wait(()=>button('Review new plan'),'review percentage builder')).click();await wait(()=>{const rejected=host.querySelector('[data-builder-review-refusal]');if(rejected)throw Error('actual audited percentage proposal: '+rejected.dataset.builderReviewRefusal+' '+rejected.textContent);return button('Apply reviewed plan');},'actual audited percentage proposal');};
                 await review();
                 const previewRows=[...host.querySelectorAll('[data-reviewed-percentage-protocol="531"]')];
                 check(previewRows.length===4&&previewRows.every((el,i)=>same([...el.querySelectorAll('[data-reviewed-percentage-position]')].map(e=>[

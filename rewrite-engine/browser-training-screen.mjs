@@ -141,6 +141,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const after=await read();
             return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===planId?result:refuse('SHARE_VIEW_STALE');
         }),
+        inspectLegacyProgramShare:({workspaceRevision,code}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('INACTIVE_SHARE_VIEW_REQUIRED');
+            if(typeof code!=='string'||!/^\s*PI2-/i.test(code))return refuse('LEGACY_SHARE_CODE_REQUIRED');
+            const result=await controller.decodeSharedWeek(code);
+            const after=await read();
+            if(after.workspaceRevision!==workspaceRevision||after.selectionLocked)return refuse('SHARE_VIEW_STALE');
+            return result;
+        }),
         reviewProgramShare:({workspaceRevision,code,repeatWeeks,equipment,allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             const current=await read();

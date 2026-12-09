@@ -1903,6 +1903,9 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
     const [includeWarmups,setIncludeWarmups]=useState(true),[minutes,setMinutes]=useState(60),[review,setReview]=useState(null);
     const exact=review?.proposal.workspaceRevision===revision,cycle=/^PI[45]-/.test(code.trim());
     const currentExport=exported?.revision===revision?exported:null;
+    const [legacyInspection,setLegacyInspection]=useState(null);
+    const exactLegacy=legacyInspection?.revision===revision&&legacyInspection.code===code?legacyInspection.result:null;
+    const inspectLegacy=()=>{setLegacyInspection(null);run(()=>session.inspectLegacyProgramShare({workspaceRevision:revision,code}),result=>setLegacyInspection({revision,code,result}));};
     const [shareFile,setShareFile]=useState(null),[fileReading,setFileReading]=useState(false),[shareFileError,setShareFileError]=useState('');
     const fileGeneration=useRef(0);
     useEffect(()=>{fileGeneration.current++;setShareFile(null);setShareFileError('');setFileReading(false);return ()=>{fileGeneration.current++;};},[revision,screen.selectionLocked]);
@@ -1925,7 +1928,7 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
         }catch{if(request===fileGeneration.current)setShareFileError('Could not read the program share file.');}
         finally{if(request===fileGeneration.current)setFileReading(false);}
     };
-    const change=(setter,value)=>{setter(value);setReview(null);};
+    const change=(setter,value)=>{setter(value);setReview(null);setLegacyInspection(null);};
     const toggle=(title,value,setter)=>h('label',null,h(UiField,{type:'checkbox',checked:value,disabled:locked,onChange:e=>change(setter,e.target.checked)}),title);
     return h('div',{'data-program-sharing':true},
         section('Share a program',h('div',null,
@@ -1959,7 +1962,26 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
                 h('p',null,'Share code ready to copy into the import draft. A separate review is required.'),
                 action('Use file in empty import draft',()=>{change(setCode,stagedFile.code);setShareFile(null);},locked||fileReading||!!code.trim()||!!review,'tonal'),
                 action('Discard selected file',()=>setShareFile(null),locked||fileReading,'text')),
-            /^PI2-/i.test(code.trim())&&h('p',null,'Legacy PI2 shares require a separate mapping review.'),
+            /^PI2-/i.test(code.trim())&&h('div',{'data-legacy-share-inspection':true},
+                h('p',null,'Legacy PI2 shares require a separate mapping review. Inspect the original payload first; this does not create a program.'),
+                action('Inspect original PI2 code',inspectLegacy,locked||fileReading,'tonal'),
+                exactLegacy&&h('div',{'data-legacy-share-status':exactLegacy.status},
+                    exactLegacy.status!=='legacy_share_decoded'?h('p',{role:'status'},'Original code could not be verified: '+label(exactLegacy.reason??'Unresolved')):
+                    h('div',null,
+                        h('h4',null,exactLegacy.title),
+                        h('p',{'data-legacy-share-weeks':exactLegacy.sourceWeeks},exactLegacy.sourceWeeks+' source weeks · One shared prescription week'),
+                        h('p',{'data-legacy-share-fingerprint':exactLegacy.sourceFingerprint},'Source fingerprint: '+exactLegacy.sourceFingerprint),
+                        h('p',null,'Original settings: '+exactLegacy.sourceConfig.join(' / ')),
+                        h('p',{className:'wpb-rewrite-support'},'The sender’s custom exercises may have been omitted. Missing prescriptions and all mapping choices require explicit review. Candidate IDs below are reference suggestions, not assigned replacements.'),
+                        exactLegacy.days.map((day,di)=>h('details',{key:di,'data-legacy-share-day':di},
+                            h('summary',null,day.label+' · '+day.slots.length+' original exercises'),
+                            day.slots.map(slot=>h('div',{key:slot.slotIndex,'data-legacy-share-slot':slot.dayIndex+':'+slot.slotIndex,'data-legacy-exercise':slot.legacyExerciseId},
+                                h('h4',null,slot.legacyExerciseId),
+                                h('p',{'data-legacy-slot-sets':slot.sets,'data-legacy-slot-reps':slot.reps.join('-')},slot.sets+' sets · '+slot.reps.join('–')+' reps'),
+                                h('p',{'data-legacy-slot-rir':slot.rir??'missing','data-legacy-slot-rest':slot.restSeconds??'missing'},'RIR: '+(slot.rir??'Not recorded')+' · Rest: '+(slot.restSeconds===null?'Not recorded':slot.restSeconds+'s')),
+                                h('p',null,slot.primary?'Original primary exercise':'Original accessory',slot.linkedToNext?' · Linked to next exercise':''),
+                                h('p',{'data-legacy-slot-candidates':JSON.stringify(slot.canonicalCandidates)},slot.canonicalCandidates.length?'Exact catalog candidates: '+slot.canonicalCandidates.join(', '):'No verified catalog candidate. Mapping unresolved.')))))),
+                    action('Close original inspection',()=>setLegacyInspection(null),locked,'text'))),
             !cycle&&h('label',null,'Repeat shared week',h(UiField,{type:'number',min:1,max:16,value:repeatWeeks,disabled:locked,onChange:e=>change(setRepeatWeeks,Number(e.target.value))})),
             h('h4',null,'Available equipment'),
             BUILDER_EQUIPMENT.map(e=>h('label',{key:e},h(UiField,{type:'checkbox',checked:equipment.includes(e),disabled:locked,

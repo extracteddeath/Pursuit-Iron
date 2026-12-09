@@ -636,6 +636,28 @@ export async function runBrowserWorkspacePilot(){
                 await wait(()=>input.value===shared.code&&!host.querySelector('[data-share-file-staged]'),'exact file bytes copied into draft');
                 check(!host.querySelector('[data-share-import-review]')&&same(final,await store.read()),'file transfer never imports or modifies training');
                 shareFileEvidence.fileIntake={actualFile:true,invalidRefused:true,staged:true,discard:true,draftProtected:true,exactCode:true,noImport:true,readOnly:true};
+                // Original PI2 envelope fixture, encoded without the legacy
+                // engine. Actual decoder and screen route must preserve all slots.
+                const raw={n:'Original prescription fixture',w:6,d:[['Upper',[['db_curl',3,'8-12','2',90],['retired_unknown_fixture',2,'12','']],0]],c:['hypertrophy','advanced','s60',0]};
+                const body='j'+btoa(JSON.stringify(raw)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+                let hash=0x811c9dc5;for(let i=0;i<body.length;i++){hash^=body.charCodeAt(i);hash=Math.imul(hash,0x01000193)>>>0;}
+                const originalCode='PI2-'+body+'-'+(hash%1679616).toString(36).padStart(4,'0');
+                const source=await controller.decodeSharedWeek(originalCode);
+                check(source.status==='legacy_share_decoded'&&source.mayAutoApply===false&&source.days[0].slots[1].canonicalCandidates.length===0,'actual original decoder with unknown slot');
+                setField(input,originalCode);
+                (await wait(()=>button('Inspect original PI2 code'),'inspect original PI2')).click();
+                const inspected=await wait(()=>host.querySelector('[data-legacy-share-status="legacy_share_decoded"]'),'actual legacy inspection');
+                check(inspected.querySelector('[data-legacy-share-fingerprint]').dataset.legacyShareFingerprint===source.sourceFingerprint&&Number(inspected.querySelector('[data-legacy-share-weeks]').dataset.legacyShareWeeks)===source.sourceWeeks,'exact original source identity');
+                const rows=[...inspected.querySelectorAll('[data-legacy-share-slot]')].map(e=>({id:e.dataset.legacyExercise,sets:Number(e.querySelector('[data-legacy-slot-sets]').dataset.legacySlotSets),reps:e.querySelector('[data-legacy-slot-reps]').dataset.legacySlotReps,rir:e.querySelector('[data-legacy-slot-rir]').dataset.legacySlotRir,rest:e.querySelector('[data-legacy-slot-rest]').dataset.legacySlotRest,candidates:JSON.parse(e.querySelector('[data-legacy-slot-candidates]').dataset.legacySlotCandidates)}));
+                check(same(rows,source.days[0].slots.map(r=>({id:r.legacyExerciseId,sets:r.sets,reps:r.reps.join('-'),rir:String(r.rir??'missing'),rest:String(r.restSeconds??'missing'),candidates:r.canonicalCandidates})))&&![...host.querySelectorAll('button')].some(b=>b.textContent==='Review shared program'&&!b.disabled),'original slots, missing values and unknown retained; import remains blocked');
+                (await wait(()=>button('Close original inspection'),'close PI2 inspection')).click();
+                await wait(()=>!host.querySelector('[data-legacy-share-status]'),'original inspection closed');
+                setField(input,originalCode.slice(0,-1)+(originalCode.endsWith('0')?'1':'0'));
+                (await wait(()=>button('Inspect original PI2 code'),'inspect tampered original')).click();
+                await wait(()=>host.querySelector('[data-legacy-share-status="legacy_share_unresolved"]'),'tampered source refused');
+                check(same(final,await store.read()),'original inspection and refusal immutable workspace');
+                shareFileEvidence.legacyInspection={actual:true,exactSource:true,exactSlots:true,unknownRetained:true,missingPreserved:true,importBlocked:true,close:true,tamperRefused:true,readOnly:true};
+
             }finally{root.unmount();host.remove();}
         }
         const shareReview=await shareSession.reviewProgramShare({workspaceRevision:final.revision,

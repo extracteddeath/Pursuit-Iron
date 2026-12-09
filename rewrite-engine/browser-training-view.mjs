@@ -2122,7 +2122,7 @@ function ArchivedNoteInventory({inventory:d,busy,onLoad,onOpen,review,locked,onR
                         h('dl',null,r.reference.setup.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value))))):h('p',null,'No nonempty note or setup values.'),
                 !r.matched&&h('p',null,'No exact current exercise identity. Any reviewed reference link is informational only.'),
                 r.matched&&!r.issue&&action('Open exact exercise notes',()=>onOpen(r.exerciseId),busy,'text'),
-                !r.matched&&!r.issue&&r.reference&&h(ArchivedNoteLinkEditor,{key:r.exerciseId+':'+(r.link?.eventId??'new'),row:r,targets:d.targets??[],busy,locked:d.activeWorkout||locked,
+                !r.matched&&!r.issue&&r.reference&&h(ArchivedNoteLinkEditor,{key:r.exerciseId+':'+(r.link?.eventId??'new'),row:r,targets:d.targets??[],busy,locked:d.activeWorkout||locked||!!(review&&review.proposal.request.event.value.sourceExerciseId!==r.exerciseId),
                     review:review?.proposal.request.event.value.sourceExerciseId===r.exerciseId?review:null,onReview,onAccept,onCancel,onOpen}))),
             h('div',null,action('Previous original note page',()=>onLoad({offset:Math.max(0,d.offset-d.limit),query:d.query,filter:d.filter}),busy||d.offset===0,'text'),
                 action('Next original note page',()=>onLoad({offset:d.offset+d.limit,query:d.query,filter:d.filter}),busy||!d.hasMore,'text')))));

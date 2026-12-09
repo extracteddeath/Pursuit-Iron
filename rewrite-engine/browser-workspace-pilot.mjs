@@ -3585,6 +3585,7 @@ export async function runBrowserAutoCoachPilot(){
         const flexBaseline=await store.read();
         check(flexBaseline.plans.find(p=>p.id==='browser-flex').weeks.every(v=>
             v.sessions[0].exercises[0].prescription.rir===2),'constant effort bridge fixture');
+        let setupWorkoutEvidence=null;
         async function performFlex(i,date){
             const expected=[null,[50,16,'build_above_range'],[50,16,'build_above_range'],[50,17,'build_above_range'],[50,18,'build_above_range'],[60,9,'enter_below_range'],[60,10,null]][i];
             const wall=Date.parse(date+'T15:00Z');
@@ -3611,6 +3612,16 @@ export async function runBrowserAutoCoachPilot(){
                 throw Error(msg+' '+host.textContent);};
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                if(i===2){
+                    const cues=await wait(()=>host.querySelector('[data-workout-setup-cues="db_curl"]'),'actual workout shows saved exercise setup cues');
+                    const activeBefore=await store.read();
+                    check(cues.closest('[data-workout-slot]:not([hidden])')&&same([...cues.querySelectorAll('dl div')].map(e=>({key:e.querySelector('dt').textContent,value:e.querySelector('dd').textContent})),[{key:'seat',value:'4'},{key:'retired_field',value:'Keep exact marker'}]),'exact setup fields on selected workout exercise');
+                    cues.querySelector('summary').click();await wait(()=>cues.open,'setup disclosure opens');
+                    cues.querySelector('summary').click();await wait(()=>!cues.open,'setup disclosure closes');
+                    check(same(activeBefore,await store.read())&&same(activeBefore.activeWorkout.rows.map(r=>r.issuedTarget),preview.rows.map(r=>r.issuedTarget)),'workout cue reads do not change issuance or actuals');
+                    setupWorkoutEvidence={actualWorkout:true,exactFields:true,selectedExercise:true,disclosure:true,immutableWorkout:true,coldReplay:true};
+                    console.log('M3E_WORKOUT_SETUP_CUES',JSON.stringify(setupWorkoutEvidence));
+                }
                 if(expected?.[2])await wait(()=>host.querySelector('[data-rep-bridge="'+expected[2]+'"]'),'issued bridge visible in logger');
                 if(i===6){
                     await wait(()=>host.querySelector('[data-row-id]'),'restored nominal workout rendered');
@@ -3975,11 +3986,48 @@ export async function runBrowserAutoCoachPilot(){
             libraryDoseEvidence.favorites.coldReplay=true;
             console.log('M3E_EXERCISE_FAVORITES_COLD',JSON.stringify(libraryDoseEvidence.favorites));
         }
+        // Save actual library setup fields, then exercise their cold-replayed
+        // presentation during the existing real next-workout journey.
+        {
+            const before=await store.read(),date='2027-01-19',sample={timebaseId:'setup-cues',wallMs:Date.parse(date+'T14:30Z'),elapsedMs:0};
+            const ui=createTrainingScreenSession(controller,{today:()=>date,clock:()=>sample,newId:()=> 'setup-ui-'+(++ids)});
+            check((await ui.select('browser-flex')).status==='training_screen_ready','setup exercise program selected');
+            const selected=await store.read();
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=globalThis.performance.now()+8000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+host.textContent);};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled);
+            const fields=[{key:'seat',value:'4'},{key:'retired_field',value:'Keep exact marker'}];
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
+                (await wait(()=>host.querySelector('[data-exercise-id="db_curl"]'),'exact setup exercise')).click();
+                (await wait(()=>button('Edit setup cues'),'edit actual setup')).click();
+                for(const [index,f] of fields.entries()){
+                    (await wait(()=>button('Add setup field'),'add setup field')).click();
+                    const inputs=await wait(()=>{const e=host.querySelector('[data-setup-field="'+index+'"]');return e?.querySelectorAll('input').length===2?e.querySelectorAll('input'):null;},'actual setup fields');
+                    for(const [j,value] of [f.key,f.value].entries()){
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(inputs[j],value);inputs[j].dispatchEvent(new Event('input',{bubbles:true}));await new Promise(resolve=>requestAnimationFrame(resolve));
+                    }
+                }
+                (await wait(()=>button('Review setup cues'),'review saved setup')).click();await wait(()=>host.querySelector('[data-setup-review]'),'setup review');
+                check(same(selected,await store.read()),'setup review read-only');
+                (await wait(()=>button('Confirm setup cues'),'confirm setup')).click();
+                await wait(()=>host.querySelector('[data-saved-exercise-setup]')?.textContent.includes('Keep exact marker')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','actual setup cues saved');
+                const saved=await store.read(),event=saved.profileEvents.at(-1),protect=({revision,profileEvents,...rest})=>rest;
+                check(event.type==='exercise_setup'&&same(event.value,{exerciseId:'db_curl',fields})&&saved.revision===selected.revision+1&&same(protect(saved),protect(selected)),'setup save changes only exact profile journal');
+                w=saved;
+            }finally{root.unmount();host.remove();}
+            await reopen();
+            const profile=await controller.readTrainingProfile(sample.wallMs);
+            check(profile.exerciseSetups.some(e=>e.exerciseId==='db_curl'&&same(e.fields,fields)),'cold replay preserves saved setup cues');
+        }
         // Replay the corrected weaker exposure, then earn each bounded
         // rep objective before entering the next available stock load.
         const correctedBaseline=structuredClone(w);
         for(const [index,date] of ['2027-01-19','2027-01-26','2027-02-02','2027-02-09','2027-02-16'].entries())
             await performFlex(index+2,date);
+        check(setupWorkoutEvidence?.actualWorkout===true,'actual setup cue workout acceptance executed');
+        libraryDoseEvidence.workoutSetup=setupWorkoutEvidence;
         const bridgePlan=w.plans.find(p=>p.id==='browser-flex'),bridgeRecords=await controller.reviewPerformance();
         check(bridgePlan.weeks.every(v=>v.status==='completed'&&v.sessions[0].exercises[0].prescription.reps.join(',')==='10,15')&&
             same(w.finishedWorkouts.slice(0,-5),correctedBaseline.finishedWorkouts)&&

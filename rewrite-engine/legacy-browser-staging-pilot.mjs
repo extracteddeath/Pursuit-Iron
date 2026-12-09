@@ -1299,7 +1299,19 @@ try{
                 await click('Load exercise notes');await visible('[data-linked-original-note="retired-original-exercise"]');
                 assert.ok((await page.$eval('[data-linked-original-note="retired-original-exercise"]',el=>el.textContent)).includes('Keep this original cue'));
                 assert.deepEqual(await snapshot(),linkSaved);
-                console.log('M3E_LEGACY_NOTE_LINK',JSON.stringify({explicitTarget:true,review:true,cancel:true,confirmed:true,exactSource:true,coldReplay:true,referenceOnly:true,protectedWorkspace:true}));
+                await navigate(page,'Data');await click('Review original note inventory');await visible('[data-archived-note-counts]');
+                await page.select('[data-archived-note-filter]','unmatched');await click('Apply original note filters');
+                await page.waitForFunction(()=>document.querySelector('[data-linked-target]')&&document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                await page.click(retired+' summary');await click('Review removal of reference link');await visible('[data-note-link-review]');assert.deepEqual(await snapshot(),linkSaved);
+                await click('Confirm reference link');await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&!document.querySelector('[data-note-link-review]'));
+                const unlinked=await snapshot(),unlink=unlinked.workspace.profileEvents.at(-1);
+                assert.equal(unlink.previousEventId,linkEvent.id);assert.equal(unlink.value.targetExerciseId,null);
+                assert.deepEqual(protectedSetup(unlinked.workspace),protectedSetup(linkSaved.workspace));assert.equal(unlinked.raw,linkSaved.raw);
+                await navigate(page,'Exercises');await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await click('Load exercise notes');await visible('[data-library-saved-note]');assert.equal(await page.$('[data-linked-original-note="retired-original-exercise"]'),null);
+                assert.deepEqual(await snapshot(),unlinked);
+                console.log('M3E_LEGACY_NOTE_LINK',JSON.stringify({explicitTarget:true,review:true,cancel:true,confirmed:true,exactSource:true,coldReplay:true,removed:true,lineage:true,referenceOnly:true,protectedWorkspace:true}));
 
                 // The original records are actual migrated archive bytes, not
                 // fixtures inserted into replacement-engine performance.

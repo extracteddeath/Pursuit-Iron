@@ -87,7 +87,10 @@ try{
                     {id:'archive-b',programId:'deleted-program',date:3000},
                     {id:'archive-c',programId:'other-deleted-program',date:4000}
                 ]:[];
-                const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:archive,drafts:{},custom:[],
+                // A saved source with an explicitly archived unsaved draft must
+                // remain eligible for later reviewed reconstruction.
+                const drafts=route==='reviewed-programming'?{[p.id]:{...structuredClone(p),name:'Unsaved draft — not the saved prescription'}}:{};
+                const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:archive,drafts,custom:[],
                     pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,goals,
                     ...(route==='reviewed-programming'?{exNotes:{...Object.fromEntries(EXERCISES.map(e=>[e.id,'Original cue for '+e.id])),'retired-original-exercise':'Keep this original cue'},exSetup:{...Object.fromEntries(EXERCISES.map(e=>[e.id,{seat:'4',old_field:'Unmapped original'}])),'retired-original-exercise':{old_field:'Original retired setup'}},bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
                     activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
@@ -118,6 +121,11 @@ try{
             await click('Review saved training');
             if(route==='recommended')await click('Review recommended upgrade');
             else{
+                if(route==='reviewed-programming'){
+                    await visible('[data-draft-archive-choice] input[type="checkbox"]');
+                    await page.click('[data-draft-archive-choice] input[type="checkbox"]');
+                    assert.equal(await page.$eval('[data-draft-archive-choice] input[type="checkbox"]',e=>e.checked),true);
+                }
                 await page.waitForFunction(()=>[...document.querySelectorAll('[data-engine-transfer-inventory] fieldset select')].some(e=>e.parentElement.textContent.startsWith('Engine effort ranges')),{timeout:30000});
                 await page.evaluate(()=>{
                     const fields=[...document.querySelectorAll('[data-engine-transfer-inventory] fieldset select')];
@@ -140,6 +148,39 @@ try{
             await click('Upgrade engine');
             await visible('[data-next-session]');
             const saved=await snapshot(),w=saved.workspace;
+            if(route==='reviewed-programming'){
+                const evidence=await page.evaluate(async()=>{
+                    const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                    const {captureLegacyAppSource}=await import('/rewrite-engine/legacy-app-source.mjs');
+                    const {reviewMigratedConstruction}=await import('/rewrite-engine/migrated-construction-inputs.mjs');
+                    const {verifyLibraryMaterialization}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                    const {EXERCISES:legacy}=await import('/modules/engine-api.js');
+                    const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                    const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+                    const w=await inspectExistingEngineWorkspace(indexedDB),stage=w.legacyLibraryStage;
+                    const result=stage.batch.results.find(r=>r.status==='suffix_reviewed');
+                    const plan=w.plans.find(p=>p.id===result.newPlanId);
+                    const storage={getItem:k=>k==='wpb:v1'?stage.archive.store:k==='wpb:live'?stage.archive.live:null};
+                    const args={sourceId:result.sourceId,kind:result.kind,baseCatalog:legacy};
+                    const without=await captureLegacyAppSource(storage,args);
+                    const wrong=await captureLegacyAppSource(storage,{...args,archiveDraftIds:['unapproved-id']});
+                    const exact=await captureLegacyAppSource(storage,{...args,archiveDraftIds:stage.batch.archivedDraftIds});
+                    const mapped=await reviewMigratedConstruction(w,{planId:plan.id,expectedWorkspaceRevision:w.revision,volumeApproach:'balanced',allowTricepsOnLower:false},EXERCISES);
+                    return {approvedIds:stage.batch.archivedDraftIds,sourceId:result.sourceId,
+                        noConsentRefused:without.reason==='LEGACY_UNSAVED_PROGRAM_DRAFT',wrongConsentRefused:wrong.reason==='EXACT_DRAFT_ARCHIVE_CONSENT_REQUIRED',
+                        exactSource:exact.status==='legacy_app_source_ready'&&exact.sourceFingerprint===result.sourceFingerprint,
+                        mappingStatus:mapped.status,mappingReason:mapped.reason??null,mappingDetail:mapped.detail??null,
+                        sourceBound:mapped.evidence?.sourceFingerprint===stage.inventory.rawFingerprint,
+                        planBound:mapped.evidence?.planFingerprint===await fingerprint(plan),
+                        archiveVerified:await verifyLibraryMaterialization(w)};
+                });
+                assert.deepEqual(evidence.approvedIds,[evidence.sourceId]);
+                assert.ok(evidence.noConsentRefused&&evidence.wrongConsentRefused&&evidence.exactSource&&evidence.archiveVerified,JSON.stringify(evidence));
+                assert.equal(evidence.mappingStatus,'migrated_construction_ready',JSON.stringify(evidence));
+                assert.ok(evidence.sourceBound&&evidence.planBound,JSON.stringify(evidence));
+                assert.deepEqual(await snapshot(),saved,'draft archive reconstruction review is read-only');
+                console.log('M3E_MIGRATED_DRAFT_RECONSTRUCTION',JSON.stringify({...evidence,sourceUnchanged:true,readOnly:true}));
+            }
             const navigation=await page.evaluate(async()=>{
                 const {inspectOriginalNavigation}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
                 return inspectOriginalNavigation(document);

@@ -27,8 +27,13 @@ export async function reviewMigratedConstruction(workspace,{planId,expectedWorks
             plan.preferences.reviewedDoseBounds?.length||plan.preferences.reviewedStrengthContinuity)
             return fail('MIGRATED_PLAN_REQUIRES_DEDICATED_REVIEW');
         const archive=stage.archive,storage={getItem:k=>k==='wpb:v1'?archive.store:k==='wpb:live'?archive.live:null};
-        const captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog:LEGACY_EXERCISES});
-        if(captured.status!=='legacy_app_source_ready'||captured.packet.rawFingerprint!==stage.inventory.rawFingerprint)
+        // The verified materialization already bound the exact original
+        // draft archive consent. Reuse only those reviewed IDs; do not
+        // read or regenerate the unsaved edits as the source prescription.
+        const captured=await captureLegacyAppSource(storage,{sourceId:result.sourceId,kind:result.kind,baseCatalog:LEGACY_EXERCISES,
+            archiveDraftIds:stage.batch.archivedDraftIds});
+        if(captured.status!=='legacy_app_source_ready'||captured.packet.rawFingerprint!==stage.inventory.rawFingerprint||
+            captured.sourceFingerprint!==result.sourceFingerprint)
             return fail('MIGRATED_SOURCE_ARCHIVE_UNRESOLVED');
         let mapping;
         if(restart){

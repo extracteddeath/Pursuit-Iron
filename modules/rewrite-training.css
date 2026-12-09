@@ -541,3 +541,32 @@
   .wpb-m3-actual-steppers{display:flex}
   .wpb-m3-actual-step-group{display:flex;flex:1 0 auto;justify-content:center}
 }
+
+/* Keep the complete-list affordance beside the quick rail rather than
+   consuming another 48px row before the logger. Open list is full width. */
+.wpb-m3-workout-nav{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px;min-width:0}
+#root .wpb .wpb-m3-workout-nav>nav{min-width:0;width:100%;margin:0}
+.wpb-m3-workout-nav>details{min-width:0;margin:0}
+.wpb-m3-workout-nav>details>summary{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:48px;min-width:80px;max-width:100%;padding:4px 6px;line-height:1.2;font-size:var(--pi-m3-type-label-medium-size);border-radius:var(--pi-m3-shape-medium);background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);cursor:pointer}
+.wpb-m3-workout-nav>details>summary small{font-size:var(--pi-m3-type-label-small-size)}
+.wpb-m3-workout-nav:has(>details[open]){grid-template-columns:minmax(0,1fr)}
+.wpb-m3-workout-nav>details[open]>summary{align-items:flex-start}
+.wpb-m3-workout-nav:not(:has(>details)){grid-template-columns:minmax(0,1fr)}
+/* Measure actual logger width, not viewport width (tablet lineup reduces it).
+   Only align the pair under its field when both 48px targets plus gaps fit. */
+.wpb-rewrite-workout-rows{container-type:inline-size}
+@container (min-width:448px){
+  .wpb-m3-actual-steppers{display:grid;grid-template-columns:var(--pi-logger-columns);gap:var(--pi-logger-gutter)}
+  .wpb-m3-actual-step-group:first-child{grid-column:3}
+  .wpb-m3-actual-step-group:nth-child(2){grid-column:4}
+  .wpb-m3-actual-step-group{display:grid;grid-template-columns:repeat(2,minmax(48px,1fr));justify-items:center;gap:4px}
+  .wpb-m3-actual-step-group>span{grid-column:1/-1;margin:0;text-align:center}
+  .wpb-m3-actual-steppers>p{grid-column:1/-1}
+}
+@container (max-width:447px){
+  .wpb-m3-actual-steppers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+  .wpb-m3-actual-step-group:first-child,.wpb-m3-actual-step-group:nth-child(2){grid-column:auto}
+  .wpb-m3-actual-step-group{display:grid;grid-template-columns:repeat(2,minmax(48px,1fr));justify-items:center;gap:4px}
+  .wpb-m3-actual-step-group>span{grid-column:1/-1;margin:0;text-align:center}
+  .wpb-m3-actual-steppers>p{grid-column:1/-1}
+}

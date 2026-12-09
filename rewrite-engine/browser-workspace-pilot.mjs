@@ -2844,6 +2844,105 @@ export async function runBrowserWorkspacePilot(){
         const finalAuto=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(finalAuto,await store.read()),'automatic swap and reconstructed recipe survive cold reopen');
+        // Independent real issued barbell session, after all existing
+        // acceptance and cold-reopen checks. Preserve prior history bytes.
+        const barBefore=await store.read(),barPrefs={name:'Physical bar fixture',focus:['chest'],includeWarmups:false};
+        const barPlanId='browser-physical-bar',barGymId='browser-physical-bar-gym';
+        const barConstruction={kind:'explicit',preferences:barPrefs,input:{
+            policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['barbell','bench','rack'],
+            excludedExerciseIds:[],allowBodyweight:false,
+            athleteDoseBounds:[{id:'direct.chest',min:3000,preferred:3000,max:3000,weight:3}],
+            phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
+                days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:1}],
+                visits:[{id:'upper:bench',exerciseId:'barbell_bench',dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,
+                    setupSeconds:60,activeSeconds:40,restSeconds:150,role:'hypertrophy_compound'}],
+                minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000}]}};
+        const barReview=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:barBefore.revision,targetPolicyVersion:'rewrite-v1',
+            newPlanId:barPlanId,preferences:barPrefs,construction:barConstruction,calendar:{},recordConstructionRecipe:true});
+        check(barReview.status==='operation_review','physical bar plan review '+JSON.stringify(barReview).slice(0,3000));
+        check((await controller.acceptPlan(barReview,{accepted:true,fingerprint:barReview.approvalFingerprint},'physical-bar-create')).status==='transaction_committed','physical bar plan committed');
+        let bw=await store.read();
+        const inventory={kind:'barbell',unit:'lb',barWeight:35,platePairs:[{weight:25,pairs:1},{weight:5,pairs:2}]};
+        const barGym={id:barGymId,label:'Verified 35 lb bar gym',active:true,equipment:['barbell','bench','rack'],
+            stocks:[{id:'physical-bar',label:'Verified 35 lb bar',inventory}],
+            movements:[{exerciseId:'barbell_bench',defaultId:'physical-bench',variants:[{id:'physical-bench',label:'Physical bench',
+                active:true,stockId:'physical-bar',attachments:['none'],defaultAttachmentId:'none'}]}]};
+        const br={operationId:'physical-bar-gym',expectedWorkspaceRevision:bw.revision,expectedRegistryRevision:bw.gymRegistry.revision,
+            defaultGymId:bw.gymRegistry.defaultGymId,gyms:[...bw.gymRegistry.gyms,barGym]};
+        const gr=await controller.reviewGyms(br);check(gr.status==='gym_registry_review','physical bar gym review');
+        check((await controller.saveGyms({request:br,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','physical bar gym commit');
+        bw=await store.read();
+        const latest=Math.max(...bw.coachingReceipts.map(r=>r.completedAt).filter(Number.isFinite));
+        const barDay=new Date(Math.floor(latest/86400000)*86400000+86400000).toISOString().slice(0,10),barWall=Date.parse(barDay+'T15:00Z');
+        const barClock={timebaseId:'physical-bar-clock',wallMs:barWall,elapsedMs:0};
+        let barSerial=0;
+        const barUI=createTrainingScreenSession(controller,{today:()=>barDay,clock:()=>barClock,newId:()=> 'physical-bar-ui-'+(++barSerial)});
+        await barUI.select(barPlanId);bw=await store.read();
+        const bp=bw.plans.find(p=>p.id===barPlanId),bn=calendarToday(bp,barDay).next,be=bp.weeks[0].sessions[0].exercises[0];
+        const bb=await controller.reviewGymBinding({gymId:barGymId,slotId:be.slotId,exerciseId:be.exerciseId,equipmentInstanceId:'physical-bench'});
+        check(bb.status==='gym_binding_ready'&&bb.binding.gymId===barGymId,'exact physical bar binding');
+        const bs={expectedWorkspaceRevision:bw.revision,expectedPlanRevision:bp.revision,planId:bp.id,sessionId:bn.id,today:barDay,
+            workoutId:'physical-bar-workout',issuedAt:barWall,equipment:[{...bb.binding,calibrationLoad:95}],clockSample:barClock};
+        const bpreview=await controller.reviewStart(bs);check(bpreview.status==='workout_start_review'&&same(bw,await store.read()),'physical bar issuance review');
+        check((await controller.start(bs)).status==='training_ready','physical bar actual workout issued');
+        const barIssued=await store.read();
+        check(same(barIssued.finishedWorkouts,barBefore.finishedWorkouts)&&same(barIssued.coachingReceipts,barBefore.coachingReceipts),'physical fixture preserves prior history');
+        const entry=await barUI.read();check(same(entry.view.actualEntryStock.bySlotId[be.slotId].plateInventory,inventory),'actual issued physical stock projection');
+        // Stub only the OS capability. Exercise the actual Workout route and
+        // preference, not a directly invoked lifecycle helper.
+        const wakeDescriptor=Object.getOwnPropertyDescriptor(navigator,'wakeLock'),visibilityDescriptor=Object.getOwnPropertyDescriptor(document,'visibilityState');
+        const oldPref=localStorage.getItem('wpb:keep-awake'),wake={requests:0,releases:0,active:0};let hidden=false;
+        Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>hidden?'hidden':'visible'});
+        Object.defineProperty(navigator,'wakeLock',{configurable:true,value:{request:async type=>{
+            check(type==='screen','screen lock only');wake.requests++;wake.active++;
+            const sentinel=Object.assign(new EventTarget(),{released:false,release:async()=>{if(sentinel.released)return;sentinel.released=true;wake.active--;wake.releases++;sentinel.dispatchEvent(new Event('release'));}});
+            return sentinel;
+        }}});
+        localStorage.setItem('wpb:keep-awake','1');
+        const bh=document.createElement('div');document.body.append(bh);const rootBar=createRoot(bh);
+        const waitBar=async(fn,msg)=>{const end=performance.now()+10000;while(performance.now()<end){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+bh.textContent.slice(-3000));};
+        const barButton=t=>[...bh.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
+        try{
+            rootBar.render(createElement(RewriteTrainingScreen,{session:barUI}));
+            const resume=await waitBar(()=>bh.querySelector('[data-rewrite-page="Workout"]')||barButton('Resume workout'),'physical workout mount');
+            if(resume.tagName==='BUTTON')resume.click();
+            const row=await waitBar(()=>bh.querySelector('[data-row-id][data-active="1"]'),'actual physical bar row');
+            await waitBar(()=>wake.active===1,'actual wake lock acquired');
+            const input=row.querySelector('input[name="load"]');
+            const typeLoad=value=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
+            typeLoad('100');
+            const strip=await waitBar(()=>row.querySelector('[data-inline-plate-status="closest"][data-inline-plate-load="95"]'),'actual typed load preview');
+            check(strip.textContent.includes('105 lb'),'closest and upper verified load');
+            strip.click();
+            const field=await waitBar(()=>bh.querySelector('#calculator-target:not(:disabled)'),'contextual physical calculator');
+            check(field.value==='100'&&bh.querySelector('[data-load-result="closest"]')?.textContent.includes('95 lb'),'same actual draft and inventory in calculator');
+            (await waitBar(()=>bh.querySelector('[aria-label="Close Calculators"]'),'close actual calculator')).click();
+            await waitBar(()=>!bh.querySelector('.wpb-loading-calculator'),'calculator closed');
+            check(input.value==='100','calculator preserves exact draft');
+            typeLoad('95');await waitBar(()=>row.querySelector('[data-inline-plate-status="exact"][data-inline-plate-load="95"]'),'actual exact load');
+            row.querySelector('[aria-label="Increase load"]').click();
+            await waitBar(()=>input.value==='105'&&row.querySelector('[data-inline-plate-status="exact"][data-inline-plate-load="105"]'),'stepper updates inline plates');
+            hidden=true;document.dispatchEvent(new Event('visibilitychange'));await waitBar(()=>wake.active===0,'hidden releases lock');
+            hidden=false;document.dispatchEvent(new Event('visibilitychange'));await waitBar(()=>wake.active===1&&wake.requests===2,'visible reacquires lock');
+            bh.querySelector('[data-workout-header-control="options"]').click();
+            (await waitBar(()=>bh.querySelector('[data-workout-keep-awake]:not(:disabled)'),'actual keep awake control')).click();
+            await waitBar(()=>wake.active===0&&localStorage.getItem('wpb:keep-awake')==='0','off preference releases');
+            (await waitBar(()=>bh.querySelector('[data-workout-keep-awake]:not(:disabled)'),'enable wake lock')).click();
+            await waitBar(()=>wake.active===1&&localStorage.getItem('wpb:keep-awake')==='1','on preference reacquires');
+            bh.querySelector('[data-workout-header-control="leave"]').click();
+            await waitBar(()=>wake.active===0&&bh.querySelector('[data-rewrite-page="Home"]'),'leaving workout releases');
+            (await waitBar(()=>barButton('Resume workout'),'resume physical workout')).click();
+            await waitBar(()=>wake.active===1&&bh.querySelector('[data-rewrite-page="Workout"]'),'resumed workout reacquires');
+            check(same(barIssued,await store.read()),'actual plate calculations and wake lifecycle never change training storage');
+            console.log('M3E_PHYSICAL_PLATE_WORKOUT',JSON.stringify({issued:true,inventory:true,typedDraft:true,calculator:true,stepper:true,readOnly:true}));
+            console.log('M3E_WORKOUT_WAKE_LOCK',JSON.stringify({acquire:true,hiddenRelease:true,visibleReacquire:true,off:true,on:true,leave:true,resume:true,deviceOnly:true,readOnly:true}));
+        }finally{
+            rootBar.unmount();bh.remove();
+            if(wakeDescriptor)Object.defineProperty(navigator,'wakeLock',wakeDescriptor);else delete navigator.wakeLock;
+            if(visibilityDescriptor)Object.defineProperty(document,'visibilityState',visibilityDescriptor);else delete document.visibilityState;
+            if(oldPref===null)localStorage.removeItem('wpb:keep-awake');else localStorage.setItem('wpb:keep-awake',oldPref);
+        }
+        check(wake.active===0,'unmount releases wake lock');
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');

@@ -220,7 +220,7 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
                     action('Save reviewed definition',async()=>{await onAccept();setMode(null);},busy,'primary'),
                     action('Cancel definition review',onCancel,busy,'text'))));
 }
-function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal}){
+function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,onOpenHistory,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
     const exclusions=Array.isArray(plan?.preferences?.excludedExerciseIds)?plan.preferences.excludedExerciseIds:null;
@@ -311,6 +311,8 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                         'data-library-performance-scope':true,onChange:event=>onReadPerformance(event.target.value||null)},
                         h('option',{value:''},'Choose gym, machine and attachment'),
                         scopes.map(s=>h('option',{key:s.id,value:s.id},s.gymId+' / '+s.equipmentInstanceId+' / '+s.attachmentId+' · '+s.unit)))),
+                lastVerified.has(detail)&&onOpenHistory&&action('View completed workouts for this exercise',()=>onOpenHistory(detail),busy||!!goalReview,'tonal',{'data-library-open-history':detail}),
+                lastVerified.has(detail)&&onOpenHistory&&h('p',{className:'wpb-rewrite-support'},'Opens all matching completed workouts across dates, programs and equipment. Exact equipment records above remain separate.'),
                 selected?.lastVerifiedAt&&h('p',{'data-library-scope-latest-exposure':selected.lastVerifiedAt},'Latest on this equipment: '+(dateLabel(selected.lastVerifiedAt)??'Date unavailable')),
                 selected&&h('div',{'data-library-verified-records':true},
                     h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(performance.records).filter(([key])=>['heaviestLoad','estimated1RM','totalReps','workingSets'].includes(key)).map(([key,r])=>
@@ -3225,7 +3227,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage('Exercise feedback saved.');}
     });
-    const changePage=(name,focus=null)=>{
+    const changePage=(name,focus=null,historyMovement=null)=>{
         setSettingsFocus(focus);
         setLibraryOpen(false);setLibraryQuery('');setLibraryMode('all');setLibraryStatus('all');setCalculator(null);
         setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
@@ -3236,7 +3238,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             // rows or infer that a replaced archive has the same references.
             const prior=history;
             setHistory(null);
-            void loadHistory(prior?.offset??0,prior?.archive?.offset??0,prior?.filter??{},prior?.archive?.programId??'');
+            void loadHistory(historyMovement?0:prior?.offset??0,prior?.archive?.offset??0,historyMovement?{exerciseId:historyMovement}:prior?.filter??{},prior?.archive?.programId??'');
         }
         if(['Progress','Lifts','Volume'].includes(name)&&screen){setDashboard(null);void loadDashboard(null,name==='Volume');}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
@@ -3595,7 +3597,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             goalReview:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision&&profileChange.proposal.request.event.type==='exercise_goal'?profileChange:null,
             onReviewGoal:screen?(value,previous)=>reviewProfileChange('exercise_goal',value,previous):null,
             onAcceptGoal:acceptExerciseGoal,onCancelGoal:()=>setProfileChange(null),
-            onReadPerformance:screen?scope=>{setProfileChange(null);void loadDashboard(scope);}:null,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
+            onReadPerformance:screen?scope=>{setProfileChange(null);void loadDashboard(scope);}:null,onOpenHistory:screen?exerciseId=>{if(!busy)changePage('History',null,exerciseId);}:null,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
         message&&h('p',{role:'status'},message),
         draftStorageIssue&&(page==='Program'||page==='Home'&&screen?.library?.length===0)&&h('p',{role:'status'},draftStorageIssue),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),

@@ -1252,6 +1252,28 @@ try{
                 await click('Open exact exercise notes');await visible('[data-library-saved-note]');
                 assert.deepEqual(await snapshot(),notesAfter);
                 console.log('M3E_ARCHIVED_NOTE_INVENTORY',JSON.stringify({exactCounts:true,unmatchedVisible:true,unmatchedAssignmentRefused:true,matchedNavigation:true,sourceUnchanged:true}));
+                await visible('[data-copy-original-setup]');await click('Copy original setup to draft');await visible('[data-setup-draft]');
+                const originalSetup=Object.entries(noteSource.exSetup[exerciseId]).map(([key,value])=>({key,value}));
+                assert.deepEqual(await page.$eval('[data-setup-field]',els=>els.map(el=>({key:el.querySelectorAll('input')[0].value,value:el.querySelectorAll('input')[1].value}))),originalSetup);
+                await click('Review setup cues');await visible('[data-setup-review]');assert.deepEqual(await snapshot(),notesAfter);
+                await click('Cancel setup review');await page.waitForSelector('[data-setup-review]',{hidden:true});
+                await click('Discard setup draft');assert.deepEqual(await snapshot(),notesAfter);
+                await click('Copy original setup to draft');await click('Review setup cues');await visible('[data-setup-review]');
+                await click('Confirm setup cues');await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&!document.querySelector('[data-setup-review]'));
+                const setupSaved=await snapshot(),setupEvent=setupSaved.workspace.profileEvents.at(-1);
+                assert.equal(setupEvent.type,'exercise_setup');assert.deepEqual(setupEvent.value,{exerciseId,fields:originalSetup});
+                const protectedSetup=({revision,profileEvents,...rest})=>rest;
+                assert.deepEqual(protectedSetup(setupSaved.workspace),protectedSetup(notesAfter.workspace));
+                assert.equal(setupSaved.raw,notesAfter.raw);assert.equal(setupSaved.fence,notesAfter.fence);
+                await page.goto(origin+'/startup/index.html',{waitUntil:'load'});await visible('[data-rewrite-app-shell]');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                assert.deepEqual(await snapshot(),setupSaved);
+                await navigate(page,'Exercises');await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await visible('[data-saved-exercise-setup]');
+                assert.deepEqual(await page.$eval('[data-saved-exercise-setup] div',els=>els.map(el=>({key:el.querySelector('dt').textContent,value:el.querySelector('dd').textContent}))),originalSetup);
+                assert.deepEqual(await snapshot(),setupSaved);
+                console.log('M3E_EXERCISE_SETUP_CUES',JSON.stringify({exactOriginalFields:true,review:true,cancel:true,discard:true,confirmed:true,coldReplay:true,protectedWorkspace:true,sourceUnchanged:true}));
 
                 // The original records are actual migrated archive bytes, not
                 // fixtures inserted into replacement-engine performance.

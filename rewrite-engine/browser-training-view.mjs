@@ -23,6 +23,7 @@ import {OriginalLibraryFilters,OriginalLibraryRows,OriginalLibraryEmpty,Original
 import {PlateCalcSheet} from '../modules/loading-calculator.js';
 import {SessionChoiceDialog} from '../modules/session-choice-dialog.js';
 import {GlobalSearchSheet} from '../modules/global-search.js';
+import {validExerciseSetupFields} from './training-profile.mjs';
 import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {holdWorkoutScreenAwake,readKeepAwakePreference,writeKeepAwakePreference,screenWakeLockSupported} from '../modules/mobile-lifecycle.js';
@@ -223,7 +224,7 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
                     action('Save reviewed definition',async()=>{await onAccept();setMode(null);},busy,'primary'),
                     action('Cancel definition review',onCancel,busy,'text'))));
 }
-function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy,requestedDetail,noteDashboard,onLoadNotes,onSaveNote}){
+function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy,requestedDetail,noteDashboard,onLoadNotes,onSaveNote,setups,setupReview,onReviewSetup,onAcceptSetup,onCancelSetup}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
     useEffect(()=>{if(requestedDetail?.exerciseId)setDetail(requestedDetail.exerciseId);},[requestedDetail]);
@@ -294,6 +295,8 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                 exclusions?.includes(detail)&&h(UiTag,null,'Excluded by selected plan'),
                 h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role))))),
             h(ExerciseLibraryNotes,{key:detail,exerciseId:detail,dashboard:noteDashboard?.exerciseId===detail?noteDashboard:null,busy,locked:goalLocked||profileReviewBusy,onLoad:()=>onLoadNotes(detail),onSave:choices=>onSaveNote(detail,choices)}),
+            setups&&h(ExerciseSetupEditor,{key:detail+':'+(setups.find(x=>x.exerciseId===detail)?.eventId??'new'),exerciseId:detail,saved:setups.find(x=>x.exerciseId===detail),archived:noteDashboard?.exerciseId===detail?noteDashboard.archived?.setup:null,
+                busy,locked:goalLocked||!!(profileReviewBusy&&!setupReview),review:setupReview?.proposal.request.event.value.exerciseId===detail?setupReview:null,onReview:onReviewSetup,onAccept:onAcceptSetup,onCancel:onCancelSetup}),
             plan&&section('Upcoming program use',h('div',{'data-library-planned-usage':true},
                 h('p',null,'Exact saved unissued workouts in the selected program; prescribed working sets, not logged actuals.'),
                 h('dl',{className:'wpb-rewrite-review-metrics','data-library-planned-summary':true,
@@ -2104,6 +2107,34 @@ function ArchivedNoteInventory({inventory:d,busy,onLoad,onOpen}){
             h('div',null,action('Previous original note page',()=>onLoad({offset:Math.max(0,d.offset-d.limit),query:d.query,filter:d.filter}),busy||d.offset===0,'text'),
                 action('Next original note page',()=>onLoad({offset:d.offset+d.limit,query:d.query,filter:d.filter}),busy||!d.hasMore,'text')))));
 }
+function ExerciseSetupEditor({exerciseId,saved,archived,busy,locked,review,onReview,onAccept,onCancel}){
+    const [draft,setDraft]=useState(null);
+    const current=saved?.fields??[],editing=draft!==null;
+    const proposed=review?.proposal.request.event.value.fields;
+    const changed=editing&&JSON.stringify(draft)!==JSON.stringify(current);
+    const available=!saved&&Array.isArray(archived)&&archived.length>0&&validExerciseSetupFields(archived);
+    const blocked=busy||locked||!!review;
+    const update=(i,k,v)=>setDraft(old=>old.map((f,j)=>j===i?{...f,[k]:v}:f));
+    const reviewDraft=()=>{if(changed&&validExerciseSetupFields(draft))onReview({exerciseId,fields:draft},saved?.eventId??null);};
+    return section('Exercise setup cues',h('div',{'data-exercise-setup':exerciseId},
+        h('p',{className:'wpb-rewrite-support'},'Saved setup reminders follow this exercise across workouts. Verify them against the actual machine. They never assign equipment or change weights.'),
+        h('dl',{'data-saved-exercise-setup':true},current.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value)))),
+        !current.length&&h('p',null,'No saved setup cues.'),
+        !editing&&!review&&action('Edit setup cues',()=>setDraft(current.map(f=>({...f}))),blocked,'tonal'),
+        available&&!editing&&!review&&action('Copy original setup to draft',()=>setDraft(archived.map(f=>({...f}))),blocked,'tonal',{'data-copy-original-setup':true}),
+        editing&&h('form',{'data-setup-draft':true,onSubmit:e=>{e.preventDefault();reviewDraft();}},
+            draft.map((f,i)=>h('div',{key:i,'data-setup-field':i},
+                h('label',null,'Setup field '+(i+1),h(UiField,{value:f.key,maxLength:160,disabled:blocked,onChange:e=>update(i,'key',e.target.value)})),
+                h('label',null,'Setup value '+(i+1),h(UiField,{value:f.value,maxLength:4000,disabled:blocked,onChange:e=>update(i,'value',e.target.value)})),
+                action('Remove setup field '+(i+1),()=>setDraft(old=>old.filter((_,j)=>j!==i)),blocked,'text'))),
+            action('Add setup field',()=>setDraft(old=>[...old,{key:'',value:''}]),blocked||draft.length>=32,'tonal',{type:'button'}),
+            action('Review setup cues',undefined,blocked||!changed||!validExerciseSetupFields(draft),'primary',{type:'submit'}),
+            action('Discard setup draft',()=>setDraft(null),blocked,'text',{type:'button'})),
+        review&&h('div',{'data-setup-review':true},
+            h('p',null,'Review saved setup reminders. No equipment assignment, inventory, prescriptions or completed work will change.'),
+            proposed.length?h('dl',null,proposed.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value)))):h('p',null,'Remove all saved setup cues.'),
+            action('Confirm setup cues',onAccept,busy,'primary'),action('Cancel setup review',onCancel,busy,'text'))));
+}
 function ExerciseLibraryNotes({exerciseId,dashboard:d,busy,locked,onLoad,onSave}){
     const [draft,setDraft]=useState(null);
     useEffect(()=>{setDraft(null);},[d?.workspaceRevision]);
@@ -3864,6 +3895,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             performance:dashboard?.workspaceRevision===screen?.workspaceRevision?dashboard:null,
             goalLocked:!!screen?.selectionLocked,
             favorites:screen?.exerciseFavorites,profileReviewBusy:!!profileChange,
+            setups:screen?.exerciseSetups,setupReview:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision&&profileChange.proposal.request.event.type==='exercise_setup'?profileChange:null,
+            onReviewSetup:screen?(value,previous)=>reviewProfileChange('exercise_setup',value,previous):null,onAcceptSetup:acceptProfileChange,onCancelSetup:()=>setProfileChange(null),
             noteDashboard:exerciseNotes?.workspaceRevision===screen?.workspaceRevision?exerciseNotes:null,onLoadNotes:loadExerciseNotes,onSaveNote:saveExerciseNote,
             favoriteReview:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision&&profileChange.proposal.request.event.type==='exercise_favorite'?profileChange:null,
             onReviewFavorite:screen?(value,previous)=>reviewProfileChange('exercise_favorite',value,previous):null,
@@ -4400,6 +4433,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const issued=workoutExerciseBySlot(active,row.identity.slotId);
                 const firstSlot=visibleRows.find(r=>r.identity.slotId===row.identity.slotId)?.id===row.id;
                 const notes=firstSlot?(screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===id):[];
+                const setupCues=firstSlot?(screen.exerciseSetups??[]).find(s=>s.exerciseId===id)?.fields??[]:[];
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
                 const warmupContext=firstSlot?manualWarmupContext(active,row.identity.slotId):null;
                 const warmupStock=screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId];
@@ -4433,6 +4467,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h(InlineWorkoutHistory,{entry:workoutHistory,busy,onClose:()=>setWorkoutHistory(null),onPage:offset=>openInlineWorkoutHistory(row,offset)}),
                     firstSlot&&warmupContext&&warmupEditor?.workoutId===active.workoutId&&warmupEditor.slotId===row.identity.slotId&&
                         h(ManualWarmupPanel,{context:warmupContext,stock:warmupStock,busy,onChange:editManualWarmup,onClose:()=>setWarmupEditor(null)}),
+                    firstSlot&&setupCues.length>0&&h('details',{'data-workout-setup-cues':id},h('summary',null,'Saved setup cues'),h('p',{className:'wpb-rewrite-support'},'Exercise reminders only; verify the actual equipment.'),h('dl',null,setupCues.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value))))),
                     firstSlot&&notes.length>0&&h('div',{'data-workout-exercise-notes':id},
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text)))),

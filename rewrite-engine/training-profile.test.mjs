@@ -216,3 +216,24 @@ test('custom exercise definitions are revision-bound durable reference records, 
     const unstar=await apply(favorite('personal-unstar','custom:favorite',false,'personal-star'));assert.equal(unstar.status,'profile_event_ready');w=unstar.workspace;
     assert.equal((await apply(favorite('personal-restar','custom:favorite',true,'personal-unstar'))).reason,'EXERCISE_FAVORITE_REFERENCE_REQUIRED');
 });
+
+ test('structured exercise setup cues are revision-bound metadata and never change physical loading or workout data',async()=>{
+    let w=structuredClone(initial);
+    const make=(id,previous,exerciseId,fields)=>event(id,'exercise_setup','2026-12-01',previous,{exerciseId,fields});
+    const apply=e=>applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:e});
+    const fields=[{key:'seat',value:' 4 '},{key:'retired_field',value:'Original marker'}];
+    assert.equal((await apply(make('unknown',null,'retired-id',fields))).reason,'EXERCISE_SETUP_REFERENCE_REQUIRED');
+    assert.equal((await apply(make('dup',null,'db_curl',[fields[0],fields[0]]))).reason,'INVALID_EXERCISE_SETUP');
+    assert.equal((await apply(make('empty',null,'db_curl',[]))).reason,'INVALID_EXERCISE_SETUP');
+    const first=make('setup-1',null,'db_curl',fields),saved=await apply(first);
+    assert.equal(saved.status,'profile_event_ready');w=saved.workspace;
+    assert.deepEqual(readTrainingProfile(w,date('2026-12-02')).exerciseSetups,[{exerciseId:'db_curl',fields,eventId:'setup-1'}]);
+    assert.equal((await apply(first)).status,'profile_already_applied');
+    assert.equal((await apply(make('same','setup-1','db_curl',fields))).reason,'INVALID_EXERCISE_SETUP');
+    assert.equal((await apply(make('stale',null,'db_curl',[]))).reason,'INVALID_EXERCISE_SETUP');
+    assert.equal((await applyProfileEvent({...w,activeWorkout:{id:'w'}},{expectedWorkspaceRevision:w.revision,event:make('locked','setup-1','db_curl',[])})).reason,'EXERCISE_SETUP_ACTIVE_WORKOUT_LOCK');
+    const edited=await apply(make('setup-2','setup-1','db_curl',[{key:'seat',value:'5'}]));assert.equal(edited.status,'profile_event_ready');w=edited.workspace;
+    const cleared=await apply(make('setup-3','setup-2','db_curl',[]));assert.equal(cleared.status,'profile_event_ready');w=cleared.workspace;
+    assert.deepEqual(trainingProfileIndex(JSON.parse(JSON.stringify(w.profileEvents))).exerciseSetups,[{exerciseId:'db_curl',fields:[],eventId:'setup-3'}]);
+    assert.deepEqual(w.history,initial.history);assert.deepEqual(w.plans,initial.plans);
+});

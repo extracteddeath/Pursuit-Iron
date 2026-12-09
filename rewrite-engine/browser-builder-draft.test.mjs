@@ -365,6 +365,19 @@ test('native finite wave controller reviews four real completed predecessor work
     assert.notEqual((await pc.reviewNativeWaveAppend({...args,choices:[{slotId,increment:100}]})).status,'operation_review');
     assert.deepEqual(w,before);
     const {nativeWaveForecast,...canonical}=r;
+    const {fingerprint}=await import('./plan-operations.mjs');
+    const direct={operation:'renew_531_wave',expectedWorkspaceRevision:w.revision,sourcePlanId:planId,expectedPlanRevision:w.plans[0].revision,
+        targetPolicyVersion:'rewrite-v1',wave:structuredClone(canonical.proposal.transition.request)};
+    for(const change of [q=>{q.constraints.weekDays[0][0].maximumSeconds+=600;},q=>{q.constraints.weekDays[0][0].maxBarbellVisits+=1;},
+        q=>{q.constraints.equipment.push('dumbbell');},q=>{q.constraints.catalog[0].name+=' changed';}]){
+        const tampered=structuredClone(direct);change(tampered.wave);
+        assert.equal((await reviewPlanOperation(w,tampered)).reason,'EXACT_SAVED_NATIVE_WAVE_CONSTRAINTS_REQUIRED');
+        const forged=structuredClone(canonical);forged.proposal.transition.request=tampered.wave;
+        forged.approvalFingerprint=await fingerprint(forged.proposal);
+        assert.equal((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).reason,'EXACT_SAVED_NATIVE_WAVE_CONSTRAINTS_REQUIRED');
+    }
+    assert.deepEqual(w,before);
+    console.log('NATIVE_531_EXACT_CONSTRAINT_FENCE',JSON.stringify({duration:true,barbellCap:true,equipment:true,catalog:true,reviewRefused:true,forgedApprovalRefused:true,workspaceUnchanged:true}));
     await apply(canonical);assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
     const next=startScheduledWorkout(w,request(4));assert.equal(next.status,'training_ready',JSON.stringify(next));
     assert.deepEqual(next.workspace.activeWorkout.rows.filter(x=>x.kind==='working').map(x=>x.target.load),f.weeks[0].targets.map(x=>x.load));

@@ -1438,6 +1438,27 @@ async function reviewProgramName(workspace,request,source){
     return envelopeReview(workspace,request,source,next,[{kind:'name',from:prior,to:q}],null,{programNameRequest:structuredClone(request),metadataOnly:true});
 }
 
+// Recipe-backed native waves must use the same exact saved constraints
+// and registered stock at review AND application. An input fingerprint
+// alone cannot authorize widening a day limit or changing the catalog.
+// The older separately reviewed legacy 5/3/1 transfer path has no native
+// construction recipe and retains its existing canonical contract.
+async function exactNativeWaveConstraints(workspace,plan,wave){
+    const recipe=plan.constructionRecipe;
+    if(recipe===undefined)return true;
+    try{
+        if(recipe.schemaVersion!==1||recipe.policyVersion!==plan.policyVersion||
+            recipe.catalogFingerprint!==await fingerprint(wave?.constraints?.catalog)||
+            recipe.preferencesFingerprint!==await fingerprint(plan.preferences)||
+            recipe.inputFingerprint!==await fingerprint(recipe.input))return false;
+        // The original execution fingerprint is deliberately not refreshed
+        // by this append. It cannot authorize generic reconstruction of a
+        // newly appended wave; the exact completed rows own this boundary.
+        const {native531WaveOptions}=await import('./browser-531-wave-options.mjs');
+        const options=native531WaveOptions(workspace,plan,wave.constraints.catalog);
+        return options.status==='native_wave_options_ready'&&same(options.constraints,wave.constraints);
+    }catch{return false;}
+}
 async function reviewPlanOperationOnce(workspace,request){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
@@ -1604,6 +1625,7 @@ async function reviewPlanOperationOnce(workspace,request){
         }
         if(op==='renew_531_wave'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('WAVE_RENEWAL_CANNOT_UPGRADE_ENGINE');
+            if(!await exactNativeWaveConstraints(workspace,source,request.wave))return fail('EXACT_SAVED_NATIVE_WAVE_CONSTRAINTS_REQUIRED');
             const reviewed=review531WaveAppend(workspace,source,request.wave);
             if(reviewed.status!=='wave_append_review')return fail('WAVE_APPEND_UNRESOLVED',reviewed);
             return await envelopeReview(workspace,request,source,reviewed.plan,
@@ -2484,6 +2506,7 @@ export async function applyPlanOperation(workspace,review,approval){
                         percentageRecalibrations:[...structuredClone(current.percentageRecalibrations??[]),...(reviewed.records??[reviewed.record])]}))
                     return fail('PERCENTAGE_RECALIBRATION_REVIEW_CHANGED');
             }else if(p.operation==='renew_531_wave'){
+                if(!await exactNativeWaveConstraints(workspace,current,p.transition?.request))return fail('EXACT_SAVED_NATIVE_WAVE_CONSTRAINTS_REQUIRED');
                 const reviewed=review531WaveAppend(workspace,current,p.transition?.request);
                 if(reviewed.status!=='wave_append_review'||!same(reviewed.plan,p.plan)||
                     !same(reviewed.reviews,p.transition.reviews)||!same(reviewed.appendedWeekIds,p.transition.appendedWeekIds))

@@ -4963,8 +4963,17 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,changed.length?changed.length+' exercise effort targets change for the next week.':'Prescribed effort targets are unchanged.'),
                     h('p',null,'Evidence: two completed training weeks. Recorded workouts are not changed.'),
                     h('ul',null,decision.evidenceWeekIds.map(id=>{const w=weeks.find(x=>x.id===id);return h('li',{key:id,'data-maintenance-evidence-week':true},'Week '+w.absoluteWeek+' · '+w.sessions.length+' completed workouts');})),
+                    h('details',null,h('summary',null,'Direct muscle volume by muscle'),
+                        h('ul',null,[...new Set([...priorDose.keys(),...newDose.map(t=>t.id)])].sort().map(id=>{
+                            const previous=priorDose.get(id)??0,proposed=newDose.find(t=>t.id===id)?.actual??0;
+                            return h('li',{key:id,'data-maintenance-direct-dose':id,'data-previous-milli-sets':previous,'data-proposed-milli-sets':proposed},
+                                label(id.slice(7).replaceAll('_',' '))+': '+previous/1000+' → '+proposed/1000+' direct sets');
+                        }))),
                     h('details',{open:true},h('summary',null,'Week '+next.absoluteWeek+' workout breakdown'),
-                        h('ul',null,next.sessions.map(s=>h('li',{key:s.dayId,'data-maintenance-day':true},label(s.intent??s.dayId)+' · '+s.exercises.length+' exercises · '+s.exercises.reduce((n,e)=>n+e.sets,0)+' working sets')))),
+                        next.sessions.map(s=>h('details',{key:s.dayId,'data-maintenance-day':true},
+                            h('summary',null,label(s.intent??s.dayId)+' · '+s.exercises.length+' exercises · '+s.exercises.reduce((n,e)=>n+e.sets,0)+' working sets'),
+                            h('ul',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-maintenance-exercise':e.slotId,'data-exercise-id':e.exerciseId,'data-working-sets':e.sets},
+                                exerciseName(e.exerciseId)+' · '+e.sets+' sets × '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest')))))),
                     changed.length>0&&h('details',null,h('summary',null,'Changed effort targets'),h('ul',null,changed.map(e=>h('li',{key:e.slotId},exerciseName(e.exerciseId)+' · '+label(next.sessions.find(s=>s.exercises.some(x=>x.slotId===e.slotId)).dayId)+' · '+before.get(e.slotId).prescription.rir+' → '+e.prescription.rir+' RIR')))));
             })(),
             visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},

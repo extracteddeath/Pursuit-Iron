@@ -319,12 +319,21 @@ export async function runHighVolumeOrdinaryBrowserPilot(){
             await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&reviewPanel(),'actual second maintenance review');
             check(reviewPanel().textContent.includes('120 → 120 working sets')&&reviewPanel().querySelectorAll('[data-maintenance-day]').length===5&&
                 reviewPanel().querySelectorAll('[data-maintenance-evidence-week]').length===2&&same(completed,await store.read()),'exact readable review and immutable workspace');
+            const prior=secondSource.weeks.at(-1),direct=prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')),
+                doseRows=[...reviewPanel().querySelectorAll('[data-maintenance-direct-dose]')];
+            check(doseRows.length===direct.length&&direct.every(t=>doseRows.some(n=>n.dataset.maintenanceDirectDose===t.id&&
+                Number(n.dataset.previousMilliSets)===t.actual&&Number(n.dataset.proposedMilliSets)===t.actual)),'exact direct muscle dose disclosure');
+            const detailRows=[...reviewPanel().querySelectorAll('[data-maintenance-exercise]')];
+            check(detailRows.length===30&&prior.sessions.every(s=>s.exercises.every(e=>detailRows.some(n=>
+                n.dataset.maintenanceExercise===e.slotId&&n.dataset.exerciseId===e.exerciseId&&Number(n.dataset.workingSets)===e.sets&&
+                n.textContent.includes('RIR')&&n.textContent.includes('rest')))),'exact thirty exercise prescriptions disclosed');
+            check(same(completed,await store.read()),'inspection remains read only');
         };
         await review();
         await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'actual cancellation');
         check(same(completed,await store.read()),'cancelled second renewal is read only');
         await review();
-        await click('Apply reviewed settings');
+        await click('Apply reviewed plan');
         await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&!host.querySelector('[data-settings-review]')&&
             [...host.querySelectorAll('button')].some(b=>b.textContent==='Undo last settings change'),'actual second renewal saved');
         const fourthWorkspace=await store.read(),fourthPlan=fourthWorkspace.plans[0],fourth=fourthPlan.weeks.at(-1),prior=secondSource.weeks.at(-1);
@@ -359,6 +368,6 @@ export async function runHighVolumeOrdinaryBrowserPilot(){
         store.close();store=await open();check(same(w,await store.read()),'cold second renewed completion exact');
         return {...first,chain:{actual:true,actualWorkouts:20,completedPredecessors:15,renewedCompletions:5,workingSets:[120,120,120,120],
             visits:30,exactRoster:true,directDoseRetained:true,twoReviewedDecisions:true,fullEvidenceWindows:true,actualCoachReview:true,
-            exactReviewDisclosure:true,cancel:true,commit:true,operations:secondOperations,exactScope:true,historyUnchanged:true,coldReplay:true}};
+            exactReviewDisclosure:true,exactDirectDoseDisclosure:true,exactExerciseDisclosure:true,cancel:true,commit:true,operations:secondOperations,exactScope:true,historyUnchanged:true,coldReplay:true}};
     }finally{unmount();store?.close();owner.release();}
 }

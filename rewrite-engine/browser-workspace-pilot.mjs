@@ -3514,6 +3514,122 @@ export async function runBrowserWorkspacePilot(){
                 const persisted=await fork.read();fork.close();fork=await openFork();
                 check(same(persisted,await fork.read())&&same(persisted.finishedWorkouts,before.finishedWorkouts)&&same(persisted.coachingReceipts,before.coachingReceipts),'event issuance cold replay and immutable prior actuals');
                 peakEventEvidence={actualConfig:true,exactChoices:true,cancel:true,clear:true,undo:true,metadataOnly:true,exactTimingPreview:true,missingRefused:true,wrongRefused:true,actualIssuance:true,mountedConsent:true,revocation:true,forecast:{actual:true,conflict:true,discard:true,readOnly:true},testReview:{actualRefusal:true,readOnly:true},coldReplay:true,historyUnchanged:true};
+                // Independently exercise a positive aligned event on a
+                // verified pre-event snapshot. The conflict fixture and
+                // main workspace remain unchanged. Only the actual
+                // scheduled runtime may create the finished workouts.
+                const alignedName=dbName+'-aligned',alignedRaw=JSON.stringify({schemaVersion:1,workspace:structuredClone(before),fingerprint:await fingerprint(before)});
+                await new Promise((resolve,reject)=>{const req=indexedDB.open(alignedName,1);
+                    req.onupgradeneeded=()=>req.result.createObjectStore('workspace');req.onerror=()=>reject(req.error);
+                    req.onsuccess=()=>{const db=req.result,tx=db.transaction('workspace','readwrite');
+                        tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('workspace').put(alignedRaw,'current');};});
+                const openAligned=()=>openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>{
+                    check(name===REWRITE_WORKSPACE_DB,'aligned event database name contract');return indexedDB.open(alignedName,version);
+                }},ownership:owner});
+                let aligned=await openAligned();
+                try{
+                    let ac=createBrowserTrainingController(aligned),aw=await aligned.read();
+                    check(same(aw,before),'aligned fork exact saved initial snapshot');
+                    const gymId='peak-aligned-gym',equipmentInstanceId='peak-aligned-bench',attachmentId='none',
+                        stock={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5};
+                    const gym={id:gymId,label:'Aligned peak verified stock',active:true,equipment:['barbell','bench','rack'],
+                        stocks:[{id:'peak-stock',label:'Verified half-pound increments',inventory:stock}],
+                        movements:[{exerciseId:'barbell_bench',defaultId:equipmentInstanceId,variants:[{id:equipmentInstanceId,label:'Aligned bench',active:true,stockId:'peak-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]}]};
+                    const gymRequest={operationId:'peak-aligned-register',expectedWorkspaceRevision:aw.revision,expectedRegistryRevision:aw.gymRegistry.revision,
+                        defaultGymId:aw.gymRegistry.defaultGymId,gyms:[...aw.gymRegistry.gyms,gym]};
+                    const gymReview=await ac.reviewGyms(gymRequest);
+                    check(gymReview.status==='gym_registry_review'&&same(aw,await aligned.read()),'aligned stock reviewed without writes');
+                    check((await ac.saveGyms({request:gymRequest,review:gymReview,approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}})).status==='gym_registry_update_ready','aligned exact stock registered');
+                    aw=await aligned.read();
+                    let alignedDate=barDay,alignedSerial=0;
+                    const makeAlignedSession=()=>createTrainingScreenSession(ac,{today:()=>alignedDate,clock:()=>({timebaseId:'aligned-peak-clock',wallMs:Date.parse(alignedDate+'T15:00Z'),elapsedMs:0}),newId:()=> 'peak-aligned-ui-'+(++alignedSerial)});
+                    let au=makeAlignedSession();
+                    const eventDate=addCalendarDays(barDay,18),trainingDates=[barDay,addCalendarDays(barDay,7),addCalendarDays(barDay,14)];
+                    const eventReview=await au.reviewPlanSettings({workspaceRevision:aw.revision,kind:'peak_event',
+                        peakEvent:{action:'set',blockId:choice.blockId,date:eventDate,kind:'strength_test',exerciseIds:['barbell_bench'],minimumRestDays:2}});
+                    check(eventReview.status==='operation_review'&&same(aw,await aligned.read()),'aligned event exact metadata review');
+                    check((await au.acceptPlanSettings({accepted:true,fingerprint:eventReview.approvalFingerprint})).status==='transaction_committed','aligned event committed');
+                    const alignedInitial=await aligned.read(),sourcePlan=alignedInitial.plans.find(p=>p.id===plan.id);
+                    const {reviewPeakEvent,reviewEventStrengthTest}=await import('./peak-event.mjs');
+                    const {restoreWorkout:restorePeakWorkout,workoutReceipts:peakReceipts}=await import('./session-runtime.mjs');
+                    const hypothesis=trainingDates.map((date,i)=>({sessionId:sourcePlan.calendar.entries[i].id,date}));
+                    const forecast=await au.readPeakForecast({workspaceRevision:alignedInitial.revision,forecast:hypothesis});
+                    check(forecast.status==='peak_event_review'&&forecast.state==='forecast_aligned'&&same(alignedInitial,await aligned.read()),'aligned forecast does not assign real dates');
+                    const completedIds=[];
+                    for(const [i,date] of trainingDates.entries()){
+                        alignedDate=date;aw=await aligned.read();
+                        const current=aw.plans.find(p=>p.id===plan.id),next=calendarToday(current,date).next;
+                        const session=current.weeks.find(w=>w.id===next.weekId).sessions.find(s=>s.dayId===next.dayId);
+                        check(session.exercises.length===1&&session.exercises[0].exerciseId==='barbell_bench','exact isolated peak fixture roster');
+                        const exercise=session.exercises[0],binding=await ac.reviewGymBinding({exerciseId:exercise.exerciseId,slotId:exercise.slotId,gymId,equipmentInstanceId,attachmentId});
+                        check(binding.status==='gym_binding_ready'&&same(binding.binding.inventory,stock),'exact registered peak stock');
+                        const start={expectedWorkspaceRevision:aw.revision,expectedPlanRevision:current.revision,planId:current.id,sessionId:next.id,
+                            today:date,workoutId:'peak-aligned-workout-'+i,issuedAt:Date.parse(date+'T15:00Z'),equipment:[{...binding.binding,...(i===0?{calibrationLoad:95}:{})}]};
+                        const reviewed=await ac.reviewStart(start);
+                        check(reviewed.status==='workout_start_review'&&!reviewed.request.peakEvent&&same(aw,await aligned.read()),'aligned workout preview '+JSON.stringify(reviewed).slice(0,2500));
+                        const issuedAligned=await ac.start(reviewed.request);
+                        check(issuedAligned.status==='training_ready'&&same(issuedAligned.workspace.activeWorkout.rows,reviewed.rows),'aligned actual issuance '+JSON.stringify(issuedAligned).slice(0,2000));
+                        aw=await aligned.read();
+                        const apply=async(type,extra={})=>{
+                            const active=aw.activeWorkout;
+                            const result=await ac.event({expectedWorkspaceRevision:aw.revision,today:date,event:{id:active.workoutId+':'+(active.revision+1),
+                                type,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,...extra}});
+                            check(result.status==='training_ready','aligned workout '+type+' '+JSON.stringify(result).slice(0,1800));aw=await aligned.read();
+                        };
+                        for(const r of [...aw.activeWorkout.rows]){
+                            check(r.kind==='working','fixture has ordinary working sets only');
+                            await apply('complete',{rowId:r.id,actual:{load:r.target.load,reps:r.target.reps,rir:r.target.rir,unit:stock.unit}});
+                        }
+                        await apply('finish');
+                        const finished=aw.finishedWorkouts.find(w=>w.workoutId===start.workoutId),replay=restorePeakWorkout(finished);
+                        check(replay.status==='session_ready'&&same(replay.state,finished)&&!aw.activeWorkout,'actual completed peak replay');
+                        const receipts=peakReceipts(replay.state),stored=aw.coachingReceipts.filter(r=>r.workoutId===start.workoutId);
+                        check(receipts.status==='receipts_ready'&&stored.length===receipts.receipts.length&&stored.length>0&&
+                            receipts.receipts.every(r=>stored.some(x=>same(x,r))),'actual exact coaching receipts');
+                        completedIds.push(start.workoutId);
+                    }
+                    const completed=await aligned.read(),completedPlan=completed.plans.find(p=>p.id===plan.id);
+                    check(completedPlan.weeks.every(w=>w.status==='completed')&&same(completedPlan.weeks.map(w=>w.sessions),sourcePlan.weeks.map(w=>w.sessions))&&
+                        same(completed.finishedWorkouts.slice(0,alignedInitial.finishedWorkouts.length),alignedInitial.finishedWorkouts)&&
+                        same(completed.coachingReceipts.slice(0,alignedInitial.coachingReceipts.length),alignedInitial.coachingReceipts),'actual aligned peak completed, earlier history and prescriptions unchanged');
+                    alignedDate=eventDate;
+                    const schedule=reviewPeakEvent({plan:completedPlan,today:eventDate});
+                    check(schedule.state==='planned_peak_completed'&&schedule.conflicts.length===0,'completed aligned taper '+JSON.stringify(schedule));
+                    const identity={exerciseId:'barbell_bench',slotId:schedule.lifts[0].productive.slotId,gymId,equipmentInstanceId,attachmentId};
+                    const asOf=Date.parse(eventDate+'T15:00Z'),expected=reviewEventStrengthTest({plan:completedPlan,today:eventDate,asOf,finishedWorkouts:completed.finishedWorkouts,identity,inventory:stock});
+                    check(expected.status==='event_strength_test_review'&&expected.target.reps===1&&expected.target.rir===2&&
+                        expected.referenceWorkouts.map(r=>r.workoutId).join('|')===completedIds.slice(1).join('|')&&
+                        expected.testAutomaticallyAuthorized===false&&expected.mayAutoApply===false,'canonical optional single '+JSON.stringify(expected).slice(0,3000));
+                    aligned.close();aligned=await openAligned();ac=createBrowserTrainingController(aligned);au=makeAlignedSession();
+                    check(same(completed,await aligned.read()),'completed peak cold replay exact');
+                    const actual=await au.readPeakStrengthTest({workspaceRevision:completed.revision,exerciseId:identity.exerciseId});
+                    check(same(actual,expected),'screen exact canonical optional test result '+JSON.stringify(actual).slice(0,3000));
+                    check((await au.readPeakStrengthTest({workspaceRevision:completed.revision,exerciseId:'unknown-lift'})).reason==='EXACT_TEST_LIFT_REQUIRED','wrong test lift refused');
+                    check((await au.readPeakStrengthTest({workspaceRevision:completed.revision-1,exerciseId:identity.exerciseId})).reason==='PEAK_EVENT_VIEW_STALE_OR_ACTIVE','stale test refused');
+                    root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'unmount conflicting fixture');
+                    root.render(createElement(RewriteTrainingScreen,{session:au}));
+                    await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                    const positivePanel=await wait(()=>host.querySelector('[data-peak-strength-test]'),'actual completed peak test panel');
+                    positivePanel.open=true;const positiveLift=positivePanel.querySelector('[data-peak-test-lift]');
+                    positiveLift.value=identity.exerciseId;positiveLift.dispatchEvent(new Event('change',{bubbles:true}));
+                    (await wait(()=>button('Review optional strength test'),'actual positive optional test review')).click();
+                    const positive=await wait(()=>positivePanel.querySelector('[data-peak-test-result="event_strength_test_review"]'),'positive canonical result mounted');
+                    const displayed=positive.querySelector('[data-peak-test-target]');
+                    check(displayed&&Number(displayed.dataset.peakTestTarget)===expected.target.load&&displayed.dataset.peakTestUnit===expected.target.unit&&
+                        Number(displayed.dataset.peakTestReps)===1&&Number(displayed.dataset.peakTestRir)===2&&
+                        same([...positive.querySelectorAll('[data-peak-test-source]')].map(e=>e.dataset.peakTestSource),expected.referenceWorkouts.map(r=>r.workoutId))&&
+                        positive.textContent.includes(gymId)&&positive.textContent.includes(equipmentInstanceId),'exact mounted stock target and source disclosure');
+                    check(same(completed,await aligned.read())&&!(await aligned.read()).activeWorkout,'optional test is never issued or logged');
+                    (await wait(()=>button('Close strength test review'),'close positive test')).click();
+                    await wait(()=>!positivePanel.querySelector('[data-peak-test-result]'),'positive test closed');
+                    check(same(completed,await aligned.read()),'positive test close immutable');
+                    peakEventEvidence.testReview.positive={actual:true,completedWorkouts:3,exactReceipts:true,registeredStock:true,matchingEquipment:true,adequateRest:true,
+                        canonicalTarget:expected.target,sourceWorkouts:expected.referenceWorkouts.map(r=>r.workoutId),coldReplay:true,staleRefused:true,wrongLiftRefused:true,closed:true,noIssuance:true,readOnly:true};
+                }finally{
+                    root.render(null);aligned.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(alignedName);
+                        req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('aligned peak fork cleanup blocked'));});
+                }
+                check(same(persisted,await fork.read()),'conflicting event fixture unchanged by aligned fixture');
                 console.log('M3E_PEAK_EVENT',JSON.stringify(peakEventEvidence));
             }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('peak fork cleanup blocked'));});}
             check(same(bw,await store.read()),'peak event fork retains original workspace');

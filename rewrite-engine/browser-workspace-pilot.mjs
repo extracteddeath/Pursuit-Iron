@@ -657,6 +657,36 @@ export async function runBrowserWorkspacePilot(){
                 await wait(()=>host.querySelector('[data-legacy-share-status="legacy_share_unresolved"]'),'tampered source refused');
                 check(same(final,await store.read()),'original inspection and refusal immutable workspace');
                 shareFileEvidence.legacyInspection={actual:true,exactSource:true,exactSlots:true,unknownRetained:true,missingPreserved:true,importBlocked:true,close:true,tamperRefused:true,readOnly:true};
+                // Complete a separate supported original source, keeping
+                // the unknown-source refusal and portable file proof above.
+                const supported={...raw,n:'Supported original fixture',d:[['Upper',[['db_curl',3,'8-12','2',90]],0]]};
+                const sb='j'+btoa(JSON.stringify(supported)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+                let sh=0x811c9dc5;for(let i=0;i<sb.length;i++){sh^=sb.charCodeAt(i);sh=Math.imul(sh,0x01000193)>>>0;}
+                const sc='PI2-'+sb+'-'+(sh%1679616).toString(36).padStart(4,'0');
+                setField(input,sc);
+                const db=host.querySelector('[data-share-equipment="dumbbell"]');if(!db.checked)db.click();
+                (await wait(()=>button('Inspect original PI2 code'),'inspect supported original')).click();
+                await wait(()=>host.querySelector('[data-legacy-share-status="legacy_share_decoded"]'),'supported decoded');
+                (await wait(()=>button('Map original prescriptions'),'open explicit mapping')).click();
+                const mp=await wait(()=>host.querySelector('[data-legacy-mapping]'),'actual mapping form');
+                const slot=mp.querySelector('[data-legacy-mapping-slot="0:0"]');slot.open=true;
+                check(!button('Review mapped original program'),'incomplete mapping refused');
+                const selectValue=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('change',{bubbles:true}));};
+                selectValue(mp.querySelector('[data-legacy-mapping-phase]'),'hypertrophy_accumulation');
+                for(const [key,value] of Object.entries({exerciseId:'db_curl',role:'hypertrophy_isolation',method:'double',loadingMode:'external_load'})){
+                    selectValue(slot.querySelector('[data-legacy-map-field="'+key+'"]'),value);
+                    await new Promise(r=>requestAnimationFrame(r));
+                }
+                setField(slot.querySelector('[data-legacy-map-field="activeSeconds"]'),'40');
+                setField(slot.querySelector('[data-legacy-map-field="setupSeconds"]'),'30');
+                (await wait(()=>button('Review mapped original program'),'complete explicit mapping')).click();
+                const review=await wait(()=>host.querySelector('[data-share-import-review]'),'audited original conversion review');
+                check(review.textContent.includes('1 weeks')&&review.textContent.includes('Dumbbell Curl')&&same(final,await store.read()),'actual reviewed conversion and immutable workspace');
+                (await wait(()=>button('Cancel share review'),'cancel mapped conversion')).click();
+                await wait(()=>!host.querySelector('[data-share-import-review]'),'conversion review cancelled');
+                check(same(final,await store.read()),'cancel leaves original and training unchanged');
+                shareFileEvidence.legacyMapping={actual:true,explicitFields:true,incompleteRefused:true,auditedReview:true,cancel:true,readOnly:true};
+
 
             }finally{root.unmount();host.remove();}
         }

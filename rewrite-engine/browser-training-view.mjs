@@ -1893,6 +1893,45 @@ function BackupSummary({summary}){
     return h('dl',null,Object.entries(summary).map(([key,value])=>h('div',{key},
         h('dt',null,label(key)),h('dd',null,typeof value==='boolean'?(value?'Yes':'No'):String(value)))));
 }
+// Each previously unrecorded prescription choice must be supplied explicitly.
+// This draft is not a compiled plan and cannot assign an unsupported ID.
+function LegacyShareMapping({source,busy,onReview}){
+    const slots=source.days.flatMap(d=>d.slots);
+    const [phase,setPhase]=useState(''),[values,setValues]=useState({});
+    const choices={exerciseId:[],role:['primary_strength','secondary_strength','hypertrophy_compound','hypertrophy_isolation'],
+        method:['double','dynamic','linear','ladder','e1rm'],loadingMode:['external_load','bodyweight']};
+    const required=s=>['exerciseId','role','method','loadingMode','activeSeconds','setupSeconds',...(s.rir===null?['rir']:[]),...(s.restSeconds===null?['restSeconds']:[]),...(s.linkedToNext?['transitionSeconds']:[])];
+    const limits={activeSeconds:[1,600],setupSeconds:[0,3600],rir:[0,10],restSeconds:[0,900],transitionSeconds:[5,120]};
+    const slotKey=s=>s.dayIndex+':'+s.slotIndex;
+    const valid=s=>required(s).every(k=>{
+        const x=values[slotKey(s)]?.[k];
+        if(x===undefined||x==='')return false;
+        if(k==='exerciseId')return s.canonicalCandidates.includes(x);
+        if(choices[k])return choices[k].includes(x);
+        const n=Number(x),[lo,hi]=limits[k];return Number.isSafeInteger(n)&&n>=lo&&n<=hi;
+    });
+    const complete=!!phase&&slots.length>0&&slots.every(valid);
+    const fieldName={exerciseId:'Current exercise',role:'Prescription role',method:'Progression method',loadingMode:'Loading mode',activeSeconds:'Active seconds per set',setupSeconds:'Setup seconds',rir:'Missing RIR',restSeconds:'Missing rest seconds',transitionSeconds:'Pair transition seconds'};
+    return h('div',{'data-legacy-mapping':true},
+        h('h4',null,'Explicit prescription mapping'),
+        h('p',null,'Choose all missing fields. The original sets, reps, recorded RIR, rest and pair links cannot be edited in this mapping. No unsupported exercise may be skipped.'),
+        h('label',null,'Training phase',h(UiField,{as:'select',value:phase,disabled:busy,'data-legacy-mapping-phase':true,onChange:e=>setPhase(e.target.value)},
+            h('option',{value:''},'Choose phase'),['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','maintenance'].map(x=>h('option',{key:x,value:x},label(x))))),
+        slots.map(s=>h('details',{key:slotKey(s),'data-legacy-mapping-slot':slotKey(s)},
+            h('summary',null,s.legacyExerciseId+' · '+(valid(s)?'Fields complete':'Needs review')),
+            !s.canonicalCandidates.length?h('p',{role:'status'},'No supported mapping. This original program cannot be imported without every slot resolved.'):
+                required(s).map(k=>{
+                    const value=values[slotKey(s)]?.[k]??'',opts=k==='exerciseId'?s.canonicalCandidates:choices[k];
+                    const update=e=>{const value=e.target.value;setValues(old=>({...old,[slotKey(s)]:{...old[slotKey(s)],[k]:value}}));};
+                    return h('label',{key:k},fieldName[k],opts?h(UiField,{as:'select',value,disabled:busy,'data-legacy-map-field':k,onChange:update},
+                        h('option',{value:''},'Choose explicitly'),opts.map(x=>h('option',{key:x,value:x},label(x)))):
+                        h(UiField,{type:'number',value,min:limits[k][0],max:limits[k][1],step:1,disabled:busy,'data-legacy-map-field':k,onChange:update}));
+                }))),
+        h('p',{role:'status','data-legacy-mapping-complete':String(complete)},slots.filter(valid).length+' of '+slots.length+' slots mapped'),
+        action('Review mapped original program',()=>onReview({sourceFingerprint:source.sourceFingerprint,phase,resolutions:slots.map(s=>({
+            dayIndex:s.dayIndex,slotIndex:s.slotIndex,...Object.fromEntries(required(s).map(k=>[k,choices[k]?values[slotKey(s)][k]:Number(values[slotKey(s)][k])]))
+        }))}),busy||!complete,'tonal'));
+}
 function ProgramSharePanel({session,screen,busy,run,onImported}){
     const plan=screen.view?.plan,revision=screen.workspaceRevision,locked=busy||screen.selectionLocked;
     const [kind,setKind]=useState('week'),[weekId,setWeekId]=useState(plan?.weeks[0]?.id??'');
@@ -1903,9 +1942,9 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
     const [includeWarmups,setIncludeWarmups]=useState(true),[minutes,setMinutes]=useState(60),[review,setReview]=useState(null);
     const exact=review?.proposal.workspaceRevision===revision,cycle=/^PI[45]-/.test(code.trim());
     const currentExport=exported?.revision===revision?exported:null;
-    const [legacyInspection,setLegacyInspection]=useState(null);
+    const [legacyInspection,setLegacyInspection]=useState(null),[legacyMappingOpen,setLegacyMappingOpen]=useState(false);
     const exactLegacy=legacyInspection?.revision===revision&&legacyInspection.code===code?legacyInspection.result:null;
-    const inspectLegacy=()=>{setLegacyInspection(null);run(()=>session.inspectLegacyProgramShare({workspaceRevision:revision,code}),result=>setLegacyInspection({revision,code,result}));};
+    const inspectLegacy=()=>{setLegacyInspection(null);setLegacyMappingOpen(false);setReview(null);run(()=>session.inspectLegacyProgramShare({workspaceRevision:revision,code}),result=>setLegacyInspection({revision,code,result}));};
     const [shareFile,setShareFile]=useState(null),[fileReading,setFileReading]=useState(false),[shareFileError,setShareFileError]=useState('');
     const fileGeneration=useRef(0);
     useEffect(()=>{fileGeneration.current++;setShareFile(null);setShareFileError('');setFileReading(false);return ()=>{fileGeneration.current++;};},[revision,screen.selectionLocked]);
@@ -1928,7 +1967,7 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
         }catch{if(request===fileGeneration.current)setShareFileError('Could not read the program share file.');}
         finally{if(request===fileGeneration.current)setFileReading(false);}
     };
-    const change=(setter,value)=>{setter(value);setReview(null);setLegacyInspection(null);};
+    const change=(setter,value)=>{setter(value);setReview(null);setLegacyInspection(null);setLegacyMappingOpen(false);};
     const toggle=(title,value,setter)=>h('label',null,h(UiField,{type:'checkbox',checked:value,disabled:locked,onChange:e=>change(setter,e.target.checked)}),title);
     return h('div',{'data-program-sharing':true},
         section('Share a program',h('div',null,
@@ -1981,10 +2020,14 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
                                 h('p',{'data-legacy-slot-rir':slot.rir??'missing','data-legacy-slot-rest':slot.restSeconds??'missing'},'RIR: '+(slot.rir??'Not recorded')+' · Rest: '+(slot.restSeconds===null?'Not recorded':slot.restSeconds+'s')),
                                 h('p',null,slot.primary?'Original primary exercise':'Original accessory',slot.linkedToNext?' · Linked to next exercise':''),
                                 h('p',{'data-legacy-slot-candidates':JSON.stringify(slot.canonicalCandidates)},slot.canonicalCandidates.length?'Exact catalog candidates: '+slot.canonicalCandidates.join(', '):'No verified catalog candidate. Mapping unresolved.')))))),
-                    action('Close original inspection',()=>setLegacyInspection(null),locked,'text'))),
+                    exactLegacy.status==='legacy_share_decoded'&&action('Map original prescriptions',()=>setLegacyMappingOpen(true),locked||legacyMappingOpen,'tonal'),
+                    exactLegacy.status==='legacy_share_decoded'&&legacyMappingOpen&&h(LegacyShareMapping,{key:exactLegacy.sourceFingerprint,source:exactLegacy,
+                        busy:locked||!!review||!Number.isSafeInteger(minutes)||minutes<5||minutes>240||!Number.isSafeInteger(repeatWeeks)||repeatWeeks<1||repeatWeeks>16,
+                        onReview:legacyMapping=>run(()=>session.reviewProgramShare({workspaceRevision:revision,code,repeatWeeks,equipment,allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds:minutes*60,legacyMapping}),result=>setReview(result.status==='operation_review'?result:null))}),
+                    action('Close original inspection',()=>{setLegacyInspection(null);setLegacyMappingOpen(false);setReview(null);},locked,'text'))),
             !cycle&&h('label',null,'Repeat shared week',h(UiField,{type:'number',min:1,max:16,value:repeatWeeks,disabled:locked,onChange:e=>change(setRepeatWeeks,Number(e.target.value))})),
             h('h4',null,'Available equipment'),
-            BUILDER_EQUIPMENT.map(e=>h('label',{key:e},h(UiField,{type:'checkbox',checked:equipment.includes(e),disabled:locked,
+            BUILDER_EQUIPMENT.map(e=>h('label',{key:e},h(UiField,{type:'checkbox',checked:equipment.includes(e),disabled:locked,'data-share-equipment':e,
                 onChange:event=>change(setEquipment,event.target.checked?[...equipment,e]:equipment.filter(x=>x!==e))}),label(e))),
             toggle('Allow bodyweight exercises',allowBodyweight,setAllowBodyweight),toggle('Allow supersets',allowSupersets,setAllowSupersets),
             toggle('Include warmups',includeWarmups,setIncludeWarmups),

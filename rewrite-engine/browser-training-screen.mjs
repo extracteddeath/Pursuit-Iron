@@ -151,20 +151,26 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(after.workspaceRevision!==workspaceRevision||after.selectionLocked)return refuse('SHARE_VIEW_STALE');
             return result;
         }),
-        reviewProgramShare:({workspaceRevision,code,repeatWeeks,equipment,allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds}={})=>exclusive(async()=>{
+        reviewProgramShare:({workspaceRevision,code,repeatWeeks,equipment,allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds,legacyMapping}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
                 current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('INACTIVE_SHARE_VIEW_REQUIRED');
             if(typeof code!=='string')return refuse('SHARE_CODE_REQUIRED');
             code=code.trim();
-            if(/^PI2-/i.test(code))return refuse('LEGACY_SHARE_MAPPING_REVIEW_REQUIRED');
-            const cycle=/^PI[45]-/.test(code);
-            if(!cycle&&!code.startsWith('PI3-'))return refuse('UNSUPPORTED_SHARE_CODE');
+            const legacy=/^PI2-/i.test(code),cycle=/^PI[45]-/.test(code);
+            if(legacy){
+                if(!legacyMapping||typeof legacyMapping.sourceFingerprint!=='string'||!Array.isArray(legacyMapping.resolutions))
+                    return refuse('LEGACY_SHARE_MAPPING_REVIEW_REQUIRED');
+                const original=await controller.decodeSharedWeek(code);
+                if(original.status!=='legacy_share_decoded'||original.sourceFingerprint!==legacyMapping.sourceFingerprint)
+                    return refuse('LEGACY_SHARE_SOURCE_MISMATCH');
+            }
+            if(!legacy&&!cycle&&!code.startsWith('PI3-'))return refuse('UNSUPPORTED_SHARE_CODE');
             const request={operation:cycle?'import_shared_cycle':'import_shared_week',expectedWorkspaceRevision:workspaceRevision,
                 targetPolicyVersion:'rewrite-v1',newPlanId:newId(),code,equipment:structuredClone(equipment),
                 allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds,calendar:{mode:'flexible'},
-                ...(!cycle?{repeatWeeks}:{})};
+                ...(!cycle?{repeatWeeks}:{}),...(legacy?{legacyPhase:legacyMapping.phase,legacyResolutions:structuredClone(legacyMapping.resolutions)}:{})};
             const result=await controller.reviewPlan(request);
             if(result.status==='operation_review')planReview={review:structuredClone(result),id:newId()};
             return result;

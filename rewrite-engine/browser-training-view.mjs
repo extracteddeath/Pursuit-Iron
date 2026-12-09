@@ -3408,6 +3408,24 @@ function PeakEventEditor({view,busy,onReview,onForecast,onTest}){
         saved?.kind==='strength_test'&&h(PeakStrengthTestPanel,{view,busy,onTest}),
         saved&&action('Review clearing peak event',()=>onReview({kind:'peak_event',peakEvent:{action:'clear'}}),busy,'text'));
 }
+function WaveRestorationConsent({preview,plan,busy,onStart}){
+    const [accepted,setAccepted]=useState(false),reviews=preview.waveRestorationReviews;
+    return h('div',{'data-wave-restoration-consent':true},
+        h('h3',null,'Return to productive accessory loads'),
+        h('p',null,'The last recovery workout is not your new productive baseline. These targets use verified prior productive sets on the same equipment, subject to the engine’s capacity limits.'),
+        reviews.map(r=>h('div',{key:r.slotId,'data-wave-restoration-slot':r.slotId},
+            h('strong',null,planExerciseName(plan,r.identity.exerciseId)),
+            h('p',null,r.identity.gymId+' · '+r.identity.equipmentInstanceId+' · '+r.identity.attachmentId),
+            ...[['Productive workout',r.productive],['Recovery workout',r.recovery]].map(([title,e])=>h('details',{key:e.receiptId},
+                h('summary',{'data-wave-restoration-source':e.receiptId},title+' · '+new Date(e.completedAt).toLocaleDateString()),
+                h('ol',null,e.sets.map(t=>h('li',{key:t.position},t.load+' '+r.unit+' × '+t.reps+' · '+t.rir+' RIR'))))),
+            h('p',null,'Reviewed working targets'),
+            h('ol',null,r.targets.map((t,i)=>h('li',{key:i,'data-wave-restoration-load':t.load},t.load+' '+r.unit+' × '+t.reps+' · '+t.rir+' RIR'))))),
+        h('label',null,h(UiField,{type:'checkbox',checked:accepted,disabled:busy,'data-wave-restoration-acknowledgement':true,onChange:e=>setAccepted(e.target.checked)}),
+            'I approve these exact reviewed accessory restoration targets.'),
+        preview.request.peakEvent?h(PeakStartConsent,{preview,plan,busy:busy||!accepted,onStart:consent=>onStart({...consent,waveRestorationAccepted:true,waveRestorationReviews:reviews})}):
+            action('Start reviewed workout',()=>onStart({waveRestorationAccepted:true,waveRestorationReviews:reviews}),busy||!accepted,'primary'));
+}
 function PeakStartConsent({preview,plan,busy,onStart}){
     const [accepted,setAccepted]=useState(false),review=preview.request.peakEvent?.review;
     return h('div',{'data-peak-start-consent':true},
@@ -5135,7 +5153,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)})),
             preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},
                 label(row.identity.exerciseId)+' · '+target(row.target)+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''))),
-            preview.request.peakEvent?h(PeakStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
+            preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
+                setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
+            })}):preview.request.peakEvent?h(PeakStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
             })}):
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{

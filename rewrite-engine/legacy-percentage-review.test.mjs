@@ -707,6 +707,24 @@ for(const goal of ['hypertrophy','both'])test(`percentage suffix manifest binds 
                     assert.equal(rows[0].progressionContext.phase,'recovery');
                     b.restoration={approved:true,recoveryReceiptId:rows[0].receiptId,productiveReceiptId:rows[1].receiptId};
                 }
+                const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+                const beforePreview=structuredClone(native),controller=createBrowserTrainingController({read:async()=>structuredClone(native),compareAndSwap:async()=>{throw Error('review only');}});
+                const unapproved=structuredClone(startRequest);for(const b of unapproved.equipment)delete b.restoration;
+                const projected=await controller.reviewStart(unapproved);
+                assert.equal(projected.status,'workout_start_review',JSON.stringify({reason:projected.reason,detail:projected.detail}));
+                const restored=equipment.filter(b=>b.restoration);
+                assert.equal(projected.waveRestorationReviews.length,restored.length);
+                for(const b of restored){
+                    const r=projected.waveRestorationReviews.find(r=>r.slotId===b.slotId);
+                    assert.equal(r.productive.receiptId,b.restoration.productiveReceiptId);
+                    assert.equal(r.recovery.receiptId,b.restoration.recoveryReceiptId);
+                    assert.deepEqual(projected.request.equipment.find(x=>x.slotId===b.slotId).restoration,b.restoration);
+                }
+                assert.deepEqual(native,beforePreview);
+                const explicit=startScheduledWorkout(native,startRequest);
+                assert.equal(explicit.status,'training_ready');
+                assert.deepEqual(projected.rows,explicit.workspace.activeWorkout.rows);
+                console.log('NATIVE_WAVE_ACCESSORY_RESTORATION_PREVIEW',JSON.stringify({waveNumber,workoutId,slots:restored.length,exactReceipts:true,exactTargets:true,immutable:true}));
                 if(i===0){
                     const damaged=structuredClone(native),selected=equipment.find(b=>b.restoration);
                     const receipt=damaged.coachingReceipts.find(r=>r.receiptId===selected.restoration.recoveryReceiptId);

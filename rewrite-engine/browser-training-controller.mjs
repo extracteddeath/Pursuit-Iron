@@ -1067,7 +1067,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             // Build an exact read-only start preview for each source-bound
             // advanced row. Only accepting the complete preview may start.
             // The scheduled owner recompiles each review at commit time.
-            const reviewedAdvanced=new Set(),reviewedRestoration=new Set(),reviewedManual=new Set();
+            const reviewedAdvanced=new Set(),reviewedRestoration=new Set(),reviewedManual=new Set(),waveRestorations=[];
             while(reviewedAdvanced.size+reviewedRestoration.size+reviewedManual.size<request.equipment.length*3){
                 const {slotId,reviewed,restoration}=r.detail??{};
                 const binding=request.equipment.find(e=>e.slotId===slotId);
@@ -1084,6 +1084,19 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                         manual?.accepted!==false||manual.review!==undefined||!Array.isArray(manual.targets))break;
                     reviewedManual.add(slotId);
                     binding.manualPrescription={accepted:true,targets:clone(manual.targets),review:clone(reviewed)};
+                }else if(r.reason==='ACCESSORY_RESTORATION_APPROVAL_REQUIRED'){
+                    // The native mixed 5/3/1 recovery authority has already
+                    // verified both replayed receipt IDs. Re-enter the same
+                    // canonical issuer for a read-only preview; no consent
+                    // is stored or start performed by this projection.
+                    if(reviewedRestoration.has(slotId)||binding.restoration!==undefined)break;
+                    const {recoveryReceiptId,productiveReceiptId}=r.detail??{};
+                    if(typeof recoveryReceiptId!=='string'||typeof productiveReceiptId!=='string'||recoveryReceiptId===productiveReceiptId)break;
+                    const recovery=(w.coachingReceipts??[]).find(x=>x.receiptId===recoveryReceiptId),
+                        productive=(w.coachingReceipts??[]).find(x=>x.receiptId===productiveReceiptId);
+                    if(!recovery||!productive)break;
+                    reviewedRestoration.add(slotId);binding.restoration={approved:true,recoveryReceiptId,productiveReceiptId};
+                    waveRestorations.push({slotId,recoveryReceiptId,productiveReceiptId,recovery:clone(recovery),productive:clone(productive)});
                 }else if(r.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
                     if(reviewedRestoration.has(slotId)||binding.restoration!==undefined||restoration?.approved!==true||
                         reviewed?.status!=='progression_review'||reviewed.referenceId!==restoration.productiveReceiptId)break;
@@ -1101,7 +1114,19 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 r=project();
             }
             if(r.status!=='training_ready')return r;
+            const waveRestorationReviews=waveRestorations.map(x=>{
+                const exercise=r.workspace.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===x.slotId),
+                    receipt=r.reviews?.find(e=>e.slotId===x.slotId);
+                if(!exercise||receipt?.referenceId!==x.productiveReceiptId)return null;
+                const summarize=q=>({receiptId:q.receiptId,workoutId:q.workoutId,completedAt:q.completedAt,
+                    sets:q.sets.map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))});
+                return {slotId:x.slotId,identity:clone(exercise.identity),unit:exercise.unit,
+                    recovery:summarize(x.recovery),productive:summarize(x.productive),
+                    targets:clone(exercise.targets.filter(t=>t.kind==='working')),reason:receipt.reason};
+            });
+            if(waveRestorationReviews.some(x=>!x))return refused('EXACT_WAVE_RESTORATION_PREVIEW_REQUIRED');
             return {status:'workout_start_review',workspaceRevision:w.revision,
+                ...(waveRestorationReviews.length?{waveRestorationReviews}:{}),
                 request,issuance:clone(r.workspace.activeWorkout.issuance),
                 rows:clone(r.workspace.activeWorkout.rows),
                 reviews:clone(r.reviews??[]),

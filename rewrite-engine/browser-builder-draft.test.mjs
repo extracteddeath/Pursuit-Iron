@@ -383,3 +383,29 @@ test('native finite wave controller reviews four real completed predecessor work
     assert.deepEqual(next.workspace.activeWorkout.rows.filter(x=>x.kind==='working').map(x=>x.target.load),f.weeks[0].targets.map(x=>x.load));
     console.log('NATIVE_531_CANONICAL_APPEND',JSON.stringify({sourceIds,previous:f.previous,next:f.proposed,appended:f.weeks.map(x=>x.week),exactForecast:true,actualIssuance:true,immutableHistory:true}));
 });
+
+
+test('screen requires exact separate consent for reviewed native wave accessory restoration',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const slotId='upper:curl',exerciseId='db_curl',inventory={kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5};
+    const identity={slotId,exerciseId,gymId:'g',equipmentInstanceId:'dumbbells',attachmentId:'none'};
+    const reviews=[{slotId,identity,unit:'lb',productive:{receiptId:'productive',sets:[{position:1,load:30,reps:10,rir:2}]},
+        recovery:{receiptId:'recovery',sets:[{position:1,load:20,reps:10,rir:5}]},targets:[{load:30,reps:10,rir:2}]}];
+    const screen={status:'training_screen_ready',workspaceRevision:3,selectedPlanId:'p',selectionLocked:false,
+        view:{canStart:true,planRevision:2,calendar:{next:{id:'session'}},nextSession:{session:{exercises:[{slotId,exerciseId,sets:1,prescription:{}}]}}}};
+    let started=0;
+    const controller={readTrainingScreen:async()=>structuredClone(screen),
+        reviewGymBinding:async()=>({status:'gym_binding_ready',exerciseId,binding:{slotId,gymId:'g',equipmentInstanceId:'dumbbells',attachmentId:'none',inventory}}),
+        reviewStart:async request=>({status:'workout_start_review',request,waveRestorationReviews:structuredClone(reviews)}),
+        start:async()=>{started++;return {status:'training_ready'};}};
+    const ui=createTrainingScreenSession(controller,{today:()=> '2026-12-09',clock:()=>({wallMs:1000,elapsedMs:0,timebaseId:'test'}),newId:()=> 'wave-restoration'});
+    const r=await ui.reviewStart({workspaceRevision:3,calibrations:[]});
+    assert.equal(r.status,'workout_start_review');
+    assert.equal((await ui.acceptStart()).reason,'EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED');
+    const wrong=structuredClone(reviews);wrong[0].targets[0].load=35;
+    assert.equal((await ui.acceptStart({waveRestorationAccepted:true,waveRestorationReviews:wrong})).reason,'EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED');
+    assert.equal(started,0);
+    assert.equal((await ui.acceptStart({waveRestorationAccepted:true,waveRestorationReviews:reviews})).status,'training_ready');
+    assert.equal(started,1);
+    console.log('NATIVE_WAVE_RESTORATION_CONSENT',JSON.stringify({missingRefused:true,wrongRefused:true,exactAccepted:true,oneStart:true}));
+});

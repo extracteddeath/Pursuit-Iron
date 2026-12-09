@@ -1040,9 +1040,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='workout_start_review')preview=structuredClone(result);
             return result;
         }),
-        acceptStart:({peakEventAccepted=false,peakEventReview}={})=>exclusive(async()=>{
+        acceptStart:({peakEventAccepted=false,peakEventReview,waveRestorationAccepted=false,waveRestorationReviews}={})=>exclusive(async()=>{
             if(!preview)return refuse('WORKOUT_START_REVIEW_REQUIRED');
             const request=preview.request,sample=clock();
+            if(preview.waveRestorationReviews?.length&&(waveRestorationAccepted!==true||
+                JSON.stringify(waveRestorationReviews)!==JSON.stringify(preview.waveRestorationReviews)))
+                return refuse('EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED');
             if(request.peakEvent&&(peakEventAccepted!==true||JSON.stringify(peakEventReview)!==JSON.stringify(request.peakEvent.review)))
                 return refuse('EXACT_PEAK_EVENT_TIMING_APPROVAL_REQUIRED');
             if(request.today!==today()||sample.timebaseId!==request.clockSample.timebaseId||

@@ -291,10 +291,16 @@ try{
                         });
                         assert.deepEqual(settings.headings,['Training','App']);
                         assert.deepEqual(settings.groups.map(g=>g.map(r=>r.title)),[['Gyms & equipment','Training preferences','During a workout','Injuries'],['Training reminders','Appearance','Training engine','Data & backup','About Pursuit Iron','All settings']]);
-                        assert.deepEqual(settings.groups.flat().filter(r=>r.disabled).map(r=>r.title),['Training reminders']);
+                        assert.deepEqual(settings.groups.flat().filter(r=>r.disabled).map(r=>r.title),[]);
                         await navigate(page,'Gyms');await page.waitForSelector('[data-gym-dashboard]');
                         await navigate(page,'Recovery');await page.waitForSelector('[data-injury-dashboard]');
                         await navigate(page,'Data');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="reminders"]');
+                        await page.waitForSelector('[data-training-calendar-export]');
+                        assert.ok(await page.$('[data-calendar-export-unavailable]'));
+                        assert.equal(await page.$('[data-calendar-export-ready]'),null);
+                        assert.deepEqual(await snapshot(),saved,'flexible calendar export does not assign dates or modify workspace');
                         await navigate(page,'Profile');
                         await page.click('[data-original-settings-key="appearance"]');
                         await page.waitForSelector('[data-rewrite-appearance]');

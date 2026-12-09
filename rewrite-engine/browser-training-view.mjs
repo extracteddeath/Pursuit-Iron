@@ -99,9 +99,19 @@ function RewriteHomeWeek({view,onOpenPlan}){
         planned,weekLabel:week?'Week '+week.absoluteWeek+' of '+view.plan.weeks.length:'Training week',
         onOpenPlan,flexible:!strict,coverageLabel:strict?'Selected plan · calendar records':'Selected plan · flexible schedule'});
 }
-function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,children}){
+function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,children}){
     const next=view.nextSession,active=view.activeWorkout;
-    if(!next&&!active)return h(UiCard,{className:'wpb-hero wpb-home-hero'},h('h2',null,'No remaining workouts'),action('Open program and cycles',onPlan,busy,'primary'));
+    if(!next&&!active){
+        const boundary=view.mode?.coaching&&view.plan.continuous&&view.plan.weeks.length>0&&view.plan.weeks.every(w=>w.status==='completed');
+        if(boundary)return h(UiCard,{className:'wpb-hero wpb-home-hero','data-today-continuous-boundary':true,'data-active-program-id':view.plan.id},
+            h('h2',null,'Training block complete'),
+            h('p',{className:'wpb-home-workout-context'},name??'Saved training'),
+            h('p',null,'Review your completed training and the next block before continuing.'),
+            view.plan.futureBlockIntent&&h('p',{'data-today-future-draft':true},'You have saved future preferences to review. They are not active yet.'),
+            action('Review next training block',onCoach,busy,'primary',{'data-rewrite-destination':'Coach'}),
+            action('View completed plan',onPlan,busy,'text'));
+        return h(UiCard,{className:'wpb-hero wpb-home-hero'},h('h2',null,'No remaining workouts'),action('Open program and cycles',onPlan,busy,'primary'));
+    }
     const week=next&&view.plan.weeks.find(w=>w.id===next.weekId);
     const seconds=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
     const rows=active?.rows.filter(r=>r.kind==='working');
@@ -4710,7 +4720,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
             h('span',{className:'wpb-home-date'},new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})))),
         v&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
-        v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan')},
+        v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan'),onCoach:()=>changePage('Coach')},
             next&&h(PlannedPairActions,{session:next.session,plan:v.plan,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&!(v.plan.continuous&&v.plan.customCatalogSnapshots&&v.plan.weeks.find(w=>w.id===next.weekId)?.phase==='recovery')&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
         (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
         page==='Profile'&&profile&&screen&&profile.workspaceRevision===screen.workspaceRevision&&h(RewriteProfileOverview,{

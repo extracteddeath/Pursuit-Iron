@@ -59,7 +59,7 @@ export async function createVolumeFixtureBaseline(initial={revision:0,plans:[]},
 }
 // Isolated test origin only. Exercise the real rendered screen against the
 // same actual training fixture, using the real IndexedDB CAS adapter.
-export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
+export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false,boundaryOnly=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
@@ -102,6 +102,8 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
         // Independently verify the actual Program controls against a
         // committed ordinary maintenance append, then undo the append so
         // the existing experiment journey retains its original baseline.
+        let ordinaryReconstruction;
+        if(!boundaryOnly){
         const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
         const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
         const pc=createBrowserTrainingController(store),source=baseline.plans[0],
@@ -144,9 +146,10 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
         const restoredBaseline=await store.read();
         check(same(restoredBaseline.plans[0].weeks,source.weeks)&&same(restoredBaseline.coachingReceipts,baseline.coachingReceipts)&&same(restoredBaseline.finishedWorkouts,baseline.finishedWorkouts),'exact undo to original training');
         baseline=restoredBaseline;
-        const ordinaryReconstruction={actual:true,completedPredecessors:4,workingSets:8,operations:acceptedOps,exactScope:true,historyUnchanged:true,coldReplay:true,appendUndo:true};
+        ordinaryReconstruction={actual:true,completedPredecessors:4,workingSets:8,operations:acceptedOps,exactScope:true,historyUnchanged:true,coldReplay:true,appendUndo:true};
         console.log('M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH',JSON.stringify(ordinaryReconstruction));
         if(ordinaryOnly)return {M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH:ordinaryReconstruction};
+        }
         await mount();
         const intent=await wait(()=>host.querySelector('[data-future-intent-editor]'),'future intent editor');
         const input=intent.querySelector('input[type="number"]');
@@ -159,6 +162,14 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
         await wait(()=>settled()&&host.querySelector('[data-saved-future-intent]'),'saved future intent');
         const staged=await store.read();
         check(staged.plans[0].futureBlockIntent.proposed.minutes===60&&same(staged.plans[0].weeks,baseline.plans[0].weeks),'future draft durable without changed weeks');
+        const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
+        await navigateTrainingPage(host,'Home');
+        const todayBoundary=await wait(()=>settled()&&host.querySelector('[data-today-continuous-boundary]'),'actual Today completed block');
+        check(todayBoundary.querySelector('[data-today-future-draft]')&&todayBoundary.textContent.includes('not active yet')&&
+            !button('Start workout')&&same(staged,await store.read()),'Today shows saved draft without issuing');
+        (await wait(()=>todayBoundary.querySelector('[data-rewrite-destination="Coach"]:not(:disabled)'),'Today review action')).click();
+        await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual Today to Coach');
+        check(same(staged,await store.read()),'Today navigation preserves saved intent');
         const boundaryActions=await wait(()=>host.querySelector('[data-coach-next-block-actions]'),'central next-block action');
         check(host.querySelector('[data-coach-future-draft-status="boundary"]')&&boundaryActions.querySelector('[data-coach-boundary-draft]')?.textContent.includes('60')&&
             [...boundaryActions.querySelectorAll('button')].some(b=>b.textContent==='Review future training limits')&&
@@ -179,10 +190,44 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
         await click('Apply reviewed settings');
         await wait(()=>settled()&&!host.querySelector('[data-saved-future-intent]'),'draft discarded');
         check(!host.querySelector('[data-coach-boundary-draft]')&&!host.querySelector('[data-coach-future-draft-status]'),'discard clears both next-block and overview draft indicators');
-        console.log('M3E_COACH_BOUNDARY_DRAFT_DISCOVERY',JSON.stringify({actual:true,centralAction:true,exactLimits:true,ordinaryReviewPreservesDraft:true,separateConsent:true,discardClears:true}));
+        const discovery={actual:true,todayBoundary:true,todayDraft:true,centralAction:true,exactLimits:true,ordinaryReviewPreservesDraft:true,separateConsent:true,discardClears:true};
+        console.log('M3E_COACH_BOUNDARY_DRAFT_DISCOVERY',JSON.stringify(discovery));
         const restored=await store.read();
         check(same(restored.plans[0].weeks,baseline.plans[0].weeks)&&same(restored.coachingReceipts,baseline.coachingReceipts),'discard protects completed training');
         baseline=restored;
+        if(boundaryOnly){
+            // Re-save the verified draft, then commit only through the real
+            // separate boundary checkbox. Complete the resulting issued work.
+            const editor=await wait(()=>host.querySelector('[data-future-intent-editor]'),'fresh draft editor');
+            for(const [name,value] of [['minutes','60'],['maxVisits','3']]){
+                const field=editor.querySelector('[name="'+name+'"]');
+                check(field,'actual future field '+name);
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
+                field.dispatchEvent(new Event('input',{bubbles:true}));
+            }
+            await click('Review future preferences');await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'second draft review');
+            await click('Apply reviewed settings');await wait(()=>settled()&&host.querySelector('[data-coach-boundary-draft]'),'second saved draft');
+            const before=await store.read();
+            check(same(before.plans[0].futureBlockIntent.proposed,{minutes:60,maxVisits:3})&&same(before.plans[0].weeks,baseline.plans[0].weeks),'exact second saved intent');
+            await click('Review future training limits');
+            const consent=await wait(()=>settled()&&host.querySelector('[data-future-intent-consent]'),'actual future consent');
+            check(!button('Apply reviewed future training')&&same(before,await store.read()),'no premature future advancement');
+            const ack=consent.querySelector('input[type="checkbox"]');check(ack&&!ack.checked,'separate approval unchecked');
+            ack.click();await wait(()=>button('Apply reviewed future training'),'consent enables actual apply');
+            ack.click();await wait(()=>!button('Apply reviewed future training'),'consent revocation');
+            check(same(before,await store.read()),'revocation read only');
+            ack.click();await click('Apply reviewed future training');
+            await wait(()=>settled()&&!host.querySelector('[data-settings-review]')&&!host.querySelector('[data-saved-future-intent]'),'future training committed');
+            let committed=await store.read(),plan=committed.plans[0],last=plan.weeks.at(-1);
+            check(!plan.futureBlockIntent&&plan.preferences.minutes===60&&plan.preferences.maxVisits===3&&last.audit.workingSets===8&&
+                last.constructionLimits.days.every(d=>d.maximumSeconds===3600&&d.maxVisits===3)&&
+                same(plan.weeks.slice(0,-1),before.plans[0].weeks)&&same(committed.finishedWorkouts,before.finishedWorkouts)&&same(committed.coachingReceipts,before.coachingReceipts),'exact approved appended week and preserved history');
+            unmount();store.close();store=await open();check(same(committed,await store.read()),'cold exact applied future limits');
+            committed=await completeVolumeFixtureWorkout(committed,'2026-12-29','approved-future-limits',null,persist);
+            check(committed.finishedWorkouts.length===5&&committed.plans[0].weeks.at(-1).status==='completed'&&same(committed.finishedWorkouts.slice(0,4),before.finishedWorkouts)&&same(committed.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'actual issued and completed future block with immutable predecessors');
+            store.close();store=await open();check(same(committed,await store.read()),'cold completed future block');
+            return {M3E_COACH_BOUNDARY_DRAFT_DISCOVERY:{...discovery,actualWorkouts:5,appliedMinutes:60,appliedMaxVisits:3,workingSets:8,revocation:true,actualCommit:true,actualCompletion:true,historyUnchanged:true,coldReplay:true}};
+        }
         // Rebind the existing volume experiment baseline to the exact new
         // revision after two explicit draft metadata commits.
         const details=await wait(()=>[...panel().querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent==='Review a one-set experiment'),'experiment start');

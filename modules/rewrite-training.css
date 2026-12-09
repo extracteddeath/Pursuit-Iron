@@ -368,7 +368,11 @@
 .wpb-rewrite-workout-rows{min-width:0;max-width:100%}
 #root .wpb .wpb-rewrite-workout-canvas{padding-inline:0!important}
 #root .wpb .wpb-rewrite-workout-canvas:not(:has(>.wpb-workout-side)){padding-block:0!important}
-@media(max-width:799px),(max-height:719px){#root .wpb .wpb-rewrite-workout-canvas{padding-block:0!important}}
+@media(max-width:799px),(max-height:719px){
+  /* Outrank the incumbent focus-mode scroll shorthand, including its 12px
+     handset inset. Context gets its own inset; the set pane is truly full width. */
+  #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"] .wpb-rewrite-workout-canvas{padding:0!important}
+}
 
 /* Connected cycle list: one surface, one hierarchy, actual completed-week counts. */
 .wpb-rewrite-cycle-list{display:grid;min-width:0;gap:var(--pi-m3-space-4);margin-block:var(--pi-m3-space-12)}
@@ -604,3 +608,11 @@
 
 /* Original text-style Target/Last header, rather than a filled box. */
 #root .wpb .wpb-m3-workout-logger .wpb-m3-set-reference-toggle{background:transparent;color:var(--pi-m3-on-surface-variant);border-radius:0;font-weight:700;text-decoration:underline;text-underline-offset:2px}
+
+/* Match the original dense repeat glyphs without reducing their actual hit
+   rectangles. The narrowest pane can fit the exact-effort link and five
+   48px choices in a single row; text zoom still permits a safe wrap. */
+#root .wpb .wpb-m3-workout-logger .wpb-m3-actual-step{background:transparent;border-color:transparent}
+@media(max-width:340px){
+  #root .wpb .wpb-m3-workout-logger .wpb-m3-effort-exact-link{flex-basis:56px;max-width:56px}
+}

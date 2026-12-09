@@ -3498,10 +3498,18 @@ export async function runBrowserWorkspacePilot(){
                 check(same(restored,await fork.read()),'test refusal is read only');
                 await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
                 (await wait(()=>button('Review workout'),'open peak workout review')).click();
-                const gym=await wait(()=>[...host.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.value===barGymId)),'exact gym choice');
-                gym.value=barGymId;gym.dispatchEvent(new Event('change',{bubbles:true}));
-                const calibration=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===row.slotId&&!e.disabled)&&button('Review prescribed sets')&&[...host.querySelectorAll('input')].find(e=>e.name===row.slotId&&!e.disabled),'actual peak calibration');
-                calibration.value='95';calibration.form.requestSubmit();
+                const equipmentSlot=()=>[...host.querySelectorAll('[data-start-equipment-slot]')].find(e=>e.dataset.startEquipmentSlot===row.slotId);
+                const gym=await wait(()=>{const g=equipmentSlot()?.querySelector('[data-start-equipment-field="Gym"]');
+                    return g&&!g.disabled&&[...g.options].some(o=>o.value===barGymId)?g:null;},'settled exact gym choice');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(gym,barGymId);gym.dispatchEvent(new Event('change',{bubbles:true}));
+                const calibration=await wait(()=>{const b=equipmentSlot();
+                    if(b?.dataset.startEquipmentStatus!=='gym_binding_ready'||b.dataset.startEquipmentGym!==barGymId||
+                        b.dataset.startEquipmentInstance!=='physical-bench'||b.dataset.startEquipmentAttachment!=='none')return null;
+                    const field=[...b.querySelectorAll('input')].find(e=>e.name===row.slotId&&!e.disabled);
+                    return field&&button('Review prescribed sets')?field:null;},'actual peak calibration with exact ready binding');
+                check(same(restored,await fork.read()),'equipment choice remains read only');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(calibration,'95');calibration.dispatchEvent(new Event('input',{bubbles:true}));
+                (await wait(()=>button('Review prescribed sets'),'submit actual peak calibration')).click();
                 const consent=await wait(()=>host.querySelector('[data-peak-start-consent]'),'actual mounted timing consent');
                 const start=()=>[...consent.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout');
                 check(start().disabled&&same(restored,await fork.read()),'start disabled before timing consent');
@@ -3683,9 +3691,9 @@ export async function runBrowserWorkspacePilot(){
                 await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 const fill=async()=>{
                     (await wait(()=>button('Load initial basis options'),'load percentage options')).click();
-                    const select=await wait(()=>host.querySelector('[data-percentage-scope]'),'actual scope selection');select.value=scope.id;select.dispatchEvent(new Event('change',{bubbles:true}));
-                    const stock=await wait(()=>host.querySelector('[data-percentage-binding]'),'actual stock selection');stock.value=binding.id;stock.dispatchEvent(new Event('change',{bubbles:true}));
-                    const field=await wait(()=>host.querySelector('[data-percentage-load]'),'actual percentage basis input');
+                    const select=await wait(()=>{const e=host.querySelector('[data-percentage-scope]');return e&&!e.disabled?e:null;},'actual settled scope selection');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,scope.id);select.dispatchEvent(new Event('change',{bubbles:true}));
+                    const stock=await wait(()=>{const e=host.querySelector('[data-percentage-binding]');return e&&!e.disabled?e:null;},'actual settled stock selection');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(stock,binding.id);stock.dispatchEvent(new Event('change',{bubbles:true}));
+                    const field=await wait(()=>{const e=host.querySelector('[data-percentage-load]');return e&&!e.disabled?e:null;},'actual percentage basis input');
                     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'100');field.dispatchEvent(new Event('input',{bubbles:true}));
                     (await wait(()=>button('Review initial percentage basis'),'review initial basis')).click();
                     return wait(()=>host.querySelector('[data-initial-percentage-review]'),'mounted exact percentage review');

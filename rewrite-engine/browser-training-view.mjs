@@ -4906,11 +4906,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
                 const variant=gym?.variants.find(v=>v.id===(b.request.equipmentInstanceId??current?.equipmentInstanceId));
                 const selectField=(title,value,choices,onChange)=>h('label',null,title,
-                    h(UiField,{as:'select',value:value??'',disabled:busy,onChange:e=>onChange(e.target.value)},
+                    h(UiField,{as:'select',value:value??'',disabled:busy,'data-start-equipment-field':title,onChange:e=>onChange(e.target.value)},
                         h('option',{value:'',disabled:true},'Choose '+title.toLowerCase()),
                         choices.map(v=>h('option',{key:v.id,value:v.id},v.label))));
                 const deferred=b.review.status==='gym_binding_deferred',prior=b.review.previousStock;
-                return h('div',{key:JSON.stringify([b.slotId,current?.gymId,current?.equipmentInstanceId,current?.attachmentId,prior?.workoutId])},
+                return h('div',{key:JSON.stringify([b.slotId,current?.gymId,current?.equipmentInstanceId,current?.attachmentId,prior?.workoutId]),
+                    'data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status,
+                    'data-start-equipment-gym':current?.gymId,'data-start-equipment-instance':current?.equipmentInstanceId,'data-start-equipment-attachment':current?.attachmentId},
                     h('h3',null,label(b.exerciseId)),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
                         h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),

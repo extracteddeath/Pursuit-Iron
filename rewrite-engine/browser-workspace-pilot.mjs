@@ -4457,10 +4457,13 @@ export async function runBrowserWorkspacePilot(){
                 req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('shared recovery fork cleanup blocked'));});}
             check(same(bw,await store.read()),'shared recovery fork retains original workspace');
         }
-        // Actual single-exposure renewal journeys exercise two distinct
-        // canonical evidence models without modifying the accepted 531 paths.
-        for(const scheme of ['nsuns','madcow']){
-            const sets=scheme==='nsuns'?9:5,planId='browser-renew-'+scheme,
+        // Actual renewal journeys use the existing protocol-specific authorities.
+        // Single-exposure and corresponding-ordinal wave reviews share the mounted contract.
+        for(const scheme of ['nsuns','madcow','gvt','rippler','jt','gzclp']){
+            const wave=['rippler','jt'].includes(scheme),weeks=wave?3:1,
+                sets={nsuns:9,madcow:5,gvt:10,rippler:5,jt:6,gzclp:5}[scheme],
+                earned=!['nsuns','madcow'].includes(scheme),expectedBasis=scheme==='gzclp'?100.5:earned?101:100,
+                planId='browser-renew-'+scheme,
                 {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs'),dbName=REWRITE_WORKSPACE_DB+'-renew-'+scheme;
             const raw=JSON.stringify({schemaVersion:1,workspace:structuredClone(bw),fingerprint:await fingerprint(bw)});
             await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
@@ -4475,10 +4478,10 @@ export async function runBrowserWorkspacePilot(){
                 const construction=structuredClone(barConstruction),phase=construction.input.phases[0],slotId='renew-'+scheme+':bench',exerciseId='barbell_bench';
                 construction.preferences.name='Reviewed '+scheme+' renewal';
                 construction.input.athleteDoseBounds=[{id:'direct.chest',min:sets*1000,preferred:sets*1000,max:sets*1000,weight:3}];
-                Object.assign(phase,{id:'first',phase:'strength_accumulation',weeks:1,minimumWorkingSets:sets,maximumWorkingSets:sets});
+                Object.assign(phase,{id:'first',phase:scheme==='gvt'?'hypertrophy_accumulation':'strength_accumulation',weeks,minimumWorkingSets:sets,maximumWorkingSets:sets});
                 phase.days[0].maximumSeconds=3600;
                 Object.assign(phase.visits[0],{id:slotId,role:'primary_strength',restSeconds:240,requiredSets:sets,minimumVisitSets:sets,maximumSets:sets,
-                    percentage:{scheme,tier:'t1'},loadingMode:'external_load',progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'BROWSER_PROTOCOL_RENEWAL'}});
+                    percentage:{scheme,tier:'t1',...(scheme==='gzclp'?{stage:1}:{})},loadingMode:'external_load',progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'BROWSER_PROTOCOL_RENEWAL'}});
                 construction.input.phases.push({...structuredClone(phase),id:'next'});
                 const made=await pc.reviewPlan({operation:'create_cycle',expectedWorkspaceRevision:bw.revision,targetPolicyVersion:'rewrite-v1',
                     newPlanId:planId,preferences:construction.preferences,construction,calendar:{},recordConstructionRecipe:true});
@@ -4500,29 +4503,38 @@ export async function runBrowserWorkspacePilot(){
                 const args={workspaceRevision:w.revision,scopeId:first.id,gymId,equipmentInstanceId,attachmentId,load:100};
                 const initial=await ui.reviewInitialPercentageBasis(args);check(initial.status==='operation_review','initial protocol review');
                 check((await ui.acceptPlanSettings({accepted:true,fingerprint:initial.approvalFingerprint})).status==='transaction_committed','initial protocol basis saved');
-                const start=async(id,forecast)=>{
+                const start=async(id,forecast,ordinal=0)=>{
                     w=await fork.read();const plan=w.plans.find(p=>p.id===planId),entry=calendarToday(plan,date).next;
                     const r=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId,sessionId:entry.id,workoutId:id,today:date,
                         issuedAt:Date.parse(date+'T15:00Z'),equipment:[{slotId,gymId,equipmentInstanceId,attachmentId,inventory}]});
-                    check(r.status==='workout_start_review'&&same(r.rows.filter(x=>x.kind==='working').map(x=>x.target.load),forecast.forecasts[0].targets.map(x=>x.load))&&
+                    check(r.status==='workout_start_review'&&same(r.rows.filter(x=>x.kind==='working').map(x=>x.target.load),forecast.forecasts[ordinal].targets.map(x=>x.load))&&
                         same(w,await fork.read()),'protocol exact actual issuance preview '+JSON.stringify(r).slice(0,1800));
                     check((await pc.start(r.request)).status==='training_ready','actual protocol issuance');w=await fork.read();
                 };
-                await start('renew-'+scheme+'-first',initial.initialPercentageForecast);
-                const workoutId=w.activeWorkout.workoutId;
-                const apply=async(type,extra={})=>{
-                    const a=w.activeWorkout,r=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
-                        id:workoutId+':'+(a.revision+1),type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
-                    check(r.status==='training_ready','protocol '+type+' '+JSON.stringify(r).slice(0,1500));w=await fork.read();
-                };
-                for(const row of [...w.activeWorkout.rows])await apply('complete',{rowId:row.id,actual:{load:row.target.load,
-                    reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
-                await apply('finish');
-                const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),snapshot=w.finishedWorkouts.find(x=>x.workoutId===workoutId),
-                    replay=restoreWorkout(snapshot),receipt=workoutReceipts(replay.state),stored=w.coachingReceipts.filter(x=>x.workoutId===workoutId);
-                check(replay.status==='session_ready'&&same(replay.state,snapshot)&&receipt.status==='receipts_ready'&&stored.length===receipt.receipts.length&&
-                    stored.length>0&&receipt.receipts.every(x=>stored.some(y=>same(x,y))),'exact protocol predecessor receipts');
-                date=addCalendarDays(barDay,7);
+                const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),workoutIds=[];
+                for(let ordinal=0;ordinal<weeks;ordinal++){
+                    date=addCalendarDays(barDay,ordinal*7);
+                    await start('renew-'+scheme+'-first'+(ordinal?'-'+ordinal:''),initial.initialPercentageForecast,ordinal);
+                    const workoutId=w.activeWorkout.workoutId;
+                    const apply=async(type,extra={})=>{
+                        const a=w.activeWorkout,r=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
+                            id:workoutId+':'+(a.revision+1),type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                        check(r.status==='training_ready','protocol '+type+' '+JSON.stringify(r).slice(0,1500));w=await fork.read();
+                    };
+                    for(const row of [...w.activeWorkout.rows])await apply('complete',{rowId:row.id,actual:{load:row.target.load,
+                        reps:row.target.reps+(wave?2:scheme==='gzclp'?1:0),rir:row.target.rir+(scheme==='gvt'?1:0),unit:row.target.unit}});
+                    await apply('finish');
+                    const snapshot=w.finishedWorkouts.find(x=>x.workoutId===workoutId),replay=restoreWorkout(snapshot),
+                        receipt=workoutReceipts(replay.state),stored=w.coachingReceipts.filter(x=>x.workoutId===workoutId);
+                    check(replay.status==='session_ready'&&same(replay.state,snapshot)&&receipt.status==='receipts_ready'&&stored.length===receipt.receipts.length&&
+                        stored.length>0&&receipt.receipts.every(x=>stored.some(y=>same(x,y))),'exact protocol predecessor receipts');
+                    workoutIds.push(workoutId);
+                    if(ordinal+1<weeks){
+                        const incomplete=await ui.readInitialPercentageOptions({workspaceRevision:w.revision});
+                        check(!incomplete.protocolAdvanceScopes.length&&same(w,await fork.read()),'partial wave cannot renew');
+                    }
+                }
+                date=addCalendarDays(barDay,weeks*7);
                 const before=w,plan=before.plans.find(p=>p.id===planId),choices=await ui.readInitialPercentageOptions({workspaceRevision:before.revision}),
                     scope=choices.protocolAdvanceScopes[0],binding=scope.bindings[0];
                 check(choices.protocolAdvanceScopes.length===1&&scope.scheme===scheme&&scope.bindings.length===1&&binding.gymId===gymId&&
@@ -4530,8 +4542,8 @@ export async function runBrowserWorkspacePilot(){
                 const nextArgs={...args,workspaceRevision:before.revision,scopeId:scope.id,mode:'protocol_advance',load:1};
                 check((await ui.reviewInitialPercentageBasis({...nextArgs,load:50})).reason==='TRAINING_MAX_REVIEW_UNRESOLVED'&&same(before,await fork.read()),'oversized protocol step refused');
                 const canonical=await ui.reviewInitialPercentageBasis(nextArgs),f=canonical.initialPercentageForecast;
-                check(canonical.status==='operation_review'&&f.evidence.workoutId===workoutId&&f.forecasts.length===1&&
-                    f.basis.load===100&&f.evidence.reason.includes('HOLD')&&same(before,await fork.read()),'canonical hold after actual protocol evidence '+JSON.stringify(canonical).slice(0,2200));
+                check(canonical.status==='operation_review'&&same(f.evidence.workoutIds??[f.evidence.workoutId],workoutIds)&&f.forecasts.length===weeks&&
+                    f.basis.load===expectedBasis&&f.evidence.reason.includes(earned?'EARNED':'HOLD')&&same(before,await fork.read()),'canonical renewal after actual protocol evidence '+JSON.stringify(canonical).slice(0,2200));
                 root.render(createElement(RewriteTrainingScreen,{session:ui}));await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 (await wait(()=>button('Load next protocol options'),'actual protocol options')).click();await wait(()=>host.querySelector('[data-percentage-mode="protocol_advance"]'),'protocol mode');
                 for(const [selector,value] of [['[data-percentage-scope]',scope.id],['[data-percentage-binding]',binding.id]]){
@@ -4543,8 +4555,10 @@ export async function runBrowserWorkspacePilot(){
                 const review=async()=>{(await wait(()=>button('Review next protocol basis'),'review protocol basis')).click();return wait(()=>host.querySelector('[data-protocol-advance-reason]'),'actual protocol review');};
                 const reason=await review(),panel=host.querySelector('[data-initial-percentage-review]');
                 check(reason.dataset.protocolAdvanceReason===f.evidence.reason&&reason.dataset.protocolAdvanceScheme===scheme&&
-                    reason.querySelector('[data-protocol-advance-source]').dataset.protocolAdvanceSource===workoutId&&
-                    same([...panel.querySelectorAll('[data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad)),f.forecasts[0].targets.map(t=>t.load))&&
+                    same([...reason.querySelectorAll('[data-protocol-advance-source]')].map(e=>e.dataset.protocolAdvanceSource),workoutIds)&&
+                    same([...panel.querySelectorAll('[data-percentage-forecast-week]')].map(el=>[...el.querySelectorAll('[data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad))),f.forecasts.map(x=>x.targets.map(t=>t.load)))&&
+                    (!wave||same([...reason.querySelectorAll('[data-protocol-wave-week]')].map(e=>Number(e.dataset.protocolWaveWeek)),[1,2,3]))&&
+                    (scheme!=='gzclp'||reason.querySelector('[data-protocol-reviewed-stage]')?.dataset.protocolReviewedStage==='1:1')&&
                     same(before,await fork.read()),'actual exact protocol evidence and forecast');
                 (await wait(()=>button('Cancel review'),'cancel protocol')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'protocol cancelled');
                 check(same(before,await fork.read()),'protocol cancel immutable');
@@ -4563,7 +4577,8 @@ export async function runBrowserWorkspacePilot(){
                 root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'unmount protocol');
                 fork.close();fork=await openFork();check(same(issued,await fork.read())&&same(issued.finishedWorkouts,before.finishedWorkouts)&&
                     same(issued.coachingReceipts,before.coachingReceipts),'protocol next issuance cold replay');
-                otherProtocolEvidence.push({actual:true,scheme,sets,previous:100,next:f.basis.load,reason:f.evidence.reason,exactReceipts:true,exactForecast:true,
+                otherProtocolEvidence.push({actual:true,scheme,sets,completedWorkouts:weeks,previous:100,next:f.basis.load,reason:f.evidence.reason,exactReceipts:true,exactForecast:true,
+                    allSourceWorkouts:workoutIds,partialWaveRefused:wave,stage:scheme==='gzclp'?f.evidence.nextStage:undefined,
                     oversizedRefused:true,cancel:true,commit:true,undo:true,reapply:true,nextIssuance:true,coldReplay:true,historyUnchanged:true});
             }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('protocol fork cleanup blocked'));});}
             check(same(bw,await store.read()),'protocol fork retains original workspace');

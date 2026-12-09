@@ -287,6 +287,7 @@ try{
                     commits.push({operation,week:last.absoluteWeek,actualCommit:true,exactProposal:true,recipeReady:true,undo:true,outsideUnchanged:true,archiveAndAuthorityUnchanged:true});
                     saved=undone;w=undone.workspace;
                 }
+                assert.deepEqual(commits.map(c=>c.operation),['optimize','refresh'],'this exact reviewed-programming fixture must actually commit and undo both operations');
                 console.log('M3E_MIGRATED_SCOPED_RECONSTRUCTION',JSON.stringify({selectedWeek:last.absoluteWeek,invalidRefused:true,reviewed,commits,readOnlyReviews:true,sourceUnchangedAfterUndo:true}));
                 await navigate(page,'Home');
             }
@@ -620,7 +621,20 @@ try{
             assert.equal(originalReview,true);
             await navigate(page,'Data');await visible('[data-original-app-recovery]');
             await click('Review original app recovery');
-            await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('No committed post-activation changes detected'),{timeout:30000});
+            // The scoped reconstruction journey above deliberately writes two
+            // commits and two undo receipts. Undo restores the plan, not the
+            // activation revision; the recovery boundary must remain conservative.
+            if(route==='reviewed-programming'){
+                assert.equal(cold.workspace.revision,cold.workspace.engineAuthority.activatedAtRevision+4,'exact two reconstruction commits and two undo revisions survive cold reopen');
+                await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('POST ACTIVATION CHANGE REQUIRES REVERSE REVIEW'),{timeout:30000});
+                assert.equal(await page.$('[data-original-app-recovery] input[type=checkbox]'),null,'post-activation reconstruction cannot authorize direct original restore');
+                assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes must withhold original archive');
+                assert.deepEqual(await snapshot(),cold,'reverse review refusal must preserve all training, receipts, archive and authority');
+                console.log('M3E_MIGRATED_RECONSTRUCTION_RECOVERY_FENCE',JSON.stringify({actualCommitUndoPairs:2,activationRevision:cold.workspace.engineAuthority.activatedAtRevision,revision:cold.workspace.revision,coldReplay:true,reverseReviewRequired:true,originalDownloadWithheld:true,sourceUnchanged:true}));
+                await capture(page,route+'-reconstruction-recovery-fence');
+            }else{
+                await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('No committed post-activation changes detected'),{timeout:30000});
+            }
             assert.deepEqual(await snapshot(),cold,'original recovery review is read only');
             assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'original download needs current encrypted safety copy');
             if(route==='recommended'){

@@ -749,6 +749,35 @@ try{
                 const choices=numeric+' [aria-label="Reps in reserve"] button';
                 await page.click(choices+':nth-child(3)');
                 await page.waitForFunction((selector,choices)=>document.querySelector(selector)?.value==='2'&&document.querySelectorAll(choices)[2]?.getAttribute('aria-pressed')==='true',{},rirSelector,choices);
+                // Connected toggle group: keyboard navigation follows the same
+                // transient selection path as a tap, never the submit path.
+                const checkEffortKey=async(key,index)=>{
+                    await page.keyboard.press(key);
+                    await page.waitForFunction((selector,choices,index)=>{
+                        const buttons=[...document.querySelectorAll(choices)];
+                        return document.querySelector(selector)?.value===String(index)&&
+                            buttons[index]===document.activeElement&&
+                            buttons.filter(b=>b.getAttribute('aria-pressed')==='true').length===1&&
+                            buttons[index].getAttribute('aria-pressed')==='true';
+                    },{},rirSelector,choices,index);
+                };
+                await page.focus(choices+':nth-child(3)');
+                await checkEffortKey('ArrowRight',3);
+                await checkEffortKey('Home',0);
+                await checkEffortKey('ArrowLeft',4);
+                await checkEffortKey('End',4);
+                await checkEffortKey('ArrowRight',0);
+                const selectedShape=await page.$$eval(choices,buttons=>{
+                    const selected=buttons.find(b=>b.getAttribute('aria-pressed')==='true');
+                    const other=buttons[2];
+                    const a=getComputedStyle(selected),b=getComputedStyle(other);
+                    return {round:parseFloat(a.borderTopLeftRadius)>parseFloat(b.borderTopLeftRadius),
+                        tone:a.backgroundColor!==b.backgroundColor,
+                        bounds:buttons.every(el=>el.getBoundingClientRect().width>=48&&el.getBoundingClientRect().height>=48)};
+                });
+                assert.deepEqual(selectedShape,{round:true,tone:true,bounds:true},'expressive selection uses shape and tone without shrinking hit area');
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'keyboard effort selection is a draft only');
+                console.log('M3E_CONNECTED_EFFORT_KEYBOARD',JSON.stringify({arrows:true,homeEnd:true,wrap:true,focus:true,shape:true,tone:true,readOnly:true}));
                 const typeRir=async value=>{
                     await page.focus(rirSelector);
                     await page.keyboard.press('Home');

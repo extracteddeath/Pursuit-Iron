@@ -2039,9 +2039,20 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
             exact&&h('div',{'data-share-import-review':true},
                 h('h4',null,review.proposal.plan.name??'Shared program'),
                 h('p',null,review.proposal.plan.weeks.length+' weeks · independent load calibration required'),
+                review.proposal.plan.sharedImport&&h('div',{'data-share-review-source':review.proposal.plan.sharedImport.sourceFingerprint},
+                    h('p',null,'Verified source fingerprint: '+review.proposal.plan.sharedImport.sourceFingerprint),
+                    review.proposal.plan.sharedImport.legacySource&&h('p',null,'Original PI2 · '+review.proposal.plan.sharedImport.legacySource.sourceWeeks+' source weeks · explicitly completed prescriptions'),
+                    h('p',{className:'wpb-rewrite-support'},'The new plan has no imported training history or calibration loads. Existing programs and actual records remain unchanged.')),
                 review.proposal.plan.weeks.map(w=>h('details',{key:w.id},
                     h('summary',null,'Week '+w.absoluteWeek+' · '+label(w.phase)),w.sessions.map(s=>h('div',{key:s.dayId},
-                        h('h4',null,s.label??label(s.dayId)),sessionOutline(s))))),
+                        h('h4',null,s.label??label(s.dayId)),sessionOutline(s),
+                        h('ul',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-share-review-slot':e.slotId},
+                            h('strong',null,planExerciseName(review.proposal.plan,e.exerciseId)),
+                            h('p',{'data-share-review-prescription':JSON.stringify({sets:e.sets,reps:e.prescription.reps,rir:e.prescription.rir,restSeconds:e.prescription.restSeconds,method:e.prescription.progressionMethod,loadingMode:e.prescription.loadingMode,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds})},
+                                e.sets+' sets · '+e.prescription.reps.join('–')+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+'s rest'),
+                            h('p',{className:'wpb-rewrite-support'},label(e.prescription.role)+' · '+label(e.prescription.progressionMethod)+' · '+label(e.prescription.loadingMode)+' · '+e.activeSeconds+'s active / '+e.setupSeconds+'s setup'),
+                            h('p',{className:'wpb-rewrite-support'},'Load requires independent calibration or verified history.')))),
+                        (s.executionGroups??[]).map((g,i)=>h('p',{key:g.id??i,'data-share-review-group':true},label(g.kind)+' · '+(g.schedule?.transitionSeconds!==undefined?g.schedule.transitionSeconds+'s transition · ':'')+'reviewed execution group')))))),
                 action('Import reviewed program',()=>run(()=>session.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint}),result=>{
                     if(['transaction_committed','transaction_already_applied'].includes(result.status)){setReview(null);setCode('');onImported(result);}
                     else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setReview(null);

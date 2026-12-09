@@ -682,10 +682,13 @@ export async function runBrowserWorkspacePilot(){
                 (await wait(()=>button('Review mapped original program'),'complete explicit mapping')).click();
                 const review=await wait(()=>host.querySelector('[data-share-import-review]'),'audited original conversion review');
                 check(review.textContent.includes('1 weeks')&&review.textContent.includes('Dumbbell Curl')&&same(final,await store.read()),'actual reviewed conversion and immutable workspace');
+                const supportedSource=await controller.decodeSharedWeek(sc);
+                const reviewSlot=review.querySelector('[data-share-review-prescription]');
+                check(review.querySelector('[data-share-review-source]').dataset.shareReviewSource===supportedSource.sourceFingerprint&&same(JSON.parse(reviewSlot.dataset.shareReviewPrescription),{sets:3,reps:[8,12],rir:2,restSeconds:90,method:'double',loadingMode:'external_load',activeSeconds:40,setupSeconds:30})&&review.textContent.includes('independent calibration'),'exact mapped source and reviewed prescription disclosure');
                 (await wait(()=>button('Cancel share review'),'cancel mapped conversion')).click();
                 await wait(()=>!host.querySelector('[data-share-import-review]'),'conversion review cancelled');
                 check(same(final,await store.read()),'cancel leaves original and training unchanged');
-                shareFileEvidence.legacyMapping={actual:true,explicitFields:true,incompleteRefused:true,auditedReview:true,cancel:true,readOnly:true};
+                shareFileEvidence.legacyMapping={actual:true,explicitFields:true,incompleteRefused:true,auditedReview:true,exactReviewDisclosure:true,cancel:true,readOnly:true};
 
 
             }finally{root.unmount();host.remove();}

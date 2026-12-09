@@ -338,9 +338,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 profile:{bodyWeight:profile.bodyWeight,reference:profile.settings.reference,age:profile.age},
                 historyCoverage:clone(performance.historyCoverage)};
         },
-        async readHistory({offset=0,archiveOffset=0,limit=20,filter={},timeZone='UTC'}={}){
+        async readHistory({offset=0,archiveOffset=0,archiveProgramId='',limit=20,filter={},timeZone='UTC'}={}){
             if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(archiveOffset)||archiveOffset<0||
                 !Number.isSafeInteger(limit)||limit<1||limit>50)return refused('INVALID_HISTORY_PAGE');
+            if(typeof archiveProgramId!=='string'||archiveProgramId.length>160)return refused('INVALID_ARCHIVED_HISTORY_QUERY');
             if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['from','to','planId','exerciseId'].includes(k)))
                 return refused('INVALID_HISTORY_FILTER');
             const {from='',to='',planId='',exerciseId=''}=filter;
@@ -394,7 +395,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     completedDate:civil(state.finishedAt),rows:clone(state.rows),
                     customExerciseNames:Object.fromEntries([...(state.issuance.exercises??[]),...(state.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]))});
             }
-            const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit});
+            const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit,includeProgramIndex:true,...(archiveProgramId?{programId:archiveProgramId}:{})});
             if(archive.status!=='archived_history_ready')return archive;
             return {status:'training_history_ready',workspaceRevision:w.revision,
                 workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,

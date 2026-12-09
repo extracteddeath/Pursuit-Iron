@@ -4701,20 +4701,24 @@ export async function runBrowserWorkspacePilot(){
             const field=title=>[...host.querySelectorAll('.wpb-rewrite-builder label')].find(l=>l.firstChild?.textContent===title)?.querySelector('select,input');
             const change=(el,value)=>{const proto=el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
                 Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));};
-            const render=key=>root.render(createElement(RewriteTrainingScreen,{key,session:ui,builderDraftStore:draftStore}));
-            const openDraft=async()=>{await navigateTrainingPage(document,'Program');(await wait(()=>button('Resume plan draft'),'resume percentage draft')).click();
+            const render=async key=>{
+                root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'isolated builder unmount');
+                root.render(createElement(RewriteTrainingScreen,{key,session:ui,builderDraftStore:draftStore}));
+                await wait(()=>host.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false','isolated builder mounted and ready');
+            };
+            const openDraft=async()=>{await navigateTrainingPage(host,'Program');(await wait(()=>button('Resume plan draft'),'resume percentage draft')).click();
                 await wait(()=>field('Lift loading protocol'),'actual percentage selector');};
             const go=async step=>{(await wait(()=>host.querySelector('[data-builder-go-to="'+step+'"]'),'builder step '+step)).click();
                 await wait(()=>host.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(step),'mounted builder step');};
             try{
-                const before=await fork.read();render('percentage-builder-first');await openDraft();
+                const before=await fork.read();await render('percentage-builder-first');await openDraft();
                 change(field('Lift loading protocol'),'531');
                 await wait(()=>host.querySelector('[data-builder-percentage-lift="531"]')&&draftStore.read()?.lift.percentage?.scheme==='531','actual protocol choice and persisted pending lift');
                 (await wait(()=>button('Add lift exposure'),'add actual percentage lift')).click();
                 await wait(()=>draftStore.read()?.choices.anchors.some(a=>a.percentage?.scheme==='531'),'saved authored exposure');
                 const authored=draftStore.read().choices.anchors.find(a=>a.percentage?.scheme==='531');
                 check(authored.exerciseId===exerciseId&&authored.sets===3&&authored.role==='primary_strength'&&same(before,await fork.read()),'actual authored exact intent');
-                ui=makeUI();render('percentage-builder-remount');await openDraft();
+                ui=makeUI();await render('percentage-builder-remount');await openDraft();
                 check(field('Lift loading protocol').value==='531'&&draftStore.read()?.choices.anchors.some(a=>same(a,authored)),'cold component draft recovery');
                 await go(4);(await wait(()=>button('Review new plan'),'incompatible review')).click();
                 await wait(()=>host.textContent.includes('Every selected block must match the percentage protocol'),'explicit incompatible duration refusal');
@@ -4754,7 +4758,7 @@ export async function runBrowserWorkspacePilot(){
                 const request=state=>({expectedWorkspaceRevision:state.revision,expectedPlanRevision:state.plans.find(p=>p.id===committedPlanId).revision,
                     planId:committedPlanId,sessionId:next.id,workoutId:'percentage-builder-workout',today:barDay,issuedAt:barWall,equipment});
                 const missing=await pc.reviewStart(request(w));check(missing.status!=='workout_start_review'&&same(w,await fork.read()),'initial basis required before actual issuance');
-                render('percentage-builder-basis');await navigateTrainingPage(document,'Program');
+                await render('percentage-builder-basis');await navigateTrainingPage(host,'Program');
                 (await wait(()=>button('Load initial basis options'),'actual initial basis options')).click();
                 const options=await ui.readInitialPercentageOptions({workspaceRevision:w.revision}),scope=options.scopes.find(s=>s.slotId===slot.slotId),
                     binding=scope?.bindings.find(b=>b.gymId===gymId);

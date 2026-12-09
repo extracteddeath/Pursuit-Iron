@@ -6,7 +6,7 @@ import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot} from './session-runtime.mjs';
-import {addCalendarDays,dayNumber} from './training-calendar.mjs';
+import {addCalendarDays,dayNumber,validateCalendar} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
@@ -139,7 +139,7 @@ const SETTINGS_SECTIONS=[
     ]},
     {title:'Workout experience',rows:[
         ['workout','During a workout','Rest alerts, warm-ups and live review',Timer],
-        ['reminders','Training reminders','Not available in this build',Clock]
+        ['reminders','Training reminders','Export dated workouts to your calendar',Clock]
     ]},
     {title:'App preferences',rows:[
         ['appearance','Appearance','Theme and colors',Palette],
@@ -156,7 +156,7 @@ function SettingsDirectory({busy,onSelect}){
         SETTINGS_SECTIONS.map(({title,rows})=>h('section',{key:title,'aria-label':title},
             h('h2',{className:'wpb-settings-title'},title),
             h(UiCard,{className:'wpb-you-settings-group'},rows.map(([key,headline,supporting,Icon])=>
-                h(UiListItem,{key,className:'wpb-you-settings-row',disabled:busy||key==='reminders',
+                h(UiListItem,{key,className:'wpb-you-settings-row',disabled:busy,
                     onClick:()=>onSelect(key),'data-settings-directory-key':key,
                     leading:h(Icon,{size:18,'aria-hidden':true}),headline,supporting,
                     trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))))));
@@ -1641,14 +1641,60 @@ function HistoryActualEditor({row,busy,onReview}){
             disabled:busy,defaultValue:row.actual.rir??''})),
         action('Review correction',undefined,busy,'tonal',{type:'submit'}));
 }
-function BackupDownload({bytes,name,onOffered,caption='Download encrypted backup'}){
+function BackupDownload({bytes,name,onOffered,caption='Download encrypted backup',mediaType='application/json'}){
     const [url,setUrl]=useState(null);
     useEffect(()=>{
         if(!bytes){setUrl(null);return;}
-        const next=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
+        const next=URL.createObjectURL(new Blob([bytes],{type:mediaType}));
         setUrl(next);return ()=>URL.revokeObjectURL(next);
-    },[bytes]);
+    },[bytes,mediaType]);
     return url?h('a',{href:url,download:name,onClick:onOffered},caption):null;
+}
+// Snapshot export only. Calendar dates are already owned by the reviewed
+// plan. No flexible-date invention, background alarm, or schedule writer.
+function TrainingCalendarExport({view,revision,busy,onSchedule}){
+    const [horizon,setHorizon]=useState(14),[prepared,setPrepared]=useState(null),[error,setError]=useState(''),[preparing,setPreparing]=useState(false);
+    const generation=useRef(0);
+    const plan=view?.plan,today=view?.calendar?.today;
+    const strict=!!plan&&plan.calendar?.mode==='strict'&&dayNumber(today)!==null&&validateCalendar(plan);
+    const end=strict?addCalendarDays(today,horizon-1):null;
+    const rows=strict&&end?plan.calendar.entries.filter(e=>e.status==='planned'&&e.date>=today&&e.date<=end&&addCalendarDays(e.date,1)!==null):[];
+    const current=prepared?.revision===revision&&prepared?.planId===plan?.id&&prepared?.horizon===horizon&&prepared?.today===today;
+    const prepare=async()=>{
+        const request=++generation.current;setPreparing(true);setError('');setPrepared(null);
+        try{
+            const dateText=date=>date.replaceAll('-','');
+            const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
+            const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Pursuit Iron//Training Calendar//EN','CALSCALE:GREGORIAN'];
+            for(const row of rows){
+                const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(row.id)));
+                const uid=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')+'@pursuit-iron.local';
+                // RFC 5545 line folding, ASCII-only content.
+                const uidLine='UID:'+uid;
+                lines.push('BEGIN:VEVENT',uidLine.slice(0,75),' '+uidLine.slice(75),'DTSTAMP:'+stamp,
+                    'DTSTART;VALUE=DATE:'+dateText(row.date),'DTEND;VALUE=DATE:'+dateText(addCalendarDays(row.date,1)),
+                    'SUMMARY:Pursuit Iron workout','TRANSP:TRANSPARENT','END:VEVENT');
+            }
+            lines.push('END:VCALENDAR');
+            if(request===generation.current)setPrepared({revision,planId:plan.id,horizon,today,bytes:lines.join('\r\n')+'\r\n'});
+        }catch{if(request===generation.current)setError('Could not prepare the calendar file. No schedule changes were made.');}
+        finally{if(request===generation.current)setPreparing(false);}
+    };
+    return h('div',{'data-training-calendar-export':true},
+        h('p',null,'Export upcoming dated workouts as all-day calendar events. Import the file into your calendar app and choose its notification settings.'),
+        h('p',{className:'wpb-rewrite-support'},'This is a local snapshot, not a live calendar sync or background reminder. Re-export after changing your schedule; remove outdated imported events in your calendar. Only generic workout titles and dates are included.'),
+        !strict?h('p',{'data-calendar-export-unavailable':true},'A verified strict schedule is required. Flexible training has no assigned dates.'):
+            h('div',null,
+                h('label',null,'Calendar range',h(UiField,{as:'select',value:horizon,disabled:busy||preparing,onChange:e=>{generation.current++;setHorizon(Number(e.target.value));setPrepared(null);setError('');}},
+                    [7,14,30].map(n=>h('option',{key:n,value:n},n+' days')))),
+                h('p',{'data-calendar-export-count':rows.length},rows.length+' upcoming planned workouts'),
+                rows.length>0&&h('details',null,h('summary',null,'View export dates'),h('ul',null,rows.map(e=>h('li',{key:e.id,'data-calendar-export-date':e.date},e.date)))),
+                action('Prepare calendar file',prepare,busy||preparing||rows.length===0,'tonal'),
+                error&&h('p',{role:'status'},error),
+                current&&h('div',{'data-calendar-export-ready':true},
+                    h(BackupDownload,{bytes:prepared.bytes,name:'pursuit-iron-training.ics',caption:'Download training calendar',mediaType:'text/calendar;charset=utf-8'}),
+                    action('Discard calendar file',()=>setPrepared(null),busy,'text'))),
+        action('Manage training schedule',onSchedule,busy,'text'));
 }
 // Explicitly allowlisted local support metadata. No names, exercise
 // prescriptions, workout IDs, receipts, loads, backup bytes or device IDs.
@@ -3432,7 +3478,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const openSettingsSection=key=>{
         const destination={gyms:'Gyms',injuries:'Recovery',data:'Data'}[key];
         if(destination)changePage(destination,'directory');
-        else if(key!=='reminders'&&Object.hasOwn(SETTINGS_TITLES,key))changePage('Settings',key);
+        else if(Object.hasOwn(SETTINGS_TITLES,key))changePage('Settings',key);
     };
     const programSections=[
         ...(v?.mode.coaching?[['coach','Continuous coaching','Future blocks and coaching permissions',Activity]]:[]),
@@ -3520,7 +3566,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 prefs:{disabled:busy,supporting:'Saved programming choices and review controls','data-original-settings-key':'preferences'},
                 workout:{disabled:busy,supporting:'Rest alerts and saved workout options','data-original-settings-key':'workout'},
                 injuries:{disabled:busy,supporting:'Log and track recovery','data-rewrite-destination':'Recovery'},
-                reminders:{disabled:true,supporting:'Reminders are not yet connected'},
+                reminders:{disabled:busy,supporting:'Export dated workouts to your calendar','data-original-settings-key':'reminders'},
                 appearance:{disabled:busy,'data-original-settings-key':'appearance'},
                 engine:{disabled:busy,supporting:'Rewritten engine active','data-original-settings-key':'engine'},
                 data:{disabled:busy,supporting:'Export or restore a training backup','data-rewrite-destination':'Data'},
@@ -3966,6 +4012,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             v?.plan&&h(WorkoutReviewPreferences,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
             h('p',null,'Warm-up changes require a separate timing and prescription review. Issued workouts remain protected.'),
             active&&action('Return to workout',()=>changePage('Workout'),busy,'primary'))),
+        settingsPanel==='reminders'&&section('Training reminders',h(TrainingCalendarExport,{key:screen?.workspaceRevision+':'+(v?.plan?.id??''),view:v,revision:screen?.workspaceRevision,busy,onSchedule:()=>changePage('Program')})),
         settingsPanel==='engine'&&section('Training engine',h('div',{'data-rewrite-engine-management':true},
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Rewritten engine active'),h('span',null,v?.plan?.policyVersion??'rewrite-v1')),
             h('p',{className:'wpb-rewrite-support'},'Your current training workspace is using the rewritten engine. No engine upgrade is required to use this workspace.'),

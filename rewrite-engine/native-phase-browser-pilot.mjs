@@ -141,6 +141,85 @@ export async function runNativePhaseBrowserPilot(){
         unmount();store.close();store=await open();check(same(approved,await store.read()),'cold approved phase replay');
         w=await store.read();await finishNext();check(w.finishedWorkouts.length===21&&same(w.finishedWorkouts.slice(0,20),before.finishedWorkouts)&&same(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'actual destination and immutable prefix');
         store.close();store=await open();check(same(w,await store.read()),'cold completed phase replay');
-        return {actual:true,actualPredecessors:20,actualDestinationWorkouts:1,productiveSets:[145,150,160,160],destinationSets:[127,139,145],exactDirectDoseDisclosure:true,exerciseDisclosures:disclosures,bothEvidenceWeeks:true,actualCoachReview:true,cancel:true,commit:true,operations,exactSuffix:true,exactRecipe:true,historyUnchanged:true,coldReplay:true};
+        const accepted={actual:true,actualPredecessors:20,actualDestinationWorkouts:1,productiveSets:[145,150,160,160],destinationSets:[127,139,145],exactDirectDoseDisclosure:true,exerciseDisclosures:disclosures,bothEvidenceWeeks:true,actualCoachReview:true,cancel:true,commit:true,operations,exactSuffix:true,exactRecipe:true,historyUnchanged:true,coldReplay:true};
+        console.log('M3E_NATIVE_PHASE_RECONSTRUCTION_BASE',JSON.stringify(accepted));
+        // Extend the same durable lineage, not a synthetic peak template or receipt-only fixture.
+        const transitions=[];
+        for(const [nextPhase,expectedWeeks,predecessorCount] of [['peak',2,35],['hypertrophy_accumulation',4,45]]){
+            while(w.plans[0].calendar.entries.some(e=>e.status==='planned'))await finishNext();
+            const prior=await store.read(),p=prior.plans[0],at=lastCompletion+1000;
+            check(prior.finishedWorkouts.length===predecessorCount&&p.weeks.every(x=>x.status==='completed'),'complete actual predecessor block '+nextPhase);
+            const canonical=await deriveBrowserRenewalInputs(p,EXERCISES,'independent-phase-'+nextPhase);
+            check(canonical.status==='renewal_inputs_ready','canonical continuation inputs '+nextPhase);
+            const proposal=await reviewContinuousRenewal(prior,{planId:p.id,expectedWorkspaceRevision:prior.revision,expectedPlanRevision:p.revision,
+                targetPolicyVersion:p.policyVersion,asOf:at,templates:canonical.templates,recoveryConstraints:canonical.recoveryConstraints,restorationConstraints:canonical.restorationConstraints});
+            check(proposal.status==='renewal_review_ready'&&proposal.action==='review_next_phase','actual continuation decision '+nextPhase+' '+JSON.stringify(proposal).slice(0,2500));
+            const proposed=proposal.review.proposal.plan.weeks.slice(p.weeks.length),decision=proposed[0]?.coachPhaseDecision,
+                selection=proposal.review.proposal.transition.phaseSelection,baseline=p.weeks.find(x=>x.id===selection?.productiveDoseBaselineWeekId);
+            check(proposed.length===expectedWeeks&&proposed.every(x=>x.phase===nextPhase)&&decision?.nativeReplay&&baseline,'canonical replayable '+nextPhase);
+            const doses=proposed.map(x=>x.audit.workingSets);
+            const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>new Date(at).toISOString().slice(0,10),
+                clock:()=>({wallMs:at,elapsedMs:0,timebaseId:'mounted-'+nextPhase}),newId:()=> 'mounted-phase-'+(++serial)});
+            host=document.createElement('div');document.body.append(host);root=createRoot(host);
+            root.render(createElement(RewriteTrainingScreen,{session:screen}));
+            await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
+            await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual Coach '+nextPhase);
+            let count=0;
+            const inspect=async()=>{
+                await click('Review next training block');
+                const panel=await wait(()=>settled()&&host.querySelector('[data-native-phase-review="'+nextPhase+'"]'),'actual phase review '+nextPhase);
+                check(panel.querySelector('[data-phase-productive-baseline]')?.dataset.phaseProductiveBaseline===baseline.id&&
+                    same([...panel.querySelectorAll('[data-phase-evidence-week]')].map(n=>n.dataset.phaseEvidenceWeek),decision.evidenceWeekIds),'exact productive and evidence weeks '+nextPhase);
+                const weeks=[...panel.querySelectorAll('[data-native-phase-week]')];
+                check(same(weeks.map(n=>Number(n.dataset.phaseWorkingSets)),doses),'exact weekly volume '+nextPhase);
+                count=0;
+                for(const [i,el] of weeks.entries()){
+                    const ew=proposed[i],direct=ew.audit.ledgers.filter(t=>t.id.startsWith('direct.'));
+                    const dl=[...el.querySelectorAll('[data-phase-direct-dose]')];
+                    check(dl.length===direct.length&&dl.every((n,k)=>n.dataset.phaseDirectDose===direct[k].id&&
+                        Number(n.dataset.phaseProposedDose)===direct[k].actual&&Number(n.dataset.phaseBaselineDose)===(baseline.audit.ledgers.find(t=>t.id===direct[k].id)?.actual??0)),'exact direct dose '+nextPhase+' week '+i);
+                    const days=[...el.querySelectorAll('[data-phase-day]')];
+                    check(days.length===ew.sessions.length,'exact session count '+nextPhase);
+                    for(const [j,day] of days.entries()){
+                        const s=ew.sessions[j],rows=[...day.querySelectorAll('[data-phase-exercise]')];
+                        check(day.dataset.phaseDay===s.dayId&&rows.length===s.exercises.length&&rows.every((n,k)=>{
+                            const e=s.exercises[k];return n.dataset.phaseExercise===e.slotId&&n.dataset.phaseExerciseId===e.exerciseId&&
+                                Number(n.dataset.phaseExerciseSets)===e.sets&&Number(n.dataset.phaseExerciseRir)===e.prescription.rir&&
+                                Number(n.dataset.phaseExerciseRest)===e.prescription.restSeconds&&n.dataset.phaseExerciseReps===e.prescription.reps.join(':');
+                        }),'exact exercise '+nextPhase+' week '+i+' day '+j);count+=rows.length;
+                    }
+                }
+                check(same(prior,await store.read()),'read-only phase review '+nextPhase);
+            };
+            await inspect();await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'cancel '+nextPhase);
+            check(same(prior,await store.read()),'immutable cancellation '+nextPhase);await inspect();await click('Apply reviewed plan');
+            await wait(()=>settled()&&!host.querySelector('[data-settings-review]')&&[...host.querySelectorAll('button')].some(b=>b.textContent==='Undo last settings change'),'approved '+nextPhase);
+            const committed=await store.read(),cp=committed.plans[0],destination=cp.weeks.slice(p.weeks.length);
+            check(destination.length===expectedWeeks&&destination.every((x,i)=>same(x.sessions,proposed[i].sessions)&&same(x.audit,proposed[i].audit))&&
+                same(cp.weeks.slice(0,p.weeks.length),p.weeks)&&same(cp.constructionRecipe,p.constructionRecipe)&&
+                same(cp.calendar.entries.slice(0,p.calendar.entries.length),p.calendar.entries)&&
+                same(committed.finishedWorkouts,prior.finishedWorkouts)&&same(committed.coachingReceipts,prior.coachingReceipts),'immutable exact destination '+nextPhase);
+            await navigateTrainingPage(host,'Program');
+            const select=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'eligible scope '+nextPhase);
+            check(same([...select.options].map(n=>n.value),['',...destination.map(x=>x.id)]),'exact unissued scope '+nextPhase);
+            for(const [i,operation] of ['Optimize','Refresh'].entries()){
+                choose(select,destination[i].id);
+                await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent===String(destination.length-i),'selected suffix '+nextPhase);
+                const r=await screen.reviewReconstruction({workspaceRevision:committed.revision,operation:operation.toLowerCase(),fromWeekId:destination[i].id});
+                check(r.status==='operation_unchanged'&&r.evidence?.phaseDecisionReplayed&&same(r.evidence.weekIds,destination.slice(i).map(x=>x.id))&&
+                    same(r.evidence.workingSets,doses),'genuine reconstructed '+nextPhase+' '+operation+' '+JSON.stringify(r).slice(0,3000));
+                await click(operation);await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed the reviewed')&&n.textContent.includes(doses.join(' / ')+' weekly working sets')),'mounted '+nextPhase+' '+operation);
+                check(same(committed,await store.read()),'immutable '+nextPhase+' '+operation);
+            }
+            unmount();store.close();store=await open();check(same(committed,await store.read()),'cold committed '+nextPhase);
+            w=await store.read();await finishNext();
+            check(w.finishedWorkouts.length===predecessorCount+1&&same(w.finishedWorkouts.slice(0,predecessorCount),prior.finishedWorkouts)&&
+                same(w.coachingReceipts.slice(0,prior.coachingReceipts.length),prior.coachingReceipts),'actual destination issuance and completion '+nextPhase);
+            store.close();store=await open();check(same(w,await store.read()),'cold completed '+nextPhase);
+            transitions.push({nextPhase,actualPredecessors:predecessorCount,actualDestinationWorkouts:1,doses,exerciseDisclosures:count,
+                bothEvidenceWeeks:true,actualCoachReview:true,cancel:true,commit:true,operations:['Optimize','Refresh'],exactSuffix:true,exactRecipe:true,historyUnchanged:true,coldReplay:true});
+            console.log('M3E_NATIVE_PHASE_CHAIN_STEP',JSON.stringify(transitions.at(-1)));
+        }
+        return {...accepted,phaseChain:transitions,actualChainWorkouts:w.finishedWorkouts.length};
     }finally{unmount();store?.close();owner.release();}
 }

@@ -824,6 +824,31 @@ try{
                 await page.waitForFunction(id=>document.getElementById(id).hidden,{},optionPanel);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
                 console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
+                const list='[data-live-exercise-order]';
+                await page.click(list+' summary');
+                const fullList=await page.$$eval(list+' [data-live-order-slot]',els=>els.map(el=>({
+                    id:el.dataset.liveOrderSlot,name:el.querySelector('[data-workout-lineup-select]').innerText,
+                    buttons:[...el.querySelectorAll('button')].map(b=>({w:b.getBoundingClientRect().width,h:b.getBoundingClientRect().height}))
+                })));
+                assert.deepEqual(fullList.map(x=>x.id),[...new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId))]);
+                assert.ok(fullList.every(x=>x.name&&x.buttons.length===3&&x.buttons.every(b=>b.w>=48&&b.h>=48)),'visible full exercise list and reorder controls');
+                await page.click(list+' summary');
+                const anatomy=await page.evaluate(()=>{
+                    const row=document.querySelector('[data-workout-slot]:not([hidden]) .wpb-rewrite-logger-row');
+                    const wrap=row.closest('.wpb-rewrite-logger-item'),css=getComputedStyle(row);
+                    const tools=[...document.querySelectorAll('[data-workout-slot]:not([hidden]) .wpb-m3-labeled-tools button')];
+                    return {flat:parseFloat(css.borderRadius)===0&&parseFloat(css.paddingInlineStart)===0,
+                        full:Math.abs(row.getBoundingClientRect().width-wrap.getBoundingClientRect().width)<1,
+                        labels:tools.every(b=>b.querySelector('.wpb-m3-tool-label')?.innerText.trim()&&b.getBoundingClientRect().height>=48),
+                        history:tools.some(b=>b.dataset.workoutTool==='history')};
+                });
+                assert.deepEqual(anatomy,{flat:true,full:true,labels:true,history:true});
+                const quickHistory='[data-workout-slot]:not([hidden]) [data-workout-tool="history"]';
+                await page.click(quickHistory);
+                await visible('[data-workout-inline-history]');
+                await click('Close history');
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'full lineup and workout history are read-only');
+                console.log('M3E_ORIGINAL_WORKOUT_LAYOUT',JSON.stringify({flat:true,fullWidth:true,labels:true,lineup:fullList.length,reorderTargets:true,history:true,readOnly:true}));
                 const exerciseRail='[aria-label="Workout exercises"]';
                 const railCount=await page.evaluate(selector=>document.querySelectorAll(selector+' button').length,exerciseRail);
                 const expectedSlots=new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId)).size;

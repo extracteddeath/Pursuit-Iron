@@ -479,3 +479,39 @@
   .wpb-m3-workout-logger .wpb-m3-effort>label{display:flex;align-items:center;gap:var(--pi-m3-space-8)}
   .wpb-m3-effort-choices{flex:1 0 100%;min-width:0}
 }
+
+/* Original full-width workout table: one continuous table, not a stack of
+   cards. The active band extends through the gutter; the five tracks retain
+   identical geometry and ordinary page insets are the only horizontal cost. */
+#root .wpb .wpb-m3-workout-logger :is(.wpb-m3-set-header,.wpb-rewrite-logger-row){
+  padding-inline:0;border-radius:0;margin-block-end:0;
+}
+#root .wpb .wpb-rewrite-logger-row{
+  padding-block:var(--pi-m3-space-4);background:transparent;color:var(--pi-m3-on-surface);
+  border-bottom:1px solid var(--pi-m3-outline-variant);
+}
+#root .wpb .wpb-rewrite-logger-row[data-active="1"]{
+  background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);
+  box-shadow:none;border-bottom-color:var(--pi-m3-outline);
+}
+#root .wpb .wpb-m3-set-header{background:transparent;border-bottom:1px solid var(--pi-m3-outline-variant)}
+#root .wpb .wpb-m3-labeled-tools{
+  display:flex;gap:var(--pi-m3-space-4);align-items:stretch;overflow-x:auto;max-width:100%;
+  padding-block:var(--pi-m3-space-4);scrollbar-width:thin;
+}
+#root .wpb .wpb-workout-tools.wpb-m3-labeled-tools .wpb-workout-tool{
+  flex:0 0 auto;width:auto;height:auto;min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min);
+  padding:var(--pi-m3-space-4) var(--pi-m3-space-8);display:flex;flex-direction:column;
+  gap:var(--pi-m3-space-4);white-space:nowrap;justify-content:center;
+}
+.wpb-m3-tool-label{font-size:var(--pi-m3-type-label-medium-size);line-height:1.2}
+.wpb-m3-lineup-list{display:grid;gap:var(--pi-m3-space-4);margin-block:var(--pi-m3-space-8)}
+.wpb-m3-lineup-entry{display:grid;grid-template-columns:minmax(0,1fr) 48px 48px;align-items:center;gap:var(--pi-m3-space-4);border-bottom:1px solid var(--pi-m3-outline-variant)}
+.wpb-m3-lineup-entry>[data-workout-lineup-select]{display:flex;flex-direction:column;align-items:flex-start;text-align:start;min-width:0;min-height:48px;white-space:normal;overflow-wrap:anywhere}
+.wpb-m3-lineup-entry>[data-workout-lineup-select][aria-current="step"]{background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container)}
+.wpb-m3-lineup-entry>[data-live-order-direction]{min-width:48px;min-height:48px;padding:0}
+.wpb-m3-lineup-entry small{font-size:var(--pi-m3-type-label-small-size)}
+.wpb-m3-workout-history-preview{border-block:1px solid var(--pi-m3-outline-variant);padding-block:var(--pi-m3-space-8)}
+.wpb-m3-workout-history-preview li{overflow-wrap:anywhere}
+.wpb-m3-set-plate-action{min-height:48px;white-space:normal}
+.wpb-m3-workout-next-label>strong{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}

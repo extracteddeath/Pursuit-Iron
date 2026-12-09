@@ -27,6 +27,7 @@ import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday,dayNumber} from './training-calendar.mjs';
 import {peakEventChoices,reviewPeakEvent,reviewEventStrengthTest} from './peak-event.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
+import {percentageBasisHistory} from './percentage-recalibration.mjs';
 import {requiresSupplementalBasis,supplementalSlots} from './supplemental-basis.mjs';
 import {texasSlots} from './texas-progression.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
@@ -159,17 +160,39 @@ function initialPercentageScopes(plan,mode='initialize'){
         if(group.length!==first.protocol.weeks||group.some(x=>x.week.status!=='planned'||!validPercentagePrescription(x.protocol))||
             requiresSupplementalBasis(plan,blockId,exerciseId)||texasSlots(plan,blockId,exerciseId).length>=3)return [];
         const prior=rows.filter(x=>x.week.absoluteWeek<first.week.absoluteWeek&&x.exercise.slotId===slotId&&x.exercise.exerciseId===exerciseId);
-        if(mode==='advance'){
+        if(mode==='advance'||mode==='recover'){
             if(previousBasis||first.protocol.scheme!=='531'||first.protocol.tier!=='t1'||!prior.length)return [];
             const predecessorBlockId=prior.at(-1).week.blockId,predecessor=prior.filter(x=>x.week.blockId===predecessorBlockId);
             const basis=(plan.trainingMaxBases??[]).find(b=>b.blockId===predecessorBlockId&&b.identity.slotId===slotId&&b.identity.exerciseId===exerciseId);
             if(!basis||basis.sharedGroup!==undefined||predecessor.length!==4||
                 predecessor.some(x=>x.week.status!=='completed'||x.protocol.scheme!=='531'||x.protocol.tier!=='t1'))return [];
-            return [{id,blockId,slotId,exerciseId,rows:group,previousBasis:basis,predecessorBlockId}];
+            if(mode==='recover'&&planWeekHistory(plan).filter(w=>w.absoluteWeek<first.week.absoluteWeek).at(-1)?.blockId!==predecessorBlockId)return [];
+            const effective=percentageBasisHistory(plan,predecessorBlockId,basis.identity).at(-1)?.basis;
+            if(!effective)return [];
+            return [{id,blockId,slotId,exerciseId,rows:group,previousBasis:mode==='recover'?effective:basis,predecessorBlockId}];
         }
         if(prior.length||(mode==='initialize'?!!previousBasis:!previousBasis||previousBasis.sharedGroup!==undefined||
             (plan.percentageRecalibrations??[]).some(r=>r.blockId===blockId&&r.slotId===slotId)))return [];
         return [{id,blockId,slotId,exerciseId,rows:group,previousBasis:previousBasis??null}];
+    });
+}
+// Discover the exact completed prefix and still-unissued suffix of an
+// individual percentage block. Actual effort/gap eligibility stays in the
+// canonical recalibration review; this projection cannot authorize it.
+function individualRecalibrationScopes(plan){
+    const all=planWeekHistory(plan);
+    return (plan.trainingMaxBases??[]).flatMap(initial=>{
+        if(initial.sharedGroup!==undefined)return [];
+        const {blockId,identity}=initial,{exerciseId,slotId}=identity;
+        const rows=all.filter(w=>w.blockId===blockId).flatMap(w=>w.sessions.flatMap(s=>s.exercises
+            .filter(e=>e.slotId===slotId&&e.exerciseId===exerciseId).map(exercise=>({week:w,exercise,protocol:exercise.prescription?.percentageProtocol}))));
+        if(rows.length<2||rows.some((r,i)=>!validPercentagePrescription(r.protocol)||r.protocol.week!==i+1||
+            r.protocol.weeks!==rows.length||r.exercise.sets!==r.protocol.rows.length))return [];
+        const first=rows.findIndex(r=>r.week.status==='planned'),history=percentageBasisHistory(plan,blockId,identity),last=history.at(-1);
+        if(first<1||!last||last.fromWeek>=first+1||rows.slice(0,first).some(r=>r.week.status!=='completed')||
+            rows.slice(first).some(r=>r.week.status!=='planned'))return [];
+        return [{id:JSON.stringify([blockId,slotId,exerciseId]),blockId,slotId,exerciseId,rows:rows.slice(first),
+            previousBasis:last.basis,fromWeek:first+1}];
     });
 }
 // Discover complete shared scopes from saved prescriptions. This is only
@@ -326,13 +349,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const registry=readGymRegistry(w);
             if(registry.status!=='gym_registry_ready')return registry;
             const project=scope=>{
-                const {id,blockId,slotId,exerciseId,rows,previousBasis,predecessorBlockId}=scope;
+                const {id,blockId,slotId,exerciseId,rows,previousBasis,predecessorBlockId,fromWeek}=scope;
                 const bindings=registry.registry.gyms.filter(g=>g.active).flatMap(g=>{
                     if(previousBasis&&g.id!==previousBasis.identity.gymId)return [];
                     const movement=g.movements.find(m=>m.exerciseId===exerciseId);
                     return (movement?.variants??[]).filter(v=>v.active).flatMap(v=>v.attachments.flatMap(attachmentId=>{
                         const sameEquipment=previousBasis&&v.id===previousBasis.identity.equipmentInstanceId&&attachmentId===previousBasis.identity.attachmentId;
-                        if(previousBasis&&(predecessorBlockId?!sameEquipment:sameEquipment))return [];
+                        if(previousBasis&&((predecessorBlockId||fromWeek)?!sameEquipment:sameEquipment))return [];
                         const request={slotId,exerciseId,gymId:g.id,equipmentInstanceId:v.id,attachmentId},review=reviewGymBinding(w,request);
                         if(review.status!=='gym_binding_ready'||!['lb','kg'].includes(review.binding.inventory.unit)||
                             previousBasis&&review.binding.inventory.unit!==previousBasis.unit)return [];
@@ -342,14 +365,15 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 });
                 return {id,blockId,slotId,exerciseId,scheme:rows[0].protocol.scheme,basisKind:rows[0].protocol.basisKind,
                     firstWeek:rows[0].week.absoluteWeek,lastWeek:rows.at(-1).week.absoluteWeek,bindings,
-                    ...(previousBasis?{previousBasis:clone(previousBasis)}:{}),...(predecessorBlockId?{predecessorBlockId}:{})};
+                    ...(previousBasis?{previousBasis:clone(previousBasis)}:{}),...(predecessorBlockId?{predecessorBlockId}:{}),...(fromWeek?{fromWeek}:{})};
             };
             const scopes=initialPercentageScopes(plan).map(project);
             const rebindScopes=initialPercentageScopes(plan,'rebind').filter(x=>
                 !(w.coachingReceipts??[]).some(r=>r.identity?.slotId===x.slotId&&r.identity?.exerciseId===x.exerciseId)&&
                 !(w.finishedWorkouts??[]).some(f=>f.issuance?.exercises?.some(e=>e.identity?.slotId===x.slotId&&e.identity?.exerciseId===x.exerciseId)))
                 .map(project);
-            const advanceScopes=initialPercentageScopes(plan,'advance').map(project);
+            const advanceScopes=initialPercentageScopes(plan,'advance').map(project),
+                recoverScopes=initialPercentageScopes(plan,'recover').map(project),recalibrationScopes=individualRecalibrationScopes(plan).map(project);
             const projectShared=scope=>{
                 const bindings=registry.registry.gyms.filter(g=>g.active).flatMap(g=>{
                     const movement=g.movements.find(m=>m.exerciseId===scope.exerciseId);
@@ -367,7 +391,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             };
             const sharedInitialScopes=sharedPercentageScopes(plan,'shared_initialize').map(projectShared),
                 sharedAdvanceScopes=sharedPercentageScopes(plan,'shared_advance').map(projectShared);
-            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes};
+            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes,recoverScopes,recalibrationScopes};
         },
         async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,mode='initialize'}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
@@ -398,8 +422,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     mode,gymLabel:bound.gymLabel,equipmentLabel:bound.equipmentLabel,inventory:clone(bound.inventory),forecasts,
                     evidence:clone(canonical.evidence),...(advance?{previousBasis:clone(scope.previousBases[0]),previousBases:clone(scope.previousBases)}:{})}};
             }
-            if(!['initialize','rebind','advance'].includes(mode))return refused('INVALID_INITIAL_PERCENTAGE_MODE');
-            const scope=initialPercentageScopes(plan,mode).find(x=>x.id===scopeId);
+            const recalibrate=['recalibrate','return_recalibrate'].includes(mode),recover=mode==='recover';
+            if(!['initialize','rebind','advance','recover','recalibrate','return_recalibrate'].includes(mode))return refused('INVALID_INITIAL_PERCENTAGE_MODE');
+            const scope=(recalibrate?individualRecalibrationScopes(plan):initialPercentageScopes(plan,mode)).find(x=>x.id===scopeId);
             if(!scope)return refused('INDIVIDUAL_INITIAL_PERCENTAGE_SCOPE_REQUIRED');
             if(![gymId,equipmentInstanceId,attachmentId].every(x=>typeof x==='string'&&x.length))return refused('EXACT_PERCENTAGE_STOCK_REQUIRED');
             const {blockId,slotId,exerciseId,rows}=scope;
@@ -407,16 +432,19 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(binding.status!=='gym_binding_ready'||!['lb','kg'].includes(binding.binding.inventory.unit))return refused('EXACT_PERCENTAGE_STOCK_REQUIRED',binding);
             const identity={exerciseId,slotId,gymId,equipmentInstanceId,attachmentId},inventory=binding.binding.inventory;
             const rebind=mode==='rebind',advance=mode==='advance',previousBasis=scope.previousBasis;
-            if(advance&&(!['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>identity[k]===previousBasis.identity[k])||
+            if((advance||recover||recalibrate)&&(!['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>identity[k]===previousBasis.identity[k])||
                 previousBasis.unit!==inventory.unit))return refused('EXACT_PREDECESSOR_PERCENTAGE_EQUIPMENT_REQUIRED');
             const common={blockId,identity,unit:inventory.unit,asOf,revision:basisRevision};
-            const request={operation:rebind?'rebind_percentage_equipment':'configure_training_max',sourcePlanId:plan.id,targetPolicyVersion:plan.policyVersion,
+            const request={operation:recalibrate?'recalibrate_percentage':rebind?'rebind_percentage_equipment':'configure_training_max',sourcePlanId:plan.id,targetPolicyVersion:plan.policyVersion,
                 expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
-                ...(rebind?{equipmentRebind:{...common,load,expectedBasisRevision:previousBasis.revision}}:
-                    {trainingMax:{...common,action:advance?'advance':'initialize',...(advance?{predecessorBlockId:scope.predecessorBlockId,increment:load}:{load})}})};
+                ...(recalibrate?{recalibration:{...common,load,inventory,fromWeek:scope.fromWeek,...(mode==='return_recalibrate'?{cause:'interruption'}:{})}}:
+                    rebind?{equipmentRebind:{...common,load,expectedBasisRevision:previousBasis.revision}}:
+                    {trainingMax:{...common,action:advance?'advance':recover?'recover':'initialize',
+                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,increment:load}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load})}})};
             const review=await reviewPlanOperation(w,request);
             if(review.status!=='operation_review')return review;
-            const basis=rebind?review.proposal.transition.equipmentRebind.basis:review.proposal.transition.trainingMax.basis,forecasts=[];
+            const transition=review.proposal.transition,
+                basis=recalibrate?transition.recalibration.record.basis:rebind?transition.equipmentRebind.basis:transition.trainingMax.basis,forecasts=[];
             for(const row of rows){
                 const forecast=reviewProtocolLoads({protocol:row.protocol,basis,identity,planId:plan.id,inventory,asOf});
                 if(forecast.status!=='progression_review')return refused('INITIAL_PERCENTAGE_STOCK_FORECAST_UNRESOLVED',forecast);
@@ -424,7 +452,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }
             return {...review,initialPercentageForecast:{basis:clone(basis),gymLabel:binding.gymLabel,equipmentLabel:binding.equipmentLabel,
                 inventory:clone(inventory),forecasts,mode,...(previousBasis?{previousBasis:clone(previousBasis)}:{}),
-                ...(advance?{evidence:clone(review.proposal.transition.trainingMax.evidence)}:{})}};
+                ...(advance||recover?{evidence:clone(transition.trainingMax.evidence)}:recalibrate?{evidence:clone(transition.recalibration.evidence),
+                    effectiveWeek:scope.fromWeek,record:clone(transition.recalibration.record)}:{})}};
         },
         async readPeakForecast({workspaceRevision,planId,today,forecast}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);

@@ -3095,6 +3095,43 @@ function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,onCancelCan
                 ()=>onChange({...candidateReport.selection,selectedSlotId:c.slotId}),busy,'tonal',{key:c.slotId})),
             action('Cancel exercise selection',onCancelCandidates,busy,'tonal')));
 }
+function ScheduleEntryName({plan,entry}){
+    const session=[...plan.weeks,...(plan.archivedBlocks??[]).flatMap(b=>b.weeks)].find(w=>w.id===entry.weekId)?.sessions.find(s=>s.dayId===entry.dayId);
+    return 'Week '+entry.absoluteWeek+' · '+(session?sessionName(session):label(entry.dayId));
+}
+function CalendarReviewRows({proposal}){
+    const plan=proposal.plan,entries=plan.calendar?.entries??[];
+    return h('ul',{'data-exact-calendar-review':true},proposal.diff.map((change,i)=>{
+        const entry=entries.find(e=>e.id===change.id);
+        if(!entry)return h('li',{key:i},label(change.kind??change.status??'Schedule change')+' · '+(change.from??'Flexible')+' → '+(change.to??'Flexible'));
+        return h('li',{key:i,'data-calendar-change-id':entry.id,'data-calendar-change-status':entry.status},
+            h('strong',null,h(ScheduleEntryName,{plan,entry})),
+            h('p',null,(change.from??'Flexible')+' → '+(change.to??'Flexible')+' · '+label(entry.status)),
+            change.availability&&h('p',null,label(change.availability)),
+            entry.status==='skipped'&&h('p',{'data-calendar-reviewed-skip-reason':true},'Skip reason: '+entry.skipReason),
+            change.restoredSkip&&h('p',{'data-calendar-reviewed-restore-reason':true},'Original skip retained: '+change.restoredSkip.skipReason+' · '+change.restoredSkip.resolvedOn+' → '+change.restoredSkip.reopenedOn));
+    }));
+}
+// Saved calendar entries are the only owner of this disclosure. Do not
+// synthesize performed workouts from a skipped or restored schedule entry.
+function ScheduleCorrectionHistory({plan}){
+    const entries=plan.calendar?.entries??[];
+    const rows=entries.filter(e=>e.status==='skipped'||e.recoveredSkips?.length);
+    const [filter,setFilter]=useState('all');
+    const shown=rows.filter(e=>filter==='all'||filter==='skipped'&&e.status==='skipped'||filter==='restored'&&e.recoveredSkips?.length);
+    return h('details',{'data-schedule-correction-history':true},h('summary',null,'Skipped and restored workout history'),
+        h('p',{className:'wpb-rewrite-support'},'Saved schedule history for the current plan. A skipped session is not a logged workout. Restored skip records remain attached to the original session identity.'),
+        h('label',null,'Show',h(UiField,{as:'select',value:filter,'data-schedule-correction-filter':true,onChange:e=>setFilter(e.target.value)},
+            [['all','All schedule corrections'],['skipped','Currently skipped'],['restored','Previously restored']].map(([id,name])=>h('option',{key:id,value:id},name)))),
+        h('p',{role:'status','data-schedule-correction-count':shown.length},shown.length+' of '+rows.length+' workouts with saved skip history'),
+        shown.map(e=>h('div',{key:e.id,'data-schedule-correction-session':e.id,'data-schedule-correction-status':e.status},
+            h('h4',null,h(ScheduleEntryName,{plan,entry:e})),
+            e.status==='skipped'&&h('p',{'data-current-skip-reason':e.skipReason},'Skipped '+e.resolvedOn+' · Original date: '+(e.date??'Flexible')+' · '+e.skipReason),
+            (e.recoveredSkips??[]).map((r,i)=>h('p',{key:i,'data-recovered-skip-reason':r.skipReason,'data-skip-resolved-on':r.resolvedOn,'data-skip-reopened-on':r.reopenedOn},
+                'Skipped '+r.resolvedOn+' · '+r.skipReason+' · Original date: '+(r.date??'Flexible')+' · Restored '+r.reopenedOn)),
+            h('p',null,'Current status: '+label(e.status)))),
+        !shown.length&&h('p',null,'No matching saved schedule corrections.'));
+}
 function IndividualScheduleEditor({view,busy,onReview}){
     const {plan,calendar}=view,entries=plan.calendar.entries,strict=calendar.mode==='strict';
     const eligible=entries.filter((e,i)=>e.status==='planned'&&plan.weeks.some(w=>w.id===e.weekId&&w.status!=='completed')&&
@@ -3164,6 +3201,7 @@ function ScheduleSettings({view,busy,onReview}){
                 value:date,disabled:busy,onChange:e=>setDate(e.target.value)})),
             action('Review reschedule',undefined,busy,'tonal',{type:'submit'})),
         h(IndividualScheduleEditor,{view,busy,onReview}),
+        h(ScheduleCorrectionHistory,{plan}),
         calendar.mode==='strict'&&calendar.next?.status==='planned'&&h('details',null,
             h('summary',null,'Train on available dates'),
             h('p',null,'Choose dates you can train. The review keeps the existing workout order and spacing. Sessions after your selected horizon are provisional.'),
@@ -4706,10 +4744,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         visibleSettings.proposal.transition.redistribution.confirmedSessions+' sessions fit confirmed dates; '+
                         visibleSettings.proposal.transition.redistribution.provisionalSessions+' provisional sessions after the horizon.'),
                     h('details',{open:true},h('summary',null,visibleSettings.proposal.diff.length+' reviewed changes'),
-                        h('ul',null,visibleSettings.proposal.diff.map((d,i)=>h('li',{key:i},
-                            label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
-                            (d.availability?' · '+label(d.availability):'')+
-                            (d.restoredSkip?' · Original skip retained: '+d.restoredSkip.skipReason:'')))))),
+                        ['reschedule_calendar','configure_calendar'].includes(visibleSettings.proposal.operation)?
+                            h(CalendarReviewRows,{proposal:visibleSettings.proposal}):
+                            h('ul',null,visibleSettings.proposal.diff.map((d,i)=>h('li',{key:i},
+                                label(d.kind??d.status??'Schedule change')+' · '+(d.from??'Flexible')+' → '+(d.to??'Flexible')+
+                                (d.availability?' · '+label(d.availability):'')+
+                                (d.restoredSkip?' · Original skip retained: '+d.restoredSkip.skipReason:'')))))),
 
             visibleSettings.proposal.transition?.adaptation?.action==='review_evidence_maintenance'&&h('p',{'data-evidence-maintenance-review':true},'This is a maintenance week with the same productive prescriptions. Two completed comparable productive weeks are still required before adaptive coaching. Review and approve this week to continue.'),
             visibleSettings.proposal.operation==='advance_future_topology'?h(FutureTopologyConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):

@@ -25,6 +25,8 @@ import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.m
 import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
+import {compileTechnique} from './technique-policy.mjs';
+import {reviewManualAmplifier} from './technique-runtime.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
@@ -870,6 +872,37 @@ export function reviewScheduledLiveSetAddition(workspace,request){
     const valid=reviewLiveSetAddition(c.state,review);
     return valid.status==='live_set_addition_ready'?review:fail(valid.reason);
 }
+export function reviewScheduledManualAmplifier(workspace,request){
+    const c=liveAdditionContext(workspace,request),q=request?.choice;
+    if(c.status!=='live_addition_context_ready')return c;
+    if(!q||Object.keys(q).sort().join(',')!=='slotId,type'||!['drop_set','myo_reps'].includes(q.type)||!key(q.slotId))
+        return fail('EXACT_MANUAL_AMPLIFIER_REQUIRED');
+    const ex=c.state.issuance.exercises.find(e=>e.identity.slotId===q.slotId),original=c.day.exercises.find(e=>e.slotId===q.slotId);
+    if(!ex||!original||c.week.protectedSlotIds?.includes(q.slotId)||c.state.liveAddedExercises?.length||c.state.rows.some(r=>r.manualSupplementalSet))
+        return fail('MANUAL_AMPLIFIER_REQUIRES_ORDINARY_AUDITED_SLOT');
+    const definition=c.auditCatalog.find(e=>e.id===ex.identity.exerciseId),experience=c.plan.preferences?.experience;
+    const compiled=compileTechnique(definition,ex.role,c.week.phase,experience,q.type);
+    if(compiled.status!=='technique_compiled')return fail(compiled.reason);
+    const base=c.state.rows.filter(r=>r.identity.slotId===q.slotId&&r.kind==='working').at(-1),b=base&&reviewGymBinding(workspace,base.identity);
+    if(b?.status!=='gym_binding_ready')return fail('MANUAL_AMPLIFIER_EXACT_STOCK_REQUIRED');
+    const shape=a=>a&&JSON.stringify([a.status,a.workingSets,a.days.map(d=>[d.dayId,d.seconds]),
+        [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
+    const before=auditFixedSwapWeek(c.week,planCustomCatalog(c.plan));
+    if(before?.status!=='pass'||shape(before)!==shape(c.week.audit))return fail('MANUAL_AMPLIFIER_SOURCE_AUDIT_REQUIRED');
+    const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId),row=day.exercises.find(e=>e.slotId===q.slotId);
+    row.prescription.advancedTechnique=structuredClone(compiled.proposal);
+    row.prescription.techniqueContext={phase:c.week.phase,experience,source:'authored'};
+    const after=auditFixedSwapWeek(candidate,c.auditCatalog);
+    if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('MANUAL_AMPLIFIER_FATIGUE_OR_TIME_REFUSED',after);
+    const review={status:'manual_amplifier_review',policyVersion:'manual-amplifier-v1',workspaceRevision:workspace.revision,
+        workoutRevision:c.state.revision,workoutId:c.state.workoutId,slotId:q.slotId,baseRowId:base.id,
+        protocol:compiled.proposal,inventory:structuredClone(b.binding.inventory),
+        audit:{workingSets:before.workingSets,extraFatigueSetUnits:compiled.proposal.extraFatigueSetUnits,
+            beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===day.dayId).seconds,
+            maximumSeconds:c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds},mayAutoApply:false};
+    const verified=reviewManualAmplifier(c.state,review);
+    return verified.status==='manual_amplifier_ready'?review:fail(verified.reason);
+}
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
 }
@@ -901,6 +934,12 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(event.type==='edit_live_sequence'&&event.sequenceChange?.action==='add_superset'){
         const reviewed=reviewLiveSequence(state,event.sequenceChange,EXERCISES);
         if(reviewed.status!=='live_sequence_review'||event.approved!==true)return fail(reviewed.reason??'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
+    }
+    if(event.type==='start_manual_amplifier'){
+        const q=event.review,reviewed=reviewScheduledManualAmplifier(workspace,{expectedWorkspaceRevision:workspace.revision,
+            expectedRevision:state.revision,choice:{slotId:q?.slotId,type:q?.protocol?.type}});
+        if(reviewed.status!=='manual_amplifier_review'||event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(q))
+            return fail(reviewed.reason??'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED',reviewed);
     }
     if(event.type==='add_live_set'){
         const reviewed=reviewScheduledLiveSetAddition(workspace,{expectedWorkspaceRevision:workspace.revision,

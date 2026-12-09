@@ -31,15 +31,15 @@ export function techniqueFor(state,slotId){
     const inventory=effectiveEquipmentInventory(state,slotId,'technique');
     return inventory===null?undefined:inventory===undefined?config:{...config,inventory};
 }
-export function extensionRows(state,base){
-    const config=techniqueFor(state,base.identity.slotId);
+export function extensionRows(state,base,manualConfig){
+    const config=manualConfig??techniqueFor(state,base.identity.slotId);
     if(!config)return {reason:'NOT_PLANNED',rows:[]};
     const work=state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===base.identity.slotId);
     if(base.kind!=='working'||base.position!==work.length)return {reason:'NOT_FINAL_SET',rows:[]};
     // A successful last set cannot erase an earlier adverse working set.
     // Extensions are optional, so keep the ordinary rest and skip the
     // entire protocol when any base exposure is unsuitable.
-    const checkedWork=state.issuance.amplifierTriggerPolicy==='all-working-sets-v2'?work:[base];
+    const checkedWork=manualConfig||state.issuance.amplifierTriggerPolicy==='all-working-sets-v2'?work:[base];
     if(work.some(r=>r.status!=='performed'||['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].some(k=>r.identity[k]!==base.identity[k]))||checkedWork.some(r=>r.actual?.pain===true||
         r.actual?.interrupted===true||r.actual?.nonComparable===true||
         r.actual?.techniqueBreakdown===true))
@@ -61,6 +61,31 @@ export function extensionRows(state,base){
             target,status:'pending',actual:null,completedAt:null};
     });
     return {reason:'EXTENSIONS_READY',rows};
+}
+// Explicit same-session extension review; no modification of issuance.
+export function reviewManualAmplifier(state,q){
+    const slot=q?.slotId,ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slot);
+    const work=state?.rows?.filter(r=>r.identity.slotId===slot&&r.kind==='working')??[],base=work.at(-1);
+    if(state?.status!=='active'||q?.status!=='manual_amplifier_review'||q.policyVersion!=='manual-amplifier-v1'||
+        q.workoutId!==state.workoutId||q.workoutRevision!==state.revision||!ex||!base||
+        !['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||ex.technique||ex.livePolicy||ex.amplifierHold||ex.amplifierReentry||
+        ex.manualEffort||ex.strengthScheme||ex.percentageProtocol||ex.legacyPercentage||ex.legacyAdvancedIssuance||ex.temporaryLoad||
+        ex.interruptionReturn||ex.progressionContext?.straightCurve||state.issuance.shortSession||state.issuance.temporarySession||
+        state.issuance.interruptionReturn||state.issuance.peakEvent||state.executionGroups?.length||
+        state.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet)||state.events.some(e=>['switch_equipment','undo_equipment_switch','recover_clock'].includes(e.type))||
+        work.length!==ex.targets.filter(t=>t.kind==='working').length||work.some(r=>r.target.owner!=='prescription'||r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.failure||r.issuedTarget.percentage)||
+        base.id!==q.baseRowId||state.timer?.sourceRowId!==base.id||state.timer.startedAt!==base.completedAt||state.timer.control||
+        state.timer.deadline!==base.completedAt+base.target.restSeconds*1000||
+        state.rows.some(r=>r.status==='performed'&&r.id!==base.id&&r.completedAt>base.completedAt))
+        return {status:'manual_amplifier_unresolved',reason:'MANUAL_AMPLIFIER_REQUIRES_CURRENT_CLEAN_FINAL_SET'};
+    const config={protocol:q.protocol,inventory:q.inventory},a=q.audit;
+    if(!['drop_set','myo_reps'].includes(q.protocol?.type)||!validateIssuedTechnique(config,base.actual?.unit)||
+        !a||!int(a.beforeSeconds,1,86400)||a.afterSeconds!==a.beforeSeconds+q.protocol.extraSeconds||
+        !int(a.maximumSeconds,a.afterSeconds,86400)||!int(a.workingSets,1,3600)||a.extraFatigueSetUnits!==q.protocol.extraFatigueSetUnits)
+        return {status:'manual_amplifier_unresolved',reason:'MANUAL_AMPLIFIER_AUDIT_REQUIRED'};
+    const projected=extensionRows(state,base,config);
+    if(projected.reason!=='EXTENSIONS_READY')return {status:'manual_amplifier_unresolved',reason:projected.reason};
+    return {status:'manual_amplifier_ready',rows:projected.rows,baseRowId:base.id};
 }
 export function extensionCanComplete(state,row,actual){
     const base=state.rows.find(r=>r.id===row.baseRowId);

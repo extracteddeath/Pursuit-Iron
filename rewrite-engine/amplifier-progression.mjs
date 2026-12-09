@@ -22,7 +22,7 @@ export function constrainAmplifierProgression({workspace,reviewed,identity,unit,
     if(!snapshots.length)return reviewed; // legacy receipts have no extension replay authority
     if(snapshots.length!==1)return fail('AMBIGUOUS_AMPLIFIER_HISTORY',baseline.receiptId);
     const snapshot=snapshots[0];
-    const hasTechnique=snapshot.issuance?.exercises?.some(e=>e.identity?.slotId===identity.slotId&&e.technique);
+    const hasTechnique=snapshot.issuance?.exercises?.some(e=>e.identity?.slotId===identity.slotId&&e.technique)||snapshot.events?.some(e=>e.type==='start_manual_amplifier'&&e.review?.slotId===identity.slotId);
     const hasRecovery=snapshot.events?.some(e=>e.type==='recover_clock');
     if(!hasTechnique&&!hasRecovery)return reviewed;
     const replay=restoreWorkout(snapshot);

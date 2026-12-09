@@ -393,3 +393,22 @@ test('amplifier correction cannot turn an earlier performed stage into a stop or
     assert.equal(safe.status,'session_ready');
     assert.deepEqual(safe.state.rows.slice(4),stopped.rows.slice(4));
 });
+
+
+test('manual Drop and Myo use final actual load, explicit consent, stop, separate receipts and cold replay',()=>{
+    for(const type of ['drop_set','myo_reps']){
+        const input=setup(type),config=input.exercises[0].technique;delete input.exercises[0].technique;input.exercises[0].role='hypertrophy_isolation';
+        let s=issueWorkout(input).state;s=complete(s,0,actual(100));s=complete(s,1,actual(100));s=complete(s,2,actual(90));
+        const before=structuredClone(s),review={status:'manual_amplifier_review',policyVersion:'manual-amplifier-v1',workoutId:s.workoutId,workoutRevision:s.revision,slotId:identity.slotId,baseRowId:s.rows[2].id,...config,
+            audit:{workingSets:3,extraFatigueSetUnits:config.protocol.extraFatigueSetUnits,beforeSeconds:400,afterSeconds:400+config.protocol.extraSeconds,maximumSeconds:800}};
+        assert.equal(reduceWorkout(s,event(s,'start_manual_amplifier',{review})).reason,'EXPLICIT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
+        assert.equal(reduceWorkout(s,{...event(s,'start_manual_amplifier',{review,approved:true}),at:s.lastEventAt+31000}).reason,'MANUAL_AMPLIFIER_REST_WINDOW_EXPIRED');
+        s=apply(s,'start_manual_amplifier',{review,approved:true});assert.deepEqual(s.issuance,before.issuance);
+        assert.deepEqual(s.rows.slice(3).map(r=>r.target.load),type==='drop_set'?[70,50]:[90,90,90]);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+        assert.equal(reduceWorkout(s,event(s,'undo',{rowId:s.rows[2].id})).reason,'RESOLVED_EXTENSION_PROTECTS_BASE');
+        s=complete(s,3,actual(s.rows[3].target.load,type==='drop_set'?8:4,1));s=apply(s,'stop_extensions',{rowId:s.rows[4].id});s=apply(s,'finish');
+        const receipts=workoutReceipts(s);assert.equal(receipts.receipts[0].plannedWorkingSets,3);assert.equal(receipts.extensionReceipts[0].manualAmplifier,true);
+        assert.equal(amplifierExposure(s,receipts.receipts[0]).type,type);assert.deepEqual(restoreWorkout(s).state,s);
+    }
+});

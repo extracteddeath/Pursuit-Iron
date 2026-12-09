@@ -14,7 +14,7 @@ import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRe
 import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
 import {loadHundredths,resolveLoadInventory} from './load-inventory.mjs';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
-import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection} from './technique-runtime.mjs';
+import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection,reviewManualAmplifier} from './technique-runtime.mjs';
 
 // Pure runtime state machine. The UI supplies time and event IDs; no wall
 // clock, background interval, storage, or implicit progression side effects.
@@ -213,7 +213,7 @@ function advanceRestMaximum(before,after,event,maximum){
     if(t.control)return t.control.maximumMs;
     if(!p||t.sourceRowId!==p.sourceRowId||event.type==='complete'||
         (t.startedAt!==p.startedAt&&event.type!=='recover_clock')||
-        (event.type==='stop_extensions'&&t.deadline!==p.deadline))
+        (['stop_extensions','start_manual_amplifier'].includes(event.type)&&t.deadline!==p.deadline))
         return t.deadline-t.startedAt;
     if(event.type==='adjust_rest'||event.type==='accept_rest_advice')
         return Math.max(maximum,restRemainingMs(t,event.at));
@@ -593,7 +593,7 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             if(!row.manualSupplementalSet&&next.rows.some(r=>r.manualSupplementalSet&&r.identity.slotId===row.identity.slotId))return refuse('SUPPLEMENTAL_SET_PROTECTS_BASE');
             if(!groupAllowsUndo(next,row))return refuse('EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
             if(row.kind==='extension')return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
-            if(next.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'))return refuse('RESOLVED_EXTENSION_PROTECTS_BASE');
+            if(next.rows.some(r=>r.baseRowId===row.id&&(r.status!=='pending'||r.manualAmplifier)))return refuse('RESOLVED_EXTENSION_PROTECTS_BASE');
             if(row.kind==='working'&&next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id))return refuse('EXTENSION_EXPOSURE_PROTECTS_WORK');
             if(group?.kind==='ordered_sequence'){
                 const derived=new Set(next.rows.filter(r=>r.baseRowId===row.id).map(r=>r.id));
@@ -612,6 +612,18 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             if(!row.manualSupplementalSet&&next.rows.some(r=>r.manualSupplementalSet&&r.identity.slotId===row.identity.slotId))return refuse('SUPPLEMENTAL_SET_PROTECTS_BASE');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             row.actual=structuredClone(event.actual);break;
+        case 'start_manual_amplifier':{
+            if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
+                return refuse('EXPLICIT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
+            const q=event.review,reviewed=reviewManualAmplifier(state,q);
+            if(reviewed.status!=='manual_amplifier_ready')return refuse(reviewed.reason);
+            const base=next.rows.find(r=>r.id===reviewed.baseRowId);
+            if(event.at>base.completedAt+30000)return refuse('MANUAL_AMPLIFIER_REST_WINDOW_EXPIRED');
+            base.extensionResolution='EXTENSIONS_READY';
+            next.rows.splice(next.rows.indexOf(base)+1,0,...reviewed.rows.map(r=>({...r,manualAmplifier:true})));
+            next.timer={sourceRowId:base.id,startedAt:base.completedAt,deadline:base.completedAt+reviewed.rows[0].restBeforeSeconds*1000};
+            break;
+        }
         case 'add_live_set':{
             if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
                 return refuse('EXPLICIT_SUPPLEMENTAL_SET_APPROVAL_REQUIRED');
@@ -874,6 +886,7 @@ export function workoutReceipts(state){
     const extensionReceipts=state.rows.filter(r=>r.kind==='extension').map(r=>({
         workoutId:state.workoutId,slotId:r.identity.slotId,identity:structuredClone(r.identity),
         stage:r.stage,techniqueType:r.techniqueType,baseReceiptId:r.baseReceiptId,
+        ...(r.manualAmplifier?{manualAmplifier:true}:{}),
         baseRowId:r.baseRowId,status:r.status,actual:structuredClone(r.actual),
         target:structuredClone(r.issuedTarget),completedAt:r.completedAt,
         ...(r.stopReason?{stopReason:r.stopReason}:{})

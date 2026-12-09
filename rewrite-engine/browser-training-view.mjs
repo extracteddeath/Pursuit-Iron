@@ -2088,6 +2088,16 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 ()=>onPage(Math.max(0,history.offset-history.limit),history.archive.offset,applied)))),
         section('Original training archive',h('div',null,
             h('p',null,history.archive.total+' of '+(history.archive.allTotal??history.archive.total)+' original records. These are preserved as reference-only, not verified replacement-engine workouts or new PR evidence.'),
+            history.archive.coverage&&h('details',{'data-archive-source-coverage':true},
+                h('summary',null,'Original archive source coverage'),
+                h('p',{className:'wpb-rewrite-support'},'Counts describe the entire original archive, not verified performance or only the filtered page. Missing or unusable references are included in the unknown-source coverage where applicable.'),
+                h('dl',{className:'wpb-rewrite-review-metrics'},[
+                    ['savedSource','Records linked to a saved source'],
+                    ['deletedOrUnknownSource','Deleted or unknown source'],
+                    ['ambiguousSource','Ambiguous source'],
+                    ['withoutUsableProgramId','No usable original program reference']
+                ].map(([key,title])=>h('div',{key,'data-archive-coverage-kind':key,'data-archive-coverage-count':history.archive.coverage[key]},
+                    h('dt',null,title),h('dd',null,history.archive.coverage[key]))))),
             (history.archive.programs??[]).length>0&&h('label',null,'Original program reference',h(UiField,{as:'select',value:archiveProgramId,disabled:busy||!!review,'data-archive-program-filter':true,
                 onChange:e=>onPage(history.offset,0,applied,e.target.value)},
                 h('option',{value:''},'All original records'),
@@ -2826,7 +2836,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         }
         if(lastSettingsDetail.current===settingsFocus)return;
         const selector={appearance:'[data-rewrite-appearance]',engine:'[data-rewrite-engine-management]',
-            preferences:'[data-rewrite-training-preferences]',workout:'[data-rewrite-workout-preferences]',
+            preferences:'[data-rewrite-training-preferences]',workout:'[data-rewrite-workout-preferences]',reminders:'[data-training-calendar-export]',
             about:'[data-rewrite-about]',exercises:'[data-rewrite-custom-settings]'}[settingsFocus];
         if(!selector)return;
         const anchor=root?.querySelector(selector)?.closest('.wpb-rewrite-card')??root?.querySelector(selector);

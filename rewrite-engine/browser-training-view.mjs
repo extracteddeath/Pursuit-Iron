@@ -1985,6 +1985,7 @@ function HistoryCalendarNavigation({history,draft,busy,onRange}){
 function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onNotes}){
     const emptyFilter={from:'',to:'',planId:'',exerciseId:''};
     const [draft,setDraft]=useState({...emptyFilter,...history.filter});
+    const archiveProgramId=history.archive.programId??'';
     const applied={...emptyFilter,...history.filter};
     const invalid=!!(draft.from&&draft.to&&draft.from>draft.to);
     const changed=Object.keys(emptyFilter).some(key=>draft[key]!==applied[key]);
@@ -2040,7 +2041,14 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 ()=>onPage(history.offset+history.limit,history.archive.offset,applied),
                 ()=>onPage(Math.max(0,history.offset-history.limit),history.archive.offset,applied)))),
         section('Original training archive',h('div',null,
-            h('p',null,history.archive.total+' original records. These are preserved as reference-only, not verified replacement-engine workouts or new PR evidence.'),
+            h('p',null,history.archive.total+' of '+(history.archive.allTotal??history.archive.total)+' original records. These are preserved as reference-only, not verified replacement-engine workouts or new PR evidence.'),
+            (history.archive.programs??[]).length>0&&h('label',null,'Original program reference',h(UiField,{as:'select',value:archiveProgramId,disabled:busy||!!review,'data-archive-program-filter':true,
+                onChange:e=>onPage(history.offset,0,applied,e.target.value)},
+                h('option',{value:''},'All original records'),
+                history.archive.programs.map(p=>h('option',{key:p.id,value:p.id},p.name+(p.name!==p.id?' · '+p.id:'')+' ('+p.count+')')))),
+            h('p',{'data-archive-match-count':history.archive.total,className:'wpb-rewrite-support'},
+                'Original record numbers remain unchanged. Missing program references are included in All original records.'),
+            history.archive.total===0&&h('p',null,'No original records match this selection.'),
             history.archive.completedCycles?.length>0&&h('div',{'data-completed-cycle-archive':true},
                 h('h3',null,'Completed cycles'),
                 h('p',null,'These inactive cycles are retained without adding them to your active training library. Their original plans and history are included in encrypted workspace backups under Data. They cannot issue new workouts.'),
@@ -2059,6 +2067,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
             history.archive.records.map(({ordinal,record})=>h(UiCard,{key:ordinal,'data-archived-history-ordinal':ordinal,className:'wpb-rewrite-card'},
                 h('h3',null,'Original record '+(ordinal+1)),
                 h('p',null,date(record?.date)),
+                h('p',{className:'wpb-rewrite-support'},'Original program reference: '+(typeof record?.programId==='string'&&record.programId?record.programId:'Not recorded')),
                 h('details',null,h('summary',null,'Original record details'),h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},JSON.stringify(record,null,2))))),
             pager(history.archive.offset,history.archive.hasMore,
                 ()=>onPage(history.offset,history.archive.offset+history.limit,applied),
@@ -3008,15 +3017,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             });
     };
     const acceptHistoryCorrection=()=>run(()=>session.acceptHistoryCorrection({
-        fingerprint:historyCorrection.approvalFingerprint,accepted:true,offset:history.offset,archiveOffset:history.archive.offset,filter:history.filter
+        fingerprint:historyCorrection.approvalFingerprint,accepted:true,offset:history.offset,archiveOffset:history.archive.offset,archiveProgramId:history.archive.programId??'',filter:history.filter
     }),result=>{
         if(result.status==='training_ready'){
             setHistory(result.history?.status==='training_history_ready'?result.history:null);
             setHistoryCorrection(null);setMessage('Historical actual corrected.');
         }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setHistoryCorrection(null);
     });
-    const loadHistory=(offset=0,archiveOffset=0,filter={})=>run(()=>session.readHistory({
-        workspaceRevision:screen.workspaceRevision,offset,archiveOffset,filter}),result=>{
+    const loadHistory=(offset=0,archiveOffset=0,filter={},archiveProgramId='')=>run(()=>session.readHistory({
+        workspaceRevision:screen.workspaceRevision,offset,archiveOffset,archiveProgramId,filter}),result=>{
         setHistory(result.status==='training_history_ready'?result:null);setHistoryCorrection(null);
     });
     const loadDashboard=(scope=null,volume=false)=>run(()=>session.readPerformanceDashboard({
@@ -4014,7 +4023,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onSave:saveWorkoutNote,onFeedback:saveWorkoutFeedback,onBack:()=>changePage(workoutNotes.finished?'History':'Workout')}):
             h('p',null,'Notes unavailable. Return to the workout or history to reopen.')),
         page==='History'&&(history?.workspaceRevision===screen?.workspaceRevision&&history?
-            h(HistoryPanel,{history,busy,onPage:loadHistory,onReview:reviewHistoryCorrection,onNotes:openWorkoutNotes,
+            h(HistoryPanel,{history,busy,onPage:(offset,archiveOffset,filter,archiveProgramId=history.archive.programId??'')=>loadHistory(offset,archiveOffset,filter,archiveProgramId),onReview:reviewHistoryCorrection,onNotes:openWorkoutNotes,
                 review:historyCorrection?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?historyCorrection:null,
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null)}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),

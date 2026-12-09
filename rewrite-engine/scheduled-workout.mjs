@@ -819,6 +819,56 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
     const validated=reviewLiveExerciseAddition(c.state,review);
     return validated.status==='live_exercise_addition_ready'?review:fail(validated.reason);
 }
+// Read-only first-stage review for one supplemental ordinary working set.
+// Reuse the existing audited productive-session, exact gym, injury and
+// replay gates. No event is admitted by this function; a future commit
+// authority must reconstruct this proposal and account for its distinct
+// progression exposure before enabling the original Add set control.
+export function reviewScheduledLiveSetAddition(workspace,request){
+    const c=liveAdditionContext(workspace,request),q=request?.choice;
+    if(c.status!=='live_addition_context_ready')return c;
+    if(!q||Object.keys(q).sort().join(',')!=='slotId'||!key(q.slotId))return fail('EXACT_SUPPLEMENTAL_SLOT_REQUIRED');
+    const ex=c.state.issuance.exercises.find(e=>e.identity.slotId===q.slotId);
+    const rows=c.state.rows.filter(r=>r.identity.slotId===q.slotId&&r.kind==='working');
+    const original=c.day.exercises.find(e=>e.slotId===q.slotId);
+    if(!ex||!original||!['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||
+        ex.livePolicy||ex.amplifierHold||ex.amplifierReentry||ex.progressionContext?.straightCurve||
+        c.week.protectedSlotIds?.includes(q.slotId)||!rows.length||rows.length!==original.sets||rows.length>=20||
+        rows.some(r=>r.status!=='performed'||r.target.owner!=='prescription'||r.issuedTarget.repBridge||
+            r.issuedTarget.amrap||r.issuedTarget.failure||r.issuedTarget.percentage||
+            !r.actual||r.actual.pain||r.actual.interrupted||r.actual.nonComparable||r.actual.techniqueBreakdown||
+            JSON.stringify(r.identity)!==JSON.stringify(ex.identity)))
+        return fail('SUPPLEMENTAL_SET_REQUIRES_CLEAN_COMPLETED_ORDINARY_SLOT');
+    if(c.state.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet))return fail('SUPPLEMENTAL_SET_REQUIRES_RECONCILED_EXTRAS');
+    const base=rows.at(-1),b=reviewGymBinding(workspace,base.identity);
+    const stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
+    if(stock?.status!=='inventory_ready'||stock.unit!==base.actual.unit||base.actual.load<=0||
+        !stock.loads.includes(loadHundredths(base.actual.load)))return fail('SUPPLEMENTAL_SET_EXACT_STOCK_REQUIRED');
+    const auditShape=a=>a&&JSON.stringify([a.status,a.workingSets,a.days.map(d=>[d.dayId,d.seconds]),
+        [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
+    const sourceAudit=auditFixedSwapWeek(c.week,planCustomCatalog(c.plan));
+    if(sourceAudit?.status!=='pass'||auditShape(sourceAudit)!==auditShape(c.week.audit))return fail('SUPPLEMENTAL_SET_SOURCE_AUDIT_REQUIRED');
+    const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId);
+    day.exercises.push(...(c.state.liveAddedExercises??[]).map(e=>({slotId:e.identity.slotId,exerciseId:e.identity.exerciseId,
+        sets:e.targets.length,activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,prescription:{role:e.role,restSeconds:e.targets[0].restSeconds}})));
+    const before=auditFixedSwapWeek(candidate,c.auditCatalog);
+    if(before?.status!=='pass')return fail('SUPPLEMENTAL_SET_EXISTING_AUDIT_REQUIRED');
+    const row=day.exercises.find(e=>e.slotId===q.slotId);
+    row.sets+=1;
+    const target={load:base.actual.load,reps:base.issuedTarget.reps,rir:Math.max(1,base.issuedTarget.rir??1),unit:base.actual.unit,
+        restSeconds:base.issuedTarget.restSeconds};
+    // The supplemental set can use the final actual load, but may not
+    // demand greater rep work than the audited ordinary prescription.
+    if(!int(target.reps,1,100)||!int(target.rir,1,10))return fail('SUPPLEMENTAL_SET_TARGET_UNRESOLVED');
+    const after=auditFixedSwapWeek(candidate,c.auditCatalog);
+    if(after?.status!=='pass'||after.workingSets!==before.workingSets+1)return fail('SUPPLEMENTAL_SET_DOSE_OR_TIME_REFUSED',after);
+    return {status:'live_set_addition_preview',policyVersion:'manual-supplemental-set-v1',
+        workspaceRevision:workspace.revision,workoutRevision:c.state.revision,workoutId:c.state.workoutId,
+        slotId:q.slotId,baseRowId:base.id,identity:structuredClone(base.identity),target,
+        audit:{beforeSets:before.workingSets,afterSets:after.workingSets,
+            beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===day.dayId).seconds},
+        mayAutoApply:false,executionAvailable:false};
+}
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
 }

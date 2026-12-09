@@ -892,7 +892,7 @@ try{
                 assert.ok(noRedundantRir,'no redundant visible RIR box or target badge');
                 console.log('M3E_ORIGINAL_FULL_PANE',JSON.stringify({fullPane:true,originalProgressLink:true,noRedundantRir:true,exactDisclosure:true}));
                 const heading='[data-workout-slot]:not([hidden]) [data-workout-exercise-heading]';
-                const headingGeometry=await page.$eval(heading+' .wpb-m3-heading-action',buttons=>buttons.map(b=>({kind:b.dataset.workoutTool,w:b.offsetWidth,h:b.offsetHeight})));
+                const headingGeometry=await page.evaluate(selector=>Array.from(document.querySelectorAll(selector),b=>({kind:b.dataset.workoutTool,w:b.offsetWidth,h:b.offsetHeight})),heading+' .wpb-m3-heading-action');
                 assert.deepEqual(headingGeometry.map(b=>b.kind),['info','history','skip-exercise']);
                 assert.ok(headingGeometry.every(b=>b.w>=48&&b.h>=48));
                 await page.click(heading+' [data-workout-tool="info"]');

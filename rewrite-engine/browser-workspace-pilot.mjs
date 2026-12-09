@@ -743,10 +743,10 @@ export async function runBrowserWorkspacePilot(){
         let mappedImportEvidence;
         {
             const before=structuredClone(finalShare);
-            const original={n:'Audited original import fixture',w:6,d:[['Upper',[['db_curl',3,'8-12','2',90],['db_overhead_tricep',2,'10-15','']],0]],c:['hypertrophy','advanced','s60',0]};
+            const original={n:'Audited original import fixture',w:6,d:[['Upper',[['db_curl',3,'8-12','2',90],['db_overhead_triceps',2,'10-15','']],0]],c:['hypertrophy','advanced','s60',0]};
             const encode=raw=>{const body='j'+btoa(JSON.stringify(raw)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');let hash=0x811c9dc5;for(let i=0;i<body.length;i++){hash^=body.charCodeAt(i);hash=Math.imul(hash,0x01000193)>>>0;}return 'PI2-'+body+'-'+(hash%1679616).toString(36).padStart(4,'0');};
             // Use exact catalog identities from the fixture, not a guessed alias.
-            const triceps=EXERCISES.find(e=>e.id==='db_overhead_tricep');
+            const triceps=EXERCISES.find(e=>e.id==='db_overhead_triceps');
             check(!!triceps,'supported original triceps fixture identity');
             const code=encode(original),source=await controller.decodeSharedWeek(code);
             check(source.status==='legacy_share_decoded'&&source.days[0].slots.every(s=>s.canonicalCandidates.includes(s.legacyExerciseId)),'exact supported original identities');

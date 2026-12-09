@@ -705,6 +705,23 @@ export async function runBrowserWorkspacePilot(){
         check(sharedSnapshot.plans.length===final.plans.length+1&&same(sharedSnapshot.plans[0],final.plans[0])&&
             same(sharedSnapshot.finishedWorkouts,final.finishedWorkouts)&&same(sharedSnapshot.coachingReceipts,final.coachingReceipts),
             'shared plan does not duplicate history or alter original');
+        {
+            const {createElement}=await import('react'),{createRoot}=await import('react-dom/client'),{RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            try{
+                const importedPlan=sharedSnapshot.plans.find(x=>x.id===imported.receipt.planId);
+                check(!!importedPlan?.sharedImport,'actual committed source metadata');
+                root.render(createElement(RewriteTrainingScreen,{session:shareSession}));
+                await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                const until=globalThis.performance.now()+10000;
+                while(!host.querySelector('[data-imported-program-source]')&&globalThis.performance.now()<until)await new Promise(r=>setTimeout(r,25));
+                const details=host.querySelector('[data-imported-program-source]');
+                check(details,'saved import source actual Program panel');details.open=true;
+                check(details.dataset.importedProgramSource===importedPlan.sharedImport.sourceFingerprint&&Number(details.querySelector('[data-imported-repeat-weeks]').dataset.importedRepeatWeeks)===2&&details.querySelector('[data-imported-calibration-required]')&&details.querySelector('[data-imported-history-excluded]'),'exact saved provenance and safety disclosures');
+                check(same(sharedSnapshot,await store.read()),'source inspection is read only');
+                shareFileEvidence.savedProvenance={actual:true,exactFingerprint:true,repeatWeeks:true,independentCalibration:true,historyExcluded:true,readOnly:true};
+            }finally{root.unmount();host.remove();}
+        }
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(sharedSnapshot,await store.read()),'shared import survives cold reopen');
         check((await controller.acceptPlan(shareReview,shareApproval,'browser-share-import')).status==='transaction_already_applied','import retry');

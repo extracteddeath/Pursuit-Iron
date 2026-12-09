@@ -835,6 +835,22 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
         !known&&!readOnlyLoad&&h('p',null,'Enter weight directly · stock unverified.'));
 }
 const workoutReviewLabels={liveAdjustmentEnabled:'Live target review',adaptiveRestEnabled:'Adaptive rest review'};
+// A saved provenance disclosure, not a source re-import or a load decision.
+function ImportedProgramSource({plan}){
+    const source=plan.sharedImport;
+    if(!source)return null;
+    return h('details',{'data-imported-program-source':source.sourceFingerprint},
+        h('summary',null,'Imported program source'),
+        h('p',null,source.legacySource?'Original PI2 program · explicitly mapped prescriptions':'Portable program share'),
+        h('dl',null,
+            h('div',null,h('dt',null,'Source fingerprint'),h('dd',{style:{overflowWrap:'anywhere'}},source.sourceFingerprint)),
+            h('div',null,h('dt',null,'Share format'),h('dd',null,source.policyVersion)),
+            source.repeatWeeks!==undefined&&h('div',null,h('dt',null,'Imported repeat weeks'),h('dd',{'data-imported-repeat-weeks':source.repeatWeeks},source.repeatWeeks)),
+            source.legacySource&&h('div',null,h('dt',null,'Original source weeks'),h('dd',{'data-imported-original-weeks':source.legacySource.sourceWeeks},source.legacySource.sourceWeeks))),
+        source.independentLoadCalibrationRequired===true&&h('p',{'data-imported-calibration-required':true},'Imported prescriptions require independent calibration or verified load history. No sender load targets were imported.'),
+        source.originalHistoryNotImported===true&&h('p',{'data-imported-history-excluded':true},'The source training history was not imported. Your own verified records remain separate.'),
+        h('p',{className:'wpb-rewrite-support'},'This is the saved source lineage. It does not imply that later program edits are identical to the original share.'));
+}
 function ProgramNameEditor({plan,busy,onReview}){
     const original=plan.preferences.name??plan.name??plan.id;
     const [value,setValue]=useState(original);
@@ -4250,6 +4266,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.')),'week'),
         v&&managingProgram&&section('Program management',h('div',null,
             h(ProgramNameEditor,{key:'name:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
+            h(ImportedProgramSource,{plan:v.plan}),
             v.plan.constructionRecipe?
                 h('div',null,
                     h('p',{className:'wpb-rewrite-support'},'Review programming without changing completed or issued workouts.'),

@@ -838,6 +838,13 @@ try{
                 await page.waitForFunction(id=>!document.getElementById(id).hidden,{},optionPanel);
                 await page.click(option);
                 await page.waitForFunction(id=>document.getElementById(id).hidden,{},optionPanel);
+                const activeOption='[data-workout-slot]:not([hidden]) [data-active="1"] .wpb-m3-set-index';
+                const activePanel=await page.$eval(activeOption,b=>b.getAttribute('aria-controls'));
+                await page.click(activeOption);
+                await page.waitForFunction(id=>!document.getElementById(id).hidden&&document.getElementById(id).textContent.includes('Skip set'),{},activePanel);
+                await page.click(activeOption);
+                await page.waitForFunction(id=>document.getElementById(id).hidden,{},activePanel);
+                console.log('M3E_ORIGINAL_SET_OPTIONS',JSON.stringify({active:true,disclosure:true,compact:true}));
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
                 console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
                 const list='[data-live-exercise-order]',trigger='[data-workout-lineup-trigger]';
@@ -872,11 +879,11 @@ try{
                 const anatomy=await page.evaluate(()=>{
                     const row=document.querySelector('[data-workout-slot]:not([hidden]) .wpb-rewrite-logger-row');
                     const wrap=row.closest('.wpb-rewrite-logger-item'),css=getComputedStyle(row);
-                    const tools=[...document.querySelectorAll('[data-workout-slot]:not([hidden]) .wpb-m3-labeled-tools button')];
+                    const tools=[...document.querySelectorAll('[data-workout-slot]:not([hidden]) .wpb-workout-tools button')];
                     return {flat:parseFloat(css.borderRadius)===0&&parseFloat(css.paddingInlineStart)===0,
                         full:Math.abs(row.getBoundingClientRect().width-wrap.getBoundingClientRect().width)<1&&
                             Math.abs(row.getBoundingClientRect().width-row.closest('.wpb-rewrite-training').clientWidth)<1,
-                        labels:tools.every(b=>b.querySelector('.wpb-m3-tool-label')?.innerText.trim()&&b.getBoundingClientRect().height>=48),
+                        labels:tools.length>0&&tools.every(b=>b.getAttribute('aria-label')?.trim()&&b.getBoundingClientRect().height>=48&&b.getBoundingClientRect().width>=48),
                         history:!!document.querySelector('[data-workout-slot]:not([hidden]) [data-workout-exercise-heading] [data-workout-tool="history"]')};
                 });
                 assert.deepEqual(anatomy,{flat:true,full:true,labels:true,history:true});
@@ -1334,7 +1341,7 @@ try{
         console.log('M3E_LIVE_SEQUENCE_EDIT',JSON.stringify(result.M3E_LIVE_SEQUENCE_EDIT));
         assert.equal(result.M3E_LIVE_SUPERSET_EDIT?.coldRecovery,true);assert.equal(result.M3E_LIVE_SUPERSET_EDIT?.protectedWorkspace,true);
         console.log('M3E_LIVE_SUPERSET_EDIT',JSON.stringify(result.M3E_LIVE_SUPERSET_EDIT));
-        assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.coldRecovery,true);assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.protectedWorkspace,true);
+        assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.coldRecovery,true);assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.protectedWorkspace,true);assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.originalHeading,true);
         console.log('M3E_LIVE_ROSTER_OMISSION',JSON.stringify(result.M3E_LIVE_ROSTER_OMISSION));
         console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }

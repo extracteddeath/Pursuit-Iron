@@ -3985,14 +3985,17 @@ export async function runBrowserAutoCoachPilot(){
                 if(index===1){
                     const rosterSlots=[...new Set(active.rows.map(r=>r.identity.slotId))],rosterPanel=await wait(()=>host.querySelector('[data-live-roster-editor]'),'live roster editor');rosterPanel.open=true;
                     const omit=()=>wait(()=>rosterPanel.querySelector('[data-live-roster-slot="'+rosterSlots[0]+'"] [data-live-roster-action="omit"]:not(:disabled)'),'skip ordinary exercise');
-                    (await omit()).click();await wait(()=>host.querySelector('[data-live-roster-review]'),'roster preview');check(same(issued,await store.read()),'roster review is read only');
-                    (await wait(()=>button('Cancel exercise change'),'cancel roster')).click();await wait(()=>!host.querySelector('[data-live-roster-review]'),'roster cancelled');check(same(issued,await store.read()),'roster cancel no write');
-                    (await omit()).click();(await wait(()=>button('Apply exercise change'),'apply omission')).click();
+                    rosterPanel.open=false;
+                    const headingSkip=()=>wait(()=>host.querySelector('[data-workout-exercise-heading="'+rosterSlots[0]+'"] [data-workout-tool="skip-exercise"]:not(:disabled)'),'original heading skip');
+                    (await headingSkip()).click();await wait(()=>host.querySelector('[data-heading-roster-review]'),'heading roster preview');check(same(issued,await store.read()),'heading roster review is read only');
+                    (await wait(()=>button('Cancel exercise change'),'cancel roster')).click();await wait(()=>!host.querySelector('[data-heading-roster-review]'),'heading roster cancelled');check(same(issued,await store.read()),'heading roster cancel no write');
+                    (await headingSkip()).click();(await wait(()=>button('Apply exercise change'),'apply heading omission')).click();
+                    rosterPanel.open=true;
                     const restore=()=>wait(()=>rosterPanel.querySelector('[data-live-roster-slot="'+rosterSlots[0]+'"] [data-live-roster-action="restore"]:not(:disabled)')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&rosterPanel.querySelector('[data-live-roster-slot="'+rosterSlots[0]+'"] [data-live-roster-action="restore"]'),'restore omitted exercise');
                     await restore();const omittedRoster=await store.read();check(omittedRoster.activeWorkout.rows.filter(r=>r.identity.slotId===rosterSlots[0]).every(r=>r.status==='skipped'&&r.actual===null&&r.manualRosterOmission)&&same(omittedRoster.activeWorkout.rows.filter(r=>r.identity.slotId!==rosterSlots[0]),active.rows.filter(r=>r.identity.slotId!==rosterSlots[0]))&&same(omittedRoster.activeWorkout.issuance,active.issuance)&&same(omittedRoster.plans,issued.plans)&&same(omittedRoster.coachingReceipts,issued.coachingReceipts),'omission retains original rows and protected workspace');
                     (await restore()).click();(await wait(()=>button('Apply exercise change'),'restore reviewed exercise')).click();await omit();await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false','roster restored');
                     const restoredRoster=await store.read();check(same(restoredRoster.activeWorkout.rows,active.rows)&&same(restoredRoster.plans,issued.plans),'restored exact rows');rosterPanel.open=false;
-                    liveRosterEvidence={review:true,cancel:true,omitted:true,restored:true,protectedWorkspace:true};
+                    liveRosterEvidence={review:true,cancel:true,omitted:true,restored:true,protectedWorkspace:true,originalHeading:true};
                     const slots=[...new Set(active.rows.map(r=>r.identity.slotId))];
                     (await wait(()=>host.querySelector('[data-workout-lineup-trigger]'),'original exercise count link')).click();
                     const panel=await wait(()=>host.querySelector('[data-live-exercise-order]'),'live exercise order editor');

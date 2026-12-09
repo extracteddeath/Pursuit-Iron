@@ -1040,7 +1040,7 @@ export function InlineWorkoutPlateStrip({inventory,unit,draftLoad,busy,onOpen,ro
             h('span',{className:'wpb-m3-plate-summary'},status==='unavailable'?'Verified physical plate inventory required.':status==='below_bar'?'Below the verified '+review.barWeight+' '+unit+' empty bar.':'Enter a valid weight to see the loading breakdown.'));
 }
 function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock,onPlate=null}){
-    const optionsId=useId();
+    const optionsId=useId(),activeOptionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
     const loadFormKey=JSON.stringify([row.status,row.actual??row.target]);
     const [plateDraft,setPlateDraft]=useState(null);
@@ -1088,9 +1088,8 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
             onEvent(done?'edit_actual':'complete',row.id,actual);
         }},
         h(OriginalSetControls,{expressive:true,className:'wpb-rewrite-set-inputs'},
-            activeRow?h('span',{className:'mono wpb-m3-set-index','aria-hidden':true},rowNumber):
-                action(rowNumber,()=>setOptionsOpen(value=>!value),busy,'text',{className:'mono wpb-m3-set-index',
-                    'aria-label':rowName+' options','aria-expanded':optionsOpen,'aria-controls':optionsId}),
+            action(h('span',{className:'wpb-m3-set-number'},rowNumber,h(ChevronDown,{size:12,'aria-hidden':true})),()=>setOptionsOpen(value=>!value),busy,'text',{className:'mono wpb-m3-set-index',
+                    'aria-label':rowName+' options','aria-expanded':optionsOpen,'aria-controls':activeRow?activeOptionsId:optionsId}),
             h('div',{'data-pi-reference':true},
                 displayed&&!done&&row.kind!=='extension'&&Number.isFinite(displayed.load)&&displayed.unit===row.target.unit?
                     h(UiAction,{type:'button',variant:'text',disabled:busy,className:'mono wpb-m3-set-reference',
@@ -1114,7 +1113,7 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
             activeRow&&!done&&onPlate&&h(InlineWorkoutPlateStrip,{inventory:actualStock?.plateInventory,unit:row.target.unit,draftLoad,busy,rowId:row.id,
                 onOpen:e=>onPlate(row,e.currentTarget.closest('form')?.elements.namedItem('load')?.value??null)}),
             h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
-            h('div',{className:'wpb-m3-set-options'},
+            h('div',{className:'wpb-m3-set-options',id:activeOptionsId,hidden:activeRow&&!optionsOpen},
                 h('details',null,h('summary',null,'Set feedback'),
                     actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
                 row.status==='pending'&&action(row.kind==='extension'?'Stop extensions':'Skip set',
@@ -4251,7 +4250,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         onEquipment:pendingWorking&&!issued?.liveAddition?()=>openWorkoutEquipment(row.identity.slotId):null,
                         onRoster:rosterChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_roster',rosterChange}))}),
                     firstSlot&&h(WorkoutExerciseContext,{exerciseId:id,issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
-                    firstSlot&&h(OriginalWorkoutTools,{disabled:busy,labeled:true,tools:[
+                    firstSlot&&h(OriginalWorkoutTools,{disabled:busy,labeled:false,tools:[
                         {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:!warmupContext||!warmupStock?.loads?.length,unavailableReason:'Only unstarted ordinary exercises with verified stock support added warm-ups',on:()=>setWarmupEditor({workoutId:active.workoutId,slotId:row.identity.slotId})},
                         {k:'pin',label:notes.length?'Edit pinned note':'Exercise notes',shortLabel:'Notes',icon:Pin,hasNote:notes.length>0,on:()=>openWorkoutNotes(active.workoutId,id)},
                         {k:'session-note',label:'Session note',shortLabel:'Session note',icon:Pencil,on:()=>openWorkoutNotes(active.workoutId)},

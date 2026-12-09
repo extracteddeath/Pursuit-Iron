@@ -855,7 +855,8 @@ function ImportedProgramSource({plan}){
             h('div',null,h('dt',null,'Source fingerprint'),h('dd',{style:{overflowWrap:'anywhere'}},source.sourceFingerprint)),
             h('div',null,h('dt',null,'Share format'),h('dd',null,source.policyVersion)),
             source.repeatWeeks!==undefined&&h('div',null,h('dt',null,'Imported repeat weeks'),h('dd',{'data-imported-repeat-weeks':source.repeatWeeks},source.repeatWeeks)),
-            source.legacySource&&h('div',null,h('dt',null,'Original source weeks'),h('dd',{'data-imported-original-weeks':source.legacySource.sourceWeeks},source.legacySource.sourceWeeks))),
+            source.legacySource&&h('div',null,h('dt',null,'Original source weeks'),h('dd',{'data-imported-original-weeks':source.legacySource.sourceWeeks},source.legacySource.sourceWeeks)),
+            source.legacySource&&h('div',null,h('dt',null,'Original source settings'),h('dd',{'data-imported-original-config':JSON.stringify(source.legacySource.sourceConfig)},source.legacySource.sourceConfig.join(' / ')))),
         source.independentLoadCalibrationRequired===true&&h('p',{'data-imported-calibration-required':true},'Imported prescriptions require independent calibration or verified load history. No sender load targets were imported.'),
         source.originalHistoryNotImported===true&&h('p',{'data-imported-history-excluded':true},'The source training history was not imported. Your own verified records remain separate.'),
         h('p',{className:'wpb-rewrite-support'},'This is the saved source lineage. It does not imply that later program edits are identical to the original share.'));
@@ -1992,7 +1993,10 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
         }catch{if(request===fileGeneration.current)setShareFileError('Could not read the program share file.');}
         finally{if(request===fileGeneration.current)setFileReading(false);}
     };
-    const change=(setter,value)=>{setter(value);setReview(null);setLegacyInspection(null);setLegacyMappingOpen(false);};
+    // Equipment, repeat count and duration are separate inputs to the next
+    // reviewed proposal. Keep explicit source mapping for the same code, but
+    // never keep its approval after an option changes.
+    const change=(setter,value)=>{setter(value);setReview(null);if(setter===setCode){setLegacyInspection(null);setLegacyMappingOpen(false);}};
     const toggle=(title,value,setter)=>h('label',null,h(UiField,{type:'checkbox',checked:value,disabled:locked,onChange:e=>change(setter,e.target.checked)}),title);
     return h('div',{'data-program-sharing':true},
         section('Share a program',h('div',null,
@@ -2017,6 +2021,7 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
                 h('p',null,'Select a training plan to export.'))),
         section('Import a shared program',h('div',null,
             h('p',null,'Import creates a separate plan with flexible scheduling. Review equipment and duration. Loads require independent calibration.'),
+            h('p',{className:'wpb-rewrite-support'},'Changing import options keeps explicit mappings for the same verified source, but requires a new review. Changing the source code clears its mapping.'),
             h('label',null,'Share code',h(UiField,{as:'textarea',value:code,disabled:locked,rows:5,'data-share-import-code':true,onChange:e=>change(setCode,e.target.value)})),
             h('label',null,'Open program share text file',h(UiField,{type:'file',accept:'.txt,text/plain',disabled:locked||fileReading||!!code.trim()||!!review,'data-share-file-input':true,onChange:readShareFile})),
             h('p',{className:'wpb-rewrite-support'},'Choose a text file only when the import draft is empty. File loading does not validate or import a program.'),
@@ -2050,7 +2055,7 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
                         busy:locked||!!review||!Number.isSafeInteger(minutes)||minutes<5||minutes>240||!Number.isSafeInteger(repeatWeeks)||repeatWeeks<1||repeatWeeks>16,
                         onReview:legacyMapping=>run(()=>session.reviewProgramShare({workspaceRevision:revision,code,repeatWeeks,equipment,allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds:minutes*60,legacyMapping}),result=>setReview(result.status==='operation_review'?result:null))}),
                     action('Close original inspection',()=>{setLegacyInspection(null);setLegacyMappingOpen(false);setReview(null);},locked,'text'))),
-            !cycle&&h('label',null,'Repeat shared week',h(UiField,{type:'number',min:1,max:16,value:repeatWeeks,disabled:locked,onChange:e=>change(setRepeatWeeks,Number(e.target.value))})),
+            !cycle&&h('label',null,'Repeat shared week',h(UiField,{type:'number',min:1,max:16,value:repeatWeeks,disabled:locked,'data-share-repeat-weeks':true,onChange:e=>change(setRepeatWeeks,Number(e.target.value))})),
             h('h4',null,'Available equipment'),
             BUILDER_EQUIPMENT.map(e=>h('label',{key:e},h(UiField,{type:'checkbox',checked:equipment.includes(e),disabled:locked,'data-share-equipment':e,
                 onChange:event=>change(setEquipment,event.target.checked?[...equipment,e]:equipment.filter(x=>x!==e))}),label(e))),
@@ -4055,7 +4060,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             (chrome?.getBoundingClientRect().height??0)-12);
         anchor.focus({preventScroll:true});
     };
-    const parentPage=settingsPanel||fromSettingsDirectory?'Settings':{Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
+    const fromProgramShare=page==='Data'&&settingsFocus==='program-share';
+    const parentPage=settingsPanel||fromSettingsDirectory?'Settings':fromProgramShare?'Program':{Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
         h('main',{ref:trainingRoot,onPointerDownCapture:page==='Workout'?dismissWorkoutNumericSelection:undefined,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
@@ -4277,6 +4283,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         v&&managingProgram&&section('Program management',h('div',null,
             h(ProgramNameEditor,{key:'name:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
             h(ImportedProgramSource,{plan:v.plan}),
+            action('Share or import program',()=>changePage('Data','program-share'),busy||!!active||!!visibleSettings,'tonal',{'data-program-share-shortcut':true}),
             v.plan.constructionRecipe?
                 h('div',null,
                     h('p',{className:'wpb-rewrite-support'},'Review programming without changing completed or issued workouts.'),
@@ -4623,17 +4630,18 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         page==='Volume'&&(dashboard?.workspaceRevision===screen?.workspaceRevision?
             h(OriginalLoggedVolume,{model:dashboard?.loggedVolume,label}):
             action('Load logged volume',()=>loadDashboard(null,true),busy||!screen)),
-        page==='Data'&&screen&&h(ArchivedNoteInventory,{inventory:archivedNoteInventory?.workspaceRevision===screen.workspaceRevision?archivedNoteInventory:null,busy,
+        page==='Data'&&screen&&!fromProgramShare&&h(ArchivedNoteInventory,{inventory:archivedNoteInventory?.workspaceRevision===screen.workspaceRevision?archivedNoteInventory:null,busy,
             locked:!!profileChange&&profileChange.proposal.request.event.type!=='legacy_note_link',
             review:profileChange?.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision&&profileChange.proposal.request.event.type==='legacy_note_link'?profileChange:null,
             onReview:(value,previous)=>reviewProfileChange('legacy_note_link',value,previous),onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null),
             onLoad:loadArchivedNoteInventory,onOpen:id=>{changePage('Exercises');setExerciseSearchTarget({exerciseId:id});void loadExerciseNotes(id);}}),
         page==='Data'&&screen&&h(ProgramSharePanel,{key:screen.selectedPlanId??'no-plan',session,screen,busy,run,onImported:result=>{
             setUndoRevision(result.workspace.revision);setSettingsReview(null);setComparison(null);setPlanWeek(null);
+            setSettingsQuery('');setSettingsFocus(null);settingsReturnFocus.current=null;
             setMessage('Shared program imported.');setPage('Program');
         }}),
-        page==='Data'&&screen&&h(WorkspaceBackupPanel,{session,screen,busy,run,onRestored:()=>{
-            resetBuilderDraft();
+        page==='Data'&&screen&&!fromProgramShare&&h(WorkspaceBackupPanel,{session,screen,busy,run,onRestored:()=>{
+            resetBuilderDraft();setSettingsQuery('');setSettingsFocus(null);settingsReturnFocus.current=null;
             setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setUndoRevision(null);
             setSettingsReview(null);setHistory(null);setDashboard(null);setStrength(null);setProfile(null);
             setGymDashboard(null);setInjuries(null);setWorkoutNotes(null);setAlternatives(null);setExerciseNotes(null);setArchivedNoteInventory(null);setWorkoutSearchIndex(null);

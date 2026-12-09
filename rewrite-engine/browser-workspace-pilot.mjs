@@ -838,10 +838,76 @@ export async function runBrowserWorkspacePilot(){
             check(undo.status==='transaction_undone',JSON.stringify(undo));
             const undone=await store.read();
             check(same(protectedFields(undone),protectedFields(baseline))&&!undone.plans.some(x=>x.id===plan.id),'undo restores original plans and history');
+            // Exercise the complete mounted Program -> share -> mapped
+            // import -> saved provenance -> undo path with the same source.
+            let mountedEvidence,mountedUndone;
+            {
+                const {createElement}=await import('react'),{createRoot}=await import('react-dom/client'),{RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+                const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+                const wait=async(fn,msg)=>{const end=globalThis.performance.now()+15000;while(globalThis.performance.now()<end){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.innerText.slice(-3000));};
+                const button=t=>[...host.querySelectorAll('button')].find(e=>e.textContent===t&&!e.disabled);
+                const field=(el,value)=>{
+                    const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+                    Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));
+                    el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));
+                };
+                const navigate=(await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage;
+                try{
+                    root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                    await navigate(document,'Program');
+                    (await wait(()=>button('Share or import program'),'Program share shortcut')).click();
+                    await wait(()=>host.querySelector('[data-program-sharing]'),'direct share workspace');
+                    check(!host.querySelector('[data-archived-note-inventory]'),'share shortcut does not mix backup and archive panels');
+                    (await wait(()=>host.querySelector('.wpb-rewrite-chrome button[aria-label="Back"]:not(:disabled)'),'share Back')).click();
+                    await wait(()=>host.querySelector('[data-rewrite-page="Program"]'),'share returns to Program');
+                    (await wait(()=>button('Share or import program'),'reopen direct share')).click();
+                    const codeField=await wait(()=>host.querySelector('[data-share-import-code]'),'mounted import field');
+                    field(codeField,code);
+                    (await wait(()=>button('Inspect original PI2 code'),'inspect exact mapped source')).click();
+                    await wait(()=>host.querySelector('[data-legacy-share-status="legacy_share_decoded"]'),'mounted original decoded');
+                    (await wait(()=>button('Map original prescriptions'),'open complete mapping')).click();
+                    const mp=await wait(()=>host.querySelector('[data-legacy-mapping]'),'mounted mapping');
+                    field(mp.querySelector('[data-legacy-mapping-phase]'),mapping.phase);
+                    const equipmentField=host.querySelector('[data-share-equipment="dumbbell"]');if(!equipmentField.checked)equipmentField.click();
+                    const warmups=[...host.querySelectorAll('label')].find(l=>l.textContent==='Include warmups')?.querySelector('input');
+                    check(warmups,'actual warmup import choice');if(warmups.checked)warmups.click();
+                    for(const resolution of mapping.resolutions){
+                        const slot=mp.querySelector('[data-legacy-mapping-slot="'+resolution.dayIndex+':'+resolution.slotIndex+'"]');slot.open=true;
+                        for(const [key,value] of Object.entries(resolution)){
+                            if(key==='dayIndex'||key==='slotIndex')continue;
+                            field(slot.querySelector('[data-legacy-map-field="'+key+'"]'),value);
+                            await new Promise(r=>requestAnimationFrame(r));
+                        }
+                    }
+                    (await wait(()=>button('Review mapped original program'),'review mapped one-week import')).click();
+                    await wait(()=>host.querySelector('[data-share-import-review]'),'first mounted mapped review');
+                    field(host.querySelector('[data-share-repeat-weeks]'),2);
+                    await wait(()=>!host.querySelector('[data-share-import-review]')&&host.querySelector('[data-legacy-mapping-complete="true"]')&&button('Review mapped original program'),'option edit invalidates approval but retains complete mapping');
+                    check(host.querySelector('[data-legacy-mapping-phase]').value===mapping.phase&&mapping.resolutions.every(r=>Object.entries(r).every(([key,value])=>key==='dayIndex'||key==='slotIndex'||host.querySelector('[data-legacy-mapping-slot="'+r.dayIndex+':'+r.slotIndex+'"] [data-legacy-map-field="'+key+'"]')?.value===String(value))),'all explicit fields retained after option change');
+                    check(same(undone,await store.read()),'mapping option change is read only');
+                    (await wait(()=>button('Review mapped original program'),'review revised two-week import')).click();
+                    const reviewPanel=await wait(()=>host.querySelector('[data-share-import-review]'),'new exact two-week review');
+                    check(reviewPanel.querySelector('[data-share-review-source]').dataset.shareReviewSource===source.sourceFingerprint&&reviewPanel.querySelectorAll('[data-share-review-slot]').length===4,'new review contains both exact weeks');
+                    const expectedRows=mapping.resolutions.map((r,i)=>({sets:i===0?3:2,reps:i===0?[8,12]:[10,15],rir:i===0?2:3,restSeconds:i===0?90:100,method:r.method,loadingMode:r.loadingMode,activeSeconds:r.activeSeconds,setupSeconds:r.setupSeconds}));
+                    check(same([...reviewPanel.querySelectorAll('[data-share-review-prescription]')].map(e=>JSON.parse(e.dataset.shareReviewPrescription)),[...expectedRows,...expectedRows]),'new review exact source and completed prescriptions');
+                    (await wait(()=>button('Import reviewed program'),'confirm mounted mapped import')).click();
+                    const provenance=await wait(()=>host.querySelector('[data-imported-program-source]')&&button('Undo last settings change')&&!host.querySelector('[aria-busy="true"]')&&host.querySelector('[data-imported-program-source]'),'actual mapped Program and undo');
+                    provenance.open=true;
+                    const snapshot=await store.read(),added=snapshot.plans.find(x=>!undone.plans.some(y=>y.id===x.id));
+                    check(added&&snapshot.plans.length===undone.plans.length+1&&same(added.sharedImport,plan.sharedImport)&&added.weeks.length===2&&same(snapshot.plans.filter(x=>x.id!==added.id),undone.plans)&&same(snapshot.finishedWorkouts,undone.finishedWorkouts)&&same(snapshot.coachingReceipts,undone.coachingReceipts)&&same(snapshot.history,undone.history)&&same(snapshot.profileEvents,undone.profileEvents)&&same(snapshot.gyms,undone.gyms),'actual mounted commit preserves exact source and existing data');
+                    check(provenance.dataset.importedProgramSource===source.sourceFingerprint&&Number(provenance.querySelector('[data-imported-repeat-weeks]').dataset.importedRepeatWeeks)===2&&Number(provenance.querySelector('[data-imported-original-weeks]').dataset.importedOriginalWeeks)===6&&same(JSON.parse(provenance.querySelector('[data-imported-original-config]').dataset.importedOriginalConfig),source.sourceConfig)&&provenance.querySelector('[data-imported-calibration-required]')&&provenance.querySelector('[data-imported-history-excluded]'),'mounted exact saved legacy source settings and safety disclosures');
+                    const connection=await open();try{check(same(snapshot,await connection.read()),'mounted import cold replay');}finally{connection.close();}
+                    (await wait(()=>button('Undo last settings change'),'undo actual mounted import')).click();
+                    await wait(()=>!host.querySelector('[data-imported-program-source]')&&!button('Undo last settings change')&&!host.querySelector('[aria-busy="true"]'),'mounted import undo settled');
+                    mountedUndone=await store.read();
+                    check(same(mountedUndone.plans,undone.plans)&&same(mountedUndone.finishedWorkouts,undone.finishedWorkouts)&&same(mountedUndone.coachingReceipts,undone.coachingReceipts)&&same(mountedUndone.history,undone.history)&&same(mountedUndone.profileEvents,undone.profileEvents)&&same(mountedUndone.gyms,undone.gyms),'mounted undo protects all prior data');
+                    mountedEvidence={actual:true,programShortcut:true,back:true,retainedMapping:true,approvalInvalidated:true,exactReviewedWeeks:2,actualCommit:true,savedLegacyProvenance:true,coldReplay:true,undo:true,immutableHistory:true};
+                }finally{root.unmount();host.remove();}
+            }
             store.close();store=await open();controller=createBrowserTrainingController(store);
-            check(same(undone,await store.read())&&localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'mapped undo cold replay and legacy keys unchanged');
-            finalShare=undone;
-            mappedImportEvidence={actualCommit:true,sourceFingerprint:true,exactPrescriptions:true,missingFieldsCompleted:true,independentCalibration:true,wrongApprovalRefused:true,incompleteRefused:true,unsupportedRefused:true,immutableHistory:true,coldReplay:true,undo:true,undoColdReplay:true};
+            check(same(mountedUndone,await store.read())&&localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'mapped undo cold replay and legacy keys unchanged');
+            finalShare=mountedUndone;
+            mappedImportEvidence={actualCommit:true,sourceFingerprint:true,exactPrescriptions:true,missingFieldsCompleted:true,independentCalibration:true,wrongApprovalRefused:true,incompleteRefused:true,unsupportedRefused:true,immutableHistory:true,coldReplay:true,undo:true,undoColdReplay:true,mounted:mountedEvidence};
         }
         // Independently verify the new local measurement journal through the
         // same durable browser controller, rather than only its pure kernel.

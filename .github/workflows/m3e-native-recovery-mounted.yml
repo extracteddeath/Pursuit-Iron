@@ -4,6 +4,7 @@ on:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
       - 'rewrite-engine/native-recovery-browser-pilot.mjs'
+      - 'rewrite-engine/browser-training-view.mjs'
       - '.github/workflows/m3e-native-recovery-mounted.yml'
 permissions:
   contents: read

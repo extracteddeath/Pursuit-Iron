@@ -669,7 +669,16 @@ try{
                     assert.ok(layout.lineupMatches&&layout.lineupInside&&layout.lineupShown===(width>=800),JSON.stringify({width,layout}));
                     assert.ok(layout.singleExercise&&layout.hiddenRows,JSON.stringify({width,layout}));
                     assert.ok(layout.firstSetBottom<=layout.viewportHeight,JSON.stringify({width,layout}));
-                    layouts.push({width,...layout});
+                    const steps=await page.evaluate(()=>{
+                        const container=document.querySelector('[data-workout-slot]:not([hidden]) [data-row-id][data-active="1"] [data-actual-steppers]');
+                        if(!container)return {groups:0,targets:0,inside:false,minimum:0};
+                        const b=container.getBoundingClientRect(),groups=[...container.querySelectorAll('.wpb-m3-actual-step-group')],buttons=[...container.querySelectorAll('button')];
+                        const inside=(r,p)=>r.left>=p.left-1&&r.right<=p.right+1&&r.top>=p.top-1&&r.bottom<=p.bottom+1;
+                        const groupsFit=groups.every(g=>{const r=g.getBoundingClientRect();return inside(r,b)&&[...g.children].every(el=>inside(el.getBoundingClientRect(),r));});
+                        return {groups:groups.length,targets:buttons.length,inside:groupsFit,minimum:Math.min(...buttons.map(el=>Math.min(el.getBoundingClientRect().width,el.getBoundingClientRect().height)))};
+                    });
+                    assert.ok(steps.groups===2&&steps.targets===4&&steps.inside&&steps.minimum>=48,JSON.stringify({width,steps}));
+                    layouts.push({width,...layout,steps});
                     if(width!==393)await capture(page,route+'-active-workout-'+width);
                 }
                 await workoutViewport(393);
@@ -949,11 +958,16 @@ try{
                     for(const width of [320,393,840]){
                         await page.setViewport({...original,width});
                         const m=await page.evaluate(()=>{
-                            const main=document.querySelector('main'),buttons=[...document.querySelectorAll('[data-gym-section]')].map(e=>e.getBoundingClientRect());
-                            return {minHeight:Math.min(...buttons.map(r=>r.height)),minWidth:Math.min(...buttons.map(r=>r.width)),
+                            const main=document.querySelector('main'),elements=[...document.querySelectorAll('[data-gym-section]')],buttons=elements.map(e=>e.getBoundingClientRect());
+                            const labelsFit=elements.length===4&&elements.every((el,i)=>{
+                                const range=document.createRange();range.selectNodeContents(el);
+                                const text=[...range.getClientRects()],b=buttons[i];
+                                return text.length>0&&el.scrollWidth<=el.clientWidth+1&&text.every(r=>r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1);
+                            });
+                            return {minHeight:Math.min(...buttons.map(r=>r.height)),minWidth:Math.min(...buttons.map(r=>r.width)),labelsFit,
                                 overflow:main.scrollWidth>main.clientWidth+1||buttons.some(r=>r.right>innerWidth+1||r.left<0)};
                         });
-                        assert.ok(m.minHeight>=48&&m.minWidth>=48&&!m.overflow,JSON.stringify(m));
+                        assert.ok(m.minHeight>=48&&m.minWidth>=48&&!m.overflow&&m.labelsFit,JSON.stringify(m));
                         geometry.push({width,...m});await capture(page,route+'-gym-sections-'+width);
                     }
                     await page.setViewport(original);

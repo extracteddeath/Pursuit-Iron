@@ -1602,6 +1602,45 @@ function ProfileObservationChart({rows,title,unit,chartId}){
             h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},'Date'),h('th',{scope:'col'},'Value'))),
                 h('tbody',null,observations.map(r=>h('tr',{key:r.measurementId},h('td',null,new Date(r.observedAt).toLocaleString()),h('td',null,format(r.value))))))));
 }
+// Explicit local export of one dated observation series. Preserve the
+// raw recorded units and the controller's exact conversion, not chart
+// rounded labels, scalar profile overrides or unrelated profile events.
+function BodyJournalExport({dashboard:d,busy}){
+    const [scope,setScope]=useState(''),[prepared,setPrepared]=useState(null),[error,setError]=useState('');
+    const choices=[...(d.weight.rows.length?[{id:'weight',title:'Bodyweight',kind:'bodyweight',site:null,unit:d.displayUnit,rows:d.weight.rows,raw:d.profile.weights}]:[]),
+        ...d.measurements.filter(m=>m.rows.length).map(m=>({id:'site:'+m.site,title:label(m.site),kind:'body_measurement',site:m.site,unit:m.displayUnit,
+            rows:m.rows,raw:d.profile.bodyMeasurements.filter(r=>r.site===m.site)}))];
+    const selected=choices.find(c=>c.id===scope);
+    const current=prepared?.revision===d.workspaceRevision&&prepared?.scope===scope&&prepared?.unit===selected?.unit;
+    const prepare=()=>{
+        if(busy||!selected)return;
+        setPrepared(null);setError('');
+        const raw=new Map(selected.raw.map(r=>[r.measurementId,r]));
+        if(raw.size!==selected.rows.length){setError('The observation series could not be matched to its saved records.');return;}
+        const observations=[];
+        for(const row of selected.rows){
+            const source=raw.get(row.measurementId),value=source?.mass??source?.measurement;
+            if(!source||source.observedAt!==row.observedAt||!Number.isFinite(value?.value)||!Number.isFinite(row.value)||row.unit!==selected.unit){
+                setError('The observation series could not be matched to its saved records.');return;
+            }
+            observations.push({observedAt:row.observedAt,recordedValue:value.value,recordedUnit:value.unit,displayValue:row.value,displayUnit:row.unit});
+        }
+        const snapshot={format:'pursuit-iron-body-journal-v1',series:{kind:selected.kind,site:selected.site,displayUnit:selected.unit},observations};
+        setPrepared({revision:d.workspaceRevision,scope,unit:selected.unit,bytes:JSON.stringify(snapshot,null,2)});
+    };
+    return h('details',{'data-body-journal-export':true},h('summary',null,'Export body observations'),
+        h('p',null,'Choose one observation series to save locally as JSON. All saved dated observations in that series are included, regardless of the chart window.'),
+        h('p',{className:'wpb-rewrite-support'},'This unencrypted file contains personal measurement values and dates. It excludes your name, age, other measurements, workouts, notes and profile settings. It is not a restorable backup.'),
+        h('label',null,'Observation series',h(UiField,{as:'select',value:scope,disabled:busy,'data-body-export-scope':true,onChange:e=>{setScope(e.target.value);setPrepared(null);setError('');}},
+            h('option',{value:''},'Choose a series'),choices.map(c=>h('option',{key:c.id,value:c.id},c.title)))),
+        selected&&h('p',{role:'status','data-body-export-count':selected.rows.length},selected.rows.length+' dated observations · '+selected.unit),
+        !choices.length&&h('p',null,'No dated observations are available to export.'),
+        action('Prepare body observation export',prepare,busy||!selected,'tonal'),
+        error&&h('p',{role:'status'},error),
+        current&&!busy&&h('div',{'data-body-export-ready':true},
+            h(BackupDownload,{bytes:prepared.bytes,name:'pursuit-iron-body-journal.json',caption:'Download body observations',actionVariant:'tonal'}),
+            action('Discard body observation export',()=>setPrepared(null),busy,'text')));
+}
 function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,onUnit,bodyOnly=false}){
     const p=d.profile,locked=busy||!!review||d.activeWorkout;
     const observed=(r,kind)=>h('div',{key:r.measurementId,'data-profile-observation-id':r.measurementId},
@@ -1633,6 +1672,7 @@ function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,on
                 m.summary&&h('p',null,'Measured change: '+profileNumber(m.summary.change)+' '+m.displayUnit+
                     ' across '+profileNumber(m.summary.elapsedDays)+' days'),
                 [...p.bodyMeasurements].reverse().filter(r=>r.site===m.site).map(r=>observed(r,'body_measurement')))))),
+        section('Export body journal',h(BodyJournalExport,{key:d.workspaceRevision+':'+d.displayUnit,dashboard:d,busy:locked})),
         review&&section('Review profile change',h('div',{'data-profile-review':true},
             h('p',null,label(review.proposal.request.event.type)),
             h('p',null,'Resulting current bodyweight: '+profileMass(review.proposal.after.bodyWeight)),

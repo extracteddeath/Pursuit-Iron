@@ -1005,10 +1005,31 @@ export async function runBrowserWorkspacePilot(){
                 pick(chart.querySelector('[data-profile-chart-window]'),'1');
                 await chartWait(()=>same(actualPoints(),points.slice(-1))&&chart.querySelectorAll('tbody tr').length===1&&selected()?.dataset.profileChartSelected===points.at(-1).id,'latest observation window and valid selection');
                 check(chart.parentElement.querySelectorAll('[data-profile-observation-id]').length===2&&same(persistedMeasurements,await store.read()),'chart window does not filter journal or mutate observations');
+                const exportPanel=host.querySelector('[data-body-journal-export]');
+                check(!!exportPanel,'actual body observation export panel');exportPanel.open=true;
+                const exportButton=title=>[...exportPanel.querySelectorAll('button')].find(b=>b.textContent===title);
+                const scope=exportPanel.querySelector('[data-body-export-scope]');
+                check(exportButton('Prepare body observation export').disabled,'explicit body series required');
+                pick(scope,'site:waist');
+                await chartWait(()=>exportPanel.querySelector('[data-body-export-count]')?.dataset.bodyExportCount==='2','full selected series count despite one-point chart');
+                const prepare=async()=>{
+                    exportButton('Prepare body observation export').click();
+                    await chartWait(()=>!!exportPanel.querySelector('[data-body-export-ready] a[download="pursuit-iron-body-journal.json"]'),'actual body observation Blob');
+                    return exportPanel.querySelector('[data-body-export-ready] a');
+                };
+                const link=await prepare(),blob=await (await fetch(link.href)).blob(),snapshot=JSON.parse(await blob.text());
+                const waist=expected.measurements.find(m=>m.site==='waist');
+                check(blob.type==='application/json'&&same(Object.keys(snapshot).sort(),['format','series','observations'].sort())&&snapshot.format==='pursuit-iron-body-journal-v1'&&same(snapshot.series,{kind:'body_measurement',site:'waist',displayUnit:waist.displayUnit}),'body export root and series allowlist');
+                check(same(snapshot.observations,waist.rows.map(row=>{const raw=expected.profile.bodyMeasurements.find(r=>r.measurementId===row.measurementId);return {observedAt:row.observedAt,recordedValue:raw.measurement.value,recordedUnit:raw.measurement.unit,displayValue:row.value,displayUnit:row.unit};})), 'full exact raw and converted dated measurements, no unrelated profile fields');
+                check(same(persistedMeasurements,await store.read()),'body export read only');
+                exportButton('Discard body observation export').click();
+                await chartWait(()=>!exportPanel.querySelector('[data-body-export-ready]'),'body export discarded');
+                await prepare();pick(scope,'');
+                await chartWait(()=>!exportPanel.querySelector('[data-body-export-ready]')&&exportButton('Prepare body observation export').disabled,'scope change invalidates prepared body export');
                 pick(chart.querySelector('[data-profile-chart-window]'),'all');
                 await chartWait(()=>same(actualPoints(),points)&&chart.querySelectorAll('tbody tr').length===2,'restore exact mixed-unit chart');
                 check(chart.querySelectorAll('polyline,line').length===0&&same(persistedMeasurements,await store.read()),'chart inspection remains read-only and noninterpolated');
-                profileObservationChartEvidence={observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true,inspection:true,latestWindow:true,allRestored:true,journalPreserved:true};
+                profileObservationChartEvidence={observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true,inspection:true,latestWindow:true,allRestored:true,journalPreserved:true,export:{actualBlob:true,explicitScope:true,rawAndConverted:true,fullSeries:true,allowlist:true,discard:true,scopeInvalidation:true,readOnly:true}};
                 console.log('M3E_PROFILE_OBSERVATION_CHART',JSON.stringify(profileObservationChartEvidence));
             }finally{root.unmount();host.remove();}
         }

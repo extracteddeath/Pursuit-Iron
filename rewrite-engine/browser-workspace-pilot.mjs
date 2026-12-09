@@ -3977,7 +3977,7 @@ export async function runBrowserWorkspacePilot(){
             const source=w,planId='browser-initial-percentage',plan=source.plans.find(p=>p.id===planId),original=plan.trainingMaxBases[0],identity=original.identity,
                 {gymId,equipmentInstanceId,attachmentId,slotId}=identity,inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5};
             const completedIds=[];
-            const finish=async(hard=false)=>{
+            const finish=async(hard=false,strongTop=false)=>{
                 const workoutId=w.activeWorkout.workoutId;
                 const apply=async(type,extra={})=>{
                     const a=w.activeWorkout,r=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
@@ -3986,7 +3986,7 @@ export async function runBrowserWorkspacePilot(){
                 };
                 for(const row of [...w.activeWorkout.rows]){
                     const miss=hard&&row.position===3;
-                    await apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:miss?3:row.target.reps,rir:miss?0:row.target.rir,unit:row.target.unit}});
+                    await apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:miss?3:row.target.reps+(strongTop&&row.kind==='working'&&row.position===3?1:0),rir:miss?0:row.target.rir,unit:row.target.unit}});
                 }
                 await apply('finish');
                 const snapshot=w.finishedWorkouts.find(x=>x.workoutId===workoutId),r=replay(snapshot),stored=w.coachingReceipts.filter(x=>x.workoutId===workoutId);
@@ -4051,9 +4051,14 @@ export async function runBrowserWorkspacePilot(){
                     const next=await reviewStart('hard-recovery-resumed-'+i);
                     check(next.status==='workout_start_review'&&same(next.rows.filter(r=>r.kind==='working').map(r=>r.target.load),f.forecasts[i].targets.map(t=>t.load))&&same(w,await fork.read()),'hard exact resumed preview '+JSON.stringify(next).slice(0,1800));
                     check((await pc.start(next.request)).status==='training_ready','hard actual resumed issuance');w=await fork.read();
-                    check(w.activeWorkout.issuance.exercises[0].percentageBasis.load===88,'actual reduced basis retained');await finish();
+                    check(w.activeWorkout.issuance.exercises[0].percentageBasis.load===88,'actual reduced basis retained');
+                    // The productive 5/3/1 top set must demonstrate the next opening capacity.
+                    // At half-pound stock, prescribed 83.5 x 1 @ 2 is below 74.5 x 5 @ 2 in the canonical capacity comparison.
+                    await finish(false,i===1);
                 }
-                const completed=w,completedPlan=w.plans.find(p=>p.id===planId);date=addCalendarDays(barDay,28);
+                const completed=w,completedPlan=w.plans.find(p=>p.id===planId),productiveTop=completed.finishedWorkouts.find(x=>x.workoutId===completedIds[2]).rows.find(r=>r.kind==='working'&&r.position===3);
+                check(productiveTop.actual.reps===productiveTop.issuedTarget.reps+1&&productiveTop.actual.load===productiveTop.issuedTarget.load&&productiveTop.actual.rir===productiveTop.issuedTarget.rir,'actual productive top set establishes opening capacity');
+                date=addCalendarDays(barDay,28);
                 const opts=await ui.readInitialPercentageOptions({workspaceRevision:completed.revision}),target=opts.recoverScopes[0],stock=target.bindings[0];
                 check(opts.recoverScopes.length===1&&target.previousBasis.load===88&&stock.equipmentInstanceId===equipmentInstanceId&&same(completed,await fork.read()),'next recovery scope effective reduced basis');
                 const recoverArgs={...args,mode:'recover',scopeId:target.id,workspaceRevision:completed.revision};
@@ -4093,7 +4098,7 @@ export async function runBrowserWorkspacePilot(){
                     same(final.coachingReceipts,completed.coachingReceipts)&&final.activeWorkout.issuance.exercises[0].percentageBasis.load===88,'carry actual next cold replay');
                 percentageHardRecoveryEvidence={actual:true,hardPositions:[3],previous:100,reduced:88,effectiveWeek:2,completedWorkouts:4,exactReceipts:true,blockedBeforeReview:true,
                     reductionBoundRefused:true,remainingForecasts:3,reductionCommit:true,reductionUndo:true,reductionColdReplay:true,actualResumed:3,
-                    carry:88,carryForecasts:4,carryIncreaseRefused:true,carryCommit:true,carryUndo:true,carryReapply:true,carryActualIssuance:true,carryColdReplay:true,historyUnchanged:true};
+                    carry:88,productiveTopActual:{load:productiveTop.actual.load,reps:productiveTop.actual.reps,rir:productiveTop.actual.rir},carryForecasts:4,carryIncreaseRefused:true,carryCommit:true,carryUndo:true,carryReapply:true,carryActualIssuance:true,carryColdReplay:true,historyUnchanged:true};
             }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('hard recovery fork cleanup blocked'));});}
             check(same(bw,await store.read()),'hard recovery fork retains original workspace');
         }

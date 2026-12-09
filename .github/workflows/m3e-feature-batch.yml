@@ -23,6 +23,7 @@ jobs:
           node --test --test-name-pattern='verified recency|supplemental actuals' rewrite-engine/performance-records.test.mjs
           node --check rewrite-engine/legacy-browser-staging-pilot.mjs
           node --check rewrite-engine/browser-workspace-pilot.mjs
+          node --test rewrite-engine/percentage-recalibration.test.mjs
           node --check modules/original-workout-set-table.js
           node verification/b991-workout-program-header-test.mjs
           node verification/b965-workout-shell-layout-owner-test.mjs

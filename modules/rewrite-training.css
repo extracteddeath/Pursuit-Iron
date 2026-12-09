@@ -601,3 +601,6 @@
 #root .wpb .wpb-m3-effort-exact-field[hidden]{display:none!important}
 .wpb-m3-effort-exact-field label{display:flex;align-items:center;gap:8px}
 @media(max-width:340px){#root .wpb .wpb-m3-effort-exact-link{font-size:11px;max-width:60px;white-space:normal;line-height:1.2}}
+
+/* Original text-style Target/Last header, rather than a filled box. */
+#root .wpb .wpb-m3-workout-logger .wpb-m3-set-reference-toggle{background:transparent;color:var(--pi-m3-on-surface-variant);border-radius:0;font-weight:700;text-decoration:underline;text-underline-offset:2px}

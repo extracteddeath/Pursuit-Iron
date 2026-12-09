@@ -651,7 +651,9 @@ try{
                         (box(el).left+box(el).right)/2-(box(row.children[i]).left+box(row.children[i]).right)/2));
                     const dock=document.querySelector('[data-workout-navigation]');
                     const controls=[header.querySelector('button'),...row.querySelectorAll('input,button'),
-                        ...row.closest('form').querySelectorAll('[data-effort-picker] input,[data-effort-picker] button'),...dock.querySelectorAll('button'),...headerControls];
+                        ...row.closest('form').querySelectorAll('[data-effort-picker] button'),...dock.querySelectorAll('button'),...headerControls];
+                    const exact=row.closest('form').querySelector('[data-effort-picker] input[name="rir"]');
+                    if(exact&&!exact.closest('[hidden]'))controls.push(exact);
                     const lineup=logger.querySelector('.wpb-workout-side');
                     const lineupShown=!!lineup&&getComputedStyle(lineup).display!=='none';
                     const canvas=logger.querySelector('[data-selected-workout-slot]');
@@ -812,6 +814,8 @@ try{
                 };
                 await page.click(numeric+' [data-effort-exact-toggle]');
                 await visible(rirSelector);
+                const exactGeometry=await page.$eval(rirSelector,el=>{const r=el.getBoundingClientRect();return {width:r.width,height:r.height};});
+                assert.ok(exactGeometry.width>=48&&exactGeometry.height>=48,JSON.stringify(exactGeometry));
                 await typeRir('5');
                 assert.equal(await page.$$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').length),0);
                 await typeRir(originalRir);

@@ -4,6 +4,7 @@ on:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
       - 'rewrite-engine/native-phase-browser-pilot.mjs'
+      - 'rewrite-engine/browser-wave-restoration-pilot.mjs'
       - '.github/workflows/m3e-native-phase-mounted.yml'
 permissions:
   contents: read
@@ -24,4 +25,11 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs
-          PURSUIT_NATIVE_PHASE_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+          PURSUIT_NATIVE_PHASE_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS=/tmp/native-phase-visuals node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Retain mounted post-peak visuals
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-native-phase-mounted-visuals
+          path: /tmp/native-phase-visuals
+          if-no-files-found: ignore

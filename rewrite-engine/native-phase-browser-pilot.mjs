@@ -34,7 +34,7 @@ const assert={equal:(a,b,m)=>check(a===b,m??JSON.stringify({a,b})),deepEqual:(a,
 export async function runNativePhaseBrowserPilot(){
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
-    let store,host,root,w,ordinal=0,lastCompletion=0,serial=0,postPeakReview=null;
+    let store,host,root,w,ordinal=0,lastCompletion=0,serial=0,postPeakReview=null,postPeakFixture=null,chainResult;
     const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'phase workspace CAS');
     const wait=async(fn,m)=>{const end=performance.now()+60000;while(performance.now()<end){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(m+' '+host?.querySelector('main')?.innerText.slice(0,3000));};
     const click=async title=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled),title)).click();
@@ -68,6 +68,9 @@ export async function runNativePhaseBrowserPilot(){
             check(startScheduledWorkout(before,wrong).reason===blocked.reason&&same(before,await store.read()),'wrong restoration consent refused');
             issued=startScheduledWorkout(before,preview.request);
             check(issued.status==='training_ready'&&same(issued.workspace.activeWorkout.issuance,preview.issuance),'exact reviewed post-peak issuance');
+            postPeakFixture={workspace:structuredClone(before),request:structuredClone(req),expected:structuredClone(reviews),
+                expectedWorking:preview.rows.filter(r=>r.kind==='working').map(r=>({identity:r.identity,target:r.target})),postPeak:true};
+            check(reviews.some(r=>r.reason==='RESTORE_PRE_PEAK_STRENGTH_CAPACITY')&&reviews.some(r=>r.reason==='RESTORE_PRE_PEAK_ACCESSORY_BASELINE'),'strength and accessory return reviewed');
             postPeakReview={slots:reviews.length,exactSources:true,wrongRefused:true,missingRefused:true,readOnlyPreview:true,exactIssuance:true};
         }
         assert.equal(issued.status,'training_ready',JSON.stringify({reason:issued.reason,detail:issued.detail}));await persist(w,issued.workspace);w=issued.workspace;
@@ -241,6 +244,13 @@ export async function runNativePhaseBrowserPilot(){
             console.log('M3E_NATIVE_PHASE_CHAIN_STEP',JSON.stringify(transitions.at(-1)));
         }
         check(postPeakReview?.exactIssuance,'post-peak restoration review required');
-        return {...accepted,phaseChain:transitions,actualChainWorkouts:w.finishedWorkouts.length,postPeakReview};
+        chainResult={...accepted,phaseChain:transitions,actualChainWorkouts:w.finishedWorkouts.length,postPeakReview};
     }finally{unmount();store?.close();owner.release();}
+    // Reuse the exact 45-workout durable source in an independent mounted
+    // consent journey, rather than fabricating evidence or skipping the UI.
+    check(postPeakFixture?.workspace.finishedWorkouts.length===45,'exact mounted post-peak source');
+    const {runMountedWaveRestoration}=await import('./browser-wave-restoration-pilot.mjs');
+    const mounted=await runMountedWaveRestoration(postPeakFixture);
+    check(mounted.actual&&mounted.postPeak&&mounted.actualCompletion&&mounted.sourceWorkouts===45&&mounted.restoredSlots===postPeakReview.slots,'full mounted post-peak acceptance');
+    return {...chainResult,mountedPostPeak:mounted};
 }

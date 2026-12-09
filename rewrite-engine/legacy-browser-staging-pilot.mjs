@@ -56,7 +56,15 @@ try{
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e?.stack??e)));
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            assert.equal(await page.evaluate(()=>[...document.querySelectorAll('link[rel="stylesheet"]')].every(e=>e.sheet)),true,'actual phase styles loaded');
+            if(screenshotDir)await page.exposeFunction('captureWaveRestoration',name=>capture(page,name).then(()=>true));
             const result=await page.evaluate(async()=>{const {runNativePhaseBrowserPilot}=await import('/rewrite-engine/native-phase-browser-pilot.mjs');return runNativePhaseBrowserPilot();});
+            assert.deepEqual(errors,[]);
+            assert.equal(result.actualChainWorkouts,46);assert.equal(result.mountedPostPeak.actual,true);
+            assert.equal(result.mountedPostPeak.sourceWorkouts,45);assert.equal(result.mountedPostPeak.restoredSlots,8);
+            assert.equal(result.mountedPostPeak.revocation,true);assert.equal(result.mountedPostPeak.actualCompletion,true);
             assert.equal(result.actual,true);assert.equal(result.actualPredecessors,20);assert.equal(result.actualDestinationWorkouts,1);
             assert.deepEqual(result.destinationSets,[127,139,145]);assert.deepEqual(result.operations,['Optimize','Refresh']);
             assert.equal(result.coldReplay,true);console.log('M3E_NATIVE_PHASE_RECONSTRUCTION',JSON.stringify(result));

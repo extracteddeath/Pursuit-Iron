@@ -176,8 +176,8 @@ test('renewal blocks unfinished or active training and selects restoration after
     assert.equal(d.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
 });
 
-for(const mode of [false,true,'amplifier','sequential','superset'])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(mode===true?' with reviewed rest and timer replay':mode==='amplifier'?' with adverse amplifier suspension':mode==='sequential'?' with unequal sequential pair':mode==='superset'?' with joint superset rounds':''),async()=>{
-    const reviewedRest=mode===true,adverseAmplifier=mode==='amplifier',sequential=mode==='sequential',superset=mode==='superset';
+for(const mode of [false,true,'amplifier','sequential','superset','native'])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(mode==='native'?' with native recovery reconstruction':mode===true?' with reviewed rest and timer replay':mode==='amplifier'?' with adverse amplifier suspension':mode==='sequential'?' with unequal sequential pair':mode==='superset'?' with joint superset rounds':''),async()=>{
+    const reviewedRest=mode===true,adverseAmplifier=mode==='amplifier',sequential=mode==='sequential',superset=mode==='superset',native=mode==='native';
     const raw=construction(),initial={revision:0,plans:[]};
     const pair={id:'authored-sequence',kind:'ordered_sequence',optionIds:['upper:db_curl','upper:overhead_cable_triceps']};
     if(sequential){
@@ -192,7 +192,7 @@ for(const mode of [false,true,'amplifier','sequential','superset'])test('automat
     if(reviewedRest)Object.assign(raw.input.phases[0].visits[0],{restSeconds:120,reviewedRestSeconds:120});
     const create=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:0,
         targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
-        construction:raw,calendar:{}});
+        construction:raw,calendar:{},...(native?{recordConstructionRecipe:true}:{})});
     assert.equal(create.status,'operation_review',JSON.stringify(create));
     let w=(await accept(initial,create)).workspace;
     const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'];
@@ -265,6 +265,34 @@ for(const mode of [false,true,'amplifier','sequential','superset'])test('automat
         targetPolicyVersion:'rewrite-v1',asOf:Date.parse(dates[2]+'T12:00Z'),
         recoveryConstraints:{blockId:'auto-recovery',catalog:c.catalog,equipment:c.equipment,allowBodyweight:false,
             excludedExerciseIds:[],days:c.phases[0].days,athleteDoseBounds:c.athleteDoseBounds}};
+    if(native){
+        const inputs=await deriveBrowserRenewalInputs(w.plans[0],EXERCISES,'auto-recovery');
+        assert.equal(inputs.status,'renewal_inputs_ready');request.recoveryConstraints=inputs.recoveryConstraints;
+    }
+    const verifyNative=async(action)=>{
+        const plan=w.plans[0],last=plan.weeks.at(-1),snapshot=structuredClone(w);
+        assert.ok(last.coachRecoveryDecision.nativeReplay);
+        assert.deepEqual(plan.constructionRecipe,before.plans[0].constructionRecipe);
+        const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
+        const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('review only');}});
+        const ui=createTrainingScreenSession(controller,{today:()=>dates[action==='review_recovery_week'?2:3],
+            clock:()=>({wallMs:Date.parse(dates[action==='review_recovery_week'?2:3]+'T12:00Z'),elapsedMs:0,timebaseId:'native-recovery'}),newId:()=> 'native-recovery'});
+        await ui.select(plan.id);
+        for(const operation of ['optimize','refresh']){
+            const q={operation,sourcePlanId:plan.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+                targetPolicyVersion:plan.policyVersion,scopeWeekIds:[last.id]};
+            const r=await reviewRenewedOrdinaryReconstruction(w,q,EXERCISES);
+            assert.equal(r.status,'operation_unchanged',JSON.stringify(r));assert.equal(r.evidence.recoveryDecisionReplayed,true);
+            assert.equal(r.evidence.recoveryAction,action);assert.equal(r.evidence.workingSets,action==='review_recovery_week'?4:8);
+            const screen=await ui.reviewReconstruction({workspaceRevision:w.revision,operation,fromWeekId:last.id});
+            assert.equal(screen.status,'operation_unchanged',JSON.stringify(screen));assert.equal(screen.evidence.recoveryDecisionReplayed,true);
+            const absent=structuredClone(w);absent.finishedWorkouts=absent.finishedWorkouts.filter(x=>x.issuance.weekId!==last.coachRecoveryDecision.evidenceWeekIds[0]);
+            assert.notEqual((await reviewRenewedOrdinaryReconstruction(absent,q,EXERCISES)).status,'operation_unchanged');
+            const altered=structuredClone(w);altered.plans[0].weeks.at(-1).coachRecoveryDecision.nativeReplay.constraintsFingerprint='0'.repeat(64);
+            assert.notEqual((await reviewRenewedOrdinaryReconstruction(altered,q,EXERCISES)).status,'operation_unchanged');
+        }
+        assert.deepEqual(w,snapshot);
+    };
     const d=await reviewContinuousRenewal(w,request);assert.equal(d.status,'renewal_review_ready',JSON.stringify(d.detail));
     const p=d.review.proposal.plan,rec=p.weeks.at(-1);
     assert.equal(d.action,'review_recovery_week');assert.equal(rec.phase,'recovery');
@@ -278,17 +306,18 @@ for(const mode of [false,true,'amplifier','sequential','superset'])test('automat
     assert.equal((await reviewContinuousRenewal(missing,request)).detail.review.detail.reason,'RECOVERY_EXACT_REPLAY_REQUIRED');
     const applied=await accept(w,d.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
     w=applied.workspace;assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    if(native)await verifyNative('review_recovery_week');
     const recovery=finish(2,false);
     assert.equal(recovery.length,4);assert.ok(recovery.every(v=>v<=second[0]*.8));
     assert.equal(w.plans[0].weeks.at(-1).status,'completed');
-    if(reviewedRest||adverseAmplifier||sequential||superset){
+    if(reviewedRest||adverseAmplifier||sequential||superset||native){
         if(superset)assert.equal(rec.sessions[0].executionGroups[0].schedule.rounds,2);
         if(sequential)assert.deepEqual(rec.sessions[0].executionGroups,[{...pair,dayId:'upper',schedule:null}]);
         if(reviewedRest)assert.equal(rec.sessions[0].exercises[0].prescription.restSeconds,120);
         const restoration=await reviewContinuousRenewal(w,{planId:'p1',expectedWorkspaceRevision:w.revision,
             expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',
             asOf:Date.parse(dates[3]+'T12:00Z'),
-            restorationConstraints:{...request.recoveryConstraints,blockId:'auto-restoration',weeks:1}});
+            restorationConstraints:native?(await deriveBrowserRenewalInputs(w.plans[0],EXERCISES,'auto-restoration')).restorationConstraints:{...request.recoveryConstraints,blockId:'auto-restoration',weeks:1}});
         assert.equal(restoration.status,'renewal_review_ready',JSON.stringify(restoration));
         assert.equal(restoration.action,'review_productive_restoration');
         const restored=restoration.review.proposal.plan.weeks.at(-1);
@@ -311,7 +340,9 @@ for(const mode of [false,true,'amplifier','sequential','superset'])test('automat
         }
         const appliedRestore=await accept(w,restoration.review);
         assert.equal(appliedRestore.status,'operation_applied_for_persistence',JSON.stringify(appliedRestore));
-        w=appliedRestore.workspace;finish(3,false);
+        w=appliedRestore.workspace;if(native)await verifyNative('review_productive_restoration');finish(3,false);
+        if(native){assert.deepEqual(w.finishedWorkouts.slice(0,2),before.finishedWorkouts);assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+            console.log('NATIVE_RECOVERY_RECONSTRUCTION',JSON.stringify({actualWorkouts:4,workingSets:[8,8,4,8],bothDecisions:true,optimize:true,refresh:true,screenCommands:true,missingActualRefused:true,alteredConstraintsRefused:true,immutableHistory:true}));}
         assert.equal(w.plans[0].weeks.at(-1).status,'completed');
         if(superset)console.log('SUPERSET_COACH_RECOVERY_RESTORATION',JSON.stringify({sets:w.plans[0].weeks.map(w=>w.audit.workingSets),sessions:w.finishedWorkouts.length,receipts:w.coachingReceipts.length,rounds:[4,4,2,4]}));
         if(sequential)console.log('SEQUENTIAL_COACH_RECOVERY_RESTORATION',JSON.stringify({sets:w.plans[0].weeks.map(w=>w.audit.workingSets),sessions:w.finishedWorkouts.length,receipts:w.coachingReceipts.length,group:restored.sessions[0].executionGroups[0]}));

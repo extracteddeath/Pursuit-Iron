@@ -60,7 +60,11 @@ export function validatePlanHistory(plan){
         }
         const recovery=w.coachRecoveryDecision;
         if(recovery!==undefined){
-            const prior=history.slice(i-2,i),restoring=recovery?.action==='review_productive_restoration';
+            const prior=history.slice(i-2,i),restoring=recovery?.action==='review_productive_restoration',native=recovery?.nativeReplay;
+            if(native!==undefined&&(!native||!['review_recovery_week','review_productive_restoration'].includes(recovery.action)||
+                Object.keys(native).sort().join(',')!=='constraintsFingerprint,sourcePlanRevision,sourceRecipeFingerprint'||
+                !int(native.sourcePlanRevision,1,plan.revision)||! /^[0-9a-f]{64}$/.test(native.sourceRecipeFingerprint)||
+                ! /^[0-9a-f]{64}$/.test(native.constraintsFingerprint)))return false;
             if(!plan.continuous||i<2||w.weekInBlock!==1||!recovery||w.coachPhaseDecision!==undefined||
                 recovery.policyVersion!=='coach-recovery-decision-v1'||!int(recovery.asOf,1,Number.MAX_SAFE_INTEGER)||
                 !['review_recovery_week','review_volume_reduction','review_productive_restoration'].includes(recovery.action)||

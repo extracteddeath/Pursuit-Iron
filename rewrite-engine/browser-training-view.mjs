@@ -656,12 +656,14 @@ function ReconstructionScopeActions({plan,busy,onReview}){
     const eligible=plan.weeks.filter((w,i)=>w.status==='planned'&&plan.weeks.slice(i).every(x=>x.status==='planned'));
     const fromIndex=from?plan.weeks.findIndex(w=>w.id===from):-1;
     const scope=fromIndex>=0?plan.weeks.slice(fromIndex):plan.weeks.filter(w=>w.status==='planned');
+    const archivedCount=(plan.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0);
     return h('div',{'data-reconstruction-scope':true},
         h('label',null,'Review scope',h(UiField,{as:'select','data-reconstruction-start-week':true,value:from,disabled:busy||!eligible.length,onChange:e=>setFrom(e.target.value)},
             h('option',{value:''},'All unissued weeks'),eligible.map(w=>h('option',{key:w.id,value:w.id},'From Week '+w.absoluteWeek+' · '+phaseTitle(w.phase))))),
         h('dl',{className:'wpb-rewrite-review-metrics'},
             h('div',null,h('dt',null,'Weeks in this review'),h('dd',{'data-reconstruction-selected-count':true},scope.length)),
-            h('div',null,h('dt',null,'Weeks outside this review'),h('dd',null,plan.weeks.length-scope.length))),
+            h('div',null,h('dt',null,'Weeks outside this review'),h('dd',{'data-reconstruction-outside-count':true},plan.weeks.length+archivedCount-scope.length)),
+            archivedCount>0&&h('div',null,h('dt',null,'Archived weeks protected'),h('dd',{'data-reconstruction-archived-count':true},archivedCount))),
         from&&h('p',{className:'wpb-rewrite-support'},'Earlier weeks stay unchanged, including their prescriptions and predecessor evidence. The review never expands this scope.'),
         h('div',{className:'wpb-rewrite-management-actions'},['optimize','refresh'].map(op=>h('div',{key:op,className:'wpb-rewrite-management-option'},
             h('strong',null,label(op)),h('p',null,op==='optimize'?'Review potential improvements using the saved programming choices.':'Reconstruct selected future weeks using the saved recipe.'),
@@ -4965,7 +4967,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,'Evidence: two completed training weeks. Recorded workouts are not changed.'),
                     decision.sourceActiveFirstWeekId!==undefined&&h('p',{'data-maintenance-rolling-history':true},
                         (proposed.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0)+' archived weeks retained · '+proposed.weeks.length+' active weeks · '+weeks.length+' total weeks.'),
-                    h('ul',null,decision.evidenceWeekIds.map(id=>{const w=weeks.find(x=>x.id===id);return h('li',{key:id,'data-maintenance-evidence-week':true},'Week '+w.absoluteWeek+' · '+w.sessions.length+' completed workouts');})),
+                    h('ul',null,decision.evidenceWeekIds.map(id=>{const w=weeks.find(x=>x.id===id),archived=!proposed.weeks.some(x=>x.id===id);
+                        return h('li',{key:id,'data-maintenance-evidence-week':true,'data-evidence-week-id':id,'data-evidence-archived':archived?'true':'false'},
+                            'Week '+w.absoluteWeek+' · '+w.sessions.length+' completed workouts'+(archived?' · Archived history':''));})),
                     h('details',null,h('summary',null,'Direct muscle volume by muscle'),
                         h('ul',null,[...new Set([...priorDose.keys(),...newDose.map(t=>t.id)])].sort().map(id=>{
                             const previous=priorDose.get(id)??0,proposed=newDose.find(t=>t.id===id)?.actual??0;

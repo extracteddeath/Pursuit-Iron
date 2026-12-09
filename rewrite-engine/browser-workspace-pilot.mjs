@@ -4317,6 +4317,26 @@ export async function runBrowserAutoCoachPilot(){
                     await wait(()=>!host.querySelector('[data-performance-export-ready]'),'changing exact equipment invalidates export');
                     await selectChartScope(chartScope);
                     check(!host.querySelector('[data-performance-export-ready]')&&same(after,await store.read()),'return to original scope does not restore old export');
+                    // Use the actual controller-backed chart point to open its
+                    // completed workout, not an inferred date or exercise match.
+                    {
+                        const chartNow=await wait(()=>host.querySelector('[data-strength-evidence-chart]'),'reopened exact strength chart');
+                        const chosen=evidence[0];
+                        chooseChart(chartNow.querySelector('[data-strength-chart-inspect]'),chosen.workoutId);
+                        const sourceAction=await wait(()=>host.querySelector('[data-strength-source-workout="'+chosen.workoutId+'"]:not(:disabled)'),'exact chosen exposure source');
+                        sourceAction.click();
+                        const sourceHistory=await controller.readHistory({filter:{workoutId:chosen.workoutId}});
+                        check(sourceHistory.status==='training_history_ready'&&sourceHistory.workouts.length===1&&sourceHistory.workouts[0].workoutId===chosen.workoutId,'actual authoritative exact source workout');
+                        await wait(()=>host.querySelector('[data-history-exact-workout="'+chosen.workoutId+'"]')&&host.querySelector('[data-history-match-count="1"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','exact chart source History route');
+                        const workout=host.querySelector('[data-history-workout="'+chosen.workoutId+'"]');
+                        const actualRows=[...workout.querySelectorAll('[data-history-row]')].map(r=>r.dataset.historyRow);
+                        check(same(actualRows,sourceHistory.workouts[0].rows.map(r=>r.id))&&sourceHistory.workouts[0].rows.some(r=>r.status==='performed'&&r.kind==='working'&&r.actual?.unit===selected.unit&&['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity[k]===selected[k])),'all exact source rows and matching performed equipment retained');
+                        check(same(after,await store.read()),'chart source inspection is read only');
+                        (await wait(()=>button('Return to selected performance'),'return to exact performance scope')).click();
+                        await wait(()=>host.querySelector('[data-rewrite-page="Progress"]')&&host.querySelector('[data-performance-scope]:not(:disabled)')?.value===chartScope&&host.querySelector('[data-performance-metric]'),'exact performance scope restored');
+                        check(same([...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent),chartRecordTexts)&&!host.querySelector('[data-performance-export-ready]')&&same(after,await store.read()),'return preserves authoritative records without restoring stale export');
+                        libraryDoseEvidence.performanceSourceWorkout={actual:true,exactWorkout:true,allRows:true,exactEquipment:true,scopeRestored:true,recordsPreserved:true,readOnly:true};
+                    }
                     if(chartScope!==flexScope)await selectChartScope(flexScope);
                     libraryDoseEvidence.scopedPerformanceExport={actualBlob:true,exactScope:true,rawRecords:true,exactAvailableEstimates:true,exactImprovements:true,coverage:true,privacyAllowlist:true,chartWindowIndependent:true,discard:true,scopeInvalidation:true,readOnly:true};
                 }

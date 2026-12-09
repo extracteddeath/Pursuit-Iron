@@ -1211,7 +1211,7 @@ function WorkoutCompletionSummary({performance,onDismiss}){
         performance?.status!=='performance_review'&&h('p',null,'Your workout was saved. Performance records could not be verified yet.'),
         action('Dismiss summary',onDismiss,false,'tonal'));
 }
-function StrengthEvidenceChart({points,unit}){
+function StrengthEvidenceChart({points,unit,busy,onSource}){
     const [windowSize,setWindowSize]=useState('all'),[inspected,setInspected]=useState(null);
     if(!points.length)return h('p',null,'No eligible strength estimates yet.');
     const visible=windowSize==='all'?points:points.slice(-Number(windowSize));
@@ -1233,6 +1233,7 @@ function StrengthEvidenceChart({points,unit}){
             visible.map((p,i)=>h('option',{key:p.workoutId,value:p.workoutId},(i+1)+'. '+date(p)+' · '+recordValue('estimated1RM',p.estimated1RM,unit))))),
         h('p',{role:'status','data-strength-chart-selected':chosen.workoutId,'data-strength-chart-value':chosen.estimated1RM,'data-strength-chart-at':chosen.completedAt},
             date(chosen)+' · '+recordValue('estimated1RM',chosen.estimated1RM,unit)+' estimated 1RM'),
+        onSource&&action('Open source workout',()=>onSource(chosen.workoutId),busy||!chosen.workoutId,'tonal',{'data-strength-source-workout':chosen.workoutId}),
         h('p',null,'First: '+recordValue('estimated1RM',visible[0].estimated1RM,unit)+' · Latest: '+recordValue('estimated1RM',visible.at(-1).estimated1RM,unit)),
         h('details',null,h('summary',null,'View exact chart values'),
             h('ul',null,visible.map(p=>h('li',{key:p.workoutId,'data-strength-chart-row':p.workoutId,'data-estimate':p.estimated1RM,'data-completed-at':p.completedAt},
@@ -1290,7 +1291,7 @@ function ScopedPerformanceExport({dashboard:d,busy}){
             h(BackupDownload,{bytes:prepared.bytes,name:'pursuit-iron-performance.json',caption:'Download performance JSON',actionVariant:'tonal'}),
             action('Discard performance export',()=>setPrepared(null),busy,'text')));
 }
-function PerformancePanel({dashboard,busy,onScope,favorites=[],favoriteReview,locked,onReviewFavorite,onAcceptFavorite,onCancelFavorite}){
+function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,favorites=[],favoriteReview,locked,onReviewFavorite,onAcceptFavorite,onCancelFavorite}){
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
     const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name'),[onlyFavorites,setOnlyFavorites]=useState(false),[chartPins,setChartPins]=useState(readChartPins);
     const terms=scopeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1341,7 +1342,7 @@ function PerformancePanel({dashboard,busy,onScope,favorites=[],favoriteReview,lo
         s&&section('Performance export',h(ScopedPerformanceExport,{key:d.workspaceRevision+':'+s.id,dashboard:d,busy:busy||!!review})),
         s&&section('Estimated strength trend',h('div',null,
             h('p',null,'Epley estimate from actual performed sets of 1–10 reps, not a tested maximum. Showing '+d.strengthEvidence.length+' of '+d.strengthEvidenceTotal+' exposures.'),
-            h(StrengthEvidenceChart,{key:s.id,points:d.strengthEvidence,unit:s.unit}))),
+            h(StrengthEvidenceChart,{key:s.id,points:d.strengthEvidence,unit:s.unit,busy:busy||!!review,onSource:onSourceWorkout?id=>onSourceWorkout(id,s.id):null}))),
         s&&section('Record improvements',h('div',null,
             h('p',null,'Showing '+d.events.length+' of '+d.eventTotal+' verified improvements.'),
             !d.events.length&&h('p',null,'No verified improvements beyond the initial baseline yet.'),
@@ -2537,7 +2538,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 action('Clear history filters',()=>{setDraft(emptyFilter);onPage(0,history.archive.offset,emptyFilter);},busy||!!review||(!changed&&!Object.values(applied).some(Boolean)),'text',{type:'button'}),
                 h('p',{className:'wpb-rewrite-support'},'Dates use '+(history.timeZone??'UTC')+'. Exercise filtering matches recorded performed working sets across equipment, and keeps all rows in each matching workout. Original archive records remain separate.')),
             applied.workoutId&&h('div',{'data-history-exact-workout':applied.workoutId},
-                h('p',{className:'wpb-rewrite-support'},'Showing the exact workout selected in search.'),
+                h('p',{className:'wpb-rewrite-support'},'Showing the exact selected workout.'),
                 action('Show all completed workouts',()=>{setDraft(emptyFilter);onPage(0,history.archive.offset,emptyFilter);},busy||!!review,'text')),
             h('p',{'data-history-match-count':history.total,role:'status'},history.total+' of '+(history.allTotal??history.total)+' completed workouts'),
             history.workouts.length===0&&h('p',null,'No verified completed workouts match this page and filter.'),
@@ -3297,7 +3298,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),[libraryExactId,setLibraryExactId]=useState(null),[libraryMode,setLibraryMode]=useState('all'),[libraryStatus,setLibraryStatus]=useState('all'),[libraryOrder,setLibraryOrder]=useState('saved'),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
-        [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
+        [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),[performanceReturn,setPerformanceReturn]=useState(null),
         [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),[calculator,setCalculator]=useState(null),
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
@@ -3504,7 +3505,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setSettingsQuery('');settingsReturnFocus.current=null;setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);setArchivedNoteInventory(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
         setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryOrder('saved');
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(readRestVibrationPreference());setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setPerformanceReturn(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(readRestVibrationPreference());setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -3759,7 +3760,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage('Exercise feedback saved.');}
     });
-    const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false)=>{
+    const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false,performanceScope=null)=>{
+        setPerformanceReturn(null);
         if(!retainSettingsSearch){setSettingsQuery('');settingsReturnFocus.current=null;}
         setGlobalSearchOpen(false);setExerciseSearchTarget(null);setSettingsFocus(focus);
         setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setCalculator(null);
@@ -3773,12 +3775,17 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setHistory(null);
             void loadHistory(exactWorkoutId?0:prior?.offset??0,prior?.archive?.offset??0,exactWorkoutId?{workoutId:exactWorkoutId}:prior?.filter??{},prior?.archive?.programId??'');
         }
-        if(['Progress','Lifts','Volume'].includes(name)&&screen){setDashboard(null);void loadDashboard(null,name==='Volume');}
+        if(['Progress','Lifts','Volume'].includes(name)&&screen){setDashboard(null);void loadDashboard(name==='Volume'?null:performanceScope,name==='Volume');}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
         if(['Profile','Body'].includes(name)&&screen){setProfile(null);if(name==='Profile')setStrength(null);void loadProfile('lb',name==='Profile');}
         if(name==='Settings'&&focus==='exercises'&&screen){setProfile(null);void loadProfile('lb',false);}
         if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
         if(name==='Recovery'&&screen){setInjuries(null);void loadInjuries();}
+    };
+    const openPerformanceSource=(workoutId,scopeId)=>{
+        if(busy||!screen||!['Progress','Lifts'].includes(page)||dashboard?.workspaceRevision!==screen.workspaceRevision||dashboard.selected?.id!==scopeId||!dashboard.strengthEvidence.some(p=>p.workoutId===workoutId))return;
+        changePage('History',null,workoutId);
+        setPerformanceReturn({page,scopeId,workoutId});
     };
     const select=id=>run(()=>session.select(id),result=>{if(result.status!=='training_screen_ready')return;setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
@@ -4663,7 +4670,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             (page==='Progress'&&dashboard.historyCoverage.scope==='available_replay_history'&&dashboard.historyCoverage.replayedWorkouts===0?
                 h('div',{'data-performance-dashboard':true},h(OriginalProgressEmpty,{palette:THEMES[frameTheme].palette},
                     next&&action('Start '+sessionName(next.session),()=>changePage('Home'),busy,'primary'))):
-                h(PerformancePanel,{dashboard,busy,onScope:loadDashboard,favorites:screen?.exerciseFavorites??[],locked:!!screen?.selectionLocked||!!(profileChange&&profileChange.proposal.request.event.type!=='exercise_favorite'),
+                h(PerformancePanel,{dashboard,busy,onScope:loadDashboard,onSourceWorkout:openPerformanceSource,favorites:screen?.exerciseFavorites??[],locked:!!screen?.selectionLocked||!!(profileChange&&profileChange.proposal.request.event.type!=='exercise_favorite'),
                     favoriteReview:profileChange?.proposal.request.event.type==='exercise_favorite'&&profileChange.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision?profileChange:null,
                     onReviewFavorite:(value,previous)=>reviewProfileChange('exercise_favorite',value,previous),onAcceptFavorite:scope=>acceptExerciseGoal(scope,'Exercise favorite updated.'),onCancelFavorite:()=>setProfileChange(null)})):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
@@ -4683,7 +4690,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         page==='Data'&&screen&&!fromProgramShare&&h(WorkspaceBackupPanel,{session,screen,busy,run,onRestored:()=>{
             resetBuilderDraft();setSettingsQuery('');setSettingsFocus(null);settingsReturnFocus.current=null;
             setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setUndoRevision(null);
-            setSettingsReview(null);setHistory(null);setDashboard(null);setStrength(null);setProfile(null);
+            setSettingsReview(null);setHistory(null);setPerformanceReturn(null);setDashboard(null);setStrength(null);setProfile(null);
             setGymDashboard(null);setInjuries(null);setWorkoutNotes(null);setAlternatives(null);setExerciseNotes(null);setArchivedNoteInventory(null);setWorkoutSearchIndex(null);
             setMessage('Workspace restored.');setPage('Home');
         }}),
@@ -4706,6 +4713,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onScope:exerciseId=>loadWorkoutNotes(workoutNotes.workoutId,exerciseId),
                 onSave:saveWorkoutNote,onFeedback:saveWorkoutFeedback,onBack:()=>changePage(workoutNotes.finished?'History':'Workout')}):
             h('p',null,'Notes unavailable. Return to the workout or history to reopen.')),
+        page==='History'&&performanceReturn&&h('div',{'data-performance-source-return':performanceReturn.workoutId},
+            h('p',{className:'wpb-rewrite-support'},'Source of the selected verified strength exposure. Return to its exact equipment history.'),
+            action('Return to selected performance',()=>changePage(performanceReturn.page,null,null,false,performanceReturn.scopeId),busy||!!historyCorrection,'tonal')),
         page==='History'&&(history?.workspaceRevision===screen?.workspaceRevision&&history?
             h(HistoryPanel,{history,busy,onPage:(offset,archiveOffset,filter,archiveProgramId=history.archive.programId??'')=>loadHistory(offset,archiveOffset,filter,archiveProgramId),onReview:reviewHistoryCorrection,onNotes:openWorkoutNotes,
                 review:historyCorrection?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?historyCorrection:null,

@@ -145,7 +145,7 @@ export function previousWorkoutActuals(w,active){
 // Durable snapshots, not React state, own the current revisions.
 // Discovery for an individually owned initial percentage basis. The
 // actual plan operation remains the sole approval and commit authority.
-function initialPercentageScopes(plan){
+function initialPercentageScopes(plan,mode='initialize'){
     const rows=planWeekHistory(plan).flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription?.percentageProtocol)
         .map(e=>({week:w,exercise:e,protocol:e.prescription.percentageProtocol}))));
     const groups=new Map();
@@ -155,11 +155,13 @@ function initialPercentageScopes(plan){
     }
     return [...groups.entries()].flatMap(([id,group])=>{
         const first=group[0],{blockId}=first.week,{slotId,exerciseId}=first.exercise;
+        const previousBasis=(plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&b.identity.slotId===slotId);
         if(group.length!==first.protocol.weeks||group.some(x=>x.week.status!=='planned'||!validPercentagePrescription(x.protocol))||
-            (plan.trainingMaxBases??[]).some(b=>b.blockId===blockId&&b.identity.slotId===slotId)||
+            (mode==='initialize'?!!previousBasis:!previousBasis||previousBasis.sharedGroup!==undefined||
+                (plan.percentageRecalibrations??[]).some(r=>r.blockId===blockId&&r.slotId===slotId))||
             rows.some(x=>x.week.absoluteWeek<first.week.absoluteWeek&&x.exercise.slotId===slotId&&x.exercise.exerciseId===exerciseId)||
             requiresSupplementalBasis(plan,blockId,exerciseId)||texasSlots(plan,blockId,exerciseId).length>=3)return [];
-        return [{id,blockId,slotId,exerciseId,rows:group}];
+        return [{id,blockId,slotId,exerciseId,rows:group,previousBasis:previousBasis??null}];
     });
 }
 export function createBrowserTrainingController(store,{legacyMigration=null,originalRecovery=null}={}){
@@ -253,45 +255,57 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
             const registry=readGymRegistry(w);
             if(registry.status!=='gym_registry_ready')return registry;
-            const scopes=initialPercentageScopes(plan).map(scope=>{
-                const {id,blockId,slotId,exerciseId,rows}=scope;
+            const project=scope=>{
+                const {id,blockId,slotId,exerciseId,rows,previousBasis}=scope;
                 const bindings=registry.registry.gyms.filter(g=>g.active).flatMap(g=>{
+                    if(previousBasis&&g.id!==previousBasis.identity.gymId)return [];
                     const movement=g.movements.find(m=>m.exerciseId===exerciseId);
                     return (movement?.variants??[]).filter(v=>v.active).flatMap(v=>v.attachments.flatMap(attachmentId=>{
+                        if(previousBasis&&v.id===previousBasis.identity.equipmentInstanceId&&attachmentId===previousBasis.identity.attachmentId)return [];
                         const request={slotId,exerciseId,gymId:g.id,equipmentInstanceId:v.id,attachmentId},review=reviewGymBinding(w,request);
-                        if(review.status!=='gym_binding_ready'||!['lb','kg'].includes(review.binding.inventory.unit))return [];
+                        if(review.status!=='gym_binding_ready'||!['lb','kg'].includes(review.binding.inventory.unit)||
+                            previousBasis&&review.binding.inventory.unit!==previousBasis.unit)return [];
                         return [{id:JSON.stringify([g.id,v.id,attachmentId]),gymId:g.id,equipmentInstanceId:v.id,attachmentId,
                             gymLabel:review.gymLabel,equipmentLabel:review.equipmentLabel,unit:review.binding.inventory.unit}];
                     }));
                 });
                 return {id,blockId,slotId,exerciseId,scheme:rows[0].protocol.scheme,basisKind:rows[0].protocol.basisKind,
-                    firstWeek:rows[0].week.absoluteWeek,lastWeek:rows.at(-1).week.absoluteWeek,bindings};
-            });
-            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes};
+                    firstWeek:rows[0].week.absoluteWeek,lastWeek:rows.at(-1).week.absoluteWeek,bindings,
+                    ...(previousBasis?{previousBasis:clone(previousBasis)}:{})};
+            };
+            const scopes=initialPercentageScopes(plan).map(project);
+            const rebindScopes=initialPercentageScopes(plan,'rebind').filter(x=>
+                !(w.coachingReceipts??[]).some(r=>r.identity?.slotId===x.slotId&&r.identity?.exerciseId===x.exerciseId)&&
+                !(w.finishedWorkouts??[]).some(f=>f.issuance?.exercises?.some(e=>e.identity?.slotId===x.slotId&&e.identity?.exerciseId===x.exerciseId)))
+                .map(project);
+            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,rebindScopes};
         },
-        async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision}={}){
+        async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,mode='initialize'}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
-            const scope=initialPercentageScopes(plan).find(x=>x.id===scopeId);
+            if(!['initialize','rebind'].includes(mode))return refused('INVALID_INITIAL_PERCENTAGE_MODE');
+            const scope=initialPercentageScopes(plan,mode).find(x=>x.id===scopeId);
             if(!scope)return refused('INDIVIDUAL_INITIAL_PERCENTAGE_SCOPE_REQUIRED');
             if(![gymId,equipmentInstanceId,attachmentId].every(x=>typeof x==='string'&&x.length))return refused('EXACT_PERCENTAGE_STOCK_REQUIRED');
             const {blockId,slotId,exerciseId,rows}=scope;
             const binding=reviewGymBinding(w,{slotId,exerciseId,gymId,equipmentInstanceId,attachmentId});
             if(binding.status!=='gym_binding_ready'||!['lb','kg'].includes(binding.binding.inventory.unit))return refused('EXACT_PERCENTAGE_STOCK_REQUIRED',binding);
             const identity={exerciseId,slotId,gymId,equipmentInstanceId,attachmentId},inventory=binding.binding.inventory;
-            const request={operation:'configure_training_max',sourcePlanId:plan.id,targetPolicyVersion:plan.policyVersion,
-                expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,trainingMax:{
-                    action:'initialize',blockId,identity,load,unit:inventory.unit,asOf,revision:basisRevision}};
+            const rebind=mode==='rebind',previousBasis=scope.previousBasis;
+            const common={blockId,identity,load,unit:inventory.unit,asOf,revision:basisRevision};
+            const request={operation:rebind?'rebind_percentage_equipment':'configure_training_max',sourcePlanId:plan.id,targetPolicyVersion:plan.policyVersion,
+                expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+                ...(rebind?{equipmentRebind:{...common,expectedBasisRevision:previousBasis.revision}}:{trainingMax:{...common,action:'initialize'}})};
             const review=await reviewPlanOperation(w,request);
             if(review.status!=='operation_review')return review;
-            const basis=review.proposal.transition.trainingMax.basis,forecasts=[];
+            const basis=rebind?review.proposal.transition.equipmentRebind.basis:review.proposal.transition.trainingMax.basis,forecasts=[];
             for(const row of rows){
                 const forecast=reviewProtocolLoads({protocol:row.protocol,basis,identity,planId:plan.id,inventory,asOf});
                 if(forecast.status!=='progression_review')return refused('INITIAL_PERCENTAGE_STOCK_FORECAST_UNRESOLVED',forecast);
                 forecasts.push({weekId:row.week.id,absoluteWeek:row.week.absoluteWeek,targets:forecast.targets});
             }
             return {...review,initialPercentageForecast:{basis:clone(basis),gymLabel:binding.gymLabel,equipmentLabel:binding.equipmentLabel,
-                inventory:clone(inventory),forecasts}};
+                inventory:clone(inventory),forecasts,...(rebind?{previousBasis:clone(previousBasis)}:{})}};
         },
         async readPeakForecast({workspaceRevision,planId,today,forecast}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);

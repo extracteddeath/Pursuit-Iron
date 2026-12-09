@@ -15,7 +15,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -446,6 +446,32 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')supplementalReview=null;
             if(result.status==='training_ready')await read();
             return result;
+        }),
+        reviewManualAmplifier:({workspaceRevision,workoutRevision,slotId,type}={})=>exclusive(async()=>{
+            manualAmplifierReview=null;const current=await read(),active=current?.view?.activeWorkout;
+            if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
+            const projection=await controller.reviewClock(clock()),base=active.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working').at(-1);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            if(!base||base.status!=='performed'||projection.logicalNow>base.completedAt+30000)return refuse('MANUAL_AMPLIFIER_REST_WINDOW_EXPIRED');
+            const reviewed=await controller.reviewManualAmplifier({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,choice:{slotId,type}});
+            if(reviewed.status==='manual_amplifier_review')manualAmplifierReview={review:structuredClone(reviewed),request:null};
+            return reviewed;
+        }),
+        acceptManualAmplifier:({review,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!manualAmplifierReview||JSON.stringify(review)!==JSON.stringify(manualAmplifierReview.review))
+                return refuse('EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
+            if(!manualAmplifierReview.request){
+                const current=await read(),active=current?.view?.activeWorkout;
+                if(!active||current.workspaceRevision!==review.workspaceRevision||active.revision!==review.workoutRevision)return refuse('WORKOUT_VIEW_STALE');
+                const sample=clock(),projection=await controller.reviewClock(sample);
+                if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+                manualAmplifierReview.request={expectedWorkspaceRevision:review.workspaceRevision,today:today(),clockSample:sample,event:{
+                    id:newId(),workoutId:active.workoutId,expectedRevision:active.revision,at:projection.logicalNow,
+                    type:'start_manual_amplifier',review:structuredClone(review),approved:true}};
+            }
+            const result=await controller.event(manualAmplifierReview.request);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')manualAmplifierReview=null;
+            if(result.status==='training_ready')await read();return result;
         }),
         removeLiveSet:({workspaceRevision,workoutRevision,rowId,accepted}={})=>exclusive(async()=>{
             const current=await read(),active=current?.view?.activeWorkout;

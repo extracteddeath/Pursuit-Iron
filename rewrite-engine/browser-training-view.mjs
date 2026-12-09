@@ -2954,6 +2954,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const toggleKeepAwake=()=>{const next=!keepAwake;writeKeepAwakePreference(next);setKeepAwake(next);};
     const [workoutHistory,setWorkoutHistory]=useState(null);
     const [supplementalSetReview,setSupplementalSetReview]=useState(null);
+    const [manualAmplifierReview,setManualAmplifierReview]=useState(null);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const loadBuilderDraft=()=>({session,value:builderDraftStore?.read()??null});
@@ -3295,6 +3296,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         workspaceRevision:alternatives.workspaceRevision,weekId:alternatives.weekId,dayId:alternatives.dayId,
         slotId:alternatives.slotId,gymId:alternatives.gymId,exerciseId}),result=>{
         if(result.status==='operation_review')setSettingsReview(result);
+    });
+    const openManualAmplifier=(slotId,type)=>{
+        setManualAmplifierReview(null);
+        void run(()=>session.reviewManualAmplifier({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,slotId,type}),result=>{
+            if(result.status==='manual_amplifier_review')setManualAmplifierReview(result);
+        });
+    };
+    const acceptManualAmplifier=()=>run(()=>session.acceptManualAmplifier({review:manualAmplifierReview,accepted:true}),result=>{
+        if(result.status==='training_ready'){setRailSlot(manualAmplifierReview.slotId);setManualAmplifierReview(null);setMessage('Amplifier started from your final working set.');}
+        else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setManualAmplifierReview(null);
     });
     const openSupplementalSet=slotId=>{
         setSupplementalSetReview(null);
@@ -4257,6 +4268,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const finalSlotRow=slotRows.at(-1)?.id===row.id;
                 const supplemental=slotRows.find(r=>r.manualSupplementalSet===true);
                 const canReviewSupplemental=!!issued&&['hypertrophy_isolation','hypertrophy_compound'].includes(issued.role)&&!issued.livePolicy&&!issued.technique&&!issued.amplifierHold&&!issued.amplifierReentry&&!issued.manualEffort&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&!issued.legacyAdvancedIssuance&&!issued.liveAddition&&!active.executionGroups?.length&&!active.issuance.shortSession&&!active.issuance.temporarySession&&!active.issuance.interruptionReturn&&!active.rows.some(r=>r.manualSupplementalSet||r.kind==='extension')&&slotRows.filter(r=>r.kind==='working').every(r=>r.status==='performed'&&r.target.owner==='prescription'&&!r.actual?.pain&&!r.actual?.interrupted&&!r.actual?.nonComparable&&!r.actual?.techniqueBreakdown)&&!!warmupStock?.loads?.length;
+                const finalWork=slotRows.filter(r=>r.kind==='working').at(-1);
+                const canReviewAmplifier=canReviewSupplemental&&!!finalWork&&finalWork.status==='performed'&&finalWork.actual?.rir!=null&&finalWork.actual.rir<=2&&active.timer?.sourceRowId===finalWork.id&&active.timer.startedAt===finalWork.completedAt&&!active.timer.control;
                 // Normal mode keeps other exact row drafts mounted but hidden from
                 // layout, keyboard and accessibility. Only the selected exercise is visible,
                 // as in production WorkoutSession. The engine still owns all issued rows.
@@ -4304,7 +4317,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     !focusMode&&finalSlotRow&&h('div',{className:'wpb-m3-supplemental-actions','data-supplemental-slot':row.identity.slotId},
                         supplemental?.status==='pending'?action('Remove added set',()=>removeSupplementalSet(supplemental.id),busy,'text',{'data-remove-live-set':supplemental.id}):
                             !supplemental&&action('+ Add set',()=>openSupplementalSet(row.identity.slotId),busy||!canReviewSupplemental,'text',{'data-add-live-set':row.identity.slotId,title:canReviewSupplemental?'Review one additional working set':'Available after eligible ordinary working sets are logged and stock is verified'}),
+                        !supplemental&&action('+ Drop',()=>openManualAmplifier(row.identity.slotId,'drop_set'),busy||!canReviewAmplifier,'text',{'data-manual-amplifier':'drop_set',title:'Review drop set after the final eligible working set'}),
+                        !supplemental&&action('+ Myo',()=>openManualAmplifier(row.identity.slotId,'myo_reps'),busy||!canReviewAmplifier||issued?.role!=='hypertrophy_isolation','text',{'data-manual-amplifier':'myo_reps',title:'Review myo reps after the final eligible isolation set'}),
                         supplemental&&h('small',null,'Additional work · original progression sets unchanged')),
+                    finalSlotRow&&manualAmplifierReview?.slotId===row.identity.slotId&&manualAmplifierReview.workspaceRevision===screen.workspaceRevision&&manualAmplifierReview.workoutRevision===active.revision&&h(SessionChoiceDialog,{title:manualAmplifierReview.protocol.type==='drop_set'?'Start drop set?':'Start myo reps?',onClose:()=>setManualAmplifierReview(null)},
+                        h('div',{'data-manual-amplifier-review':manualAmplifierReview.protocol.type},
+                            h('p',null,'Based on your last actual working set. The saved program stays unchanged.'),
+                            h('ul',null,manualAmplifierReview.stages.map(stage=>h('li',{key:stage.stage},stage.load+' '+stage.unit+' · '+stage.reps.join('–')+' reps · '+stage.restBeforeSeconds+'s rest'))),
+                            h('p',null,'Additional fatigue units: '+manualAmplifierReview.audit.extraFatigueSetUnits+' · '+manualAmplifierReview.protocol.extraSeconds+' seconds. Confirm within 30 seconds of your final set.'),
+                            action('Start reviewed amplifier',acceptManualAmplifier,busy,'primary'),action('Cancel amplifier',()=>setManualAmplifierReview(null),busy,'text'))),
                     finalSlotRow&&supplementalSetReview?.slotId===row.identity.slotId&&supplementalSetReview.workspaceRevision===screen.workspaceRevision&&supplementalSetReview.workoutRevision===active.revision&&h(SessionChoiceDialog,{title:'Add a working set?',onClose:()=>setSupplementalSetReview(null)},
                         h('div',{'data-live-set-review':true},h('p',null,target(supplementalSetReview.target)),
                             h('p',null,'Weekly working sets '+supplementalSetReview.audit.beforeSets+' → '+supplementalSetReview.audit.afterSets+' · session '+Math.ceil(supplementalSetReview.audit.beforeSeconds/60)+' → '+Math.ceil(supplementalSetReview.audit.afterSeconds/60)+' min.'),

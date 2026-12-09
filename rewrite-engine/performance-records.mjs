@@ -159,7 +159,7 @@ export function reviewPerformanceReceipts(receipts,{minimumExposures=4,includeSt
 export function performanceComparisonContext(state,receipt){
     const slot=receipt.identity.slotId;
     const work=state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot);
-    const protocol=state.issuance.exercises.find(e=>e.identity.slotId===slot)?.technique?.protocol;
+    const protocol=state.issuance.exercises.find(e=>e.identity.slotId===slot)?.technique?.protocol??state.events.find(e=>e.type==='start_manual_amplifier'&&e.review?.slotId===slot)?.review.protocol;
     const extensions=state.rows.filter(r=>r.kind==='extension'&&r.identity.slotId===slot);
     const group=state.executionGroups?.find(g=>g.optionIds?.includes(slot));
     return {clockInterruptedExposure:clockInterruptedExposure(state,slot),observedRest:{working:work.map(r=>[r.issuedTarget.restSeconds,r.target.restSeconds]),

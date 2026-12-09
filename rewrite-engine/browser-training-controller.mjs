@@ -37,7 +37,7 @@ import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
-    reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition} from './scheduled-workout.mjs';
+    reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier} from './scheduled-workout.mjs';
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
@@ -812,6 +812,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async readLiveAdditionOptions(request){return readScheduledLiveAdditionOptions(await store.read(),clone(request));},
         async reviewLiveExerciseAddition(request){return reviewScheduledLiveExerciseAddition(await store.read(),clone(request));},
         async reviewLiveSetAddition(request){return reviewScheduledLiveSetAddition(await store.read(),clone(request));},
+        async reviewManualAmplifier(request){return reviewScheduledManualAmplifier(await store.read(),clone(request));},
         async reviewEquipmentSwitchUndo(request){return reviewScheduledEquipmentSwitchUndo(await store.read(),clone(request));},
         async reviewEquipmentSwitch(request){return reviewScheduledEquipmentSwitch(await store.read(),clone(request));},
         async readGyms(){const w=await store.read(),r=readGymRegistry(w);if(r.status!=='gym_registry_ready')return r;

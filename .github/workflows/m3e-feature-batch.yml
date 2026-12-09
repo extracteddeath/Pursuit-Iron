@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: m3e-isolated-feature-batch
+  group: m3e-isolated-feature-batch-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   targeted-browser:

@@ -901,7 +901,7 @@ export function reviewScheduledManualAmplifier(workspace,request){
             beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===day.dayId).seconds,
             maximumSeconds:c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds},mayAutoApply:false};
     const verified=reviewManualAmplifier(c.state,review);
-    return verified.status==='manual_amplifier_ready'?review:fail(verified.reason);
+    return verified.status==='manual_amplifier_ready'?{...review,stages:verified.rows.map(r=>({stage:r.stage,load:r.target.load,unit:r.target.unit,reps:[...r.target.repRange],restBeforeSeconds:r.restBeforeSeconds}))}:fail(verified.reason);
 }
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);

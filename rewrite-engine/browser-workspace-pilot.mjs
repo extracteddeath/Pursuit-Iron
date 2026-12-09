@@ -319,7 +319,7 @@ export async function runBrowserWorkspacePilot(){
                 detached=structuredClone(next);return true;
             }};
             const dc=createBrowserTrainingController(detachedStore),spec=structuredClone(construction);
-            spec.input.athleteDoseBounds[0].max=4000;spec.input.phases[0].weeks=1;
+            spec.input.athleteDoseBounds[0].max=4000;spec.input.phases[0].weeks=1;spec.preferences.experience='advanced';
             const created=await dc.reviewPlan({operation:'create_program',expectedWorkspaceRevision:detached.revision,targetPolicyVersion:'rewrite-v1',
                 newPlanId:'browser-supplemental',preferences:spec.preferences,construction:spec,calendar:{},recordConstructionRecipe:true});
             check(created.status==='operation_review','supplemental constructed fixture '+JSON.stringify(created).slice(0,800));
@@ -334,7 +334,7 @@ export async function runBrowserWorkspacePilot(){
             let ui=makeSession();await ui.select(dp.id);
             const tick=()=>{sample={...sample,wallMs:sample.wallMs+1000,elapsedMs:sample.elapsedMs+1000};};
             for(const r of detached.activeWorkout.rows){tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'complete',rowId:r.id,actual:{load:40,reps:r.target.reps,rir:2,unit:'lb'}})).status==='training_ready','supplemental base completed');}
-            const original=structuredClone(detached);
+            const original=structuredClone(detached),baseSample=structuredClone(sample);
             const {createElement}=await import('react'),{createRoot}=await import('react-dom/client'),{RewriteTrainingScreen}=await import('./browser-training-view.mjs');
             const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
             const wait=async(fn,msg)=>{const end=globalThis.performance.now()+8000;while(globalThis.performance.now()<end){const e=fn();if(e)return e;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+host.textContent.slice(-3000));};
@@ -362,7 +362,42 @@ export async function runBrowserWorkspacePilot(){
             const receipt=detached.coachingReceipts.find(r=>r.workoutId===req.workoutId);
             check(receipt.plannedWorkingSets===3&&receipt.sets.length===3&&receipt.supplementalSets[0].actual.load===40,'prescribed receipt unchanged; extra separately retained');
             check(same((await store.read()),w),'detached fixture cannot mutate primary workspace');
-            console.log('M3E_LIVE_SET_ADDITION',JSON.stringify({actualToolbar:true,review:true,cancel:true,added:true,removed:true,coldReplay:true,receipt:true,originalSets:3,extraSets:1,sourceUnchanged:true}));
+            const performance=await dc.readPerformanceDashboard({volumeAsOf:sample.wallMs,catalog:EXERCISES});
+            check(performance.loggedVolume?.status==='ready'&&performance.loggedVolume.workingSets===4,'supplemental actual volume '+JSON.stringify(performance.loggedVolume));
+            console.log('M3E_LIVE_SET_ADDITION',JSON.stringify({actualToolbar:true,review:true,cancel:true,added:true,removed:true,coldReplay:true,receipt:true,originalSets:3,extraSets:1,actualVolume:4,sourceUnchanged:true}));
+            // Each manual technique gets its own independent cloned active
+            // baseline, not a mutation or replay of a finished live workout.
+            for(const type of ['drop_set','myo_reps']){
+                detached=structuredClone(original);sample=structuredClone(baseSample);
+                ui=makeSession();await ui.select(dp.id);
+                const ampHost=document.createElement('div');document.body.append(ampHost);const ampRoot=createRoot(ampHost);
+                const waitAmp=async(fn,msg)=>{const end=globalThis.performance.now()+8000;while(globalThis.performance.now()<end){const e=fn();if(e)return e;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+ampHost.textContent.slice(-3000));};
+                const ampButton=t=>[...ampHost.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
+                try{
+                    ampRoot.render(createElement(RewriteTrainingScreen,{session:ui}));
+                    const resume=await waitAmp(()=>ampButton('Resume workout')||ampHost.querySelector('[data-manual-amplifier]'),'amplifier workout mount');
+                    if(resume.textContent==='Resume workout')resume.click();
+                    const open=()=>waitAmp(()=>ampHost.querySelector('[data-manual-amplifier="'+type+'"]:not(:disabled)'),'original amplifier action');
+                    (await open()).click();await waitAmp(()=>ampHost.querySelector('[data-manual-amplifier-review="'+type+'"]'),'exact amplifier review');
+                    check(same(detached,original),'amplifier preview read only');
+                    (await waitAmp(()=>ampButton('Cancel amplifier'),'cancel amplifier')).click();
+                    await waitAmp(()=>!ampHost.querySelector('[data-manual-amplifier-review]'),'cancelled amplifier');check(same(detached,original),'amplifier cancel read only');
+                    (await open()).click();(await waitAmp(()=>ampButton('Start reviewed amplifier'),'confirm amplifier')).click();
+                    await waitAmp(()=>detached.activeWorkout.rows.some(r=>r.manualAmplifier)&&ampHost.querySelector('main')?.getAttribute('aria-busy')==='false','actual amplifier rows');
+                }finally{ampRoot.unmount();ampHost.remove();}
+                const active=structuredClone(detached.activeWorkout),extensions=active.rows.filter(r=>r.manualAmplifier);
+                check(same(active.issuance,original.activeWorkout.issuance)&&same(detached.plans,original.plans)&&same(detached.coachingReceipts,original.coachingReceipts),'amplifier preserves prior history and prescription');
+                check(same(extensions.map(r=>r.target.load),type==='drop_set'?[30,22.5]:[40,40,40])&&active.timer.startedAt===original.activeWorkout.rows.at(-1).completedAt,'actual final load and original timer origin');
+                detached=JSON.parse(JSON.stringify(detached));ui=makeSession();await ui.select(dp.id);
+                check(same((await ui.read()).view.activeWorkout,active),'manual amplifier cold replay');
+                tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'complete',rowId:extensions[0].id,actual:{load:extensions[0].target.load,reps:extensions[0].target.reps,rir:1,unit:'lb'}})).status==='training_ready','manual amplifier actual logged');
+                tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'stop_extensions',rowId:extensions[1].id})).status==='training_ready','manual amplifier stop');
+                tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'finish'})).status==='training_ready','manual amplifier finish');
+                const actual=detached.extensionReceipts.filter(r=>r.workoutId===req.workoutId);
+                check(actual.length===extensions.length&&actual.every(r=>r.manualAmplifier)&&actual[0].status==='performed'&&actual.slice(1).every(r=>r.status==='skipped')&&detached.coachingReceipts.find(r=>r.workoutId===req.workoutId).plannedWorkingSets===3,'manual amplifier receipt isolation');
+                console.log('M3E_MANUAL_AMPLIFIER_ACCEPTANCE',JSON.stringify({type,actualToolbar:true,review:true,cancel:true,loads:extensions.map(r=>r.target.load),timerOrigin:true,coldReplay:true,receipt:true,sourceUnchanged:true}));
+            }
+            check(same(await store.read(),w),'detached amplifier fixtures cannot mutate primary workspace');
         }
         const bound=await controller.reviewGymBinding({slotId:p.weeks[0].sessions[0].exercises[0].slotId,exerciseId:'overhead_cable_triceps'});
         check(bound.status==='gym_binding_ready',JSON.stringify(bound));
@@ -2956,7 +2991,7 @@ export async function runBrowserWorkspacePilot(){
         }}});
         localStorage.setItem('wpb:keep-awake','1');
         const bh=document.createElement('div');document.body.append(bh);const rootBar=createRoot(bh);
-        const waitBar=async(fn,msg)=>{const end=performance.now()+10000;while(performance.now()<end){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+bh.textContent.slice(-3000));};
+        const waitBar=async(fn,msg)=>{const end=globalThis.performance.now()+10000;while(globalThis.performance.now()<end){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+bh.textContent.slice(-3000));};
         const barButton=t=>[...bh.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
         try{
             rootBar.render(createElement(RewriteTrainingScreen,{session:barUI}));

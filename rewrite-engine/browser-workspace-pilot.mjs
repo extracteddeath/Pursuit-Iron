@@ -81,7 +81,7 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
-        let strictCreationEvidence,automaticFixture,durableRestEvidence,calculatorEvidence,inlinePlateEvidence,originalWorkoutToolsEvidence,stockStepperEvidence,durationEvidence,scopeComparisonEvidence,pendingEditEvidence,manualWarmupEvidence;
+        let settingsSearchEvidence,strictCreationEvidence,automaticFixture,durableRestEvidence,calculatorEvidence,inlinePlateEvidence,originalWorkoutToolsEvidence,stockStepperEvidence,durationEvidence,scopeComparisonEvidence,pendingEditEvidence,manualWarmupEvidence;
         // Exercise the actual automatic builder form, not the explicit
         // fixture above. Match a validated novice/full-body intent.
         {
@@ -131,7 +131,6 @@ export async function runBrowserWorkspacePilot(){
                 change(settingsSearch,'calendar');
                 await waitFor(()=>same(directoryIds(),['reminders']),'exact calendar destination');
                 check(same(baseline,await store.read()),'settings search preserves full workspace');
-                console.log('M3E_SETTINGS_DIRECTORY_SEARCH',JSON.stringify({actual:true,originalDestinations:10,multiToken:true,empty:true,restored:true,exactDestination:true,readOnly:true}));
                 (await waitFor(()=>host.querySelector('[data-settings-directory-key="reminders"]:not(:disabled)'),'open flexible reminders')).click();
                 const flexibleExport=await waitFor(()=>host.querySelector('[data-training-calendar-export] [data-calendar-export-unavailable]'),'explicit flexible export refusal');
                 const flexiblePanel=flexibleExport.closest('[data-training-calendar-export]');
@@ -139,6 +138,24 @@ export async function runBrowserWorkspacePilot(){
                     !flexiblePanel.querySelector('select,a[download],[data-calendar-export-ready],[data-calendar-export-date]')&&
                     !button('Prepare calendar file'),'flexible mode cannot prepare or download invented dates');
                 check(same(baseline,await store.read()),'flexible calendar refusal is read-only');
+                const settingsBack=()=>host.querySelector('.wpb-rewrite-chrome button[aria-label="Back"]:not(:disabled)');
+                (await waitFor(settingsBack,'return from reminders')).click();
+                await waitFor(()=>host.querySelector('[data-settings-search]')?.value==='calendar'&&same(directoryIds(),['reminders'])&&document.activeElement===host.querySelector('[data-settings-directory-key="reminders"]'),'retained exact search and focus after Settings detail');
+                check(host.querySelector('[data-settings-search-count]')?.textContent==='1 matching setting','exact singular count');
+                change(host.querySelector('[data-settings-search]'),'saved machines');
+                (await waitFor(()=>host.querySelector('[data-settings-directory-key="gyms"]:not(:disabled)'),'open filtered gyms')).click();
+                await waitFor(()=>host.querySelector('[data-rewrite-page="Gyms"]')&&!host.querySelector('[aria-busy="true"]'),'actual gyms route');
+                (await waitFor(settingsBack,'return from gyms')).click();
+                await waitFor(()=>host.querySelector('[data-settings-search]')?.value==='saved machines'&&same(directoryIds(),['gyms'])&&document.activeElement===host.querySelector('[data-settings-directory-key="gyms"]'),'retained search and focus after separate gyms route');
+                (await waitFor(settingsBack,'leave Settings directory')).click();
+                await waitFor(()=>host.querySelector('[data-rewrite-page="Profile"]'),'return to profile');
+                await navigateTrainingPage(document,'Settings');
+                await waitFor(()=>host.querySelector('[data-settings-search]')?.value===''&&same(directoryIds(),originalDirectory),'fresh settings visit resets search');
+                change(host.querySelector('[data-settings-search]'),'calendar');
+                (await waitFor(()=>host.querySelector('[data-settings-directory-key="reminders"]:not(:disabled)'),'reopen flexible reminders')).click();
+                await waitFor(()=>host.querySelector('[data-training-calendar-export] [data-calendar-export-unavailable]'),'reopened flexible reminders');
+                check(same(baseline,await store.read()),'directory and both return routes leave full workspace unchanged');
+                settingsSearchEvidence={actual:true,originalDestinations:10,multiToken:true,empty:true,restored:true,exactDestination:true,detailReturn:true,separateRouteReturn:true,focusRestored:true,freshVisitReset:true,readOnly:true};
                 (await waitFor(()=>button('Manage training schedule'),'actual schedule management shortcut')).click();
                 await waitFor(()=>host.querySelector('[data-rewrite-page="Program"]'),'calendar schedule shortcut reaches Program');
                 check(same(baseline,await store.read()),'schedule navigation cannot write');
@@ -3292,7 +3309,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

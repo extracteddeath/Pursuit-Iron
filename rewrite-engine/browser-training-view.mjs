@@ -155,16 +155,16 @@ const SETTINGS_SECTIONS=[
     ]}
 ];
 const SETTINGS_TITLES=Object.fromEntries(SETTINGS_SECTIONS.flatMap(g=>g.rows.map(([key,title])=>[key,title])));
-function SettingsDirectory({busy,onSelect}){
-    const [query,setQuery]=useState('');
+function SettingsDirectory({busy,onSelect,query,setQuery}){
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const groups=SETTINGS_SECTIONS.map(g=>({...g,rows:g.rows.filter(([key,headline,supporting])=>
         terms.every(t=>[key,headline,supporting,g.title].join(' ').toLowerCase().includes(t)))})).filter(g=>g.rows.length);
+    const count=groups.reduce((n,g)=>n+g.rows.length,0);
     return h('div',{className:'wpb-you-settings','data-rewrite-settings-directory':true,'aria-label':'Settings sections'},
         h('label',null,'Find a setting',h(UiField,{type:'search',value:query,maxLength:120,disabled:busy,
             'data-settings-search':true,onChange:e=>setQuery(e.target.value)})),
         query&&action('Clear settings search',()=>setQuery(''),busy,'text'),
-        terms.length>0&&h('p',{role:'status','data-settings-search-count':true},groups.reduce((n,g)=>n+g.rows.length,0)+' matching settings'),
+        terms.length>0&&h('p',{role:'status','data-settings-search-count':true},count+' matching '+(count===1?'setting':'settings')),
         groups.map(({title,rows})=>h('section',{key:title,'aria-label':title},
             h('h2',{className:'wpb-settings-title'},title),
             h(UiCard,{className:'wpb-you-settings-group'},rows.map(([key,headline,supporting,Icon])=>
@@ -3245,7 +3245,7 @@ function QueuedRoundConsent({review,busy,onApply}){
 
 export function RewriteTrainingScreen({session,builderDraftStore}){
     const [screen,setScreen]=useState(null),[page,setPage]=useState('Home'),
-        [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[settingsFocus,setSettingsFocus]=useState(null),
+        [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[settingsFocus,setSettingsFocus]=useState(null),[settingsQuery,setSettingsQuery]=useState(''),
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),[planSessionDetail,setPlanSessionDetail]=useState(null),[railSlot,setRailSlot]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),[volumeCandidates,setVolumeCandidates]=useState(null),
@@ -3456,7 +3456,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         // exclusive read is still pending. Wait for that read to settle
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
-        setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);setArchivedNoteInventory(null);
+        setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setSettingsQuery('');settingsReturnFocus.current=null;setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);setArchivedNoteInventory(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
         setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryOrder('saved');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(readRestVibrationPreference());setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
@@ -3714,7 +3714,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage('Exercise feedback saved.');}
     });
-    const changePage=(name,focus=null,exactWorkoutId=null)=>{
+    const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false)=>{
+        if(!retainSettingsSearch){setSettingsQuery('');settingsReturnFocus.current=null;}
         setGlobalSearchOpen(false);setExerciseSearchTarget(null);setSettingsFocus(focus);
         setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setCalculator(null);
         setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
@@ -3979,10 +3980,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     if(libraryOrder==='remaining')listedPlans.sort((a,b)=>(b.plannedWeeks+b.issuedWeeks)-(a.plannedWeeks+a.issuedWeeks)||compareProgramNames(a,b));
     const settingsPanel=page==='Settings'&&Object.hasOwn(SETTINGS_TITLES,settingsFocus)?settingsFocus:null;
     const fromSettingsDirectory=['Gyms','Recovery','Data'].includes(page)&&settingsFocus==='directory';
-    const openSettingsSection=key=>{
+    const openSettingsSection=(key,retainSearch=false)=>{
         const destination={gyms:'Gyms',injuries:'Recovery',data:'Data'}[key];
-        if(destination)changePage(destination,'directory');
-        else if(Object.hasOwn(SETTINGS_TITLES,key))changePage('Settings',key);
+        if(destination)changePage(destination,'directory',null,retainSearch);
+        else if(Object.hasOwn(SETTINGS_TITLES,key))changePage('Settings',key,null,retainSearch);
     };
     // Search is presentation-only. It uses the same verified screen and
     // canonical discovery projections as the existing destinations.
@@ -4097,7 +4098,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{
                     if(busy)return;
                     if(parentPage==='Settings')settingsReturnFocus.current=settingsPanel??{Gyms:'gyms',Recovery:'injuries',Data:'data'}[page]??null;
-                    changePage(parentPage);
+                    changePage(parentPage,null,null,parentPage==='Settings');
                 }:null}),
             PROGRESS_PAGES[page]&&h(OriginalProgressTabs,{tab:PROGRESS_PAGES[page],disabled:busy,destinations:PROGRESS_DESTINATIONS,
                 setTab:k=>changePage(PROGRESS_DESTINATIONS[k])})),
@@ -4560,7 +4561,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 review:gymChange?.proposal.workspaceRevision===screen?.workspaceRevision?gymChange:null,
                 onAccept:acceptGymChange,onCancel:()=>setGymChange(null),onPlate:calculatePlate,plate}):
             h('div',null,h('p',null,'Gyms have not been loaded.'),action('Load gyms',loadGyms,busy||!screen))),
-        page==='Settings'&&!settingsPanel&&h(SettingsDirectory,{busy,onSelect:openSettingsSection}),
+        page==='Settings'&&!settingsPanel&&h(SettingsDirectory,{busy,query:settingsQuery,setQuery:setSettingsQuery,onSelect:key=>openSettingsSection(key,true)}),
         settingsPanel==='preferences'&&section('Training preferences',h('div',{'data-rewrite-training-preferences':true},
             v?.plan?h('div',null,
                 h('h3',null,name??'Current training plan'),

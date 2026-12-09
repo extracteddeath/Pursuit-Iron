@@ -4972,7 +4972,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             'data-previous-rir':a.get(e.slotId)?.prescription.rir,'data-productive-rir':b.get(e.slotId)?.prescription.rir,
                             'data-rep-min':e.prescription.reps[0],'data-rep-max':e.prescription.reps[1]},
                             exerciseName(e.exerciseId)+' · '+a.get(e.slotId)?.sets+' → '+e.sets+' sets · '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+a.get(e.slotId)?.prescription.rir+' → '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'+
-                            (restoring?' · Previous productive effort: '+b.get(e.slotId)?.prescription.rir+' RIR':''))))),
+                            (restoring?' · Previous productive effort: '+b.get(e.slotId)?.prescription.rir+' RIR':'')))))),
                     h('details',null,h('summary',null,'Direct muscle volume'),
                         h('ul',null,next.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>{
                             const old=prior.audit.ledgers.find(x=>x.id===t.id)?.actual??0,base=productive.audit.ledgers.find(x=>x.id===t.id)?.actual??0;

@@ -1902,29 +1902,33 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
     const [allowBodyweight,setAllowBodyweight]=useState(false),[allowSupersets,setAllowSupersets]=useState(false);
     const [includeWarmups,setIncludeWarmups]=useState(true),[minutes,setMinutes]=useState(60),[review,setReview]=useState(null);
     const exact=review?.proposal.workspaceRevision===revision,cycle=/^PI[45]-/.test(code.trim());
+    const currentExport=exported?.revision===revision?exported:null;
     const change=(setter,value)=>{setter(value);setReview(null);};
     const toggle=(title,value,setter)=>h('label',null,h(UiField,{type:'checkbox',checked:value,disabled:locked,onChange:e=>change(setter,e.target.checked)}),title);
     return h('div',{'data-program-sharing':true},
         section('Share a program',h('div',null,
             h('p',null,'Share prescriptions only. Personal history, calibration loads, notes and private measurements are not included.'),
             plan?h('div',null,
-                h('label',null,'Share title',h(UiField,{value:title,maxLength:100,disabled:locked,onChange:e=>{setTitle(e.target.value);setExported(null);}})),
+                h('label',null,'Share title',h(UiField,{value:title,maxLength:100,disabled:locked,'data-share-title':true,onChange:e=>{setTitle(e.target.value);setExported(null);}})),
                 h('label',null,'Share type',h(UiField,{as:'select',value:kind,disabled:locked,onChange:e=>{setKind(e.target.value);setExported(null);}},
                     h('option',{value:'week'},'One training week'),h('option',{value:'cycle'},'Entire fixed cycle'))),
                 kind==='week'&&h('label',null,'Training week',h(UiField,{as:'select',value:weekId,disabled:locked,onChange:e=>{setWeekId(e.target.value);setExported(null);}},
                     plan.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+label(w.phase))))),
                 kind==='cycle'&&h('label',null,h(UiField,{type:'checkbox',checked:specialized,disabled:locked,onChange:e=>{setSpecialized(e.target.checked);setExported(null);}}),'Include supported specialized prescriptions'),
                 action('Prepare program share',()=>run(()=>session.exportProgramShare({workspaceRevision:revision,kind,weekId,title,includeSpecialized:specialized}),result=>{
-                    if(['program_share_ready','program_cycle_share_ready'].includes(result.status))setExported(result);
+                    if(['program_share_ready','program_cycle_share_ready'].includes(result.status))setExported({...result,revision});
                 }),locked||!title.trim()),
-                exported&&h('div',{'data-share-code':true},
-                    h('label',null,'Share code',h(UiField,{as:'textarea',value:exported.code,readOnly:true,rows:5})),
-                    action('Copy share code',async()=>{try{await navigator.clipboard.writeText(exported.code);}catch{/* Select and copy the visible code manually. */}},busy),
-                    h('p',null,'You can also select and copy the code manually.'))):
+                currentExport&&!locked&&h('div',{'data-share-code':true},
+                    h('label',null,'Share code',h(UiField,{as:'textarea',value:currentExport.code,readOnly:true,rows:5})),
+                    action('Copy share code',async()=>{try{await navigator.clipboard.writeText(currentExport.code);}catch{/* Select and copy the visible code manually. */}},busy),
+                    h(BackupDownload,{bytes:currentExport.code,name:'pursuit-iron-program.txt',caption:'Download program code',mediaType:'text/plain',actionVariant:'tonal'}),
+                    action('Use code in empty import draft',()=>change(setCode,currentExport.code),locked||!!code.trim()||!!review,'text'),
+                    action('Discard prepared share',()=>setExported(null),busy,'text'),
+                    h('p',null,'The text file contains only the prepared prescription share code. You can copy it into an import draft, but import still requires a separate equipment and prescription review.'))):
                 h('p',null,'Select a training plan to export.'))),
         section('Import a shared program',h('div',null,
             h('p',null,'Import creates a separate plan with flexible scheduling. Review equipment and duration. Loads require independent calibration.'),
-            h('label',null,'Share code',h(UiField,{as:'textarea',value:code,disabled:locked,rows:5,onChange:e=>change(setCode,e.target.value)})),
+            h('label',null,'Share code',h(UiField,{as:'textarea',value:code,disabled:locked,rows:5,'data-share-import-code':true,onChange:e=>change(setCode,e.target.value)})),
             /^PI2-/i.test(code.trim())&&h('p',null,'Legacy PI2 shares require a separate mapping review.'),
             !cycle&&h('label',null,'Repeat shared week',h(UiField,{type:'number',min:1,max:16,value:repeatWeeks,disabled:locked,onChange:e=>change(setRepeatWeeks,Number(e.target.value))})),
             h('h4',null,'Available equipment'),

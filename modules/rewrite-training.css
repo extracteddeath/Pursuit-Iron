@@ -455,3 +455,15 @@
   .wpb-m3-actual-step-group{flex:1 0 max-content;justify-content:flex-end}
   .wpb-m3-actual-step-group>span{margin-inline-end:auto}
 }
+/* At handset widths, place the two repeat groups side by side rather
+   than spending an entire control-height row on each short label.
+   Allow the groups to stack if text scaling leaves insufficient space.
+   Keep the exact RIR input and all five choices continuously available. */
+@media(max-width:360px){
+  .wpb-m3-actual-steppers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr))}
+  .wpb-m3-actual-step-group{display:grid;grid-template-columns:repeat(2,minmax(48px,1fr));justify-items:center;align-content:start}
+  .wpb-m3-actual-step-group>span{grid-column:1/-1;margin:0;justify-self:center;text-align:center;overflow-wrap:anywhere}
+  .wpb-m3-actual-steppers>p{grid-column:1/-1}
+  .wpb-m3-workout-logger .wpb-m3-effort>label{display:flex;align-items:center;gap:var(--pi-m3-space-8)}
+  .wpb-m3-effort-choices{flex:1 0 100%;min-width:0}
+}

@@ -1188,12 +1188,15 @@ function StrengthEvidenceChart({points,unit}){
             h('ul',null,points.map(p=>h('li',{key:p.workoutId},
                 new Date(p.completedAt).toLocaleDateString()+' · '+recordValue('estimated1RM',p.estimated1RM,unit))))));
 }
-function PerformancePanel({dashboard,busy,onScope}){
+function PerformancePanel({dashboard,busy,onScope,favorites=[],favoriteReview,locked,onReviewFavorite,onAcceptFavorite,onCancelFavorite}){
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
-    const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name');
+    const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name'),[onlyFavorites,setOnlyFavorites]=useState(false);
     const terms=scopeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const scopeText=v=>(v.exerciseName??exerciseName(v.exerciseId))+(v.customArchived?' (archived)':'')+' · '+v.gymId+' / '+v.equipmentInstanceId+' / '+v.attachmentId+' · '+v.unit;
-    const matchingScopes=d.scopes.filter(v=>terms.every(term=>scopeText(v).toLowerCase().includes(term)));
+    const favoriteIds=new Set(favorites.filter(f=>f.favorite).map(f=>f.exerciseId));
+    const matchingScopes=d.scopes.filter(v=>(!onlyFavorites||favoriteIds.has(v.exerciseId))&&terms.every(term=>scopeText(v).toLowerCase().includes(term)));
+    const selectedFavorite=s?favorites.find(f=>f.exerciseId===s.exerciseId):null;
+    const review=s&&favoriteReview?.proposal.request.event.value.exerciseId===s.exerciseId?favoriteReview:null;
     if(scopeOrder==='recent')matchingScopes.sort((a,b)=>(b.lastVerifiedAt??0)-(a.lastVerifiedAt??0)||a.id.localeCompare(b.id));
     // Keep an existing selected scope visible even when the search excludes it.
     const retainedScope=s&&!matchingScopes.some(v=>v.id===s.id)?s:null;
@@ -1209,15 +1212,21 @@ function PerformancePanel({dashboard,busy,onScope}){
                 h('label',null,'Find movement or equipment',h(UiField,{type:'search',value:scopeSearch,disabled:busy,onChange:e=>setScopeSearch(e.target.value)})),
                 h('label',null,'History order',h(UiField,{as:'select',value:scopeOrder,disabled:busy,'data-performance-scope-order':true,onChange:e=>setScopeOrder(e.target.value)},
                     h('option',{value:'name'},'Exercise and equipment'),h('option',{value:'recent'},'Latest verified performance'))),
+                h('label',null,h(UiField,{type:'checkbox',checked:onlyFavorites,disabled:busy||!!review,'data-performance-favorites-only':true,onChange:e=>setOnlyFavorites(e.target.checked)}),'Favorite exercises only'),
                 h('p',{role:'status','data-performance-search-count':matchingScopes.length},matchingScopes.length+' of '+d.scopes.length+' matching equipment histories'),
                 retainedScope&&h('p',{className:'wpb-rewrite-support','data-retained-performance-scope':retainedScope.id},'Current history remains selected while you search.'),
                 scopeSearch&&action('Clear history search',()=>setScopeSearch(''),busy,'text')),
             h('label',null,'Movement and equipment',h(UiField,{as:'select',value:s?.id??'',disabled:busy,
-                'data-performance-scope':true,onChange:e=>onScope(e.target.value||null)},
+                'data-performance-scope':true,disabled:busy||!!review,onChange:e=>onScope(e.target.value||null)},
                 h('option',{value:''},'Choose exact movement and equipment'),
                 offeredScopes.map(v=>h('option',{key:v.id,value:v.id},scopeText(v)+(retainedScope?.id===v.id?' (current selection)':''))))),
             !d.scopes.length&&h('p',null,'Complete a workout to begin tracking performance.'))),
         s&&section('Best verified performances',h('div',null,
+            h('div',{'data-performance-favorite':s.exerciseId,'data-favorited':!!selectedFavorite?.favorite},
+                h('p',{className:'wpb-rewrite-support'},'Exercise favorites are shared with Exercises. Equipment histories remain separate.'),
+                !review&&action(selectedFavorite?.favorite?'Remove from favorites':'Add to favorites',()=>onReviewFavorite({exerciseId:s.exerciseId,favorite:!selectedFavorite?.favorite},selectedFavorite?.eventId??null),busy||locked||!onReviewFavorite||!!favoriteReview||!!s.customArchived&&!selectedFavorite?.favorite,'tonal'),
+                review&&h('div',{'data-performance-favorite-review':true},h('p',null,review.proposal.request.event.value.favorite?'Save this exercise as a favorite.':'Remove this exercise from favorites.'),
+                    action('Confirm favorite change',()=>onAcceptFavorite(s.id),busy,'primary'),action('Cancel favorite change',onCancelFavorite,busy,'text'))),
             Number.isSafeInteger(s.lastVerifiedAt)&&h('p',{'data-performance-last-verified':s.lastVerifiedAt},'Latest verified performance: '+date(s.lastVerifiedAt)),
             h('dl',{className:'wpb-rewrite-record-grid'},Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>
                 h('div',{key:m,'data-performance-metric':m},h('dt',null,recordMetric(m,s.unit)),
@@ -3368,7 +3377,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setProfileChange(null);setStrength(null);setMessage('Profile updated.');
         }else if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')setProfileChange(null);
     });
-    const acceptExerciseGoal=scope=>run(async()=>{
+    const acceptExerciseGoal=(scope,successMessage='Exercise goal updated.')=>run(async()=>{
         const result=await session.acceptProfileChange({fingerprint:profileChange.approvalFingerprint,accepted:true});
         if(!['profile_event_ready','profile_already_applied'].includes(result.status))return result;
         const refreshed=await session.readPerformanceDashboard({workspaceRevision:result.workspace.revision,scope});
@@ -3376,7 +3385,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     },result=>{
         if(['profile_event_ready','profile_already_applied'].includes(result.status)){
             setProfileChange(null);setProfile(null);setStrength(null);
-            setDashboard(result.refreshed?.status==='performance_dashboard_ready'?result.refreshed:null);setMessage('Exercise goal updated.');
+            setDashboard(result.refreshed?.status==='performance_dashboard_ready'?result.refreshed:null);setMessage(successMessage);
         }else if(result.reason!=='PROFILE_PERSISTENCE_RESULT_UNKNOWN')setProfileChange(null);
     });
     const loadGyms=()=>run(()=>session.readGymDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
@@ -4392,7 +4401,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             (page==='Progress'&&dashboard.historyCoverage.scope==='available_replay_history'&&dashboard.historyCoverage.replayedWorkouts===0?
                 h('div',{'data-performance-dashboard':true},h(OriginalProgressEmpty,{palette:THEMES[frameTheme].palette},
                     next&&action('Start '+sessionName(next.session),()=>changePage('Home'),busy,'primary'))):
-                h(PerformancePanel,{dashboard,busy,onScope:loadDashboard})):
+                h(PerformancePanel,{dashboard,busy,onScope:loadDashboard,favorites:screen?.exerciseFavorites??[],locked:!!screen?.selectionLocked||!!(profileChange&&profileChange.proposal.request.event.type!=='exercise_favorite'),
+                    favoriteReview:profileChange?.proposal.request.event.type==='exercise_favorite'&&profileChange.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision?profileChange:null,
+                    onReviewFavorite:(value,previous)=>reviewProfileChange('exercise_favorite',value,previous),onAcceptFavorite:scope=>acceptExerciseGoal(scope,'Exercise favorite updated.'),onCancelFavorite:()=>setProfileChange(null)})):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
         page==='Volume'&&(dashboard?.workspaceRevision===screen?.workspaceRevision?
             h(OriginalLoggedVolume,{model:dashboard?.loggedVolume,label}):

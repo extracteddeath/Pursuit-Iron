@@ -1015,3 +1015,7 @@ Exact-head workflows 48289959405 and 48290569917 passed all six protocol renewal
 
 ### Explicit finite staged GZCLP authoring candidate
 Offer explicit per-block stage choices for finite cycles only. Retain incomplete/invalid stage edits in draft and refuse them at construction review; no stage is inferred from block edits or automatic progression. Stage 1 is the initial stage, transitions may hold, advance one stage, or reset 3→1. Project exact 5/6/10 working-set counts to the existing automatic constructor, preserving original user intent. Actual stage progression and reset remain separately reviewed against completed workout evidence. Targeted source and mounted verification pending.
+
+
+### Mounted staged authoring and exact block deletion
+Extend isolated actual builder acceptance with an ordinary GZCLP draft, real invalid 1→3 choice and remount, refusal, corrected 1→2→3→1 stage sequence, exact four staged review tables, cancellation, canonical audited automatic construction, saved recipe, cold replay and undo. Separately make removing a stage-authored block explicitly remove its corresponding stage, not an arbitrary trailing stage. Existing phase, dose, equipment and continuity constraints stay authoritative. Exact-head acceptance pending.

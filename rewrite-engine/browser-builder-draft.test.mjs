@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {openBuilderDraftStore,PLAN_BUILDER_DRAFT_KEY} from './browser-builder-draft.mjs';
-import {normalizeBuilderChoices,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 
 const inMemoryStorage=()=>{
     const entries=new Map();
@@ -126,4 +126,11 @@ test('explicit GZCLP stage sequences retain every choice and project exact canon
     assert.equal(store.write(d),true);assert.deepEqual(store.read(),d);
     const invalid={...d,choices:{...q,anchors:[{...a,percentageStages:[1,3,3,1]}]}};
     assert.equal(store.write(invalid),true);assert.deepEqual(store.read(),invalid);assert.notEqual(normalizeBuilderChoices(invalid.choices).status,'builder_ready');
+});
+
+
+test('removing an explicit staged block removes its corresponding stage and retains all other identities',()=>{
+    const q={phases:[1,2,3,4].map(id=>({id})),anchors:[{dayId:'d1',percentageStages:[1,2,3,1]},{dayId:'d2',sets:3}]};
+    const r=removeBuilderBlock(q,1);assert.deepEqual(r.phases.map(p=>p.id),[1,3,4]);assert.deepEqual(r.anchors[0].percentageStages,[1,3,1]);
+    assert.deepEqual(q.anchors[0].percentageStages,[1,2,3,1]);assert.deepEqual(r.anchors[1],q.anchors[1]);assert.equal(removeBuilderBlock(q,0),q);
 });

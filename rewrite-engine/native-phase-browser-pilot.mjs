@@ -34,7 +34,7 @@ const assert={equal:(a,b,m)=>check(a===b,m??JSON.stringify({a,b})),deepEqual:(a,
 export async function runNativePhaseBrowserPilot(){
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
-    let store,host,root,w,ordinal=0,lastCompletion=0,serial=0;
+    let store,host,root,w,ordinal=0,lastCompletion=0,serial=0,postPeakReview=null;
     const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'phase workspace CAS');
     const wait=async(fn,m)=>{const end=performance.now()+60000;while(performance.now()<end){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(m+' '+host?.querySelector('main')?.innerText.slice(0,3000));};
     const click=async title=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled),title)).click();
@@ -50,7 +50,27 @@ export async function runNativePhaseBrowserPilot(){
             equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'native-phase-gym',equipmentInstanceId:e.exerciseId,attachmentId:'none',
                 inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},
                 ...(!(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:100}:{})}))};
-        const issued=startScheduledWorkout(w,req);assert.equal(issued.status,'training_ready',JSON.stringify({reason:issued.reason,detail:issued.detail}));await persist(w,issued.workspace);w=issued.workspace;
+        let issued=startScheduledWorkout(w,req);
+        if(['POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED','POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED'].includes(issued.reason)){
+            check(week.phase==='hypertrophy_accumulation'&&week.weekInBlock===1&&!postPeakReview,'expected same-plan post-peak boundary');
+            const before=w,blocked=issued,controller=createBrowserTrainingController(store),preview=await controller.reviewStart(req);
+            check(preview.status==='workout_start_review'&&preview.mayAutoApply===false&&preview.waveRestorationReviews?.length>0,'actual exact post-peak start preview '+JSON.stringify(preview).slice(0,2000));
+            check(same(before,await store.read()),'post-peak review read-only');
+            const reviews=preview.waveRestorationReviews;
+            check(reviews.some(r=>r.slotId===blocked.detail.slotId&&r.productive.receiptId===blocked.detail.productiveReceiptId&&r.recovery.receiptId===blocked.detail.recoveryReceiptId),'exact blocked source pair');
+            for(const r of reviews){
+                const a=before.coachingReceipts.find(x=>x.receiptId===r.productive.receiptId),b=before.coachingReceipts.find(x=>x.receiptId===r.recovery.receiptId);
+                check(a?.planId===plan.id&&b?.planId===plan.id&&same(a.identity,r.identity)&&same(b.identity,r.identity)&&a.completedAt<b.completedAt&&
+                    r.targets.length===session.exercises.find(e=>e.slotId===r.slotId).sets,'exact same-plan post-peak source and dose');
+            }
+            const wrong=structuredClone(preview.request),binding=wrong.equipment.find(e=>e.slotId===blocked.detail.slotId);
+            binding.restoration.productiveReceiptId=binding.restoration.recoveryReceiptId;
+            check(startScheduledWorkout(before,wrong).reason===blocked.reason&&same(before,await store.read()),'wrong restoration consent refused');
+            issued=startScheduledWorkout(before,preview.request);
+            check(issued.status==='training_ready'&&same(issued.workspace.activeWorkout.issuance,preview.issuance),'exact reviewed post-peak issuance');
+            postPeakReview={slots:reviews.length,exactSources:true,wrongRefused:true,missingRefused:true,readOnlyPreview:true,exactIssuance:true};
+        }
+        assert.equal(issued.status,'training_ready',JSON.stringify({reason:issued.reason,detail:issued.detail}));await persist(w,issued.workspace);w=issued.workspace;
         assert.equal(w.activeWorkout.rows.filter(r=>r.kind==='working').length,session.exercises.reduce((n,e)=>n+e.sets,0));
         const apply=async(type,extra={})=>{const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
             event:{id:'phase-e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
@@ -220,6 +240,7 @@ export async function runNativePhaseBrowserPilot(){
                 bothEvidenceWeeks:true,actualCoachReview:true,cancel:true,commit:true,operations:['Optimize','Refresh'],exactSuffix:true,exactRecipe:true,historyUnchanged:true,coldReplay:true});
             console.log('M3E_NATIVE_PHASE_CHAIN_STEP',JSON.stringify(transitions.at(-1)));
         }
-        return {...accepted,phaseChain:transitions,actualChainWorkouts:w.finishedWorkouts.length};
+        check(postPeakReview?.exactIssuance,'post-peak restoration review required');
+        return {...accepted,phaseChain:transitions,actualChainWorkouts:w.finishedWorkouts.length,postPeakReview};
     }finally{unmount();store?.close();owner.release();}
 }

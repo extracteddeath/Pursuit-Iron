@@ -1089,8 +1089,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                         manual?.accepted!==false||manual.review!==undefined||!Array.isArray(manual.targets))break;
                     reviewedManual.add(slotId);
                     binding.manualPrescription={accepted:true,targets:clone(manual.targets),review:clone(reviewed)};
-                }else if(r.reason==='ACCESSORY_RESTORATION_APPROVAL_REQUIRED'){
-                    // The native mixed 5/3/1 recovery authority has already
+                }else if(r.reason==='ACCESSORY_RESTORATION_APPROVAL_REQUIRED'||
+                    (['POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED','POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED'].includes(r.reason)&&r.detail?.sourcePlanId===undefined)){
+                    // Native mixed-wave or same-plan post-peak recovery has
                     // verified both replayed receipt IDs. Re-enter the same
                     // canonical issuer for a read-only preview; no consent
                     // is stored or start performed by this projection.

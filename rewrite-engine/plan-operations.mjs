@@ -1180,6 +1180,62 @@ async function reviewNativeRecoveryReconstruction(workspace,request,source,catal
         ...(native.sourceActiveFirstWeekId!==undefined?{rollingHistoryReplayed:true,archivedWeeksVerified:(source.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0),sourceActiveWeeks:boundary.weeks.length}:{})}};
 }
 
+// Replay an entire still-unissued native automatic phase block from its
+// original completed boundary. Never replace a reviewed phase with a generic
+// maintenance forecast or a newly inferred dose. Initial scope excludes
+// archived/legacy/custom plans and partially issued destination blocks.
+async function reviewNativePhaseReconstruction(workspace,request,source,catalog){
+    const refuse=detail=>fail('EXACT_NATIVE_PHASE_RECONSTRUCTION_REQUIRED',detail);
+    const blockId=source.weeks.at(-1).blockId,first=source.weeks.findIndex(w=>w.blockId===blockId),
+        prefix=source.weeks.slice(0,first),round=source.weeks.slice(first),decision=round[0]?.coachPhaseDecision,native=decision?.nativeReplay,
+        ids=round.map(w=>w.id),scope=request.scopeWeekIds,index=Array.isArray(scope)?ids.indexOf(scope[0]):-1;
+    if(!native||!validContinuous(source.continuous)||source.archivedBlocks?.length||source.customCatalogSnapshots||
+        source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||source.peakEvent||
+        source.revision!==request.expectedPlanRevision||request.targetPolicyVersion!==source.policyVersion||
+        prefix.length<2||prefix.some(w=>w.status!=='completed')||round.some(w=>w.status!=='planned'||w.phase!==decision.nextPhase)||
+        index<0||!same(scope,ids.slice(index))||round.some(w=>w.coachRecoveryDecision||w.coachMaintenanceDecision||
+            w.volumeExperiment||w.volumeExperimentResolution||w.reviewedPairEdit||w.reviewedExerciseOrder))
+        return refuse('EXACT_UNISSUED_PHASE_SUFFIX_REQUIRED');
+    const evidence=prefix.slice(-2);
+    if(decision.sourceWeekId!==prefix.at(-1).id||!same(decision.evidenceWeekIds,evidence.map(w=>w.id))||
+        native.sourceRecipeFingerprint!==await fingerprint(source.constructionRecipe))
+        return refuse('EXACT_NATIVE_PHASE_DECISION_REQUIRED');
+    const saved=await restoreFutureIntentRecipe(source,catalog,{allowRecoveryTail:true});
+    if(saved.status!=='saved_construction_ready'||saved.futureOnly!==true||saved.construction.kind!=='automatic')
+        return refuse('EXACT_HISTORICAL_PHASE_RECIPE_REQUIRED');
+    const problem=await exactOrdinaryMaintenanceEvidence(workspace,source,evidence);
+    if(problem)return refuse(problem);
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    for(const w of source.weeks){
+        const audit=auditFixedSwapWeek(w,catalog);
+        if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
+            return refuse({reason:'NATIVE_PHASE_AUDIT_MISMATCH',weekId:w.id});
+    }
+    const boundary={...structuredClone(source),revision:native.sourcePlanRevision,weeks:structuredClone(prefix)},prefixIds=new Set(prefix.map(w=>w.id));
+    boundary.calendar.entries=boundary.calendar.entries.filter(e=>prefixIds.has(e.weekId));
+    const historical={...workspace,plans:workspace.plans.map(p=>p.id===source.id?boundary:p),
+        finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||prefixIds.has(w.issuance.weekId)),
+        coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||prefixIds.has(r.weekId))};
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const inputs=await deriveBrowserRenewalInputs(boundary,catalog,blockId);
+    if(inputs.status!=='renewal_inputs_ready'||!inputs.templates.review_next_phase||
+        native.templateFingerprint!==await fingerprint(inputs.templates.review_next_phase))
+        return refuse('EXACT_NATIVE_PHASE_TEMPLATE_REQUIRED');
+    const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
+    const replay=await reviewContinuousRenewal(historical,{planId:boundary.id,expectedWorkspaceRevision:workspace.revision,
+        expectedPlanRevision:boundary.revision,targetPolicyVersion:boundary.policyVersion,asOf:decision.asOf,
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    const rebuilt=replay.review?.proposal?.plan,selection=replay.review?.proposal?.transition?.phaseSelection;
+    if(replay.status!=='renewal_review_ready'||replay.action!=='review_next_phase'||!rebuilt||!selection||
+        !same(rebuilt.weeks,source.weeks)||!same(rebuilt.calendar,source.calendar)||!same(rebuilt.constructionRecipe,source.constructionRecipe))
+        return refuse({reason:'NATIVE_PHASE_DECISION_REPLAY_MISMATCH',detail:replay.reason??null});
+    return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,evidence:{
+        kind:'renewed_native_phase_reconstructed',weekIds:[...scope],roundWeeks:round.length,
+        workingSets:round.map(w=>w.audit.workingSets),completedPrefix:prefix.length,recipeUnchanged:true,
+        fromPhase:decision.fromPhase,phase:decision.nextPhase,productiveBaselineWeekId:selection.productiveDoseBaselineWeekId,
+        evidenceWeeksVerified:evidence.map(w=>w.id),phaseDecisionReplayed:true}};
+}
+
 export async function reviewRenewedOrdinaryReconstruction(workspace,request,catalog){
     const refuse=detail=>fail('EXACT_RENEWED_ORDINARY_RECONSTRUCTION_REQUIRED',detail);
     try{
@@ -1190,6 +1246,8 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
             prefix=source?planWeekHistory(source).slice(0,-1):[];
         if(source&&last?.coachRecoveryDecision?.nativeReplay)
             return await reviewNativeRecoveryReconstruction(workspace,request,source,catalog);
+        if(source&&last&&source.weeks.find(w=>w.blockId===last.blockId)?.coachPhaseDecision?.nativeReplay)
+            return await reviewNativePhaseReconstruction(workspace,request,source,catalog);
         if(!source||source.revision!==request.expectedPlanRevision||!validContinuous(source.continuous)||
             source.customCatalogSnapshots||(source.archivedBlocks?.length&&!last?.coachMaintenanceDecision?.sourceActiveFirstWeekId)||source.legacyContinuousRehearsal||
             source.legacyPercentageMigration||source.peakEvent||request.targetPolicyVersion!==source.policyVersion||
@@ -2402,6 +2460,22 @@ async function reviewPlanOperationOnce(workspace,request){
                     evidenceWeekIds:phaseSelection.assessment.evidence.map(e=>e.weekId),
                     fromPhase:phaseSelection.fromPhase,nextPhase:phaseSelection.nextPhase,
                     asOf:request.asOf};
+                // Bind only the exact browser-derived phase template and
+                // actual completed evidence. Existing explicit/legacy and
+                // custom phase authorities remain independent.
+                if(source.constructionRecipe?.kind==='automatic'&&source.calendar&&
+                    !source.customCatalogSnapshots&&!source.archivedBlocks?.length&&source.weeks.length+appended.length<=ACTIVE_WEEK_LIMIT&&
+                    !source.legacyContinuousRehearsal&&!source.legacyPercentageMigration&&!source.legacyQueuedRenewal&&!source.peakEvent){
+                    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+                    const inputs=await deriveBrowserRenewalInputs(source,constructionInput.catalog,appended[0].blockId);
+                    if(inputs.status==='renewal_inputs_ready'&&same(inputs.templates.review_next_phase,request.construction)){
+                        const saved=await restoreFutureIntentRecipe(source,constructionInput.catalog,{allowRecoveryTail:true});
+                        if(saved.status==='saved_construction_ready'&&!(await exactOrdinaryMaintenanceEvidence(workspace,source,priorWeeks.slice(-2)))){
+                            appended[0].coachPhaseDecision.nativeReplay={sourcePlanRevision:source.revision,
+                                sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),templateFingerprint:await fingerprint(request.construction)};
+                        }
+                    }
+                }
                 transition.coachPhaseRequest=structuredClone(request);
             }
             // Preserve explicit protected choices. A source-bound global

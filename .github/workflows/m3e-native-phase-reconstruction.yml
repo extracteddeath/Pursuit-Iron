@@ -1,0 +1,23 @@
+name: M3E focused native phase reconstruction
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/coach-phase.test.mjs'
+      - '.github/workflows/m3e-native-phase-reconstruction.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-native-phase-reconstruction-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  native-phase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node --test --test-name-pattern='native phase reconstruction' rewrite-engine/coach-phase.test.mjs

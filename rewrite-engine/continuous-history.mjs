@@ -82,6 +82,10 @@ export function validatePlanHistory(plan){
         }
         const d=w.coachPhaseDecision;
         if(d===undefined)continue;
+        const native=d?.nativeReplay;
+        if(native!==undefined&&(!native||Object.keys(native).sort().join(',')!=='sourcePlanRevision,sourceRecipeFingerprint,templateFingerprint'||
+            !int(native.sourcePlanRevision,1,plan.revision)||! /^[0-9a-f]{64}$/.test(native.sourceRecipeFingerprint)||
+            ! /^[0-9a-f]{64}$/.test(native.templateFingerprint)))return false;
         const prior=history.slice(i-2,i);
         if(!plan.continuous||i<2||w.weekInBlock!==1||!d||
             d.policyVersion!=='coach-phase-decision-v1'||!int(d.asOf,1,Number.MAX_SAFE_INTEGER)||

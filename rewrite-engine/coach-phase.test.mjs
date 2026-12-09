@@ -624,3 +624,79 @@ test('authored sequential group reserves exact member identities through real ph
     assert.deepEqual(completed,before);
     console.log('COACH_PHASE_AUTHORED_PAIR_RENEWAL',JSON.stringify({weeks:appended.length,sets:appended.map(w=>w.audit.workingSets),members:rows.map(e=>e.exerciseId),sourceUnchanged:true}));
 });
+
+
+test('native phase reconstruction replays actual high-volume hypertrophy to strength',async()=>{
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {restoreWorkout}=await import('./session-runtime.mjs');
+    const raw=input(),prefs={...preferences,experience:raw.athlete.experience,volumeApproach:raw.athlete.volumeApproach},
+        initial={revision:0,plans:[]};
+    const creation=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences:prefs,configuration:continuousPreset('auto_coach').configuration,
+        construction:{kind:'automatic',preferences:prefs,input:raw},calendar:{mode:'flexible'},recordConstructionRecipe:true});
+    assert.equal(creation.status,'operation_review',JSON.stringify(creation.detail));
+    let w=(await accept(initial,creation)).workspace,ordinal=0,lastCompletion=0;
+    function finishNext(){
+        const plan=w.plans[0],entry=plan.calendar.entries.find(e=>e.status==='planned'),
+            week=plan.weeks.find(x=>x.id===entry.weekId),session=week.sessions.find(s=>s.dayId===entry.dayId),
+            today=new Date(Date.UTC(2027,0,1+7*(entry.absoluteWeek-1)+week.sessions.indexOf(session))).toISOString().slice(0,10);
+        const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId:plan.id,sessionId:entry.id,
+            workoutId:'native-phase-'+(++ordinal),today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'native-phase-gym',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},
+                ...(!(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:100}:{})}))};
+        const issued=startScheduledWorkout(w,req);assert.equal(issued.status,'training_ready',JSON.stringify({reason:issued.reason,detail:issued.detail}));w=issued.workspace;
+        assert.equal(w.activeWorkout.rows.filter(r=>r.kind==='working').length,session.exercises.reduce((n,e)=>n+e.sets,0));
+        const apply=(type,extra={})=>{const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+            event:{id:'phase-e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify({reason:r.reason,detail:r.detail}));w=r.workspace;};
+        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+        while(w.activeWorkout.rows.some(r=>r.status==='pending')){const row=w.activeWorkout.rows.find(r=>r.status==='pending');
+            apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});}
+        apply('finish');const snap=w.finishedWorkouts.at(-1);lastCompletion=snap.finishedAt;
+        assert.deepEqual(restoreWorkout(snap).state,snap);
+    }
+    for(let i=0;i<20;i++)finishNext();
+    const before=structuredClone(w),source=w.plans[0],inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'native-strength');
+    assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,3000));
+    const review=await reviewContinuousRenewal(w,{planId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
+        targetPolicyVersion:source.policyVersion,asOf:lastCompletion+1000,templates:inputs.templates,
+        recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    assert.equal(review.status,'renewal_review_ready',JSON.stringify(review).slice(0,5000));assert.equal(review.action,'review_next_phase');
+    assert.deepEqual(w,before);
+    const applied=await accept(w,review.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,3000));w=applied.workspace;
+    const plan=w.plans[0],round=plan.weeks.slice(4),decision=round[0].coachPhaseDecision,evidence=source.weeks.slice(-2).map(x=>x.id);
+    assert.equal(round.length,3);assert.ok(round.every(x=>x.phase==='strength_accumulation'&&x.audit.status==='pass'));
+    assert.ok(decision.nativeReplay);assert.deepEqual(decision.evidenceWeekIds,evidence);
+    assert.deepEqual(plan.weeks.slice(0,4),source.weeks);assert.deepEqual(plan.constructionRecipe,source.constructionRecipe);
+    assert.deepEqual(plan.calendar.entries.slice(0,20),source.calendar.entries);
+    const snapshot=structuredClone(w),controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('review only');}});
+    const ui=createTrainingScreenSession(controller,{today:()=>new Date(lastCompletion).toISOString().slice(0,10),
+        clock:()=>({wallMs:lastCompletion+1000,elapsedMs:0,timebaseId:'native-phase'}),newId:()=> 'native-phase-screen'});
+    await ui.select(plan.id);
+    for(const operation of ['optimize','refresh']){
+        const q={operation,sourcePlanId:plan.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+            targetPolicyVersion:plan.policyVersion,scopeWeekIds:round.map(x=>x.id)};
+        const r=await reviewRenewedOrdinaryReconstruction(w,q,EXERCISES);
+        assert.equal(r.status,'operation_unchanged',JSON.stringify(r));assert.equal(r.evidence.phaseDecisionReplayed,true);
+        assert.deepEqual(r.evidence.workingSets,round.map(x=>x.audit.workingSets));assert.deepEqual(r.evidence.evidenceWeeksVerified,evidence);
+        assert.equal(r.evidence.productiveBaselineWeekId,source.weeks.at(-1).id);
+        const screen=await ui.reviewReconstruction({workspaceRevision:w.revision,operation,fromWeekId:round[0].id});
+        assert.equal(screen.status,'operation_unchanged',JSON.stringify(screen));assert.equal(screen.evidence.phaseDecisionReplayed,true);
+        const suffix=await reviewRenewedOrdinaryReconstruction(w,{...q,scopeWeekIds:round.slice(1).map(x=>x.id)},EXERCISES);
+        assert.equal(suffix.status,'operation_unchanged',JSON.stringify(suffix));assert.deepEqual(suffix.evidence.weekIds,round.slice(1).map(x=>x.id));
+        const missing=structuredClone(w);missing.finishedWorkouts=missing.finishedWorkouts.filter(x=>x.workoutId!=='native-phase-11');
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(missing,q,EXERCISES)).status,'operation_unchanged');
+        const tampered=structuredClone(w);tampered.plans[0].weeks[4].coachPhaseDecision.nativeReplay.templateFingerprint='0'.repeat(64);
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(tampered,q,EXERCISES)).status,'operation_unchanged');
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(w,{...q,scopeWeekIds:[source.weeks.at(-1).id,...q.scopeWeekIds]},EXERCISES)).status,'operation_unchanged');
+    }
+    assert.deepEqual(w,snapshot);finishNext();assert.equal(w.finishedWorkouts.length,21);
+    assert.deepEqual(w.finishedWorkouts.slice(0,20),before.finishedWorkouts);assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+    console.log('NATIVE_PHASE_RECONSTRUCTION',JSON.stringify({actualPredecessors:20,actualDestinationWorkouts:1,from:'hypertrophy_accumulation',to:'strength_accumulation',
+        productiveSets:source.weeks.map(x=>x.audit.workingSets),destinationSets:round.map(x=>x.audit.workingSets),bothEvidenceWeeks:true,
+        exactRecipe:true,exactScope:true,suffix:true,optimize:true,refresh:true,screenCommands:true,missingActualRefused:true,tamperedTemplateRefused:true,lockedScopeRefused:true,immutableHistory:true}));
+});

@@ -272,7 +272,13 @@ export async function runNativePhaseBrowserPilot(){
             const old=postPeakFixture.request.equipment.find(b=>b.slotId===e.slotId&&b.equipmentInstanceId===e.exerciseId);
             check(old,'exact destination stock');return structuredClone(old);
         })};
-    const controller=createBrowserTrainingController({read:async()=>structuredClone(cw)});
+    // The controller requires the full store interface even for a read-only
+    // projection. Explicitly fail if the reference review attempts a write;
+    // the subsequent mounted journey uses its actual isolated IndexedDB store.
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(cw),
+        compareAndSwap:async()=>{throw Error('cross-cycle reference review attempted a write');}});
+    check(dest.continuous.preset==='guided'&&Object.values(dest.continuous.permissions).every(v=>v===false),
+        'Guided cycle preserves manual coaching authority');
     const missing=startScheduledWorkout(cw,req);
     check(missing.reason?.startsWith('POST_PEAK_')&&missing.detail.sourcePlanId===source.id,'distinct-cycle missing approval refused');
     const review=await controller.reviewStart(req);

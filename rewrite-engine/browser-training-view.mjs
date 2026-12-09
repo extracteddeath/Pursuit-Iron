@@ -1923,7 +1923,7 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
             const text=await file.text();
             if(request!==fileGeneration.current)return;
             const candidate=text.trim();
-            if(!/^PI[2345]-[^\\s]+$/i.test(candidate)){setShareFileError('This file does not contain a single supported program share code.');return;}
+            if(!/^PI[2345]-[^\s]+$/i.test(candidate)){setShareFileError('This file does not contain a single supported program share code.');return;}
             setShareFile({revision,code:candidate});
         }catch{if(request===fileGeneration.current)setShareFileError('Could not read the program share file.');}
         finally{if(request===fileGeneration.current)setFileReading(false);}

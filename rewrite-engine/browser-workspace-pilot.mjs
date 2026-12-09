@@ -2992,7 +2992,14 @@ export async function runBrowserWorkspacePilot(){
         // Stub only the OS capability. Exercise the actual Workout route and
         // preference, not a directly invoked lifecycle helper.
         const wakeDescriptor=Object.getOwnPropertyDescriptor(navigator,'wakeLock'),visibilityDescriptor=Object.getOwnPropertyDescriptor(document,'visibilityState');
-        const oldPref=localStorage.getItem('wpb:keep-awake'),wake={requests:0,releases:0,active:0};let hidden=false,physicalPlateEvidence,wakeLockEvidence;
+        const oldPref=localStorage.getItem('wpb:keep-awake'),wake={requests:0,releases:0,active:0};let hidden=false,physicalPlateEvidence,wakeLockEvidence,restVibrationEvidence;
+        const vibrationAPI=await import('/modules/mobile-lifecycle.js'),vibrationKey=vibrationAPI.REST_VIBRATION_DEVICE_KEY;
+        const oldVibration=localStorage.getItem(vibrationKey),vibrationDescriptor=Object.getOwnPropertyDescriptor(navigator,'vibrate');
+        let vibrationCalls=0;
+        Object.defineProperty(navigator,'vibrate',{configurable:true,value:()=>{vibrationCalls++;return true;}});
+        localStorage.removeItem(vibrationKey);
+        check(!vibrationAPI.readRestVibrationPreference(),'rest vibration defaults to explicit opt-in');
+        check(!vibrationAPI.writeRestVibrationPreference(true,{setItem(){throw Error('denied');}}),'denied vibration storage refused');
         Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>hidden?'hidden':'visible'});
         Object.defineProperty(navigator,'wakeLock',{configurable:true,value:{request:async type=>{
             check(type==='screen','screen lock only');wake.requests++;wake.active++;
@@ -3034,7 +3041,31 @@ export async function runBrowserWorkspacePilot(){
             await waitBar(()=>wake.active===0&&bh.querySelector('[data-rewrite-page="Home"]'),'leaving workout releases');
             (await waitBar(()=>barButton('Resume workout'),'resume physical workout')).click();
             await waitBar(()=>wake.active===1&&bh.querySelector('[data-rewrite-page="Workout"]'),'resumed workout reacquires');
-            check(same(barIssued,await store.read()),'actual plate calculations and wake lifecycle never change training storage');
+            // Use the actual workout option and remount the entire screen.
+            const openVibrationOptions=async()=>{
+                const menu=await waitBar(()=>bh.querySelector('[data-workout-header-control="options"]'),'rest alert options');
+                if(!menu.parentElement.open)menu.click();
+                const rest=await waitBar(()=>bh.querySelector('[data-workout-rest-preferences]'),'rest alert disclosure');
+                rest.open=true;
+                return waitBar(()=>bh.querySelector('[data-workout-rest-vibration]:not(:disabled)'),'actual vibration switch');
+            };
+            const off=await openVibrationOptions();
+            check(off.getAttribute('aria-pressed')==='false','workout vibration initially off');
+            off.click();
+            await waitBar(()=>localStorage.getItem(vibrationKey)==='1'&&bh.querySelector('[data-workout-rest-vibration]')?.getAttribute('aria-pressed')==='true','actual opt-in saved');
+            rootBar.render(null);
+            await waitBar(()=>!bh.querySelector('[data-rewrite-page]')&&wake.active===0,'cold preference remount releases wake lock');
+            rootBar.render(createElement(RewriteTrainingScreen,{session:barUI}));
+            const resumed=await waitBar(()=>bh.querySelector('[data-rewrite-page="Workout"]')||barButton('Resume workout'),'cold preference resume');
+            if(resumed.tagName==='BUTTON')resumed.click();
+            await waitBar(()=>bh.querySelector('[data-row-id][data-active="1"]'),'cold workout ready');
+            const on=await openVibrationOptions();
+            check(on.getAttribute('aria-pressed')==='true','vibration opt-in survives remount');
+            on.click();
+            await waitBar(()=>localStorage.getItem(vibrationKey)==='0'&&bh.querySelector('[data-workout-rest-vibration]')?.getAttribute('aria-pressed')==='false','actual opt-out saved');
+            check(vibrationCalls===0,'no vibration without a due rest alert');
+            check(same(barIssued,await store.read()),'actual plate calculations, wake lifecycle and vibration settings never change training storage');
+            restVibrationEvidence={defaultOff:true,explicitOptIn:true,remount:true,optOut:true,deniedRefused:true,noSpuriousVibration:true,readOnly:true};
             physicalPlateEvidence={issued:true,inventory:true,typedDraft:true,calculator:true,stepper:true,readOnly:true};
             wakeLockEvidence={acquire:true,hiddenRelease:true,visibleReacquire:true,off:true,on:true,leave:true,resume:true,deviceOnly:true,readOnly:true};
         }finally{
@@ -3042,6 +3073,8 @@ export async function runBrowserWorkspacePilot(){
             if(wakeDescriptor)Object.defineProperty(navigator,'wakeLock',wakeDescriptor);else delete navigator.wakeLock;
             if(visibilityDescriptor)Object.defineProperty(document,'visibilityState',visibilityDescriptor);else delete document.visibilityState;
             if(oldPref===null)localStorage.removeItem('wpb:keep-awake');else localStorage.setItem('wpb:keep-awake',oldPref);
+            if(oldVibration===null)localStorage.removeItem(vibrationKey);else localStorage.setItem(vibrationKey,oldVibration);
+            if(vibrationDescriptor)Object.defineProperty(navigator,'vibrate',vibrationDescriptor);else delete navigator.vibrate;
         }
         check(wake.active===0,'unmount releases wake lock');
         check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'device preference does not change original storage');
@@ -3049,7 +3082,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

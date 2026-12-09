@@ -26,7 +26,7 @@ import {GlobalSearchSheet} from '../modules/global-search.js';
 import {validExerciseSetupFields} from './training-profile.mjs';
 import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
-import {holdWorkoutScreenAwake,readKeepAwakePreference,writeKeepAwakePreference,screenWakeLockSupported} from '../modules/mobile-lifecycle.js';
+import {holdWorkoutScreenAwake,readKeepAwakePreference,writeKeepAwakePreference,screenWakeLockSupported,readRestVibrationPreference,writeRestVibrationPreference} from '../modules/mobile-lifecycle.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
@@ -3123,7 +3123,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         lastSettingsDetail.current=settingsFocus;
         anchor.setAttribute('tabindex','-1');anchor.focus({preventScroll:true});
     },[page,settingsFocus,busy]);
-    const [restVibration,setRestVibration]=useState(false);
+    const [restVibration,setRestVibration]=useState(readRestVibrationPreference);
+    const changeRestVibration=enabled=>{
+        if(writeRestVibrationPreference(enabled))setRestVibration(enabled);
+        else {if(!enabled)setRestVibration(false);setMessage('Unable to save rest alert preference on this device.');}
+    };
     const [keepAwake,setKeepAwake]=useState(readKeepAwakePreference);
     const wakeSupported=screenWakeLockSupported();
     const toggleKeepAwake=()=>{const next=!keepAwake;writeKeepAwakePreference(next);setKeepAwake(next);};
@@ -3292,7 +3296,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);setArchivedNoteInventory(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
         setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(readRestVibrationPreference());setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -3336,7 +3340,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const durationIncomplete=exactClock?.durationIncomplete===true;
     const ageDigits=sessionAge===null?'—':Math.floor(sessionAge/3600)+':'+String(Math.floor(sessionAge/60)%60).padStart(2,'0')+':'+String(sessionAge%60).padStart(2,'0');
     useEffect(()=>{
-        if(!dueRestAlert||!restVibration)return;
+        if(page!=='Workout'||!dueRestAlert||!restVibration)return;
         // A due alert can already be visible in React state while the
         // document is hidden. Reconsider vibration on visibility changes
         // even when the exact timer identity did not change.
@@ -3348,7 +3352,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         signal();
         document.addEventListener('visibilitychange',signal);
         return ()=>document.removeEventListener('visibilitychange',signal);
-    },[dueRestAlert?.id,restVibration]);
+    },[page,dueRestAlert?.id,restVibration]);
     const acknowledgeRest=()=>run(()=>session.acknowledgeRestAlert({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,alertId:dueRestAlert.id}),result=>{
         if(result.status==='training_ready')setClock(c=>c?{...c,restAlert:null}:c);
@@ -3916,7 +3920,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         action('Review injuries and recovery',()=>changePage('Recovery'),busy,'text'),
                         h('details',{'data-workout-rest-preferences':true},h('summary',null,'Rest alerts'),
                             typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
-                                ()=>setRestVibration(v=>!v),busy,'tonal',{'aria-pressed':restVibration}),
+                                ()=>changeRestVibration(!restVibration),busy,'tonal',{'aria-pressed':restVibration,'data-workout-rest-vibration':true}),
                             h('p',null,'Rest alerts are checked while the app runs and when you return. A suspended or closed browser cannot guarantee a background alert.')))),
                 h(UiAction,{variant:'primary','data-icon-only':true,'data-workout-header-control':'finish',className:'wpb-m3-finish',onClick:()=>event('finish'),
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
@@ -4403,9 +4407,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('span',{className:'wpb-settings-switch-track','aria-hidden':true},h('span',{className:'wpb-settings-switch-thumb'})))),
             h('h3',null,'Rest alerts'),
             typeof globalThis.navigator?.vibrate==='function'?
-                h('label',null,h(UiField,{type:'checkbox',checked:restVibration,disabled:busy,onChange:e=>setRestVibration(e.target.checked)}),'Vibrate when rest ends'):
+                h('label',null,h(UiField,{type:'checkbox',checked:restVibration,disabled:busy,'data-settings-rest-vibration':true,onChange:e=>changeRestVibration(e.target.checked)}),'Vibrate when rest ends'):
                 h('p',null,'This browser does not expose vibration support.'),
-            h('p',{className:'wpb-rewrite-support'},'Vibration is a session-only presentation preference. A closed or suspended browser cannot guarantee background alerts.'),
+            h('p',{className:'wpb-rewrite-support'},'Vibration is opt-in and saved on this device only. Alerts are checked while the workout is visible; a closed or suspended browser cannot guarantee delivery.'),
             v?.plan&&h('dl',{className:'wpb-rewrite-review-metrics'},
                 ...[['Warm-ups','includeWarmups'],['Live target review','liveAdjustmentEnabled'],['Adaptive rest review','adaptiveRestEnabled']].map(([title,key])=>
                     h('div',{key},h('dt',null,title),h('dd',null,typeof v.plan.preferences?.[key]==='boolean'?(v.plan.preferences[key]?'Enabled':'Disabled'):'Not recorded')))),

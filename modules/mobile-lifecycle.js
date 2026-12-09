@@ -73,3 +73,17 @@ const KEEP_AWAKE_DEVICE_KEY='wpb:keep-awake';
 export function readKeepAwakePreference(){try{return globalThis.localStorage.getItem(KEEP_AWAKE_DEVICE_KEY)!=='0';}catch{return true;}}
 export function writeKeepAwakePreference(enabled){try{globalThis.localStorage.setItem(KEEP_AWAKE_DEVICE_KEY,enabled?'1':'0');}catch{/* Device storage may be denied. */}}
 export function screenWakeLockSupported(){try{return typeof globalThis.navigator?.wakeLock?.request==='function';}catch{return false;}}
+
+// Explicit opt-in on this device. No inferred legacy setting or training backup field.
+export const REST_VIBRATION_DEVICE_KEY='wpb:rewrite-rest-vibration-v1';
+export function readRestVibrationPreference(storage){
+    try{return (storage??globalThis.localStorage).getItem(REST_VIBRATION_DEVICE_KEY)==='1';}catch{return false;}
+}
+export function writeRestVibrationPreference(enabled,storage){
+    if(typeof enabled!=='boolean')return false;
+    try{
+        const target=storage??globalThis.localStorage,value=enabled?'1':'0';
+        target.setItem(REST_VIBRATION_DEVICE_KEY,value);
+        return target.getItem(REST_VIBRATION_DEVICE_KEY)===value;
+    }catch{return false;}
+}

@@ -19,9 +19,6 @@ jobs:
   focused-restoration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      PURSUIT_WAVE_RESTORATION_FIXTURE: ${{ runner.temp }}/native-wave-actual.json
-      PURSUIT_UI_PARITY_SCREENSHOTS: ${{ runner.temp }}/native-wave-restoration
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,10 +27,13 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Actual legacy-to-native multi-wave runtime and exact restoration preview
         run: |
+          export PURSUIT_WAVE_RESTORATION_FIXTURE="$RUNNER_TEMP/native-wave-actual.json"
           node --test --test-name-pattern='percentage suffix manifest.*\(both\)' rewrite-engine/legacy-percentage-review.test.mjs
           test -s "$PURSUIT_WAVE_RESTORATION_FIXTURE"
       - name: Mounted native accessory restoration
         run: |
+          export PURSUIT_WAVE_RESTORATION_FIXTURE="$RUNNER_TEMP/native-wave-actual.json"
+          export PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/native-wave-restoration"
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs

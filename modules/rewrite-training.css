@@ -330,6 +330,9 @@
 }
 .wpb-m3-workout-dock>button{display:flex;align-items:center;justify-content:center;gap:var(--pi-m3-space-8);min-height:var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);white-space:normal}
 .wpb-m3-workout-dock>button:not([data-icon-only]){flex:1 1 0;max-width:28rem;min-width:0}
+/* A shared flex line owns the navigation row height. Do not let the primary
+   action's padding make the neighboring icon button vertically smaller. */
+#root .wpb .wpb-m3-workout-dock>button{align-self:stretch;height:auto;min-height:var(--pi-m3-touch-min)}
 .wpb-m3-session-age{display:grid;justify-items:center;align-content:center;white-space:nowrap;line-height:1.2;color:var(--pi-m3-on-surface-variant)}
 .wpb-m3-session-age>span{font-size:var(--pi-m3-type-label-small-size)}
 .wpb-m3-session-age>strong{font-size:var(--pi-m3-type-label-large-size);font-variant-numeric:tabular-nums;color:var(--pi-m3-on-surface)}

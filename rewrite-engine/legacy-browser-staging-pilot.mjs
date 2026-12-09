@@ -720,7 +720,7 @@ try{
                         const button=document.querySelector('[data-workout-next-exercise]'),name=button?.querySelector('strong'),label=button?.querySelector('.wpb-m3-workout-next-label'),previous=document.querySelector('[aria-label="Previous exercise"]');
                         if(!button||!name||!label||!previous)return null;
                         const b=button.getBoundingClientRect(),n=name.getBoundingClientRect(),p=previous.getBoundingClientRect(),style=getComputedStyle(name);
-                        return {fullName:button.getAttribute('aria-label')==='Next exercise: '+name.textContent,singleLine:style.whiteSpace==='nowrap'&&n.height<=parseFloat(style.lineHeight)+1,ellipsis:style.textOverflow==='ellipsis'&&style.overflow==='hidden',inside:n.left>=b.left-1&&n.right<=b.right+1,minimum:Math.min(b.width,b.height,p.width,p.height),aligned:Math.abs(b.top-p.top)<=1};
+                        return {fullName:button.getAttribute('aria-label')==='Next exercise: '+name.textContent,singleLine:style.whiteSpace==='nowrap'&&n.height<=parseFloat(style.lineHeight)+1,ellipsis:style.textOverflow==='ellipsis'&&style.overflow==='hidden',inside:n.left>=b.left-1&&n.right<=b.right+1,minimum:Math.min(b.width,b.height,p.width,p.height),aligned:Math.abs(b.top-p.top)<=1&&Math.abs(b.bottom-p.bottom)<=1,rects:{next:{top:b.top,bottom:b.bottom,height:b.height},previous:{top:p.top,bottom:p.bottom,height:p.height}}};
                     });
                     assert.ok(nextDock?.fullName&&nextDock.singleLine&&nextDock.ellipsis&&nextDock.inside&&nextDock.minimum>=48&&nextDock.aligned,JSON.stringify({width,nextDock}));
                     layouts.push({width,...layout,steps,effort,stepAlignment,extraActions,nextDock});

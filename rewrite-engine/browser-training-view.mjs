@@ -309,7 +309,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
             performance?.legacyGoals?.filter(g=>g.exerciseId===detail).map(g=>section('Archived exercise goal',h('div',{key:g.exerciseId,'data-archived-exercise-goal':g.exerciseId},
                 h('p',null,g.targetLoad===null?'Original goal requires review.':g.targetLoad+' '+(g.unit??'(unit unconfirmed)')),
                 h('p',null,'Original exercise-level goal. No equipment or attachment was recorded; it is not a verified lift or an active scoped goal.'),
-                selected&&performance.legacyGoalCopy?.scope===selected.id&&!goalLocked&&onReviewGoal?
+                selected&&performance.legacyGoalCopy?.scope===selected.id&&!goalLocked&&!profileReviewBusy&&onReviewGoal?
                     action('Review copying archived goal to this equipment',()=>onReviewGoal(performance.legacyGoalCopy,null),busy||!!goalReview,'tonal',{'data-copy-archived-goal':true}):
                     h('p',null,selected?'Copy unavailable for this scope or an existing goal. You may review a new goal separately.':'Choose a verified equipment history below to review a goal copy.')))),
             section('Verified training history',h('div',{'data-library-performance':true},
@@ -326,7 +326,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                     h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(performance.records).filter(([key])=>['heaviestLoad','estimated1RM','totalReps','workingSets'].includes(key)).map(([key,r])=>
                         h('div',{key},h('dt',null,recordMetric(key,selected.unit)),h('dd',null,recordValue(key,r.value,selected.unit))))),
                     h(StrengthEvidenceChart,{points:performance.strengthEvidence,unit:selected.unit}),
-                    onReviewGoal&&h(ScopedExerciseGoal,{key:selected.id,scope:selected,goal:performance.exerciseGoal,record:performance.records.heaviestLoad,busy,locked:goalLocked,
+                    onReviewGoal&&h(ScopedExerciseGoal,{key:selected.id,scope:selected,goal:performance.exerciseGoal,record:performance.records.heaviestLoad,busy,locked:goalLocked||!!(profileReviewBusy&&!goalReview),
                         review:goalReview?.proposal.request.event.value.scope===selected.id?goalReview:null,onReview:onReviewGoal,onAccept:onAcceptGoal,onCancel:onCancelGoal})))));
     }}
     const reset=()=>{setQuery('');setPart('all');setEquip('all');setFilter('all');};
@@ -3741,7 +3741,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             dedicated:settingsPanel==='exercises',
             definitions:profile?.workspaceRevision===screen.workspaceRevision?profile.profile.customExercises:null,
             review:profileChange?.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision&&profileChange.proposal.request.event.type==='custom_exercise'?profileChange:null,
-            busy,locked:!!screen.selectionLocked,onLoad:()=>loadProfile('lb',false),onReview:(value,previous)=>reviewProfileChange('custom_exercise',value,previous),onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null)}),
+            busy,locked:!!screen.selectionLocked||!!(profileChange&&profileChange.proposal.request.event.type!=='custom_exercise'),onLoad:()=>loadProfile('lb',false),onReview:(value,previous)=>reviewProfileChange('custom_exercise',value,previous),onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null)}),
         page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,plan:v?.plan,personalDefinitions:screen?.personalExerciseLibrary,busy,
             performance:dashboard?.workspaceRevision===screen?.workspaceRevision?dashboard:null,
             goalLocked:!!screen?.selectionLocked,

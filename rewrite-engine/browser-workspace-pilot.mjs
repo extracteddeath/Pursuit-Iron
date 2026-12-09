@@ -3928,6 +3928,12 @@ export async function runBrowserAutoCoachPilot(){
             }finally{root.unmount();host.remove();}
         }
         await reopen();
+        if(libraryDoseEvidence?.favorites){
+            const replayedFavorites=(await controller.readTrainingProfile(Date.parse('2027-01-19T15:00Z'))).exerciseFavorites;
+            check(replayedFavorites?.some(x=>x.exerciseId==='db_curl'&&x.favorite===false&&x.eventId===w.profileEvents.at(-1).id),'cold reopen preserves exact favorite removal lineage');
+            libraryDoseEvidence.favorites.coldReplay=true;
+            console.log('M3E_EXERCISE_FAVORITES_COLD',JSON.stringify(libraryDoseEvidence.favorites));
+        }
         // Replay the corrected weaker exposure, then earn each bounded
         // rep objective before entering the next available stock load.
         const correctedBaseline=structuredClone(w);

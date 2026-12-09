@@ -1074,6 +1074,63 @@ async function restoreFutureIntentRecipe(plan,catalog){
         construction:{kind:r.kind,preferences:structuredClone(plan.preferences),
             input:{...structuredClone(r.input),catalog:structuredClone(catalog)}}};
 }
+// Narrow reconstruction authority for a completed ordinary continuous
+// predecessor followed by one unchanged, unissued productive round.
+// The original recipe remains the historical athlete intent; it is NOT
+// promoted to a generic recipe for the expanded plan. Exact audit and
+// canonical construction must independently reproduce the approved round.
+export async function reviewRenewedOrdinaryReconstruction(workspace,request,catalog){
+    const refuse=detail=>fail('EXACT_RENEWED_ORDINARY_RECONSTRUCTION_REQUIRED',detail);
+    try{
+        if(!validateWorkspace(workspace)||workspace.activeWorkout||workspace.legacyPercentageShadow||
+            !['optimize','refresh'].includes(request?.operation)||request.expectedWorkspaceRevision!==workspace.revision)
+            return refuse('INVALID_OR_STALE_RECONSTRUCTION');
+        const source=workspace.plans.find(p=>p.id===request.sourcePlanId),last=source?.weeks.at(-1),
+            prefix=source?.weeks.slice(0,-1);
+        if(!source||source.revision!==request.expectedPlanRevision||!validContinuous(source.continuous)||
+            source.customCatalogSnapshots||source.archivedBlocks?.length||source.legacyContinuousRehearsal||
+            source.legacyPercentageMigration||source.peakEvent||request.targetPolicyVersion!==source.policyVersion||
+            !prefix.length||prefix.some(w=>w.status!=='completed')||last.status!=='planned'||
+            last.weekInBlock!==1||last.phase==='recovery'||last.phase==='peak'||last.coachPhaseDecision||
+            last.coachRecoveryDecision||last.volumeExperiment||last.volumeExperimentResolution||
+            !same(request.scopeWeekIds,[last.id]))
+            return refuse('EXACT_UNISSUED_ORDINARY_ROUND_REQUIRED');
+        const baseline=prefix.at(-1);
+        if(baseline.phase!==last.phase||baseline.sessions.some(s=>s.executionGroups?.length)||
+            last.sessions.some(s=>s.executionGroups?.length)||last.reviewedPairEdit||last.reviewedExerciseOrder||
+            last.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol||e.prescription?.strengthScheme||
+                e.prescription?.straightCurve||e.prescription?.advancedTechnique||e.prescription?.legacyAdvancedProgression||
+                e.prescription?.legacyPercentageReference||e.prescription?.legacyEffortProfile||e.prescription?.manualRirRange)))
+            return refuse('SPECIALIZED_OR_CHANGED_ROUND_REQUIRES_REVIEW');
+        const saved=await restoreFutureIntentRecipe(source,catalog);
+        if(saved.status!=='saved_construction_ready'||saved.futureOnly!==true)
+            return refuse('EXACT_HISTORICAL_RECIPE_REQUIRED');
+        // Verify actual durable predecessor completions; an audit alone
+        // does not establish that the source was performed.
+        const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+        for(const session of baseline.sessions){
+            const entry=source.calendar.entries.find(e=>e.weekId===baseline.id&&e.dayId===session.dayId),
+                snaps=(workspace.finishedWorkouts??[]).filter(x=>x.workoutId===entry?.workoutId);
+            if(entry?.status!=='completed'||snaps.length!==1)return refuse('EXACT_COMPLETED_PREDECESSOR_REQUIRED');
+            const snap=snaps[0],replay=restoreWorkout(snap);
+            if(replay.status!=='session_ready'||!same(replay.state,snap)||snap.status!=='finished'||
+                snap.issuance.planId!==source.id||snap.issuance.weekId!==baseline.id||snap.issuance.dayId!==session.dayId||
+                snap.issuance.shortSession||snap.issuance.temporarySession||snap.issuance.interruptionReturn)
+                return refuse('EXACT_COMPLETED_PREDECESSOR_REQUIRED');
+            const receipts=workoutReceipts(replay.state),stored=(workspace.coachingReceipts??[]).filter(x=>x.workoutId===snap.workoutId);
+            if(receipts.status!=='receipts_ready'||receipts.receipts.length!==session.exercises.length||
+                stored.length!==receipts.receipts.length||receipts.receipts.some(r=>!stored.some(x=>same(x,r))||
+                    r.sets.some(t=>t.status!=='performed'||t.pain||t.interrupted||t.techniqueBreakdown||t.nonComparable)))
+                return refuse('EXACT_COMPLETED_PREDECESSOR_RECEIPTS_REQUIRED');
+        }
+        const reviewed=await reviewRenewedPersonalReconstruction(workspace,{...request,
+            construction:saved.construction,recordConstructionRecipe:true},source,saved);
+        if(reviewed.status!=='operation_unchanged'||reviewed.evidence?.kind!=='renewed_personal_round_reconstructed')
+            return refuse(reviewed.detail??reviewed.reason);
+        return {...reviewed,evidence:{...reviewed.evidence,kind:'renewed_ordinary_round_reconstructed',
+            sourceWeekId:baseline.id,actualPredecessorVerified:true}};
+    }catch{return refuse('RENEWED_ORDINARY_RECONSTRUCTION_FAILED');}
+}
 async function reviewFutureIntentDraft(workspace,request,source){
     if(workspace.activeWorkout||!validContinuous(source.continuous)||request.targetPolicyVersion!==source.policyVersion)
         return fail('INACTIVE_CONTINUOUS_FUTURE_INTENT_REQUIRED');

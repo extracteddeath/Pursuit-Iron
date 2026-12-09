@@ -360,6 +360,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
                     return review;
                 }
+                if(!copy&&saved.reason==='SAVED_CONSTRUCTION_STALE'&&p.continuous&&!p.customCatalogSnapshots&&
+                    !p.legacyContinuousRehearsal&&typeof controller.reviewRenewedOrdinaryReconstruction==='function'){
+                    const scope=(fromIndex>=0?p.weeks.slice(fromIndex):p.weeks.filter(w=>w.status==='planned')).map(w=>w.id);
+                    return controller.reviewRenewedOrdinaryReconstruction({operation,expectedWorkspaceRevision:workspaceRevision,
+                        sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:scope});
+                }
                 return saved;
             }
             if(copy&&!calendar)return refuse('COPY_SCHEDULE_REVIEW_REQUIRED');

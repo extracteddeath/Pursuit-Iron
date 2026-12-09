@@ -1703,3 +1703,44 @@ for(const scenario of ['ordinary','anchored','phase'])test('reviewed future topo
     assert.equal((await restoreSavedConstruction(p,EXERCISES)).status,'saved_construction_ready');
     console.log(anchored?'FUTURE_TOPOLOGY_AUTHORED_ANCHOR_ACCEPTANCE':'FUTURE_TOPOLOGY_ENGINE_ACCEPTANCE',JSON.stringify({sessions:next.sessions.length,split:p.preferences.split,priority:p.preferences.musclePriorities.biceps,previousSets:before.plans[0].weeks.at(-1).audit.workingSets,nextSets:next.audit.workingSets,finishedWorkouts:before.finishedWorkouts.length}));
 });
+
+
+test('authored progression continuity: ordinary renewed maintenance Optimize and Refresh require exact reconstructed round and actual receipts',async()=>{
+    const {workspace:w}=await createVolumeFixtureBaseline();
+    const p=w.plans[0],inputs=await deriveBrowserRenewalInputs(p,EXERCISES,'ordinary-maintenance-review');
+    assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs));
+    const renewal=await reviewContinuousRenewal(w,{planId:p.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+        targetPolicyVersion:p.policyVersion,asOf:Date.parse('2026-12-25T12:00Z'),templates:inputs.templates,
+        recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal));
+    assert.ok(['review_maintain_structure','review_evidence_maintenance'].includes(renewal.action));
+    const committed=await accept(w,renewal.review);assert.equal(committed.status,'operation_applied_for_persistence');
+    const next=committed.workspace,plan=next.plans[0],last=plan.weeks.at(-1),before=structuredClone(next);
+    assert.equal((await restoreSavedConstruction(plan,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
+    assert.deepEqual(plan.weeks.slice(0,-1),p.weeks);assert.deepEqual(last.sessions,p.weeks.at(-1).sessions);
+    const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
+    const q={operation:'optimize',expectedWorkspaceRevision:next.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
+        targetPolicyVersion:plan.policyVersion,scopeWeekIds:[last.id]};
+    for(const operation of ['optimize','refresh']){
+        const r=await reviewRenewedOrdinaryReconstruction(next,{...q,operation},EXERCISES);
+        assert.equal(r.status,'operation_unchanged',JSON.stringify(r));assert.equal(r.evidence.kind,'renewed_ordinary_round_reconstructed');
+        assert.equal(r.evidence.workingSets,8);assert.equal(r.evidence.actualPredecessorVerified,true);assert.equal(r.proposal,null);
+    }
+    for(const changed of [n=>{n.coachingReceipts=n.coachingReceipts.slice(0,-1);},n=>{n.plans[0].constructionRecipe.input.phases[0].weeks++;},
+        n=>{n.plans[0].weeks.at(-1).sessions[0].exercises[0].prescription.rir++;}]){
+        const bad=structuredClone(next);changed(bad);const snapshot=structuredClone(bad);
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(bad,q,EXERCISES)).status,'operation_unchanged');assert.deepEqual(bad,snapshot);
+    }
+    assert.notEqual((await reviewRenewedOrdinaryReconstruction(next,{...q,scopeWeekIds:[p.weeks[0].id,last.id]},EXERCISES)).status,'operation_unchanged');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs'),{createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const pc=createBrowserTrainingController({read:async()=>structuredClone(next),compareAndSwap:async()=>{throw Error('review only');}});
+    const ui=createTrainingScreenSession(pc,{today:()=> '2026-12-29',clock:()=>({wallMs:Date.parse('2026-12-29T15:00Z'),elapsedMs:0,timebaseId:'ordinary-review'}),newId:()=> 'ordinary-review'});
+    await ui.select(plan.id);
+    for(const operation of ['optimize','refresh']){
+        const r=await ui.reviewReconstruction({workspaceRevision:next.revision,operation,fromWeekId:last.id});
+        assert.equal(r.status,'operation_unchanged',JSON.stringify(r));assert.equal(r.evidence.actualPredecessorVerified,true);
+    }
+    assert.deepEqual(next,before);
+    console.log('RENEWED_ORDINARY_OPTIMIZE_REFRESH',JSON.stringify({actualPredecessors:w.finishedWorkouts.length,workingSets:8,optimize:true,refresh:true,missingReceiptRefused:true,
+        tamperedRecipeRefused:true,changedPrescriptionRefused:true,lockedScopeRefused:true,immutable:true}));
+});

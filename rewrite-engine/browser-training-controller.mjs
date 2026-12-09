@@ -1017,6 +1017,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             // when the user requested an experimental alternative.
             return result.experimentReview??result.volumeExperiment??refused('VOLUME_EXPERIMENT_ALTERNATIVE_UNAVAILABLE');
         },
+        async reviewRenewedOrdinaryReconstruction(request){
+            const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            return reviewRenewedOrdinaryReconstruction(await store.read(),clone(request),EXERCISES);
+        },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
         async reviewMigratedPlan(request,catalog){
             request=clone(request);catalog=clone(catalog);

@@ -1,0 +1,112 @@
+// Disposable browser acceptance. Every source workout is issued, completed
+// and persisted through the actual scheduled runtime and IndexedDB CAS.
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {continuousPreset} from './continuous-policy.mjs';
+import {reviewPlanOperation,fingerprint} from './plan-operations.mjs';
+import {calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+import {construction,preferences,accept,completeVolumeFixtureWorkout} from './volume-experiment-pilot.mjs';
+import {restoreWorkout} from './session-runtime.mjs';
+import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
+import {createAppStorageOwnership} from '../modules/app-storage-ownership.js';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {RewriteTrainingScreen} from './browser-training-view.mjs';
+import {navigateTrainingPage} from './browser-ui-navigation-pilot.mjs';
+import {createElement} from 'react';
+import {createRoot} from 'react-dom/client';
+const check=(condition,message)=>{if(!condition)throw Error(message);};
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const date=i=>new Date(Date.UTC(2026,11,1+i*7)).toISOString().slice(0,10);
+export async function runNativeRecoveryBrowserPilot(){
+    const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+    const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+    let store,root,host,serial=0;
+    const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'rolling workspace CAS');
+    const wait=async(predicate,message)=>{
+        const end=performance.now()+60000;
+        while(performance.now()<end){const result=predicate();if(result)return result;await new Promise(r=>setTimeout(r,25));}
+        throw Error(message+' '+host?.querySelector('main')?.innerText.slice(0,4000));
+    };
+    const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
+    const click=async title=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled),title)).click();
+    const settled=()=>host.querySelector('main')?.getAttribute('aria-busy')==='false';
+    const choose=(selector,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(selector,value);selector.dispatchEvent(new Event('change',{bubbles:true}));};
+    async function train(i){
+        let w=await store.read();const plan=w.plans[0],today=date(i),entry=calendarToday(plan,today).next,
+            session=plan.weeks.find(x=>x.id===entry.weekId).sessions[0],workoutId='native-recovery-'+i;
+        const apply=async r=>{check(r.status==='training_ready',JSON.stringify({reason:r.reason,detail:r.detail}));await persist(w,r.workspace);w=r.workspace;};
+        await apply(startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId:plan.id,
+            sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:session.exercises.map(e=>({
+                slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50,
+                ...(i===3?{restoration:{approved:true,recoveryReceiptId:w.coachingReceipts.find(r=>r.weekId===plan.weeks[2].id&&r.identity.slotId===e.slotId)?.receiptId,
+                    productiveReceiptId:w.coachingReceipts.find(r=>r.weekId===plan.weeks[1].id&&r.identity.slotId===e.slotId)?.receiptId}}:{})}))}));
+        const rows=w.activeWorkout.rows,trace=rows.map(r=>r.target.load);
+        check(rows.length===(i===2?4:8)&& (i!==2||rows.every(r=>r.target.rir===5)),'exact issued dose and recovery effort');
+        const event=async(type,extra={})=>{const a=w.activeWorkout;await apply(applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
+            id:workoutId+'-e'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}}));};
+        for(const row of rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:i<2?6:row.target.reps,rir:i<2?0:row.target.rir,unit:'lb'}});
+        await event('finish');const snap=w.finishedWorkouts.at(-1),r=restoreWorkout(snap);
+        check(r.status==='session_ready'&&same(r.state,snap),'completed actual replay');return {w,trace};
+    }
+    try{
+        store=await open();check(await store.initializeEmpty({accepted:true}),'fresh recovery workspace');
+        const initial=await store.read(),created=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:initial.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
+            construction:construction(),calendar:{},recordConstructionRecipe:true});
+        check(created.status==='operation_review',JSON.stringify(created).slice(0,3000));
+        const made=await accept(initial,created);check(made.status==='operation_applied_for_persistence','creation');await persist(initial,made.workspace);
+        await train(0);const second=await train(1),original=second.w,operations=[];let final=original;
+        for(let i=2;i<=3;i++){
+            const before=await store.read(),source=before.plans[0],prior=source.weeks.at(-1),productive=source.weeks[1],
+                restoring=i===3,expected=restoring?8:4,action=restoring?'review_productive_restoration':'review_recovery_week',evidence=source.weeks.slice(-2);
+            const ui=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>date(i),
+                clock:()=>({wallMs:Date.parse(date(i)+'T12:00Z'),timebaseId:'native-recovery',elapsedMs:0}),newId:()=> 'native-recovery-'+(++serial)});
+            host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
+            await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
+            await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual Coach');
+            const review=async()=>{
+                await click('Review next training block');
+                const panel=await wait(()=>settled()&&host.querySelector('[data-native-recovery-review]'),'actual recovery review');
+                check(panel.dataset.nativeRecoveryReview===action&&panel.querySelector('[data-recovery-working-sets]').textContent===prior.audit.workingSets+' → '+expected+' working sets'&&
+                    panel.querySelector('[data-recovery-productive-baseline]').dataset.recoveryProductiveBaseline===productive.id&&
+                    same([...panel.querySelectorAll('[data-recovery-evidence-week]')].map(n=>n.dataset.recoveryEvidenceWeek),evidence.map(w=>w.id)),'exact evidence and baseline disclosure');
+                const rows=[...panel.querySelectorAll('[data-recovery-exercise]')];
+                check(rows.length===2&&rows.every(n=>{const id=n.dataset.recoveryExercise,a=prior.sessions[0].exercises.find(e=>e.slotId===id),b=productive.sessions[0].exercises.find(e=>e.slotId===id);
+                    return a&&b&&Number(n.dataset.previousSets)===a.sets&&Number(n.dataset.productiveSets)===b.sets&&Number(n.dataset.proposedSets)===(restoring?4:2)&&
+                        Number(n.dataset.restSeconds)===b.prescription.restSeconds&&Number(n.dataset.proposedRir)===(restoring?b.prescription.rir:5);}), 'exact dose/effort/rest');
+                const dose=[...panel.querySelectorAll('[data-recovery-direct-dose]')];
+                check(dose.length===productive.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length&&dose.every(n=>{const id=n.dataset.recoveryDirectDose,b=productive.audit.ledgers.find(t=>t.id===id).actual,a=prior.audit.ledgers.find(t=>t.id===id).actual;
+                    return Number(n.dataset.previousMilliSets)===a&&Number(n.dataset.productiveMilliSets)===b&&Number(n.dataset.proposedMilliSets)===(restoring?b:b/2);})&&same(before,await store.read()),'exact direct dose/read only');
+            };
+            await review();await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'cancel');check(same(before,await store.read()),'cancel immutable');
+            await review();await click('Apply reviewed plan');await wait(()=>settled()&&!host.querySelector('[data-settings-review]')&&[...host.querySelectorAll('button')].some(b=>b.textContent==='Undo last settings change'),'approval');
+            const approved=await store.read(),plan=approved.plans[0],last=plan.weeks.at(-1);
+            check(last.audit.workingSets===expected&&last.coachRecoveryDecision.nativeReplay&&last.coachRecoveryDecision.action===action&&
+                same(last.coachRecoveryDecision.evidenceWeekIds,evidence.map(w=>w.id))&&same(plan.weeks.slice(0,-1),source.weeks)&&
+                same(plan.constructionRecipe,original.plans[0].constructionRecipe)&&same(plan.calendar.entries.slice(0,-1),source.calendar.entries)&&
+                same(approved.finishedWorkouts,before.finishedWorkouts)&&same(approved.coachingReceipts,before.coachingReceipts),'exact durable approval');
+            await navigateTrainingPage(host,'Program');
+            const selector=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'exact scope');choose(selector,last.id);
+            await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','one eligible week');
+            for(const operation of ['Optimize','Refresh']){
+                const r=await ui.reviewReconstruction({workspaceRevision:approved.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
+                check(r.status==='operation_unchanged'&&r.evidence.recoveryDecisionReplayed&&r.evidence.recoveryAction===action&&r.evidence.workingSets===expected&&
+                    r.evidence.productiveBaselineWeekId===productive.id&&same(r.evidence.evidenceWeeksVerified,evidence.map(w=>w.id)),'independent recovery replay '+JSON.stringify(r));
+                await click(operation);await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(
+                    operation+': already up to date. Reconstructed '+expected+' working sets from the verified completed predecessor.')),'mounted '+operation);
+                check(same(approved,await store.read())&&!host.querySelector('[data-settings-review]'),'immutable reconstruction');operations.push(operation);
+            }
+            unmount();store.close();store=await open();check(same(approved,await store.read()),'cold approval exact');
+            const completed=await train(i);final=completed.w;
+            if(!restoring)check(completed.trace.every(x=>x<=second.trace[0]*.8),'actual recovery load');
+            check(same(final.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts)&&same(final.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'immutable prefix');
+            store.close();store=await open();check(same(final,await store.read()),'cold completion exact');
+        }
+        check(final.finishedWorkouts.length===4&&same(final.plans[0].weeks.map(w=>w.audit.workingSets),[8,8,4,8]),'complete native recovery chain');
+        return {actual:true,actualWorkouts:4,workingSets:[8,8,4,8],bothDecisions:true,exactProductiveBaseline:true,exactExerciseDisclosure:true,
+            exactDirectDoseDisclosure:true,bothEvidenceWindows:true,actualCoachReview:true,cancel:true,commit:true,operations,exactScope:true,
+            exactRecipe:true,actualRecoveryLoads:true,actualRestoredIssuance:true,historyUnchanged:true,coldReplay:true};
+    }finally{unmount();store?.close();owner.release();}
+}

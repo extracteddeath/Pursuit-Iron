@@ -4950,6 +4950,31 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,[visibleSettings.proposal.diff[0]?.previousSets,...visibleSettings.proposal.diff.map(d=>d.proposedSets)].join(' → ')+' audited weekly working sets'),
                 h('p',null,'Review the phase-specific volume changes and required strength exposures. This is not a same-phase dose adjustment.'),
                 visibleSettings.proposal.transition.phaseSelection.requiredAnchors.map(a=>h('p',{key:a.slotId},exerciseName(a.exerciseId)+' · '+label(a.dayId)+' · '+a.sets+' productive baseline sets'))),
+            visibleSettings.proposal.transition?.automaticRecovery&&(()=>{
+                const plan=visibleSettings.proposal.plan,weeks=planWeekHistory(plan),next=weeks.at(-1),d=next.coachRecoveryDecision;
+                if(!d?.nativeReplay)return null;
+                const evidence=d.evidenceWeekIds.map(id=>weeks.find(w=>w.id===id)),prior=evidence.at(-1),
+                    restoring=d.action==='review_productive_restoration',productive=restoring?evidence[0]:prior;
+                if(!prior||!productive)return null;
+                const bySlot=w=>new Map(w.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e]))),a=bySlot(prior),b=bySlot(productive);
+                return h('div',{'data-native-recovery-review':d.action},
+                    h('h3',null,restoring?'Restore productive training':'Review a recovery week'),
+                    h('p',null,restoring?'Return to the productive baseline, not the reduced recovery workload.':'Temporarily reduce training stress. Your productive baseline is retained.'),
+                    h('p',{'data-recovery-working-sets':true},prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
+                    h('p',{'data-recovery-productive-baseline':productive.id},'Productive baseline: Week '+productive.absoluteWeek+' · '+productive.audit.workingSets+' working sets'),
+                    h('ul',null,evidence.map(w=>h('li',{key:w.id,'data-recovery-evidence-week':w.id},'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+' · '+w.sessions.length+' completed workouts'))),
+                    h('details',{open:true},h('summary',null,'Reviewed exercise prescriptions'),
+                        h('ul',null,next.sessions.flatMap(s=>s.exercises.map(e=>h('li',{key:e.slotId,'data-recovery-exercise':e.slotId,
+                            'data-previous-sets':a.get(e.slotId)?.sets,'data-productive-sets':b.get(e.slotId)?.sets,'data-proposed-sets':e.sets,
+                            'data-proposed-rir':e.prescription.rir,'data-rest-seconds':e.prescription.restSeconds},
+                            exerciseName(e.exerciseId)+' · '+a.get(e.slotId)?.sets+' → '+e.sets+' sets · '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'))))),
+                    h('details',null,h('summary',null,'Direct muscle volume'),
+                        h('ul',null,next.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>{
+                            const old=prior.audit.ledgers.find(x=>x.id===t.id)?.actual??0,base=productive.audit.ledgers.find(x=>x.id===t.id)?.actual??0;
+                            return h('li',{key:t.id,'data-recovery-direct-dose':t.id,'data-previous-milli-sets':old,'data-productive-milli-sets':base,'data-proposed-milli-sets':t.actual},
+                                label(t.id.slice(7).replaceAll('_',' '))+': '+old/1000+' → '+t.actual/1000+' direct sets (productive baseline '+base/1000+')');
+                        }))));
+            })(),
             visibleSettings.proposal.transition?.coachMaintenanceRequest&&(()=>{
                 const proposed=visibleSettings.proposal.plan,weeks=planWeekHistory(proposed),next=weeks.at(-1),decision=next.coachMaintenanceDecision,
                     prior=weeks.find(w=>w.id===decision?.sourceWeekId);

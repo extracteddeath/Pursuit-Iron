@@ -1,0 +1,28 @@
+name: M3E mounted native recovery
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/native-recovery-browser-pilot.mjs'
+      - '.github/workflows/m3e-native-recovery-mounted.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-native-recovery-mounted-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  mounted-native-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Actual mounted native recovery review and execution
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_NATIVE_RECOVERY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

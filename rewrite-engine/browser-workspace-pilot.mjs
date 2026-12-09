@@ -3423,6 +3423,192 @@ export async function runBrowserWorkspacePilot(){
         const bp=bw.plans.find(p=>p.id===barPlanId),bn=calendarToday(bp,barDay).next,be=bp.weeks[0].sessions[0].exercises[0];
         const bb=await controller.reviewGymBinding({gymId:barGymId,slotId:be.slotId,exerciseId:be.exerciseId,equipmentInstanceId:'physical-bench'});
         check(bb.status==='gym_binding_ready'&&bb.binding.gymId===barGymId,'exact physical bar binding');
+        // Mounted initial top-set calibration and native finite wave append.
+        // Each uses a separately constructed real plan, exact registered stock,
+        // and scheduled runtime completions; no fabricated completed snapshots.
+        let mountedTopSetEvidence,nativeWaveAppendEvidence;
+        for(const mode of ['top-set','native-wave']){
+            const {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs'),dbName=REWRITE_WORKSPACE_DB+'-actual-'+mode;
+            const raw=JSON.stringify({schemaVersion:1,workspace:structuredClone(bw),fingerprint:await fingerprint(bw)});
+            await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
+                req.onupgradeneeded=()=>req.result.createObjectStore('workspace');req.onerror=()=>reject(req.error);
+                req.onsuccess=()=>{const db=req.result,tx=db.transaction('workspace','readwrite');tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('workspace').put(raw,'current');};});
+            const connections=new Set(),handles=new Set();
+            const openFork=async()=>{const handle=await openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>{
+                const req=indexedDB.open(dbName,version);req.addEventListener('success',()=>connections.add(req.result));return req;
+            }},ownership:owner});handles.add(handle);return handle;};
+            let fork=await openFork(),pc=createBrowserTrainingController(fork),primaryError;
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=Date.now()+30000;while(Date.now()<until){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-3500));};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            const change=(el,value)=>{const proto=el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+                Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));};
+            const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs'),{restoreWorkout:replayWorkout,workoutReceipts:readReceipts}=await import('./session-runtime.mjs');
+            const planId='mounted-'+mode,slotId=mode+':bench',gymId='mounted-'+mode+'-gym',equipmentInstanceId='mounted-'+mode+'-bench',attachmentId='none',
+                inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5};
+            let date=barDay,serial=0,clock=()=>({...barClock,wallMs:Date.parse(date+'T15:00Z')});
+            const makeUI=()=>createTrainingScreenSession(pc,{today:()=>date,clock,newId:()=>mode+'-'+(++serial)});
+            let ui=makeUI();
+            const mount=async page=>{
+                root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'isolated mounted acceptance unmount');
+                ui=makeUI();root.render(createElement(RewriteTrainingScreen,{key:mode+'-'+(++serial),session:ui}));
+                await wait(()=>host.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false','actual mounted screen settled');
+                await navigateTrainingPage(host,page);
+            };
+            const selectStock=async()=>{
+                (await wait(()=>button('Review workout'),'open mounted equipment')).click();
+                const area=()=>host.querySelector('[data-start-equipment-slot="'+slotId+'"]');
+                const gym=await wait(()=>{const e=area()?.querySelector('[data-start-equipment-field="Gym"]');return e&&!e.disabled&&[...e.options].some(o=>o.value===gymId)?e:null;},'exact gym choice');
+                change(gym,gymId);
+                return wait(()=>{const e=area(),input=[...(e?.querySelectorAll('input')??[])].find(i=>i.name===slotId&&!i.disabled);
+                    return e?.dataset.startEquipmentStatus==='gym_binding_ready'&&e.dataset.startEquipmentGym===gymId&&e.dataset.startEquipmentInstance===equipmentInstanceId&&input&&button('Review prescribed sets')?input:null;},'exact mounted equipment and calibration');
+            };
+            const finish=async()=>{
+                let w=await fork.read();const workoutId=w.activeWorkout.workoutId;
+                const apply=async(type,extra={})=>{const a=w.activeWorkout,result=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
+                    id:workoutId+':'+(a.revision+1),type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                    check(result.status==='training_ready',mode+' '+type+' '+JSON.stringify(result).slice(0,1800));w=await fork.read();};
+                for(const r of [...w.activeWorkout.rows])await apply('complete',{rowId:r.id,actual:{load:r.target.load,reps:r.target.reps+(r.target.amrap?4:0),rir:r.target.rir,unit:r.target.unit}});
+                await apply('finish');
+                const actual=w.finishedWorkouts.find(x=>x.workoutId===workoutId),replay=replayWorkout(actual),receipt=replay.status==='session_ready'?readReceipts(replay.state):null,
+                    stored=w.coachingReceipts.filter(x=>x.workoutId===workoutId);
+                check(replay.status==='session_ready'&&same(actual,replay.state)&&receipt?.status==='receipts_ready'&&stored.length===receipt.receipts.length&&stored.length>0&&receipt.receipts.every(r=>stored.some(x=>same(x,r))),mode+' exact actual receipts');
+                return workoutId;
+            };
+            try{
+                const construction=structuredClone(barConstruction),phase=construction.input.phases[0];
+                construction.preferences.name='Mounted '+mode;phase.id=mode;phase.phase='strength_accumulation';phase.weeks=mode==='top-set'?2:4;
+                Object.assign(phase.visits[0],{id:slotId,role:'primary_strength',restSeconds:240,
+                    ...(mode==='top-set'?{strengthStyle:'top_backoff',strengthExperience:'advanced'}:{percentage:{scheme:'531',tier:'t1'},loadingMode:'external_load',
+                        progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'BROWSER_PERCENTAGE_FIXTURE'}})});
+                const created=await pc.reviewPlan({operation:'create_program',expectedWorkspaceRevision:bw.revision,targetPolicyVersion:'rewrite-v1',newPlanId:planId,
+                    preferences:construction.preferences,construction,calendar:{},recordConstructionRecipe:true});
+                check(created.status==='operation_review',mode+' actual construction '+JSON.stringify(created).slice(0,3000));
+                check((await pc.acceptPlan(created,{accepted:true,fingerprint:created.approvalFingerprint},mode+'-create')).status==='transaction_committed',mode+' creation committed');
+                let w=await fork.read();
+                const gym={id:gymId,label:'Mounted verified stock',active:true,equipment:['barbell','bench','rack'],
+                    stocks:[{id:'verified-stock',label:'Half-pound stock',inventory}],movements:[{exerciseId:'barbell_bench',defaultId:equipmentInstanceId,
+                        variants:[{id:equipmentInstanceId,label:'Verified bench',active:true,stockId:'verified-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]}]};
+                const gymRequest={operationId:mode+'-register',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
+                    defaultGymId:w.gymRegistry.defaultGymId,gyms:[...w.gymRegistry.gyms,gym]};
+                const gr=await pc.reviewGyms(gymRequest);check(gr.status==='gym_registry_review',mode+' gym review');
+                check((await pc.saveGyms({request:gymRequest,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready',mode+' gym commit');
+                await ui.select(planId);w=await fork.read();
+                if(mode==='top-set'){
+                    const first=w,firstPlan=w.plans.find(p=>p.id===planId),firstSlot=firstPlan.weeks[0].sessions[0].exercises[0];
+                    check(firstSlot.prescription.strengthScheme?.kind==='top_backoff','actual ordinary top-backoff prescription retained');
+                    await mount('Home');
+                    let input=await selectStock();
+                    check(!!host.querySelector('[data-initial-top-set-calibration="'+slotId+'"]')&&input.value===''&&same(first,await fork.read()),'mounted initial top-set field blank and read only');
+                    (await wait(()=>button('Review prescribed sets'),'review missing top-set')).click();
+                    await wait(()=>host.textContent.includes('Complete Boundary Exposure Required')||host.textContent.toLowerCase().includes('complete boundary exposure required'),'missing initial basis refused');
+                    check(!button('Start reviewed workout')&&same(first,await fork.read()),'missing first top-set immutable');
+                    change(input,25);(await wait(()=>button('Review prescribed sets'),'review initial top-set')).click();
+                    await wait(()=>button('Start reviewed workout'),'actual reviewed initial top-set');
+                    check(same(first,await fork.read()),'first top-set review immutable');
+                    (await wait(()=>button('Start reviewed workout'),'confirm initial top-set')).click();
+                    await wait(()=>host.querySelector('[data-row-id]'),'first mounted workout issued');
+                    w=await fork.read();const loads=w.activeWorkout.rows.filter(r=>r.kind==='working').map(r=>r.target.load);
+                    check(same(loads,[25,22.5,22.5]),'exact mounted top and backoff loads');
+                    root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'unmount first top-set');
+                    const firstWorkout=await finish(),completed=await fork.read(),receipt=completed.coachingReceipts.find(r=>r.workoutId===firstWorkout);
+                    check(receipt?.strengthScheme?.kind==='top_backoff','actual initial top-set receipt');
+                    date=addCalendarDays(barDay,7);
+                    await mount('Home');input=await selectStock();
+                    check(input.value==='','next top-set does not prefill calibration');
+                    change(input,25);(await wait(()=>button('Review prescribed sets'),'attempt recalibration with history')).click();
+                    await wait(()=>host.textContent.toLowerCase().includes('approved top set basis required'),'existing history initial calibration refusal');
+                    check(!button('Start reviewed workout')&&same(completed,await fork.read()),'existing history cannot be overwritten');
+                    change(input,'');(await wait(()=>button('Review prescribed sets'),'review verified history with blank field')).click();
+                    await wait(()=>button('Start reviewed workout'),'history-driven progression review');
+                    const plan=completed.plans.find(p=>p.id===planId),entry=calendarToday(plan,date).next;
+                    const exact=await pc.reviewStart({expectedWorkspaceRevision:completed.revision,expectedPlanRevision:plan.revision,planId,sessionId:entry.id,
+                        workoutId:'top-history-reference',today:date,issuedAt:clock().wallMs,equipment:[{slotId,gymId,equipmentInstanceId,attachmentId,inventory}]});
+                    check(exact.status==='workout_start_review'&&exact.reviews.some(r=>r.slotId===slotId&&r.referenceId===receipt.receiptId)&&same(completed,await fork.read()),'blank canonical history reference');
+                    (await wait(()=>button('Start reviewed workout'),'confirm history-driven workout')).click();await wait(()=>host.querySelector('[data-row-id]'),'mounted history-driven issuance');
+                    w=await fork.read();check(same(w.activeWorkout.rows.filter(r=>r.kind==='working').map(r=>r.target.load),exact.rows.filter(r=>r.kind==='working').map(r=>r.target.load))&&
+                        same(w.finishedWorkouts,completed.finishedWorkouts)&&same(w.coachingReceipts,completed.coachingReceipts),'exact history-driven issuance');
+                    const cold=await openFork();try{check(same(w,await cold.read()),'top-set cold replay');}finally{cold.close();}
+                    mountedTopSetEvidence={actual:true,initialLoads:loads,missingRefused:true,historyRefused:true,blankHistory:true,actualIssuance:2,exactReceipts:true,coldReplay:true,historyUnchanged:true};
+                    console.log('M3E_INITIAL_TOP_SET_CALIBRATION',JSON.stringify(mountedTopSetEvidence));
+                }else{
+                    const early=await ui.readNativeWaveOptions({workspaceRevision:w.revision});
+                    check(early.status!=='native_wave_options_ready'&&same(w,await fork.read()),'uncompleted native wave refused');
+                    const available=await ui.readInitialPercentageOptions({workspaceRevision:w.revision}),scope=available.scopes[0],binding=scope?.bindings.find(b=>b.gymId===gymId);
+                    check(!!binding&&scope.slotId===slotId,'native wave exact initial basis options');
+                    const initial=await ui.reviewInitialPercentageBasis({workspaceRevision:w.revision,scopeId:scope.id,gymId,equipmentInstanceId,attachmentId,load:100});
+                    check(initial.status==='operation_review'&&(await ui.acceptPlanSettings({accepted:true,fingerprint:initial.approvalFingerprint})).status==='transaction_committed','native wave initial basis committed');
+                    const completedIds=[];
+                    for(let i=0;i<4;i++){
+                        date=addCalendarDays(barDay,i*7);w=await fork.read();
+                        const current=w.plans.find(p=>p.id===planId),entry=calendarToday(current,date).next;
+                        const review=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:current.revision,planId,sessionId:entry.id,
+                            workoutId:'native-wave-source-'+i,today:date,issuedAt:clock().wallMs,equipment:[{slotId,gymId,equipmentInstanceId,attachmentId,inventory}]});
+                        check(review.status==='workout_start_review'&&same(w,await fork.read()),'native actual predecessor preview '+JSON.stringify(review).slice(0,2000));
+                        check((await pc.start(review.request)).status==='training_ready','native predecessor issued');
+                        completedIds.push(await finish());
+                    }
+                    const before=await fork.read(),plan=before.plans.find(p=>p.id===planId);
+                    date=addCalendarDays(barDay,28);
+                    check(plan.weeks.length===4&&plan.weeks.every(w=>w.status==='completed'),'native exact completed wave boundary');
+                    await mount('Program');
+                    const opts=await pc.readNativeWaveOptions({workspaceRevision:before.revision,planId});
+                    check(opts.status==='native_wave_options_ready'&&same(opts.sourceWeeks,[1,2,3,4])&&opts.lifts.length===1&&opts.lifts[0].slotId===slotId&&opts.lifts[0].load===100&&same(before,await fork.read()),'native exact options '+JSON.stringify(opts).slice(0,2000));
+                    const args={workspaceRevision:before.revision,planId,choices:[{slotId,increment:5}],blockId:'native-wave-reference',basisRevision:'native-wave-basis-reference',asOf:clock().wallMs};
+                    const canonical=await pc.reviewNativeWaveAppend(args);
+                    check(canonical.status==='operation_review'&&canonical.proposal.transition.appendedWeekIds.length===4&&same(before,await fork.read()),'canonical native append '+JSON.stringify(canonical).slice(0,2500));
+                    check((await pc.reviewNativeWaveAppend({...args,choices:[]})).status!=='operation_review'&&
+                        (await pc.reviewNativeWaveAppend({...args,choices:[{slotId,increment:100}]})).status!=='operation_review'&&
+                        (await pc.reviewNativeWaveAppend({...args,workspaceRevision:before.revision-1})).status!=='operation_review'&&same(before,await fork.read()),'native incomplete, oversized and stale choices refused');
+                    (await wait(()=>button('Load completed 5/3/1 wave options'),'load actual native options')).click();
+                    const increment=await wait(()=>{const e=host.querySelector('[data-native-wave-increment="'+slotId+'"]');return e&&!e.disabled?e:null;},'native mounted increment');
+                    check(increment.value===''&&!button('Review next 5/3/1 wave'),'native explicit increment required');
+                    change(increment,100);(await wait(()=>button('Review next 5/3/1 wave'),'oversized native review')).click();
+                    await wait(()=>host.querySelector('[data-native-wave-refusal]'),'native mounted refusal');
+                    check(increment.value==='100'&&!button('Apply reviewed settings')&&same(before,await fork.read()),'native refusal retains draft and workspace');
+                    change(increment,5);
+                    const review=async()=>{(await wait(()=>button('Review next 5/3/1 wave'),'review native wave')).click();
+                        return wait(()=>host.querySelector('[data-native-wave-review]'),'actual four-week native review');};
+                    const panel=await review(),approved=canonical.proposal.plan.trainingMaxBases.at(-1);
+                    check(same([...panel.querySelectorAll('[data-native-wave-week]')].map(e=>Number(e.dataset.nativeWaveWeek)),[5,6,7,8])&&
+                        panel.querySelector('[data-native-wave-reviewed-basis="'+slotId+'"]')?.textContent.includes(String(approved.load)+' lb')&&
+                        panel.querySelectorAll('[data-reviewed-percentage-protocol="531"]').length===4&&same(before,await fork.read()),'exact mounted appended weeks and basis');
+                    (await wait(()=>button('Cancel review'),'cancel native wave')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'native cancellation settled');
+                    check(same(before,await fork.read()),'native cancel immutable');
+                    await review();(await wait(()=>button('Apply reviewed settings'),'commit native append')).click();
+                    await wait(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]'),'native append committed');
+                    const saved=await fork.read(),appended=saved.plans.find(p=>p.id===planId);
+                    check(appended.weeks.length===8&&same(appended.weeks.slice(0,4),plan.weeks)&&
+                        same(appended.weeks.slice(4).map(w=>[w.audit.status,w.audit.workingSets]),canonical.proposal.plan.weeks.slice(4).map(w=>[w.audit.status,w.audit.workingSets]))&&
+                        appended.trainingMaxBases.length===2&&same(appended.trainingMaxBases[0],plan.trainingMaxBases[0])&&appended.trainingMaxBases[1].load===approved.load&&
+                        same(saved.finishedWorkouts,before.finishedWorkouts)&&same(saved.coachingReceipts,before.coachingReceipts),'native durable exact append and history');
+                    const cold=await openFork();try{check(same(saved,await cold.read()),'native append cold replay');}finally{cold.close();}
+                    (await wait(()=>button('Undo last settings change'),'undo native wave')).click();
+                    await wait(()=>!button('Undo last settings change')&&button('Load completed 5/3/1 wave options'),'native undo settled');
+                    const undone=await fork.read(),restored=undone.plans.find(p=>p.id===planId);
+                    check(same(restored.weeks,plan.weeks)&&same(restored.calendar,plan.calendar)&&same(restored.trainingMaxBases,plan.trainingMaxBases)&&same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'native exact undo');
+                    const again=await ui.reviewNativeWaveAppend({workspaceRevision:undone.revision,choices:[{slotId,increment:5}]});
+                    check(again.status==='operation_review'&&(await ui.acceptPlanSettings({accepted:true,fingerprint:again.approvalFingerprint})).status==='transaction_committed','native exact reviewed reapplication');
+                    w=await fork.read();const ready=w.plans.find(p=>p.id===planId),entry=calendarToday(ready,date).next,week=ready.weeks[4],row=week.sessions[0].exercises[0];
+                    const {reviewProtocolLoads}=await import('./percentage-prescription.mjs'),expected=reviewProtocolLoads({protocol:row.prescription.percentageProtocol,basis:ready.trainingMaxBases[1],identity:ready.trainingMaxBases[1].identity,inventory,planId,asOf:clock().wallMs});
+                    const next=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:ready.revision,planId,sessionId:entry.id,
+                        workoutId:'native-wave-next',today:date,issuedAt:clock().wallMs,equipment:[{slotId,gymId,equipmentInstanceId,attachmentId,inventory}]});
+                    check(expected.status==='progression_review'&&next.status==='workout_start_review'&&same(next.rows.filter(r=>r.kind==='working').map(r=>r.target.load),expected.targets.map(t=>t.load))&&same(w,await fork.read()),'exact native next issuance review');
+                    check((await pc.start(next.request)).status==='training_ready','native actual next wave issued');w=await fork.read();
+                    check(same(w.activeWorkout.issuance.exercises[0].percentageBasis,ready.trainingMaxBases[1])&&same(w.finishedWorkouts,before.finishedWorkouts)&&same(w.coachingReceipts,before.coachingReceipts),'native exact issued basis and immutable receipts');
+                    const nextCold=await openFork();try{check(same(w,await nextCold.read()),'native next issuance cold replay');}finally{nextCold.close();}
+                    nativeWaveAppendEvidence={actual:true,completedIds,exactReceipts:true,exactEquipment:true,missingRefused:true,oversizedRefused:true,staleRefused:true,
+                        draftRetained:true,appendedWeeks:[5,6,7,8],previous:100,next:approved.load,cancel:true,commit:true,undo:true,reapply:true,actualIssuance:true,coldReplay:true,historyUnchanged:true};
+                    console.log('M3E_NATIVE_531_WAVE_APPEND',JSON.stringify(nativeWaveAppendEvidence));
+                }
+                check(same(bw,await store.read()),mode+' fork retains original workspace');
+            }catch(error){primaryError=error;console.error('M3E_MOUNTED_WAVE_OR_TOP_PRIMARY_ERROR',mode,error?.stack??String(error));throw error;}
+            finally{
+                root.unmount();host.remove();for(const handle of handles)handle.close();for(const connection of connections)connection.close();
+                try{await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('mounted fork cleanup timeout')),10000),req=indexedDB.deleteDatabase(dbName);
+                    req.onsuccess=()=>{clearTimeout(timer);resolve();};req.onerror=()=>{clearTimeout(timer);reject(req.error);};});}catch(error){if(!primaryError)throw error;}
+            }
+        }
         // Separate browser fixture: construct a real peak block and exercise
         // metadata, explicit timing acknowledgement and actual scheduled issuance.
         let peakEventEvidence;
@@ -5190,7 +5376,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_PERCENTAGE_RECALIBRATION:percentageRecalibrationEvidence,M3E_PERCENTAGE_HARD_RECOVERY:percentageHardRecoveryEvidence,M3E_SHARED_PERCENTAGE_BASIS:sharedPercentageEvidence,M3E_SHARED_PERCENTAGE_RECOVERY:sharedRecoveryEvidence,M3E_PROTOCOL_RENEWAL:otherProtocolEvidence,M3E_PERCENTAGE_BUILDER:percentageBuilderEvidence,M3E_STAGED_PERCENTAGE_BUILDER:stagedPercentageBuilderEvidence,M3E_BUILDER_REVIEW_REFUSAL:builderRefusalEvidence,M3E_LINKED_PERCENTAGE_BUILDER:linkedBuilderEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_INITIAL_TOP_SET_CALIBRATION:mountedTopSetEvidence,M3E_NATIVE_531_WAVE_APPEND:nativeWaveAppendEvidence,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_PERCENTAGE_RECALIBRATION:percentageRecalibrationEvidence,M3E_PERCENTAGE_HARD_RECOVERY:percentageHardRecoveryEvidence,M3E_SHARED_PERCENTAGE_BASIS:sharedPercentageEvidence,M3E_SHARED_PERCENTAGE_RECOVERY:sharedRecoveryEvidence,M3E_PROTOCOL_RENEWAL:otherProtocolEvidence,M3E_PERCENTAGE_BUILDER:percentageBuilderEvidence,M3E_STAGED_PERCENTAGE_BUILDER:stagedPercentageBuilderEvidence,M3E_BUILDER_REVIEW_REFUSAL:builderRefusalEvidence,M3E_LINKED_PERCENTAGE_BUILDER:linkedBuilderEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

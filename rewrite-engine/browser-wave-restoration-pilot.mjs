@@ -11,7 +11,7 @@ export async function runMountedWaveRestoration(fixture){
     const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
     const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),check=(v,m)=>{if(!v)throw Error(m);};
-    const {workspace:source,request,expected,expectedWorking,postPeak=false}=fixture;
+    const {workspace:source,request,expected,expectedWorking,postPeak=false,crossCycle=false}=fixture;
     check(!source.activeWorkout&&!source.legacyPercentageShadow&&expected.length>0,'actual native completed fixture');
     const plan=source.plans.find(p=>p.id===request.planId),entry=plan.calendar.entries.find(e=>e.id===request.sessionId);
     const visit=plan.weeks.find(w=>w.id===entry.weekId).sessions.find(s=>s.dayId===entry.dayId);
@@ -20,7 +20,7 @@ export async function runMountedWaveRestoration(fixture){
         return replay.status==='session_ready'&&same(replay.state,snap)&&workoutReceipts(replay.state).receipts.some(x=>x.receiptId===e.receiptId);
     })),'actual replayed productive and recovery sources');
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
-    const dbName=REWRITE_WORKSPACE_DB+(postPeak?'-mounted-post-peak-restoration':'-mounted-wave-restoration'),handles=new Set(),connections=new Set();
+    const dbName=REWRITE_WORKSPACE_DB+(crossCycle?'-mounted-cross-peak-restoration':postPeak?'-mounted-post-peak-restoration':'-mounted-wave-restoration'),handles=new Set(),connections=new Set();
     let store,root;
     try{
         const raw=JSON.stringify({schemaVersion:1,workspace:source,fingerprint:await fingerprint(source)});
@@ -101,11 +101,16 @@ export async function runMountedWaveRestoration(fixture){
         })&&same(before,await store.read()),'exact mounted sources, equipment and productive targets');
         if(postPeak){
             check(panel.textContent.includes('Peak taper loads do not replace your productive baseline')&&
-                panel.textContent.includes('I approve these reviewed post-peak targets.')&&
+                panel.textContent.includes(crossCycle?'I approve these reviewed targets from my previous cycle.':'I approve these reviewed post-peak targets.')&&
                 cards.every(c=>c.textContent.includes('Peak taper workout'))&&
                 expected.some(r=>r.reason==='RESTORE_PRE_PEAK_STRENGTH_CAPACITY')&&
                 expected.some(r=>r.reason==='RESTORE_PRE_PEAK_ACCESSORY_BASELINE'),'truthful mounted strength and accessory post-peak wording');
         }
+        if(crossCycle)check(expected.every(r=>{
+            const card=cards.find(x=>x.dataset.waveRestorationSlot===r.slotId),e=card?.querySelector('[data-restoration-source-plan]');
+            return e?.dataset.restorationSourcePlan===r.crossPlan.sourcePlanId&&e.dataset.restorationDestinationPlan===r.crossPlan.destinationPlanId&&
+                e.textContent.includes(reference.waveRestorationLabels[r.slotId].sourcePlan)&&e.textContent.includes(reference.waveRestorationLabels[r.slotId].destinationPlan);
+        }),'exact named source and destination cycle disclosure');
         const start=()=>button('Start reviewed workout',false),ack=panel.querySelector('[data-wave-restoration-acknowledgement]');
         check(start()?.disabled&&ack&&!ack.checked,'start locked before consent');
         check((await ui.acceptStart()).reason==='EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED','missing consent refused');
@@ -126,7 +131,7 @@ export async function runMountedWaveRestoration(fixture){
             await globalThis.captureWaveRestoration?.(name);
         };
         check(getComputedStyle(pane).overflowY==='auto','production scroll styling loaded');
-        const capturePrefix=postPeak?'native-post-peak':'native-wave-restoration';
+        const capturePrefix=crossCycle?'native-cross-peak':postPeak?'native-post-peak':'native-wave-restoration';
         await reveal(panel.querySelector('h3'),capturePrefix+'-review');
         const evidenceDetails=cards[0].querySelector('details');
         evidenceDetails.open=true;for(const e of evidenceDetails.querySelectorAll('details'))e.open=true;
@@ -153,7 +158,7 @@ export async function runMountedWaveRestoration(fixture){
             receipts.every(r=>w.coachingReceipts.some(x=>same(x,r)))&&same(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts)&&
             same(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'exact completed receipts and immutable predecessors');
         const cold=await open();try{check(same(w,await cold.read()),'completed cold replay');}finally{cold.close();}
-        return {actual:true,...(postPeak?{postPeak:true,exactPostPeakWording:true}:{}),sourceWorkouts:source.finishedWorkouts.length,restoredSlots:expected.length,exactSources:true,exactEquipment:true,exactTargets:true,registeredLabels:true,compactTargets:true,
+        return {actual:true,...(postPeak?{postPeak:true,exactPostPeakWording:true}:{}),...(crossCycle?{crossCycle:true,exactCycleDisclosure:true}:{}),sourceWorkouts:source.finishedWorkouts.length,restoredSlots:expected.length,exactSources:true,exactEquipment:true,exactTargets:true,registeredLabels:true,compactTargets:true,
             missingRefused:true,wrongRefused:true,revocation:true,actualIssuance:true,actualCompletion:true,exactReceipts:true,coldReplay:true,historyUnchanged:true};
     }finally{
         root?.unmount();for(const h of handles)h.close();for(const c of connections)c.close();owner.release();

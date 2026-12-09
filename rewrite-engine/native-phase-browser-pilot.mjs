@@ -34,7 +34,7 @@ const assert={equal:(a,b,m)=>check(a===b,m??JSON.stringify({a,b})),deepEqual:(a,
 export async function runNativePhaseBrowserPilot(){
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
-    let store,host,root,w,ordinal=0,lastCompletion=0,serial=0,postPeakReview=null,postPeakFixture=null,chainResult;
+    let store,host,root,w,ordinal=0,lastCompletion=0,serial=0,postPeakReview=null,postPeakFixture=null,crossPeakSource=null,chainResult;
     const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'phase workspace CAS');
     const wait=async(fn,m)=>{const end=performance.now()+60000;while(performance.now()<end){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(m+' '+host?.querySelector('main')?.innerText.slice(0,3000));};
     const click=async title=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled),title)).click();
@@ -172,6 +172,7 @@ export async function runNativePhaseBrowserPilot(){
             while(w.plans[0].calendar.entries.some(e=>e.status==='planned'))await finishNext();
             const prior=await store.read(),p=prior.plans[0],at=lastCompletion+1000;
             check(prior.finishedWorkouts.length===predecessorCount&&p.weeks.every(x=>x.status==='completed'),'complete actual predecessor block '+nextPhase);
+            if(nextPhase==='hypertrophy_accumulation')crossPeakSource=structuredClone(prior);
             const canonical=await deriveBrowserRenewalInputs(p,EXERCISES,'independent-phase-'+nextPhase);
             check(canonical.status==='renewal_inputs_ready','canonical continuation inputs '+nextPhase);
             const proposal=await reviewContinuousRenewal(prior,{planId:p.id,expectedWorkspaceRevision:prior.revision,expectedPlanRevision:p.revision,
@@ -252,5 +253,45 @@ export async function runNativePhaseBrowserPilot(){
     const {runMountedWaveRestoration}=await import('./browser-wave-restoration-pilot.mjs');
     const mounted=await runMountedWaveRestoration(postPeakFixture);
     check(mounted.actual&&mounted.postPeak&&mounted.actualCompletion&&mounted.sourceWorkouts===45&&mounted.restoredSlots===postPeakReview.slots,'full mounted post-peak acceptance');
-    return {...chainResult,mountedPostPeak:mounted};
+    // A different new Guided/Endless cycle must not inherit taper loads.
+    // Use the identical real 45-workout source *before* its phase renewal,
+    // then construct a distinct plan through the real reviewed constructor.
+    check(crossPeakSource?.finishedWorkouts.length===45&&crossPeakSource.plans[0].weeks.every(w=>w.status==='completed'),'completed source cycle');
+    const raw=input(),prefs={...preferences,experience:raw.athlete.experience,volumeApproach:raw.athlete.volumeApproach,name:'Next Guided cycle'};
+    const creation=await reviewPlanOperation(crossPeakSource,{operation:'create_continuous',expectedWorkspaceRevision:crossPeakSource.revision,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p2',preferences:prefs,configuration:continuousPreset('guided').configuration,
+        construction:{kind:'automatic',preferences:prefs,input:raw},calendar:{mode:'flexible'},recordConstructionRecipe:true});
+    check(creation.status==='operation_review','actual next cycle creation '+JSON.stringify(creation).slice(0,2000));
+    const made=await applyPlanOperation(crossPeakSource,creation,{accepted:true,fingerprint:creation.approvalFingerprint});
+    check(made.status==='operation_applied_for_persistence','actual next cycle commit');
+    const cw=made.workspace,source=cw.plans.find(p=>p.id==='p1'),dest=cw.plans.find(p=>p.id==='p2'),
+        entry=dest.calendar.entries.find(e=>e.status==='planned'),session=dest.weeks.find(w=>w.id===entry.weekId).sessions.find(s=>s.dayId===entry.dayId);
+    check(same(source,crossPeakSource.plans[0])&&same(cw.finishedWorkouts,crossPeakSource.finishedWorkouts)&&same(cw.coachingReceipts,crossPeakSource.coachingReceipts),'new Guided cycle preserves actual source');
+    const req={...structuredClone(postPeakFixture.request),expectedWorkspaceRevision:cw.revision,expectedPlanRevision:dest.revision,planId:dest.id,sessionId:entry.id,workoutId:'cross-peak-start',
+        equipment:session.exercises.map(e=>{
+            const old=postPeakFixture.request.equipment.find(b=>b.slotId===e.slotId&&b.equipmentInstanceId===e.exerciseId);
+            check(old,'exact destination stock');return structuredClone(old);
+        })};
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(cw)});
+    const missing=startScheduledWorkout(cw,req);
+    check(missing.reason?.startsWith('POST_PEAK_')&&missing.detail.sourcePlanId===source.id,'distinct-cycle missing approval refused');
+    const review=await controller.reviewStart(req);
+    check(review.status==='workout_start_review'&&review.waveRestorationReviews?.length===8,'exact distinct-cycle preview '+JSON.stringify(review).slice(0,2200));
+    const expected=review.waveRestorationReviews;
+    for(const r of expected){
+        check(r.crossPlan?.sourcePlanId===source.id&&r.crossPlan.destinationPlanId===dest.id&&r.crossPlan.sourcePlanRevision===source.revision&&
+            r.crossPlan.destinationPlanRevision===dest.revision&&r.crossPlan.destinationWeekId===entry.weekId&&r.crossPlan.destinationDayId===entry.dayId,
+            'exact distinct-cycle binding');
+    }
+    for(const field of ['sourcePlanRevision','destinationPlanRevision','destinationWeekId','destinationDayId','destinationContext','destinationScheme','inventory']){
+        const bad=structuredClone(review.request),b=bad.equipment.find(b=>b.slotId===missing.detail.slotId);
+        b.restoration[field]='tampered';
+        check(startScheduledWorkout(cw,bad).reason===missing.reason,'wrong cross-cycle '+field+' refused');
+    }
+    const issued=startScheduledWorkout(cw,review.request);
+    check(issued.status==='training_ready'&&same(issued.workspace.activeWorkout.issuance,review.issuance),'exact distinct-cycle reviewed issuance');
+    const crossFixture={workspace:cw,request:req,expected,expectedWorking:review.rows.filter(r=>r.kind==='working').map(r=>({identity:r.identity,target:r.target})),postPeak:true,crossCycle:true};
+    const cross=await runMountedWaveRestoration(crossFixture);
+    check(cross.actual&&cross.crossCycle&&cross.actualCompletion&&cross.sourceWorkouts===45&&cross.restoredSlots===8,'actual Guided cross-cycle mounted return');
+    return {...chainResult,mountedPostPeak:mounted,mountedCrossPeak:cross};
 }

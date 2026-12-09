@@ -65,6 +65,8 @@ try{
             assert.equal(result.actualChainWorkouts,46);assert.equal(result.mountedPostPeak.actual,true);
             assert.equal(result.mountedPostPeak.sourceWorkouts,45);assert.equal(result.mountedPostPeak.restoredSlots,8);
             assert.equal(result.mountedPostPeak.revocation,true);assert.equal(result.mountedPostPeak.actualCompletion,true);
+            assert.equal(result.mountedCrossPeak.crossCycle,true);assert.equal(result.mountedCrossPeak.actualCompletion,true);
+            assert.equal(result.mountedCrossPeak.sourceWorkouts,45);assert.equal(result.mountedCrossPeak.restoredSlots,8);
             assert.equal(result.actual,true);assert.equal(result.actualPredecessors,20);assert.equal(result.actualDestinationWorkouts,1);
             assert.deepEqual(result.destinationSets,[127,139,145]);assert.deepEqual(result.operations,['Optimize','Refresh']);
             assert.equal(result.coldReplay,true);console.log('M3E_NATIVE_PHASE_RECONSTRUCTION',JSON.stringify(result));

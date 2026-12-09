@@ -1090,7 +1090,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     reviewedManual.add(slotId);
                     binding.manualPrescription={accepted:true,targets:clone(manual.targets),review:clone(reviewed)};
                 }else if(r.reason==='ACCESSORY_RESTORATION_APPROVAL_REQUIRED'||
-                    (['POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED','POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED'].includes(r.reason)&&r.detail?.sourcePlanId===undefined)){
+                    ['POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED','POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED'].includes(r.reason)){
                     // Native mixed-wave or same-plan post-peak recovery has
                     // verified both replayed receipt IDs. Re-enter the same
                     // canonical issuer for a read-only preview; no consent
@@ -1101,8 +1101,25 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     const recovery=(w.coachingReceipts??[]).find(x=>x.receiptId===recoveryReceiptId),
                         productive=(w.coachingReceipts??[]).find(x=>x.receiptId===productiveReceiptId);
                     if(!recovery||!productive)break;
-                    reviewedRestoration.add(slotId);binding.restoration={approved:true,recoveryReceiptId,productiveReceiptId};
-                    waveRestorations.push({slotId,recoveryReceiptId,productiveReceiptId,recovery:clone(recovery),productive:clone(productive)});
+                    let crossPlan;
+                    if(r.detail.sourcePlanId!==undefined){
+                        // The canonical cross-cycle boundary binds both plan revisions,
+                        // destination visit, context, scheme and inventory. Preserve
+                        // every field, never collapse it to two receipt IDs.
+                        const {sourcePlanId,sourcePlanRevision,destinationPlanId,destinationPlanRevision,
+                            destinationWeekId,destinationDayId,destinationContext,destinationScheme,inventory}=r.detail;
+                        const source=w.plans.find(p=>p.id===sourcePlanId),destination=w.plans.find(p=>p.id===destinationPlanId),
+                            entry=destination?.calendar?.entries.find(e=>e.id===request.sessionId);
+                        if(!source||!destination||sourcePlanId===destinationPlanId||destinationPlanId!==request.planId||
+                            source.revision!==sourcePlanRevision||destination.revision!==destinationPlanRevision||
+                            entry?.weekId!==destinationWeekId||entry?.dayId!==destinationDayId||
+                            recovery.planId!==sourcePlanId||productive.planId!==sourcePlanId||!destinationContext||
+                            destinationScheme===undefined||inventory===undefined)break;
+                        crossPlan=clone({sourcePlanId,sourcePlanRevision,destinationPlanId,destinationPlanRevision,
+                            destinationWeekId,destinationDayId,destinationContext,destinationScheme,inventory});
+                    }
+                    reviewedRestoration.add(slotId);binding.restoration={approved:true,recoveryReceiptId,productiveReceiptId,...crossPlan};
+                    waveRestorations.push({slotId,recoveryReceiptId,productiveReceiptId,recovery:clone(recovery),productive:clone(productive),...(crossPlan?{crossPlan}:{})});
                 }else if(r.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
                     if(reviewedRestoration.has(slotId)||binding.restoration!==undefined||restoration?.approved!==true||
                         reviewed?.status!=='progression_review'||reviewed.referenceId!==restoration.productiveReceiptId)break;
@@ -1128,14 +1145,20 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     sets:q.sets.map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))});
                 return {slotId:x.slotId,identity:clone(exercise.identity),unit:exercise.unit,
                     recovery:summarize(x.recovery),productive:summarize(x.productive),
-                    targets:clone(exercise.targets.filter(t=>t.kind==='working')),reason:receipt.reason};
+                    targets:clone(exercise.targets.filter(t=>t.kind==='working')),reason:receipt.reason,...(x.crossPlan?{crossPlan:x.crossPlan}:{})};
             });
             if(waveRestorationReviews.some(x=>!x))return refused('EXACT_WAVE_RESTORATION_PREVIEW_REQUIRED');
             // Labels are presentation-only; exact identities, sources and
             // targets in the approval object are deliberately unchanged.
             const waveRestorationLabels=Object.fromEntries(waveRestorationReviews.map(x=>{
                 const binding=reviewGymBinding(w,x.identity);
-                return [x.slotId,binding.status==='gym_binding_ready'?{gym:binding.gymLabel,equipment:binding.equipmentLabel}:null];
+                const names=binding.status==='gym_binding_ready'?{gym:binding.gymLabel,equipment:binding.equipmentLabel}:null;
+                if(x.crossPlan){
+                    const source=w.plans.find(p=>p.id===x.crossPlan.sourcePlanId),destination=w.plans.find(p=>p.id===x.crossPlan.destinationPlanId);
+                    return [x.slotId,{...names,sourcePlan:source.preferences?.name??source.name??source.id,
+                        destinationPlan:destination.preferences?.name??destination.name??destination.id}];
+                }
+                return [x.slotId,names];
             }));
             return {status:'workout_start_review',workspaceRevision:w.revision,
                 ...(waveRestorationReviews.length?{waveRestorationReviews,waveRestorationLabels}:{}),

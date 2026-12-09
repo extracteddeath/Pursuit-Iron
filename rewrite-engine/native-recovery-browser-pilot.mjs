@@ -7,6 +7,7 @@ import {calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {construction,preferences,accept,completeVolumeFixtureWorkout} from './volume-experiment-pilot.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
+import {visitPrescription} from './prescription-policy.mjs';
 import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createAppStorageOwnership} from '../modules/app-storage-ownership.js';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -74,8 +75,18 @@ export async function runNativeRecoveryBrowserPilot(){
                     same([...panel.querySelectorAll('[data-recovery-evidence-week]')].map(n=>n.dataset.recoveryEvidenceWeek),evidence.map(w=>w.id)),'exact evidence and baseline disclosure');
                 const rows=[...panel.querySelectorAll('[data-recovery-exercise]')];
                 check(rows.length===2&&rows.every(n=>{const id=n.dataset.recoveryExercise,a=prior.sessions[0].exercises.find(e=>e.slotId===id),b=productive.sessions[0].exercises.find(e=>e.slotId===id);
-                    return a&&b&&Number(n.dataset.previousSets)===a.sets&&Number(n.dataset.productiveSets)===b.sets&&Number(n.dataset.proposedSets)===(restoring?4:2)&&
-                        Number(n.dataset.restSeconds)===b.prescription.restSeconds&&Number(n.dataset.proposedRir)===(restoring?b.prescription.rir:5);}), 'exact dose/effort/rest');
+                    if(!a||!b)return false;
+                    // New productive blocks use the opening-week effort
+                    // curve, not the prior block's terminal effort target.
+                    const compiled=visitPrescription(EXERCISES.find(e=>e.id===b.exerciseId),b.prescription.role,
+                        restoring?productive.phase:'recovery',1,1,b.prescription.effortContext);
+                    return compiled&&Number(n.dataset.previousSets)===a.sets&&Number(n.dataset.productiveSets)===b.sets&&Number(n.dataset.proposedSets)===(restoring?4:2)&&
+                        Number(n.dataset.restSeconds)===compiled.restSeconds&&Number(n.dataset.proposedRir)===compiled.rir&&
+                        Number(n.dataset.productiveRir)===b.prescription.rir&&Number(n.dataset.previousRir)===a.prescription.rir&&
+                        same([Number(n.dataset.repMin),Number(n.dataset.repMax)],compiled.reps)&&
+                        Number(n.dataset.proposedRir)===(restoring?2:5)&&(!restoring||b.prescription.rir===0);}), 
+                    'exact dose/effort/rest '+action+' '+JSON.stringify(rows.map(n=>({...n.dataset}))));
+                if(restoring)check(panel.querySelector('[data-recovery-effort-reset]')?.textContent.includes('opening-week effort'),'explicit productive effort reset');
                 const dose=[...panel.querySelectorAll('[data-recovery-direct-dose]')];
                 check(dose.length===productive.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length&&dose.every(n=>{const id=n.dataset.recoveryDirectDose,b=productive.audit.ledgers.find(t=>t.id===id).actual,a=prior.audit.ledgers.find(t=>t.id===id).actual;
                     return Number(n.dataset.previousMilliSets)===a&&Number(n.dataset.productiveMilliSets)===b&&Number(n.dataset.proposedMilliSets)===(restoring?b:b/2);})&&same(before,await store.read()),'exact direct dose/read only');
@@ -106,7 +117,7 @@ export async function runNativeRecoveryBrowserPilot(){
         }
         check(final.finishedWorkouts.length===4&&same(final.plans[0].weeks.map(w=>w.audit.workingSets),[8,8,4,8]),'complete native recovery chain');
         return {actual:true,actualWorkouts:4,workingSets:[8,8,4,8],bothDecisions:true,exactProductiveBaseline:true,exactExerciseDisclosure:true,
-            exactDirectDoseDisclosure:true,bothEvidenceWindows:true,actualCoachReview:true,cancel:true,commit:true,operations,exactScope:true,
+            exactDirectDoseDisclosure:true,productiveEffortResetDisclosed:true,bothEvidenceWindows:true,actualCoachReview:true,cancel:true,commit:true,operations,exactScope:true,
             exactRecipe:true,actualRecoveryLoads:true,actualRestoredIssuance:true,historyUnchanged:true,coldReplay:true};
     }finally{unmount();store?.close();owner.release();}
 }

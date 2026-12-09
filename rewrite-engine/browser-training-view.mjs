@@ -4962,12 +4962,17 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,restoring?'Return to the productive baseline, not the reduced recovery workload.':'Temporarily reduce training stress. Your productive baseline is retained.'),
                     h('p',{'data-recovery-working-sets':true},prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
                     h('p',{'data-recovery-productive-baseline':productive.id},'Productive baseline: Week '+productive.absoluteWeek+' · '+productive.audit.workingSets+' working sets'),
+                    restoring&&next.sessions.some(s=>s.exercises.some(e=>b.get(e.slotId)?.prescription.rir!==e.prescription.rir))&&
+                        h('p',{'data-recovery-effort-reset':true},'Productive volume returns, with opening-week effort targets for the new block. Prior effort targets are shown below.'),
                     h('ul',null,evidence.map(w=>h('li',{key:w.id,'data-recovery-evidence-week':w.id},'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+' · '+w.sessions.length+' completed workouts'))),
                     h('details',{open:true},h('summary',null,'Reviewed exercise prescriptions'),
                         h('ul',null,next.sessions.flatMap(s=>s.exercises.map(e=>h('li',{key:e.slotId,'data-recovery-exercise':e.slotId,
                             'data-previous-sets':a.get(e.slotId)?.sets,'data-productive-sets':b.get(e.slotId)?.sets,'data-proposed-sets':e.sets,
-                            'data-proposed-rir':e.prescription.rir,'data-rest-seconds':e.prescription.restSeconds},
-                            exerciseName(e.exerciseId)+' · '+a.get(e.slotId)?.sets+' → '+e.sets+' sets · '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'))))),
+                            'data-proposed-rir':e.prescription.rir,'data-rest-seconds':e.prescription.restSeconds,
+                            'data-previous-rir':a.get(e.slotId)?.prescription.rir,'data-productive-rir':b.get(e.slotId)?.prescription.rir,
+                            'data-rep-min':e.prescription.reps[0],'data-rep-max':e.prescription.reps[1]},
+                            exerciseName(e.exerciseId)+' · '+a.get(e.slotId)?.sets+' → '+e.sets+' sets · '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+a.get(e.slotId)?.prescription.rir+' → '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'+
+                            (restoring?' · Previous productive effort: '+b.get(e.slotId)?.prescription.rir+' RIR':''))))),
                     h('details',null,h('summary',null,'Direct muscle volume'),
                         h('ul',null,next.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>{
                             const old=prior.audit.ledgers.find(x=>x.id===t.id)?.actual??0,base=productive.audit.ledgers.find(x=>x.id===t.id)?.actual??0;

@@ -2831,6 +2831,7 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
         h('p',{className:'wpb-rewrite-support'},'The observed average covers complete verified weeks in this block, not a prediction of recovery.'),
         action('Review training evidence',()=>onCompare(week?.blockId?[week.blockId]:undefined),busy||!week,'tonal'),
         h('h3',null,'Next action'),
+        plan.futureBlockIntent&&h('p',{'data-coach-future-draft-status':boundary?'boundary':'waiting'},boundary&&!active?'Saved future preferences are ready for a separate training review below.':'Saved future preferences will be reviewed after the current block. They are not active.'),
         h('p',null,active?'Resume the active workout before reviewing future programming.':boundary?'Review the next training block before continuing.':next?'Continue '+sessionName(next.session)+' in week '+next.absoluteWeek+'.':'Review your training schedule.'),
         active?action('Resume workout',onWorkout,busy,'primary'):!boundary&&action('View training plan',onPlan,busy,'primary'),
         action('Program management',onProgram,busy,'text'));
@@ -2865,7 +2866,7 @@ function CoachPreferenceSummary({plan,coaching=true}){
 }
 const futureFieldLabel={minutes:'Maximum minutes per workout',barbellCap:'Maximum barbell exercises per day',maxVisits:'Maximum exercises per workout',allowBodyweight:'Allow bodyweight exercises',excludedExerciseIds:'Excluded exercises'};
 const futureValueText=v=>typeof v==='boolean'?(v?'Allowed':'Not allowed'):Array.isArray(v)?(v.length?v.map(exerciseName).join(', '):'None'):String(v);
-function FutureIntentEditor({plan,busy,onReview,onBoundary}){
+function FutureIntentEditor({plan,busy,onReview}){
     const draft=plan.futureBlockIntent,recipe=plan.constructionRecipe;
     const [minutes,setMinutes]=useState(String(draft?.proposed.minutes??''));
     const [barbellCap,setBarbellCap]=useState(String(draft?.proposed.barbellCap??''));
@@ -2899,7 +2900,7 @@ function FutureIntentEditor({plan,busy,onReview,onBoundary}){
             h('h3',null,'Saved draft — not active'),
             h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(draft.proposed).map(([k,n])=>h('div',{key:k},h('dt',null,futureFieldLabel[k]),h('dd',null,futureValueText(draft.before[k])+' → '+futureValueText(n))))),
             action('Review discarding draft',()=>onReview({kind:'future_intent',futureIntent:{action:'discard_draft'}}),busy,'tonal'),
-            plan.weeks.every(w=>w.status==='completed')&&action('Review future training limits',onBoundary,busy,'primary')),
+            h('p',{className:'wpb-rewrite-support'},plan.weeks.every(w=>w.status==='completed')?'Review this saved draft in Next training block above.':'Finish the current block before reviewing these saved changes.')),
         legacyBlocked?h('p',null,'Review the saved legacy next round before changing its future intent.'):
         !recipe?h('p',null,'A verified construction recipe is required before editing.'):
         h('form',{onSubmit:e=>{e.preventDefault();if(valid)onReview({kind:'future_intent',futureIntent:{action:'save_draft',...localProposed}});}},
@@ -4466,7 +4467,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setSettingsReview(null);
         return run(()=>session.reviewFutureIntentBoundary({workspaceRevision:screen.workspaceRevision}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
-            else setMessage(label(result.reason??'Future training requires review'));
+            else{
+                const reasons={FUTURE_INTENT_DEFERRED_FOR_COACH_REVIEW:'Review the next training block first. Your training evidence requires a separate coaching decision; the saved draft has not been applied.',FUTURE_INTENT_DEFERRED_FOR_VOLUME_EXPERIMENT:'Review the active volume experiment before applying future limits. The saved draft is unchanged.',FUTURE_INTENT_EXISTING_ROSTER_CONFLICT:'These limits conflict with the current exercise roster. Review different limits or a separate future programming change. The saved draft is unchanged.',FUTURE_INTENT_INCOMPATIBLE_VISIT_LIMIT:'The exercise limit conflicts with the required visits. Review a different limit. The saved draft is unchanged.',STALE_FUTURE_INTENT_DRAFT:'Your training preferences have changed since this draft was saved. Review and save a new draft before applying it.'};
+                setMessage(reasons[result.reason]??label(result.reason??'Future training requires review'));
+            }
         });
     };
     const reviewFutureTopology=futureTopology=>{
@@ -4919,15 +4923,20 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         v&&managingProgram&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'schedule'),
         v&&page==='Coach'&&v.plan.continuous&&!active&&v.plan.weeks.every(w=>w.status==='completed')&&
-            section('Next training block',h('div',null,
+            section('Next training block',h('div',{'data-coach-next-block-actions':true},
                 h('p',null,'Review your actual completed training before continuing. Recovery and phase changes require approval.'),
+                v.plan.futureBlockIntent&&h('div',{'data-coach-boundary-draft':true},
+                    h('h3',null,'Saved future preferences'),
+                    h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(v.plan.futureBlockIntent.proposed).map(([k,value])=>h('div',{key:k},h('dt',null,futureFieldLabel[k]),h('dd',null,futureValueText(v.plan.futureBlockIntent.before[k])+' → '+futureValueText(value))))),
+                    action('Review future training limits',reviewFutureBoundary,busy||!!visibleSettings,'primary'),
+                    h('p',{className:'wpb-rewrite-support'},'You can also review the next block using the current preferences. That review does not apply the saved draft. Recovery and phase decisions may need to happen first.')),
                 v.plan.legacyContinuousRehearsal&&v.plan.continuous.preset==='auto_coach'&&!v.plan.legacyQueuedRenewal?
                     h(QueuedTopologyReview,{key:v.plan.id+':'+v.plan.revision,busy,onReview:reviewNextBlock}):
-                    action('Review next training block',()=>reviewNextBlock(),busy,'primary'))),
+                    action('Review next training block',()=>reviewNextBlock(),busy||!!visibleSettings,v.plan.futureBlockIntent?'tonal':'primary'))),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Saved training preferences',h(CoachPreferenceSummary,{plan:v.plan}),
             ),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Future training preferences',h(FutureIntentEditor,{
-            key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings,onBoundary:reviewFutureBoundary})),
+            key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Future programming',h(FutureTopologyEditor,{
             key:'topology:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewFutureTopology})),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Phase strategy',h(FuturePhaseStrategyEditor,{

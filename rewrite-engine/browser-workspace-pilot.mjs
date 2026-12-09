@@ -5500,6 +5500,7 @@ export async function runBrowserAutoCoachPilot(){
             check(host.querySelector('[data-future-intent-draft-review]').textContent.includes('Back Squat'),'review shows real exclusion name');
             (await waitFor(()=>button('Apply reviewed settings'),'save future eligibility draft')).click();
             await waitFor(()=>host.querySelector('[data-saved-future-intent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','future eligibility draft saved');
+            check(host.querySelector('[data-coach-future-draft-status="waiting"]')&&!host.querySelector('[data-coach-boundary-draft]')&&!button('Review future training limits'),'saved draft visible during current training but cannot advance early');
             const intentSaved=await store.read(),intentPlan=intentSaved.plans[0];
             check(same(intentPlan.futureBlockIntent.proposed,{maxVisits:3,allowBodyweight:true,excludedExerciseIds:['back_squat']})&&
                 same(intentPlan.weeks,w.plans[0].weeks)&&same(intentPlan.preferences,w.plans[0].preferences)&&same(intentSaved.coachingReceipts,w.coachingReceipts),'draft keeps exact current programming');
@@ -5512,6 +5513,7 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>host.querySelector('[data-future-intent-draft-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','discard future review');
             (await waitFor(()=>button('Apply reviewed settings'),'apply discard')).click();
             await waitFor(()=>!host.querySelector('[data-saved-future-intent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','future draft discarded');
+            check(!host.querySelector('[data-coach-future-draft-status]'),'discard clears waiting overview');
             const intentRestored=await store.read();
             check(same(intentRestored.plans[0].weeks,w.plans[0].weeks)&&same(intentRestored.plans[0].preferences,w.plans[0].preferences)&&same(intentRestored.coachingReceipts,w.coachingReceipts),'discard protects current training');
             w=intentRestored;

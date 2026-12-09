@@ -159,6 +159,16 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
         await wait(()=>settled()&&host.querySelector('[data-saved-future-intent]'),'saved future intent');
         const staged=await store.read();
         check(staged.plans[0].futureBlockIntent.proposed.minutes===60&&same(staged.plans[0].weeks,baseline.plans[0].weeks),'future draft durable without changed weeks');
+        const boundaryActions=await wait(()=>host.querySelector('[data-coach-next-block-actions]'),'central next-block action');
+        check(host.querySelector('[data-coach-future-draft-status="boundary"]')&&boundaryActions.querySelector('[data-coach-boundary-draft]')?.textContent.includes('60')&&
+            [...boundaryActions.querySelectorAll('button')].some(b=>b.textContent==='Review future training limits')&&
+            [...boundaryActions.querySelectorAll('button')].some(b=>b.textContent==='Review next training block')&&
+            ![...intent.querySelectorAll('button')].some(b=>b.textContent==='Review future training limits'),'one discoverable next-block decision with exact saved limits');
+        await click('Review next training block');
+        await wait(()=>settled()&&host.querySelector('[data-settings-review]'),'ordinary renewal with saved draft');
+        check(same(await store.read(),staged)&&!host.querySelector('[data-future-intent-consent]'),'ordinary renewal preview does not consume saved draft');
+        await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'ordinary renewal cancelled');
+        check(same(await store.read(),staged),'ordinary renewal cancellation preserves draft');
         await click('Review future training limits');
         await wait(()=>settled()&&host.querySelector('[data-future-intent-consent]'),'audited future boundary consent');
         check(!button('Apply reviewed future training')&&same(await store.read(),staged),'separate future consent required');
@@ -168,6 +178,8 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
         await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'discard review');
         await click('Apply reviewed settings');
         await wait(()=>settled()&&!host.querySelector('[data-saved-future-intent]'),'draft discarded');
+        check(!host.querySelector('[data-coach-boundary-draft]')&&!host.querySelector('[data-coach-future-draft-status]'),'discard clears both next-block and overview draft indicators');
+        console.log('M3E_COACH_BOUNDARY_DRAFT_DISCOVERY',JSON.stringify({actual:true,centralAction:true,exactLimits:true,ordinaryReviewPreservesDraft:true,separateConsent:true,discardClears:true}));
         const restored=await store.read();
         check(same(restored.plans[0].weeks,baseline.plans[0].weeks)&&same(restored.coachingReceipts,baseline.coachingReceipts),'discard protects completed training');
         baseline=restored;

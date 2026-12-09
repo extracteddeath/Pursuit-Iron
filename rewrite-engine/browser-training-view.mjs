@@ -4973,7 +4973,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         next.sessions.map(s=>h('details',{key:s.dayId,'data-maintenance-day':true},
                             h('summary',null,label(s.intent??s.dayId)+' · '+s.exercises.length+' exercises · '+s.exercises.reduce((n,e)=>n+e.sets,0)+' working sets'),
                             h('ul',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-maintenance-exercise':e.slotId,'data-exercise-id':e.exerciseId,'data-working-sets':e.sets},
-                                exerciseName(e.exerciseId)+' · '+e.sets+' sets × '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest')))))),
+                                exerciseName(e.exerciseId)+' · '+e.sets+' sets × '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'))),
+                            ...(s.executionGroups??[]).map(g=>h('div',{key:g.id,'data-maintenance-pair':g.id,'data-pair-kind':g.kind,
+                                'data-pair-rounds':g.schedule?.rounds??0,'data-pair-transition':g.schedule?.transitionSeconds??0,'data-pair-wait':g.schedule?.waitSeconds??0},
+                                h('h4',null,g.kind==='ordered_sequence'?'Sequential pair':'Alternating superset'),
+                                h('p',null,g.kind==='ordered_sequence'?'Finish all sets of the first exercise before starting the second. Keep ordinary rest.':
+                                    g.schedule.rounds+' rounds · '+g.schedule.transitionSeconds+' s transition · '+g.schedule.waitSeconds+' s between rounds'),
+                                h('ol',null,g.optionIds.map(id=>{const e=s.exercises.find(x=>x.slotId===id);return h('li',{key:id,
+                                    'data-maintenance-pair-member':id,'data-working-sets':e.sets,'data-rest-seconds':e.prescription.restSeconds},
+                                    exerciseName(e.exerciseId)+' · '+e.sets+' sets · '+e.prescription.restSeconds+' s prescribed rest');}))))))),
                     changed.length>0&&h('details',null,h('summary',null,'Changed effort targets'),h('ul',null,changed.map(e=>h('li',{key:e.slotId},exerciseName(e.exerciseId)+' · '+label(next.sessions.find(s=>s.exercises.some(x=>x.slotId===e.slotId)).dayId)+' · '+before.get(e.slotId).prescription.rir+' → '+e.prescription.rir+' RIR')))));
             })(),
             visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},

@@ -375,3 +375,136 @@ export async function runHighVolumeOrdinaryBrowserPilot(){
             exactReviewDisclosure:true,exactDirectDoseDisclosure:true,exactExerciseDisclosure:true,cancel:true,commit:true,operations:secondOperations,exactScope:true,historyUnchanged:true,coldReplay:true}};
     }finally{unmount();store?.close();owner.release();}
 }
+
+
+// Both authored ordinary pair kinds, actual scheduled runtime plus the
+// real mounted Coach and Program controls in separate isolated databases.
+export async function runPairedMaintenanceBrowserPilot(kind){
+    const sequential=kind==='ordered_sequence',expected=sequential?7:8;
+    check(sequential||kind==='superset','supported exact pair kind');
+    const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
+    const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+    const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
+    const {restoreWorkout}=await import('./session-runtime.mjs');
+    const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+    const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+    const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+    let store,host,root,serial=0;
+    const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'paired maintenance CAS');
+    const wait=async(predicate,message)=>{
+        const end=performance.now()+30000;
+        while(performance.now()<end){const result=predicate();if(result)return result;await new Promise(r=>setTimeout(r,25));}
+        throw Error(message+' '+host?.querySelector('main')?.innerText.slice(0,4500));
+    };
+    const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
+    const pair={id:'maintenance-pair',kind,optionIds:['upper:db_curl','upper:overhead_cable_triceps'],
+        ...(!sequential?{transitionSeconds:10}:{})};
+    const dates=['2026-12-01','2026-12-08','2026-12-15'],asOf=Date.parse(dates[2]+'T12:00Z');
+    async function train(i){
+        let w=await store.read();
+        const plan=w.plans[0],today=dates[i],entry=calendarToday(plan,today).next,
+            session=plan.weeks.find(x=>x.id===entry.weekId).sessions[0],workoutId='mounted-pair-'+kind+'-'+i;
+        const apply=async result=>{
+            check(result.status==='training_ready',JSON.stringify({reason:result.reason,detail:result.detail}));await persist(w,result.workspace);w=result.workspace;
+        };
+        await apply(startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId:plan.id,
+            sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:session.exercises.map(e=>({
+                slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))}));
+        const group=w.activeWorkout.executionGroups[0],rows=group.rowIds.map(id=>w.activeWorkout.rows.find(r=>r.id===id));
+        check(group.kind===kind&&rows.length===expected&&same(group.optionIds,pair.optionIds)&&
+            same(rows.map(r=>r.identity.slotId),sequential?[...Array(4).fill(pair.optionIds[0]),...Array(3).fill(pair.optionIds[1])]:
+                Array.from({length:4},()=>pair.optionIds).flat()),'actual issued pair order');
+        const event=async(type,extra={})=>{
+            const a=w.activeWorkout;await apply(applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
+                id:workoutId+'-event-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}}));
+        };
+        for(const [index,row] of rows.entries()){
+            await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+            if(index+1<rows.length)check(w.activeWorkout.timer.nextRowId===rows[index+1].id,'exact next group row');
+            if(sequential)check(w.activeWorkout.timer.deadline-w.activeWorkout.timer.startedAt===row.target.restSeconds*1000,'ordinary sequential rest');
+        }
+        await event('finish');
+        const snap=w.finishedWorkouts.at(-1),replay=restoreWorkout(snap);
+        check(replay.status==='session_ready'&&same(replay.state,snap),'actual finished group replay');
+        return w;
+    }
+    try{
+        store=await open();check(await store.initializeEmpty({accepted:true}),'fresh paired workspace');
+        const initial=await store.read(),raw=construction(),phase=raw.input.phases[0];phase.pairs=[pair];
+        if(sequential){
+            Object.assign(phase.visits[1],{requiredSets:3,maximumSets:3});
+            phase.minimumWorkingSets=7;phase.maximumWorkingSets=7;raw.input.athleteDoseBounds[1].preferred=3000;
+        }else raw.input.allowSupersets=true;
+        const made=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:initial.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
+            construction:raw,calendar:{},recordConstructionRecipe:true});
+        check(made.status==='operation_review',JSON.stringify(made).slice(0,3000));
+        const created=await accept(initial,made);check(created.status==='operation_applied_for_persistence','paired creation');
+        await persist(initial,created.workspace);await train(0);await train(1);
+        const baseline=await store.read(),source=baseline.plans[0],prior=source.weeks.at(-1),g=prior.sessions[0].executionGroups[0];
+        const ui=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>dates[2],
+            clock:()=>({wallMs:asOf,timebaseId:'mounted-paired-maintenance',elapsedMs:0}),newId:()=> 'paired-maintenance-'+(++serial)});
+        host=document.createElement('div');document.body.append(host);root=createRoot(host);
+        root.render(createElement(RewriteTrainingScreen,{session:ui}));
+        const click=async title=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled),title)).click();
+        await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
+        await wait(()=>host.querySelector('main[data-rewrite-page="Coach"][aria-busy="false"]'),'actual Coach boundary');
+        const review=async()=>{
+            await click('Review next training block');
+            const panel=await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-native-maintenance-review]'),'actual paired maintenance review');
+            const row=panel.querySelector('[data-maintenance-pair]');
+            check(panel.textContent.includes(expected+' → '+expected+' working sets')&&
+                panel.querySelectorAll('[data-maintenance-evidence-week]').length===2&&
+                row?.dataset.maintenancePair===g.id&&row.dataset.pairKind===kind&&
+                Number(row.dataset.pairRounds)===(sequential?0:g.schedule.rounds)&&
+                Number(row.dataset.pairTransition)===(sequential?0:g.schedule.transitionSeconds)&&
+                Number(row.dataset.pairWait)===(sequential?0:g.schedule.waitSeconds),'exact pair identity and clock disclosure');
+            const members=[...row.querySelectorAll('[data-maintenance-pair-member]')];
+            check(same(members.map(n=>n.dataset.maintenancePairMember),g.optionIds)&&
+                members.every(n=>{const e=prior.sessions[0].exercises.find(e=>e.slotId===n.dataset.maintenancePairMember);
+                    return Number(n.dataset.workingSets)===e.sets&&Number(n.dataset.restSeconds)===e.prescription.restSeconds;})&&
+                same(baseline,await store.read()),'exact member order/dose/rest and read-only review');
+            const details=row.closest('details');if(details)details.open=true;
+            const day=row.closest('[data-maintenance-day]');if(day)day.open=true;
+            return panel;
+        };
+        await review();await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'cancel paired review');
+        check(same(baseline,await store.read()),'cancel immutable');await review();await click('Apply reviewed plan');
+        await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&!host.querySelector('[data-settings-review]')&&
+            [...host.querySelectorAll('button')].some(b=>b.textContent==='Undo last settings change'),'actual paired approval');
+        const renewed=await store.read(),plan=renewed.plans[0],last=plan.weeks.at(-1);
+        check(same(plan.weeks.map(w=>w.audit.workingSets),[expected,expected,expected])&&
+            same(last.sessions[0].executionGroups,prior.sessions[0].executionGroups)&&
+            same(last.coachMaintenanceDecision.evidenceWeekIds,source.weeks.map(w=>w.id))&&
+            same(plan.weeks.slice(0,-1),source.weeks)&&same(renewed.finishedWorkouts,baseline.finishedWorkouts)&&
+            same(renewed.coachingReceipts,baseline.coachingReceipts),'exact durable paired append');
+        await navigateTrainingPage(host,'Program');
+        const selector=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'exact paired suffix');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(selector,last.id);selector.dispatchEvent(new Event('change',{bubbles:true}));
+        await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','single exact planned paired week');
+        const operations=[];
+        for(const operation of ['Optimize','Refresh']){
+            const result=await ui.reviewReconstruction({workspaceRevision:renewed.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
+            check(result.status==='operation_unchanged'&&result.evidence?.pairedGroupsVerified&&result.evidence.groupCount===1&&
+                result.evidence.workingSets===expected&&result.evidence.maintenanceDecisionReplayed&&
+                same(result.evidence.evidenceWeeksVerified,source.weeks.map(w=>w.id)),'independent paired reconstruction '+JSON.stringify(result));
+            await click(operation);
+            await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>
+                n.textContent.includes(operation+': already up to date. Reconstructed '+expected+' working sets from the verified completed predecessor.')),'actual mounted paired '+operation);
+            check(same(renewed,await store.read())&&!host.querySelector('[data-settings-review]'),'paired reconstruction immutable');
+            operations.push(operation);
+        }
+        unmount();store.close();store=await open();check(same(renewed,await store.read()),'cold paired approval exact');
+        const completed=await train(2);
+        check(completed.finishedWorkouts.length===3&&same(completed.finishedWorkouts.slice(0,2),baseline.finishedWorkouts)&&
+            same(completed.coachingReceipts.slice(0,baseline.coachingReceipts.length),baseline.coachingReceipts),'actual paired renewed completion');
+        store.close();store=await open();check(same(completed,await store.read()),'cold paired completion');
+        return {actual:true,kind,actualWorkouts:3,workingSets:[expected,expected,expected],exactPairDisclosure:true,exactMembers:true,
+            exactTiming:true,actualCoachReview:true,cancel:true,commit:true,operations,exactScope:true,actualExecutionOrder:true,
+            bothEvidenceWeeks:true,historyUnchanged:true,coldReplay:true};
+    }finally{unmount();store?.close();owner.release();}
+}

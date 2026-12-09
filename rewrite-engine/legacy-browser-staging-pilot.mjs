@@ -71,6 +71,17 @@ try{
             assert.equal(chain?.actual,true);assert.equal(chain.actualWorkouts,20);assert.deepEqual(chain.workingSets,[120,120,120,120]);
             console.log('M3E_RENEWED_HIGH_VOLUME_ULPPL_CHAIN',JSON.stringify(chain));
         }finally{await highContext.close();}
+        for(const kind of ['ordered_sequence','superset']){
+            const pairContext=await browser.createBrowserContext(),pairPage=await pairContext.newPage();
+            try{
+                await pairPage.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await pairPage.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                const result=await pairPage.evaluate(async kind=>{const {runPairedMaintenanceBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runPairedMaintenanceBrowserPilot(kind);},kind);
+                assert.equal(result.actual,true);assert.equal(result.actualWorkouts,3);assert.equal(result.kind,kind);
+                assert.deepEqual(result.workingSets,kind==='ordered_sequence'?[7,7,7]:[8,8,8]);
+                console.log('M3E_RENEWED_PAIRED_MAINTENANCE',JSON.stringify(result));
+            }finally{await pairContext.close();}
+        }
     }else{
     // Real mobile shell: no physical stock list, one final consent, exact
     // source archive, deferred machine identity and cold workout recovery.

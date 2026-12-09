@@ -1071,6 +1071,24 @@ try{
                 assert.equal(await page.$eval(exerciseSelect,el=>el.value),exerciseId);
                 assert.deepEqual(await archiveRows(),[0,2]);
                 assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
+                // Open the real completed-workout notes destination and return
+                // through its public Back control. Both independent applied
+                // queries must be re-read without touching the archive.
+                await click('Notes and feedback');await visible('[data-workout-notes]');
+                await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                await click('Back to history');await visible('[data-training-history]');await settled();
+                assert.equal(await page.$eval(archiveSelect,el=>el.value),'deleted-program');
+                assert.equal(await page.$eval(exerciseSelect,el=>el.value),exerciseId);
+                assert.deepEqual(await archiveRows(),[0,2]);
+                assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
+                assert.deepEqual(await snapshot(),after,'notes round-trip retains both queries without writing');
+                await navigate(page,'Profile');await navigate(page,'History');await visible('[data-training-history]');await settled();
+                assert.equal(await page.$eval(archiveSelect,el=>el.value),'deleted-program');
+                assert.equal(await page.$eval(exerciseSelect,el=>el.value),exerciseId);
+                assert.deepEqual(await archiveRows(),[0,2]);
+                assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
+                assert.deepEqual(await snapshot(),after,'root navigation retains both queries without writing');
+                console.log('M3E_HISTORY_ROUTE_CONTINUITY',JSON.stringify({notesReturn:true,rootReturn:true,verifiedFilter:true,archiveFilter:true,readOnly:true}));
                 await capture(page,route+'-reference-archive-filter');
                 console.log('M3E_ORIGINAL_ARCHIVE_FILTER',JSON.stringify({deletedReferences:true,missingReference:true,originalOrdinals:true,independentFilters:true,reviewCancel:true,correctionRetained:true,immutableArchive:true,readOnlyFilters:true}));
             }

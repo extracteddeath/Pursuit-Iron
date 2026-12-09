@@ -4675,8 +4675,10 @@ export async function runBrowserWorkspacePilot(){
         // Actual percentage authoring starts with an ordinary editable draft,
         // not a preconstructed percentage plan. All approvals use the real UI.
         let percentageBuilderEvidence,stagedPercentageBuilderEvidence,builderRefusalEvidence;
-        for(const authoring of ['531','gzclp']){
-            const staged=authoring==='gzclp';
+        const linkedBuilderEvidence=[];
+        for(const authoring of ['531','gzclp','531beg','texas']){
+            const staged=authoring==='gzclp',linked=['531beg','texas'].includes(authoring),
+                linkedFixture=linked?(await import('./browser-linked-builder-fixture.mjs')).linkedBuilderFixture(authoring):null;
             const {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs'),dbName=REWRITE_WORKSPACE_DB+'-percentage-builder-'+authoring;
             const raw=JSON.stringify({schemaVersion:1,workspace:structuredClone(bw),fingerprint:await fingerprint(bw)});
             await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
@@ -4703,13 +4705,13 @@ export async function runBrowserWorkspacePilot(){
                     {dayId:'d3',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'},{dayId:'d5',exerciseId:'back_squat',sets:3,role:'primary_strength'}],
                 excludedExerciseIds:['conventional_deadlift','barbell_ohp'],allowBodyweight:false,allowTricepsOnLower:true,strengthStyle:'top_backoff'};
             const prefs=staged?stagedProfile:automaticFixture.preferences,exerciseId='barbell_bench',name=staged?'Mounted staged GZCLP builder':'Mounted 5/3/1 builder',baseAnchor=prefs.anchors.find(a=>a.exerciseId===exerciseId);
-            const choices={name,operation:staged?'create_cycle':'create_program',preset:'auto_coach',goal:'manual',experience:prefs.experience,volumeApproach:prefs.volumeApproach,
+            const choices=linked?linkedFixture.choices:{name,operation:staged?'create_cycle':'create_program',preset:'auto_coach',goal:'manual',experience:prefs.experience,volumeApproach:prefs.volumeApproach,
                 split:prefs.split,count:prefs.days,minutes:120,barbellCap:prefs.barbellCap,equipment:prefs.equipment,musclePriorities:prefs.musclePriorities,
                 allowBodyweight:prefs.allowBodyweight,allowTricepsOnLower:prefs.allowTricepsOnLower,allowSupersets:false,includeWarmups:false,
                 automaticPairing:'none',liveAdjustmentEnabled:false,adaptiveRestEnabled:false,scheduleMode:'flexible',strengthStyle:prefs.strengthStyle,
                 phases:staged?[1,2,3,1].map(()=>({phase:'strength_accumulation',weeks:1})):[{phase:'strength_accumulation',weeks:2}],anchors:prefs.anchors.filter(a=>a!==baseAnchor),excludedExerciseIds:prefs.excludedExerciseIds};
-            const lift={...baseAnchor,sets:3,role:'primary_strength'};
-            check(!!baseAnchor&&draftStore.write({choices,lift,step:3}),'ordinary editable percentage builder draft');
+            const lift=linked?{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'}:{...baseAnchor,sets:3,role:'primary_strength'};
+            check((linked||!!baseAnchor)&&draftStore.write({choices,lift,step:3}),'ordinary editable percentage builder draft');
             const makeUI=()=>createTrainingScreenSession(pc,{today:()=>barDay,clock:()=>barClock,newId:()=> 'percentage-builder-'+(++serial)});
             let ui=makeUI();await ui.select(barPlanId);
             const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
@@ -4785,6 +4787,135 @@ export async function runBrowserWorkspacePilot(){
                 return {registeredStock:true,missingBasisRefused:true,actualBasisCommit:true,actualIssuance:true,issuedBasisForecasts:expectedForecasts,issuedWorkingSets:forecast.forecasts[0].targets.length,issuanceColdReplay:true};
                 };
                 await render('percentage-builder-first');await openDraft();
+                if(linked){
+                    const f=linkedFixture,{normalizeBuilderChoices}=await import('./browser-builder-choices.mjs'),
+                        {planAutomaticCycle}=await import('./automatic-intent.mjs');
+                    const addMember=async i=>{
+                        const a=f.anchors[i];
+                        change(field('Training day'),a.dayId);await wait(()=>draftStore.read()?.lift.dayId===a.dayId,'linked actual day');
+                        change(field('Lift loading protocol'),f.keys[i]);
+                        await wait(()=>same(draftStore.read()?.lift,a),'linked exact actual pending exposure');
+                        (await wait(()=>button('Add lift exposure'),'add linked actual exposure')).click();
+                        await wait(()=>draftStore.read()?.choices.anchors.some(x=>same(x,a)),'linked exact retained member');
+                    };
+                    await addMember(0);
+                    const partial=structuredClone(draftStore.read().choices);
+                    check(normalizeBuilderChoices(partial).reason==='BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED','canonical incomplete group refused');
+                    ui=makeUI();await render('linked-partial-remount');await openDraft();
+                    check(same(draftStore.read().choices,partial),'linked partial draft recovered');
+                    await go(4);(await wait(()=>button('Review new plan'),'review partial group')).click();
+                    await wait(()=>host.textContent.includes('For the same lift, add both Beginner main and FSL'),'mounted partial group refusal');
+                    check(!button('Apply reviewed plan')&&same(before,await fork.read())&&same(partial,draftStore.read().choices),'mounted partial group refusal read only');
+                    await go(3);for(let i=1;i<f.anchors.length;i++)await addMember(i);
+                    const exactDraft=structuredClone(draftStore.read().choices);
+                    check(same(exactDraft.anchors,[...choices.anchors,...f.anchors]),'all linked authored roles and day assignments');
+                    const normalized=normalizeBuilderChoices(exactDraft);
+                    check(normalized.status==='builder_ready','complete linked intent');
+                    const canonical=planAutomaticCycle({...normalized.input,catalog:EXERCISES});
+                    check(canonical.status==='cycle_constructed_for_review','linked canonical construction '+JSON.stringify({scheme:authoring,reason:canonical.reason,detail:canonical.detail}).slice(0,10000));
+                    const expected=canonical.proposal.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.percentageProtocol?.scheme===authoring)));
+                    check(expected.length===f.weeks*f.parts.length&&canonical.proposal.weeks.every(w=>w.audit.status==='pass'),'linked full audited proposal');
+                    await go(4);
+                    const review=async()=>{(await wait(()=>button('Review new plan'),'review linked builder')).click();
+                        await wait(()=>{const rejected=host.querySelector('[data-builder-review-refusal]');if(rejected)throw Error(rejected.textContent);return button('Apply reviewed plan');},'actual linked audited proposal');};
+                    await review();
+                    const tables=[...host.querySelectorAll('[data-reviewed-percentage-protocol="'+authoring+'"]')];
+                    check(tables.length===expected.length&&tables.every((el,i)=>el.closest('[data-reviewed-slot]')?.dataset.reviewedSlot===expected[i].slotId&&
+                        same([...el.querySelectorAll('[data-reviewed-percentage-position]')].map(e=>[Number(e.dataset.reviewedPercentagePermille),Number(e.dataset.reviewedPercentageReps),Number(e.dataset.reviewedPercentageRir)]),
+                            expected[i].prescription.percentageProtocol.rows.map(t=>[t.permille,t.reps,t.rir])))&&same(before,await fork.read()),'actual linked exact review tables');
+                    (await wait(()=>button('Cancel review'),'cancel linked proposal')).click();await wait(()=>button('Review new plan'),'linked cancellation settled');
+                    check(same(exactDraft,draftStore.read().choices)&&same(before,await fork.read()),'linked cancel retains exact draft');
+                    await review();(await wait(()=>button('Apply reviewed plan'),'commit linked authored program')).click();
+                    await wait(()=>button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','linked commit settled');
+                    let w=await fork.read(),plan=w.plans.find(p=>p.preferences.name===choices.name);
+                    const planId=plan?.id;
+                    check(plan?.kind==='program'&&same(plan.preferences.anchors,exactDraft.anchors)&&
+                        same(plan.weeks.map(w=>w.audit.workingSets),canonical.proposal.weeks.map(w=>w.audit.workingSets))&&
+                        plan.weeks.every(w=>w.audit.status==='pass'&&w.sessions.flatMap(s=>s.exercises).some(e=>e.slotId===f.ordinary.dayId+':'+f.ordinary.exerciseId&&e.sets===f.ordinary.sets))&&
+                        same(plan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.percentageProtocol?.scheme===authoring).map(e=>[e.slotId,e.sets,e.prescription.percentageProtocol]))),
+                            expected.map(e=>[e.slotId,e.sets,e.prescription.percentageProtocol]))&&
+                        (await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready'&&
+                        same(w.plans.filter(p=>p.id!==planId),before.plans)&&same(w.finishedWorkouts,before.finishedWorkouts)&&same(w.coachingReceipts,before.coachingReceipts),'linked durable exact audited plan and recipe');
+                    const gymId='linked-builder-gym',inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5},
+                        movements=[...new Set(plan.weeks.flatMap(week=>week.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
+                    const gym={id:gymId,label:'Linked builder verified gym',active:true,equipment:choices.equipment,stocks:[{id:'linked-stock',label:'Half-pound stock',inventory}],
+                        movements:movements.map(id=>({exerciseId:id,defaultId:id,variants:[{id,label:id,active:true,stockId:'linked-stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
+                    const gymRequest={operationId:'linked-builder-register',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
+                        defaultGymId:w.gymRegistry.defaultGymId,gyms:[...w.gymRegistry.gyms,gym]};
+                    const gr=await pc.reviewGyms(gymRequest);check(gr.status==='gym_registry_review','linked stock review');
+                    check((await pc.saveGyms({request:gymRequest,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','linked stock registered');
+                    await ui.select(planId);w=await fork.read();plan=w.plans.find(p=>p.id===planId);
+                    const scopeView=await pc.readInitialPercentageOptions({workspaceRevision:w.revision,planId}),scope=scopeView.sharedInitialScopes?.[0],
+                        binding=scope?.bindings.find(b=>b.gymId===gymId);
+                    check(scopeView.status==='initial_percentage_options_ready'&&scopeView.sharedInitialScopes.length===1&&!scopeView.scopes.length&&
+                        scope.groupKind===f.groupKind&&same(scope.members.map(m=>m.part),f.parts)&&!!binding&&same(w,await fork.read()),'actual authored atomic scope');
+                    const baseArgs={workspaceRevision:w.revision,planId,scopeId:scope.id,gymId,equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId,
+                        mode:'shared_initialize',load:100,asOf:barWall,basisRevision:'linked-builder-reference'};
+                    const basis=await pc.reviewInitialPercentageBasis(baseArgs),forecast=basis.initialPercentageForecast;
+                    check(basis.status==='operation_review'&&forecast.bases.length===f.parts.length&&forecast.forecasts.length===expected.length&&same(w,await fork.read()),'canonical linked initial basis');
+                    await render('linked-builder-basis');await navigateTrainingPage(host,'Program');
+                    (await wait(()=>button('Load shared basis options'),'load linked shared options')).click();
+                    await wait(()=>host.querySelector('[data-percentage-mode="shared_initialize"]'),'linked shared mode');
+                    for(const [selector,value] of [['[data-percentage-scope]',scope.id],['[data-percentage-binding]',binding.id],['[data-percentage-load]',100]]){
+                        const el=await wait(()=>{const e=host.querySelector(selector);return e&&!e.disabled?e:null;},selector);change(el,value);
+                    }
+                    const reviewBasis=async()=>{(await wait(()=>button('Review initial shared basis'),'actual linked basis review')).click();
+                        return wait(()=>host.querySelector('[data-shared-percentage-review="'+f.groupKind+'"]'),'linked basis panel');};
+                    const panel=await reviewBasis();
+                    check(same([...panel.querySelectorAll('[data-reviewed-shared-slot]')].map(e=>e.dataset.reviewedSharedSlot),scope.members.map(m=>m.slotId))&&
+                        same([...panel.querySelectorAll('[data-shared-forecast-slot]')].map(e=>[e.dataset.sharedForecastSlot,[...e.querySelectorAll('[data-percentage-forecast-load]')].map(t=>Number(t.dataset.percentageForecastLoad))]),
+                            forecast.forecasts.map(x=>[x.slotId,x.targets.map(t=>t.load)]))&&same(w,await fork.read()),'linked actual exact forecast and members');
+                    (await wait(()=>button('Cancel review'),'cancel linked basis')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'linked basis cancel settled');
+                    check(same(w,await fork.read()),'linked basis cancel immutable');
+                    await reviewBasis();(await wait(()=>button('Apply reviewed settings'),'apply linked shared basis')).click();
+                    await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===f.parts.length&&!host.querySelector('[data-settings-review]'),'linked basis saved');
+                    const committed=await fork.read(),saved=committed.plans.find(p=>p.id===planId);
+                    check(saved.trainingMaxBases.length===f.parts.length&&saved.trainingMaxBases.every(b=>b.sharedGroup===f.groupKind&&b.load===100)&&same(saved.weeks,plan.weeks)&&same(saved.calendar,plan.calendar),'linked atomic basis commit');
+                    const cold=await openFork();try{check(same(committed,await cold.read()),'linked basis cold replay');}finally{cold.close();}
+                    (await wait(()=>button('Undo last settings change'),'undo linked shared basis')).click();
+                    await wait(()=>!host.querySelector('[data-saved-percentage-basis]')&&!button('Undo last settings change'),'linked group undo settled');
+                    const undone=await fork.read(),unbound=undone.plans.find(p=>p.id===planId);
+                    check(same(unbound.trainingMaxBases,plan.trainingMaxBases)&&same(unbound.weeks,plan.weeks)&&same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'linked exact basis undo');
+                    const again=await ui.reviewInitialPercentageBasis({workspaceRevision:undone.revision,scopeId:scope.id,gymId,equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId,mode:'shared_initialize',load:100});
+                    check(again.status==='operation_review'&&(await ui.acceptPlanSettings({accepted:true,fingerprint:again.approvalFingerprint})).status==='transaction_committed','linked reviewed basis reapplied');
+                    root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'linked builder unmount');
+                    const {restoreWorkout:replayWorkout,workoutReceipts:readReceipts}=await import('./session-runtime.mjs'),issuedMembers=[];
+                    // Complete every actual workout in the first week, including ordinary exercises.
+                    for(let i=0;i<3;i++){
+                        const date=addCalendarDays(barDay,i*2),issuedAt=Date.parse(date+'T15:00Z');
+                        w=await fork.read();const current=w.plans.find(p=>p.id===planId),entry=calendarToday(current,date).next,
+                            session=current.weeks.find(w=>w.id===entry.weekId).sessions.find(s=>s.dayId===entry.dayId);
+                        const equipment=[];for(const e of session.exercises){const b=await pc.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId,gymId});
+                            check(b.status==='gym_binding_ready','linked exact exercise stock');equipment.push({...b.binding,calibrationLoad:25});}
+                        const workoutId='linked-builder-'+authoring+'-'+i;
+                        const preview=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:current.revision,planId,sessionId:entry.id,workoutId,today:date,issuedAt,equipment});
+                        check(preview.status==='workout_start_review'&&same(w,await fork.read()),'linked actual issuance preview '+JSON.stringify(preview).slice(0,1800));
+                        for(const e of session.exercises.filter(e=>e.prescription.percentageProtocol?.scheme===authoring)){
+                            const target=forecast.forecasts.find(x=>x.weekId===entry.weekId&&x.slotId===e.slotId);
+                            check(!!target&&same(preview.rows.filter(r=>r.kind==='working'&&r.identity.slotId===e.slotId).map(r=>r.target.load),target.targets.map(t=>t.load)),'linked exact member forecast');
+                            issuedMembers.push(e.slotId);
+                        }
+                        check((await pc.start(preview.request)).status==='training_ready','linked actual workout issued');w=await fork.read();
+                        const apply=async(type,extra={})=>{const a=w.activeWorkout,result=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
+                            id:workoutId+':'+(a.revision+1),type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                            check(result.status==='training_ready','linked actual '+type+' '+JSON.stringify(result).slice(0,1800));w=await fork.read();};
+                        for(const row of [...w.activeWorkout.rows])await apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                        await apply('finish');
+                        const actual=w.finishedWorkouts.find(x=>x.workoutId===workoutId),replay=replayWorkout(actual),receipt=replay.status==='session_ready'?readReceipts(replay.state):null,
+                            stored=w.coachingReceipts.filter(x=>x.workoutId===workoutId);
+                        check(replay.status==='session_ready'&&same(replay.state,actual)&&receipt?.status==='receipts_ready'&&stored.length===receipt.receipts.length&&
+                            stored.length>0&&receipt.receipts.every(r=>stored.some(x=>same(x,r))),'linked exact actual replay and receipts');
+                    }
+                    check(same(issuedMembers, f.anchors.map(a=>a.dayId+':'+a.exerciseId))&&same(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts)&&
+                        same(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'all actual linked members and immutable previous history');
+                    const finalCold=await openFork();try{check(same(w,await finalCold.read()),'linked actual completed cold replay');}finally{finalCold.close();}
+                    const evidence={actual:true,scheme:authoring,parts:f.parts,sets:f.sets,partialRefused:true,draftRetained:true,exactTables:expected.length,
+                        auditedWeeks:f.weeks,weeklySets:plan.weeks.map(w=>w.audit.workingSets),ordinaryLiftRetained:true,cancel:true,commit:true,recipeReady:true,registeredStock:true,
+                        sharedBasis:true,atomicUndo:true,reapply:true,actualIssuance:issuedMembers.length,completedWorkouts:3,exactReceipts:true,coldReplay:true,historyUnchanged:true};
+                    linkedBuilderEvidence.push(evidence);console.log('M3E_LINKED_PERCENTAGE_BUILDER',JSON.stringify(evidence));
+                    check(same(bw,await store.read()),'linked builder fork retains original workspace');
+                    continue;
+                }
                 change(field('Lift loading protocol'),authoring);
                 await wait(()=>host.querySelector('[data-builder-percentage-lift="'+authoring+'"]')&&draftStore.read()?.lift.percentage?.scheme===authoring,'actual protocol choice and persisted pending lift');
                 (await wait(()=>button('Add lift exposure'),'add actual percentage lift')).click();
@@ -5036,7 +5167,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_PERCENTAGE_RECALIBRATION:percentageRecalibrationEvidence,M3E_PERCENTAGE_HARD_RECOVERY:percentageHardRecoveryEvidence,M3E_SHARED_PERCENTAGE_BASIS:sharedPercentageEvidence,M3E_SHARED_PERCENTAGE_RECOVERY:sharedRecoveryEvidence,M3E_PROTOCOL_RENEWAL:otherProtocolEvidence,M3E_PERCENTAGE_BUILDER:percentageBuilderEvidence,M3E_STAGED_PERCENTAGE_BUILDER:stagedPercentageBuilderEvidence,M3E_BUILDER_REVIEW_REFUSAL:builderRefusalEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_PERCENTAGE_RECALIBRATION:percentageRecalibrationEvidence,M3E_PERCENTAGE_HARD_RECOVERY:percentageHardRecoveryEvidence,M3E_SHARED_PERCENTAGE_BASIS:sharedPercentageEvidence,M3E_SHARED_PERCENTAGE_RECOVERY:sharedRecoveryEvidence,M3E_PROTOCOL_RENEWAL:otherProtocolEvidence,M3E_PERCENTAGE_BUILDER:percentageBuilderEvidence,M3E_STAGED_PERCENTAGE_BUILDER:stagedPercentageBuilderEvidence,M3E_BUILDER_REVIEW_REFUSAL:builderRefusalEvidence,M3E_LINKED_PERCENTAGE_BUILDER:linkedBuilderEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

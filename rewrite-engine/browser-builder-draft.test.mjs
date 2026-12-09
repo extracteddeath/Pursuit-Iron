@@ -230,3 +230,31 @@ test('finite linked percentage authoring preserves exact groups and refuses part
         console.log('BUILDER_CANONICAL_LINKED_INTENT',JSON.stringify({scheme,parts,sets,weeks,compiled:true,partialRefused:true,draftRetained:true}));
     }
 });
+
+
+test('linked finite builder choices construct fully audited canonical Beginner/FSL and Texas groups',async()=>{
+    const {linkedBuilderFixture}=await import('./browser-linked-builder-fixture.mjs');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {compilePercentagePrescription}=await import('./percentage-prescription.mjs');
+    for(const scheme of ['531beg','texas']){
+        const f=linkedBuilderFixture(scheme),normalized=normalizeBuilderChoices({...f.choices,anchors:[...f.choices.anchors,...f.anchors]});
+        assert.equal(normalized.status,'builder_ready');
+        const result=planAutomaticCycle({...normalized.input,catalog:EXERCISES});
+        assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify({scheme,reason:result.reason,detail:result.detail}).slice(0,12000));
+        assert.equal(result.proposal.weeks.length,f.weeks);
+        for(const [i,w] of result.proposal.weeks.entries()){
+            assert.equal(w.audit.status,'pass');assert.equal(w.sessions.length,3);
+            const rows=w.sessions.flatMap(s=>s.exercises);
+            assert.equal(rows.filter(e=>e.prescription.percentageProtocol?.scheme===scheme).length,f.anchors.length);
+            for(const a of f.anchors){
+                const row=rows.find(e=>e.slotId===a.dayId+':'+a.exerciseId);
+                assert.equal(row.sets,a.sets);assert.equal(row.prescription.progressionMethod,'percentage');
+                assert.deepEqual(row.prescription.percentageProtocol,compilePercentagePrescription({...a.percentage,
+                    blockId:'block0',week:i+1,weeks:f.weeks,phase:'strength_accumulation'}));
+            }
+            assert.ok(rows.some(e=>e.slotId===f.ordinary.dayId+':'+f.ordinary.exerciseId&&e.sets===f.ordinary.sets));
+        }
+        console.log('BUILDER_CANONICAL_LINKED_CONSTRUCTION',JSON.stringify({scheme,audited:true,weeklySets:result.proposal.weeks.map(w=>w.audit.workingSets),members:f.parts,sets:f.sets}));
+    }
+});

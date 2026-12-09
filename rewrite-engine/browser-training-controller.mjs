@@ -639,10 +639,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             request=clone(request);catalog=clone(catalog);
             const w=await store.read(),p=w.plans.find(p=>p.id===request.planId);
             if(!p||!['optimize','refresh'].includes(request.operation))return refused('MIGRATED_PLAN_OPERATION_UNSUPPORTED');
+            const start=request.fromWeekId===undefined?-1:p.weeks.findIndex(week=>week.id===request.fromWeekId);
+            if(request.fromWeekId!==undefined&&(typeof request.fromWeekId!=='string'||start<0||p.weeks.slice(start).some(week=>week.status!=='planned')))
+                return refused('INVALID_RECONSTRUCTION_SUFFIX');
+            const scope=(start>=0?p.weeks.slice(start):p.weeks.filter(week=>week.status==='planned')).map(week=>week.id);
+            if(!scope.length)return refused('NO_UNISSUED_WEEKS');
             const mapped=await reviewMigratedConstruction(w,request,catalog);
             if(mapped.status!=='migrated_construction_ready')return mapped;
-            const scope=p.weeks.filter(w=>w.status==='planned').map(w=>w.id);
-            if(!scope.length)return refused('NO_UNISSUED_WEEKS');
             const q={operation:request.operation,sourcePlanId:p.id,
                 expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
                 scopeWeekIds:scope,construction:mapped.construction,recordConstructionRecipe:true,

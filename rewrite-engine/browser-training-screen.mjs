@@ -264,11 +264,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             const saved=await restoreSavedConstruction(p,EXERCISES);
             if(saved.status!=='saved_construction_ready'){
-                if(fromWeekId!==undefined)return saved;
                 if(!copy&&screen.hasArchivedConstructionReference&&migrationChoices!==undefined){
                     const review=await controller.reviewMigratedPlan({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
                         operation,volumeApproach:migrationChoices.volumeApproach,
-                        allowTricepsOnLower:migrationChoices.allowTricepsOnLower},EXERCISES);
+                        allowTricepsOnLower:migrationChoices.allowTricepsOnLower,...(fromWeekId!==undefined?{fromWeekId}:{})},EXERCISES);
                     if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
                     return review;
                 }

@@ -180,6 +180,61 @@ try{
                 assert.ok(evidence.sourceBound&&evidence.planBound,JSON.stringify(evidence));
                 assert.deepEqual(await snapshot(),saved,'draft archive reconstruction review is read-only');
                 console.log('M3E_MIGRATED_DRAFT_RECONSTRUCTION',JSON.stringify({...evidence,sourceUnchanged:true,readOnly:true}));
+                await navigate(page,'Program');
+                const migrated=await visible('[data-migrated-reconstruction]');
+                const source=w.plans.find(p=>p.id===w.selectedTrainingPlanId)??w.plans[0];
+                const last=source.weeks.at(-1);
+                assert.ok(last.status==='planned'&&source.weeks.length>=2);
+                const expected=source.weeks.filter((week,i)=>week.status==='planned'&&source.weeks.slice(i).every(x=>x.status==='planned')).map(week=>week.id);
+                assert.deepEqual(await page.$eval('[data-migrated-reconstruction-start-week] option',options=>options.map(o=>o.value)),['',...expected]);
+                await page.select('[data-migrated-reconstruction-start-week]',last.id);
+                await page.waitForFunction(()=>document.querySelector('[data-migrated-reconstruction-count]')?.dataset.migratedReconstructionCount==='1',{timeout:30000});
+                assert.equal(await migrated.$eval('button',b=>b.disabled),true,'missing explicit mapping choices cannot be approved');
+                // Build the expected request using the existing authoritative
+                // review owner. If infeasible, the real UI must show refusal,
+                // never broaden the selected suffix or change training.
+                const expectedReviews=await page.evaluate(async lastId=>{
+                    const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                    const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+                    const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                    const w=await inspectExistingEngineWorkspace(indexedDB),plan=w.plans.find(p=>p.id===w.selectedTrainingPlanId)??w.plans[0];
+                    const controller=createBrowserTrainingController({read:async()=>structuredClone(w)});
+                    const request={planId:plan.id,expectedWorkspaceRevision:w.revision,volumeApproach:'balanced',allowTricepsOnLower:false,fromWeekId:lastId};
+                    const invalid=await controller.reviewMigratedPlan({...request,operation:'optimize',fromWeekId:'missing-week'},EXERCISES);
+                    const results=[];
+                    for(const operation of ['optimize','refresh']){
+                        const r=await controller.reviewMigratedPlan({...request,operation},EXERCISES);
+                        results.push({operation,status:r.status,reason:r.reason??null,scope:r.proposal?.scopeWeekIds??null,
+                            protected:r.status==='operation_review'?plan.weeks.slice(0,-1).every((week,i)=>JSON.stringify(week)===JSON.stringify(r.proposal.plan.weeks[i])):null});
+                    }
+                    return {invalid:invalid.reason,results};
+                },last.id);
+                assert.equal(expectedReviews.invalid,'INVALID_RECONSTRUCTION_SUFFIX');
+                await page.evaluate(()=>{
+                    const fields=[...document.querySelectorAll('[data-migrated-reconstruction] select')];
+                    const set=(field,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));};
+                    set(fields[0],'balanced');set(fields[1],'no');
+                });
+                for(const result of expectedReviews.results){
+                    await click('Review '+result.operation);
+                    await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:60000});
+                    if(result.status==='operation_review'){
+                        assert.deepEqual(result.scope,[last.id]);assert.equal(result.protected,true);
+                        await visible('[data-reconstruction-overview]');
+                        assert.deepEqual(await page.$eval('[data-reviewed-week-card]',rows=>rows.map(e=>e.dataset.reviewedWeekCard)),[String(last.absoluteWeek)]);
+                        await click('Cancel review');
+                    }else if(result.status==='operation_unchanged'){
+                        assert.equal(await page.$('[data-settings-review]'),null);
+                        assert.ok(await page.evaluate(()=>document.body.textContent.includes('already up to date')));
+                    }else{
+                        assert.equal(await page.$('[data-settings-review]'),null);
+                        assert.ok(result.reason,'explicit authoritative refusal');
+                        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('[role="status"],[role="alert"]')].some(e=>e.textContent.trim().length>0)),'visible refusal');
+                    }
+                    assert.deepEqual(await snapshot(),saved,'scoped migrated review leaves all data unchanged');
+                }
+                console.log('M3E_MIGRATED_SCOPED_RECONSTRUCTION',JSON.stringify({selectedWeek:last.absoluteWeek,invalidRefused:true,reviewed:expectedReviews.results,readOnly:true,sourceUnchanged:true}));
+                await navigate(page,'Home');
             }
             const navigation=await page.evaluate(async()=>{
                 const {inspectOriginalNavigation}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');

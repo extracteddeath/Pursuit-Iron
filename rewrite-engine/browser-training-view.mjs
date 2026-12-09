@@ -3060,19 +3060,25 @@ function ArchivedRestartReview({busy,onReview}){
         h('p',null,'Conversions are shown before approval; unsupported combinations remain blocked.'),
         action('Review original Week 1 restart',()=>onReview('restart_archived',{engineRirResolution:rir,reviewAdvanced}),busy||!rir,'tonal'));
 }
-function MigratedPlanReview({busy,onReview}){
-    const [volumeApproach,setVolume]=useState(''),[triceps,setTriceps]=useState('');
-    return h('div',null,
+function MigratedPlanReview({plan,busy,onReview}){
+    const [volumeApproach,setVolume]=useState(''),[triceps,setTriceps]=useState(''),[from,setFrom]=useState('');
+    const eligible=plan.weeks.filter((w,i)=>w.status==='planned'&&plan.weeks.slice(i).every(x=>x.status==='planned'));
+    const index=from?plan.weeks.findIndex(w=>w.id===from):-1;
+    const count=index>=0?plan.weeks.length-index:plan.weeks.filter(w=>w.status==='planned').length;
+    return h('div',{'data-migrated-reconstruction':true},
         h('p',null,'Review your saved program with the replacement engine. The archived athlete intent, training split, equipment, strength practice and existing constraints are retained. Only unissued weeks may change.'),
         h('label',null,'Volume approach',h(UiField,{as:'select',value:volumeApproach,disabled:busy,onChange:e=>setVolume(e.target.value)},
             h('option',{value:''},'Choose your volume preference'),
             ['minimalist','balanced','high_volume'].map(v=>h('option',{key:v,value:v},label(v))))),
         h('label',null,'Allow triceps on lower days',h(UiField,{as:'select',value:triceps,disabled:busy,onChange:e=>setTriceps(e.target.value)},
             h('option',{value:''},'Choose your preference'),h('option',{value:'yes'},'Yes'),h('option',{value:'no'},'No'))),
+        h('label',null,'Review scope',h(UiField,{as:'select','data-migrated-reconstruction-start-week':true,value:from,disabled:busy||!eligible.length,onChange:e=>setFrom(e.target.value)},
+            h('option',{value:''},'All unissued weeks'),eligible.map(w=>h('option',{key:w.id,value:w.id},'From Week '+w.absoluteWeek+' · '+phaseTitle(w.phase))))),
+        h('p',{'data-migrated-reconstruction-count':count},count+' weeks to review · '+(plan.weeks.length-count)+' weeks unchanged'),
         h('p',null,'Your existing direct, fractional and regional work is a minimum during this upgrade. Reference targets guide improvement. Existing audited work above a provisional maximum can be retained, but that muscle dose cannot increase further.'),
         h('p',null,'The original program is not changed unless an audited proposal passes and you approve it. Unsupported or incompatible mappings are reported, not guessed.'),
         ['optimize','refresh'].map(operation=>action('Review '+label(operation),()=>onReview(operation,{
-            volumeApproach,allowTricepsOnLower:triceps==='yes'}),busy||!volumeApproach||!triceps,'tonal',{key:operation})));
+            volumeApproach,allowTricepsOnLower:triceps==='yes'},from||undefined),busy||!count||!volumeApproach||!triceps,'tonal',{key:operation})));
 }
 const DEFAULT_BUILDER_CHOICES={name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
     volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
@@ -4384,7 +4390,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('div',{className:'wpb-rewrite-management-actions'},['restart','duplicate'].map(op=>
                             action(label(op),()=>reviewReconstruction(op),busy||!!active||!!visibleSettings,'tonal',{key:op}))))):
                 screen.hasArchivedConstructionReference?
-                    h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
+                    h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
                     h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.')),'management'),
         v&&managingProgram&&screen.hasArchivedLoadReference&&section('Original archived plan',
             h(ArchivedRestartReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction}),'archive'),

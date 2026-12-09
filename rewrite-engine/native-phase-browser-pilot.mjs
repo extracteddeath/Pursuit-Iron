@@ -1,0 +1,146 @@
+// Isolated actual mounted high-volume phase transition.
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {continuousPreset} from './continuous-policy.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint} from './plan-operations.mjs';
+import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
+import {reviewContinuousRenewal} from './continuous-renewal.mjs';
+import {calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+import {restoreWorkout} from './session-runtime.mjs';
+import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
+import {createAppStorageOwnership} from '../modules/app-storage-ownership.js';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {RewriteTrainingScreen} from './browser-training-view.mjs';
+import {navigateTrainingPage} from './browser-ui-navigation-pilot.mjs';
+import {createElement} from 'react';
+import {createRoot} from 'react-dom/client';
+const preferences={goal:'powerbuilding',split:'ulppl',phaseStrategy:{schemaVersion:1,weeksByPhase:{
+    hypertrophy_accumulation:4,strength_accumulation:3,peak:2}}};
+const input=()=>({athlete:{experience:'advanced',volumeApproach:'high_volume',
+    musclePriorities:{chest:'high',triceps:'specialization',biceps:'high',traps:'high',forearms:'high',front_delts:'maintenance'}},
+    split:'ulppl',days:['upper','lower','push','pull','legs'].map((intent,i)=>({
+        id:['mon','tue','thu','fri','sat'][i],intent,maximumSeconds:7200,overheadSeconds:420,maxVisits:12,maxBarbellVisits:2})),
+    catalog:EXERCISES,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+    allowBodyweight:false,allowTricepsOnLower:true,excludedExerciseIds:['conventional_deadlift','barbell_ohp'],
+    phases:[{id:'h1',phase:'hypertrophy_accumulation',weeks:4,maximumAccessorySets:5,
+        anchors:[{dayId:'mon',exerciseId:'barbell_bench',sets:3},{dayId:'tue',exerciseId:'back_squat',sets:3},
+            {dayId:'thu',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'},
+            {dayId:'sat',exerciseId:'back_squat',sets:3}]}]});
+
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const check=(v,m)=>{if(!v)throw Error(m);};
+const assert={equal:(a,b,m)=>check(a===b,m??JSON.stringify({a,b})),deepEqual:(a,b)=>check(same(a,b),'exact replay mismatch')};
+export async function runNativePhaseBrowserPilot(){
+    const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+    const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+    let store,host,root,w,ordinal=0,lastCompletion=0,serial=0;
+    const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'phase workspace CAS');
+    const wait=async(fn,m)=>{const end=performance.now()+60000;while(performance.now()<end){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(m+' '+host?.querySelector('main')?.innerText.slice(0,3000));};
+    const click=async title=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled),title)).click();
+    const settled=()=>host.querySelector('main')?.getAttribute('aria-busy')==='false';
+    const choose=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('change',{bubbles:true}));};
+    const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
+    async function finishNext(){
+        const plan=w.plans[0],entry=plan.calendar.entries.find(e=>e.status==='planned'),
+            week=plan.weeks.find(x=>x.id===entry.weekId),session=week.sessions.find(s=>s.dayId===entry.dayId),
+            today=new Date(Date.UTC(2027,0,1+7*(entry.absoluteWeek-1)+week.sessions.indexOf(session))).toISOString().slice(0,10);
+        const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId:plan.id,sessionId:entry.id,
+            workoutId:'native-phase-'+(++ordinal),today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'native-phase-gym',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},
+                ...(!(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:100}:{})}))};
+        const issued=startScheduledWorkout(w,req);assert.equal(issued.status,'training_ready',JSON.stringify({reason:issued.reason,detail:issued.detail}));await persist(w,issued.workspace);w=issued.workspace;
+        assert.equal(w.activeWorkout.rows.filter(r=>r.kind==='working').length,session.exercises.reduce((n,e)=>n+e.sets,0));
+        const apply=async(type,extra={})=>{const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,
+            event:{id:'phase-e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify({reason:r.reason,detail:r.detail}));await persist(w,r.workspace);w=r.workspace;};
+        for(const row of w.activeWorkout.rows)await apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+        while(w.activeWorkout.rows.some(r=>r.status==='pending')){const row=w.activeWorkout.rows.find(r=>r.status==='pending');
+            await apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});}
+        await apply('finish');const snap=w.finishedWorkouts.at(-1);lastCompletion=snap.finishedAt;
+        assert.deepEqual(restoreWorkout(snap).state,snap);
+    }
+
+    try{
+        store=await open();check(await store.initializeEmpty({accepted:true}),'empty isolated phase workspace');
+        const initial=await store.read(),raw=input(),prefs={...preferences,experience:raw.athlete.experience,volumeApproach:raw.athlete.volumeApproach};
+        const creation=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:initial.revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences:prefs,configuration:continuousPreset('auto_coach').configuration,
+            construction:{kind:'automatic',preferences:prefs,input:raw},calendar:{mode:'flexible'},recordConstructionRecipe:true});
+        check(creation.status==='operation_review',JSON.stringify(creation).slice(0,3000));
+        const made=await applyPlanOperation(initial,creation,{accepted:true,fingerprint:creation.approvalFingerprint});
+        check(made.status==='operation_applied_for_persistence','actual plan creation');
+        await persist(initial,made.workspace);w=made.workspace;
+        for(let i=0;i<20;i++)await finishNext();
+        const before=await store.read(),source=before.plans[0],evidence=source.weeks.slice(-2).map(x=>x.id),asOf=lastCompletion+1000;
+        check(same(source.weeks.map(x=>x.audit.workingSets),[145,150,160,160]),'exact advanced productive dose');
+        const inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'independent-phase');
+        check(inputs.status==='renewal_inputs_ready','exact canonical renewal input');
+        const expected=await reviewContinuousRenewal(before,{planId:source.id,expectedWorkspaceRevision:before.revision,expectedPlanRevision:source.revision,
+            targetPolicyVersion:source.policyVersion,asOf,templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+        check(expected.status==='renewal_review_ready'&&expected.action==='review_next_phase','independent phase review '+JSON.stringify(expected).slice(0,3000));
+        const round=expected.review.proposal.plan.weeks.slice(4);
+        check(same(round.map(x=>x.audit.workingSets),[127,139,145]),'exact three-week strength dose');
+        const ui=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>new Date(asOf).toISOString().slice(0,10),
+            clock:()=>({wallMs:asOf,elapsedMs:0,timebaseId:'mounted-phase'}),newId:()=> 'mounted-phase-'+(++serial)});
+        host=document.createElement('div');document.body.append(host);root=createRoot(host);
+        root.render(createElement(RewriteTrainingScreen,{session:ui}));
+        await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
+        await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual phase Coach');
+        let disclosures=0;
+        const review=async()=>{
+            await click('Review next training block');
+            const panel=await wait(()=>settled()&&host.querySelector('[data-native-phase-review="strength_accumulation"]'),'native phase review');
+            check(panel.querySelector('[data-phase-productive-baseline]')?.dataset.phaseProductiveBaseline===source.weeks.at(-1).id&&
+                same([...panel.querySelectorAll('[data-phase-evidence-week]')].map(n=>n.dataset.phaseEvidenceWeek),evidence),'exact phase baseline and evidence');
+            const weeks=[...panel.querySelectorAll('[data-native-phase-week]')];
+            check(weeks.length===3&&same(weeks.map(n=>Number(n.dataset.phaseWorkingSets)),[127,139,145]),'exact weekly dose disclosure');
+            disclosures=0;
+            for(const [i,el] of weeks.entries()){
+                const expectedWeek=round[i],dose=[...el.querySelectorAll('[data-phase-direct-dose]')];
+                check(dose.length===expectedWeek.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length&&dose.every(n=>{
+                    const id=n.dataset.phaseDirectDose;
+                    return Number(n.dataset.phaseProposedDose)===expectedWeek.audit.ledgers.find(t=>t.id===id)?.actual&&
+                        Number(n.dataset.phaseBaselineDose)===(source.weeks.at(-1).audit.ledgers.find(t=>t.id===id)?.actual??0);
+                }),'exact direct dose week '+i);
+                const days=[...el.querySelectorAll('[data-phase-day]')];
+                check(days.length===5,'exact five-day destination');
+                for(const [j,day] of days.entries()){
+                    const s=expectedWeek.sessions[j],rows=[...day.querySelectorAll('[data-phase-exercise]')];
+                    check(day.dataset.phaseDay===s.dayId&&rows.length===s.exercises.length&&rows.every((n,k)=>{
+                        const e=s.exercises[k];return n.dataset.phaseExercise===e.slotId&&n.dataset.phaseExerciseId===e.exerciseId&&
+                            Number(n.dataset.phaseExerciseSets)===e.sets&&Number(n.dataset.phaseExerciseRir)===e.prescription.rir&&
+                            Number(n.dataset.phaseExerciseRest)===e.prescription.restSeconds&&n.dataset.phaseExerciseReps===e.prescription.reps.join(':');
+                    }),'exact exercise disclosure week '+i+' day '+j);disclosures+=rows.length;
+                }
+            }
+            check(same(before,await store.read()),'phase review immutable');
+        };
+        await review();await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'phase review cancelled');
+        check(same(before,await store.read()),'phase cancellation immutable');await review();await click('Apply reviewed plan');
+        await wait(()=>settled()&&!host.querySelector('[data-settings-review]')&&[...host.querySelectorAll('button')].some(b=>b.textContent==='Undo last settings change'),'phase approved');
+        const approved=await store.read(),plan=approved.plans[0],actual=plan.weeks.slice(4);
+        check(actual[0].coachPhaseDecision.nativeReplay&&same(plan.weeks.slice(0,4),source.weeks)&&
+            same(plan.constructionRecipe,source.constructionRecipe)&&same(plan.calendar.entries.slice(0,20),source.calendar.entries)&&
+            same(approved.finishedWorkouts,before.finishedWorkouts)&&same(approved.coachingReceipts,before.coachingReceipts)&&
+            actual.every((x,i)=>same(x.sessions,round[i].sessions)&&same(x.audit,round[i].audit)),'exact durable reviewed strength block');
+        await navigateTrainingPage(host,'Program');
+        const selector=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'phase scope');
+        check(same([...selector.options].map(n=>n.value),['',...actual.map(x=>x.id)]),'exact eligible phase weeks');
+        const operations=[];
+        for(const [i,operation] of ['Optimize','Refresh'].entries()){
+            choose(selector,actual[i].id);
+            await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent===String(3-i),'phase suffix selected');
+            const r=await ui.reviewReconstruction({workspaceRevision:approved.revision,operation:operation.toLowerCase(),fromWeekId:actual[i].id});
+            check(r.status==='operation_unchanged'&&r.evidence.phaseDecisionReplayed&&same(r.evidence.weekIds,actual.slice(i).map(x=>x.id))&&
+                same(r.evidence.workingSets,[127,139,145]),'independent phase reconstruction '+JSON.stringify(r));
+            await click(operation);await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed the reviewed')&&n.textContent.includes('127 / 139 / 145 weekly working sets')),'actual mounted phase '+operation);
+            check(same(approved,await store.read())&&!host.querySelector('[data-settings-review]'),'phase reconstruction immutable');operations.push(operation);
+        }
+        unmount();store.close();store=await open();check(same(approved,await store.read()),'cold approved phase replay');
+        w=await store.read();await finishNext();check(w.finishedWorkouts.length===21&&same(w.finishedWorkouts.slice(0,20),before.finishedWorkouts)&&same(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'actual destination and immutable prefix');
+        store.close();store=await open();check(same(w,await store.read()),'cold completed phase replay');
+        return {actual:true,actualPredecessors:20,actualDestinationWorkouts:1,productiveSets:[145,150,160,160],destinationSets:[127,139,145],exactDirectDoseDisclosure:true,exerciseDisclosures:disclosures,bothEvidenceWeeks:true,actualCoachReview:true,cancel:true,commit:true,operations,exactSuffix:true,exactRecipe:true,historyUnchanged:true,coldReplay:true};
+    }finally{unmount();store?.close();owner.release();}
+}

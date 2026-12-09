@@ -51,7 +51,17 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:uiBatchOnly?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_NATIVE_RECOVERY_ONLY==='1'||process.env.PURSUIT_ROLLING_RECOVERY_ONLY==='1'){
+    if(process.env.PURSUIT_NATIVE_PHASE_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const result=await page.evaluate(async()=>{const {runNativePhaseBrowserPilot}=await import('/rewrite-engine/native-phase-browser-pilot.mjs');return runNativePhaseBrowserPilot();});
+            assert.equal(result.actual,true);assert.equal(result.actualPredecessors,20);assert.equal(result.actualDestinationWorkouts,1);
+            assert.deepEqual(result.destinationSets,[127,139,145]);assert.deepEqual(result.operations,['Optimize','Refresh']);
+            assert.equal(result.coldReplay,true);console.log('M3E_NATIVE_PHASE_RECONSTRUCTION',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_NATIVE_RECOVERY_ONLY==='1'||process.env.PURSUIT_ROLLING_RECOVERY_ONLY==='1'){
         const rolling=process.env.PURSUIT_ROLLING_RECOVERY_ONLY==='1';
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{

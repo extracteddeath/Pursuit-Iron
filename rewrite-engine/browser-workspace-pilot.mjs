@@ -5333,8 +5333,18 @@ export async function runBrowserWorkspacePilot(){
             await waitBar(()=>!bh.querySelector('.wpb-loading-calculator'),'calculator closed');
             check(input.value==='100','calculator preserves exact draft');
             typeLoad('95');await waitBar(()=>row.querySelector('[data-inline-plate-status="exact"][data-inline-plate-load="95"]'),'actual exact load');
-            row.querySelector('[aria-label="Increase load"]').click();
-            await waitBar(()=>input.value==='105'&&row.querySelector('[data-inline-plate-status="exact"][data-inline-plate-load="105"]'),'stepper updates inline plates');
+            const currentBarRow=()=>bh.querySelector('[data-row-id][data-active="1"]');
+            const increase=await waitBar(()=>currentBarRow()?.querySelector('[aria-label="Increase load"]:not(:disabled)'),'enabled actual verified load stepper');
+            check(currentBarRow()?.querySelector('input[name="load"]')?.value==='95','exact current load immediately before step');
+            increase.click();
+            try{
+                await waitBar(()=>currentBarRow()?.querySelector('input[name="load"]')?.value==='105'&&currentBarRow()?.querySelector('[data-inline-plate-status="exact"][data-inline-plate-load="105"]'),'stepper updates inline plates');
+            }catch(error){
+                const live=currentBarRow(),strip=live?.querySelector('[data-inline-plate-status]');
+                throw Error('physical stepper mismatch '+JSON.stringify({load:live?.querySelector('input[name="load"]')?.value,
+                    plateStatus:strip?.dataset.inlinePlateStatus,plateLoad:strip?.dataset.inlinePlateLoad,
+                    stepDisabled:live?.querySelector('[aria-label="Increase load"]')?.disabled,stock:live?.querySelector('[data-verified-step-stock]')?.dataset.verifiedStepStock})+' '+error.message);
+            }
             hidden=true;document.dispatchEvent(new Event('visibilitychange'));await waitBar(()=>wake.active===0,'hidden releases lock');
             hidden=false;document.dispatchEvent(new Event('visibilitychange'));await waitBar(()=>wake.active===1&&wake.requests===2,'visible reacquires lock');
             bh.querySelector('[data-workout-header-control="options"]').click();

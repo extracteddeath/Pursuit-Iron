@@ -845,7 +845,7 @@ function WorkoutEffortDraft({initial,palette,busy}){
                 onKeyDown:e=>{workoutNumericEnter(e,null,'form');if(e.key==='Enter')setExactOpen(false);},onChange:e=>setValue(e.target.value)}))));
 
 }
-function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
+function ActualDraftSteppers({stock,unit,busy,readOnlyLoad,onLoadDraft}){
     const known=stock?.unit===unit&&Array.isArray(stock.loads)&&stock.loads.length>0;
     const step=(button,name,direction)=>{
         const field=button.closest('form')?.elements.namedItem(name);
@@ -856,7 +856,7 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
         }else if(known){
             const n=loadHundredths(current);if(n===null)return;
             const next=direction>0?nextLoadAbove(stock.loads,n):loadAtOrBelow(stock.loads,n-1);
-            if(next!==null){field.value=String(next/100);field.dispatchEvent(new Event('input',{bubbles:true}));}
+            if(next!==null){field.value=String(next/100);onLoadDraft?.(field.value);field.dispatchEvent(new Event('input',{bubbles:true}));}
         }
     };
     const controls=(name,title,disabled)=>h('div',{className:'wpb-m3-actual-step-group'},
@@ -1174,7 +1174,7 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
                 'data-icon-only':true,'aria-label':done?'Save actual':'Complete set'},
                 h(done?Pencil:Check,{size:19,strokeWidth:2.5,'aria-hidden':true}))),
         h('div',{className:'wpb-m3-row-details',id:optionsId,hidden:!activeRow&&!optionsOpen},
-            activeRow&&!done&&h(ActualDraftSteppers,{stock:actualStock,unit:row.target.unit,busy,readOnlyLoad:row.kind==='extension'}),
+            activeRow&&!done&&h(ActualDraftSteppers,{stock:actualStock,unit:row.target.unit,busy,readOnlyLoad:row.kind==='extension',onLoadDraft:value=>setPlateDraft({key:loadFormKey,value})}),
             activeRow&&!done&&onPlate&&h(InlineWorkoutPlateStrip,{inventory:actualStock?.plateInventory,unit:row.target.unit,draftLoad,busy,rowId:row.id,
                 onOpen:e=>onPlate(row,e.currentTarget.closest('form')?.elements.namedItem('load')?.value??null)}),
             h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
@@ -4952,6 +4952,33 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,[visibleSettings.proposal.diff[0]?.previousSets,...visibleSettings.proposal.diff.map(d=>d.proposedSets)].join(' → ')+' audited weekly working sets'),
                 h('p',null,'Review the phase-specific volume changes and required strength exposures. This is not a same-phase dose adjustment.'),
                 visibleSettings.proposal.transition.phaseSelection.requiredAnchors.map(a=>h('p',{key:a.slotId},exerciseName(a.exerciseId)+' · '+label(a.dayId)+' · '+a.sets+' productive baseline sets'))),
+            visibleSettings.proposal.transition?.phaseSelection&&(()=>{
+                const plan=visibleSettings.proposal.plan,history=planWeekHistory(plan),last=history.at(-1),
+                    round=history.filter(w=>w.blockId===last.blockId),decision=round[0]?.coachPhaseDecision,
+                    selection=visibleSettings.proposal.transition.phaseSelection;
+                if(!decision?.nativeReplay)return null;
+                const baseline=history.find(w=>w.id===selection.productiveDoseBaselineWeekId);
+                if(!baseline)return null;
+                return h('div',{'data-native-phase-review':decision.nextPhase},
+                    h('h3',null,'Exact phase programming'),
+                    h('p',{'data-phase-productive-baseline':baseline.id},'Productive baseline: Week '+baseline.absoluteWeek+' · '+baseline.audit.workingSets+' working sets'),
+                    h('ul',null,decision.evidenceWeekIds.map(id=>{
+                        const w=history.find(x=>x.id===id);
+                        return h('li',{key:id,'data-phase-evidence-week':id},'Week '+w.absoluteWeek+' · '+w.sessions.length+' completed workouts');
+                    })),
+                    round.map(w=>h('details',{key:w.id,'data-native-phase-week':w.id,'data-phase-working-sets':w.audit.workingSets,open:w===round[0]},
+                        h('summary',null,'Week '+w.absoluteWeek+' · '+w.audit.workingSets+' working sets'),
+                        h('details',null,h('summary',null,'Direct muscle volume'),
+                            h('ul',null,w.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>h('li',{key:t.id,'data-phase-direct-dose':t.id,
+                                'data-phase-baseline-dose':baseline.audit.ledgers.find(x=>x.id===t.id)?.actual??0,'data-phase-proposed-dose':t.actual},
+                                label(t.id.slice(7).replaceAll('_',' '))+': '+(baseline.audit.ledgers.find(x=>x.id===t.id)?.actual??0)/1000+' → '+t.actual/1000+' direct sets')))),
+                        w.sessions.map(s=>h('details',{key:s.dayId,'data-phase-day':s.dayId},
+                            h('summary',null,label(s.intent??s.dayId)+' · '+s.exercises.reduce((n,e)=>n+e.sets,0)+' sets'),
+                            h('ul',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-phase-exercise':e.slotId,'data-phase-exercise-id':e.exerciseId,
+                                'data-phase-exercise-sets':e.sets,'data-phase-exercise-rir':e.prescription.rir,'data-phase-exercise-rest':e.prescription.restSeconds,
+                                'data-phase-exercise-reps':e.prescription.reps.join(':')},
+                                exerciseName(e.exerciseId)+' · '+e.sets+' sets × '+e.prescription.reps.join('–')+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'))))))));
+            })(),
             visibleSettings.proposal.transition?.automaticRecovery&&(()=>{
                 const plan=visibleSettings.proposal.plan,weeks=planWeekHistory(plan),next=weeks.at(-1),d=next.coachRecoveryDecision;
                 if(!d?.nativeReplay)return null;

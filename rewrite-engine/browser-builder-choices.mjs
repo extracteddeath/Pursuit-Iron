@@ -28,6 +28,12 @@ export function validBuilderPercentage(spec){
     return !!o&&spec.tier==='t1'&&spec.stage===o.stage&&
         Object.keys(spec).every(k=>['scheme','tier','stage'].includes(k));
 }
+// Explicit finite-cycle intent; actual predecessor evidence still governs issuance.
+export function validBuilderStageSequence(stages){
+    return Array.isArray(stages)&&stages.length>=1&&stages.length<=8&&
+        stages.every(n=>Number.isInteger(n)&&n>=1&&n<=3)&&stages[0]===1&&
+        stages.every((n,i)=>i===0||n===stages[i-1]||n===stages[i-1]+1||stages[i-1]===3&&n===1);
+}
 const fail=reason=>({status:'builder_unresolved',reason});
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 export function builderDays(split,count){
@@ -84,6 +90,8 @@ export function normalizeBuilderChoices(q){
         !['primary_strength','secondary_strength'].includes(a.role))||
         new Set(q.anchors.map(a=>a.dayId+':'+a.exerciseId)).size!==q.anchors.length)
         return fail('INVALID_LIFT_SELECTION');
+    if(q.anchors.some(a=>a.percentageStages!==undefined&&(a.percentage?.scheme!=='gzclp'||q.operation!=='create_cycle'||
+        !validBuilderStageSequence(a.percentageStages)||a.percentageStages.length!==q.phases.length)))return fail('BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED');
     const authoredPercentage=q.anchors.filter(a=>a.percentage!==undefined);
     if(authoredPercentage.length){
         if(q.operation==='create_continuous')return fail('BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED');
@@ -121,7 +129,11 @@ export function normalizeBuilderChoices(q){
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
             maximumAccessorySets:q.volumeApproach==='high_volume'?5:4,
-            anchors:q.anchors.map(a=>({...a,sets:p.phase==='peak'?Math.min(2,a.sets):a.sets}))}))};
+            anchors:q.anchors.map(a=>{
+                const {percentageStages,...base}=a;
+                if(percentageStages){const stage=percentageStages[i];return {...base,sets:[5,6,10][stage-1],percentage:{...base.percentage,stage}};}
+                return {...base,sets:p.phase==='peak'?Math.min(2,a.sets):a.sets};
+            })}))};
     let configuration;
     if(q.operation==='create_continuous'){
         const rotate=q.goal!==undefined&&q.goal!=='manual';

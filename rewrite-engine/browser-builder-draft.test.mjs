@@ -112,3 +112,18 @@ test('authored finite percentage anchors persist as exact intent and reject inco
     assert.equal(store.write({...d,lift:{...d.lift,percentage:{scheme:'gzclp',tier:'t1',stage:3}}}),false);
     assert.deepEqual(store.read(),d);
 });
+
+
+test('explicit GZCLP stage sequences retain every choice and project exact canonical stage sets',()=>{
+    const a={...choices.anchors[0],sets:5,percentage:{scheme:'gzclp',tier:'t1',stage:1},percentageStages:[1,2,3,1]};
+    const q={...choices,name:'Staged cycle',operation:'create_cycle',minutes:120,equipment:['barbell','bench','rack'],
+        phases:[1,2,3,1].map(()=>({phase:'strength_accumulation',weeks:1})),anchors:[a]};
+    const r=normalizeBuilderChoices(q);assert.equal(r.status,'builder_ready');assert.deepEqual(r.preferences.anchors,[a]);
+    assert.deepEqual(r.input.phases.map(p=>[p.anchors[0].percentage.stage,p.anchors[0].sets]),[[1,5],[2,6],[3,10],[1,5]]);
+    assert.ok(r.input.phases.every(p=>p.anchors[0].percentageStages===undefined));
+    for(const stages of [[2,2,3,1],[1,3,3,1],[1,2,1,1],[1,2,3]])assert.equal(normalizeBuilderChoices({...q,anchors:[{...a,percentageStages:stages}]}).reason,'BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED');
+    const store=openBuilderDraftStore({scope:'staged',storage:inMemoryStorage()}),d={choices:q,lift:null,step:3};
+    assert.equal(store.write(d),true);assert.deepEqual(store.read(),d);
+    const invalid={...d,choices:{...q,anchors:[{...a,percentageStages:[1,3,3,1]}]}};
+    assert.equal(store.write(invalid),true);assert.deepEqual(store.read(),invalid);assert.notEqual(normalizeBuilderChoices(invalid.choices).status,'builder_ready');
+});

@@ -17,7 +17,8 @@ const priorityLevels=['maintenance','normal','high','specialization','primary'];
 const validLift=(lift,pending=false)=>isRecord(lift)&&typeof lift.dayId==='string'&&/^d[1-6]$/.test(lift.dayId)&&
     (isId(lift.exerciseId)||pending&&lift.exerciseId==='')&&draftNumber(lift.sets)&&
     ['primary_strength','secondary_strength'].includes(lift.role)&&
-    (lift.percentage===undefined||validBuilderPercentage(lift.percentage));
+    (lift.percentage===undefined||validBuilderPercentage(lift.percentage))&&
+    (lift.percentageStages===undefined||lift.percentage?.scheme==='gzclp'&&Array.isArray(lift.percentageStages)&&lift.percentageStages.length>=1&&lift.percentageStages.length<=8&&lift.percentageStages.every(n=>Number.isInteger(n)&&n>=1&&n<=3));
 
 // A partial form may have an empty name, incomplete equipment, or a number
 // outside its goal range. The creation review still validates the complete intent.
@@ -50,7 +51,7 @@ function copyChoices(choices){
         phases:choices.phases.map(({phase,weeks})=>({phase,weeks})),anchors:choices.anchors.map(copyLift),
         excludedExerciseIds:[...choices.excludedExerciseIds]};
 }
-function copyLift({dayId,exerciseId,sets,role,percentage}){return {dayId,exerciseId,sets,role,...(percentage===undefined?{}:{percentage:{...percentage}})};}
+function copyLift({dayId,exerciseId,sets,role,percentage,percentageStages}){return {dayId,exerciseId,sets,role,...(percentage===undefined?{}:{percentage:{...percentage}}),...(percentageStages===undefined?{}:{percentageStages:[...percentageStages]})};}
 function copyDraft(draft){
     if(!isRecord(draft)||draft.step!==undefined&&(!Number.isInteger(draft.step)||draft.step<0||draft.step>4)||
         (draft.choices===null&&draft.lift===null&&draft.step===undefined))return null;

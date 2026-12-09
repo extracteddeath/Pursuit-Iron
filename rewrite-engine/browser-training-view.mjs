@@ -2927,7 +2927,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [preview,setPreview]=useState(null),[equipment,setEquipment]=useState(null),[planSessionDetail,setPlanSessionDetail]=useState(null),[railSlot,setRailSlot]=useState(null),
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),[volumeCandidates,setVolumeCandidates]=useState(null),
-        [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),[libraryMode,setLibraryMode]=useState('all'),[libraryStatus,setLibraryStatus]=useState('all'),
+        [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),[libraryExactId,setLibraryExactId]=useState(null),[libraryMode,setLibraryMode]=useState('all'),[libraryStatus,setLibraryStatus]=useState('all'),
         [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),
@@ -3131,7 +3131,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         const token=++generation.current;
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
-        setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryMode('all');setLibraryStatus('all');
+        setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
@@ -3382,7 +3382,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     });
     const changePage=(name,focus=null)=>{
         setGlobalSearchOpen(false);setExerciseSearchTarget(null);setSettingsFocus(focus);
-        setLibraryOpen(false);setLibraryQuery('');setLibraryMode('all');setLibraryStatus('all');setCalculator(null);
+        setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setCalculator(null);
         setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
         if(name==='History'&&screen){
@@ -3400,7 +3400,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
         if(name==='Recovery'&&screen){setInjuries(null);void loadInjuries();}
     };
-    const select=id=>run(()=>session.select(id),result=>{if(result.status!=='training_screen_ready')return;setLibraryOpen(false);setLibraryQuery('');setLibraryMode('all');setLibraryStatus('all');setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
+    const select=id=>run(()=>session.select(id),result=>{if(result.status!=='training_screen_ready')return;setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
     const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
         setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);setArchivedReview(null);setArchivedLoads({});
     });
@@ -3635,6 +3635,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const libraryModeName=p=>p.mode?.status!=='mode_ready'?'Mode requires review':p.mode.mode==='continuous'?p.mode.presetTitle:p.mode.mode==='fixed_cycle'?'Training cycle':'Fixed program';
     const libraryStatusName=p=>p.issuedWeeks>0?'In progress':p.plannedWeeks>0?'Unissued weeks available':p.completedWeeks===p.weeks?'Current block completed':'Status requires review';
     const listedPlans=(screen?.library??[]).filter(p=>
+        (!libraryExactId||p.id===libraryExactId)&&
         (libraryMode==='all'||(p.mode?.status==='mode_ready'?p.mode.mode:'unresolved')===libraryMode)&&
         (libraryStatus==='all'||libraryStatus==='remaining'&&p.plannedWeeks+p.issuedWeeks>0||libraryStatus==='completed'&&p.completedWeeks===p.weeks)&&
         libraryTerms.every(term=>[p.name,p.split?label(p.split):'',p.weeks+' weeks',libraryModeName(p)].join(' ').toLowerCase().includes(term)));
@@ -3666,26 +3667,26 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         ['Data','Data and backup','Export or restore training data','backup import export'],
         ...(v?.mode.coaching?[['Coach','Continuous coaching','Reviewed future blocks and renewal','auto coach endless']]:[])
     ];
-    const searchSources={
+    const searchSources=globalSearchOpen&&searchAvailable?{
         places:searchPlaces.map(([id,name,detail,keywords])=>({id,name,detail,keywords})),
         exercises:[...new Map([
             ...(planCustomCatalog(v?.plan,EXERCISES)??EXERCISES).map(e=>[e.id,{id:e.id,name:e.name,detail:(e.equipment??[]).map(label).join(' · '),keywords:[e.id,...Object.keys(e.muscles??{})].join(' ')}]),
             ...(screen?.personalExerciseLibrary??[]).filter(e=>!e.archived).map(e=>[e.exerciseId,{id:e.exerciseId,name:e.name,detail:'Personal exercise',keywords:e.baseExerciseId}])
         ]).values()].filter(e=>!(screen?.personalExerciseLibrary??[]).some(d=>d.exerciseId===e.id&&d.archived)),
-        programs:(screen?.library??[]).map(p=>({id:p.id,name:p.name,detail:(p.split?label(p.split)+' · ':'')+p.weeks+' weeks · '+(p.id===screen.selectedPlanId?'Current program':'Open in program library'),keywords:libraryModeName(p)})),
+        programs:(screen?.library??[]).map(p=>({id:p.id,name:p.name,detail:(p.split?label(p.split)+' · ':'')+p.weeks+' weeks · '+(p.id===screen.selectedPlanId?'Current program':'Open in program library'),keywords:p.id+' '+libraryModeName(p)})),
         settings:SETTINGS_SECTIONS.flatMap(g=>g.rows.map(([id,name,detail])=>({id,name,detail,keywords:g.title}))),
         workouts:[]
-    };
+    }:null;
     const pickGlobalSearch=({kind,id})=>{
         if(!searchAvailable)return;
-        const item=searchSources[kind]?.find(x=>x.id===id);
+        const item=searchSources?.[kind]?.find(x=>x.id===id);
         if(!item)return;
         if(kind==='places')changePage(id);
         else if(kind==='settings')openSettingsSection(id);
         else if(kind==='exercises'){changePage('Exercises');setExerciseSearchTarget({exerciseId:id});}
         else if(kind==='programs'){
             if(id===screen.selectedPlanId)changePage('Program');
-            else{changePage('Plan');setLibraryOpen(true);setLibraryQuery(item.name);}
+            else{changePage('Plan');setLibraryOpen(true);setLibraryQuery(item.name);setLibraryExactId(id);}
         }
     };
     const programSections=[
@@ -3814,13 +3815,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 selectedPlan&&h('div',{className:'wpb-rewrite-current-plan'},
                     h('div',{'data-active-program-id':selectedPlan.id},h('strong',{'data-active-program-name':true},selectedPlan.name),
                         h('p',null,(selectedPlan.split?label(selectedPlan.split)+' · ':'')+selectedPlan.weeks+' weeks')),
-                    screen.library.length>1&&action(libraryOpen?'Close programs':'Switch program',()=>{setLibraryOpen(!libraryOpen);setLibraryQuery('');setLibraryMode('all');setLibraryStatus('all');},
+                    screen.library.length>1&&action(libraryOpen?'Close programs':'Switch program',()=>{setLibraryOpen(!libraryOpen);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');},
                         busy||screen.selectionLocked,'tonal',{'aria-expanded':libraryOpen})),
                 libraryExpanded&&h('div',{'data-program-chooser':true,className:'wpb-rewrite-program-chooser'},
                     screen.library.length>1&&h('div',null,
                         h('label',null,'Find a program',h(UiField,{type:'search',value:libraryQuery,disabled:busy,
-                            placeholder:'Name, split or duration',onChange:e=>setLibraryQuery(e.target.value)})),
-                        libraryQuery&&action('Clear search',()=>setLibraryQuery(''),busy,'tonal'),
+                            placeholder:'Name, split or duration',onChange:e=>{setLibraryExactId(null);setLibraryQuery(e.target.value);}})),
+                        libraryQuery&&action('Clear search',()=>{setLibraryQuery('');setLibraryExactId(null);},busy,'tonal'),
+                        libraryExactId&&h('p',{'data-library-exact-search':libraryExactId,className:'wpb-rewrite-support'},'Exact search result. Select this program to switch, or clear search to see the full library.'),
                         h('label',null,'Training mode',h(UiField,{as:'select',value:libraryMode,disabled:busy,onChange:e=>setLibraryMode(e.target.value),'data-library-mode-filter':true},
                             h('option',{value:'all'},'All modes'),h('option',{value:'fixed_program'},'Fixed programs'),h('option',{value:'fixed_cycle'},'Training cycles'),h('option',{value:'continuous'},'Continuous training'),h('option',{value:'unresolved'},'Requires mode review'))),
                         h('label',null,'Training status',h(UiField,{as:'select',value:libraryStatus,disabled:busy,onChange:e=>setLibraryStatus(e.target.value),'data-library-status-filter':true},
@@ -3840,7 +3842,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         originalPlan&&week&&h(OriginalPlanView,{key:v.plan.id,...originalPlan,projection:{...originalPlan.projection,
             volume:(_p,n,open,onToggle)=>h(OriginalPlanVolumeCard,{model:selectedVolume,week:n,open,onToggle,label})},embedded:true,parentScroll:trainingRoot,busy,
             selectedWeek:week.absoluteWeek,onPickWeek:n=>setPlanWeek(v.plan.weeks.find(w=>w.absoluteWeek===n)?.id??null),
-            onSwitchProgram:screen.library.length>1&&!active?()=>{setLibraryOpen(true);setLibraryQuery('');setLibraryMode('all');setLibraryStatus('all');trainingRoot.current?.scrollTo({top:0});}:null,
+            onSwitchProgram:screen.library.length>1&&!active?()=>{setLibraryOpen(true);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');trainingRoot.current?.scrollTo({top:0});}:null,
             onOpenProgram:()=>changePage('Program'),
             onOpenDay:(id,n)=>{const chosen=v.plan.weeks.find(w=>w.absoluteWeek===n);if(next?.weekId===chosen?.id&&next.session.dayId===id&&!active&&v.canStart){changePage('Home');void reviewEquipment();}else setPlanSessionDetail(x=>x===id?null:id);},
             blockNavigation:blocks.length>1&&h('div',{'aria-label':'Training blocks','data-plan-block-switcher':true,className:'wpb-rewrite-block-choices'},

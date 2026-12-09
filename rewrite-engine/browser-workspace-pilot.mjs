@@ -4147,6 +4147,15 @@ export async function runBrowserAutoCoachPilot(){
                 await wait(()=>favoriteState(true),'shared favorite restored');
                 const restarred=await store.read(),restar=restarred.profileEvents.at(-1);
                 check(restar.previousEventId===liftEvent.id&&same(protectedWorkspace(liftUnstarred),protectedWorkspace(restarred)),'shared favorite restoration lineage');
+                // The Exercises root was remounted after navigating to Lifts;
+                // explicitly reselect Favorites before testing its empty state.
+                (await wait(()=>button('Back to exercises'),'back to restored favorite list')).click();
+                const restoredFilter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled)'),'restored library filter');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(restoredFilter,'favorites');
+                restoredFilter.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId),['db_curl']),'restored exact favorite filter');
+                (await wait(()=>host.querySelector('[data-exercise-id="db_curl"]'),'open restored favorite from filtered list')).click();
+                await wait(()=>favoriteState(true),'restored favorite visible in detail');
                 (await wait(()=>button('Remove from favorites'),'review remove favorite')).click();
                 (await wait(()=>button('Confirm favorite change'),'confirm favorite removal')).click();
                 await wait(()=>favoriteState(false),'favorite removed');

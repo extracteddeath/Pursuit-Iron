@@ -21,7 +21,7 @@ export async function runMountedWaveRestoration(fixture){
     })),'actual replayed productive and recovery sources');
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     const dbName=REWRITE_WORKSPACE_DB+(crossCycle?'-mounted-cross-peak-restoration':postPeak?'-mounted-post-peak-restoration':'-mounted-wave-restoration'),handles=new Set(),connections=new Set();
-    let store,root;
+    let store,root,host;
     try{
         const raw=JSON.stringify({schemaVersion:1,workspace:source,fingerprint:await fingerprint(source)});
         await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
@@ -65,7 +65,9 @@ export async function runMountedWaveRestoration(fixture){
         const direct={...structuredClone(request),expectedWorkspaceRevision:before.revision};
         const reference=await controller.reviewStart(direct);
         check(reference.status==='workout_start_review'&&same(reference.waveRestorationReviews,expected)&&same(before,await store.read()),'canonical review exact after registered stock '+JSON.stringify({reason:reference.reason,detail:reference.detail}));
-        const host=document.createElement('div');host.id='root';document.body.append(host);root=createRoot(host);
+        check(!document.getElementById('root'),'no prior mounted restoration root');
+        host=document.createElement('div');host.id='root';document.body.append(host);root=createRoot(host);
+        window.scrollTo(0,0);
         const wait=async(fn,msg)=>{const end=Date.now()+30000;while(Date.now()<end){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-3000));};
         const button=(title,enabled=true)=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&(!enabled||!b.disabled));
         const change=(el,value)=>{const proto=el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
@@ -128,6 +130,10 @@ export async function runMountedWaveRestoration(fixture){
             const r=el.getBoundingClientRect(),bounds=pane.getBoundingClientRect(),header=chrome?.getBoundingClientRect();
             check(r.top>=Math.max(bounds.top,header?.bottom??bounds.top)-2&&r.top<bounds.bottom&&r.bottom>bounds.top,
                 'screenshot target must be visible '+name+' '+JSON.stringify({top:r.top,bottom:r.bottom,pane:bounds.bottom,header:header?.bottom}));
+            const top=Math.max(r.top,0,header?.bottom??0),bottom=Math.min(r.bottom,window.innerHeight),left=Math.max(r.left,0),right=Math.min(r.right,window.innerWidth);
+            check(bottom>top&&right>left,'screenshot target intersects actual viewport '+name);
+            const hit=document.elementFromPoint((left+right)/2,Math.min(top+8,(top+bottom)/2));
+            check(hit&&(hit===el||el.contains(hit)),'screenshot target not obstructed '+name);
             await globalThis.captureWaveRestoration?.(name);
         };
         check(getComputedStyle(pane).overflowY==='auto','production scroll styling loaded');
@@ -161,6 +167,6 @@ export async function runMountedWaveRestoration(fixture){
         return {actual:true,...(postPeak?{postPeak:true,exactPostPeakWording:true}:{}),...(crossCycle?{crossCycle:true,exactCycleDisclosure:true}:{}),sourceWorkouts:source.finishedWorkouts.length,restoredSlots:expected.length,exactSources:true,exactEquipment:true,exactTargets:true,registeredLabels:true,compactTargets:true,
             missingRefused:true,wrongRefused:true,revocation:true,actualIssuance:true,actualCompletion:true,exactReceipts:true,coldReplay:true,historyUnchanged:true};
     }finally{
-        root?.unmount();for(const h of handles)h.close();for(const c of connections)c.close();owner.release();
+        root?.unmount();host?.remove();window.scrollTo(0,0);for(const h of handles)h.close();for(const c of connections)c.close();owner.release();
     }
 }

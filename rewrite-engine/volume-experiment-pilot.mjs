@@ -163,7 +163,7 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
         check(host.querySelector('[data-coach-future-draft-status="boundary"]')&&boundaryActions.querySelector('[data-coach-boundary-draft]')?.textContent.includes('60')&&
             [...boundaryActions.querySelectorAll('button')].some(b=>b.textContent==='Review future training limits')&&
             [...boundaryActions.querySelectorAll('button')].some(b=>b.textContent==='Review next training block')&&
-            ![...intent.querySelectorAll('button')].some(b=>b.textContent==='Review future training limits'),'one discoverable next-block decision with exact saved limits');
+            ![...host.querySelector('[data-future-intent-editor]').querySelectorAll('button')].some(b=>b.textContent==='Review future training limits'),'one discoverable next-block decision with exact saved limits');
         await click('Review next training block');
         await wait(()=>settled()&&host.querySelector('[data-settings-review]'),'ordinary renewal with saved draft');
         check(same(await store.read(),staged)&&!host.querySelector('[data-future-intent-consent]'),'ordinary renewal preview does not consume saved draft');

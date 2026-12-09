@@ -156,14 +156,23 @@ const SETTINGS_SECTIONS=[
 ];
 const SETTINGS_TITLES=Object.fromEntries(SETTINGS_SECTIONS.flatMap(g=>g.rows.map(([key,title])=>[key,title])));
 function SettingsDirectory({busy,onSelect}){
+    const [query,setQuery]=useState('');
+    const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const groups=SETTINGS_SECTIONS.map(g=>({...g,rows:g.rows.filter(([key,headline,supporting])=>
+        terms.every(t=>[key,headline,supporting,g.title].join(' ').toLowerCase().includes(t)))})).filter(g=>g.rows.length);
     return h('div',{className:'wpb-you-settings','data-rewrite-settings-directory':true,'aria-label':'Settings sections'},
-        SETTINGS_SECTIONS.map(({title,rows})=>h('section',{key:title,'aria-label':title},
+        h('label',null,'Find a setting',h(UiField,{type:'search',value:query,maxLength:120,disabled:busy,
+            'data-settings-search':true,onChange:e=>setQuery(e.target.value)})),
+        query&&action('Clear settings search',()=>setQuery(''),busy,'text'),
+        terms.length>0&&h('p',{role:'status','data-settings-search-count':true},groups.reduce((n,g)=>n+g.rows.length,0)+' matching settings'),
+        groups.map(({title,rows})=>h('section',{key:title,'aria-label':title},
             h('h2',{className:'wpb-settings-title'},title),
             h(UiCard,{className:'wpb-you-settings-group'},rows.map(([key,headline,supporting,Icon])=>
                 h(UiListItem,{key,className:'wpb-you-settings-row',disabled:busy,
                     onClick:()=>onSelect(key),'data-settings-directory-key':key,
                     leading:h(Icon,{size:18,'aria-hidden':true}),headline,supporting,
-                    trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))))));
+                    trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))))),
+        !groups.length&&h('p',{'data-settings-search-empty':true},'No matching settings. Try a different search.'));
 }
 // Canonical catalog projection, not a legacy exercise/store adapter. A multi-primary
 // movement appears once; selecting one of its primary muscles retains that movement.

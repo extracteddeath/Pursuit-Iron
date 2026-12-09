@@ -117,6 +117,21 @@ export async function runBrowserWorkspacePilot(){
                 check(baseline.plans[0].calendar?.mode==='flexible'&&baseline.plans[0].calendar.entries.every(e=>e.date===null),
                     'flexible export fixture has no assigned dates');
                 await navigateTrainingPage(document,'Settings');
+                const settingsSearch=await waitFor(()=>host.querySelector('[data-settings-search]'),'actual Settings search');
+                const directoryIds=()=>[...host.querySelectorAll('[data-settings-directory-key]')].map(e=>e.dataset.settingsDirectoryKey);
+                const originalDirectory=directoryIds();
+                check(originalDirectory.length===10,'all original Settings destinations');
+                change(settingsSearch,'SAVED MACHINES');
+                // Multi-token search matches the actual supporting text, regardless of case.
+                await waitFor(()=>same(directoryIds(),['gyms']),'exact equipment settings search');
+                change(settingsSearch,'no-matching-setting-fixture');
+                await waitFor(()=>!directoryIds().length&&host.querySelector('[data-settings-search-empty]'),'exact empty Settings result');
+                (await waitFor(()=>button('Clear settings search'),'clear Settings search')).click();
+                await waitFor(()=>same(directoryIds(),originalDirectory),'all Settings restored in original order');
+                change(settingsSearch,'calendar');
+                await waitFor(()=>same(directoryIds(),['reminders']),'exact calendar destination');
+                check(same(baseline,await store.read()),'settings search preserves full workspace');
+                console.log('M3E_SETTINGS_DIRECTORY_SEARCH',JSON.stringify({actual:true,originalDestinations:10,multiToken:true,empty:true,restored:true,exactDestination:true,readOnly:true}));
                 (await waitFor(()=>host.querySelector('[data-settings-directory-key="reminders"]:not(:disabled)'),'open flexible reminders')).click();
                 const flexibleExport=await waitFor(()=>host.querySelector('[data-training-calendar-export] [data-calendar-export-unavailable]'),'explicit flexible export refusal');
                 const flexiblePanel=flexibleExport.closest('[data-training-calendar-export]');

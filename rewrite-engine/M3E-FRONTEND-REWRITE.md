@@ -857,3 +857,7 @@ Independent artifact inspection: 16250338279 SHA-256 4beddda724828c14e6545238381
 
 ### Saved imported program provenance candidate
 Expose the canonical sharedImport metadata in Program management after import: source fingerprint, share policy, imported repeat weeks, original PI2 source weeks where applicable, independent calibration and source history exclusion. Clarify that later edits do not imply exact original prescriptions. Mounted actual Program view after existing ordinary shared import verifies saved fingerprint and two repeat weeks, safety disclosures and immutable workspace; original cold reopen and undo remain. Both predecessor runs 48234779034 and 48234939175 passed source contracts and were in browser acceptance when inspected. No cancellation, engine policy change or release. Exact-head acceptance pending.
+
+
+### Searchable Settings directory candidate
+Keep all ten existing destinations and grouping; add case-insensitive multi-token search across actual headings, supporting text and group names, clear, exact count and empty state. No new destination or persisted preference, no mutation. Mounted existing flexible calendar journey verifies ten original destinations, exact equipment search, empty, restoration, exact calendar search and existing navigation, full immutable workspace. All three predecessor workflows remain active after successful source contracts; no cancellation or release. Exact-head acceptance pending.

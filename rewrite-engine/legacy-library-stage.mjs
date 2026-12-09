@@ -356,13 +356,13 @@ export async function reviewInitialTransferContinuity(storage,{ownership,baseCat
 // Exact archived history is a separate, reference-only view. Keep the
 // saved units, raw set flags, notes and deleted-program records. Never
 // synthesize workout receipts or include these rows in automatic progression.
-export async function readArchivedLegacyHistory(workspace,{offset=0,limit=50,programId}={}){
+export async function readArchivedLegacyHistory(workspace,{offset=0,limit=50,programId,includeProgramIndex=false}={}){
     const refused=(reason)=>({status:'archived_history_unresolved',reason});
     try{
         if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>200||
-            (programId!==undefined&&!key(programId)))return refused('INVALID_ARCHIVED_HISTORY_QUERY');
+            (programId!==undefined&&!key(programId))||typeof includeProgramIndex!=='boolean')return refused('INVALID_ARCHIVED_HISTORY_QUERY');
         const stage=workspace?.legacyLibraryStage;
-        if(!stage)return {status:'archived_history_ready',records:[],total:0,offset,hasMore:false,referenceOnly:true};
+        if(!stage)return {status:'archived_history_ready',records:[],total:0,offset,hasMore:false,referenceOnly:true,...(includeProgramIndex?{allTotal:0,programs:[],programId:programId??''}:{})};
         if(!await verifyLibraryStageArchive(workspace))return refused('LEGACY_LIBRARY_STAGE_INTEGRITY_REQUIRED');
         const raw=JSON.parse(stage.archive.store),history=raw.history??[];
         if(!Array.isArray(history)||history.length!==stage.inventory.history.total)
@@ -385,10 +385,22 @@ export async function readArchivedLegacyHistory(workspace,{offset=0,limit=50,pro
             const blocks=r.evidence.programIds.map(id=>({id,name:savedName(raw.saved.find(p=>p.id===id),id)}));
             return {id:r.sourceId,name:savedName(cycle,r.sourceId),blocks,historyRows:r.evidence.historyRows,referenceOnly:true};
         };
+        // Optional discovery projection: only exact original program IDs, with
+        // missing/invalid IDs still retained in the unfiltered archive.
+        const programs=new Map();
+        if(includeProgramIndex)for(const record of history){
+            const id=record?.programId;
+            if(!key(id))continue;
+            const previous=programs.get(id);
+            if(previous)previous.count++;
+            else programs.set(id,{id,name:savedName(raw.saved.find(p=>p.id===id),id),count:1});
+        }
+        if(includeProgramIndex&&programId!==undefined&&!programs.has(programId))return refused('ARCHIVED_HISTORY_PROGRAM_UNAVAILABLE');
         const completedCycles=stage.batch.results.filter(r=>r.status==='completed_cycle_archived').map(describeCycle);
         const inactiveCycles=stage.batch.results.filter(r=>r.status==='inactive_cycle_archived').map(r=>({...describeCycle(r),issues:r.evidence.issues}));
         const drafts=(stage.batch.archivedDraftIds??[]).map(id=>({id,name:savedName(raw.drafts?.[id],id),draft:structuredClone(raw.drafts?.[id]??null)}));
         return {status:'archived_history_ready',sourceFingerprint:stage.inventory.rawFingerprint,
+            ...(includeProgramIndex?{allTotal:history.length,programs:[...programs.values()],programId:programId??''}:{}),
             ...(completedCycles.length?{completedCycles}:{}),
             ...(inactiveCycles.length?{inactiveCycles}:{}),...(drafts.length?{drafts}:{}),
             records:matching.slice(offset,offset+limit).map(({ordinal,record})=>({

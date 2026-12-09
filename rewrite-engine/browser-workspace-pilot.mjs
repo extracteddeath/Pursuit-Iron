@@ -949,7 +949,20 @@ export async function runBrowserWorkspacePilot(){
                 check(chart.querySelectorAll('tbody tr').length===2&&chart.querySelector('svg').getAttribute('aria-label').includes('Waist')&&
                     chart.querySelectorAll('polyline,line').length===0&&same(persistedMeasurements,await store.read()),
                     'accessible observation table, no gap interpolation, read-only workspace');
-                console.log('M3E_PROFILE_OBSERVATION_CHART',JSON.stringify({observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true}));
+                const chartWait=async(fn,msg)=>{const until=Date.now()+8000;while(Date.now()<until){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+chart.innerText);};
+                const pick=(field,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));};
+                const actualPoints=()=>[...chart.querySelectorAll('[data-profile-chart-point]')].map(e=>({id:e.dataset.profileChartPoint,at:Number(e.dataset.observationAt),value:Number(e.dataset.observationValue)}));
+                const selected=()=>chart.querySelector('[data-profile-chart-selected]');
+                const summary=chart.parentElement.textContent;
+                pick(chart.querySelector('[data-profile-chart-inspect]'),points[0].id);
+                await chartWait(()=>selected()?.dataset.profileChartSelected===points[0].id&&Number(selected().dataset.profileSelectedAt)===points[0].at&&Number(selected().dataset.profileSelectedValue)===points[0].value,'inspect exact mixed-unit observation');
+                pick(chart.querySelector('[data-profile-chart-window]'),'1');
+                await chartWait(()=>same(actualPoints(),points.slice(-1))&&chart.querySelectorAll('tbody tr').length===1&&selected()?.dataset.profileChartSelected===points.at(-1).id,'latest observation window and valid selection');
+                check(chart.parentElement.querySelectorAll('[data-profile-observation-id]').length===2&&same(persistedMeasurements,await store.read()),'chart window does not filter journal or mutate observations');
+                pick(chart.querySelector('[data-profile-chart-window]'),'all');
+                await chartWait(()=>same(actualPoints(),points)&&chart.querySelectorAll('tbody tr').length===2,'restore exact mixed-unit chart');
+                check(chart.querySelectorAll('polyline,line').length===0&&same(persistedMeasurements,await store.read()),'chart inspection remains read-only and noninterpolated');
+                console.log('M3E_PROFILE_OBSERVATION_CHART',JSON.stringify({observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true,inspection:true,latestWindow:true,allRestored:true,journalPreserved:true}));
             }finally{root.unmount();host.remove();}
         }
         await saveMeasurement({id:'browser-measure-correction',at:laterAt+1000,type:'body_measurement',previousEventId:'browser-measure-2',

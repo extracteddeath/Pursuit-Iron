@@ -1573,8 +1573,11 @@ function RewriteProfileOverview({dashboard,strength,palette,busy,onEdit,onStreng
 // Plot only the controller's dated observations; no interpolation across gaps,
 // no derived health assessment, and no invented date for a manual override.
 function ProfileObservationChart({rows,title,unit,chartId}){
-    const observations=rows.filter(r=>Number.isFinite(r.value)&&Number.isFinite(new Date(r.observedAt).getTime()));
-    if(!observations.length)return h('p',{'data-profile-chart-empty':chartId},'No dated observations to chart.');
+    const [windowSize,setWindowSize]=useState('all'),[inspected,setInspected]=useState(null);
+    const available=rows.filter(r=>Number.isFinite(r.value)&&Number.isFinite(new Date(r.observedAt).getTime()));
+    if(!available.length)return h('p',{'data-profile-chart-empty':chartId},'No dated observations to chart.');
+    const observations=windowSize==='all'?available:available.slice(-Number(windowSize));
+    const chosen=observations.find(r=>r.measurementId===inspected)??observations.at(-1);
     const values=observations.map(r=>r.value),times=observations.map(r=>r.observedAt);
     const low=Math.min(...values),high=Math.max(...values),first=Math.min(...times),last=Math.max(...times);
     const x=at=>last===first?160:24+272*(at-first)/(last-first);
@@ -1582,13 +1585,19 @@ function ProfileObservationChart({rows,title,unit,chartId}){
     const date=at=>new Date(at).toLocaleDateString();
     const format=value=>profileNumber(value)+' '+unit;
     return h('div',{'data-profile-observation-chart':chartId},
-        h('p',null,'Latest dated observation: '+format(observations.at(-1).value)+' · '+date(observations.at(-1).observedAt)),
+        h('p',null,'Latest dated observation: '+format(available.at(-1).value)+' · '+date(available.at(-1).observedAt)),
+        h('label',null,'Chart observations',h(UiField,{as:'select',value:windowSize,'data-profile-chart-window':true,onChange:e=>{setWindowSize(e.target.value);setInspected(null);}},
+            [['all','All observations'],['20','Latest 20'],['10','Latest 10'],['5','Latest 5'],['1','Latest observation']].map(([id,text])=>h('option',{key:id,value:id},text)))),
+        h('p',{'data-profile-chart-count':observations.length},'Showing '+observations.length+' of '+available.length+' dated observations.'),
         h('svg',{viewBox:'0 0 320 120',width:'100%',role:'img','aria-label':title+' — dated observations in '+unit},
             h('path',{d:'M24 20 V100 H296',stroke:'currentColor',opacity:.25,fill:'none'}),
-            observations.map(r=>h('circle',{key:r.measurementId,cx:x(r.observedAt),cy:y(r.value),r:4,fill:'currentColor',
+            observations.map(r=>h('circle',{key:r.measurementId,cx:x(r.observedAt),cy:y(r.value),r:r.measurementId===chosen.measurementId?6:4,fill:'currentColor',
                 'data-profile-chart-point':r.measurementId,'data-observation-at':r.observedAt,'data-observation-value':r.value},
                 h('title',null,date(r.observedAt)+' · '+format(r.value))))),
-        h('p',{className:'wpb-rewrite-support'},date(first)+(first===last?'':' – '+date(last))+' · '+format(low)+(low===high?'':' – '+format(high))+' · '+observations.length+' observations. Missing dates are not interpolated.'),
+        h('label',null,'Inspect observation',h(UiField,{as:'select',value:chosen.measurementId,'data-profile-chart-inspect':true,onChange:e=>setInspected(e.target.value)},
+            observations.map(r=>h('option',{key:r.measurementId,value:r.measurementId},new Date(r.observedAt).toLocaleString()+' · '+format(r.value))))),
+        h('p',{role:'status','data-profile-chart-selected':chosen.measurementId,'data-profile-selected-at':chosen.observedAt,'data-profile-selected-value':chosen.value},new Date(chosen.observedAt).toLocaleString()+' · '+format(chosen.value)),
+        h('p',{className:'wpb-rewrite-support'},date(first)+(first===last?'':' – '+date(last))+' · '+format(low)+(low===high?'':' – '+format(high))+' · '+observations.length+' observations. Missing dates are not interpolated. Journal totals and summaries are unchanged by the chart window.'),
         h('details',null,h('summary',null,'View exact observation values'),
             h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},'Date'),h('th',{scope:'col'},'Value'))),
                 h('tbody',null,observations.map(r=>h('tr',{key:r.measurementId},h('td',null,new Date(r.observedAt).toLocaleString()),h('td',null,format(r.value))))))));

@@ -7,6 +7,7 @@ on:
       - 'rewrite-engine/browser-training-screen.mjs'
       - 'rewrite-engine/browser-training-controller.mjs'
       - 'rewrite-engine/coach-adaptation.test.mjs'
+      - 'rewrite-engine/high-volume-ordinary-fixture.mjs'
       - 'rewrite-engine/volume-experiment-pilot.mjs'
       - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
       - '.github/workflows/m3e-ordinary-reconstruction.yml'

@@ -1,3 +1,4 @@
+import {highVolumeOrdinaryConstruction,highVolumeOrdinaryDates} from './high-volume-ordinary-fixture.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
 import {reviewExerciseEffectiveness} from './exercise-effectiveness.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
@@ -1747,42 +1748,13 @@ test('authored progression continuity: ordinary renewed maintenance Optimize and
 
 
 test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Optimize and Refresh and actual completion',async()=>{
-    const definitions=new Map(EXERCISES.map(e=>[e.id,e]));
-    const rosters=[
-        ['upper',['barbell_bench','chest_supported_row','neutral_pulldown','cable_lateral_raise','db_curl','cable_triceps']],
-        ['lower',['back_squat','leg_press','seated_leg_curl','leg_extension','db_calf_raise','overhead_cable_triceps']],
-        ['push',['incline_db_press','machine_press','cable_fly','db_lateral_raise','cable_triceps','overhead_cable_triceps']],
-        ['pull',['neutral_pulldown','chest_supported_row','rear_delt_fly','db_rear_delt_raise','preacher_curl','cable_curl']],
-        ['legs',['back_squat','hack_squat','seated_leg_curl','hip_thrust','leg_extension','db_calf_raise']]
-    ];
-    const days=rosters.map(([id])=>({id,intent:id,maximumSeconds:7200,overheadSeconds:420,maxVisits:8,maxBarbellVisits:2}));
-    const visits=rosters.flatMap(([dayId,exercises])=>exercises.map(exerciseId=>{
-        const ex=definitions.get(exerciseId);assert.ok(ex,exerciseId);
-        const role=['barbell_bench','back_squat'].includes(exerciseId)?'primary_strength':
-            exerciseId==='incline_db_press'?'secondary_strength':ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
-        return {id:dayId+':'+exerciseId,dayId,exerciseId,role,requiredSets:4,minimumVisitSets:2,maximumSets:4,
-            setupSeconds:role==='primary_strength'?405:role==='secondary_strength'?165:45,activeSeconds:35,
-            restSeconds:role==='primary_strength'?240:role==='secondary_strength'?180:role==='hypertrophy_compound'?150:90};
-    }));
-    const direct=new Map();
-    for(const v of visits)for(const [m,c] of Object.entries(definitions.get(v.exerciseId).muscles))
-        if(c.credit===1)direct.set('direct.'+m,(direct.get('direct.'+m)??0)+4000);
-    const athleteDoseBounds=[...direct].map(([id,dose])=>({id,min:dose,preferred:dose,max:dose,weight:1}));
-    const input={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,
-        equipment:['barbell','rack','bench','dumbbell','cable','machine','leg_press'],
-        allowBodyweight:false,excludedExerciseIds:['barbell_ohp','conventional_deadlift'],athleteDoseBounds,
-        phases:[{id:'productive',phase:'hypertrophy_accumulation',weeks:2,days,visits,
-            doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:120,maximumWorkingSets:120,
-            minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000}]};
-    const prefs={split:'ulppl',volumeApproach:'high_volume',focus:['chest','biceps','triceps']},empty={revision:0,plans:[]};
+    const {prefs,input}=highVolumeOrdinaryConstruction(),empty={revision:0,plans:[]};
     const r=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,
         targetPolicyVersion:'rewrite-v1',newPlanId:'high',preferences:prefs,configuration:continuousPreset('auto_coach').configuration,
         construction:{kind:'explicit',preferences:prefs,input},calendar:{},recordConstructionRecipe:true});
     assert.equal(r.status,'operation_review',JSON.stringify(r));let w=(await accept(empty,r)).workspace;
 
-    const dates=['2026-12-01','2026-12-02','2026-12-04','2026-12-05','2026-12-06',
-        '2026-12-08','2026-12-09','2026-12-11','2026-12-12','2026-12-13',
-        '2026-12-15','2026-12-16','2026-12-18','2026-12-19','2026-12-20'];
+    const dates=highVolumeOrdinaryDates;
     const trained=[];
     const train=i=>{
         const p=w.plans[0],today=dates[i],next=calendarToday(p,today).next,

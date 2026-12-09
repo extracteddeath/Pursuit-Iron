@@ -60,6 +60,14 @@ try{
             assert.equal(result.M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH?.actual,true);
             console.log('M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH',JSON.stringify(result.M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH));
         }finally{await context.close();}
+        const highContext=await browser.createBrowserContext(),highPage=await highContext.newPage();
+        try{
+            await highPage.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await highPage.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const high=await highPage.evaluate(async()=>{const {runHighVolumeOrdinaryBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runHighVolumeOrdinaryBrowserPilot();});
+            assert.equal(high.actual,true);assert.deepEqual(high.workingSets,[120,120,120]);assert.equal(high.renewedCompletions,5);
+            console.log('M3E_RENEWED_HIGH_VOLUME_ULPPL',JSON.stringify(high));
+        }finally{await highContext.close();}
     }else{
     // Real mobile shell: no physical stock list, one final consent, exact
     // source archive, deferred machine identity and cold workout recovery.

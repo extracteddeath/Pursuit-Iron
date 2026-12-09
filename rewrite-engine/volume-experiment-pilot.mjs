@@ -228,3 +228,78 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false}={}){
             consentRevocation:true,retentionPreview:true,retentionCancel:true,historyUnchanged:true,coldReopen:true};
     }finally{unmount();store?.close();owner.release();}
 }
+
+// Focused isolated browser context; no application or production migration.
+export async function runHighVolumeOrdinaryBrowserPilot(){
+    const {createHighVolumeOrdinaryPlan,completeHighVolumeOrdinaryWorkout,highVolumeOrdinaryDates}=await import('./high-volume-ordinary-fixture.mjs');
+    const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
+    const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+    const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
+    const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+    const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+    const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+    let store,root,host,serial=0;
+    const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'high-volume fixture CAS');
+    const wait=async(predicate,message)=>{
+        const end=performance.now()+30000;
+        while(performance.now()<end){const value=predicate();if(value)return value;await new Promise(r=>setTimeout(r,25));}
+        throw Error(message+' '+host?.textContent.slice(0,4500));
+    };
+    const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
+    const asOf=Date.parse(highVolumeOrdinaryDates[10]+'T12:00Z');
+    try{
+        store=await open();check(await store.initializeEmpty({accepted:true}),'initialize fresh isolated high-volume workspace');
+        let w=await createHighVolumeOrdinaryPlan(await store.read(),persist);
+        for(let i=0;i<10;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist);
+        const baseline=await store.read(),source=baseline.plans[0],pc=createBrowserTrainingController(store);
+        const inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'high-volume-maintenance');
+        check(inputs.status==='renewal_inputs_ready','exact high-volume maintenance inputs');
+        const renewal=await reviewContinuousRenewal(baseline,{planId:source.id,expectedWorkspaceRevision:baseline.revision,
+            expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf,
+            templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+        check(renewal.status==='renewal_review_ready'&&renewal.action==='review_maintain_structure','actual high-volume renewal '+JSON.stringify(renewal).slice(0,3000));
+        const committed=await pc.acceptPlan(renewal.review,{accepted:true,fingerprint:renewal.review.approvalFingerprint},'mounted-high-volume-append');
+        check(committed.status==='transaction_committed','actual high-volume append '+JSON.stringify(committed).slice(0,2000));
+        const renewed=await store.read(),plan=renewed.plans[0],last=plan.weeks.at(-1),previous=source.weeks.at(-1);
+        const roster=week=>week.sessions.map(s=>({dayId:s.dayId,exercises:s.exercises.map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets,role:e.prescription.role,rest:e.prescription.restSeconds,reps:e.prescription.reps}))}));
+        const dose=week=>week.audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>a[0].localeCompare(b[0]));
+        const oldRows=previous.sessions.flatMap(s=>s.exercises),newRows=last.sessions.flatMap(s=>s.exercises);
+        check(same(plan.weeks.map(x=>x.audit.workingSets),[120,120,120])&&last.sessions.length===5&&newRows.length===30&&
+            same(roster(last),roster(previous))&&same(dose(last),dose(previous))&&newRows.every((e,i)=>e.prescription.rir===oldRows[i].prescription.rir+2)&&
+            !!last.coachMaintenanceDecision&&same(plan.weeks.slice(0,-1),source.weeks)&&same(renewed.finishedWorkouts,baseline.finishedWorkouts)&&
+            same(renewed.coachingReceipts,baseline.coachingReceipts),'exact high-volume roster, dose, reviewed effort reset and historical prefix');
+        const ui=createTrainingScreenSession(pc,{today:()=>highVolumeOrdinaryDates[10],clock:()=>({wallMs:asOf,timebaseId:'high-volume-ordinary',elapsedMs:0}),newId:()=> 'high-volume-ui-'+(++serial)});
+        host=document.createElement('div');document.body.append(host);root=createRoot(host);
+        root.render(createElement(RewriteTrainingScreen,{session:ui}));
+        await navigateTrainingPage(host,'Program');
+        const selector=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'actual high-volume review scope');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(selector,last.id);selector.dispatchEvent(new Event('change',{bubbles:true}));
+        await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact high-volume suffix');
+        const operations=[];
+        for(const operation of ['Optimize','Refresh']){
+            const independent=await ui.reviewReconstruction({workspaceRevision:renewed.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
+            check(independent.status==='operation_unchanged'&&independent.evidence?.kind==='renewed_ordinary_round_reconstructed'&&
+                independent.evidence.workingSets===120&&independent.evidence.actualPredecessorVerified&&independent.evidence.maintenanceDecisionReplayed&&
+                independent.evidence.reviewedEffortReset,'independent high-volume reconstruction '+JSON.stringify(independent));
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===operation&&!b.disabled),operation)).click();
+            await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>
+                n.textContent.includes(operation+': already up to date. Reconstructed 120 working sets from the verified completed predecessor.')),'mounted '+operation+' exact high-volume evidence');
+            check(same(await store.read(),renewed)&&!host.querySelector('[data-settings-review]'),'actual screen command immutable, not unsupported no-op');
+            operations.push(operation);
+        }
+        unmount();store.close();store=await open();
+        check(same(await store.read(),renewed),'cold high-volume renewal exact');
+        w=await store.read();
+        for(let i=10;i<15;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist);
+        check(w.finishedWorkouts.length===15&&same(w.plans[0].weeks.map(x=>x.audit.workingSets),[120,120,120])&&
+            same(w.finishedWorkouts.slice(0,10),baseline.finishedWorkouts)&&same(w.coachingReceipts.slice(0,baseline.coachingReceipts.length),baseline.coachingReceipts),'actual renewed completion and immutable predecessor history');
+        store.close();store=await open();check(same(w,await store.read()),'cold actual completion exact');
+        return {actual:true,completedPredecessors:10,renewedCompletions:5,workingSets:[120,120,120],visits:30,exactRoster:true,directDoseRetained:true,
+            reviewedEffortReset:true,maintenanceDecisionReplayed:true,operations,exactScope:true,historyUnchanged:true,coldReplay:true};
+    }finally{unmount();store?.close();owner.release();}
+}

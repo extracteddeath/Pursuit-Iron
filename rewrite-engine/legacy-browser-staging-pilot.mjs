@@ -51,15 +51,18 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:uiBatchOnly?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_NATIVE_RECOVERY_ONLY==='1'){
+    if(process.env.PURSUIT_NATIVE_RECOVERY_ONLY==='1'||process.env.PURSUIT_ROLLING_RECOVERY_ONLY==='1'){
+        const rolling=process.env.PURSUIT_ROLLING_RECOVERY_ONLY==='1';
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-            const result=await page.evaluate(async()=>{const {runNativeRecoveryBrowserPilot}=await import('/rewrite-engine/native-recovery-browser-pilot.mjs');return runNativeRecoveryBrowserPilot();});
+            const result=await page.evaluate(async rolling=>{const {runNativeRecoveryBrowserPilot}=await import('/rewrite-engine/native-recovery-browser-pilot.mjs');return runNativeRecoveryBrowserPilot({rolling});},rolling);
             assert.equal(result.actual,true);assert.deepEqual(result.workingSets,[8,8,4,8]);assert.equal(result.coldReplay,true);
             assert.deepEqual(result.operations,['Optimize','Refresh','Optimize','Refresh']);
-            console.log('M3E_NATIVE_RECOVERY_RECONSTRUCTION',JSON.stringify(result));
+            assert.equal(result.actualWorkouts,rolling?106:4);
+            if(rolling){assert.equal(result.archivedWeeks,104);assert.equal(result.activeWeeks,2);}
+            console.log(rolling?'M3E_ROLLING_NATIVE_RECOVERY_RECONSTRUCTION':'M3E_NATIVE_RECOVERY_RECONSTRUCTION',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_ROLLING_HISTORY_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();

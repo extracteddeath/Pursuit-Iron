@@ -4964,7 +4964,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',{'data-recovery-productive-baseline':productive.id},'Productive baseline: Week '+productive.absoluteWeek+' · '+productive.audit.workingSets+' working sets'),
                     restoring&&next.sessions.some(s=>s.exercises.some(e=>b.get(e.slotId)?.prescription.rir!==e.prescription.rir))&&
                         h('p',{'data-recovery-effort-reset':true},'Productive volume returns, with opening-week effort targets for the new block. Prior effort targets are shown below.'),
-                    h('ul',null,evidence.map(w=>h('li',{key:w.id,'data-recovery-evidence-week':w.id},'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+' · '+w.sessions.length+' completed workouts'))),
+                    d.nativeReplay.sourceActiveFirstWeekId!==undefined&&h('p',{'data-recovery-rolling-history':true},
+                        (plan.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0)+' archived weeks retained · '+plan.weeks.length+' active weeks · '+weeks.length+' total weeks.'),
+                    h('ul',null,evidence.map(w=>{
+                        const archived=!plan.weeks.some(x=>x.id===w.id);
+                        return h('li',{key:w.id,'data-recovery-evidence-week':w.id,'data-evidence-archived':archived?'true':'false'},
+                            'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+' · '+w.sessions.length+' completed workouts'+(archived?' · Archived history':''));
+                    })),
                     h('details',{open:true},h('summary',null,'Reviewed exercise prescriptions'),
                         h('ul',null,next.sessions.flatMap(s=>s.exercises.map(e=>h('li',{key:e.slotId,'data-recovery-exercise':e.slotId,
                             'data-previous-sets':a.get(e.slotId)?.sets,'data-productive-sets':b.get(e.slotId)?.sets,'data-proposed-sets':e.sets,

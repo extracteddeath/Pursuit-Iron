@@ -3494,7 +3494,7 @@ export async function runBrowserWorkspacePilot(){
                 const testPanel=host.querySelector('[data-peak-strength-test]');check(!!testPanel,'optional test panel');testPanel.open=true;
                 const lift=testPanel.querySelector('[data-peak-test-lift]');lift.value='barbell_bench';lift.dispatchEvent(new Event('change',{bubbles:true}));
                 (await wait(()=>button('Review optional strength test'),'optional test review')).click();
-                await wait(()=>testPanel.querySelector('[data-peak-test-result]')?.textContent.includes('Completed Aligned Test Event Required'),'premature test refused');
+                await wait(()=>testPanel.querySelector('[data-peak-test-reason="COMPLETED_ALIGNED_TEST_EVENT_REQUIRED"]')?.textContent.includes('Complete the aligned peak and taper'),'premature test refused');
                 check(same(restored,await fork.read()),'test refusal is read only');
                 await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
                 (await wait(()=>button('Review workout'),'open peak workout review')).click();

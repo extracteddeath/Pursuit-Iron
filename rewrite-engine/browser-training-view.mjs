@@ -3205,7 +3205,7 @@ function PeakStrengthTestPanel({view,busy,onTest}){
         h('label',null,'Event lift',h(UiField,{as:'select',value:exerciseId,disabled:busy,'data-peak-test-lift':true,onChange:e=>{setExerciseId(e.target.value);setResult(null);}},
             h('option',{value:''},'Choose lift'),event.exerciseIds.map(id=>h('option',{key:id,value:id},planExerciseName(plan,id))))),
         action('Review optional strength test',()=>onTest(exerciseId,setResult),busy||!exerciseId,'tonal'),
-        result&&h('div',{'data-peak-test-result':result.status},
+        result&&h('div',{'data-peak-test-result':result.status,'data-peak-test-reason':result.reason},
             result.status==='event_strength_test_review'?h('div',{'data-peak-test-target':result.target.load,'data-peak-test-unit':result.target.unit,
                 'data-peak-test-reps':result.target.reps,'data-peak-test-rir':result.target.rir},
                 h('p',null,'Optional single: '+result.target.load+' '+result.target.unit+' · '+result.target.reps+' rep · '+result.target.rir+' RIR'),
@@ -3213,7 +3213,8 @@ function PeakStrengthTestPanel({view,busy,onTest}){
                 h('p',null,'Prior estimated 1RM: '+result.priorEstimated1RM.toFixed(2)+' '+result.target.unit),
                 h('ul',null,result.referenceWorkouts.map(r=>h('li',{key:r.workoutId,'data-peak-test-source':r.workoutId},new Date(r.finishedAt).toLocaleString()+' · '+r.load+' '+result.target.unit+' × '+r.reps+' · '+r.rir+' RIR'))),
                 h('p',null,'This is not a maximum attempt or authorization to perform a test.')):
-                h('p',{role:'status'},label(result.reason??'Strength test review unavailable')),
+                h('p',{role:'status'},result.reason==='COMPLETED_ALIGNED_TEST_EVENT_REQUIRED'?
+                    'Complete the aligned peak and taper and return on the strength test date before requesting this review.':label(result.reason??'Strength test review unavailable')),
             action('Close strength test review',()=>setResult(null),busy,'text')));
 }
 function PeakEventEditor({view,busy,onReview,onForecast,onTest}){

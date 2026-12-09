@@ -2144,7 +2144,7 @@ function HistoryCalendarNavigation({history,draft,busy,onRange}){
         action('All dates in selected program',()=>onRange('',''),busy||(!applied.from&&!applied.to&&!draft.from&&!draft.to),'text'));
 }
 function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onNotes}){
-    const emptyFilter={from:'',to:'',planId:'',exerciseId:''};
+    const emptyFilter={from:'',to:'',planId:'',exerciseId:'',workoutId:''};
     const [draft,setDraft]=useState({...emptyFilter,...history.filter});
     const archiveProgramId=history.archive.programId??'';
     const applied={...emptyFilter,...history.filter};
@@ -2173,6 +2173,9 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 action('Apply history filters',undefined,busy||!!review||invalid||!changed,'tonal',{type:'submit'}),
                 action('Clear history filters',()=>{setDraft(emptyFilter);onPage(0,history.archive.offset,emptyFilter);},busy||!!review||(!changed&&!Object.values(applied).some(Boolean)),'text',{type:'button'}),
                 h('p',{className:'wpb-rewrite-support'},'Dates use '+(history.timeZone??'UTC')+'. Exercise filtering matches recorded performed working sets across equipment, and keeps all rows in each matching workout. Original archive records remain separate.')),
+            applied.workoutId&&h('div',{'data-history-exact-workout':applied.workoutId},
+                h('p',{className:'wpb-rewrite-support'},'Showing the exact workout selected in search.'),
+                action('Show all completed workouts',()=>{setDraft(emptyFilter);onPage(0,history.archive.offset,emptyFilter);},busy||!!review,'text')),
             h('p',{'data-history-match-count':history.total,role:'status'},history.total+' of '+(history.allTotal??history.total)+' completed workouts'),
             history.workouts.length===0&&h('p',null,'No verified completed workouts match this page and filter.'),
             history.workouts.map(w=>h(UiCard,{key:w.workoutId,'data-history-workout':w.workoutId,className:'wpb-rewrite-card'},
@@ -2935,7 +2938,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),[calculator,setCalculator]=useState(null),
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[workoutAddition,setWorkoutAddition]=useState(null),[workoutAdditionReview,setWorkoutAdditionReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
-    const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null);
+    const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const trainingRoot=useRef(null),reviewAnchor=useRef(null),fullWorkoutPosition=useRef(null),pendingFocusScroll=useRef(null);
     const settingsReturnFocus=useRef(null),lastSettingsDetail=useRef(null);
@@ -3129,7 +3132,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         // exclusive read is still pending. Wait for that read to settle
         // before opening the new generation; never leave busy stuck.
         const token=++generation.current;
-        setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);
+        setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
         setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');
         setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(false);setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
@@ -3380,7 +3383,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage('Exercise feedback saved.');}
     });
-    const changePage=(name,focus=null)=>{
+    const changePage=(name,focus=null,exactWorkoutId=null)=>{
         setGlobalSearchOpen(false);setExerciseSearchTarget(null);setSettingsFocus(focus);
         setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setCalculator(null);
         setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
@@ -3391,7 +3394,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             // rows or infer that a replaced archive has the same references.
             const prior=history;
             setHistory(null);
-            void loadHistory(prior?.offset??0,prior?.archive?.offset??0,prior?.filter??{},prior?.archive?.programId??'');
+            void loadHistory(exactWorkoutId?0:prior?.offset??0,prior?.archive?.offset??0,exactWorkoutId?{workoutId:exactWorkoutId}:prior?.filter??{},prior?.archive?.programId??'');
         }
         if(['Progress','Lifts','Volume'].includes(name)&&screen){setDashboard(null);void loadDashboard(null,name==='Volume');}
         if(name==='Strength'&&screen){setStrength(null);void loadStrength();}
@@ -3667,6 +3670,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         ['Data','Data and backup','Export or restore training data','backup import export'],
         ...(v?.mode.coaching?[['Coach','Continuous coaching','Reviewed future blocks and renewal','auto coach endless']]:[])
     ];
+    const currentWorkoutSearch=workoutSearchIndex?.workspaceRevision===screen?.workspaceRevision?workoutSearchIndex:null;
+    const openGlobalSearch=()=>{
+        if(!searchAvailable)return;
+        if(currentWorkoutSearch){setGlobalSearchOpen(true);return;}
+        void run(()=>session.readWorkoutSearch({workspaceRevision:screen.workspaceRevision}),result=>{
+            setWorkoutSearchIndex(result.status==='workout_search_ready'?result:null);setGlobalSearchOpen(true);
+        });
+    };
     const searchSources=globalSearchOpen&&searchAvailable?{
         places:searchPlaces.map(([id,name,detail,keywords])=>({id,name,detail,keywords})),
         exercises:[...new Map([
@@ -3675,7 +3686,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         ]).values()].filter(e=>!(screen?.personalExerciseLibrary??[]).some(d=>d.exerciseId===e.id&&d.archived)),
         programs:(screen?.library??[]).map(p=>({id:p.id,name:p.name,detail:(p.split?label(p.split)+' · ':'')+p.weeks+' weeks · '+(p.id===screen.selectedPlanId?'Current program':'Open in program library'),keywords:p.id+' '+libraryModeName(p)})),
         settings:SETTINGS_SECTIONS.flatMap(g=>g.rows.map(([id,name,detail])=>({id,name,detail,keywords:g.title}))),
-        workouts:[]
+        workouts:(currentWorkoutSearch?.workouts??[]).map(w=>({id:w.workoutId,name:label(w.dayId)+' · '+w.date,detail:w.planName+' · '+w.performed.length+' exercises performed',keywords:[w.workoutId,w.planId,...w.performed.flatMap(e=>[e.id,e.recordedName??exerciseName(e.id)])].join(' ')}))
     }:null;
     const pickGlobalSearch=({kind,id})=>{
         if(!searchAvailable)return;
@@ -3684,6 +3695,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(kind==='places')changePage(id);
         else if(kind==='settings')openSettingsSection(id);
         else if(kind==='exercises'){changePage('Exercises');setExerciseSearchTarget({exerciseId:id});}
+        else if(kind==='workouts')changePage('History',null,id);
         else if(kind==='programs'){
             if(id===screen.selectedPlanId)changePage('Program');
             else{changePage('Plan');setLibraryOpen(true);setLibraryQuery(item.name);setLibraryExactId(id);}
@@ -3746,7 +3758,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
             h(UiRootHeader,{title:creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
-                actions:searchAvailable?h(UiAction,{variant:'icon','data-icon-only':true,className:'wpb-root-search','aria-label':'Search',title:'Search',onClick:()=>setGlobalSearchOpen(true)},h(Search,{size:20,'aria-hidden':true})):null,
+                actions:searchAvailable?h(UiAction,{variant:'icon','data-icon-only':true,className:'wpb-root-search','aria-label':'Search',title:'Search',onClick:openGlobalSearch},h(Search,{size:20,'aria-hidden':true})):null,
                 onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{
                     if(busy)return;
                     if(parentPage==='Settings')settingsReturnFocus.current=settingsPanel??{Gyms:'gyms',Recovery:'injuries',Data:'data'}[page]??null;
@@ -4413,7 +4425,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h(LiveSequenceEditor,{key:'scoped-pair:'+active.workoutId+':'+pairTool.slotId,scopeSlot:pairTool.slotId,active,railRows,busy,
                 onApply:sequenceChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_sequence',sequenceChange}),result=>{if(result.status==='training_ready')setPairTool(null);})}),
             action('Close exercise pairing',()=>setPairTool(null),busy,'text')),
-        globalSearchOpen&&searchAvailable&&h(GlobalSearchSheet,{sources:searchSources,onPick:pickGlobalSearch,onClose:()=>setGlobalSearchOpen(false),scopeDescription:'Search exercises, saved programs, settings and app destinations. Open Training history to find completed workouts.',searchLabel:'Search exercises, programs, settings and app destinations',searchPlaceholder:'Exercises, programs, settings'}),
+        globalSearchOpen&&searchAvailable&&h(GlobalSearchSheet,{sources:searchSources,onPick:pickGlobalSearch,onClose:()=>setGlobalSearchOpen(false),scopeDescription:'Search exercises, saved programs, completed workouts, settings and app destinations.',coverageDescription:currentWorkoutSearch?(currentWorkoutSearch.complete?'All '+currentWorkoutSearch.total+' verified completed workouts indexed. Original archive references are separate.':'Latest '+currentWorkoutSearch.workouts.length+' of '+currentWorkoutSearch.total+' verified completed workouts indexed. Open Training history for older workouts.'):'Completed workout search unavailable. Open Training history to review recorded workouts.',searchLabel:'Search exercises, programs, settings and app destinations',searchPlaceholder:'Exercises, programs, workouts, settings'}),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,initialDraftLoad:calculator.initialDraftLoad,contextInventory:calculator.contextInventory,onClose:()=>setCalculator(null)}),
         page!=='Home'&&page!=='Workout'&&active&&h('div',{className:'wpb-rewrite-resume'},
             action('Resume workout',()=>changePage('Workout'),busy,'primary')),

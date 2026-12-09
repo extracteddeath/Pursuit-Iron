@@ -32,7 +32,7 @@ export function searchApp(query, sources) {
     return out;
 }
 
-export function GlobalSearchSheet({ sources, onPick, onClose, sheetDragRef, scopeDescription='Type to search everything in Pursuit Iron.', searchLabel='Search exercises, programs, workouts and settings', searchPlaceholder='Exercises, programs, workouts, settings' }) {
+export function GlobalSearchSheet({ sources, onPick, onClose, sheetDragRef, scopeDescription='Type to search everything in Pursuit Iron.', searchLabel='Search exercises, programs, workouts and settings', searchPlaceholder='Exercises, programs, workouts, settings', coverageDescription=null }) {
     const [query, setQuery] = useState('');
     const results = useMemo(() => searchApp(query, sources), [query, sources]);
     const count = GROUPS.reduce((n, [key]) => n + results[key].length, 0);
@@ -43,6 +43,7 @@ export function GlobalSearchSheet({ sources, onPick, onClose, sheetDragRef, scop
                 spellCheck: false }),
             _jsx('p', { className: 'wpb-global-search-status', role: 'status', 'aria-live': 'polite',
                 children: !query.trim() ? scopeDescription : count ? `${count} result${count === 1 ? '' : 's'}` : 'No matches. Try another word.' }),
+            coverageDescription && _jsx('p', { className: 'wpb-rewrite-support', 'data-search-coverage': true, children: coverageDescription }),
             GROUPS.map(([key, title]) => results[key].length > 0 && _jsxs('section', { className: 'wpb-global-search-group', 'aria-label': title, 'data-search-group': key, children: [
                 _jsx('h3', { children: title }),
                 results[key].map(item => _jsx(UiListItem, { className: 'wpb-global-search-row', onClick: () => onPick({ kind: key, id: item.id, item }),

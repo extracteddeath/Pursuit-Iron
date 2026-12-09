@@ -343,14 +343,37 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 profile:{bodyWeight:profile.bodyWeight,reference:profile.settings.reference,age:profile.age},
                 historyCoverage:clone(performance.historyCoverage)};
         },
+        // Bounded, replay-verified discovery, separate from reference-only
+        // archive rows. The exact History lookup replays the selected workout.
+        async readWorkoutSearch({timeZone='UTC'}={}){
+            let formatter;
+            try{formatter=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'});}
+            catch{return refused('INVALID_HISTORY_TIME_ZONE');}
+            const w=await store.read(),snapshots=w.finishedWorkouts??[];
+            if(new Set(snapshots.map(s=>s.workoutId)).size!==snapshots.length)return refused('DUPLICATE_FINISHED_WORKOUT');
+            const ordered=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId));
+            const workouts=[];
+            for(const snapshot of ordered.slice(0,100)){
+                const replay=restoreWorkout(snapshot);
+                if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))
+                    return refused('FINISHED_WORKOUT_REPLAY_REQUIRED');
+                const s=replay.state,plan=w.plans.find(p=>p.id===s.issuance.planId);
+                const customNames=new Map([...(s.issuance.exercises??[]),...(s.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]));
+                const performed=[...new Map(s.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual).map(r=>[r.identity.exerciseId,{id:r.identity.exerciseId,recordedName:customNames.get(r.identity.slotId)??null}])).values()];
+                const date=Object.fromEntries(formatter.formatToParts(s.finishedAt).map(p=>[p.type,p.value]));
+                workouts.push({workoutId:s.workoutId,dayId:s.issuance.dayId,planId:s.issuance.planId,planName:plan?.preferences?.name??plan?.name??s.issuance.planId,
+                    finishedAt:s.finishedAt,date:date.year+'-'+date.month+'-'+date.day,performed});
+            }
+            return {status:'workout_search_ready',workspaceRevision:w.revision,workouts,total:snapshots.length,complete:workouts.length===snapshots.length};
+        },
         async readHistory({offset=0,archiveOffset=0,archiveProgramId='',limit=20,filter={},timeZone='UTC'}={}){
             if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(archiveOffset)||archiveOffset<0||
                 !Number.isSafeInteger(limit)||limit<1||limit>50)return refused('INVALID_HISTORY_PAGE');
             if(typeof archiveProgramId!=='string'||archiveProgramId.length>160)return refused('INVALID_ARCHIVED_HISTORY_QUERY');
-            if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['from','to','planId','exerciseId'].includes(k)))
+            if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['from','to','planId','exerciseId','workoutId'].includes(k)))
                 return refused('INVALID_HISTORY_FILTER');
-            const {from='',to='',planId='',exerciseId=''}=filter;
-            if(typeof from!=='string'||typeof to!=='string'||typeof planId!=='string'||typeof exerciseId!=='string'||exerciseId.length>160||
+            const {from='',to='',planId='',exerciseId='',workoutId=''}=filter;
+            if(typeof from!=='string'||typeof to!=='string'||typeof planId!=='string'||typeof exerciseId!=='string'||exerciseId.length>160||typeof workoutId!=='string'||workoutId.length>160||
                 from&&dayNumber(from)===null||to&&dayNumber(to)===null||from&&to&&from>to||
                 planId.length>160)return refused('INVALID_HISTORY_FILTER');
             let formatter;
@@ -365,6 +388,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read(),snapshots=w.finishedWorkouts??[];
             const ids=new Set(snapshots.map(s=>s.workoutId));
             if(ids.size!==snapshots.length)return refused('DUPLICATE_FINISHED_WORKOUT');
+            if(workoutId&&!ids.has(workoutId))return refused('HISTORY_WORKOUT_UNAVAILABLE');
             const ordered=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId));
             const historyPlans=[...new Set(ordered.map(s=>s.issuance?.planId).filter(id=>typeof id==='string'))].map(id=>({
                 id,name:w.plans.find(p=>p.id===id)?.preferences?.name??w.plans.find(p=>p.id===id)?.name??id}));
@@ -383,6 +407,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }
             if(exerciseId&&!movementIndex.has(exerciseId))return refused('HISTORY_EXERCISE_UNAVAILABLE');
             const filtered=ordered.filter(s=>{
+                if(workoutId&&s.workoutId!==workoutId)return false;
                 if(planId&&s.issuance?.planId!==planId)return false;
                 if(exerciseId&&!performed(s).some(r=>r.identity?.exerciseId===exerciseId))return false;
                 if(!from&&!to)return true;
@@ -404,7 +429,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(archive.status!=='archived_history_ready')return archive;
             return {status:'training_history_ready',workspaceRevision:w.revision,
                 workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,
-                filter:{from,to,planId,...(exerciseId?{exerciseId}:{})},historyPlans,historyExercises:[...movementIndex.values()],timeZone:formatter.resolvedOptions().timeZone,
+                filter:{from,to,planId,...(exerciseId?{exerciseId}:{}),...(workoutId?{workoutId}:{})},historyPlans,historyExercises:[...movementIndex.values()],timeZone:formatter.resolvedOptions().timeZone,
                 archive,activeWorkout:!!w.activeWorkout};
         },
         // Dry-run the same historical correction reducer that owns commit.

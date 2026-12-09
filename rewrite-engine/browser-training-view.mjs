@@ -3173,9 +3173,11 @@ function InitialPercentageBasisPanel({plan,busy,onLoad,onReview}){
     const [options,setOptions]=useState(null),[scopeId,setScopeId]=useState(''),[bindingId,setBindingId]=useState(''),[load,setLoad]=useState(''),[mode,setMode]=useState('initialize');
     const shared=mode.startsWith('shared_'),recalibrate=['recalibrate','return_recalibrate','shared_recalibrate','shared_return_recalibrate'].includes(mode),
         returning=mode==='return_recalibrate'||mode==='shared_return_recalibrate',recover=mode==='recover'||mode==='shared_recover',
-        rebind=mode==='rebind',advance=mode==='advance'||mode==='shared_advance',
+        protocolAdvance=mode==='protocol_advance'||mode==='protocol_reset',reset=mode==='protocol_reset',
+        rebind=mode==='rebind',advance=mode==='advance'||mode==='shared_advance'||protocolAdvance,
         scopes=(mode==='shared_initialize'?options?.sharedInitialScopes:mode==='shared_advance'?options?.sharedAdvanceScopes:
             mode==='shared_recover'?options?.sharedRecoverScopes:shared&&recalibrate?options?.sharedRecalibrationScopes:
+            mode==='protocol_advance'?options?.protocolAdvanceScopes:reset?options?.protocolResetScopes:
             recalibrate?options?.recalibrationScopes:recover?options?.recoverScopes:advance?options?.advanceScopes:rebind?options?.rebindScopes:options?.scopes)??[];
     const sharedLabel=k=>k==='531beg-fsl-v1'?'5/3/1 Beginner + FSL':'Texas Method';
     const scope=scopes.find(x=>x.id===scopeId),binding=scope?.bindings.find(x=>x.id===bindingId);
@@ -3194,6 +3196,10 @@ function InitialPercentageBasisPanel({plan,busy,onLoad,onReview}){
         action('Load initial basis options',()=>loadOptions('initialize'),busy,'tonal'),
         (plan.trainingMaxBases??[]).some(b=>b.sharedGroup===undefined)&&action('Load equipment rebind options',()=>loadOptions('rebind'),busy,'tonal'),
         (plan.trainingMaxBases??[]).some(b=>b.sharedGroup===undefined)&&action('Load next 5/3/1 basis options',()=>loadOptions('advance'),busy,'tonal'),
+        plan.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>['nsuns','madcow','gvt','rippler','jt','gzclp'].includes(e.prescription?.percentageProtocol?.scheme))))&&
+            action('Load next protocol options',()=>loadOptions('protocol_advance'),busy,'tonal'),
+        plan.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol?.scheme==='gzclp'&&e.prescription.percentageProtocol.stage===3)))&&
+            action('Load GZCLP reset options',()=>loadOptions('protocol_reset'),busy,'tonal'),
         plan.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>['531beg','texas'].includes(e.prescription?.percentageProtocol?.scheme))))&&
             action('Load shared basis options',()=>loadOptions('shared_initialize'),busy,'tonal'),
         (plan.trainingMaxBases??[]).some(b=>b.sharedGroup!==undefined)&&h('div',null,
@@ -3208,22 +3214,24 @@ function InitialPercentageBasisPanel({plan,busy,onLoad,onReview}){
             action('Load recovery block options',()=>loadOptions('recover'),busy,'tonal')),
         options?.status==='initial_percentage_options_ready'&&h('div',{'data-initial-percentage-options':true,'data-percentage-mode':mode},
             rebind&&h('p',null,'Choose different registered equipment or attachment in the same gym and unit. Enter a new explicit basis; the old numerical basis is never transferred automatically. Completed exposures cannot be rebound.'),
-            advance&&!shared&&h('p',null,'Review a small requested increment for a saved subsequent 5/3/1 block. The engine may keep the previous training max. All four preceding exposures must qualify on the same equipment.'),
+            advance&&!shared&&!protocolAdvance&&h('p',null,'Review a small requested increment for a saved subsequent 5/3/1 block. The engine may keep the previous training max. All four preceding exposures must qualify on the same equipment.'),
+            protocolAdvance&&h('p',null,reset?'Review a conservative reset after verified difficult GZCLP singles. The next saved block must use stage 1.':'Review the next saved protocol using its own progression rules and completed-workout evidence. A new load or stage is never applied automatically.'),
             shared&&!recalibrate&&!recover&&h('p',null,advance?'Review one requested increment for the complete linked group. All preceding exposures must qualify and the engine may hold the previous basis.':'Select one registered equipment identity and one explicitly entered basis for every linked exposure. The group is approved together, never one slot at a time.'),
             recalibrate&&h('p',null,(returning?'Review a lower basis after a verified 21–90 day training interruption. Only the unissued remainder is affected.':'Review a lower basis after a verified hard effort shortfall. Completed work remains intact.')+(shared?' All linked members change together.':'')),
             recover&&h('p',null,shared?'Review one reduced or carried basis for the next complete linked block. The engine requires exact completed predecessor evidence.':'Review a reduced or carried recovery basis for the next compatible 5/3/1 block. The engine requires exact completed predecessor evidence.'),
-            !scopes.length?h('p',null,recalibrate?'No compatible percentage block has a completed prefix and an unissued remainder.':recover?'No compatible completed recovery predecessor is available.':shared?(advance?'No complete shared predecessor is eligible for advancement.':'No unissued initial shared group is eligible.'):advance?'No saved next individual 5/3/1 block has a completed predecessor.':rebind?'No unissued individual initial basis is eligible for equipment rebinding.':'No unissued individual initial percentage block is available.'):
+            !scopes.length?h('p',null,recalibrate?'No compatible percentage block has a completed prefix and an unissued remainder.':recover?'No compatible completed recovery predecessor is available.':shared?(advance?'No complete shared predecessor is eligible for advancement.':'No unissued initial shared group is eligible.'):protocolAdvance?'No compatible completed protocol predecessor is available.':advance?'No saved next individual 5/3/1 block has a completed predecessor.':rebind?'No unissued individual initial basis is eligible for equipment rebinding.':'No unissued individual initial percentage block is available.'):
                 h('form',{onSubmit:e=>{e.preventDefault();if(ready)onReview({mode,scopeId,gymId:binding.gymId,equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId,load:Number(load)});}},
                     h('label',null,'Lift and block',h(UiField,{as:'select',value:scopeId,disabled:busy,'data-percentage-scope':true,onChange:e=>{setScopeId(e.target.value);setBindingId('');setLoad('');}},
                         h('option',{value:''},'Choose lift and block'),scopes.map(x=>h('option',{key:x.id,value:x.id},planExerciseName(plan,x.exerciseId)+' · '+(shared?sharedLabel(x.groupKind):label(x.scheme))+' · Weeks '+x.firstWeek+'–'+x.lastWeek)))),
+                    scope?.priorStage&&h('p',{'data-protocol-stage-pair':scope.priorStage+':'+scope.nextStage},'Saved stage transition: '+scope.priorStage+' → '+scope.nextStage),
                     scope?.members&&h('ul',{'data-shared-scope-members':true},scope.members.map(m=>h('li',{key:m.slotId,'data-shared-member':m.slotId},label(m.part)+' · '+m.slotId))),
                     scope?.previousBasis&&h('p',{'data-rebind-previous-basis':scope.previousBasis.load},'Current basis: '+scope.previousBasis.load+' '+scope.previousBasis.unit+' · '+scope.previousBasis.identity.equipmentInstanceId+' · '+scope.previousBasis.identity.attachmentId),
                     scope&&h('label',null,'Registered equipment',h(UiField,{as:'select',value:bindingId,disabled:busy,'data-percentage-binding':true,onChange:e=>{setBindingId(e.target.value);setLoad('');}},
                         h('option',{value:''},'Choose exact equipment'),scope.bindings.map(x=>h('option',{key:x.id,value:x.id},x.gymLabel+' · '+x.equipmentLabel+' · '+x.attachmentId+' · '+x.unit)))),
                     scope&&!scope.bindings.length&&h('p',null,advance?'The exact predecessor equipment and unit are not available.':rebind?'No different verified equipment is available in the same gym and unit.':'No registered verified load stock for this lift. Configure your gym first.'),
-                    binding&&h('label',null,(recalibrate||recover?'Requested reduced or recovery basis':advance?'Requested increment':(rebind?'New explicit ':'Initial ')+label(scope.basisKind))+' ('+binding.unit+')',h(UiField,{type:'number',min:.01,step:.01,inputMode:'decimal',required:true,
+                    binding&&h('label',null,(recalibrate||recover?'Requested reduced or recovery basis':reset?'Requested reset load':advance?'Requested increment':(rebind?'New explicit ':'Initial ')+label(scope.basisKind))+' ('+binding.unit+')',h(UiField,{type:'number',min:.01,step:.01,inputMode:'decimal',required:true,
                         value:load,disabled:busy,'data-percentage-load':true,onChange:e=>setLoad(e.target.value)})),
-                    action(recalibrate?'Review reduced remaining basis':recover?'Review next recovery basis':shared?(advance?'Review next shared basis':'Review initial shared basis'):advance?'Review next 5/3/1 basis':rebind?'Review percentage equipment rebind':'Review initial percentage basis',undefined,busy||!ready,'tonal',{type:'submit'}))),
+                    action(recalibrate?'Review reduced remaining basis':recover?'Review next recovery basis':shared?(advance?'Review next shared basis':'Review initial shared basis'):protocolAdvance?'Review next protocol basis':advance?'Review next 5/3/1 basis':rebind?'Review percentage equipment rebind':'Review initial percentage basis',undefined,busy||!ready,'tonal',{type:'submit'}))),
         options&&options.status!=='initial_percentage_options_ready'&&h('p',{role:'status'},label(options.reason??'Registered equipment review unavailable')));
 }
 function InitialPercentageBasisReview({review,plan}){
@@ -3237,7 +3245,7 @@ function InitialPercentageBasisReview({review,plan}){
             basis.identity.slotId+' · '+basis.load+' '+basis.unit))),
         h('h3',null,planExerciseName(plan,b.identity.exerciseId)+' · '+label(b.kind)),
         f.previousBasis&&h('p',{'data-reviewed-previous-percentage-basis':f.previousBasis.load},
-            'Previous basis: '+f.previousBasis.load+' '+f.previousBasis.unit+' · '+f.previousBasis.identity.equipmentInstanceId+' · '+f.previousBasis.identity.attachmentId+(f.record||f.records?'. Earlier issued weeks retain their original basis.':['recover','shared_recover','advance','shared_advance'].includes(f.mode)?'. The completed block retains its basis history.':'. This is replaced only for the unissued initial block.')), 
+            'Previous basis: '+f.previousBasis.load+' '+f.previousBasis.unit+' · '+f.previousBasis.identity.equipmentInstanceId+' · '+f.previousBasis.identity.attachmentId+(f.record||f.records?'. Earlier issued weeks retain their original basis.':['recover','shared_recover','advance','shared_advance','protocol_advance','protocol_reset'].includes(f.mode)?'. The completed block retains its basis history.':'. This is replaced only for the unissued initial block.')), 
         f.groupKind&&f.mode==='shared_advance'&&h('div',{'data-shared-advance-reason':f.evidence.reason},
             h('p',null,/_EARNED_/.test(f.evidence.reason)?'Verified linked exposures support the requested increase.':'Keep the previous shared basis; the linked effort, capacity or stock does not support an increase.'),
             h('ul',null,(f.evidence.completed??f.evidence.workouts??[]).map(x=>h('li',{key:x.workoutId+':'+(x.tier??x.dayType),'data-shared-advance-source':x.workoutId},
@@ -3262,7 +3270,15 @@ function InitialPercentageBasisReview({review,plan}){
             h('p',null,f.evidence.reason==='RECOVERY_CARRY_REDUCED_BASIS'?'Carry the reviewed reduced basis.':'Review the approved reduction.'),
             h('p',null,'Reference workout '+f.evidence.referenceWorkoutId),
             h('ul',null,f.evidence.workoutIds.map(id=>h('li',{key:id,'data-percentage-recovery-source':id},id)))),
-        f.evidence&&!f.groupKind&&!f.record&&f.mode!=='recover'&&h('div',{'data-percentage-advance-evidence':f.evidence.reason},
+        ['protocol_advance','protocol_reset'].includes(f.mode)&&h('div',{'data-protocol-advance-reason':f.evidence.reason,'data-protocol-advance-scheme':f.scheme},
+            h('p',null,/_EARNED_/.test(f.evidence.reason)?'Verified performance supports an increase.':f.evidence.reason==='GZCLP_STAGE_ADVANCE_SAME_LOAD'?'Verified hard rep miss supports the saved next stage at the same load.':f.evidence.reason==='GZCLP_APPROVED_CONSERVATIVE_RESET'?'Verified difficult singles support the reviewed reset.':'Keep the previous load; the protocol’s verified performance or stock criteria do not support an increase.'),
+            h('p',null,f.evidence.previousLoad+' → '+f.evidence.nextLoad+' '+b.unit),
+            f.evidence.previousStage!==undefined&&h('p',{'data-protocol-reviewed-stage':f.evidence.previousStage+':'+f.evidence.nextStage},'Stage '+f.evidence.previousStage+' → '+f.evidence.nextStage+' · '+f.evidence.previousSets+' → '+f.evidence.nextSets+' sets'),
+            f.evidence.completedSets!==undefined&&h('p',null,f.evidence.completedSets+' completed sets · '+f.evidence.completedReps+' reps · Minimum reserve '+f.evidence.minimumReserve),
+            f.evidence.referencePosition!==undefined&&h('p',null,'Reference set '+f.evidence.referencePosition+' · '+f.evidence.topReps+' reps · '+f.evidence.topRir+' RIR · '+f.evidence.completedWorkingSets+' completed sets'),
+            h('ul',null,(f.evidence.workoutIds??(f.evidence.workoutId?[f.evidence.workoutId]:[])).map(id=>h('li',{key:id,'data-protocol-advance-source':id},'Verified workout '+id))),
+            (f.evidence.primaryEvidence??[]).map(x=>h('p',{key:x.week,'data-protocol-wave-week':x.week},'Week '+x.week+' · Set '+x.position+' · '+x.actualLoad+' '+b.unit+' × '+x.actualReps+' · '+x.actualRir+' RIR'))),
+        f.evidence&&!f.groupKind&&!f.record&&!['recover','protocol_advance','protocol_reset'].includes(f.mode)&&h('div',{'data-percentage-advance-evidence':f.evidence.reason},
             h('p',null,f.evidence.reason==='TRAINING_MAX_EARNED_INCREMENT'?'Requested increase supported by verified productive exposures.':f.evidence.reason==='TRAINING_MAX_HOLD_CLOCK_INTERRUPTION'?'Keep previous basis because the productive clock evidence was interrupted.':'Keep previous basis; verified capacity did not support the requested increase.'),
             h('p',null,'Requested increment: '+f.evidence.requestedIncrement+' '+b.unit+' · Supported training max: '+(f.evidence.supportedTrainingMax===null?'Unavailable':f.evidence.supportedTrainingMax+' '+b.unit)),
             h('ul',null,(f.evidence.samples??[]).map(x=>h('li',{key:x.workoutId,'data-percentage-advance-source':x.workoutId},'Week '+x.week+' · '+x.load+' '+b.unit+' × '+x.reps+' · '+x.rir+' RIR'+(x.estimated1RM===null?' · Not used for capacity': ' · Estimated 1RM '+x.estimated1RM.toFixed(2)+' '+b.unit))))),

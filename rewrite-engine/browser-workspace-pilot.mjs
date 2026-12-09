@@ -3644,6 +3644,7 @@ export async function runBrowserWorkspacePilot(){
             check(same(bw,await store.read()),'peak event fork retains original workspace');
         }
         let initialPercentageEvidence,percentageRebindEvidence,percentageAdvanceEvidence;
+        const sharedPercentageEvidence=[];
         // Actual initial percentage basis review in an independent
         // disposable store. No changes to the existing peak or main fixture.
         {
@@ -3864,6 +3865,173 @@ export async function runBrowserWorkspacePilot(){
                 req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('percentage fork cleanup blocked'));});}
             check(same(bw,await store.read()),'initial percentage fork retains original workspace');
         }
+        // Real constructed shared blocks in isolated forks, with one
+        // reviewed basis for every saved linked slot. No fabricated actuals.
+        for(const groupKind of ['531beg-fsl-v1','texas-v1']){
+            const supplemental=groupKind==='531beg-fsl-v1',scheme=supplemental?'531beg':'texas',parts=supplemental?['t1','t2']:['tx_volume','tx_recovery','tx_intensity'],
+                days=supplemental?['main','supplemental']:['volume','recovery','intensity'],sets=supplemental?[3,5]:[5,2,1],weeks=supplemental?4:1;
+            const {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs'),dbName=REWRITE_WORKSPACE_DB+'-shared-'+scheme;
+            const raw=JSON.stringify({schemaVersion:1,workspace:structuredClone(bw),fingerprint:await fingerprint(bw)});
+            await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
+                req.onupgradeneeded=()=>req.result.createObjectStore('workspace');req.onerror=()=>reject(req.error);
+                req.onsuccess=()=>{const db=req.result,tx=db.transaction('workspace','readwrite');
+                    tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('workspace').put(raw,'current');};});
+            const openFork=()=>openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>indexedDB.open(dbName,version)},ownership:owner});
+            let fork=await openFork();let pc=createBrowserTrainingController(fork);
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=Date.now()+15000;while(Date.now()<until){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-3500));};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            const choose=async(selector,value)=>{
+                const field=await wait(()=>{const e=host.querySelector(selector);return e&&!e.disabled?e:null;},selector);
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));
+            };
+            try{
+                const construction=structuredClone(barConstruction),phase=construction.input.phases[0],total=sets.reduce((a,b)=>a+b,0),
+                    planId='browser-shared-'+scheme,exerciseId='barbell_bench',gymId=barGymId,equipmentInstanceId='physical-bench',attachmentId='none';
+                construction.preferences.name='Shared '+scheme+' fixture';
+                construction.input.athleteDoseBounds=[{id:'direct.chest',min:total*1000,preferred:total*1000,max:total*1000,weight:3}];
+                Object.assign(phase,{id:'shared-first',phase:'strength_accumulation',weeks,minimumWorkingSets:total,maximumWorkingSets:total,
+                    days:days.map(id=>({id,maximumSeconds:3600,overheadSeconds:60,maxVisits:4,maxBarbellVisits:1})),
+                    visits:days.map((dayId,i)=>({id:'shared-'+scheme+':'+dayId,exerciseId,dayId,requiredSets:sets[i],minimumVisitSets:sets[i],maximumSets:sets[i],
+                        setupSeconds:60,activeSeconds:40,restSeconds:supplemental&&i===1?180:240,role:supplemental&&i===1?'secondary_strength':'primary_strength',
+                        percentage:{scheme,...(supplemental?{tier:parts[i]}:{dayType:parts[i]})},loadingMode:'external_load',
+                        progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'BROWSER_SHARED_PERCENTAGE_FIXTURE'}}))});
+                construction.input.phases.push({...structuredClone(phase),id:'shared-next'});
+                const made=await pc.reviewPlan({operation:'create_cycle',expectedWorkspaceRevision:bw.revision,targetPolicyVersion:'rewrite-v1',
+                    newPlanId:planId,preferences:construction.preferences,construction,calendar:{},recordConstructionRecipe:true});
+                check(made.status==='operation_review','shared '+scheme+' constructed fixture '+JSON.stringify(made).slice(0,2600));
+                check((await pc.acceptPlan(made,{accepted:true,fingerprint:made.approvalFingerprint},'shared-'+scheme+'-create')).status==='transaction_committed','shared fixture saved');
+                let w=await fork.read();
+                // Register a distinct, exact half-pound stock gym for the
+                // shared fixtures; the physical plate fixture is unchanged.
+                const sharedGymId='shared-'+scheme+'-gym',sharedVariant='shared-'+scheme+'-bench',
+                    stock={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5};
+                const gym={id:sharedGymId,label:'Shared '+scheme+' verified gym',active:true,equipment:['barbell','bench','rack'],
+                    stocks:[{id:'shared-stock',label:'Half-pound stock',inventory:stock}],movements:[{exerciseId,
+                        defaultId:sharedVariant,variants:[{id:sharedVariant,label:'Shared verified bench',active:true,stockId:'shared-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]}]};
+                const gymRequest={operationId:'shared-'+scheme+'-register',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
+                    defaultGymId:w.gymRegistry.defaultGymId,gyms:[...w.gymRegistry.gyms,gym]};
+                const gymReview=await pc.reviewGyms(gymRequest);check(gymReview.status==='gym_registry_review','shared stock review');
+                check((await pc.saveGyms({request:gymRequest,review:gymReview,approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}})).status==='gym_registry_update_ready','shared stock committed');
+                let serial=0,date=barDay;
+                const ui=createTrainingScreenSession(pc,{today:()=>date,clock:()=>({...barClock,wallMs:Date.parse(date+'T15:00Z')}),newId:()=> 'shared-'+scheme+'-'+(++serial)});
+                await ui.select(planId);
+                const before=await fork.read(),plan=before.plans.find(p=>p.id===planId),options=await ui.readInitialPercentageOptions({workspaceRevision:before.revision});
+                const scope=options.sharedInitialScopes?.[0],binding=scope?.bindings.find(b=>b.gymId===sharedGymId);
+                check(options.status==='initial_percentage_options_ready'&&options.sharedInitialScopes.length===1&&!options.sharedAdvanceScopes.length&&!options.scopes.length&&
+                    scope.groupKind===groupKind&&scope.members.length===parts.length&&same(scope.members.map(m=>m.part),parts)&&binding?.equipmentInstanceId===sharedVariant&&same(before,await fork.read()),'exact atomic shared initial discovery');
+                const args={workspaceRevision:before.revision,scopeId:scope.id,gymId:sharedGymId,equipmentInstanceId:sharedVariant,attachmentId,mode:'shared_initialize',load:100};
+                check((await ui.reviewInitialPercentageBasis({...args,gymId:'missing-gym'})).reason==='EXACT_SHARED_PERCENTAGE_EQUIPMENT_REQUIRED'&&
+                    (await ui.reviewInitialPercentageBasis({...args,workspaceRevision:before.revision-1})).reason==='PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE'&&
+                    (await ui.reviewInitialPercentageBasis({...args,scopeId:'partial-group'})).reason==='EXACT_SHARED_PERCENTAGE_SCOPE_REQUIRED'&&same(before,await fork.read()),'shared incomplete, stale, unknown equipment refused');
+                const canonical=await ui.reviewInitialPercentageBasis(args),f=canonical.initialPercentageForecast;
+                check(canonical.status==='operation_review'&&f.bases.length===parts.length&&f.bases.every(b=>b.sharedGroup===groupKind&&b.load===100)&&
+                    same(f.bases.map(b=>b.identity.slotId),scope.members.map(m=>m.slotId))&&f.forecasts.length===weeks*parts.length&&same(before,await fork.read()),'shared canonical complete basis review '+JSON.stringify(canonical).slice(0,2000));
+                const {reviewProtocolLoads}=await import('./percentage-prescription.mjs');
+                for(const forecast of f.forecasts){
+                    const row=plan.weeks.find(w=>w.id===forecast.weekId).sessions.flatMap(s=>s.exercises).find(e=>e.slotId===forecast.slotId),
+                        basis=f.bases.find(b=>b.identity.slotId===forecast.slotId),expected=reviewProtocolLoads({protocol:row.prescription.percentageProtocol,basis,
+                            identity:basis.identity,planId,inventory:stock,asOf:Date.parse(date+'T15:00Z')});
+                    check(expected.status==='progression_review'&&same(expected.targets,forecast.targets),'every shared forecast canonical');
+                }
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                (await wait(()=>button('Load shared basis options'),'load shared options')).click();
+                await wait(()=>host.querySelector('[data-percentage-mode="shared_initialize"]'),'shared actual mode');
+                await choose('[data-percentage-scope]',scope.id);await choose('[data-percentage-binding]',binding.id);
+                const input=await wait(()=>{const e=host.querySelector('[data-percentage-load]');return e&&!e.disabled?e:null;},'explicit shared input');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'100');input.dispatchEvent(new Event('input',{bubbles:true}));
+                const reviewInitial=async()=>{(await wait(()=>button('Review initial shared basis'),'review shared initial')).click();
+                    return wait(()=>host.querySelector('[data-shared-percentage-review="'+groupKind+'"]'),'mounted shared review');};
+                const panel=await reviewInitial();
+                check(same([...panel.querySelectorAll('[data-reviewed-shared-slot]')].map(e=>e.dataset.reviewedSharedSlot),scope.members.map(m=>m.slotId))&&
+                    same([...panel.querySelectorAll('[data-shared-forecast-slot]')].map(e=>[e.dataset.sharedForecastSlot,[...e.querySelectorAll('[data-percentage-forecast-load]')].map(t=>Number(t.dataset.percentageForecastLoad))]),
+                        f.forecasts.map(x=>[x.slotId,x.targets.map(t=>t.load)]))&&same(before,await fork.read()),'actual shared member and every forecast disclosure');
+                check((await ui.acceptPlanSettings({accepted:true,fingerprint:'wrong'})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED','shared wrong approval refused');
+                (await wait(()=>button('Cancel review'),'cancel shared')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'shared cancel closed');
+                check(same(before,await fork.read()),'shared cancel immutable');
+                await reviewInitial();(await wait(()=>button('Apply reviewed settings'),'apply shared group')).click();
+                await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===parts.length&&!host.querySelector('[data-settings-review]'),'all shared bases saved');
+                const committed=await fork.read(),cp=committed.plans.find(p=>p.id===planId);
+                check(cp.trainingMaxBases.length===parts.length&&cp.trainingMaxBases.every(b=>b.sharedGroup===groupKind&&b.load===100)&&
+                    same(cp.weeks,plan.weeks)&&same(cp.calendar,plan.calendar)&&same(committed.finishedWorkouts,before.finishedWorkouts)&&same(committed.coachingReceipts,before.coachingReceipts),'atomic group commit only');
+                const cold=await openFork();try{check(same(committed,await cold.read()),'shared group cold replay');}finally{cold.close();}
+                (await wait(()=>button('Undo last settings change'),'undo group')).click();await wait(()=>!host.querySelector('[data-saved-percentage-basis]')&&!button('Undo last settings change'),'whole shared group undone');
+                const undone=await fork.read(),up=undone.plans.find(p=>p.id===planId);
+                check(same(up.weeks,plan.weeks)&&same(up.calendar,plan.calendar)&&same(up.trainingMaxBases,plan.trainingMaxBases)&&
+                    same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'atomic undo and immutable source');
+                const again=await ui.reviewInitialPercentageBasis({...args,workspaceRevision:undone.revision});
+                check(again.status==='operation_review'&&(await ui.acceptPlanSettings({accepted:true,fingerprint:again.approvalFingerprint})).status==='transaction_committed','reapply shared group');
+                root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'unmount before completing group');
+                const {restoreWorkout:replayWorkout,workoutReceipts:readReceipts}=await import('./session-runtime.mjs'),ids=[];
+                for(let i=0;i<weeks*parts.length;i++){
+                    date=addCalendarDays(barDay,Math.floor(i/parts.length)*7+(i%parts.length)*2);
+                    w=await fork.read();const current=w.plans.find(p=>p.id===planId),entry=calendarToday(current,date).next,
+                        session=current.weeks.find(w=>w.id===entry.weekId).sessions.find(s=>s.dayId===entry.dayId),slot=session.exercises[0].slotId;
+                    const reviewed=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:current.revision,planId,
+                        sessionId:entry.id,workoutId:'shared-'+scheme+'-workout-'+i,today:date,issuedAt:Date.parse(date+'T15:00Z'),
+                        equipment:[{slotId:slot,gymId:sharedGymId,equipmentInstanceId:sharedVariant,attachmentId,inventory:stock}]});
+                    check(reviewed.status==='workout_start_review'&&same(reviewed.rows.filter(r=>r.kind==='working').map(r=>r.target.load),
+                        f.forecasts.find(x=>x.weekId===entry.weekId&&x.slotId===slot).targets.map(t=>t.load))&&same(w,await fork.read()),'exact actual shared issuance preview '+JSON.stringify(reviewed).slice(0,1800));
+                    check((await pc.start(reviewed.request)).status==='training_ready','actual shared issuance');
+                    w=await fork.read();const workoutId=w.activeWorkout.workoutId;
+                    const apply=async(type,extra={})=>{
+                        const a=w.activeWorkout,result=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
+                            id:workoutId+':'+(a.revision+1),type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                        check(result.status==='training_ready','shared '+type+' '+JSON.stringify(result).slice(0,1800));w=await fork.read();
+                    };
+                    for(const row of [...w.activeWorkout.rows])await apply('complete',{rowId:row.id,actual:{load:row.target.load,
+                        reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                    await apply('finish');
+                    const actual=w.finishedWorkouts.find(x=>x.workoutId===workoutId),replay=replayWorkout(actual),receipt=replay.status==='session_ready'?readReceipts(replay.state):null,
+                        stored=w.coachingReceipts.filter(x=>x.workoutId===workoutId);
+                    check(replay.status==='session_ready'&&same(replay.state,actual)&&receipt?.status==='receipts_ready'&&stored.length===receipt.receipts.length&&
+                        stored.length>0&&receipt.receipts.every(r=>stored.some(x=>same(x,r))),'exact shared completed replay and receipts');
+                    ids.push(workoutId);
+                }
+                const completed=await fork.read(),completedPlan=completed.plans.find(p=>p.id===planId);
+                date=addCalendarDays(barDay,weeks*7);
+                const available=await ui.readInitialPercentageOptions({workspaceRevision:completed.revision}),target=available.sharedAdvanceScopes?.[0],destination=target?.bindings[0];
+                check(available.sharedAdvanceScopes?.length===1&&!available.sharedInitialScopes.length&&target.groupKind===groupKind&&
+                    target.bindings.length===1&&destination.gymId===sharedGymId&&destination.equipmentInstanceId===sharedVariant&&same(completed,await fork.read()),'exact next shared scope and stock');
+                const nextArgs={...args,workspaceRevision:completed.revision,scopeId:target.id,mode:'shared_advance',load:1};
+                check((await ui.reviewInitialPercentageBasis({...nextArgs,gymId,equipmentInstanceId})).reason==='EXACT_SHARED_PERCENTAGE_EQUIPMENT_REQUIRED'&&same(completed,await fork.read()),'changed shared stock refused');
+                const nextReview=await ui.reviewInitialPercentageBasis(nextArgs),nf=nextReview.initialPercentageForecast;
+                check(nextReview.status==='operation_review'&&nf.bases.length===parts.length&&nf.bases.every(b=>b.load===nf.basis.load)&&
+                    nf.forecasts.length===weeks*parts.length&&same(completed,await fork.read()),'canonical next atomic basis review '+JSON.stringify(nextReview).slice(0,2500));
+                const sources=(nf.evidence.completed??nf.evidence.workouts??[]).map(x=>x.workoutId);
+                check(sources.length===ids.length&&new Set(sources).size===ids.length&&ids.every(id=>sources.includes(id)),'all actual shared exposure sources');
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                (await wait(()=>button('Load next shared basis options'),'next shared options')).click();
+                await wait(()=>host.querySelector('[data-percentage-mode="shared_advance"]'),'actual shared advance mode');
+                await choose('[data-percentage-scope]',target.id);await choose('[data-percentage-binding]',destination.id);
+                const inc=await wait(()=>{const e=host.querySelector('[data-percentage-load]');return e&&!e.disabled?e:null;},'explicit shared increment');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(inc,'1');inc.dispatchEvent(new Event('input',{bubbles:true}));
+                const reviewNext=async()=>{(await wait(()=>button('Review next shared basis'),'review next shared')).click();
+                    return wait(()=>host.querySelector('[data-shared-percentage-mode="shared_advance"]'),'mounted next shared review');};
+                const advancedPanel=await reviewNext();
+                check(advancedPanel.querySelector('[data-shared-advance-reason]').dataset.sharedAdvanceReason===nf.evidence.reason&&
+                    same([...advancedPanel.querySelectorAll('[data-shared-advance-source]')].map(e=>e.dataset.sharedAdvanceSource),sources)&&
+                    same([...advancedPanel.querySelectorAll('[data-shared-forecast-slot]')].map(e=>[e.dataset.sharedForecastSlot,[...e.querySelectorAll('[data-percentage-forecast-load]')].map(t=>Number(t.dataset.percentageForecastLoad))]),
+                        nf.forecasts.map(x=>[x.slotId,x.targets.map(t=>t.load)]))&&same(completed,await fork.read()),'exact shared next disclosure');
+                (await wait(()=>button('Cancel review'),'cancel shared next')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'next shared cancel');
+                check(same(completed,await fork.read()),'next group cancel immutable');
+                await reviewNext();(await wait(()=>button('Apply reviewed settings'),'apply next shared group')).click();
+                await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===parts.length*2&&!host.querySelector('[data-settings-review]'),'next group atomically saved');
+                const advanced=await fork.read(),ap=advanced.plans.find(p=>p.id===planId);
+                check(same(ap.trainingMaxBases.slice(0,parts.length),completedPlan.trainingMaxBases)&&ap.trainingMaxBases.slice(parts.length).every(b=>b.load===nf.basis.load&&b.sharedGroup===groupKind)&&
+                    same(ap.weeks,completedPlan.weeks)&&same(ap.calendar,completedPlan.calendar)&&same(advanced.finishedWorkouts,completed.finishedWorkouts)&&same(advanced.coachingReceipts,completed.coachingReceipts),'next group append only');
+                const coldNext=await openFork();try{check(same(advanced,await coldNext.read()),'next shared cold replay');}finally{coldNext.close();}
+                (await wait(()=>button('Undo last settings change'),'undo next shared')).click();await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===parts.length&&!button('Undo last settings change'),'next shared undone');
+                const restored=await fork.read(),rp=restored.plans.find(p=>p.id===planId);
+                check(same(rp.trainingMaxBases,completedPlan.trainingMaxBases)&&same(rp.weeks,completedPlan.weeks)&&same(rp.calendar,completedPlan.calendar)&&
+                    same(restored.finishedWorkouts,completed.finishedWorkouts)&&same(restored.coachingReceipts,completed.coachingReceipts),'exact shared advancement undo');
+                sharedPercentageEvidence.push({groupKind,actual:true,members:parts.length,forecasts:weeks*parts.length,exactEquipment:true,partialRefused:true,staleRefused:true,
+                    wrongApprovalRefused:true,initialCommit:true,initialUndo:true,completedWorkouts:ids.length,exactReceipts:true,nextReview:true,nextCommit:true,nextUndo:true,
+                    previous:100,next:nf.basis.load,reason:nf.evidence.reason,cancel:true,coldReplay:true,historyUnchanged:true});
+            }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('shared fork cleanup blocked'));});}
+            check(same(bw,await store.read()),'shared percentage fork retains original workspace');
+        }
         const bs={expectedWorkspaceRevision:bw.revision,expectedPlanRevision:bp.revision,planId:bp.id,sessionId:bn.id,today:barDay,
             workoutId:'physical-bar-workout',issuedAt:barWall,equipment:[{...bb.binding,calibrationLoad:95}],clockSample:barClock};
         const bpreview=await controller.reviewStart(bs);check(bpreview.status==='workout_start_review'&&same(bw,await store.read()),'physical bar issuance review');
@@ -3964,7 +4132,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_SHARED_PERCENTAGE_BASIS:sharedPercentageEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

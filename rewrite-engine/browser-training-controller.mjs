@@ -27,7 +27,7 @@ import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
 import {calendarToday,dayNumber} from './training-calendar.mjs';
 import {peakEventChoices,reviewPeakEvent,reviewEventStrengthTest} from './peak-event.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
-import {requiresSupplementalBasis} from './supplemental-basis.mjs';
+import {requiresSupplementalBasis,supplementalSlots} from './supplemental-basis.mjs';
 import {texasSlots} from './texas-progression.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
@@ -172,6 +172,68 @@ function initialPercentageScopes(plan,mode='initialize'){
         return [{id,blockId,slotId,exerciseId,rows:group,previousBasis:previousBasis??null}];
     });
 }
+// Discover complete shared scopes from saved prescriptions. This is only
+// a read projection; the canonical group review must approve every member.
+function sharedPercentageScopes(plan,mode){
+    const history=planWeekHistory(plan),bases=plan.trainingMaxBases??[],groups=[];
+    const blocks=[...new Set(history.map(w=>w.blockId))];
+    for(const blockId of blocks){
+        const weeks=history.filter(w=>w.blockId===blockId);
+        if(!weeks.length||weeks.some(w=>w.status!=='planned'))continue;
+        const exerciseIds=[...new Set(weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>
+            ['531beg','texas'].includes(e.prescription?.percentageProtocol?.scheme)).map(e=>e.exerciseId))))];
+        for(const exerciseId of exerciseIds){
+            for(const groupKind of ['531beg-fsl-v1','texas-v1']){
+                const supplemental=groupKind==='531beg-fsl-v1',readRows=id=>supplemental?supplementalSlots(plan,id,exerciseId):texasSlots(plan,id,exerciseId);
+                const parts=supplemental?['t1','t2']:['tx_volume','tx_recovery','tx_intensity'],field=supplemental?'tier':'dayType',count=supplemental?4:1;
+                const partition=rows=>{
+                    const members=parts.map(part=>{
+                        const selected=rows.filter(r=>r.protocol[field]===part);
+                        const slotId=selected[0]?.exercise.slotId;
+                        return selected.length===count&&slotId&&selected.every((r,i)=>r.exercise.slotId===slotId&&
+                            r.protocol.week===i+1&&r.week.weekInBlock===i+1&&r.protocol.weeks===count&&
+                            r.exercise.sets===r.protocol.rows.length&&validPercentagePrescription(r.protocol))?
+                            {slotId,part,rows:selected}:null;
+                    });
+                    if(rows.length!==count*parts.length||members.some(m=>!m)||new Set(members.map(m=>m.slotId)).size!==parts.length||
+                        (!supplemental&&!rows.every((r,i)=>r.protocol.dayType===parts[i])))return null;
+                    return members;
+                };
+                const members=partition(readRows(blockId));
+                if(!members||members.some(m=>bases.some(b=>b.blockId===blockId&&b.identity.slotId===m.slotId)))continue;
+                const priorBlocks=blocks.slice(0,blocks.indexOf(blockId)),predecessorBlockId=priorBlocks.findLast(id=>readRows(id).length);
+                let previousBases=[];
+                if(mode==='shared_initialize'){
+                    if(predecessorBlockId)continue;
+                }else if(mode==='shared_advance'){
+                    if(!predecessorBlockId||priorBlocks.at(-1)!==predecessorBlockId)continue;
+                    const preceding=partition(readRows(predecessorBlockId));
+                    if(!preceding||preceding.some((m,i)=>m.slotId!==members[i].slotId||m.rows.some(r=>r.week.status!=='completed')))continue;
+                    previousBases=members.map(m=>bases.find(b=>b.blockId===predecessorBlockId&&b.identity.slotId===m.slotId&&b.identity.exerciseId===exerciseId));
+                    if(previousBases.some(b=>!b||b.sharedGroup!==groupKind)||previousBases.some(b=>
+                        b.load!==previousBases[0].load||b.unit!==previousBases[0].unit||b.revision!==previousBases[0].revision||
+                        ['gymId','equipmentInstanceId','attachmentId'].some(k=>b.identity[k]!==previousBases[0].identity[k])))continue;
+                }else continue;
+                groups.push({id:JSON.stringify([blockId,exerciseId,groupKind]),blockId,exerciseId,groupKind,members,
+                    rows:members.flatMap(m=>m.rows),previousBases,predecessorBlockId:predecessorBlockId??null});
+            }
+        }
+    }
+    return groups;
+}
+function sharedStock(workspace,scope,selection){
+    const identityKeys=['gymId','equipmentInstanceId','attachmentId'];
+    if(!identityKeys.every(k=>typeof selection[k]==='string'&&selection[k].length))return null;
+    const groupIdentities=scope.members.map(m=>({exerciseId:scope.exerciseId,slotId:m.slotId,
+        gymId:selection.gymId,equipmentInstanceId:selection.equipmentInstanceId,attachmentId:selection.attachmentId}));
+    const reviews=groupIdentities.map(identity=>reviewGymBinding(workspace,identity));
+    if(reviews.some(r=>r.status!=='gym_binding_ready'))return null;
+    const first=reviews[0],inventory=first.binding.inventory;
+    if(!['lb','kg'].includes(inventory.unit)||reviews.some(r=>JSON.stringify(r.binding.inventory)!==JSON.stringify(inventory)))return null;
+    if(scope.previousBases.length&&scope.previousBases.some((b,i)=>b.unit!==inventory.unit||
+        Object.keys(groupIdentities[i]).some(k=>b.identity[k]!==groupIdentities[i][k])))return null;
+    return {groupIdentities,inventory,gymLabel:first.gymLabel,equipmentLabel:first.equipmentLabel};
+}
 export function createBrowserTrainingController(store,{legacyMigration=null,originalRecovery=null}={}){
     if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function')
         throw new Error('REWRITE_WORKSPACE_STORE_REQUIRED');
@@ -288,11 +350,54 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 !(w.finishedWorkouts??[]).some(f=>f.issuance?.exercises?.some(e=>e.identity?.slotId===x.slotId&&e.identity?.exerciseId===x.exerciseId)))
                 .map(project);
             const advanceScopes=initialPercentageScopes(plan,'advance').map(project);
-            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,rebindScopes,advanceScopes};
+            const projectShared=scope=>{
+                const bindings=registry.registry.gyms.filter(g=>g.active).flatMap(g=>{
+                    const movement=g.movements.find(m=>m.exerciseId===scope.exerciseId);
+                    return (movement?.variants??[]).filter(v=>v.active).flatMap(v=>v.attachments.flatMap(attachmentId=>{
+                        const b=sharedStock(w,scope,{gymId:g.id,equipmentInstanceId:v.id,attachmentId});
+                        return b?[{id:JSON.stringify([g.id,v.id,attachmentId]),gymId:g.id,equipmentInstanceId:v.id,attachmentId,
+                            gymLabel:b.gymLabel,equipmentLabel:b.equipmentLabel,unit:b.inventory.unit}]:[];
+                    }));
+                });
+                return {id:scope.id,blockId:scope.blockId,exerciseId:scope.exerciseId,groupKind:scope.groupKind,
+                    scheme:scope.rows[0].protocol.scheme,basisKind:scope.rows[0].protocol.basisKind,
+                    firstWeek:Math.min(...scope.rows.map(r=>r.week.absoluteWeek)),lastWeek:Math.max(...scope.rows.map(r=>r.week.absoluteWeek)),
+                    members:scope.members.map(m=>({slotId:m.slotId,part:m.part})),bindings,
+                    ...(scope.previousBases.length?{previousBasis:clone(scope.previousBases[0]),predecessorBlockId:scope.predecessorBlockId}:{})};
+            };
+            const sharedInitialScopes=sharedPercentageScopes(plan,'shared_initialize').map(projectShared),
+                sharedAdvanceScopes=sharedPercentageScopes(plan,'shared_advance').map(projectShared);
+            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes};
         },
         async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,mode='initialize'}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+            if(['shared_initialize','shared_advance'].includes(mode)){
+                const scope=sharedPercentageScopes(plan,mode).find(x=>x.id===scopeId);
+                if(!scope)return refused('EXACT_SHARED_PERCENTAGE_SCOPE_REQUIRED');
+                const bound=sharedStock(w,scope,{gymId,equipmentInstanceId,attachmentId});
+                if(!bound)return refused('EXACT_SHARED_PERCENTAGE_EQUIPMENT_REQUIRED');
+                const advance=mode==='shared_advance',request={operation:'configure_training_max',sourcePlanId:plan.id,
+                    targetPolicyVersion:plan.policyVersion,expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+                    trainingMax:{groupKind:scope.groupKind,groupIdentities:bound.groupIdentities,blockId:scope.blockId,
+                        unit:bound.inventory.unit,asOf,revision:basisRevision,action:advance?'advance':'initialize',
+                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,increment:load,inventory:bound.inventory}:{load})}};
+                const review=await reviewPlanOperation(w,request);
+                if(review.status!=='operation_review')return review;
+                const canonical=review.proposal.transition.trainingMax,bases=canonical.bases,forecasts=[];
+                if(!Array.isArray(bases)||bases.length!==scope.members.length)return refused('EXACT_SHARED_PERCENTAGE_BASIS_REQUIRED');
+                for(const [i,member] of scope.members.entries()){
+                    const basis=bases[i],identity=bound.groupIdentities[i];
+                    for(const row of member.rows){
+                        const f=reviewProtocolLoads({protocol:row.protocol,basis,identity,planId:plan.id,inventory:bound.inventory,asOf});
+                        if(f.status!=='progression_review')return refused('SHARED_PERCENTAGE_STOCK_FORECAST_UNRESOLVED',f);
+                        forecasts.push({weekId:row.week.id,absoluteWeek:row.week.absoluteWeek,slotId:member.slotId,part:member.part,targets:f.targets});
+                    }
+                }
+                return {...review,initialPercentageForecast:{basis:clone(bases[0]),bases:clone(bases),groupKind:scope.groupKind,
+                    mode,gymLabel:bound.gymLabel,equipmentLabel:bound.equipmentLabel,inventory:clone(bound.inventory),forecasts,
+                    evidence:clone(canonical.evidence),...(advance?{previousBasis:clone(scope.previousBases[0]),previousBases:clone(scope.previousBases)}:{})}};
+            }
             if(!['initialize','rebind','advance'].includes(mode))return refused('INVALID_INITIAL_PERCENTAGE_MODE');
             const scope=initialPercentageScopes(plan,mode).find(x=>x.id===scopeId);
             if(!scope)return refused('INDIVIDUAL_INITIAL_PERCENTAGE_SCOPE_REQUIRED');

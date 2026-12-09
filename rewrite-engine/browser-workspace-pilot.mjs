@@ -1711,6 +1711,7 @@ export async function runBrowserWorkspacePilot(){
                 check(gymView.customMovementNames.some(x=>x.id===exerciseId&&x.name===name&&x.archived===archived)&&gymView.customMovements.some(x=>x.id===exerciseId)===!archived,'archive hides new equipment registration only');
                 check(same(profileState.plans,finishedState.plans)&&same(profileState.finishedWorkouts,finishedState.finishedWorkouts)&&same(profileState.coachingReceipts,finishedState.coachingReceipts)&&same(profileState.gymRegistry,finishedState.gymRegistry),'custom rename/archive preserves all training and gym records');
             }
+            let exerciseHistoryLinkEvidence;
             const historyHost=document.createElement('div');document.body.append(historyHost);const historyRoot=createRoot(historyHost);
             const historyWait=async(fn,msg)=>{const until=globalThis.performance.now()+10000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+historyHost.innerText.slice(-5000));};
             try{
@@ -1748,8 +1749,22 @@ export async function runBrowserWorkspacePilot(){
                 await historyWait(()=>historyHost.querySelector('[data-library-personal-detail]')?.textContent.includes('Archived personal exercise'),'archived personal detail');
                 check(historyHost.querySelector('[data-library-personal-detail]').textContent.includes('Exact custom setup'),'personal setup notes');
                 check(same(selectedWorkspace,await store.read()),'archived personal library discovery read only');
+                const loadPerformance=[...historyHost.querySelectorAll('button')].find(b=>b.textContent==='Load verified exercise history'&&!b.disabled);
+                if(loadPerformance)loadPerformance.click();
+                const openHistory=await historyWait(()=>[...historyHost.querySelectorAll('[data-library-open-history]')].find(b=>b.dataset.libraryOpenHistory===exerciseId&&!b.disabled),'actual archived personal movement history link');
+                // Establish an independent expected read from the authoritative
+                // completed-workout query. The action is not equipment merging.
+                const expected=await controller.readHistory({filter:{exerciseId}});
+                check(expected.status==='training_history_ready'&&expected.total===1&&expected.workouts[0].workoutId===snapshot.workoutId,'exact personal movement completed history');
+                openHistory.click();
+                await historyWait(()=>historyHost.querySelector('[data-history-exercise-filter]')?.value===exerciseId&&historyHost.querySelector('main')?.getAttribute('aria-busy')==='false'&&historyHost.querySelector('[data-history-workout="'+snapshot.workoutId+'"]'),'direct completed workout history route');
+                check(historyHost.querySelector('[data-history-match-count]')?.dataset.historyMatchCount===String(expected.total)&&
+                    historyHost.querySelector('[data-history-workout="'+snapshot.workoutId+'"]').querySelectorAll('[data-history-row]').length===snapshot.rows.length&&
+                    [...historyHost.querySelectorAll('[data-history-row] h4')].some(e=>e.textContent.includes('Personal dumbbell curl'))&&same(selectedWorkspace,await store.read()),'direct history link preserves historical names, complete rows and workspace');
+                exerciseHistoryLinkEvidence={exactMovement:true,archivedPersonal:true,fullWorkoutRows:true,historicalName:true,readOnly:true};
+                console.log('M3E_LIBRARY_HISTORY_LINK',JSON.stringify(exerciseHistoryLinkEvidence));
             }finally{historyRoot.unmount();historyHost.remove();}
-            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true,currentName:true,archivedScope:true,immutableSnapshotName:true,searchable:true,exactPriorActual:true,forgedReferenceRefused:true,mainCatalogArchivedDetail:true,archivedHistoryFilter:true};
+            customAdditionEvidence={...evidence,customIdentity:true,catalogSnapshot:true,verifiedVolume:true,exactPerformance:true,currentName:true,archivedScope:true,immutableSnapshotName:true,searchable:true,exactPriorActual:true,forgedReferenceRefused:true,mainCatalogArchivedDetail:true,archivedHistoryFilter:true,exerciseHistoryLink:exerciseHistoryLinkEvidence};
             console.log('M3E_CUSTOM_EXERCISE_EXECUTION',JSON.stringify(customAdditionEvidence));
         }else liveAdditionEvidence=evidence;
         }

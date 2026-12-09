@@ -3442,7 +3442,8 @@ export async function runBrowserWorkspacePilot(){
             try{
                 const peakConstruction=structuredClone(barConstruction),phase=peakConstruction.input.phases[0];
                 peakConstruction.preferences.name='Peak event fixture';phase.id='peak';phase.phase='peak';phase.weeks=3;
-                phase.visits[0].role='primary_strength';phase.visits[0].id='peak:bench';
+                Object.assign(phase.visits[0],{role:'primary_strength',id:'peak:bench',restSeconds:240,
+                    strengthStyle:'straight_curve',strengthExperience:'advanced'});
                 const made=await pc.reviewPlan({operation:'create_program',expectedWorkspaceRevision:bw.revision,targetPolicyVersion:'rewrite-v1',
                     newPlanId:'browser-peak-event',preferences:peakConstruction.preferences,construction:peakConstruction,calendar:{},recordConstructionRecipe:true});
                 check(made.status==='operation_review','peak event constructed fixture '+JSON.stringify(made).slice(0,2500));

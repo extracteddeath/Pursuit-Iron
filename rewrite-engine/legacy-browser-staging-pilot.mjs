@@ -736,6 +736,27 @@ try{
                 assert.equal(Number(await page.$eval(repsSelector,el=>el.value)),released,'pointer release stops repeat');
                 await page.$eval(repsSelector,(el,value)=>{el.value=String(value);},repsBefore);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'physical steppers do not log or edit a set');
+                // Real effort choices and the exact editor remain independent
+                // draft inputs, including values beyond the quick choice scale.
+                const rirSelector=numeric+' [data-effort-picker] input[name="rir"]';
+                const originalRir=await page.$eval(rirSelector,el=>el.value);
+                const choices=numeric+' [aria-label="Reps in reserve"] button';
+                await page.click(choices+':nth-child(3)');
+                await page.waitForFunction((selector,choices)=>document.querySelector(selector)?.value==='2'&&document.querySelectorAll(choices)[2]?.getAttribute('aria-pressed')==='true',{},rirSelector,choices);
+                const typeRir=async value=>{
+                    await page.focus(rirSelector);
+                    await page.keyboard.press('Home');
+                    await page.keyboard.down('Shift');await page.keyboard.press('End');await page.keyboard.up('Shift');
+                    await page.keyboard.press('Backspace');
+                    if(value!=='')await page.keyboard.type(value);
+                    await page.waitForFunction((selector,value)=>document.querySelector(selector)?.value===value,{},rirSelector,value);
+                };
+                await typeRir('5');
+                assert.equal(await page.$$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').length),0);
+                await typeRir(originalRir);
+                await page.keyboard.press('Enter');
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'RIR draft controls do not log or edit a set');
+                console.log('M3E_WORKOUT_EFFORT_DRAFT',JSON.stringify({quickChoice:true,exactBeyondScale:true,restored:true,readOnly:true}));
                 console.log('M3E_WORKOUT_ACTUAL_STEPPERS',JSON.stringify({geometry,reps:true,hold:true,released,sourceUnchanged:true}));
                 console.log('M3E_WORKOUT_NUMERIC_KEYBOARD',JSON.stringify({sameRow:true,doneDismissed:true,sourceUnchanged:true}));
                 await page.click('[data-workout-header-control="options"]');

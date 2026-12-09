@@ -4682,7 +4682,17 @@ export async function runBrowserWorkspacePilot(){
             await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
                 req.onupgradeneeded=()=>req.result.createObjectStore('workspace');req.onerror=()=>reject(req.error);
                 req.onsuccess=()=>{const db=req.result,tx=db.transaction('workspace','readwrite');tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('workspace').put(raw,'current');};});
-            const openFork=()=>openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>indexedDB.open(dbName,version)},ownership:owner});
+            // Track every isolated raw connection as well as store handles.
+            // Cleanup must not hide the actual acceptance assertion.
+            const connections=new Set(),handles=new Set();
+            const openFork=async()=>{
+                const handle=await openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>{
+                    const req=indexedDB.open(dbName,version);
+                    req.addEventListener('success',()=>connections.add(req.result));
+                    return req;
+                }},ownership:owner});
+                handles.add(handle);return handle;
+            };
             let fork=await openFork(),pc=createBrowserTrainingController(fork),serial=0;
             const {openBuilderDraftStore}=await import('./browser-builder-draft.mjs'),draftStore=openBuilderDraftStore({scope:'percentage-builder-isolated-'+authoring}),
                 {compilePercentagePrescription}=await import('./percentage-prescription.mjs'),{navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
@@ -4711,6 +4721,7 @@ export async function runBrowserWorkspacePilot(){
                 await wait(()=>field('Lift loading protocol'),'actual percentage selector');};
             const go=async step=>{(await wait(()=>host.querySelector('[data-builder-go-to="'+step+'"]'),'builder step '+step)).click();
                 await wait(()=>host.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(step),'mounted builder step');};
+            let primaryError;
             try{
                 const before=await fork.read();await render('percentage-builder-first');await openDraft();
                 change(field('Lift loading protocol'),authoring);
@@ -4830,8 +4841,29 @@ export async function runBrowserWorkspacePilot(){
                     registeredStock:true,missingBasisRefused:true,actualBasisCommit:true,actualIssuance:true,coldReplay:true,historyUnchanged:true};
                 console.log('M3E_PERCENTAGE_BUILDER',JSON.stringify(percentageBuilderEvidence));
                 }
-            }finally{root.unmount();host.remove();draftStore.write(null);fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);
-                req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('percentage builder fork cleanup blocked'));});}
+            }catch(error){
+                primaryError=error;
+                console.error('M3E_PERCENTAGE_BUILDER_PRIMARY_ERROR',authoring,error?.stack??String(error));
+                throw error;
+            }finally{
+                root.unmount();host.remove();draftStore.write(null);
+                for(const handle of handles)handle.close();
+                for(const connection of connections)connection.close();
+                try{
+                    await new Promise((resolve,reject)=>{
+                        const timeout=setTimeout(()=>reject(Error('percentage builder fork cleanup timed out')),10000);
+                        const req=indexedDB.deleteDatabase(dbName);
+                        req.onsuccess=()=>{clearTimeout(timeout);resolve();};
+                        req.onerror=()=>{clearTimeout(timeout);reject(req.error);};
+                        // A closing connection may still have an outstanding transaction.
+                        // Wait for deletion, but keep a hard timeout and fail if it never completes.
+                        req.onblocked=()=>console.warn('M3E_PERCENTAGE_BUILDER_CLEANUP_WAIT',authoring);
+                    });
+                }catch(cleanupError){
+                    console.error('M3E_PERCENTAGE_BUILDER_CLEANUP_ERROR',authoring,cleanupError?.stack??String(cleanupError));
+                    if(!primaryError)throw cleanupError;
+                }
+            }
             check(same(bw,await store.read()),'percentage builder fork retains original workspace');
         }
         const bs={expectedWorkspaceRevision:bw.revision,expectedPlanRevision:bp.revision,planId:bp.id,sessionId:bn.id,today:barDay,

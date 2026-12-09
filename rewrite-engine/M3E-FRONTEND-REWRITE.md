@@ -1019,3 +1019,7 @@ Offer explicit per-block stage choices for finite cycles only. Retain incomplete
 
 ### Mounted staged authoring and exact block deletion
 Extend isolated actual builder acceptance with an ordinary GZCLP draft, real invalid 1→3 choice and remount, refusal, corrected 1→2→3→1 stage sequence, exact four staged review tables, cancellation, canonical audited automatic construction, saved recipe, cold replay and undo. Separately make removing a stage-authored block explicitly remove its corresponding stage, not an arbitrary trailing stage. Existing phase, dose, equipment and continuity constraints stay authoritative. Exact-head acceptance pending.
+
+
+### Percentage builder fixture cleanup ownership
+Workflow 48294840566 passed 70/70 focused source tests but its isolated IndexedDB deletion was blocked. The cleanup exception masked any earlier assertion; do not infer mounted builder success. Track all raw and store handles for this fixture, close them after unmount, allow pending transactions to settle within a bounded deletion timeout, and report the primary assertion separately from cleanup. A cleanup failure still fails otherwise successful acceptance. Artifact 16279444838 contains 42 independently decoded PNGs; CRC and SHA-256 1f2c47c2b2c1075fbeb9595df237f1b74a2416e45fc7aef706f2074ca9739321 match. No engine or production changes.

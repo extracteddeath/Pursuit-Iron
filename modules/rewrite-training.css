@@ -645,3 +645,7 @@
 #root .wpb .wpb-rewrite-workout-progress progress{height:4px}
 #root .wpb .wpb-rewrite-workout-progress progress[value="0"]{opacity:0}
 #root .wpb .wpb-m3-workout-logger .wpb-rewrite-logger-guidance{margin-block:0;padding-inline:8px}
+
+/* User-approved original-style supplemental action, below the set table. */
+#root .wpb .wpb-m3-supplemental-actions{display:flex;align-items:center;gap:8px;padding:4px 12px}
+#root .wpb .wpb-m3-supplemental-actions>button{flex:1;min-height:48px;border:1px dashed var(--pi-m3-outline-variant);border-radius:var(--pi-m3-shape-medium,12px)}

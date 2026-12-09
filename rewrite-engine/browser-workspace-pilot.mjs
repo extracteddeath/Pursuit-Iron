@@ -309,6 +309,61 @@ export async function runBrowserWorkspacePilot(){
         check(gymReview.status==='gym_registry_review',JSON.stringify(gymReview));
         const gymSaved=await controller.saveGyms({request:gymRequest,review:gymReview,approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}});
         check(gymSaved.status==='gym_registry_update_ready',JSON.stringify(gymSaved));w=await store.read();p=w.plans[0];
+        // Detached fixture: use a real constructed plan, registered gym,
+        // real controller CAS and mounted browser controls without changing
+        // the primary IndexedDB workspace or later fixture counts.
+        {
+            let detached=structuredClone(w),ids=0;
+            const detachedStore={read:async()=>structuredClone(detached),compareAndSwap:async(expected,next)=>{
+                if(detached.revision!==expected.revision||await fingerprint(detached)!==expected.fingerprint)return false;
+                detached=structuredClone(next);return true;
+            }};
+            const dc=createBrowserTrainingController(detachedStore),spec=structuredClone(construction);
+            spec.input.athleteDoseBounds[0].max=4000;spec.input.phases[0].weeks=1;
+            const created=await dc.reviewPlan({operation:'create_program',expectedWorkspaceRevision:detached.revision,targetPolicyVersion:'rewrite-v1',
+                newPlanId:'browser-supplemental',preferences:spec.preferences,construction:spec,calendar:{},recordConstructionRecipe:true});
+            check(created.status==='operation_review','supplemental constructed fixture '+JSON.stringify(created).slice(0,800));
+            check((await dc.acceptPlan(created,{accepted:true,fingerprint:created.approvalFingerprint},'supplemental-create')).status==='transaction_committed','supplemental plan saved');
+            const dp=detached.plans.find(x=>x.id==='browser-supplemental'),slot=dp.weeks[0].sessions[0].exercises[0].slotId;
+            const b=await dc.reviewGymBinding({slotId:slot,exerciseId:'overhead_cable_triceps'});
+            let sample={timebaseId:'supplemental-ui',wallMs:Date.parse(today+'T15:00Z'),elapsedMs:0};
+            const req={expectedWorkspaceRevision:detached.revision,expectedPlanRevision:dp.revision,planId:dp.id,sessionId:calendarToday(dp,today).next.id,
+                workoutId:'browser-supplemental-workout',today,issuedAt:sample.wallMs,clockSample:sample,equipment:[{...b.binding,calibrationLoad:40}]};
+            check((await dc.start(req)).status==='training_ready','supplemental audited start');
+            const makeSession=()=>createTrainingScreenSession(dc,{today:()=>today,clock:()=>sample,newId:()=> 'supplemental-event-'+(++ids)});
+            let ui=makeSession();await ui.select(dp.id);
+            const tick=()=>{sample={...sample,wallMs:sample.wallMs+1000,elapsedMs:sample.elapsedMs+1000};};
+            for(const r of detached.activeWorkout.rows){tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'complete',rowId:r.id,actual:{load:40,reps:r.target.reps,rir:2,unit:'lb'}})).status==='training_ready','supplemental base completed');}
+            const original=structuredClone(detached);
+            const {createElement}=await import('react'),{createRoot}=await import('react-dom/client'),{RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            const wait=async(fn,msg)=>{const end=globalThis.performance.now()+8000;while(globalThis.performance.now()<end){const e=fn();if(e)return e;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+host.textContent.slice(-3000));};
+            const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                const add=()=>wait(()=>host.querySelector('[data-add-live-set]:not(:disabled)'),'original Add set control');
+                const resume=await wait(()=>button('Resume workout')||host.querySelector('[data-add-live-set]'),'supplemental workout mount');
+                if(resume.textContent==='Resume workout')resume.click();
+                (await add()).click();await wait(()=>host.querySelector('[data-live-set-review]'),'exact supplemental review');
+                check(same(detached,original),'supplemental review is read only');
+                (await wait(()=>button('Cancel added set'),'cancel supplemental')).click();
+                await wait(()=>!host.querySelector('[data-live-set-review]'),'cancelled supplemental');check(same(detached,original),'cancel is read only');
+                (await add()).click();(await wait(()=>button('Add reviewed set'),'confirm supplemental')).click();
+                const remove=()=>wait(()=>host.querySelector('[data-remove-live-set]:not(:disabled)'),'pending supplemental removal');
+                await remove();check(detached.activeWorkout.rows.length===original.activeWorkout.rows.length+1&&same(detached.activeWorkout.rows.filter(r=>!r.manualSupplementalSet),original.activeWorkout.rows)&&same(detached.plans,original.plans),'actual add preserves issued work');
+                (await remove()).click();await add();check(same(detached.activeWorkout.rows,original.activeWorkout.rows),'actual removal restores rows');
+                (await add()).click();(await wait(()=>button('Add reviewed set'),'reconfirm supplemental')).click();await remove();
+            }finally{root.unmount();host.remove();}
+            const saved=JSON.parse(JSON.stringify(detached)),extra=saved.activeWorkout.rows.find(r=>r.manualSupplementalSet);
+            detached=saved;ui=makeSession();await ui.select(dp.id);
+            check(same((await ui.read()).view.activeWorkout,saved.activeWorkout),'supplemental cold controller replay');
+            tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'complete',rowId:extra.id,actual:{load:40,reps:extra.target.reps,rir:1,unit:'lb'}})).status==='training_ready','supplemental actual logged');
+            tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'finish'})).status==='training_ready','supplemental finished');
+            const receipt=detached.coachingReceipts.find(r=>r.workoutId===req.workoutId);
+            check(receipt.plannedWorkingSets===3&&receipt.sets.length===3&&receipt.supplementalSets[0].actual.load===40,'prescribed receipt unchanged; extra separately retained');
+            check(same((await store.read()),w),'detached fixture cannot mutate primary workspace');
+            console.log('M3E_LIVE_SET_ADDITION',JSON.stringify({actualToolbar:true,review:true,cancel:true,added:true,removed:true,coldReplay:true,receipt:true,originalSets:3,extraSets:1,sourceUnchanged:true}));
+        }
         const bound=await controller.reviewGymBinding({slotId:p.weeks[0].sessions[0].exercises[0].slotId,exerciseId:'overhead_cable_triceps'});
         check(bound.status==='gym_binding_ready',JSON.stringify(bound));
         const next=calendarToday(p,today).next;

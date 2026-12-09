@@ -15,7 +15,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -422,6 +422,41 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')additionReview=null;
             if(result.status==='training_ready')await read();
             return result;
+        }),
+        reviewLiveSetAddition:({workspaceRevision,workoutRevision,slotId}={})=>exclusive(async()=>{
+            supplementalReview=null;const current=await read(),active=current?.view?.activeWorkout;
+            if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
+            const reviewed=await controller.reviewLiveSetAddition({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,choice:{slotId}});
+            if(reviewed.status==='live_set_addition_review')supplementalReview={review:structuredClone(reviewed),request:null};
+            return reviewed;
+        }),
+        acceptLiveSetAddition:({review,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!supplementalReview||JSON.stringify(review)!==JSON.stringify(supplementalReview.review))
+                return refuse('EXACT_SUPPLEMENTAL_SET_APPROVAL_REQUIRED');
+            if(!supplementalReview.request){
+                const current=await read(),active=current?.view?.activeWorkout;
+                if(!active||current.workspaceRevision!==review.workspaceRevision||active.revision!==review.workoutRevision)return refuse('WORKOUT_VIEW_STALE');
+                const sample=clock(),projection=await controller.reviewClock(sample);
+                if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+                supplementalReview.request={expectedWorkspaceRevision:review.workspaceRevision,today:today(),clockSample:sample,event:{
+                    id:newId(),workoutId:active.workoutId,expectedRevision:active.revision,at:projection.logicalNow,
+                    type:'add_live_set',review:structuredClone(review),approved:true}};
+            }
+            const result=await controller.event(supplementalReview.request);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')supplementalReview=null;
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
+        removeLiveSet:({workspaceRevision,workoutRevision,rowId,accepted}={})=>exclusive(async()=>{
+            const current=await read(),active=current?.view?.activeWorkout;
+            if(accepted!==true||!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision||
+                !active.rows.some(r=>r.id===rowId&&r.manualSupplementalSet===true&&r.status==='pending'))
+                return refuse('ONLY_PENDING_SUPPLEMENTAL_SET_CAN_BE_REMOVED');
+            const sample=clock(),projection=await controller.reviewClock(sample);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
+                id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,at:projection.logicalNow,type:'remove_live_set',rowId,approved:true}});
+            if(result.status==='training_ready')await read();return result;
         }),
         readWorkoutEquipment:({workspaceRevision,slotId}={})=>exclusive(async()=>{
             const current=await read(),active=current?.view?.activeWorkout;

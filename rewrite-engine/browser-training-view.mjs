@@ -2953,6 +2953,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const wakeSupported=screenWakeLockSupported();
     const toggleKeepAwake=()=>{const next=!keepAwake;writeKeepAwakePreference(next);setKeepAwake(next);};
     const [workoutHistory,setWorkoutHistory]=useState(null);
+    const [supplementalSetReview,setSupplementalSetReview]=useState(null);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const loadBuilderDraft=()=>({session,value:builderDraftStore?.read()??null});
@@ -3295,6 +3296,17 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         slotId:alternatives.slotId,gymId:alternatives.gymId,exerciseId}),result=>{
         if(result.status==='operation_review')setSettingsReview(result);
     });
+    const openSupplementalSet=slotId=>{
+        setSupplementalSetReview(null);
+        void run(()=>session.reviewLiveSetAddition({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,slotId}),result=>{
+            if(result.status==='live_set_addition_review')setSupplementalSetReview(result);
+        });
+    };
+    const acceptSupplementalSet=()=>run(()=>session.acceptLiveSetAddition({review:supplementalSetReview,accepted:true}),result=>{
+        if(result.status==='training_ready'){setRailSlot(supplementalSetReview.slotId);setSupplementalSetReview(null);setMessage('Additional set added for this workout.');}
+        else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setSupplementalSetReview(null);
+    });
+    const removeSupplementalSet=rowId=>run(()=>session.removeLiveSet({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,rowId,accepted:true}));
     const openLiveAddition=()=>{
         setWorkoutAddition(null);setWorkoutAdditionReview(null);
         void run(()=>session.readLiveAdditionOptions({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision}),result=>{
@@ -4241,6 +4253,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
                 const warmupContext=firstSlot?manualWarmupContext(active,row.identity.slotId):null;
                 const warmupStock=screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId];
+                const slotRows=active.rows.filter(r=>r.identity.slotId===row.identity.slotId);
+                const finalSlotRow=slotRows.at(-1)?.id===row.id;
+                const supplemental=slotRows.find(r=>r.manualSupplementalSet===true);
+                const canReviewSupplemental=!!issued&&['hypertrophy_isolation','hypertrophy_compound'].includes(issued.role)&&!issued.livePolicy&&!issued.technique&&!issued.amplifierHold&&!issued.amplifierReentry&&!issued.manualEffort&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&!issued.legacyAdvancedIssuance&&!issued.liveAddition&&!active.executionGroups?.length&&!active.issuance.shortSession&&!active.issuance.temporarySession&&!active.issuance.interruptionReturn&&!active.rows.some(r=>r.manualSupplementalSet||r.kind==='extension')&&slotRows.filter(r=>r.kind==='working').every(r=>r.status==='performed'&&r.target.owner==='prescription'&&!r.actual?.pain&&!r.actual?.interrupted&&!r.actual?.nonComparable&&!r.actual?.techniqueBreakdown)&&!!warmupStock?.loads?.length;
                 // Normal mode keeps other exact row drafts mounted but hidden from
                 // layout, keyboard and accessibility. Only the selected exercise is visible,
                 // as in production WorkoutSession. The engine still owns all issued rows.
@@ -4275,16 +4291,25 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
                     firstSlot&&h(OriginalSetHeader,{expressive:true,targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,disabled:busy}),
-                    h(WorkoutRow,{row,busy,onEvent:event,onEditTarget:editWorkoutTarget,targetEditable:ordinaryPendingTargetEditable(active,row),activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
+                    h(WorkoutRow,{row,busy,onEvent:event,onEditTarget:editWorkoutTarget,targetEditable:!row.manualSupplementalSet&&ordinaryPendingTargetEditable(active,row),activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,
-                        editBlocked:row.kind!=='extension'&&active.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId),
-                        undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||!!row.manualRosterOmission||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
+                        editBlocked:row.kind!=='extension'&&active.rows.some(r=>(r.kind==='extension'||r.manualSupplementalSet&&!row.manualSupplementalSet)&&r.identity.slotId===row.identity.slotId),
+                        undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||!!row.manualRosterOmission||!row.manualSupplementalSet&&!!supplemental||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true,actualStock:screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId],
                         onPlate:(screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId]?.plateInventory||(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)))?
-                            (row,load)=>openCalculator('plates',row,load):null}));
+                            (row,load)=>openCalculator('plates',row,load):null}),
+                    !focusMode&&finalSlotRow&&h('div',{className:'wpb-m3-supplemental-actions','data-supplemental-slot':row.identity.slotId},
+                        supplemental?.status==='pending'?action('Remove added set',()=>removeSupplementalSet(supplemental.id),busy,'text',{'data-remove-live-set':supplemental.id}):
+                            !supplemental&&action('+ Add set',()=>openSupplementalSet(row.identity.slotId),busy||!canReviewSupplemental,'text',{'data-add-live-set':row.identity.slotId,title:canReviewSupplemental?'Review one additional working set':'Available after eligible ordinary working sets are logged and stock is verified'}),
+                        supplemental&&h('small',null,'Additional work · original progression sets unchanged')),
+                    finalSlotRow&&supplementalSetReview?.slotId===row.identity.slotId&&supplementalSetReview.workspaceRevision===screen.workspaceRevision&&supplementalSetReview.workoutRevision===active.revision&&h(SessionChoiceDialog,{title:'Add a working set?',onClose:()=>setSupplementalSetReview(null)},
+                        h('div',{'data-live-set-review':true},h('p',null,target(supplementalSetReview.target)),
+                            h('p',null,'Weekly working sets '+supplementalSetReview.audit.beforeSets+' → '+supplementalSetReview.audit.afterSets+' · session '+Math.ceil(supplementalSetReview.audit.beforeSeconds/60)+' → '+Math.ceil(supplementalSetReview.audit.afterSeconds/60)+' min.'),
+                            h('p',null,'This additional set is only for today. The saved program and prescribed progression sets are unchanged.'),
+                            action('Add reviewed set',acceptSupplementalSet,busy,'primary'),action('Cancel added set',()=>setSupplementalSetReview(null),busy,'text'))));
             })),
                 !focusMode&&action('Add exercise',openLiveAddition,busy,'tonal',{'data-live-addition-open':true}),
                 !focusMode&&workoutAddition?.workspaceRevision===screen.workspaceRevision&&workoutAddition.workoutRevision===active.revision&&

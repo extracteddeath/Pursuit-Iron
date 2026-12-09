@@ -4729,7 +4729,62 @@ export async function runBrowserWorkspacePilot(){
                 await wait(()=>host.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(step),'mounted builder step');};
             let primaryError;
             try{
-                const before=await fork.read();await render('percentage-builder-first');await openDraft();
+                const before=await fork.read();
+                // Both actual finite builders use the same reviewed initial-basis and issuance journey.
+                const issueAuthoredPercentage=async(plan,expectedForecasts)=>{
+                let w=await fork.read();
+                const committedPlanId=plan.id,gymId='percentage-builder-gym',inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5},
+                    movements=[...new Set(plan.weeks.flatMap(week=>week.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
+                const gym={id:gymId,label:'Reviewed builder gym',active:true,equipment:choices.equipment,stocks:[{id:'builder-stock',label:'Reviewed half-pound stock',inventory}],
+                    movements:movements.map(id=>({exerciseId:id,defaultId:id,variants:[{id,label:id,active:true,stockId:'builder-stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
+                const gymRequest={operationId:'percentage-builder-register',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
+                    defaultGymId:w.gymRegistry.defaultGymId,gyms:[...w.gymRegistry.gyms,gym]};
+                const gr=await pc.reviewGyms(gymRequest);check(gr.status==='gym_registry_review','actual builder equipment review');
+                check((await pc.saveGyms({request:gymRequest,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','actual builder stock saved');
+                await ui.select(committedPlanId);w=await fork.read();plan=w.plans.find(p=>p.id===committedPlanId);
+                const next=calendarToday(plan,barDay).next,day=plan.weeks[0].sessions.find(s=>s.dayId===next.dayId),slot=day.exercises.find(e=>e.prescription.percentageProtocol?.scheme===authoring);
+                check(!!slot,'authored percentage lift is in actual next workout');
+                const equipment=[];for(const e of day.exercises){const binding=await pc.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId,gymId});
+                    check(binding.status==='gym_binding_ready','actual builder exact stock binding');equipment.push({...binding.binding,calibrationLoad:25});}
+                const request=state=>({expectedWorkspaceRevision:state.revision,expectedPlanRevision:state.plans.find(p=>p.id===committedPlanId).revision,
+                    planId:committedPlanId,sessionId:next.id,workoutId:'percentage-builder-workout',today:barDay,issuedAt:barWall,equipment});
+                const missing=await pc.reviewStart(request(w));check(missing.status!=='workout_start_review'&&same(w,await fork.read()),'initial basis required before actual issuance');
+                // Read the independent canonical reference before the UI starts
+                // its exclusive command. Do not race the screen session's
+                // asynchronous Load initial basis options action.
+                const options=await pc.readInitialPercentageOptions({workspaceRevision:w.revision,planId:committedPlanId});
+                check(options.status==='initial_percentage_options_ready','canonical authored options '+JSON.stringify(options).slice(0,2500));
+                const scope=options.scopes.find(s=>s.slotId===slot.slotId),
+                    binding=scope?.bindings.find(b=>b.gymId===gymId);
+                check(!!binding&&scope.scheme===authoring&&same(w,await fork.read()),'exact authored scope and registered stock');
+                const basisReview=await pc.reviewInitialPercentageBasis({workspaceRevision:w.revision,planId:committedPlanId,scopeId:scope.id,gymId,
+                    equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId,load:100,asOf:barWall,basisRevision:'percentage-builder-reference'});
+                check(basisReview.status==='operation_review'&&same(w,await fork.read()),'canonical authored basis review '+JSON.stringify(basisReview).slice(0,2500));
+                await render('percentage-builder-basis');await navigateTrainingPage(host,'Program');
+                (await wait(()=>button('Load initial basis options'),'actual initial basis options')).click();
+                await wait(()=>host.querySelector('[data-initial-percentage-options]')?.dataset.percentageMode==='initialize','mounted basis options settled');
+                for(const [selector,value] of [['[data-percentage-scope]',scope.id],['[data-percentage-binding]',binding.id],['[data-percentage-load]',100]]){
+                    const el=await wait(()=>{const e=host.querySelector(selector);return e&&!e.disabled?e:null;},selector);change(el,value);}
+                (await wait(()=>button('Review initial percentage basis'),'actual initial basis review')).click();
+                const panel=await wait(()=>host.querySelector('[data-initial-percentage-review]'),'actual basis forecast');
+                const forecast=basisReview.initialPercentageForecast;
+                check(forecast.forecasts.length===expectedForecasts&&Number(panel.querySelector('[data-reviewed-percentage-basis]')?.dataset.reviewedPercentageBasis)===100&&
+                    same([...panel.querySelectorAll('[data-percentage-forecast-week]')].map(el=>[...el.querySelectorAll('[data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad))),forecast.forecasts.map(f=>f.targets.map(t=>t.load)))&&
+                    same(w,await fork.read()),'exact mounted basis forecasts');
+                (await wait(()=>button('Apply reviewed settings'),'approve exact initial basis')).click();
+                await wait(()=>host.querySelector('[data-saved-percentage-basis]')&&!host.querySelector('[data-settings-review]'),'actual basis committed');
+                w=await fork.read();const preview=await pc.reviewStart(request(w));
+                check(preview.status==='workout_start_review'&&same(preview.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot.slotId).map(r=>r.target.load),forecast.forecasts[0].targets.map(t=>t.load))&&
+                    same(w,await fork.read()),'actual next workout matches reviewed basis');
+                check((await pc.start(preview.request)).status==='training_ready','actual authored percentage workout issued');
+                const issued=await fork.read(),active=issued.activeWorkout;
+                check(active.issuance.exercises.find(e=>e.identity.slotId===slot.slotId).percentageBasis.load===100&&same(issued.finishedWorkouts,before.finishedWorkouts)&&
+                    same(issued.coachingReceipts,before.coachingReceipts),'actual issuance exact approved basis and immutable history');
+                check(same(active.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot.slotId).map(r=>r.target.load),forecast.forecasts[0].targets.map(t=>t.load)),'issued actual rows match canonical reviewed loads');
+                root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'builder unmount');fork.close();fork=await openFork();check(same(issued,await fork.read()),'authored percentage actual issuance cold replay');
+                return {registeredStock:true,missingBasisRefused:true,actualBasisCommit:true,actualIssuance:true,issuedBasisForecasts:expectedForecasts,issuedWorkingSets:forecast.forecasts[0].targets.length,issuanceColdReplay:true};
+                };
+                await render('percentage-builder-first');await openDraft();
                 change(field('Lift loading protocol'),authoring);
                 await wait(()=>host.querySelector('[data-builder-percentage-lift="'+authoring+'"]')&&draftStore.read()?.lift.percentage?.scheme===authoring,'actual protocol choice and persisted pending lift');
                 (await wait(()=>button('Add lift exposure'),'add actual percentage lift')).click();
@@ -4760,7 +4815,7 @@ export async function runBrowserWorkspacePilot(){
                     // Real invalid placement, not a mocked error or a reduced
                     // construction policy. An upper-body compound cannot be
                     // required on the lower day of this ULPPL split.
-                    const validDraft=structuredClone(draftStore.read().choices);
+                    const validDraftRecord=structuredClone(draftStore.read()),validDraft=validDraftRecord.choices;
                     await go(3);change(field('Move Barbell Bench exposure'),'d2');
                     await wait(()=>get()?.dayId==='d2','actual incompatible required lift placement');
                     const invalidDraft=structuredClone(draftStore.read().choices);
@@ -4808,8 +4863,23 @@ export async function runBrowserWorkspacePilot(){
                     const cold=await openFork();try{check(same(saved,await cold.read()),'staged builder cold replay');}finally{cold.close();}
                     (await wait(()=>button('Undo last settings change'),'undo staged creation')).click();await wait(()=>!button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','staged creation undo settled');
                     check(same((await fork.read()).plans,before.plans)&&same((await fork.read()).finishedWorkouts,before.finishedWorkouts),'staged creation exact undo');
+                    check(same((await fork.read()).coachingReceipts,before.coachingReceipts),'staged creation undo preserves receipts');
+                    // Exercise actual authored issuance without sacrificing the earlier exact creation undo.
+                    check(draftStore.write({...validDraftRecord,step:3}),'restore exact reviewed draft after staged creation undo');
+                    ui=makeUI();await ui.select(barPlanId);await render('staged-reapply-remount');await openDraft();
+                    check(same(draftStore.read().choices,validDraft),'reapplied staged draft retains exact authored choices');
+                    await go(4);await review();(await wait(()=>button('Apply reviewed plan'),'reapply actual staged plan')).click();
+                    await wait(()=>button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','staged reapply settled');
+                    const reapplyState=await fork.read(),reapplied=reapplyState.plans.find(p=>p.preferences.name===name);
+                    check(reapplied?.kind==='cycle'&&same(reapplied.preferences,plan.preferences)&&
+                        same(reapplied.weeks.map(w=>w.sessions.map(s=>s.exercises)),plan.weeks.map(w=>w.sessions.map(s=>s.exercises)))&&
+                        same(reapplied.weeks.map(w=>w.audit.workingSets),[123,123,125,122])&&
+                        (await restoreSavedConstruction(reapplied,EXERCISES)).status==='saved_construction_ready'&&
+                        same(reapplyState.finishedWorkouts,before.finishedWorkouts)&&same(reapplyState.coachingReceipts,before.coachingReceipts),'exact staged reapplication and immutable history');
+                    const issuedEvidence=await issueAuthoredPercentage(reapplied,1);
+                    check(issuedEvidence.issuedWorkingSets===5,'actual first staged workout five reviewed working sets');
                     stagedPercentageBuilderEvidence={actual:true,stages,sets:[5,6,10,5],invalidSequenceRefused:true,invalidDraftRetained:true,validDraftRetained:true,
-                        exactTables:4,auditedWeeks:4,weeklySets:plan.weeks.map(w=>w.audit.workingSets),ordinaryLiftsRetained:true,cancel:true,commit:true,recipeReady:true,coldReplay:true,undo:true,historyUnchanged:true};
+                        exactTables:4,auditedWeeks:4,weeklySets:plan.weeks.map(w=>w.audit.workingSets),ordinaryLiftsRetained:true,cancel:true,commit:true,recipeReady:true,coldReplay:true,undo:true,reapplied:true,...issuedEvidence,historyUnchanged:true};
                     console.log('M3E_STAGED_PERCENTAGE_BUILDER',JSON.stringify(stagedPercentageBuilderEvidence));
                 }else{
                 ui=makeUI();await render('percentage-builder-remount');await openDraft();
@@ -4836,56 +4906,9 @@ export async function runBrowserWorkspacePilot(){
                     week.sessions.flatMap(s=>s.exercises).find(e=>e.prescription.percentageProtocol?.scheme==='531').prescription.percentageProtocol.week===i+1)&&
                     same(w.plans.filter(p=>p.id!==plan.id),before.plans)&&same(w.finishedWorkouts,before.finishedWorkouts)&&
                     same(w.coachingReceipts,before.coachingReceipts)&&(await restoreSavedConstruction(plan,EXERCISES)).status==='saved_construction_ready','durable exact audited plan and recipe');
-                const committedPlanId=plan.id,gymId='percentage-builder-gym',inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5},
-                    movements=[...new Set(plan.weeks.flatMap(week=>week.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))];
-                const gym={id:gymId,label:'Reviewed builder gym',active:true,equipment:choices.equipment,stocks:[{id:'builder-stock',label:'Reviewed half-pound stock',inventory}],
-                    movements:movements.map(id=>({exerciseId:id,defaultId:id,variants:[{id,label:id,active:true,stockId:'builder-stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
-                const gymRequest={operationId:'percentage-builder-register',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
-                    defaultGymId:w.gymRegistry.defaultGymId,gyms:[...w.gymRegistry.gyms,gym]};
-                const gr=await pc.reviewGyms(gymRequest);check(gr.status==='gym_registry_review','actual builder equipment review');
-                check((await pc.saveGyms({request:gymRequest,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','actual builder stock saved');
-                await ui.select(committedPlanId);w=await fork.read();plan=w.plans.find(p=>p.id===committedPlanId);
-                const next=calendarToday(plan,barDay).next,day=plan.weeks[0].sessions.find(s=>s.dayId===next.dayId),slot=day.exercises.find(e=>e.prescription.percentageProtocol?.scheme==='531');
-                check(!!slot,'authored percentage lift is in actual next workout');
-                const equipment=[];for(const e of day.exercises){const binding=await pc.reviewGymBinding({slotId:e.slotId,exerciseId:e.exerciseId,gymId});
-                    check(binding.status==='gym_binding_ready','actual builder exact stock binding');equipment.push({...binding.binding,calibrationLoad:25});}
-                const request=state=>({expectedWorkspaceRevision:state.revision,expectedPlanRevision:state.plans.find(p=>p.id===committedPlanId).revision,
-                    planId:committedPlanId,sessionId:next.id,workoutId:'percentage-builder-workout',today:barDay,issuedAt:barWall,equipment});
-                const missing=await pc.reviewStart(request(w));check(missing.status!=='workout_start_review'&&same(w,await fork.read()),'initial basis required before actual issuance');
-                // Read the independent canonical reference before the UI starts
-                // its exclusive command. Do not race the screen session's
-                // asynchronous Load initial basis options action.
-                const options=await pc.readInitialPercentageOptions({workspaceRevision:w.revision,planId:committedPlanId});
-                check(options.status==='initial_percentage_options_ready','canonical authored options '+JSON.stringify(options).slice(0,2500));
-                const scope=options.scopes.find(s=>s.slotId===slot.slotId),
-                    binding=scope?.bindings.find(b=>b.gymId===gymId);
-                check(!!binding&&scope.scheme==='531'&&same(w,await fork.read()),'exact authored scope and registered stock');
-                const basisReview=await pc.reviewInitialPercentageBasis({workspaceRevision:w.revision,planId:committedPlanId,scopeId:scope.id,gymId,
-                    equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId,load:100,asOf:barWall,basisRevision:'percentage-builder-reference'});
-                check(basisReview.status==='operation_review'&&same(w,await fork.read()),'canonical authored basis review '+JSON.stringify(basisReview).slice(0,2500));
-                await render('percentage-builder-basis');await navigateTrainingPage(host,'Program');
-                (await wait(()=>button('Load initial basis options'),'actual initial basis options')).click();
-                await wait(()=>host.querySelector('[data-initial-percentage-options]')?.dataset.percentageMode==='initialize','mounted basis options settled');
-                for(const [selector,value] of [['[data-percentage-scope]',scope.id],['[data-percentage-binding]',binding.id],['[data-percentage-load]',100]]){
-                    const el=await wait(()=>{const e=host.querySelector(selector);return e&&!e.disabled?e:null;},selector);change(el,value);}
-                (await wait(()=>button('Review initial percentage basis'),'actual initial basis review')).click();
-                const panel=await wait(()=>host.querySelector('[data-initial-percentage-review]'),'actual basis forecast');
-                const forecast=basisReview.initialPercentageForecast;
-                check(forecast.forecasts.length===4&&Number(panel.querySelector('[data-reviewed-percentage-basis]')?.dataset.reviewedPercentageBasis)===100&&
-                    same([...panel.querySelectorAll('[data-percentage-forecast-week]')].map(el=>[...el.querySelectorAll('[data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad))),forecast.forecasts.map(f=>f.targets.map(t=>t.load)))&&
-                    same(w,await fork.read()),'exact mounted basis forecasts');
-                (await wait(()=>button('Apply reviewed settings'),'approve exact initial basis')).click();
-                await wait(()=>host.querySelector('[data-saved-percentage-basis]')&&!host.querySelector('[data-settings-review]'),'actual basis committed');
-                w=await fork.read();const preview=await pc.reviewStart(request(w));
-                check(preview.status==='workout_start_review'&&same(preview.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot.slotId).map(r=>r.target.load),forecast.forecasts[0].targets.map(t=>t.load))&&
-                    same(w,await fork.read()),'actual next workout matches reviewed basis');
-                check((await pc.start(preview.request)).status==='training_ready','actual authored percentage workout issued');
-                const issued=await fork.read(),active=issued.activeWorkout;
-                check(active.issuance.exercises.find(e=>e.identity.slotId===slot.slotId).percentageBasis.load===100&&same(issued.finishedWorkouts,before.finishedWorkouts)&&
-                    same(issued.coachingReceipts,before.coachingReceipts),'actual issuance exact approved basis and immutable history');
-                root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'builder unmount');fork.close();fork=await openFork();check(same(issued,await fork.read()),'authored percentage actual issuance cold replay');
+                const issuedEvidence=await issueAuthoredPercentage(plan,4);
                 percentageBuilderEvidence={actual:true,protocol:'531',draftRetention:true,invalidDurationRefused:true,cancel:true,exactTables:4,auditedWeeks:4,recipeReady:true,
-                    registeredStock:true,missingBasisRefused:true,actualBasisCommit:true,actualIssuance:true,coldReplay:true,historyUnchanged:true};
+                    ...issuedEvidence,coldReplay:true,historyUnchanged:true};
                 console.log('M3E_PERCENTAGE_BUILDER',JSON.stringify(percentageBuilderEvidence));
                 }
             }catch(error){

@@ -714,7 +714,9 @@ try{
                         return {paneWidth:pane.clientWidth,aligned:offsets.every(n=>n<=2),offsets};
                     });
                     if(stepAlignment.paneWidth>=448)assert.ok(stepAlignment.aligned,JSON.stringify({width,stepAlignment}));
-                    layouts.push({width,...layout,steps,effort,stepAlignment});
+                    const extraActions=await page.evaluate(()=>{const bar=document.querySelector('[data-workout-slot]:not([hidden]) .wpb-m3-supplemental-actions');const buttons=[...(bar?.querySelectorAll('button')??[])];const rects=buttons.map(b=>b.getBoundingClientRect());return {count:buttons.length,minWidth:Math.min(...rects.map(r=>r.width)),minHeight:Math.min(...rects.map(r=>r.height)),sameLine:rects.every(r=>Math.abs(r.top-rects[0].top)<=1),nowrap:buttons.every(b=>getComputedStyle(b).whiteSpace==='nowrap'&&b.scrollWidth<=b.clientWidth+1)};});
+                    assert.ok(extraActions.count===3&&extraActions.minWidth>=48&&extraActions.minHeight>=48&&extraActions.sameLine&&extraActions.nowrap,JSON.stringify({width,extraActions}));
+                    layouts.push({width,...layout,steps,effort,stepAlignment,extraActions});
                     if(width!==393)await capture(page,route+'-active-workout-'+width);
                 }
                 await workoutViewport(393);

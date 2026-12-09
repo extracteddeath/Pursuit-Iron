@@ -648,4 +648,5 @@
 
 /* User-approved original-style supplemental action, below the set table. */
 #root .wpb .wpb-m3-supplemental-actions{display:flex;align-items:center;gap:8px;padding:4px 12px}
-#root .wpb .wpb-m3-supplemental-actions>button{flex:1;min-height:48px;border:1px dashed var(--pi-m3-outline-variant);border-radius:var(--pi-m3-shape-medium,12px)}
+#root .wpb .wpb-m3-supplemental-actions>button{flex:1 1 0;min-width:0;min-height:48px;white-space:nowrap;padding-inline:6px;border:1px dashed var(--pi-m3-outline-variant);border-radius:var(--pi-m3-shape-medium,12px)}
+#root .wpb .wpb-m3-supplemental-actions>button[data-add-live-set]{flex:2 1 0}

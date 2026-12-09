@@ -4128,15 +4128,19 @@ export async function runBrowserAutoCoachPilot(){
                     const unpaired=await store.read();check(same(unpaired.activeWorkout.executionGroups,active.executionGroups)&&same(unpaired.activeWorkout.rows,active.rows),'unpair restores original execution');
                     (await choosePair()).click();(await wait(()=>button('Apply sequential pair change'),'reapply sequence')).click();await unpair();sequencePanel.open=false;
                     liveSequenceEvidence={review:true,cancel:true,applied:true,unpaired:true,reapplied:true,protectedWorkspace:true};
-                    sequencePanel.open=true;
-                    (await wait(()=>sequencePanel.querySelector('[data-live-sequence-slot="'+slots[2]+'"] [data-live-superset-add]:not(:disabled)'),'review compatible live superset')).click();
+                    const pairRail=[...host.querySelectorAll('.wpb-ex-nav-step')];check(pairRail.length===slots.length,'exact exercise rail for superset');pairRail[2].click();
+                    (await wait(()=>host.querySelector('[data-workout-slot="'+slots[2]+'"]:not([hidden]) [data-workout-tool="ss"]:not(:disabled)'),'original Superset tool')).click();
+                    const scoped=await wait(()=>host.querySelector('[data-scoped-pair-editor="'+slots[2]+'"]'),'scoped original pairing editor');
+                    check(scoped.querySelectorAll('[data-live-sequence-slot]').length===1,'toolbar opens only selected exercise pair');
+                    (await wait(()=>scoped.querySelector('[data-live-superset-add]:not(:disabled)'),'review compatible live superset')).click();
                     await wait(()=>host.querySelector('[data-live-sequence-review]')?.textContent.includes('Alternating superset'),'superset review');
                     const beforeSuperset=await store.read();
                     (await wait(()=>button('Apply sequential pair change'),'apply alternating superset')).click();
                     await wait(()=>!host.querySelector('[data-live-sequence-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','superset applied');
                     const supersetted=await store.read(),ss=supersetted.activeWorkout.executionGroups.find(g=>g.kind==='superset');
                     check(ss&&same(ss.optionIds,slots.slice(2))&&ss.schedule.recoverySecondsA>=90&&ss.schedule.recoverySecondsB>=90&&same(supersetted.activeWorkout.rows,active.rows)&&same(supersetted.activeWorkout.issuance,active.issuance)&&same(supersetted.plans,beforeSuperset.plans)&&same(supersetted.coachingReceipts,beforeSuperset.coachingReceipts),'live superset preserves exact prescriptions and receipts');
-                    liveSupersetEvidence={review:true,applied:true,protectedWorkspace:true,rounds:ss.schedule.rounds};sequencePanel.open=false;
+                    liveSupersetEvidence={review:true,applied:true,protectedWorkspace:true,rounds:ss.schedule.rounds,originalToolbar:true};
+                    check(!host.querySelector('[data-scoped-pair-editor]'),'successful scoped pairing closes editor');
                 }
                 const orderedActive=(await store.read()).activeWorkout,executionRows=[],seenGroups=new Set();
                 for(const r of orderedActive.rows){const g=orderedActive.executionGroups.find(g=>g.rowIds.includes(r.id));if(!g)executionRows.push(r);else if(!seenGroups.has(g.id)){seenGroups.add(g.id);executionRows.push(...g.rowIds.map(id=>orderedActive.rows.find(x=>x.id===id)));}}

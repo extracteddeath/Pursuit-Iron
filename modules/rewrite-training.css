@@ -242,7 +242,13 @@
    without moving any target, changing the draft or relying on color alone. */
 .wpb-m3-effort .wpb-m3-effort-choices>button[aria-pressed="true"]{
   background:var(--pi-m3-primary);color:var(--pi-m3-on-primary);
-  border-color:var(--pi-m3-primary);border-radius:var(--pi-m3-shape-full);font-weight:600;
+  border-color:var(--pi-m3-primary);font-weight:600;
+}
+/* The shared spring reads stable unselected corners. Only the no-motion
+   shell needs an explicit selected CSS radius; never cache a selected pill
+   as the base shape of a button that may later become unselected. */
+#root:not([data-pi-motion="expressive"]) .wpb-m3-effort-choices>button[aria-pressed="true"]{
+  border-radius:var(--pi-m3-shape-full);
 }
 .wpb-m3-workout-logger :is(button,input,summary):focus-visible{outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px}
 .wpb-m3-workout-logger summary{align-content:center;min-height:var(--pi-m3-touch-min);cursor:pointer;font-size:var(--pi-m3-type-label-large-size)}

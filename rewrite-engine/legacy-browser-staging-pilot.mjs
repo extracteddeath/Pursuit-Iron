@@ -767,17 +767,32 @@ try{
                 await checkEffortKey('ArrowLeft',4);
                 await checkEffortKey('End',4);
                 await checkEffortKey('ArrowRight',0);
-                const selectedShape=await page.$$eval(choices,buttons=>{
-                    const selected=buttons.find(b=>b.getAttribute('aria-pressed')==='true');
-                    const other=buttons[2];
-                    const a=getComputedStyle(selected),b=getComputedStyle(other);
-                    return {round:parseFloat(a.borderTopLeftRadius)>parseFloat(b.borderTopLeftRadius),
-                        tone:a.backgroundColor!==b.backgroundColor,
-                        bounds:buttons.every(el=>el.getBoundingClientRect().width>=48&&el.getBoundingClientRect().height>=48)};
-                });
-                assert.deepEqual(selectedShape,{round:true,tone:true,bounds:true},'expressive selection uses shape and tone without shrinking hit area');
+                // Wait for the existing 140ms paint transition and the
+                // interruptible shape spring, then verify exact semantic roles.
+                // Compare a middle button to itself before/after selection;
+                // outer connected corners alone cannot satisfy this gate.
+                const settledEffort=async(index,round)=>page.waitForFunction((choices,index,round)=>{
+                    const buttons=[...document.querySelectorAll(choices)];
+                    if(buttons.length!==5)return false;
+                    const ctx=document.createElement('canvas').getContext('2d');
+                    const normalize=color=>{ctx.fillStyle='#010203';ctx.fillStyle=color.trim();return ctx.fillStyle;};
+                    return buttons.every((b,i)=>{
+                        const css=getComputedStyle(b),selected=i===index,box=b.getBoundingClientRect();
+                        const bg=css.getPropertyValue(selected?'--pi-m3-primary':'--pi-m3-surface-container-high');
+                        const fg=css.getPropertyValue(selected?'--pi-m3-on-primary':'--pi-m3-on-surface-container-high');
+                        return !!bg.trim()&&!!fg.trim()&&normalize(css.backgroundColor)===normalize(bg)&&
+                            normalize(css.color)===normalize(fg)&&box.width>=48&&box.height>=48&&
+                            (i!==2||(round?parseFloat(css.borderTopLeftRadius)>=18:parseFloat(css.borderTopLeftRadius)<=6));
+                    });
+                },{timeout:4000},choices,index,round);
+                await settledEffort(0,false);
+                await checkEffortKey('ArrowRight',1);
+                await checkEffortKey('ArrowRight',2);
+                await settledEffort(2,true);
+                await checkEffortKey('ArrowRight',3);
+                await settledEffort(3,false);
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'keyboard effort selection is a draft only');
-                console.log('M3E_CONNECTED_EFFORT_KEYBOARD',JSON.stringify({arrows:true,homeEnd:true,wrap:true,focus:true,shape:true,tone:true,readOnly:true}));
+                console.log('M3E_CONNECTED_EFFORT_KEYBOARD',JSON.stringify({arrows:true,homeEnd:true,wrap:true,focus:true,shape:true,tone:true,exactRoles:true,reversibleMiddleShape:true,readOnly:true}));
                 const typeRir=async value=>{
                     await page.focus(rirSelector);
                     await page.keyboard.press('Home');

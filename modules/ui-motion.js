@@ -650,7 +650,8 @@ function disclosure(el, initial = false) {
     function shape(el, held = false) {
         const selected = el.dataset.piChoice === 'selected';
         const expressive = el.matches('.wpb-wizard-option,.wpb-wizard-choice,.wpb-wizard-preset,.wpb-filter-chip,.wpb-library-flag,.wpb-home-create');
-        const change = selected ? (expressive ? 11 : 7) : 0;
+        const effort = !!el.closest('.wpb-m3-effort-choices');
+        const change = selected ? (effort ? 20 : expressive ? 11 : 7) : 0;
         if (!held && !shapedOnce.has(el)) {
             shapedOnce.add(el);
             setMotionValue(el, '--pi-control-shape', change, pixels(el, '--pi-control-shape'));
@@ -665,7 +666,7 @@ function disclosure(el, initial = false) {
     // Do not morph/compress the set-complete check, numeric steppers, RIR row,
     // or Target/Last selector. Expressive feedback continues elsewhere.
     const protectedWorkoutPress = el => !!el && (
-        !!el.closest('[data-testid^="set-"],.wpb-set-controls') ||
+        !!el.closest('[data-testid^="set-"],.wpb-set-controls,.wpb-m3-effort-choices') ||
         el.matches('.wpb-set-complete,.wpb-set-stepper,.wpb-target-toggle')
     );
     function press(el, id, x = null, y = null) {

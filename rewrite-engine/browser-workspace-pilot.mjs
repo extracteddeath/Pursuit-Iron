@@ -112,6 +112,22 @@ export async function runBrowserWorkspacePilot(){
                 root.render(createElement(RewriteTrainingScreen,{session:recipeUI}));
                 const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
                 const creationBack=()=>host.querySelector('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
+                // The original explicit plan is genuinely flexible, not an
+                // invented schedule. Verify the same mounted export surface.
+                check(baseline.plans[0].calendar?.mode==='flexible'&&baseline.plans[0].calendar.entries.every(e=>e.date===null),
+                    'flexible export fixture has no assigned dates');
+                await navigateTrainingPage(document,'Settings');
+                (await waitFor(()=>host.querySelector('[data-settings-directory-key="reminders"]:not(:disabled)'),'open flexible reminders')).click();
+                const flexibleExport=await waitFor(()=>host.querySelector('[data-training-calendar-export] [data-calendar-export-unavailable]'),'explicit flexible export refusal');
+                const flexiblePanel=flexibleExport.closest('[data-training-calendar-export]');
+                check(flexibleExport.textContent.includes('Flexible training has no assigned dates')&&
+                    !flexiblePanel.querySelector('select,a[download],[data-calendar-export-ready],[data-calendar-export-date]')&&
+                    !button('Prepare calendar file'),'flexible mode cannot prepare or download invented dates');
+                check(same(baseline,await store.read()),'flexible calendar refusal is read-only');
+                (await waitFor(()=>button('Manage training schedule'),'actual schedule management shortcut')).click();
+                await waitFor(()=>host.querySelector('[data-rewrite-page="Program"]'),'calendar schedule shortcut reaches Program');
+                check(same(baseline,await store.read()),'schedule navigation cannot write');
+                const flexibleCalendarRefusal=true;
                 await navigateTrainingPage(document,'Program');
                 (await waitFor(()=>button('Create plan'),'open real builder')).click();
                 change(await waitFor(()=>field('Plan name'),'name field'),'Browser automatic plan');
@@ -221,7 +237,7 @@ export async function runBrowserWorkspacePilot(){
                 check(same(repeated.filter(x=>x.startsWith('UID:')),uids),'stable event identity across exports');
                 change(range,14);await waitFor(()=>!exportPanel.querySelector('[data-calendar-export-ready]'),'changed range discards old file');
                 check(same(created,await store.read()),'calendar export and discard are read-only');
-                strictCreationEvidence.calendarExport={actualBlob:true,dates:expectedDates,privacy:true,stableIdentity:true,discard:true,rangeInvalidation:true,readOnly:true};
+                strictCreationEvidence.calendarExport={actualBlob:true,dates:expectedDates,privacy:true,stableIdentity:true,discard:true,rangeInvalidation:true,flexibleRefusal:flexibleCalendarRefusal,scheduleShortcut:true,readOnly:true};
                 console.log('M3E_CALENDAR_EXPORT_ACCEPTANCE',JSON.stringify(strictCreationEvidence.calendarExport));
                 await navigateTrainingPage(document,'Program');
                 const automaticSaved=await restoreSavedConstruction(plan,EXERCISES);

@@ -6,7 +6,7 @@ import {continuousPreset} from './continuous-policy.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot} from './session-runtime.mjs';
-import {addCalendarDays,dayNumber,validateCalendar} from './training-calendar.mjs';
+import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,builderDays,editBuilderTopology,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
@@ -1641,14 +1641,14 @@ function HistoryActualEditor({row,busy,onReview}){
             disabled:busy,defaultValue:row.actual.rir??''})),
         action('Review correction',undefined,busy,'tonal',{type:'submit'}));
 }
-function BackupDownload({bytes,name,onOffered,caption='Download encrypted backup',mediaType='application/json'}){
+function BackupDownload({bytes,name,onOffered,caption='Download encrypted backup',mediaType='application/json',actionVariant=null}){
     const [url,setUrl]=useState(null);
     useEffect(()=>{
         if(!bytes){setUrl(null);return;}
         const next=URL.createObjectURL(new Blob([bytes],{type:mediaType}));
         setUrl(next);return ()=>URL.revokeObjectURL(next);
     },[bytes,mediaType]);
-    return url?h('a',{href:url,download:name,onClick:onOffered},caption):null;
+    return url?(actionVariant?h(UiAction,{as:'a',variant:actionVariant,href:url,download:name,onClick:onOffered},caption):h('a',{href:url,download:name,onClick:onOffered},caption)):null;
 }
 // Snapshot export only. Calendar dates are already owned by the reviewed
 // plan. No flexible-date invention, background alarm, or schedule writer.
@@ -1656,11 +1656,14 @@ function TrainingCalendarExport({view,revision,busy,onSchedule}){
     const [horizon,setHorizon]=useState(14),[prepared,setPrepared]=useState(null),[error,setError]=useState(''),[preparing,setPreparing]=useState(false);
     const generation=useRef(0);
     const plan=view?.plan,today=view?.calendar?.today;
-    const strict=!!plan&&plan.calendar?.mode==='strict'&&dayNumber(today)!==null&&validateCalendar(plan);
+    const strict=!!plan?.calendar&&scheduleMode(plan.calendar)==='strict'&&dayNumber(today)!==null&&validateCalendar(plan);
+    // Invalidate any in-flight digest when this revision-bound screen unmounts.
+    useEffect(()=>()=>{generation.current++;},[]);
     const end=strict?addCalendarDays(today,horizon-1):null;
     const rows=strict&&end?plan.calendar.entries.filter(e=>e.status==='planned'&&e.date>=today&&e.date<=end&&addCalendarDays(e.date,1)!==null):[];
-    const current=prepared?.revision===revision&&prepared?.planId===plan?.id&&prepared?.horizon===horizon&&prepared?.today===today;
+    const current=strict&&rows.length>0&&prepared?.revision===revision&&prepared?.planId===plan?.id&&prepared?.horizon===horizon&&prepared?.today===today;
     const prepare=async()=>{
+        if(!strict||busy||preparing||!rows.length)return;
         const request=++generation.current;setPreparing(true);setError('');setPrepared(null);
         try{
             const dateText=date=>date.replaceAll('-','');
@@ -1687,12 +1690,13 @@ function TrainingCalendarExport({view,revision,busy,onSchedule}){
             h('div',null,
                 h('label',null,'Calendar range',h(UiField,{as:'select',value:horizon,disabled:busy||preparing,onChange:e=>{generation.current++;setHorizon(Number(e.target.value));setPrepared(null);setError('');}},
                     [7,14,30].map(n=>h('option',{key:n,value:n},n+' days')))),
-                h('p',{'data-calendar-export-count':rows.length},rows.length+' upcoming planned workouts'),
+                h('p',{'data-calendar-export-count':rows.length,role:'status'},rows.length+' upcoming planned workouts'),
                 rows.length>0&&h('details',null,h('summary',null,'View export dates'),h('ul',null,rows.map(e=>h('li',{key:e.id,'data-calendar-export-date':e.date},e.date)))),
                 action('Prepare calendar file',prepare,busy||preparing||rows.length===0,'tonal'),
                 error&&h('p',{role:'status'},error),
                 current&&h('div',{'data-calendar-export-ready':true},
-                    h(BackupDownload,{bytes:prepared.bytes,name:'pursuit-iron-training.ics',caption:'Download training calendar',mediaType:'text/calendar;charset=utf-8'}),
+                    h('p',{role:'status'},'Calendar file prepared. Download and import it into your calendar app.'),
+                    h(BackupDownload,{bytes:prepared.bytes,name:'pursuit-iron-training.ics',caption:'Download training calendar',mediaType:'text/calendar;charset=utf-8',actionVariant:'primary'}),
                     action('Discard calendar file',()=>setPrepared(null),busy,'text'))),
         action('Manage training schedule',onSchedule,busy,'text'));
 }

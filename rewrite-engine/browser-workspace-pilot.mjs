@@ -3859,8 +3859,25 @@ export async function runBrowserWorkspacePilot(){
                 const undoneAdvance=await fork.read(),undoneAdvancePlan=undoneAdvance.plans.find(p=>p.id===plan.id);
                 check(same(undoneAdvancePlan.trainingMaxBases,advancePlan.trainingMaxBases)&&same(undoneAdvancePlan.weeks,advancePlan.weeks)&&
                     same(undoneAdvancePlan.calendar,advancePlan.calendar)&&same(undoneAdvance.finishedWorkouts,advanceBefore.finishedWorkouts),'advance exact undo');
+                const appliedAgain=await advanceUI.reviewInitialPercentageBasis({...advanceArgs,workspaceRevision:undoneAdvance.revision});
+                check(appliedAgain.status==='operation_review'&&same(appliedAgain.initialPercentageForecast.forecasts,forecast.forecasts)&&
+                    (await advanceUI.acceptPlanSettings({accepted:true,fingerprint:appliedAgain.approvalFingerprint})).status==='transaction_committed','exact next individual basis reapplied');
+                w=await fork.read();const readyPlan=w.plans.find(p=>p.id===plan.id),nextEntry=calendarToday(readyPlan,date).next;
+                const nextWorkout=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:readyPlan.revision,planId:plan.id,
+                    sessionId:nextEntry.id,workoutId:'percentage-next-issued',today:date,issuedAt:wall,
+                    equipment:[{slotId:scope.slotId,gymId,equipmentInstanceId,attachmentId,inventory}]});
+                check(nextWorkout.status==='workout_start_review'&&same(nextWorkout.rows.filter(r=>r.kind==='working').map(r=>r.target.load),
+                    forecast.forecasts[0].targets.map(t=>t.load))&&same(w,await fork.read()),'exact advanced individual issuance review');
+                check((await pc.start(nextWorkout.request)).status==='training_ready','actual next individual block issued');
+                const issuedNext=await fork.read(),replayedNext=restorePercentage(issuedNext.activeWorkout);
+                check(replayedNext.status==='session_ready'&&same(replayedNext.state,issuedNext.activeWorkout)&&
+                    same(issuedNext.activeWorkout.issuance.exercises[0].percentageBasis,readyPlan.trainingMaxBases[1])&&
+                    same(issuedNext.finishedWorkouts,advanceBefore.finishedWorkouts)&&same(issuedNext.coachingReceipts,advanceBefore.coachingReceipts),'actual next individual basis, unchanged receipts and replay');
+                root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'unmount next individual fixture');
+                fork.close();fork=await openFork();check(same(issuedNext,await fork.read()),'next individual active issuance cold replay');
                 percentageAdvanceEvidence={actual:true,completedWorkouts:4,exactReceipts:true,exactEquipment:true,oversizedRefused:true,wrongEquipmentRefused:true,
-                    previous:100,next:forecast.basis.load,reason:forecast.evidence.reason,canonicalForecasts:4,actualCommit:true,cancel:true,undo:true,coldReplay:true,historyUnchanged:true};
+                    previous:100,next:forecast.basis.load,reason:forecast.evidence.reason,canonicalForecasts:4,actualCommit:true,cancel:true,undo:true,coldReplay:true,
+                    reapply:true,nextIssuance:true,nextColdReplay:true,historyUnchanged:true};
             }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);
                 req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('percentage fork cleanup blocked'));});}
             check(same(bw,await store.read()),'initial percentage fork retains original workspace');
@@ -4026,9 +4043,46 @@ export async function runBrowserWorkspacePilot(){
                 const restored=await fork.read(),rp=restored.plans.find(p=>p.id===planId);
                 check(same(rp.trainingMaxBases,completedPlan.trainingMaxBases)&&same(rp.weeks,completedPlan.weeks)&&same(rp.calendar,completedPlan.calendar)&&
                     same(restored.finishedWorkouts,completed.finishedWorkouts)&&same(restored.coachingReceipts,completed.coachingReceipts),'exact shared advancement undo');
+                const againNext=await ui.reviewInitialPercentageBasis({...nextArgs,workspaceRevision:restored.revision});
+                check(againNext.status==='operation_review'&&same(againNext.initialPercentageForecast.forecasts,nf.forecasts)&&
+                    (await ui.acceptPlanSettings({accepted:true,fingerprint:againNext.approvalFingerprint})).status==='transaction_committed','exact shared next basis reapplied');
+                root.render(null);await wait(()=>!host.querySelector('[data-rewrite-page]'),'unmount shared next fixture');
+                const issuedMembers=[];
+                for(let i=0;i<parts.length;i++){
+                    date=addCalendarDays(barDay,weeks*7+i*2);
+                    w=await fork.read();const current=w.plans.find(p=>p.id===planId),entry=calendarToday(current,date).next,
+                        exercise=current.weeks.find(w=>w.id===entry.weekId).sessions.find(s=>s.dayId===entry.dayId).exercises[0],slot=exercise.slotId;
+                    const next=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:current.revision,planId,
+                        sessionId:entry.id,workoutId:'shared-'+scheme+'-next-'+i,today:date,issuedAt:Date.parse(date+'T15:00Z'),
+                        equipment:[{slotId:slot,gymId:sharedGymId,equipmentInstanceId:sharedVariant,attachmentId,inventory:stock}]});
+                    const exact=nf.forecasts.find(f=>f.weekId===entry.weekId&&f.slotId===slot);
+                    check(next.status==='workout_start_review'&&exact&&same(next.rows.filter(r=>r.kind==='working').map(r=>r.target.load),exact.targets.map(t=>t.load))&&
+                        same(w,await fork.read()),'exact shared next member issuance review');
+                    check((await pc.start(next.request)).status==='training_ready','actual shared next member issued');
+                    w=await fork.read();const active=w.activeWorkout,replay=replayWorkout(active),basis=current.trainingMaxBases.find(b=>b.blockId===target.blockId&&b.identity.slotId===slot);
+                    check(replay.status==='session_ready'&&same(replay.state,active)&&same(active.issuance.exercises[0].percentageBasis,basis)&&
+                        basis.sharedGroup===groupKind&&basis.load===nf.basis.load,'exact issued shared member basis');
+                    issuedMembers.push(slot);
+                    const apply=async(type,extra={})=>{
+                        const a=w.activeWorkout,result=await pc.event({expectedWorkspaceRevision:w.revision,today:date,event:{
+                            id:a.workoutId+':'+(a.revision+1),type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                        check(result.status==='training_ready','next shared '+type+' '+JSON.stringify(result).slice(0,1500));w=await fork.read();
+                    };
+                    for(const row of [...w.activeWorkout.rows])await apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+                    await apply('finish');
+                    const snapshot=w.finishedWorkouts.find(x=>x.workoutId===active.workoutId),restoredWorkout=replayWorkout(snapshot),receipts=readReceipts(restoredWorkout.state),
+                        stored=w.coachingReceipts.filter(r=>r.workoutId===active.workoutId);
+                    check(restoredWorkout.status==='session_ready'&&same(restoredWorkout.state,snapshot)&&receipts.status==='receipts_ready'&&
+                        stored.length===receipts.receipts.length&&stored.length>0&&receipts.receipts.every(r=>stored.some(x=>same(x,r))),'next shared exact completed replay and receipts');
+                }
+                check(same([...issuedMembers].sort(),target.members.map(m=>m.slotId).sort())&&
+                    same(w.finishedWorkouts.slice(0,completed.finishedWorkouts.length),completed.finishedWorkouts)&&
+                    same(w.coachingReceipts.slice(0,completed.coachingReceipts.length),completed.coachingReceipts)&&
+                    same(w.plans.find(p=>p.id===planId).weeks.map(w=>w.sessions),completedPlan.weeks.map(w=>w.sessions)),'all next shared members issued, earlier history and prescriptions retained');
+                const finalShared=w;fork.close();fork=await openFork();check(same(finalShared,await fork.read()),'next shared issuance cold replay');
                 sharedPercentageEvidence.push({groupKind,actual:true,members:parts.length,forecasts:weeks*parts.length,exactEquipment:true,partialRefused:true,staleRefused:true,
                     wrongApprovalRefused:true,initialCommit:true,initialUndo:true,completedWorkouts:ids.length,exactReceipts:true,nextReview:true,nextCommit:true,nextUndo:true,
-                    previous:100,next:nf.basis.load,reason:nf.evidence.reason,cancel:true,coldReplay:true,historyUnchanged:true});
+                    previous:100,next:nf.basis.load,reason:nf.evidence.reason,cancel:true,coldReplay:true,reapply:true,nextIssuance:issuedMembers.length,nextColdReplay:true,historyUnchanged:true});
             }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('shared fork cleanup blocked'));});}
             check(same(bw,await store.read()),'shared percentage fork retains original workspace');
         }

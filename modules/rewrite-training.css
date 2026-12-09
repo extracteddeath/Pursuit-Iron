@@ -436,3 +436,22 @@
     }
     #root .wpb .wpb-rewrite-training :is([data-rewrite-settings-directory],[data-program-section-directory]) .wpb-ui-list-leading{width:36px;height:36px}
 }
+
+/* Give the longest gym section label a proportional share of the narrow
+   selector. Keep the shared choice skin, font size and 48px hit area. */
+@media(max-width:399px){
+  #root .wpb .wpb-split-choices.wpb-segmented[data-gym-sections]{
+    display:grid;grid-template-columns:minmax(48px,1fr) minmax(48px,.9fr) minmax(48px,1.35fr) minmax(48px,.9fr);
+  }
+  #root .wpb .wpb-split-choices.wpb-segmented[data-gym-sections]>.wpb-ui-choice{
+    min-width:48px;min-height:var(--pi-m3-touch-min);padding-inline:var(--pi-m3-space-4);
+    white-space:normal;overflow-wrap:anywhere;line-height:1.25;
+  }
+}
+/* Preserve the original five tracks and repeat targets. Only align the
+   supplemental step groups and reclaim their redundant vertical inset. */
+@media(max-width:430px){
+  .wpb-m3-actual-steppers{padding-block:0;gap:var(--pi-m3-space-4)}
+  .wpb-m3-actual-step-group{flex:1 0 max-content;justify-content:flex-end}
+  .wpb-m3-actual-step-group>span{margin-inline-end:auto}
+}

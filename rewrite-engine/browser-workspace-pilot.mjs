@@ -921,6 +921,52 @@ export async function runBrowserWorkspacePilot(){
             value:{measurementId:'browser-circumference-1',observedAt,site:'waist',measurement:{value:30,unit:'in'}}});
         await saveMeasurement({id:'browser-measure-2',at:laterAt,type:'body_measurement',previousEventId:null,
             value:{measurementId:'browser-circumference-2',observedAt:laterAt,site:'waist',measurement:{value:80,unit:'cm'}}});
+        let receiptRepairEvidence,profileObservationChartEvidence;
+        // Simulate a missing derived receipt only in this isolated disposable
+        // IndexedDB pilot. No live or original archive bytes are touched.
+        {
+            const intact=await store.read(),target=intact.coachingReceipts.find(r=>intact.finishedWorkouts.some(w=>w.workoutId===r.workoutId));
+            check(!intact.activeWorkout&&!!target,'completed source for missing receipt repair');
+            const damaged={...structuredClone(intact),revision:intact.revision+1};
+            damaged.coachingReceipts=damaged.coachingReceipts.filter(r=>r.receiptId!==target.receiptId);
+            check(damaged.coachingReceipts.length===intact.coachingReceipts.length-1&&await store.compareAndSwap({revision:intact.revision,fingerprint:await fingerprint(intact)},damaged),'isolated missing projection fixture committed');
+            const {createElement}=await import('react'),{createRoot}=await import('react-dom/client'),{RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=Date.now()+12000;while(Date.now()<until){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.innerText.slice(-2000));};
+            const button=(panel,title)=>[...panel.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            const repairSession=createTrainingScreenSession(controller,{today:()=> '2026-12-08',clock:()=>({timebaseId:'receipt-repair',wallMs:laterAt+200,elapsedMs:0}),newId:()=>crypto.randomUUID()});
+            try{
+                const review=await repairSession.reviewReceiptRepair({workspaceRevision:damaged.revision,workoutId:target.workoutId});
+                check(review.status==='receipt_repair_review'&&same(review.missing.coachingReceipts,[target]),'exact missing derived receipt');
+                const wrong=structuredClone(review);wrong.missing.coachingReceipts=[];
+                check((await repairSession.acceptReceiptRepair({review:wrong,accepted:true})).reason==='EXACT_RECEIPT_REPAIR_APPROVAL_REQUIRED'&&same(damaged,await store.read()),'tampered approval refused');
+                await repairSession.cancelReceiptRepair();
+                check((await repairSession.acceptReceiptRepair({review,accepted:true})).reason==='EXACT_RECEIPT_REPAIR_APPROVAL_REQUIRED','cancelled approval refused');
+                root.render(createElement(RewriteTrainingScreen,{session:repairSession}));
+                await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'History');
+                let panel=await wait(()=>host.querySelector('[data-history-receipt-repair="'+target.workoutId+'"]'),'actual history record repair panel');
+                panel.open=true;
+                (await wait(()=>button(panel,'Check workout records'),'check missing records')).click();
+                await wait(()=>panel.querySelector('[data-receipt-repair-review]')&&panel.querySelector('[data-receipt-repair-count="coachingReceipts"]')?.dataset.missingCount==='1','exact missing count reviewed');
+                check(same(damaged,await store.read()),'mounted review read only');
+                (await wait(()=>button(panel,'Cancel record repair'),'cancel repair')).click();
+                await wait(()=>!panel.querySelector('[data-receipt-repair-review]')&&button(panel,'Check workout records'),'cancelled mounted repair');
+                check(same(damaged,await store.read()),'cancel read only');
+                button(panel,'Check workout records').click();
+                (await wait(()=>button(panel,'Apply reviewed record repair'),'exact repair confirmation')).click();
+                await wait(()=>host.textContent.includes('Derived training records restored.')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','durable repair accepted');
+                const repaired=await store.read(),expected={...intact,revision:damaged.revision+1};
+                check(same(repaired,expected),'restored exact canonical receipt and all other workspace bytes');
+                panel=await wait(()=>host.querySelector('[data-history-receipt-repair="'+target.workoutId+'"]'),'healthy panel after repair');
+                panel.open=true;button(panel,'Check workout records').click();
+                await wait(()=>panel.querySelector('[data-receipt-repair-not-needed]'),'healthy no-op');
+                check(same(repaired,await store.read()),'healthy check does not write');
+                measurementWorkspace=repaired;
+            }finally{root.unmount();host.remove();}
+            store.close();store=await open();controller=createBrowserTrainingController(store);
+            check(same(measurementWorkspace,await store.read()),'receipt repair cold replay exact');
+            receiptRepairEvidence={actual:true,exactMissing:true,tamperRefused:true,cancel:true,actualCommit:true,healthyNoOp:true,immutableActualsAndArchive:true,coldReplay:true};
+        }
         const persistedMeasurements=structuredClone(measurementWorkspace);
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(persistedMeasurements,await store.read()),'measurement history survives cold reopen');
@@ -962,7 +1008,8 @@ export async function runBrowserWorkspacePilot(){
                 pick(chart.querySelector('[data-profile-chart-window]'),'all');
                 await chartWait(()=>same(actualPoints(),points)&&chart.querySelectorAll('tbody tr').length===2,'restore exact mixed-unit chart');
                 check(chart.querySelectorAll('polyline,line').length===0&&same(persistedMeasurements,await store.read()),'chart inspection remains read-only and noninterpolated');
-                console.log('M3E_PROFILE_OBSERVATION_CHART',JSON.stringify({observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true,inspection:true,latestWindow:true,allRestored:true,journalPreserved:true}));
+                profileObservationChartEvidence={observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true,inspection:true,latestWindow:true,allRestored:true,journalPreserved:true};
+                console.log('M3E_PROFILE_OBSERVATION_CHART',JSON.stringify(profileObservationChartEvidence));
             }finally{root.unmount();host.remove();}
         }
         await saveMeasurement({id:'browser-measure-correction',at:laterAt+1000,type:'body_measurement',previousEventId:'browser-measure-2',
@@ -3412,7 +3459,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

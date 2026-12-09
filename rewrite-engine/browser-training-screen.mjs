@@ -15,7 +15,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
         if(screen.status==='training_screen_ready')selected=screen.selectedPlanId;
@@ -776,6 +776,41 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_history_ready'&&result.workspaceRevision!==workspaceRevision)
                 return refuse('HISTORY_VIEW_STALE');
             return result;
+        }),
+        // Rebuild missing derived receipts only from exact completed event
+        // replay. This is not a history import or an actual correction.
+        reviewReceiptRepair:({workspaceRevision,workoutId}={})=>exclusive(async()=>{
+            receiptRepairReview=null;
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('RECEIPT_REPAIR_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.reviewReceiptRepair(workoutId);
+            if(result.status==='receipt_repair_review'){
+                if(result.workspaceRevision!==workspaceRevision||result.workoutId!==workoutId)return refuse('RECEIPT_REPAIR_VIEW_STALE_OR_ACTIVE');
+                receiptRepairReview=structuredClone(result);
+            }
+            return result;
+        }),
+        cancelReceiptRepair:()=>exclusive(async()=>{
+            receiptRepairReview=null;return {status:'receipt_repair_cancelled'};
+        }),
+        acceptReceiptRepair:({review,accepted,offset=0,archiveOffset=0,archiveProgramId='',filter={}}={})=>exclusive(async()=>{
+            if(accepted!==true||!receiptRepairReview||JSON.stringify(review)!==JSON.stringify(receiptRepairReview))
+                return refuse('EXACT_RECEIPT_REPAIR_APPROVAL_REQUIRED');
+            const current=await read();
+            if(current.workspaceRevision!==receiptRepairReview.workspaceRevision||current.selectionLocked){
+                receiptRepairReview=null;return refuse('RECEIPT_REPAIR_VIEW_STALE_OR_ACTIVE');
+            }
+            const result=await controller.repairReceipts({expectedWorkspaceRevision:receiptRepairReview.workspaceRevision,
+                workoutId:receiptRepairReview.workoutId,review:structuredClone(receiptRepairReview),accepted:true});
+            if(result.status!=='training_ready'){
+                if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')receiptRepairReview=null;
+                return result;
+            }
+            receiptRepairReview=null;await read();
+            const history=await controller.readHistory({offset,archiveOffset,archiveProgramId,filter:structuredClone(filter),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
+            return {...result,history};
         }),
         reviewHistoryCorrection:({workspaceRevision,workoutId,workoutRevision,rowId,actual}={})=>exclusive(async()=>{
             historyReview=null;

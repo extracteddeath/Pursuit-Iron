@@ -1087,7 +1087,8 @@ async function exactOrdinaryMaintenanceEvidence(workspace,source,weeks){
         const snap=snaps[0],replay=restoreWorkout(snap);
         if(replay.status!=='session_ready'||!same(replay.state,snap)||snap.status!=='finished'||
             snap.issuance.planId!==source.id||snap.issuance.weekId!==week.id||snap.issuance.dayId!==session.dayId||
-            snap.issuance.shortSession||snap.issuance.temporarySession||snap.issuance.interruptionReturn)
+            snap.issuance.shortSession||snap.issuance.temporarySession||snap.issuance.interruptionReturn||
+            !same(snap.issuance.executionGroups??[],session.executionGroups??[]))
             return 'EXACT_COMPLETED_PREDECESSOR_REQUIRED';
         const receipts=workoutReceipts(replay.state),stored=(workspace.coachingReceipts??[]).filter(x=>x.workoutId===snap.workoutId);
         if(receipts.status!=='receipts_ready'||receipts.receipts.length!==session.exercises.length||
@@ -1096,6 +1097,14 @@ async function exactOrdinaryMaintenanceEvidence(workspace,source,weeks){
             return 'EXACT_COMPLETED_PREDECESSOR_RECEIPTS_REQUIRED';
     }
     return null;
+}
+// Compare executable pair identity and schedule, not a proposed grouping
+// inferred from the number of exercises or a caller-supplied pair choice.
+function exactMaintenanceGroups(before,after){
+    return before.sessions.length===after.sessions.length&&before.sessions.every(s=>{
+        const next=after.sessions.find(x=>x.dayId===s.dayId);
+        return next&&same(s.executionGroups??[],next.executionGroups??[]);
+    });
 }
 // Narrow reconstruction authority for a completed ordinary continuous
 // predecessor followed by one unchanged, unissued productive round.
@@ -1119,8 +1128,9 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
             !same(request.scopeWeekIds,[last.id]))
             return refuse('EXACT_UNISSUED_ORDINARY_ROUND_REQUIRED');
         const baseline=prefix.at(-1);
-        if(baseline.phase!==last.phase||baseline.sessions.some(s=>s.executionGroups?.length)||
-            last.sessions.some(s=>s.executionGroups?.length)||last.reviewedPairEdit||last.reviewedExerciseOrder||
+        const paired=baseline.sessions.some(s=>s.executionGroups?.length)||last.sessions.some(s=>s.executionGroups?.length);
+        if(baseline.phase!==last.phase||(paired&&(!last.coachMaintenanceDecision||!exactMaintenanceGroups(baseline,last)))||
+            last.reviewedPairEdit||last.reviewedExerciseOrder||
             last.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol||e.prescription?.strengthScheme||
                 e.prescription?.straightCurve||e.prescription?.advancedTechnique||e.prescription?.legacyAdvancedProgression||
                 e.prescription?.legacyPercentageReference||e.prescription?.legacyEffortProfile||e.prescription?.manualRirRange)))
@@ -1166,7 +1176,8 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
                 kind:'renewed_ordinary_round_reconstructed',weekId:last.id,workingSets:last.audit.workingSets,
                 completedPrefix:prefix.length,recipeUnchanged:true,sourceWeekId:baseline.id,actualPredecessorVerified:true,
                 reviewedEffortReset:baseline.sessions.some(s=>s.exercises.some(row=>{const next=bySlot(last)?.get(row.slotId)?.exercise;return next?.prescription.rir!==row.prescription.rir;})),
-                evidenceWeeksVerified:evidenceWeeks.map(w=>w.id),maintenanceDecisionReplayed:true}};
+                evidenceWeeksVerified:evidenceWeeks.map(w=>w.id),maintenanceDecisionReplayed:true,
+                ...(paired?{pairedGroupsVerified:true,groupCount:last.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0)}:{})}};
         }
         const reviewed=await reviewRenewedPersonalReconstruction(workspace,{...request,
             construction:saved.construction,recordConstructionRecipe:true},source,saved);
@@ -2222,8 +2233,9 @@ async function reviewPlanOperationOnce(workspace,request){
                 // Every native canonical maintenance decision needs exact
                 // historical authority, including an unchanged FIRST round.
                 // Receipt-only unscheduled histories retain their existing
-                // structural path; custom, paired and specialized operations
-                // keep their independent authorities.
+                // structural path. Canonical paired maintenance qualifies
+                // only when the entire executable grouping is unchanged;
+                // custom and other specialized paths keep their authority.
                 const baseline=source.weeks.at(-1);
                 if(adaptation.action==='review_maintain_structure'&&appended.length===1&&source.constructionRecipe&&
                     !source.customCatalogSnapshots&&!source.archivedBlocks?.length&&!source.legacyContinuousRehearsal&&
@@ -2232,7 +2244,8 @@ async function reviewPlanOperationOnce(workspace,request){
                     !request.userDirectedChanges?.length&&priorWeeks.length>=2&&
                     priorWeeks.slice(-2).every(w=>w.phase===baseline.phase)&&!['peak','recovery'].includes(baseline.phase)&&
                     (!!source.calendar||!same(appended[0].sessions,baseline.sessions)||baseline.coachMaintenanceDecision!==undefined)&&
-                    [baseline,appended[0]].every(w=>w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
+                    exactMaintenanceGroups(baseline,appended[0])&&
+                    [baseline,appended[0]].every(w=>w.sessions.every(s=>s.exercises.every(e=>
                         !e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&!e.prescription.straightCurve&&
                         !e.prescription.advancedTechnique&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
                         !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange)))){

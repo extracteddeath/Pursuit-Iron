@@ -1876,3 +1876,70 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
         exactRoster:true,directDoseRetained:true,twoReviewedDecisions:true,fullEvidenceWindows:true,missingEarlierActualRefused:true,
         optimize:true,refresh:true,historyUnchanged:true}));
 });
+
+
+for(const kind of ['ordered_sequence','superset'])test('ordinary renewed paired maintenance '+kind+' preserves exact groups, actual evidence and reconstruction',async()=>{
+    const sequential=kind==='ordered_sequence',raw=construction(),initial={revision:0,plans:[]};
+    const pair={id:'maintenance-pair',kind,optionIds:['upper:db_curl','upper:overhead_cable_triceps'],
+        ...(!sequential?{transitionSeconds:10}:{})};
+    const phase=raw.input.phases[0];phase.pairs=[pair];
+    if(sequential){
+        Object.assign(phase.visits[1],{requiredSets:3,maximumSets:3});
+        phase.minimumWorkingSets=7;phase.maximumWorkingSets=7;raw.input.athleteDoseBounds[1].preferred=3000;
+    }else raw.input.allowSupersets=true;
+    const made=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,
+        construction:raw,calendar:{},recordConstructionRecipe:true});
+    assert.equal(made.status,'operation_review',JSON.stringify(made));let w=(await accept(initial,made)).workspace;
+    const expected=sequential?7:8,dates=['2026-12-01','2026-12-08','2026-12-15'];
+    function train(i){
+        const p=w.plans[0],today=dates[i],entry=calendarToday(p,today).next,session=p.weeks.find(x=>x.id===entry.weekId).sessions[0];
+        const started=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:entry.id,workoutId:'maintenance-'+kind+'-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50}))});
+        assert.equal(started.status,'training_ready',JSON.stringify({reason:started.reason,detail:started.detail}));w=started.workspace;
+        const group=w.activeWorkout.executionGroups[0],rows=group.rowIds.map(id=>w.activeWorkout.rows.find(r=>r.id===id));
+        assert.equal(group.kind,kind);assert.equal(rows.length,expected);
+        assert.deepEqual(rows.map(r=>r.identity.slotId),sequential?[...Array(4).fill(pair.optionIds[0]),...Array(3).fill(pair.optionIds[1])]:
+            Array.from({length:4},()=>pair.optionIds).flat());
+        const apply=(type,extra={})=>{
+            const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
+                id:'paired-maintenance-'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify({reason:r.reason,detail:r.detail}));w=r.workspace;
+        };
+        for(const row of rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+        apply('finish');assert.deepEqual(restoreWorkout(w.finishedWorkouts.at(-1)).state,w.finishedWorkouts.at(-1));
+    }
+    train(0);train(1);
+    const before=structuredClone(w),source=w.plans[0],inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'paired-maintenance-next');
+    assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,3000));
+    const request={planId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
+        targetPolicyVersion:source.policyVersion,asOf:Date.parse(dates[2]+'T12:00Z'),templates:inputs.templates,
+        recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints};
+    const reviewed=await reviewContinuousRenewal(w,request);
+    assert.equal(reviewed.status,'renewal_review_ready',JSON.stringify(reviewed).slice(0,5000));
+    assert.equal(reviewed.action,'review_maintain_structure');assert.deepEqual(w,before);
+    const applied=await accept(w,reviewed.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,3000));w=applied.workspace;
+    const plan=w.plans[0],last=plan.weeks.at(-1),prior=source.weeks.at(-1);
+    assert.equal(last.audit.workingSets,expected);assert.deepEqual(last.sessions[0].executionGroups,prior.sessions[0].executionGroups);
+    assert.deepEqual(last.audit.ledgers.map(t=>[t.id,t.actual]).sort(),prior.audit.ledgers.map(t=>[t.id,t.actual]).sort());
+    assert.deepEqual(last.coachMaintenanceDecision.evidenceWeekIds,source.weeks.map(x=>x.id));
+    const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs'),snapshot=structuredClone(w);
+    for(const operation of ['optimize','refresh']){
+        const q={operation,sourcePlanId:plan.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+            targetPolicyVersion:plan.policyVersion,scopeWeekIds:[last.id]};
+        const r=await reviewRenewedOrdinaryReconstruction(w,q,EXERCISES);
+        assert.equal(r.status,'operation_unchanged',JSON.stringify(r));assert.equal(r.evidence.pairedGroupsVerified,true);
+        assert.equal(r.evidence.groupCount,1);assert.equal(r.evidence.workingSets,expected);assert.equal(r.evidence.maintenanceDecisionReplayed,true);
+        const changed=structuredClone(w);changed.plans[0].weeks.at(-1).sessions[0].executionGroups=[];
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(changed,q,EXERCISES)).status,'operation_unchanged');
+        const missing=structuredClone(w);missing.finishedWorkouts=missing.finishedWorkouts.slice(1);
+        assert.notEqual((await reviewRenewedOrdinaryReconstruction(missing,q,EXERCISES)).status,'operation_unchanged');
+    }
+    assert.deepEqual(w,snapshot);train(2);
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),[expected,expected,expected]);
+    assert.deepEqual(w.finishedWorkouts.slice(0,2),before.finishedWorkouts);assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+    console.log('RENEWED_PAIRED_MAINTENANCE',JSON.stringify({kind,actualWorkouts:3,workingSets:[expected,expected,expected],exactGroups:true,
+        exactDose:true,bothEvidenceWeeks:true,optimize:true,refresh:true,changedGroupRefused:true,missingActualRefused:true,immutableHistory:true}));
+});

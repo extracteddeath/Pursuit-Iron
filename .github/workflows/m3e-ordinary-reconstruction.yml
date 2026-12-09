@@ -28,7 +28,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Actual ordinary and high-volume reconstruction contracts
         run: |
-          node --test --test-name-pattern='ordinary renewed maintenance Optimize|ordinary renewed high-volume' rewrite-engine/coach-adaptation.test.mjs
+          node --test --test-name-pattern='ordinary renewed maintenance Optimize|ordinary renewed high-volume|ordinary renewed paired maintenance' rewrite-engine/coach-adaptation.test.mjs
       - name: Actual mounted ordinary Optimize Refresh
         run: |
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"

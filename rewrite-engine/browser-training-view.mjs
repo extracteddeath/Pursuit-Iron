@@ -2179,6 +2179,33 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
                 }),locked,'primary'),
                 action('Cancel share review',()=>setReview(null),busy)))));
 }
+function MigrationInventoryPanel({session,screen,busy,run}){
+    const [review,setReview]=useState(null);
+    const current=review?.workspaceRevision===screen.workspaceRevision?review:null;
+    const disposition=id=>({suffix_reviewed:'Migrated into a reviewed training plan',completed_cycle_archived:'Completed cycle retained in archive',inactive_cycle_archived:'Inactive cycle retained in archive'})[id]??label(id);
+    return section('Original migration inventory',h('div',{'data-migration-inventory':true},
+        h('p',{className:'wpb-rewrite-support'},'See what happened to original programs, cycles and unsaved drafts. This is the original migration receipt, not a new migration or engine switch.'),
+        action('Review original migration inventory',()=>run(()=>session.readMigrationInventory({workspaceRevision:screen.workspaceRevision}),setReview),busy,'tonal'),
+        current?.status==='migration_inventory_absent'&&h('p',{role:'status'},'No original migration receipt is available for this workspace.'),
+        current?.status==='migration_inventory_ready'&&h('div',{'data-migration-inventory-ready':true,'data-migration-source-fingerprint':current.sourceFingerprint},
+            h('p',null,'Original materialization revision '+current.materializedAtRevision),
+            h('p',null,current.sources.length+' original sources · '+current.archivedDraftIds.length+' explicitly archived drafts · '+current.history.total+' original history records'),
+            h('p',{className:'wpb-rewrite-support'},'Original history is reference-only and does not authorize progression loads or lifetime records. Later plan changes do not change this receipt.'),
+            current.sources.map(row=>h('details',{key:row.kind+':'+row.sourceId,'data-migration-source-id':row.sourceId,'data-migration-source-kind':row.kind,'data-migration-disposition':row.disposition},
+                h('summary',null,(row.currentPlanName??row.sourceId)+' · '+disposition(row.disposition)),
+                h('p',null,'Original '+row.kind+' ID: '+row.sourceId+(row.originallySelected?' · originally selected':'')),
+                h('p',null,'Original program IDs: '+row.programIds.join(', ')),
+                h('p',null,row.historyRows+' original history records'),
+                row.planId&&h('p',{'data-migration-mapped-plan':row.planId},row.currentPlanExists?'Current saved plan: '+row.currentPlanName:'Mapped plan is no longer in the current library. The original archive remains preserved.'),
+                row.issues.length>0&&h('p',null,'Original review issues: '+row.issues.map(label).join(' · ')))),
+            current.archivedDraftIds.length>0&&h('div',null,h('h4',null,'Explicitly preserved drafts'),
+                h('p',null,'These drafts remain in the original archive and are not executable training plans.'),
+                h('ul',null,current.archivedDraftIds.map(id=>h('li',{key:id,'data-migration-draft-id':id},id)))),
+            h('details',null,h('summary',null,'Source fingerprint and coverage'),
+                h('p',{style:{overflowWrap:'anywhere'}},current.sourceFingerprint),h(BackupSummary,{summary:current.history})),
+            action('Close migration inventory',()=>setReview(null),busy,'text')),
+        review&&!current&&h('p',{role:'status'},'Workspace changed. Review the original migration inventory again.')));
+}
 function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
     const [password,setPassword]=useState(''),[exported,setExported]=useState(null),
         [backup,setBackup]=useState(''),[restorePassword,setRestorePassword]=useState(''),
@@ -4810,6 +4837,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setSettingsQuery('');setSettingsFocus(null);settingsReturnFocus.current=null;
             setMessage('Shared program imported.');setPage('Program');
         }}),
+        page==='Data'&&screen&&!fromProgramShare&&h(MigrationInventoryPanel,{session,screen,busy,run}),
         page==='Data'&&screen&&!fromProgramShare&&h(WorkspaceBackupPanel,{session,screen,busy,run,onRestored:()=>{
             resetBuilderDraft();setSettingsQuery('');setSettingsFocus(null);settingsReturnFocus.current=null;
             setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setUndoRevision(null);

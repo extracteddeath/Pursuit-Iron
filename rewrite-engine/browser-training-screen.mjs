@@ -191,6 +191,14 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='operation_review')planReview={review:structuredClone(result),id:newId()};
             return result;
         }),
+        readMigrationInventory:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||current.workspaceRevision!==workspaceRevision)
+                return refuse('MIGRATION_INVENTORY_STALE');
+            const result=await controller.readMigrationInventory({workspaceRevision});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision?result:refuse('MIGRATION_INVENTORY_STALE');
+        }),
         reviewOriginalRecovery:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||current.workspaceRevision!==workspaceRevision)return refuse('ORIGINAL_RECOVERY_VIEW_STALE');

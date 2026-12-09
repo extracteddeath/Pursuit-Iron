@@ -620,6 +620,29 @@ try{
             },cold.workspace.revision);
             assert.equal(originalReview,true);
             await navigate(page,'Data');await visible('[data-original-app-recovery]');
+            await visible('[data-migration-inventory]');await click('Review original migration inventory');
+            await visible('[data-migration-inventory-ready]');
+            const inventoryActual=await page.evaluate(()=>({
+                fingerprint:document.querySelector('[data-migration-inventory-ready]').dataset.migrationSourceFingerprint,
+                sources:Array.from(document.querySelectorAll('[data-migration-source-id]'),e=>({
+                    sourceId:e.dataset.migrationSourceId,kind:e.dataset.migrationSourceKind,disposition:e.dataset.migrationDisposition,
+                    planId:e.querySelector('[data-migration-mapped-plan]')?.dataset.migrationMappedPlan??null})),
+                drafts:Array.from(document.querySelectorAll('[data-migration-draft-id]'),e=>e.dataset.migrationDraftId)}));
+            const inventoryStage=cold.workspace.legacyLibraryStage,inventoryReceipt=cold.workspace.legacyLibraryMaterialization;
+            assert.equal(inventoryActual.fingerprint,inventoryReceipt.sourceFingerprint);
+            assert.deepEqual(inventoryActual.sources,inventoryStage.inventory.sources.map(source=>{
+                const result=inventoryStage.batch.results.find(r=>r.sourceId===source.id&&r.kind===source.kind);
+                const link=inventoryReceipt.plans.find(r=>r.sourceId===source.id&&r.kind===source.kind);
+                return {sourceId:source.id,kind:source.kind,disposition:result.status,planId:link?.planId??null};
+            }));
+            assert.deepEqual(inventoryActual.drafts,inventoryStage.batch.archivedDraftIds??[]);
+            assert.deepEqual(await snapshot(),cold,'migration inventory leaves exact workspace, archive and authority unchanged');
+            await page.$eval('[data-migration-inventory-ready]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+            await capture(page,route+'-migration-inventory');
+            await click('Close migration inventory');
+            await page.waitForFunction(()=>!document.querySelector('[data-migration-inventory-ready]'));
+            assert.deepEqual(await snapshot(),cold,'closing migration inventory is read only');
+            console.log('M3E_MIGRATION_INVENTORY',JSON.stringify({route,actual:true,exactSource:true,exactMappings:true,archivedDraftIds:inventoryActual.drafts,closed:true,readOnly:true}));
             await click('Review original app recovery');
             // The scoped reconstruction journey above deliberately writes two
             // commits and two undo receipts. Undo restores the plan, not the

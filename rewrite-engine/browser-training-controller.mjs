@@ -503,6 +503,29 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 ownership:migration.ownership,baseCatalog:migration.baseCatalog,requests:clone(requests),today,
                 calendarChoices:clone(calendarChoices),review:clone(review),approval:clone(approval),operationId});
         },
+        // Verified read-only receipt projection; no raw archive or draft payload.
+        async readMigrationInventory({workspaceRevision}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision)return refused('MIGRATION_INVENTORY_STALE');
+            const m=w.legacyLibraryMaterialization,stage=w.legacyLibraryStage;
+            if(!m)return {status:'migration_inventory_absent',workspaceRevision:w.revision};
+            if(!await verifyLibraryMaterialization(w))return refused('LEGACY_LIBRARY_MATERIALIZATION_INTEGRITY_REQUIRED');
+            const sources=[];
+            for(const source of stage.inventory.sources){
+                const result=stage.batch.results.find(r=>r.kind===source.kind&&r.sourceId===source.id);
+                if(!result)return refused('MIGRATION_INVENTORY_SOURCE_UNRESOLVED');
+                const link=m.plans.find(r=>r.kind===source.kind&&r.sourceId===source.id);
+                if((result.status==='suffix_reviewed')!==!!link)return refused('MIGRATION_INVENTORY_SOURCE_UNRESOLVED');
+                const current=link?w.plans.find(p=>p.id===link.planId):null;
+                sources.push({kind:source.kind,sourceId:source.id,programIds:clone(source.programIds),historyRows:source.historyRows,
+                    disposition:result.status,originallySelected:stage.inventory.activeSource?.kind===source.kind&&stage.inventory.activeSource?.id===source.id,
+                    planId:link?.planId??null,currentPlanName:current?(current.preferences?.name??current.name??current.id):null,
+                    currentPlanExists:!!current,issues:clone(source.issues)});
+            }
+            return {status:'migration_inventory_ready',workspaceRevision:w.revision,sourceFingerprint:m.sourceFingerprint,
+                materializedAtRevision:m.materializedAtRevision,sources,archivedDraftIds:clone(stage.batch.archivedDraftIds??[]),
+                history:clone(stage.inventory.history),referenceOnly:true};
+        },
         async readLegacyLibraryMaterialization(){
             const w=await store.read();
             if(!w.legacyLibraryMaterialization)return {status:'library_materialization_absent'};

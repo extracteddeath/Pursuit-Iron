@@ -3888,6 +3888,23 @@ export async function runBrowserAutoCoachPilot(){
                     Number(host.querySelector('[data-performance-last-verified]')?.dataset.performanceLastVerified)===recentScopes.selected.lastVerifiedAt&&same(after,await store.read()),
                     'scope order preserves selection, actual timestamps, records and source');
                 libraryDoseEvidence.progressScopeRecency={exactOrder:true,selectionPreserved:true,recordsPreserved:true,readOnly:true};
+                const searchFor=async(query,result)=>{
+                    (await wait(()=>host.querySelector('button[aria-label="Search"]:not(:disabled)'),'global search header action')).click();
+                    const field=await wait(()=>host.querySelector('[aria-label="Search exercises, programs, settings and app destinations"]'),'actual global search field');
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,query);field.dispatchEvent(new Event('input',{bubbles:true}));
+                    return wait(()=>[...host.querySelectorAll('[data-search-result]')].find(e=>e.dataset.searchResult===result),'global search exact '+result);
+                };
+                (await searchFor('appearance','settings:appearance')).click();
+                await wait(()=>host.querySelector('[data-rewrite-appearance]')&&!host.querySelector('[data-search-result]'),'search opens actual Settings detail');
+                check(same(after,await store.read()),'search Settings navigation read only');
+                (await searchFor('db_curl','exercises:db_curl')).click();
+                await wait(()=>host.querySelector('[data-library-exercise-detail="db_curl"]'),'search opens exact exercise detail');
+                check(same(after,await store.read()),'search exercise navigation read only');
+                (await searchFor('Training history','places:History')).click();
+                await wait(()=>host.querySelector('main[data-rewrite-page="History"][aria-busy="false"]'),'search opens actual History');
+                check(same(after,await store.read()),'search History navigation read only');
+                libraryDoseEvidence.globalSearch={actualHeader:true,settings:true,exactExercise:true,historyRoute:true,readOnly:true};
+                console.log('M3E_GLOBAL_SEARCH',JSON.stringify(libraryDoseEvidence.globalSearch));
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
                 const favoriteFilter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled)'),'favorite list filter');
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(favoriteFilter,'all');favoriteFilter.dispatchEvent(new Event('change',{bubbles:true}));

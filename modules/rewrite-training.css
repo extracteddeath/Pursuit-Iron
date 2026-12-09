@@ -333,6 +333,9 @@
 /* A shared flex line owns the navigation row height. Do not let the primary
    action's padding make the neighboring icon button vertically smaller. */
 #root .wpb .wpb-m3-workout-dock>button{align-self:stretch;height:auto;min-height:var(--pi-m3-touch-min)}
+/* The shared tonal icon rule fixes height at 48px. Override just the
+   direct workout navigation icon so it stretches with its flex line. */
+#root .wpb .wpb-m3-workout-dock>.wpb-ui-action[data-action="tonal"][data-icon-only="true"]{height:auto;align-self:stretch;min-height:var(--pi-m3-touch-min)}
 .wpb-m3-session-age{display:grid;justify-items:center;align-content:center;white-space:nowrap;line-height:1.2;color:var(--pi-m3-on-surface-variant)}
 .wpb-m3-session-age>span{font-size:var(--pi-m3-type-label-small-size)}
 .wpb-m3-session-age>strong{font-size:var(--pi-m3-type-label-large-size);font-variant-numeric:tabular-nums;color:var(--pi-m3-on-surface)}

@@ -1120,11 +1120,11 @@ const maintenanceHistoryLayout=plan=>({
 // canonical construction must independently reproduce the approved round.
 // Exact native recovery/restoration is a separate decision authority, not
 // ordinary maintenance and not an opportunity to re-dose a recovery week.
-// Initial scope: one unissued round, ordinary canonical rows, no archives.
+// One unissued ordinary round, with exact original rolling layout when archived.
 async function reviewNativeRecoveryReconstruction(workspace,request,source,catalog){
     const refuse=detail=>fail('EXACT_NATIVE_RECOVERY_RECONSTRUCTION_REQUIRED',detail);
-    const last=source.weeks.at(-1),prefix=source.weeks.slice(0,-1),decision=last.coachRecoveryDecision,native=decision?.nativeReplay;
-    if(!native||source.archivedBlocks?.length||source.customCatalogSnapshots||source.legacyContinuousRehearsal||
+    const last=source.weeks.at(-1),prefix=planWeekHistory(source).slice(0,-1),decision=last.coachRecoveryDecision,native=decision?.nativeReplay;
+    if(!native||(source.archivedBlocks?.length&&!native.sourceActiveFirstWeekId)||source.customCatalogSnapshots||source.legacyContinuousRehearsal||
         source.legacyPercentageMigration||source.peakEvent||source.revision!==request.expectedPlanRevision||
         request.targetPolicyVersion!==source.policyVersion||last.status!=='planned'||last.weekInBlock!==1||
         prefix.length<2||prefix.some(w=>w.status!=='completed')||!same(request.scopeWeekIds,[last.id])||
@@ -1139,12 +1139,20 @@ async function reviewNativeRecoveryReconstruction(workspace,request,source,catal
     const problem=await exactOrdinaryMaintenanceEvidence(workspace,source,prefix.slice(-2));
     if(problem)return refuse(problem);
     const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
-    for(const w of source.weeks){
+    for(const w of planWeekHistory(source)){
         const audit=auditFixedSwapWeek(w,catalog);
         if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
             return refuse({reason:'RECOVERY_ROUND_AUDIT_MISMATCH',weekId:w.id});
     }
-    const boundary={...structuredClone(source),revision:native.sourcePlanRevision,weeks:structuredClone(prefix)},ids=new Set(prefix.map(w=>w.id));
+    const activeStart=native.sourceActiveFirstWeekId===undefined?0:prefix.findIndex(w=>w.id===native.sourceActiveFirstWeekId);
+    if(activeStart<0||prefix.length-activeStart>ACTIVE_WEEK_LIMIT||prefix[activeStart]?.weekInBlock!==1)
+        return refuse('EXACT_RECOVERY_HISTORY_LAYOUT_REQUIRED');
+    const boundary={...structuredClone(source),revision:native.sourcePlanRevision,weeks:structuredClone(prefix.slice(activeStart))},ids=new Set(prefix.map(w=>w.id));
+    const oldArchives=(source.archivedBlocks??[]).filter(b=>b.weeks.at(-1).absoluteWeek<=activeStart);
+    if(oldArchives.length)boundary.archivedBlocks=structuredClone(oldArchives);else delete boundary.archivedBlocks;
+    if(!same(planWeekHistory(boundary),prefix)||(native.sourceActiveFirstWeekId!==undefined&&
+        native.sourceHistoryLayoutFingerprint!==await fingerprint(maintenanceHistoryLayout(boundary))))
+        return refuse('EXACT_RECOVERY_HISTORY_LAYOUT_REQUIRED');
     boundary.calendar.entries=boundary.calendar.entries.filter(e=>ids.has(e.weekId));
     const historical={...workspace,plans:workspace.plans.map(p=>p.id===source.id?boundary:p),
         finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||ids.has(w.issuance.weekId)),
@@ -1160,7 +1168,7 @@ async function reviewNativeRecoveryReconstruction(workspace,request,source,catal
         templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
     const rebuilt=replay.review?.proposal?.plan;
     if(replay.status!=='renewal_review_ready'||replay.action!==decision.action||!rebuilt||
-        !same(rebuilt.weeks,source.weeks)||!same(rebuilt.calendar,source.calendar)||
+        !same(rebuilt.weeks,source.weeks)||!same(rebuilt.archivedBlocks??[],source.archivedBlocks??[])||!same(rebuilt.calendar,source.calendar)||
         !same(rebuilt.constructionRecipe,source.constructionRecipe))
         return refuse({reason:'NATIVE_RECOVERY_DECISION_REPLAY_MISMATCH',detail:replay.reason??null});
     return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,evidence:{
@@ -1168,7 +1176,8 @@ async function reviewNativeRecoveryReconstruction(workspace,request,source,catal
         completedPrefix:prefix.length,recipeUnchanged:true,actualPredecessorVerified:true,
         sourceWeekId:decision.sourceWeekId,evidenceWeeksVerified:decision.evidenceWeekIds,
         recoveryDecisionReplayed:true,recoveryAction:decision.action,
-        productiveBaselineWeekId:restoring?prefix.at(-2).id:prefix.at(-1).id}};
+        productiveBaselineWeekId:restoring?prefix.at(-2).id:prefix.at(-1).id,
+        ...(native.sourceActiveFirstWeekId!==undefined?{rollingHistoryReplayed:true,archivedWeeksVerified:(source.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0),sourceActiveWeeks:boundary.weeks.length}:{})}};
 }
 
 export async function reviewRenewedOrdinaryReconstruction(workspace,request,catalog){
@@ -2349,9 +2358,10 @@ async function reviewPlanOperationOnce(workspace,request){
                         asOf:request.asOf};
                     // Native canonical constraints are independently derivable
                     // from the exact historical recipe. Do not bless arbitrary
-                    // caller templates or specialized/archived recoveries.
+                    // caller templates or specialized recoveries. Retain the
+                    // exact pre-append layout if rolling history is involved.
                     if(derivedRecovery&&appended.length===1&&source.constructionRecipe&&source.calendar&&
-                        !source.customCatalogSnapshots&&!source.archivedBlocks?.length&&!source.legacyContinuousRehearsal&&
+                        !source.customCatalogSnapshots&&!source.legacyContinuousRehearsal&&
                         !source.legacyPercentageMigration&&!source.peakEvent&&!adaptation.recoveryAmplifierSuspensions?.length&&
                         !adaptation.amplifierSuspension&&!adaptation.amplifierRestoration&&
                         [...priorWeeks.slice(-2),appended[0]].every(w=>w.sessions.every(s=>s.exercises.every(e=>
@@ -2368,7 +2378,9 @@ async function reviewPlanOperationOnce(workspace,request){
                                 const issue=await exactOrdinaryMaintenanceEvidence(workspace,source,priorWeeks.slice(-2));
                                 if(issue)return fail('NATIVE_RECOVERY_ACTUAL_EVIDENCE_REQUIRED',issue);
                                 appended[0].coachRecoveryDecision.nativeReplay={sourcePlanRevision:source.revision,
-                                    sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),constraintsFingerprint:await fingerprint(expected)};
+                                    sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),constraintsFingerprint:await fingerprint(expected),
+                                    ...((source.archivedBlocks?.length||source.weeks.length+appended.length>ACTIVE_WEEK_LIMIT)?{
+                                        sourceActiveFirstWeekId:source.weeks[0].id,sourceHistoryLayoutFingerprint:await fingerprint(maintenanceHistoryLayout(source))}:{})};
                             }
                         }
                     }

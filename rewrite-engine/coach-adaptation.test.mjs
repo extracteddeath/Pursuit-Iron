@@ -1,3 +1,4 @@
+import {planWeekHistory,ACTIVE_WEEK_LIMIT} from './continuous-history.mjs';
 import {highVolumeOrdinaryConstruction,highVolumeOrdinaryDates} from './high-volume-ordinary-fixture.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
 import {reviewExerciseEffectiveness} from './exercise-effectiveness.mjs';
@@ -176,9 +177,9 @@ test('renewal blocks unfinished or active training and selects restoration after
     assert.equal(d.review.proposal.plan.weeks.at(-1).audit.workingSets,8);
 });
 
-for(const mode of [false,true,'amplifier','sequential','superset','native'])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(mode==='native'?' with native recovery reconstruction':mode===true?' with reviewed rest and timer replay':mode==='amplifier'?' with adverse amplifier suspension':mode==='sequential'?' with unequal sequential pair':mode==='superset'?' with joint superset rounds':''),async()=>{
-    const reviewedRest=mode===true,adverseAmplifier=mode==='amplifier',sequential=mode==='sequential',superset=mode==='superset',native=mode==='native';
-    const raw=construction(),initial={revision:0,plans:[]};
+for(const mode of [false,true,'amplifier','sequential','superset','native','native-rolling'])test('automatic recovery derives roster from actual completed work, constructs audited easier week and issues recovery loads'+(mode==='native-rolling'?' with rolling native recovery reconstruction':mode==='native'?' with native recovery reconstruction':mode===true?' with reviewed rest and timer replay':mode==='amplifier'?' with adverse amplifier suspension':mode==='sequential'?' with unequal sequential pair':mode==='superset'?' with joint superset rounds':''),async()=>{
+    const reviewedRest=mode===true,adverseAmplifier=mode==='amplifier',sequential=mode==='sequential',superset=mode==='superset',native=mode==='native'||mode==='native-rolling',rolling=mode==='native-rolling';
+    const raw=rolling?construction('long-productive',ACTIVE_WEEK_LIMIT):construction(),initial={revision:0,plans:[]};
     const pair={id:'authored-sequence',kind:'ordered_sequence',optionIds:['upper:db_curl','upper:overhead_cable_triceps']};
     if(sequential){
         const phase=raw.input.phases[0];phase.pairs=[pair];
@@ -196,6 +197,7 @@ for(const mode of [false,true,'amplifier','sequential','superset','native'])test
     assert.equal(create.status,'operation_review',JSON.stringify(create));
     let w=(await accept(initial,create)).workspace;
     const dates=['2026-12-01','2026-12-08','2026-12-15','2026-12-22'];
+    if(rolling)for(let i=2-ACTIVE_WEEK_LIMIT;i<0;i++)dates[i]=new Date(Date.parse(dates[0]+'T00:00Z')+i*7*86400000).toISOString().slice(0,10);
     function start(i){
         const p=w.plans[0],today=dates[i],session=p.weeks.find(x=>x.id===calendarToday(p,today).next.weekId).sessions[0];
         return startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
@@ -204,8 +206,8 @@ for(const mode of [false,true,'amplifier','sequential','superset','native'])test
                 slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
                 inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50,
                 ...(i===3?{restoration:{approved:true,
-                    recoveryReceiptId:w.coachingReceipts.find(r=>r.weekId===p.weeks[2].id&&r.identity.slotId===e.slotId)?.receiptId,
-                    productiveReceiptId:w.coachingReceipts.find(r=>r.weekId===p.weeks[1].id&&r.identity.slotId===e.slotId)?.receiptId}}:{})}))});
+                    recoveryReceiptId:w.coachingReceipts.find(r=>r.weekId===planWeekHistory(p).at(-2).id&&r.identity.slotId===e.slotId)?.receiptId,
+                    productiveReceiptId:w.coachingReceipts.find(r=>r.weekId===planWeekHistory(p).at(-3).id&&r.identity.slotId===e.slotId)?.receiptId}}:{})}))});
     }
     function finish(i,miss){
         const s=start(i);assert.equal(s.status,'training_ready',JSON.stringify(s));w=s.workspace;
@@ -260,6 +262,7 @@ for(const mode of [false,true,'amplifier','sequential','superset','native'])test
         }
         apply('finish');return trace;
     }
+    if(rolling)for(let i=2-ACTIVE_WEEK_LIMIT;i<0;i++)finish(i,false);
     const first=finish(0,true),second=finish(1,true),before=structuredClone(w);
     const c=raw.input,request={planId:'p1',expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,
         targetPolicyVersion:'rewrite-v1',asOf:Date.parse(dates[2]+'T12:00Z'),
@@ -284,6 +287,14 @@ for(const mode of [false,true,'amplifier','sequential','superset','native'])test
             const r=await reviewRenewedOrdinaryReconstruction(w,q,EXERCISES);
             assert.equal(r.status,'operation_unchanged',JSON.stringify(r));assert.equal(r.evidence.recoveryDecisionReplayed,true);
             assert.equal(r.evidence.recoveryAction,action);assert.equal(r.evidence.workingSets,action==='review_recovery_week'?4:8);
+            if(rolling){
+                assert.equal(r.evidence.rollingHistoryReplayed,true);assert.equal(r.evidence.archivedWeeksVerified,104);
+                assert.equal(r.evidence.sourceActiveWeeks,action==='review_recovery_week'?104:1);
+                assert.deepEqual(plan.archivedBlocks[0].weeks,before.plans[0].weeks);
+                const wrong=structuredClone(w);wrong.plans[0].weeks.at(-1).coachRecoveryDecision.nativeReplay.sourceHistoryLayoutFingerprint='0'.repeat(64);
+                assert.notEqual((await reviewRenewedOrdinaryReconstruction(wrong,q,EXERCISES)).status,'operation_unchanged');
+                assert.notEqual((await reviewRenewedOrdinaryReconstruction(w,{...q,scopeWeekIds:[plan.archivedBlocks[0].weeks[0].id,last.id]},EXERCISES)).status,'operation_unchanged');
+            }
             const screen=await ui.reviewReconstruction({workspaceRevision:w.revision,operation,fromWeekId:last.id});
             assert.equal(screen.status,'operation_unchanged',JSON.stringify(screen));assert.equal(screen.evidence.recoveryDecisionReplayed,true);
             const absent=structuredClone(w);absent.finishedWorkouts=absent.finishedWorkouts.filter(x=>x.issuance.weekId!==last.coachRecoveryDecision.evidenceWeekIds[0]);
@@ -297,12 +308,12 @@ for(const mode of [false,true,'amplifier','sequential','superset','native'])test
     const p=d.review.proposal.plan,rec=p.weeks.at(-1);
     assert.equal(d.action,'review_recovery_week');assert.equal(rec.phase,'recovery');
     assert.equal(rec.audit.status,'pass');assert.equal(rec.audit.workingSets,4);
-    assert.deepEqual(d.review.proposal.transition.automaticRecovery.priorWeekIds,w.plans[0].weeks.map(x=>x.id));
+    assert.deepEqual(d.review.proposal.transition.automaticRecovery.priorWeekIds,planWeekHistory(w.plans[0]).slice(-2).map(x=>x.id));
     assert.deepEqual(rec.sessions[0].exercises.map(e=>e.slotId),w.plans[0].weeks.at(-1).sessions[0].exercises.map(e=>e.slotId));
     assert.ok(rec.sessions[0].exercises.every(e=>e.sets===2&&e.prescription.rir===5));
-    assert.deepEqual(p.weeks.slice(0,2),w.plans[0].weeks);
+    assert.deepEqual(planWeekHistory(p).slice(0,-1),planWeekHistory(w.plans[0]));
     assert.deepEqual(w,before);
-    const missing={...w,finishedWorkouts:w.finishedWorkouts.slice(1)};
+    const missing={...w,finishedWorkouts:w.finishedWorkouts.filter(x=>x.workoutId!=='actual-recovery-0')};
     assert.equal((await reviewContinuousRenewal(missing,request)).detail.review.detail.reason,'RECOVERY_EXACT_REPLAY_REQUIRED');
     const applied=await accept(w,d.review);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
     w=applied.workspace;assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
@@ -341,8 +352,11 @@ for(const mode of [false,true,'amplifier','sequential','superset','native'])test
         const appliedRestore=await accept(w,restoration.review);
         assert.equal(appliedRestore.status,'operation_applied_for_persistence',JSON.stringify(appliedRestore));
         w=appliedRestore.workspace;if(native)await verifyNative('review_productive_restoration');finish(3,false);
-        if(native){assert.deepEqual(w.finishedWorkouts.slice(0,2),before.finishedWorkouts);assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
-            console.log('NATIVE_RECOVERY_RECONSTRUCTION',JSON.stringify({actualWorkouts:4,workingSets:[8,8,4,8],bothDecisions:true,optimize:true,refresh:true,screenCommands:true,missingActualRefused:true,alteredConstraintsRefused:true,immutableHistory:true}));}
+        if(native){assert.deepEqual(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+            if(rolling){assert.equal(w.finishedWorkouts.length,106);assert.deepEqual(w.plans[0].archivedBlocks[0].weeks,before.plans[0].weeks);
+                assert.equal(w.plans[0].weeks.length,2);assert.deepEqual(planWeekHistory(w.plans[0]).slice(-4).map(x=>x.audit.workingSets),[8,8,4,8]);
+                console.log('ROLLING_NATIVE_RECOVERY_RECONSTRUCTION',JSON.stringify({actualWorkouts:106,archivedWeeks:104,activeWeeks:2,workingSets:[8,8,4,8],bothDecisions:true,exactArchive:true,crossArchiveEvidence:true,layoutTamperRefused:true,lockedScopeRefused:true,optimize:true,refresh:true,screenCommands:true,missingActualRefused:true,alteredConstraintsRefused:true,immutableHistory:true}));}
+            else console.log('NATIVE_RECOVERY_RECONSTRUCTION',JSON.stringify({actualWorkouts:4,workingSets:[8,8,4,8],bothDecisions:true,optimize:true,refresh:true,screenCommands:true,missingActualRefused:true,alteredConstraintsRefused:true,immutableHistory:true}));}
         assert.equal(w.plans[0].weeks.at(-1).status,'completed');
         if(superset)console.log('SUPERSET_COACH_RECOVERY_RESTORATION',JSON.stringify({sets:w.plans[0].weeks.map(w=>w.audit.workingSets),sessions:w.finishedWorkouts.length,receipts:w.coachingReceipts.length,rounds:[4,4,2,4]}));
         if(sequential)console.log('SEQUENTIAL_COACH_RECOVERY_RESTORATION',JSON.stringify({sets:w.plans[0].weeks.map(w=>w.audit.workingSets),sessions:w.finishedWorkouts.length,receipts:w.coachingReceipts.length,group:restored.sessions[0].executionGroups[0]}));

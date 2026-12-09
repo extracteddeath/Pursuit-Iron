@@ -61,8 +61,12 @@ export function validatePlanHistory(plan){
         const recovery=w.coachRecoveryDecision;
         if(recovery!==undefined){
             const prior=history.slice(i-2,i),restoring=recovery?.action==='review_productive_restoration',native=recovery?.nativeReplay;
+            const layoutStart=native?.sourceActiveFirstWeekId===undefined?null:history.findIndex(p=>p.id===native.sourceActiveFirstWeekId);
             if(native!==undefined&&(!native||!['review_recovery_week','review_productive_restoration'].includes(recovery.action)||
-                Object.keys(native).sort().join(',')!=='constraintsFingerprint,sourcePlanRevision,sourceRecipeFingerprint'||
+                !['constraintsFingerprint,sourcePlanRevision,sourceRecipeFingerprint','constraintsFingerprint,sourceActiveFirstWeekId,sourceHistoryLayoutFingerprint,sourcePlanRevision,sourceRecipeFingerprint'].includes(Object.keys(native).sort().join(','))||
+                (layoutStart!==null&&(layoutStart<0||layoutStart>=i||i-layoutStart>ACTIVE_WEEK_LIMIT||
+                    history[layoutStart].weekInBlock!==1||! /^[0-9a-f]{64}$/.test(native.sourceHistoryLayoutFingerprint)))||
+                (layoutStart===null&&native.sourceHistoryLayoutFingerprint!==undefined)||
                 !int(native.sourcePlanRevision,1,plan.revision)||! /^[0-9a-f]{64}$/.test(native.sourceRecipeFingerprint)||
                 ! /^[0-9a-f]{64}$/.test(native.constraintsFingerprint)))return false;
             if(!plan.continuous||i<2||w.weekInBlock!==1||!recovery||w.coachPhaseDecision!==undefined||

@@ -611,6 +611,31 @@ export async function runBrowserWorkspacePilot(){
                 await wait(()=>!host.querySelector('[data-share-code]'),'prepared download discarded');
                 check(input.value===shared.code&&same(final,await store.read()),'discard preserves independent draft and workspace');
                 shareFileEvidence={actualBlob:true,exactCode:true,existingDraftProtected:true,explicitCopy:true,discard:true,noImport:true,readOnly:true};
+                const fileField=host.querySelector('[data-share-file-input]');
+                check(fileField.disabled,'existing import draft prevents file selection');
+                setField(input,'');
+                await wait(()=>!fileField.disabled,'empty draft allows file selection');
+                const chooseFile=(text,name='program.txt')=>{
+                    const dt=new DataTransfer();dt.items.add(new File([text],name,{type:'text/plain'}));
+                    fileField.files=dt.files;fileField.dispatchEvent(new Event('change',{bubbles:true}));
+                };
+                chooseFile('not a share code');
+                await wait(()=>host.querySelector('[data-share-file-error]')&&!host.querySelector('[data-share-file-staged]'),'invalid file refused');
+                check(input.value===''&&same(final,await store.read()),'invalid file does not mutate draft or workspace');
+                chooseFile(await blob.text());
+                await wait(()=>host.querySelector('[data-share-file-staged]'),'actual valid file staged');
+                check(input.value===''&&!host.querySelector('[data-share-import-review]'),'file staged without automatic copy or import');
+                (await wait(()=>button('Discard selected file'),'discard selected file')).click();
+                await wait(()=>!host.querySelector('[data-share-file-staged]'),'selected file discarded');
+                chooseFile(await blob.text());
+                await wait(()=>host.querySelector('[data-share-file-staged]'),'stage actual exported file again');
+                setField(input,'independent draft');
+                await wait(()=>[...host.querySelectorAll('button')].some(e=>e.textContent==='Use file in empty import draft'&&e.disabled),'staged file cannot overwrite new draft');
+                setField(input,'');
+                (await wait(()=>button('Use file in empty import draft'),'explicit file transfer')).click();
+                await wait(()=>input.value===shared.code&&!host.querySelector('[data-share-file-staged]'),'exact file bytes copied into draft');
+                check(!host.querySelector('[data-share-import-review]')&&same(final,await store.read()),'file transfer never imports or modifies training');
+                shareFileEvidence.fileIntake={actualFile:true,invalidRefused:true,staged:true,discard:true,draftProtected:true,exactCode:true,noImport:true,readOnly:true};
             }finally{root.unmount();host.remove();}
         }
         const shareReview=await shareSession.reviewProgramShare({workspaceRevision:final.revision,

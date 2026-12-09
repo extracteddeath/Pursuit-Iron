@@ -1903,6 +1903,28 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
     const [includeWarmups,setIncludeWarmups]=useState(true),[minutes,setMinutes]=useState(60),[review,setReview]=useState(null);
     const exact=review?.proposal.workspaceRevision===revision,cycle=/^PI[45]-/.test(code.trim());
     const currentExport=exported?.revision===revision?exported:null;
+    const [shareFile,setShareFile]=useState(null),[fileReading,setFileReading]=useState(false),[shareFileError,setShareFileError]=useState('');
+    const fileGeneration=useRef(0);
+    useEffect(()=>{fileGeneration.current++;setShareFile(null);setShareFileError('');setFileReading(false);return ()=>{fileGeneration.current++;};},[revision,screen.selectionLocked]);
+    const stagedFile=shareFile?.revision===revision?shareFile:null;
+    const readShareFile=async event=>{
+        const file=event.target.files?.[0];event.target.value='';
+        const request=++fileGeneration.current;
+        setShareFile(null);setShareFileError('');
+        if(!file||locked||fileReading||code.trim()||review)return;
+        // Covers the largest supported PI4/PI5 base64 envelope; the controller
+        // still owns format, checksum, eligibility and prescription validation.
+        if(file.size<1||file.size>Math.ceil(1000000*4/3)+100){setShareFileError('Share file is empty or too large.');return;}
+        setFileReading(true);
+        try{
+            const text=await file.text();
+            if(request!==fileGeneration.current)return;
+            const candidate=text.trim();
+            if(!/^PI[2345]-[^\\s]+$/i.test(candidate)){setShareFileError('This file does not contain a single supported program share code.');return;}
+            setShareFile({revision,code:candidate});
+        }catch{if(request===fileGeneration.current)setShareFileError('Could not read the program share file.');}
+        finally{if(request===fileGeneration.current)setFileReading(false);}
+    };
     const change=(setter,value)=>{setter(value);setReview(null);};
     const toggle=(title,value,setter)=>h('label',null,h(UiField,{type:'checkbox',checked:value,disabled:locked,onChange:e=>change(setter,e.target.checked)}),title);
     return h('div',{'data-program-sharing':true},
@@ -1922,13 +1944,21 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
                     h('label',null,'Share code',h(UiField,{as:'textarea',value:currentExport.code,readOnly:true,rows:5})),
                     action('Copy share code',async()=>{try{await navigator.clipboard.writeText(currentExport.code);}catch{/* Select and copy the visible code manually. */}},busy),
                     h(BackupDownload,{bytes:currentExport.code,name:'pursuit-iron-program.txt',caption:'Download program code',mediaType:'text/plain',actionVariant:'tonal'}),
-                    action('Use code in empty import draft',()=>change(setCode,currentExport.code),locked||!!code.trim()||!!review,'text'),
+                    action('Use code in empty import draft',()=>change(setCode,currentExport.code),locked||fileReading||!!code.trim()||!!review,'text'),
                     action('Discard prepared share',()=>setExported(null),busy,'text'),
                     h('p',null,'The text file contains only the prepared prescription share code. You can copy it into an import draft, but import still requires a separate equipment and prescription review.'))):
                 h('p',null,'Select a training plan to export.'))),
         section('Import a shared program',h('div',null,
             h('p',null,'Import creates a separate plan with flexible scheduling. Review equipment and duration. Loads require independent calibration.'),
             h('label',null,'Share code',h(UiField,{as:'textarea',value:code,disabled:locked,rows:5,'data-share-import-code':true,onChange:e=>change(setCode,e.target.value)})),
+            h('label',null,'Open program share text file',h(UiField,{type:'file',accept:'.txt,text/plain',disabled:locked||fileReading||!!code.trim()||!!review,'data-share-file-input':true,onChange:readShareFile})),
+            h('p',{className:'wpb-rewrite-support'},'Choose a text file only when the import draft is empty. File loading does not validate or import a program.'),
+            fileReading&&h('p',{role:'status'},'Reading local share file…'),
+            shareFileError&&h('p',{role:'status','data-share-file-error':true},shareFileError),
+            stagedFile&&h('div',{'data-share-file-staged':true},
+                h('p',null,'Share code ready to copy into the import draft. A separate review is required.'),
+                action('Use file in empty import draft',()=>{change(setCode,stagedFile.code);setShareFile(null);},locked||fileReading||!!code.trim()||!!review,'tonal'),
+                action('Discard selected file',()=>setShareFile(null),locked||fileReading,'text')),
             /^PI2-/i.test(code.trim())&&h('p',null,'Legacy PI2 shares require a separate mapping review.'),
             !cycle&&h('label',null,'Repeat shared week',h(UiField,{type:'number',min:1,max:16,value:repeatWeeks,disabled:locked,onChange:e=>change(setRepeatWeeks,Number(e.target.value))})),
             h('h4',null,'Available equipment'),
@@ -1940,7 +1970,7 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
             action('Review shared program',()=>run(()=>session.reviewProgramShare({workspaceRevision:revision,code,repeatWeeks,equipment,
                 allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds:minutes*60}),result=>{
                 setReview(result.status==='operation_review'?result:null);
-            }),locked||!/^PI[345]-/.test(code.trim())||!Number.isSafeInteger(minutes)||minutes<5||minutes>240||!cycle&&(!Number.isSafeInteger(repeatWeeks)||repeatWeeks<1||repeatWeeks>16)),
+            }),locked||fileReading||!/^PI[345]-/.test(code.trim())||!Number.isSafeInteger(minutes)||minutes<5||minutes>240||!cycle&&(!Number.isSafeInteger(repeatWeeks)||repeatWeeks<1||repeatWeeks>16)),
             exact&&h('div',{'data-share-import-review':true},
                 h('h4',null,review.proposal.plan.name??'Shared program'),
                 h('p',null,review.proposal.plan.weeks.length+' weeks · independent load calibration required'),

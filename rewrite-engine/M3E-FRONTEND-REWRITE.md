@@ -1003,3 +1003,7 @@ Expose seven independently reviewed primary-lift loading protocols through Lifts
 
 ### Mounted staged GZCLP candidate
 Add a separately isolated constructed 5/6/10/5-set stage 1→2→3→1 sequence. Use actual logged hard rep misses on the final stage-one and stage-two sets, difficult completed singles (not zero-rep fabrication) for stage three, and a conservative explicit 85 lb reset from 100 lb. Review each saved stage in the actual Program UI with exact registered stock, receipts, forecasts, cancel/commit/undo/reapply and final completed cold replay. Preserve prior six protocol journeys. Exact-head acceptance pending.
+
+
+### Mounted finite authoring candidate
+Expose exact per-set percentage, reps, reserve and optional rep-out disclosure in the actual creation review. Exercise ordinary editable builder draft selection and remount, incompatible two-week 5/3/1 refusal, four-week audited canonical construction, cancel and commit, saved automatic recipe, registered equipment, missing-basis refusal, reviewed initial basis with all four forecasts, actual next workout issuance and cold replay in an isolated workspace. No production or personal training mutation. Exact-head browser acceptance pending.

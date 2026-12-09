@@ -811,7 +811,14 @@ function ReviewedWeekRoster({week,plan}){
                     h('p',{'data-reviewed-core':true},[e.sets+' working sets',band,Number.isFinite(p.rir)?p.rir+' RIR':null,
                         Number.isFinite(p.restSeconds)?p.restSeconds+'s rest':null,p.progressionMethod?label(p.progressionMethod):null].filter(Boolean).join(' · ')),
                     p.strengthScheme&&h('p',null,'Top/back-off scheme · '+p.strengthScheme.rows.map(r=>label(r.kind)+' '+r.reps.join('–')+' reps @ '+r.rir+' RIR').join(' · ')),
-                    p.percentageProtocol&&h('p',null,'Reviewed percentage prescription · '+label(p.percentageProtocol.scheme)),
+                    p.percentageProtocol&&h('div',{'data-reviewed-percentage-protocol':p.percentageProtocol.scheme},
+                        h('p',null,'Reviewed percentage prescription · '+(BUILDER_PERCENTAGE_OPTIONS.find(x=>x.scheme===p.percentageProtocol.scheme)?.label??label(p.percentageProtocol.scheme))+
+                            ' · '+label(p.percentageProtocol.basisKind)+(p.percentageProtocol.deload?' · Deload':'')+
+                            (p.percentageProtocol.stage?' · Stage '+p.percentageProtocol.stage:'')),
+                        h('ol',null,p.percentageProtocol.rows.map(t=>h('li',{key:t.position,'data-reviewed-percentage-position':t.position,
+                            'data-reviewed-percentage-permille':t.permille,'data-reviewed-percentage-reps':t.reps,'data-reviewed-percentage-rir':t.rir},
+                            (t.permille/10)+'% · '+t.reps+' reps · '+t.rir+' RIR'+(t.amrap?' · Optional extra reps with reserve':'')))),
+                        h('p',null,'Exact weights require a separate reviewed basis and registered equipment.')),
                     p.advancedTechnique&&h('p',null,'Optional '+label(p.advancedTechnique.type)+' after the eligible final actual working set.'),
                     p.repFlex&&h('p',null,'Temporary rep bridges permitted within '+p.repFlex.min+'–'+p.repFlex.max+' reps when verified equipment and capacity support them.'));
             })),

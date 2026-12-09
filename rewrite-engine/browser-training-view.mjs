@@ -4250,7 +4250,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         onEquipment:pendingWorking&&!issued?.liveAddition?()=>openWorkoutEquipment(row.identity.slotId):null,
                         onRoster:rosterChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_roster',rosterChange}))}),
                     firstSlot&&h(WorkoutExerciseContext,{exerciseId:id,issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
-                    firstSlot&&h(OriginalWorkoutTools,{disabled:busy,labeled:false,tools:[
+                    firstSlot&&h(OriginalWorkoutTools,{disabled:busy,labeled:true,tools:[
                         {k:'warm',label:'Warm-up',icon:Flame,active:active.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='warmup'),disabled:!warmupContext||!warmupStock?.loads?.length,unavailableReason:'Only unstarted ordinary exercises with verified stock support added warm-ups',on:()=>setWarmupEditor({workoutId:active.workoutId,slotId:row.identity.slotId})},
                         {k:'pin',label:notes.length?'Edit pinned note':'Exercise notes',shortLabel:'Notes',icon:Pin,hasNote:notes.length>0,on:()=>openWorkoutNotes(active.workoutId,id)},
                         {k:'session-note',label:'Session note',shortLabel:'Session note',icon:Pencil,on:()=>openWorkoutNotes(active.workoutId)},

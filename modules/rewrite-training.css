@@ -634,10 +634,12 @@
   .wpb-m3-actual-steppers>p{padding-inline:4px}
 }
 
-/* Original icon-only rail and set-number disclosure: preserve accessible
-   names and actual nonoverlapping hit rectangles, not oversized cards. */
+/* User-approved labeled icon rail and original set-number disclosure.
+   Keep compact spacing and true nonoverlapping 48px hit targets. */
 #root .wpb .wpb-m3-workout-logger .wpb-workout-tools{display:flex;align-items:center;gap:4px!important;margin:4px 8px!important;padding:0!important;overflow-x:auto;max-width:calc(100% - 16px)}
-#root .wpb .wpb-m3-workout-logger .wpb-workout-tools .wpb-workout-tool{box-sizing:border-box;flex:0 0 48px;width:48px;min-width:48px;height:48px;min-height:48px;padding:0!important;justify-content:center;align-items:center}
+#root .wpb .wpb-m3-workout-logger .wpb-workout-tools .wpb-workout-tool{box-sizing:border-box;min-width:48px;min-height:48px;justify-content:center;align-items:center}
+#root .wpb .wpb-m3-workout-logger .wpb-workout-tools.wpb-m3-labeled-tools .wpb-workout-tool{flex:0 0 auto;width:auto;height:48px;padding:3px 6px!important;gap:3px;white-space:nowrap}
+#root .wpb .wpb-m3-workout-logger .wpb-m3-tool-label{font-size:var(--pi-m3-type-label-small-size,11px);line-height:1.2}
 #root .wpb .wpb-m3-workout-logger .wpb-m3-set-options[hidden]{display:none}
 .wpb-m3-set-number{display:flex;align-items:center;justify-content:center;gap:0}
 #root .wpb .wpb-rewrite-workout-progress progress{height:4px}

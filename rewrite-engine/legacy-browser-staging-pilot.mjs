@@ -883,7 +883,7 @@ try{
                     return {flat:parseFloat(css.borderRadius)===0&&parseFloat(css.paddingInlineStart)===0,
                         full:Math.abs(row.getBoundingClientRect().width-wrap.getBoundingClientRect().width)<1&&
                             Math.abs(row.getBoundingClientRect().width-row.closest('.wpb-rewrite-training').clientWidth)<1,
-                        labels:tools.length>0&&tools.every(b=>b.getAttribute('aria-label')?.trim()&&b.getBoundingClientRect().height>=48&&b.getBoundingClientRect().width>=48),
+                        labels:tools.length>0&&tools.every(b=>b.getAttribute('aria-label')?.trim()&&b.querySelector('.wpb-m3-tool-label')?.innerText.trim()&&b.getBoundingClientRect().height>=48&&b.getBoundingClientRect().width>=48),
                         history:!!document.querySelector('[data-workout-slot]:not([hidden]) [data-workout-exercise-heading] [data-workout-tool="history"]')};
                 });
                 assert.deepEqual(anatomy,{flat:true,full:true,labels:true,history:true});
@@ -891,6 +891,7 @@ try{
                     document.querySelector('[data-workout-slot]:not([hidden]) [data-active="1"] input[name="rir"]')?.getBoundingClientRect().height===0);
                 assert.ok(noRedundantRir,'no redundant visible RIR box or target badge');
                 console.log('M3E_ORIGINAL_FULL_PANE',JSON.stringify({fullPane:true,originalProgressLink:true,noRedundantRir:true,exactDisclosure:true}));
+                console.log('M3E_LABELED_WORKOUT_TOOLS',JSON.stringify({visibleLabels:anatomy.labels,minimumTouch:48}));
                 const heading='[data-workout-slot]:not([hidden]) [data-workout-exercise-heading]';
                 const headingGeometry=await page.evaluate(selector=>Array.from(document.querySelectorAll(selector),b=>({kind:b.dataset.workoutTool,w:b.offsetWidth,h:b.offsetHeight})),heading+' .wpb-m3-heading-action');
                 assert.deepEqual(headingGeometry.map(b=>b.kind),['info','history','skip-exercise']);

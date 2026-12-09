@@ -12,7 +12,7 @@ import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery,reviewScheduledRestAlert,reviewFinishedReceiptRepair,applyFinishedReceiptRepair} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery,reviewScheduledRestAlert,reviewFinishedReceiptRepair,applyFinishedReceiptRepair,reviewScheduledLiveSetAddition} from './scheduled-workout.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
 
 const exercise=(slotId,exerciseId)=>({slotId,exerciseId,sets:3,activeSeconds:35,setupSeconds:45,
@@ -2514,4 +2514,16 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     console.log('PLANNED_CUSTOM_CONTINUOUS_PAIR_RECOVERY_ACCEPTANCE',JSON.stringify(continuousPairRecoveryEvidence));
     console.log('PLANNED_CUSTOM_RENEWED_RECONSTRUCTION_ACCEPTANCE',JSON.stringify(renewedPersonalReconstructionEvidence));
 
+});
+
+
+test('supplemental set preview refuses stale and unaudited ordinary sessions without mutating history',()=>{
+    const initial=setup(),w=startScheduledWorkout(initial,startReq(initial)).workspace;
+    const before=structuredClone(w),q={expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision,choice:{slotId:'upper:curl'}};
+    assert.equal(reviewScheduledLiveSetAddition(w,{...q,expectedWorkspaceRevision:w.revision-1}).reason,'WORKOUT_VIEW_STALE');
+    assert.equal(reviewScheduledLiveSetAddition(w,{...q,expectedRevision:w.activeWorkout.revision+1}).reason,'WORKOUT_VIEW_STALE');
+    const result=reviewScheduledLiveSetAddition(w,q);
+    assert.equal(result.status,'training_unresolved');
+    assert.ok(!result.target&&!result.audit);
+    assert.deepEqual(w,before);
 });

@@ -68,6 +68,29 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('LIBRARY_PREVIEW_STALE_OR_ACTIVE');
             return {status:'library_plan_ready',workspaceRevision,planId,plan:result.plan,nextSession:result.nextSession};
         }),
+        readInitialPercentageOptions:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.readInitialPercentageOptions({workspaceRevision,planId:current.selectedPlanId});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId?result:refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+        }),
+        reviewInitialPercentageBasis:({workspaceRevision,scopeId,gymId,equipmentInstanceId,attachmentId,load}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.reviewInitialPercentageBasis({workspaceRevision,planId:current.selectedPlanId,
+                scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf:clock().wallMs,basisRevision:'basis-'+newId()});
+            const after=await read();
+            if(after.workspaceRevision!==workspaceRevision||after.selectedPlanId!==current.selectedPlanId)return refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+            if(result.status==='operation_review'){
+                const {initialPercentageForecast,...canonical}=result;
+                planReview={review:structuredClone(canonical),id:newId()};
+            }
+            return result;
+        }),
         readPeakForecast:({workspaceRevision,forecast}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)

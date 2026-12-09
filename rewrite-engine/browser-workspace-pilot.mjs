@@ -3635,6 +3635,102 @@ export async function runBrowserWorkspacePilot(){
             }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('peak fork cleanup blocked'));});}
             check(same(bw,await store.read()),'peak event fork retains original workspace');
         }
+        // Actual initial percentage basis review in an independent
+        // disposable store. No changes to the existing peak or main fixture.
+        {
+            const {REWRITE_WORKSPACE_DB}=await import('./browser-workspace-store.mjs'),dbName=REWRITE_WORKSPACE_DB+'-initial-percentage-ui';
+            const raw=JSON.stringify({schemaVersion:1,workspace:structuredClone(bw),fingerprint:await fingerprint(bw)});
+            await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
+                req.onupgradeneeded=()=>req.result.createObjectStore('workspace');req.onerror=()=>reject(req.error);
+                req.onsuccess=()=>{const db=req.result,tx=db.transaction('workspace','readwrite');
+                    tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};tx.objectStore('workspace').put(raw,'current');};});
+            const openFork=()=>openBrowserWorkspaceStore({indexedDB:{open:(name,version)=>indexedDB.open(dbName,version)},ownership:owner});
+            let fork=await openFork();const pc=createBrowserTrainingController(fork);
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=Date.now()+15000;while(Date.now()<until){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-3500));};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            try{
+                const construction=structuredClone(barConstruction),phase=construction.input.phases[0];
+                construction.preferences.name='Individual percentage fixture';phase.id='percentage';phase.phase='strength_accumulation';phase.weeks=4;
+                Object.assign(phase.visits[0],{id:'percentage:bench',role:'primary_strength',restSeconds:240,
+                    percentage:{scheme:'531',tier:'t1'},loadingMode:'external_load',
+                    progressionSelection:{status:'method_selected',method:'double',source:'auto',reason:'BROWSER_PERCENTAGE_FIXTURE'}});
+                const made=await pc.reviewPlan({operation:'create_program',expectedWorkspaceRevision:bw.revision,targetPolicyVersion:'rewrite-v1',
+                    newPlanId:'browser-initial-percentage',preferences:construction.preferences,construction,calendar:{},recordConstructionRecipe:true});
+                check(made.status==='operation_review','initial percentage constructed fixture '+JSON.stringify(made).slice(0,2500));
+                check((await pc.acceptPlan(made,{accepted:true,fingerprint:made.approvalFingerprint},'percentage-fixture-create')).status==='transaction_committed','percentage fixture saved');
+                let w=await fork.read();
+                const gymId='percentage-basis-gym',equipmentInstanceId='percentage-basis-bench',attachmentId='none',
+                    inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5};
+                const gym={id:gymId,label:'Percentage verified stock',active:true,equipment:['barbell','bench','rack'],
+                    stocks:[{id:'percentage-stock',label:'Half-pound stock',inventory}],movements:[{exerciseId:'barbell_bench',
+                        defaultId:equipmentInstanceId,variants:[{id:equipmentInstanceId,label:'Percentage bench',active:true,stockId:'percentage-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]}]};
+                const gymRequest={operationId:'percentage-register',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
+                    defaultGymId:w.gymRegistry.defaultGymId,gyms:[...w.gymRegistry.gyms,gym]};
+                const gymReview=await pc.reviewGyms(gymRequest);
+                check(gymReview.status==='gym_registry_review','percentage stock review');
+                check((await pc.saveGyms({request:gymRequest,review:gymReview,approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}})).status==='gym_registry_update_ready','percentage stock committed');
+                let serial=0;const ui=createTrainingScreenSession(pc,{today:()=>barDay,clock:()=>barClock,newId:()=> 'percentage-ui-'+(++serial)});
+                await ui.select('browser-initial-percentage');const before=await fork.read(),plan=before.plans.find(p=>p.id==='browser-initial-percentage');
+                const options=await ui.readInitialPercentageOptions({workspaceRevision:before.revision});
+                check(options.status==='initial_percentage_options_ready'&&options.scopes.length===1&&same(before,await fork.read()),'exact percentage discovery read only');
+                const scope=options.scopes[0],binding=scope.bindings.find(b=>b.gymId===gymId);
+                check(binding?.equipmentInstanceId===equipmentInstanceId&&binding.unit==='lb','registered exact percentage binding');
+                const args={workspaceRevision:before.revision,scopeId:scope.id,gymId,equipmentInstanceId,attachmentId,load:100};
+                check((await ui.reviewInitialPercentageBasis({...args,gymId:'missing-gym'})).reason==='EXACT_PERCENTAGE_STOCK_REQUIRED'&&
+                    (await ui.reviewInitialPercentageBasis({...args,workspaceRevision:before.revision-1})).reason==='PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE'&&same(before,await fork.read()),'invalid and stale percentage requests refused');
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                const fill=async()=>{
+                    (await wait(()=>button('Load initial basis options'),'load percentage options')).click();
+                    const select=await wait(()=>host.querySelector('[data-percentage-scope]'),'actual scope selection');select.value=scope.id;select.dispatchEvent(new Event('change',{bubbles:true}));
+                    const stock=await wait(()=>host.querySelector('[data-percentage-binding]'),'actual stock selection');stock.value=binding.id;stock.dispatchEvent(new Event('change',{bubbles:true}));
+                    const field=await wait(()=>host.querySelector('[data-percentage-load]'),'actual percentage basis input');
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'100');field.dispatchEvent(new Event('input',{bubbles:true}));
+                    (await wait(()=>button('Review initial percentage basis'),'review initial basis')).click();
+                    return wait(()=>host.querySelector('[data-initial-percentage-review]'),'mounted exact percentage review');
+                };
+                const panel=await fill();
+                const {reviewProtocolLoads}=await import('./percentage-prescription.mjs');
+                const identity={exerciseId:'barbell_bench',slotId:scope.slotId,gymId,equipmentInstanceId,attachmentId};
+                const displayed=[...panel.querySelectorAll('[data-percentage-forecast-week]')];
+                check(displayed.length===4&&Number(panel.querySelector('[data-reviewed-percentage-basis]').dataset.reviewedPercentageBasis)===100&&
+                    panel.textContent.includes('Percentage verified stock')&&panel.textContent.includes('Percentage bench')&&same(before,await fork.read()),'exact mounted four-week percentage disclosure');
+                const expectedBasis={approved:true,planId:plan.id,blockId:scope.blockId,kind:scope.basisKind,identity,revision:'expected-basis',
+                    approvedAt:barWall,load:100,unit:'lb'};
+                const expected=plan.weeks.map(week=>reviewProtocolLoads({protocol:week.sessions[0].exercises[0].prescription.percentageProtocol,basis:expectedBasis,
+                    identity,planId:plan.id,inventory,asOf:barWall}));
+                check(expected.every(r=>r.status==='progression_review')&&displayed.every((el,i)=>same([...el.querySelectorAll('[data-percentage-forecast-load]')].map(e=>Number(e.dataset.percentageForecastLoad)),expected[i].targets.map(t=>t.load))),'exact canonical stock forecasts');
+                check((await ui.acceptPlanSettings({accepted:true,fingerprint:'wrong'})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(before,await fork.read()),'incorrect basis approval refused');
+                (await wait(()=>button('Cancel review'),'cancel percentage review')).click();
+                await wait(()=>!host.querySelector('[data-settings-review]'),'cancel closed');check(same(before,await fork.read()),'basis cancellation immutable');
+                (await wait(()=>button('Review initial percentage basis'),'re-review basis')).click();
+                (await wait(()=>button('Apply reviewed settings'),'apply basis')).click();
+                await wait(()=>host.querySelector('[data-saved-percentage-basis]')&&!host.querySelector('[data-settings-review]'),'actual basis saved');
+                const saved=await fork.read(),savedPlan=saved.plans.find(p=>p.id===plan.id),basis=savedPlan.trainingMaxBases[0];
+                check(basis.load===100&&same(basis.identity,identity)&&same(savedPlan.weeks,plan.weeks)&&same(savedPlan.calendar,plan.calendar)&&
+                    same(saved.finishedWorkouts,before.finishedWorkouts)&&same(saved.coachingReceipts,before.coachingReceipts),'basis only committed');
+                (await wait(()=>button('Undo last settings change'),'undo basis')).click();
+                await wait(()=>!host.querySelector('[data-saved-percentage-basis]')&&!button('Undo last settings change'),'basis undone');
+                const undone=await fork.read(),undonePlan=undone.plans.find(p=>p.id===plan.id);
+                check(same(undonePlan.weeks,plan.weeks)&&same(undonePlan.calendar,plan.calendar)&&same(undonePlan.trainingMaxBases,plan.trainingMaxBases)&&
+                    same(undone.finishedWorkouts,before.finishedWorkouts),'exact basis undo');
+                await fill();(await wait(()=>button('Apply reviewed settings'),'reapply basis')).click();
+                await wait(()=>host.querySelector('[data-saved-percentage-basis]')&&!host.querySelector('[data-settings-review]'),'basis reapplied');
+                w=await fork.read();const issuedPlan=w.plans.find(p=>p.id===plan.id),next=calendarToday(issuedPlan,barDay).next;
+                const start=await pc.reviewStart({expectedWorkspaceRevision:w.revision,expectedPlanRevision:issuedPlan.revision,
+                    planId:plan.id,sessionId:next.id,workoutId:'percentage-basis-workout',today:barDay,issuedAt:barWall,
+                    equipment:[{slotId:scope.slotId,gymId,equipmentInstanceId,attachmentId,inventory}]});
+                check(start.status==='workout_start_review'&&same(start.rows.filter(r=>r.kind==='working').map(r=>r.target.load),expected[0].targets.map(t=>t.load))&&same(w,await fork.read()),'registered basis exact workout preview '+JSON.stringify(start).slice(0,2200));
+                check((await pc.start(start.request)).status==='training_ready','actual registered basis issuance');
+                const issued=await fork.read();fork.close();fork=await openFork();
+                check(same(issued,await fork.read())&&same(issued.finishedWorkouts,before.finishedWorkouts)&&same(issued.coachingReceipts,before.coachingReceipts),'basis and issuance cold replay');
+                console.log('M3E_INITIAL_PERCENTAGE_BASIS',JSON.stringify({actual:true,canonicalForecasts:4,stock:true,invalidRefused:true,staleRefused:true,wrongApprovalRefused:true,
+                    cancel:true,commit:true,undo:true,actualIssuance:true,coldReplay:true,historyUnchanged:true}));
+            }finally{root.unmount();host.remove();fork.close();await new Promise((resolve,reject)=>{const req=indexedDB.deleteDatabase(dbName);
+                req.onsuccess=()=>resolve();req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('percentage fork cleanup blocked'));});}
+            check(same(bw,await store.read()),'initial percentage fork retains original workspace');
+        }
         const bs={expectedWorkspaceRevision:bw.revision,expectedPlanRevision:bp.revision,planId:bp.id,sessionId:bn.id,today:barDay,
             workoutId:'physical-bar-workout',issuedAt:barWall,equipment:[{...bb.binding,calibrationLoad:95}],clockSample:barClock};
         const bpreview=await controller.reviewStart(bs);check(bpreview.status==='workout_start_review'&&same(bw,await store.read()),'physical bar issuance review');

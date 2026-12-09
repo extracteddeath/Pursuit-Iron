@@ -3166,6 +3166,45 @@ function IndividualScheduleEditor({view,busy,onReview}){
             strict&&h('label',null,'Restore on date',h(UiField,{type:'date',required:true,min:calendar.today,value:restoreDate,disabled:busy,'data-skipped-restore-date':true,onChange:e=>setRestoreDate(e.target.value)})),
             action('Review skipped workout restoration',undefined,busy||!restoreId||strict&&!validDate(restoreDate),'tonal',{type:'submit'})));
 }
+function hasPercentagePlan(plan){
+    return !!plan&&(!!plan.trainingMaxBases?.length||plan.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol))));
+}
+function InitialPercentageBasisPanel({plan,busy,onLoad,onReview}){
+    const [options,setOptions]=useState(null),[scopeId,setScopeId]=useState(''),[bindingId,setBindingId]=useState(''),[load,setLoad]=useState('');
+    const scope=options?.scopes?.find(x=>x.id===scopeId),binding=scope?.bindings.find(x=>x.id===bindingId);
+    const ready=!!binding&&load.trim()!==''&&Number.isFinite(Number(load))&&Number(load)>0;
+    return h('div',{'data-initial-percentage-panel':true},
+        h('p',null,'Percentage prescriptions use an explicitly approved load basis for the exact lift, block and equipment. A basis is not a logged lift or an estimated maximum.'),
+        (plan.trainingMaxBases??[]).map(b=>h('div',{key:b.blockId+':'+b.identity.slotId,'data-saved-percentage-basis':b.identity.slotId,'data-basis-load':b.load},
+            h('strong',null,planExerciseName(plan,b.identity.exerciseId)+' · '+label(b.kind)+' '+b.load+' '+b.unit),
+            h('p',null,b.blockId+' · '+b.identity.gymId+' · '+b.identity.equipmentInstanceId+' · '+b.identity.attachmentId))),
+        h('p',{className:'wpb-rewrite-support'},'Only unissued individual initial blocks are available here. Shared bases, later-block advancement and equipment rebinding require their own reviewed operations.'),
+        action('Load initial basis options',()=>onLoad(result=>{setOptions(result);setScopeId('');setBindingId('');setLoad('');}),busy,'tonal'),
+        options?.status==='initial_percentage_options_ready'&&h('div',{'data-initial-percentage-options':true},
+            !options.scopes.length?h('p',null,'No unissued individual initial percentage block is available.'):
+                h('form',{onSubmit:e=>{e.preventDefault();if(ready)onReview({scopeId,gymId:binding.gymId,equipmentInstanceId:binding.equipmentInstanceId,attachmentId:binding.attachmentId,load:Number(load)});}},
+                    h('label',null,'Lift and block',h(UiField,{as:'select',value:scopeId,disabled:busy,'data-percentage-scope':true,onChange:e=>{setScopeId(e.target.value);setBindingId('');setLoad('');}},
+                        h('option',{value:''},'Choose lift and block'),options.scopes.map(x=>h('option',{key:x.id,value:x.id},planExerciseName(plan,x.exerciseId)+' · '+label(x.scheme)+' · Weeks '+x.firstWeek+'–'+x.lastWeek)))),
+                    scope&&h('label',null,'Registered equipment',h(UiField,{as:'select',value:bindingId,disabled:busy,'data-percentage-binding':true,onChange:e=>{setBindingId(e.target.value);setLoad('');}},
+                        h('option',{value:''},'Choose exact equipment'),scope.bindings.map(x=>h('option',{key:x.id,value:x.id},x.gymLabel+' · '+x.equipmentLabel+' · '+x.attachmentId+' · '+x.unit)))),
+                    scope&&!scope.bindings.length&&h('p',null,'No registered verified load stock for this lift. Configure your gym first.'),
+                    binding&&h('label',null,'Initial '+label(scope.basisKind)+' ('+binding.unit+')',h(UiField,{type:'number',min:.01,step:.01,inputMode:'decimal',required:true,
+                        value:load,disabled:busy,'data-percentage-load':true,onChange:e=>setLoad(e.target.value)})),
+                    action('Review initial percentage basis',undefined,busy||!ready,'tonal',{type:'submit'}))),
+        options&&options.status!=='initial_percentage_options_ready'&&h('p',{role:'status'},label(options.reason??'Registered equipment review unavailable')));
+}
+function InitialPercentageBasisReview({review,plan}){
+    const f=review.initialPercentageForecast,b=f?.basis;
+    if(!b)return null;
+    return h('div',{'data-initial-percentage-review':true},
+        h('h3',null,planExerciseName(plan,b.identity.exerciseId)+' · '+label(b.kind)),
+        h('p',{'data-reviewed-percentage-basis':b.load},b.load+' '+b.unit+' · '+f.gymLabel+' · '+f.equipmentLabel+' · '+b.identity.attachmentId),
+        h('p',null,'Forecasts use the registered load stock and exact saved protocol. Approval saves the basis only; it does not log sets, move dates or start a workout.'),
+        f.forecasts.map(w=>h('div',{key:w.weekId,'data-percentage-forecast-week':w.absoluteWeek},
+            h('h4',null,'Week '+w.absoluteWeek),
+            h('ul',null,w.targets.map((t,i)=>h('li',{key:i,'data-percentage-forecast-load':t.load,'data-percentage-forecast-permille':t.permille},
+                'Set '+(i+1)+' · '+t.load+' '+t.unit+' × '+t.reps+' · '+t.rir+' RIR · '+(t.permille/10)+'%'+(t.amrap?' · Optional rep-out':'')))))));
+}
 function PeakEventAssessment({assessment,plan}){
     if(!assessment||assessment.status!=='peak_event_review')return h('p',{role:'status'},'Event timing review unavailable: '+label(assessment?.reason??'No assessment'));
     const {event,lifts,conflicts}=assessment;
@@ -4397,6 +4436,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             ['management','Program management','Rename, Optimize, Refresh or copy',Settings2],
             ...(screen.hasArchivedLoadReference?[['archive','Original archived plan','Review archived restart options',HistoryIcon]]:[]),
             ...(finalRecovery?[['deload','Final deload','Review removal of the unissued recovery block',Clock]]:[]),
+            ...(hasPercentagePlan(v.plan)?[['percentage-basis','Percentage load basis','Review exact initial basis and stock forecasts',Target]]:[]),
             ...(v.plan.peakEvent||v.peakEventChoices?.length>0?[['peak-event','Peak event and taper','Event date, lifts and rest window',Target]]:[]),
             ['schedule','Training schedule','Availability and scheduling preferences',Clock]]:[]),
         ['create',hasBuilderDraft?'Resume plan draft':'Create training plan','Build a separate program or cycle',Target]
@@ -4657,6 +4697,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             action('Review final deload removal',()=>reviewSettings({kind:'remove_planned_deload',
                 deload:{blockId:lastPlanWeek.blockId,reason:'Athlete chose to remove the final deload'}}),
                 busy||!!active||!!visibleSettings,'tonal')),'deload'),
+        v&&managingProgram&&hasPercentagePlan(v.plan)&&section('Percentage load basis',h(InitialPercentageBasisPanel,{
+            key:v.plan.id+':'+v.plan.revision+':'+screen.workspaceRevision,plan:v.plan,busy:busy||!!active||!!visibleSettings,
+            onLoad:after=>run(()=>session.readInitialPercentageOptions({workspaceRevision:screen.workspaceRevision}),after),
+            onReview:values=>{setSettingsReview(null);return run(()=>session.reviewInitialPercentageBasis({workspaceRevision:screen.workspaceRevision,...values}),result=>{
+                if(result.status==='operation_review')setSettingsReview(result);
+            });}}),'percentage-basis'),
         v&&managingProgram&&(v.plan.peakEvent||v.peakEventChoices?.length>0)&&section('Peak event and taper',h(PeakEventEditor,{
             key:v.plan.id+':'+v.plan.revision+':'+screen.workspaceRevision+':'+v.calendar.today,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings,
             onForecast:(forecast,after)=>run(()=>session.readPeakForecast({workspaceRevision:screen.workspaceRevision,forecast}),after),
@@ -4786,6 +4832,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             workoutReviewPreferences?h('div',{'data-workout-permissions-review':true},
                 h('p',null,'Only future eligible workout reviews change. All weeks, equipment, progression, current prescriptions and actual history remain intact.'),
                 visibleSettings.proposal.diff.map(d=>h('p',{key:d.kind},workoutReviewLabels[d.kind]+': '+(d.from?'Enabled':'Disabled')+' → '+(d.to?'Enabled':'Disabled')))):
+            visibleSettings.proposal.operation==='configure_training_max'?h(InitialPercentageBasisReview,{review:visibleSettings,plan:visibleSettings.proposal.plan}):
             visibleSettings.proposal.operation==='configure_peak_event'?h('div',{'data-peak-event-review':true},
                 visibleSettings.proposal.plan.peakEvent?h(PeakEventAssessment,{assessment:visibleSettings.proposal.transition?.peakEvent,plan:visibleSettings.proposal.plan}):
                     h('p',null,'Clear the saved event only. Existing training dates, prescriptions and recorded workouts stay unchanged.')):

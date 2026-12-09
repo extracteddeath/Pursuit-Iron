@@ -66,3 +66,10 @@ export function holdWorkoutScreenAwake(nav = globalThis.navigator, doc = globalT
         releaseCurrent();
     };
 }
+
+// Device presentation preference: never part of the training workspace,
+ // backup, receipts or engine policy. Reuse the incumbent key.
+const KEEP_AWAKE_DEVICE_KEY='wpb:keep-awake';
+export function readKeepAwakePreference(){try{return globalThis.localStorage.getItem(KEEP_AWAKE_DEVICE_KEY)!=='0';}catch{return true;}}
+export function writeKeepAwakePreference(enabled){try{globalThis.localStorage.setItem(KEEP_AWAKE_DEVICE_KEY,enabled?'1':'0');}catch{/* Device storage may be denied. */}}
+export function screenWakeLockSupported(){try{return typeof globalThis.navigator?.wakeLock?.request==='function';}catch{return false;}}

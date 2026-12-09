@@ -515,3 +515,29 @@
 .wpb-m3-workout-history-preview li{overflow-wrap:anywhere}
 .wpb-m3-set-plate-action{min-height:48px;white-space:normal}
 .wpb-m3-workout-next-label>strong{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+
+/* Plate strip reuses the original set-area shortcut; text is the factual
+   loading instruction and the compact plate shapes are supplementary. */
+#root .wpb .wpb-m3-set-plate-action{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;min-height:48px;padding:8px;text-align:start;white-space:normal;overflow-wrap:anywhere}
+.wpb-m3-plate-heading{display:flex;align-items:center;gap:8px}
+.wpb-m3-plate-heading>strong{flex:1}
+.wpb-m3-plate-summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:var(--pi-m3-type-label-medium-size)}
+.wpb-m3-inline-sleeve{display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.wpb-m3-inline-sleeve>[data-inline-plate]{display:inline-grid;place-items:center;min-width:20px;min-height:var(--pi-inline-plate-size);padding-inline:3px;border:1px solid currentColor;border-radius:3px;font-variant-numeric:tabular-nums}
+.wpb-m3-device-setting{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-height:48px}
+.wpb-m3-device-setting p{margin:4px 0;font-size:var(--pi-m3-type-body-small-size);color:var(--pi-m3-on-surface-variant)}
+/* Weight and reps each need two real 48px targets. Align under their
+   corresponding fields whenever the five-column grid can actually fit
+   both pairs; narrow layouts retain the labelled side-by-side row. */
+@media(min-width:600px){
+  .wpb-m3-actual-steppers{display:grid;grid-template-columns:var(--pi-logger-columns);gap:var(--pi-logger-gutter)}
+  .wpb-m3-actual-step-group:first-child{grid-column:3}
+  .wpb-m3-actual-step-group:nth-child(2){grid-column:4}
+  .wpb-m3-actual-step-group{display:grid;grid-template-columns:repeat(2,minmax(48px,1fr));justify-items:center;gap:4px}
+  .wpb-m3-actual-step-group>span{grid-column:1/-1;margin:0;text-align:center}
+  .wpb-m3-actual-steppers>p{grid-column:1/-1}
+}
+@media(min-width:800px) and (max-width:1050px){
+  .wpb-m3-actual-steppers{display:flex}
+  .wpb-m3-actual-step-group{display:flex;flex:1 0 auto;justify-content:center}
+}

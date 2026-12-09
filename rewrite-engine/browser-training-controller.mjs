@@ -60,7 +60,8 @@ function actualEntryStock(w,active){
             }
         }
         const resolved=resolveLoadInventory(stock);
-        if(resolved.status==='inventory_ready'&&resolved.unit===row.target.unit)bySlotId[slotId]={unit:resolved.unit,loads:resolved.loads};
+        if(resolved.status==='inventory_ready'&&resolved.unit===row.target.unit)bySlotId[slotId]={unit:resolved.unit,loads:resolved.loads,
+            ...(['barbell','smith'].includes(stock?.kind)?{plateInventory:clone(stock)}:{})};
     }
     return {bySlotId};
 }

@@ -23,6 +23,7 @@ import {OriginalLibraryFilters,OriginalLibraryRows,OriginalLibraryEmpty,Original
 import {PlateCalcSheet} from '../modules/loading-calculator.js';
 import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
+import {holdWorkoutScreenAwake,readKeepAwakePreference,writeKeepAwakePreference,screenWakeLockSupported} from '../modules/mobile-lifecycle.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
@@ -761,7 +762,7 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad}){
         }else if(known){
             const n=loadHundredths(current);if(n===null)return;
             const next=direction>0?nextLoadAbove(stock.loads,n):loadAtOrBelow(stock.loads,n-1);
-            if(next!==null)field.value=String(next/100);
+            if(next!==null){field.value=String(next/100);field.dispatchEvent(new Event('input',{bubbles:true}));}
         }
     };
     const controls=(name,title,disabled)=>h('div',{className:'wpb-m3-actual-step-group'},
@@ -969,9 +970,30 @@ function PendingTargetEditor({row,stock,busy,onSave}){
                 action('Apply manual set target',undefined,busy,'primary',{type:'submit'}),
                 action('Cancel target edit',close,busy,'text',{type:'button'})));
 }
+export function InlineWorkoutPlateStrip({inventory,unit,draftLoad,busy,onOpen,rowId}){
+    const parsed=readLoadingNumber(draftLoad,{max:5000});
+    const review=useMemo(()=>inventory?.unit===unit&&parsed.status==='valid'?reviewPlateLoading(inventory,parsed.value):null,
+        [inventory,unit,parsed.status,parsed.value]);
+    const valid=review?.status==='plate_loading_review',lower=valid?review.atOrBelow:null;
+    const status=!inventory?'unavailable':parsed.status!=='valid'?parsed.status:!valid?'invalid':!lower?'below_bar':review.exact?'exact':'closest';
+    const plates=lower?.perSide??[];
+    return h(UiAction,{type:'button',variant:'tonal',disabled:busy,className:'wpb-m3-set-plate-action wpb-workout-plate-strip',
+        'data-set-plate-calculator':rowId,'data-inline-plate-status':status,'data-inline-plate-load':lower?.total,
+        onClick:onOpen},
+        h('span',{className:'wpb-m3-plate-heading'},h(Dumbbell,{size:18,'aria-hidden':true}),h('strong',null,'Plate calculator'),h(ChevronRight,{size:18,'aria-hidden':true})),
+        valid&&lower?h('span',{className:'wpb-m3-plate-summary'},
+            h('span',null,review.barWeight+' '+unit+' bar · '+(plates.length?plates.map(p=>p.count+'×'+p.weight).join(' + ')+' per side':'empty bar')),
+            plates.length>0&&h('span',{className:'wpb-m3-inline-sleeve','aria-hidden':true},plates.map(p=>h('span',{key:p.weight,'data-inline-plate':p.weight,'data-plate-count':p.count,
+                style:{'--pi-inline-plate-size':Math.round(14+16*p.weight/Math.max(...plates.map(x=>x.weight)))+'px'}},p.count>1?p.count+'×'+p.weight:p.weight))),
+            h('span',null,review.exact?'Exact · '+lower.total+' '+unit:'Closest below · '+lower.total+' '+unit+(review.nextAbove?' · Next '+review.nextAbove.total+' '+unit:''))):
+            h('span',{className:'wpb-m3-plate-summary'},status==='unavailable'?'Verified physical plate inventory required.':status==='below_bar'?'Below the verified '+review.barWeight+' '+unit+' empty bar.':'Enter a valid weight to see the loading breakdown.'));
+}
 function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock,onPlate=null}){
     const optionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
+    const loadFormKey=JSON.stringify([row.status,row.actual??row.target]);
+    const [plateDraft,setPlateDraft]=useState(null);
+    const draftLoad=plateDraft?.key===loadFormKey?plateDraft.value:String((row.actual??row.target).load);
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
     const rowName=row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.kind==='warmup'?'Warm-up':'Set '+(row.position??'');
     const rowNumber=row.kind==='warmup'?'W':row.kind==='extension'?'+'+row.stage:row.position;
@@ -1003,7 +1025,9 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
         groupBlocked&&h('p',{'data-group-order-blocked':true},'Complete or skip the next set in the exercise sequence first.'),
         extensionBlocked&&h('p',{'data-extension-order-blocked':true},'Complete or stop the current amplifier stage first.'),
         editBlocked&&done&&h('p',null,'This actual is protected by its recorded amplifier sequence.'),
-        editable&&h('form',{key:JSON.stringify([row.status,row.actual??row.target]),onSubmit:event=>{
+        editable&&h('form',{key:loadFormKey,onInput:event=>{
+            if(onPlate&&event.target?.name==='load')setPlateDraft({key:loadFormKey,value:event.target.value});
+        },onSubmit:event=>{
             event.preventDefault();
             const f=new FormData(event.currentTarget),load=f.get('load'),reps=f.get('reps'),rir=f.get('rir');
             if(load===null||load===''||reps===null||reps==='')return;
@@ -1021,7 +1045,7 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
                     h(UiAction,{type:'button',variant:'text',disabled:busy,className:'mono wpb-m3-set-reference',
                         'data-reference-action':showLast&&row.kind==='working'?'last':'target',
                         'aria-label':(showLast&&row.kind==='working'?'Apply previous weight ':'Use target ')+displayed.load+' '+row.target.unit+' to set '+row.position,
-                        onClick:e=>{const input=e.currentTarget.closest('form')?.elements.namedItem('load');if(input&&!input.disabled&&!input.readOnly)input.value=String(displayed.load);}},
+                        onClick:e=>{const input=e.currentTarget.closest('form')?.elements.namedItem('load');if(input&&!input.disabled&&!input.readOnly){input.value=String(displayed.load);input.dispatchEvent(new Event('input',{bubbles:true}));}}},
                         h('span',null,displayed.load),h('span',null,'×'+displayed.reps),
                         (!showLast||row.kind!=='working')&&row.target.rir!=null&&h('small',{'data-target-effort':true},row.target.rir+' RIR')):
                     h('span',{className:'mono wpb-m3-set-reference'},displayed?displayed.load+' × '+displayed.reps:'—')),
@@ -1036,8 +1060,8 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
                 h(done?Pencil:Check,{size:19,strokeWidth:2.5,'aria-hidden':true}))),
         h('div',{className:'wpb-m3-row-details',id:optionsId,hidden:!activeRow&&!optionsOpen},
             activeRow&&!done&&h(ActualDraftSteppers,{stock:actualStock,unit:row.target.unit,busy,readOnlyLoad:row.kind==='extension'}),
-            activeRow&&!done&&onPlate&&h(UiAction,{variant:'tonal',disabled:busy,className:'wpb-m3-set-plate-action','data-set-plate-calculator':row.id,
-                onClick:e=>onPlate(row,e.currentTarget.closest('form')?.elements.namedItem('load')?.value??null)},'Plate calculator'),
+            activeRow&&!done&&onPlate&&h(InlineWorkoutPlateStrip,{inventory:actualStock?.plateInventory,unit:row.target.unit,draftLoad,busy,rowId:row.id,
+                onOpen:e=>onPlate(row,e.currentTarget.closest('form')?.elements.namedItem('load')?.value??null)}),
             h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
             h('div',{className:'wpb-m3-set-options'},
                 h('details',null,h('summary',null,'Set feedback'),
@@ -2875,6 +2899,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         anchor.setAttribute('tabindex','-1');anchor.focus({preventScroll:true});
     },[page,settingsFocus,busy]);
     const [restVibration,setRestVibration]=useState(false);
+    const [keepAwake,setKeepAwake]=useState(readKeepAwakePreference);
+    const wakeSupported=screenWakeLockSupported();
+    const toggleKeepAwake=()=>{const next=!keepAwake;writeKeepAwakePreference(next);setKeepAwake(next);};
     const [workoutHistory,setWorkoutHistory]=useState(null);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
@@ -2906,6 +2933,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     },[draftState,session,builderDraftStore,draftWasApplied]);
     const lastVibration=useRef(null);
     const active=screen?.view?.activeWorkout;
+    useEffect(()=>page==='Workout'&&active?.workoutId&&keepAwake&&wakeSupported?holdWorkoutScreenAwake():undefined,
+        [page,active?.workoutId,keepAwake,wakeSupported]);
     const [warmupEditor,setWarmupEditor]=useState(null);
     // The incumbent App.js update listener is not mounted on this route.
     const [updateWorker,setUpdateWorker]=useState(null),[updateApplying,setUpdateApplying]=useState(false);
@@ -3571,6 +3600,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('details',{'data-workout-duration-options':true},h('summary',null,'Workout duration'),
                             h('p',null,'The timer counts session time including rest while running. Reset clears the displayed duration only; sets, rest countdown and session history are unchanged.'+(durationIncomplete?' An unmeasured clock gap was excluded.':'')),
                             action('Reset workout duration',()=>event('reset_workout_duration'),busy||sessionAge===null,'text',{'data-workout-duration-reset':true})),
+                        action(keepAwake?'Turn screen lock prevention off':'Keep screen on',toggleKeepAwake,busy||!wakeSupported,'text',{'aria-pressed':wakeSupported&&keepAwake,'data-workout-keep-awake':true}),
                         action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy,'text'),
                         action('Review injuries and recovery',()=>changePage('Recovery'),busy,'text'),
                         h('details',{'data-workout-rest-preferences':true},h('summary',null,'Rest alerts'),
@@ -4046,6 +4076,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('div',null,h('p',null,'Create or select a training plan to see its saved preferences.'),
                     action('Open programs',()=>changePage('Program'),busy,'tonal')))),
         settingsPanel==='workout'&&section('During a workout',h('div',{'data-rewrite-workout-preferences':true},
+            h('div',{className:'wpb-m3-device-setting'},
+                h('div',null,h('strong',null,'Keep screen on'),h('p',null,wakeSupported?'While the workout is visible. Your device may still release the lock.':'Unavailable in this browser.')),
+                h('button',{type:'button',role:'switch',className:'hit wpb-settings-switch','aria-label':'Keep screen on during workouts','aria-checked':wakeSupported&&keepAwake,disabled:!wakeSupported||busy,
+                    'data-rewrite-keep-awake':true,onClick:toggleKeepAwake},
+                    h('span',{className:'wpb-settings-switch-track','aria-hidden':true},h('span',{className:'wpb-settings-switch-thumb'})))),
             h('h3',null,'Rest alerts'),
             typeof globalThis.navigator?.vibrate==='function'?
                 h('label',null,h(UiField,{type:'checkbox',checked:restVibration,disabled:busy,onChange:e=>setRestVibration(e.target.checked)}),'Vibrate when rest ends'):
@@ -4193,7 +4228,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||!!row.manualRosterOmission||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:screen.view.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:screen.view.previousActuals?.limited===true,actualStock:screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId],
-                        onPlate:(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v))?
+                        onPlate:(screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId]?.plateInventory||(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)))?
                             (row,load)=>openCalculator('plates',row,load):null}));
             })),
                 !focusMode&&action('Add exercise',openLiveAddition,busy,'tonal',{'data-live-addition-open':true}),

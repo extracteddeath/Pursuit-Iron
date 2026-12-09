@@ -938,6 +938,27 @@ export async function runBrowserWorkspacePilot(){
             await waitFor(()=>!host.querySelector('.wpb-loading-calculator'),'calculator closes');
             check(same(w,await store.read()),'calculator read-only during active workout');
             calculatorEvidence={gym:'g',stock:'saved-bar',target:100,lower:95,upper:105,plates,workspaceUnchanged:true};
+            // Mount the real inline presentation against the same reviewed
+            // saved bar, not a guessed 45 lb bar or a second loading solver.
+            const {InlineWorkoutPlateStrip}=await import('./browser-training-view.mjs');
+            const barHost=document.createElement('div');document.body.append(barHost);
+            const barRoot=createRoot(barHost);
+            const inventory=gym.stocks.find(s=>s.id==='saved-bar').inventory;
+            let opened=0;
+            try{
+                const render=load=>barRoot.render(createElement(InlineWorkoutPlateStrip,{inventory,unit:'lb',draftLoad:load,busy:false,rowId:'reviewed-bar-fixture',onOpen:()=>opened++}));
+                const barWait=async status=>waitFor(()=>barHost.querySelector('[data-inline-plate-status="'+status+'"]'),'inline plate '+status);
+                render('100');
+                let strip=await barWait('closest');
+                check(strip.dataset.inlinePlateLoad==='95'&&strip.textContent.includes('105 lb')&&
+                    same([...strip.querySelectorAll('[data-inline-plate]')].map(el=>[Number(el.dataset.inlinePlate),Number(el.dataset.plateCount)]),[[25,1],[5,1]]),'inline reviewed physical plate breakdown');
+                strip.click();check(opened===1,'inline strip is a calculator action');
+                render('105');strip=await barWait('exact');check(strip.dataset.inlinePlateLoad==='105','changed draft recomputes exact plate load');
+                render('30');await barWait('below_bar');
+                render('');await barWait('empty');
+                check(same(w,await store.read()),'inline strip never changes training');
+                console.log('M3E_INLINE_PLATE_STRIP',JSON.stringify({physicalBar:35,lower:95,upper:105,exact:105,belowBar:true,empty:true,action:true,readOnly:true,componentMount:true}));
+            }finally{barRoot.unmount();barHost.remove();}
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
             await waitFor(()=>host.querySelector('[data-next-session]'),'visual home from same persisted workspace');
             (await waitFor(()=>button('Resume workout'),'resume action')).click();

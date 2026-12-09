@@ -99,6 +99,49 @@ export async function runVolumeExperimentBrowserPilot(){
     try{
         store=await open();check(await store.initializeEmpty({accepted:true}),'initialize isolated volume workspace');
         let {workspace:baseline}=await createVolumeFixtureBaseline(await store.read(),persist);
+        // Independently verify the actual Program controls against a
+        // committed ordinary maintenance append, then undo the append so
+        // the existing experiment journey retains its original baseline.
+        const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+        const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
+        const pc=createBrowserTrainingController(store),source=baseline.plans[0],
+            inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'mounted-ordinary-maintenance');
+        check(inputs.status==='renewal_inputs_ready','actual maintenance inputs '+JSON.stringify(inputs).slice(0,2000));
+        const renewal=await reviewContinuousRenewal(baseline,{planId:source.id,expectedWorkspaceRevision:baseline.revision,
+            expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf,
+            templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+        check(renewal.status==='renewal_review_ready'&&['review_maintain_structure','review_evidence_maintenance'].includes(renewal.action),'actual ordinary renewal '+JSON.stringify(renewal).slice(0,3000));
+        const committed=await pc.acceptPlan(renewal.review,{accepted:true,fingerprint:renewal.review.approvalFingerprint},'mounted-ordinary-append');
+        check(committed.status==='transaction_committed','actual append '+JSON.stringify(committed).slice(0,2000));
+        const renewed=await store.read(),last=renewed.plans[0].weeks.at(-1);
+        check(last.audit.workingSets===8&&same(renewed.plans[0].weeks.slice(0,-1),source.weeks)&&same(renewed.coachingReceipts,baseline.coachingReceipts),'exact ordinary maintenance append');
+        const ui=createTrainingScreenSession(pc,{today:()=>new Date(asOf).toISOString().slice(0,10),
+            clock:()=>({wallMs:asOf,timebaseId:'ordinary-reconstruction',elapsedMs:0}),newId:()=> 'ordinary-'+(++serial)});
+        host=document.createElement('div');document.body.append(host);root=createRoot(host);
+        root.render(createElement(RewriteTrainingScreen,{session:ui}));
+        const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
+        await navigateTrainingPage(host,'Program');
+        const selector=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'actual ordinary review scope');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(selector,last.id);selector.dispatchEvent(new Event('change',{bubbles:true}));
+        await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact unissued suffix');
+        const acceptedOps=[];
+        for(const operation of ['Optimize','Refresh']){
+            const independent=await ui.reviewReconstruction({workspaceRevision:renewed.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
+            check(independent.status==='operation_unchanged'&&independent.evidence?.kind==='renewed_ordinary_round_reconstructed'&&independent.evidence.actualPredecessorVerified&&independent.evidence.workingSets===8,'independent actual reconstruction '+JSON.stringify(independent));
+            await click(operation);
+            await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed 8 working sets from the verified completed predecessor.')),'mounted '+operation+' exact evidence');
+            check(same(renewed,await store.read())&&!host.querySelector('[data-settings-review]'),'unchanged review is not a mutation or fake proposal');
+            acceptedOps.push(operation);
+        }
+        unmount();store.close();store=await open();
+        check(same(renewed,await store.read()),'cold exact renewed round');
+        const undone=await createBrowserTrainingController(store).undoPlan({operationId:'mounted-ordinary-append',undoId:'mounted-ordinary-undo',accepted:true,expectedWorkspaceRevision:renewed.revision});
+        check(undone.status==='transaction_undone','reviewed append undo '+JSON.stringify(undone).slice(0,2000));
+        const restoredBaseline=await store.read();
+        check(same(restoredBaseline.plans[0].weeks,source.weeks)&&same(restoredBaseline.coachingReceipts,baseline.coachingReceipts)&&same(restoredBaseline.finishedWorkouts,baseline.finishedWorkouts),'exact undo to original training');
+        baseline=restoredBaseline;
+        const ordinaryReconstruction={actual:true,completedPredecessors:4,workingSets:8,operations:acceptedOps,exactScope:true,historyUnchanged:true,coldReplay:true,appendUndo:true};
+        console.log('M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH',JSON.stringify(ordinaryReconstruction));
         await mount();
         const intent=await wait(()=>host.querySelector('[data-future-intent-editor]'),'future intent editor');
         const input=intent.querySelector('input[type="number"]');
@@ -180,7 +223,7 @@ export async function runVolumeExperimentBrowserPilot(){
         await reopen();await click('Review volume experiment');
         await wait(()=>settled()&&panel().textContent.includes('A reviewed reversal is already recorded.'),'cold reviewed reversal');
         check(same(await store.read(),reversed),'cold outcome view read only');
-        return {actualWorkouts:reversed.finishedWorkouts.length,receipts:reversed.coachingReceipts.length,baseline:8,increase:9,reversal:8,
+        return {M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH:ordinaryReconstruction,actualWorkouts:reversed.finishedWorkouts.length,receipts:reversed.coachingReceipts.length,baseline:8,increase:9,reversal:8,
             consentRevocation:true,retentionPreview:true,retentionCancel:true,historyUnchanged:true,coldReopen:true};
     }finally{unmount();store?.close();owner.release();}
 }

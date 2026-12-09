@@ -1130,8 +1130,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     targets:clone(exercise.targets.filter(t=>t.kind==='working')),reason:receipt.reason};
             });
             if(waveRestorationReviews.some(x=>!x))return refused('EXACT_WAVE_RESTORATION_PREVIEW_REQUIRED');
+            // Labels are presentation-only; exact identities, sources and
+            // targets in the approval object are deliberately unchanged.
+            const waveRestorationLabels=Object.fromEntries(waveRestorationReviews.map(x=>{
+                const binding=reviewGymBinding(w,x.identity);
+                return [x.slotId,binding.status==='gym_binding_ready'?{gym:binding.gymLabel,equipment:binding.equipmentLabel}:null];
+            }));
             return {status:'workout_start_review',workspaceRevision:w.revision,
-                ...(waveRestorationReviews.length?{waveRestorationReviews}:{}),
+                ...(waveRestorationReviews.length?{waveRestorationReviews,waveRestorationLabels}:{}),
                 request,issuance:clone(r.workspace.activeWorkout.issuance),
                 rows:clone(r.workspace.activeWorkout.rows),
                 reviews:clone(r.reviews??[]),

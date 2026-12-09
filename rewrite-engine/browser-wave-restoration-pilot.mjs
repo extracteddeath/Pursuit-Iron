@@ -36,18 +36,19 @@ export async function runMountedWaveRestoration(fixture){
         const controller=createBrowserTrainingController(store);
         // Register the stock actually used by the source fixture. No loads
         // or identities are inferred from catalog defaults.
+        const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
         const gyms=[];
         for(const b of request.equipment){
             const exerciseId=visit.exercises.find(e=>e.slotId===b.slotId).exerciseId;
             let gym=gyms.find(g=>g.id===b.gymId);
-            if(!gym){gym={id:b.gymId,label:b.gymId,active:true,equipment:['barbell','bench','rack','cable','dumbbell','machine'],stocks:[],movements:[]};gyms.push(gym);}
+            if(!gym){gym={id:b.gymId,label:'Verified training gym '+(gyms.length+1),active:true,equipment:['barbell','bench','rack','cable','dumbbell','machine'],stocks:[],movements:[]};gyms.push(gym);}
             let movement=gym.movements.find(m=>m.exerciseId===exerciseId);
             if(!movement){movement={exerciseId,defaultId:b.equipmentInstanceId,variants:[]};gym.movements.push(movement);}
             let variant=movement.variants.find(v=>v.id===b.equipmentInstanceId);
             if(!variant){
                 const stockId='stock-'+gym.stocks.length;
                 gym.stocks.push({id:stockId,label:stockId,inventory:structuredClone(b.inventory)});
-                variant={id:b.equipmentInstanceId,label:b.equipmentInstanceId,active:true,stockId,attachments:[b.attachmentId],defaultAttachmentId:b.attachmentId};
+                variant={id:b.equipmentInstanceId,label:(EXERCISES.find(e=>e.id===exerciseId)?.name??'Registered equipment')+' · station '+(movement.variants.length+1),active:true,stockId,attachments:[b.attachmentId],defaultAttachmentId:b.attachmentId};
                 movement.variants.push(variant);
             }else{
                 check(same(gym.stocks.find(s=>s.id===variant.stockId).inventory,b.inventory),'exact duplicate stock');
@@ -92,7 +93,11 @@ export async function runMountedWaveRestoration(fixture){
             const card=cards.find(x=>x.dataset.waveRestorationSlot===r.slotId);
             return card&&same([...card.querySelectorAll('[data-wave-restoration-source]')].map(x=>x.dataset.waveRestorationSource),[r.productive.receiptId,r.recovery.receiptId])&&
                 same([...card.querySelectorAll('[data-wave-restoration-load]')].map(x=>Number(x.dataset.waveRestorationLoad)),r.targets.map(t=>t.load))&&
-                card.textContent.includes(r.identity.equipmentInstanceId);
+                card.querySelector('[data-wave-restoration-equipment]')?.dataset.waveRestorationEquipment===r.identity.equipmentInstanceId&&
+                card.querySelector('[data-wave-restoration-equipment]')?.textContent.includes(reference.waveRestorationLabels[r.slotId].equipment)&&
+                card.querySelector('[data-wave-restoration-equipment]')?.textContent.includes(reference.waveRestorationLabels[r.slotId].gym)&&
+                !card.querySelector('[data-wave-restoration-equipment]')?.textContent.includes(r.identity.equipmentInstanceId)&&
+                card.querySelector('[data-wave-restoration-summary]')?.textContent.length>0;
         })&&same(before,await store.read()),'exact mounted sources, equipment and productive targets');
         const start=()=>button('Start reviewed workout',false),ack=panel.querySelector('[data-wave-restoration-acknowledgement]');
         check(start()?.disabled&&ack&&!ack.checked,'start locked before consent');
@@ -115,6 +120,10 @@ export async function runMountedWaveRestoration(fixture){
         };
         check(getComputedStyle(pane).overflowY==='auto','production scroll styling loaded');
         await reveal(panel.querySelector('h3'),'native-wave-restoration-review');
+        const evidenceDetails=cards[0].querySelector('details');
+        evidenceDetails.open=true;for(const e of evidenceDetails.querySelectorAll('details'))e.open=true;
+        await reveal(evidenceDetails.querySelector('[data-wave-restoration-source]'),'native-wave-restoration-exact-evidence');
+        evidenceDetails.open=false;
         await reveal(ack,'native-wave-restoration-consent-revoked');
         ack.click();(await wait(()=>button('Start reviewed workout'),'exact approval starts')).click();
         await wait(()=>host.querySelector('[data-row-id]'),'actual mounted issued workout');
@@ -136,7 +145,7 @@ export async function runMountedWaveRestoration(fixture){
             receipts.every(r=>w.coachingReceipts.some(x=>same(x,r)))&&same(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts)&&
             same(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'exact completed receipts and immutable predecessors');
         const cold=await open();try{check(same(w,await cold.read()),'completed cold replay');}finally{cold.close();}
-        return {actual:true,sourceWorkouts:source.finishedWorkouts.length,restoredSlots:expected.length,exactSources:true,exactEquipment:true,exactTargets:true,
+        return {actual:true,sourceWorkouts:source.finishedWorkouts.length,restoredSlots:expected.length,exactSources:true,exactEquipment:true,exactTargets:true,registeredLabels:true,compactTargets:true,
             missingRefused:true,wrongRefused:true,revocation:true,actualIssuance:true,actualCompletion:true,exactReceipts:true,coldReplay:true,historyUnchanged:true};
     }finally{
         root?.unmount();for(const h of handles)h.close();for(const c of connections)c.close();owner.release();

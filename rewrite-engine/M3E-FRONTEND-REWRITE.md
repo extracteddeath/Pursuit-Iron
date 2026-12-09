@@ -1043,3 +1043,7 @@ Workflow 48303127654 passed 74/74 source tests and both canonical profiles, then
 
 ### Explicit builder refusal disclosure
 The previously rejected staged fixture showed that not every failed review has a usable detailed capacity report. Present a revision/draft-keyed inline refusal for any returned unsuccessful review, with stable sanitized reason codes and no raw diagnostic payloads, clear no-save/draft-retention language, and no claim of mathematical infeasibility. Preserve existing detailed capacity evidence when available. The mounted percentage fixtures now detect this explicit refusal rather than timing out with an unrelated truncated form. Added focused reason-projection coverage; exact-head verification pending. Workflow 48306585351 remained active with source contracts passed at implementation time. No engine constraints, training data, or production changes.
+
+
+### Actual mounted canonical refusal and correction
+Add a real mounted negative journey to the staged ULPPL builder: move the authored compound bench press onto its lower day, verify the independently requested canonical REQUIRED_LIFT_UNAVAILABLE refusal, submit through the actual builder, require the explicit sanitized inline refusal with exact draft and unchanged workspace, then restore the original day and clear the stale refusal. Positive staged acceptance remains fully audited and unchanged. No fake response, dose reduction, equipment relaxation or data changes. Exact-head verification pending.

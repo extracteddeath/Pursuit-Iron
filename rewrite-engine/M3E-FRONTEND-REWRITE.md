@@ -814,3 +814,7 @@ Independent inspection: failed-run artifacts 16246768504 (df2dddc9cb73c7f71898f1
 
 ### Verified single-workout local export candidate
 History now offers explicit prepare/discard/download of one exact replay-verified completed workout, with allowlisted identity, date, issued and actual rows, extra-work distinctions and JSON Blob. Clearly disclosed unencrypted, not a backup, no notes/profile/legacy records, no export while active or correcting history, revision-bound and local only. Actual exact-workout search browser journey checks fetched Blob, metadata, full row allowlist against controller, discard and unchanged workspace. No engine changes, pending exact-head acceptance. Predecessor 48225141010 and 48225711352 source contracts passed and browser journeys active at inspection, not cancelled.
+
+
+### Logged volume inspection candidate
+Original volume meters retain the exact seven-day controller ledger and group-scale denominator. Add separate direct/credited visibility, muscle search and deterministic dose/name order. No recalculation, added credits, changed period totals or training writes. Actual mounted Volume journey uses the same fixed clock as the controller, exact group row IDs/values, direct-only, credited-only, alphabetical sorting, empty search, restoration and full workspace comparison. All three predecessor workflows were in browser acceptance with source contracts passed, not cancelled. Exact-head acceptance pending; no release.

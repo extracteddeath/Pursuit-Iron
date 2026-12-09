@@ -46,6 +46,10 @@ export function validatePlanHistory(plan){
         const maintenance=w.coachMaintenanceDecision;
         if(maintenance!==undefined){
             const prior=history.slice(i-2,i);
+            const layoutStart=maintenance?.sourceActiveFirstWeekId===undefined?null:history.findIndex(p=>p.id===maintenance.sourceActiveFirstWeekId);
+            if((layoutStart!==null&&(layoutStart<0||layoutStart>=i||i-layoutStart>ACTIVE_WEEK_LIMIT||
+                    history[layoutStart].weekInBlock!==1||! /^[0-9a-f]{64}$/.test(maintenance.sourceHistoryLayoutFingerprint)))||
+                (layoutStart===null&&maintenance?.sourceHistoryLayoutFingerprint!==undefined))return false;
             if(!plan.continuous||i<2||w.weekInBlock!==1||!maintenance||w.coachRecoveryDecision!==undefined||w.coachPhaseDecision!==undefined||
                 maintenance.policyVersion!=='coach-maintenance-decision-v1'||maintenance.action!=='review_maintain_structure'||
                 !int(maintenance.asOf,1,Number.MAX_SAFE_INTEGER)||!int(maintenance.sourcePlanRevision,1,plan.revision)||

@@ -3,6 +3,7 @@ import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiLis
 import {TabBar} from '../modules/training-tab-bar.js';
 import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp,X,Maximize2,Minimize2,MoreHorizontal,CheckCircle2,Target,Timer,Heart,Clock,Palette,Info,ChevronUp,ChevronDown,SkipForward,Search} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
+import {planWeekHistory} from './continuous-history.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot} from './session-runtime.mjs';
@@ -4948,7 +4949,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Review the phase-specific volume changes and required strength exposures. This is not a same-phase dose adjustment.'),
                 visibleSettings.proposal.transition.phaseSelection.requiredAnchors.map(a=>h('p',{key:a.slotId},exerciseName(a.exerciseId)+' · '+label(a.dayId)+' · '+a.sets+' productive baseline sets'))),
             visibleSettings.proposal.transition?.coachMaintenanceRequest&&(()=>{
-                const proposed=visibleSettings.proposal.plan,weeks=proposed.weeks,next=weeks.at(-1),decision=next.coachMaintenanceDecision,
+                const proposed=visibleSettings.proposal.plan,weeks=planWeekHistory(proposed),next=weeks.at(-1),decision=next.coachMaintenanceDecision,
                     prior=weeks.find(w=>w.id===decision?.sourceWeekId);
                 if(!decision||!prior)return null;
                 const before=new Map(prior.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e]))),
@@ -4962,6 +4963,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,exactDose?'Direct muscle volume is retained.':'Review the changed direct muscle volume before accepting.'),
                     h('p',null,changed.length?changed.length+' exercise effort targets change for the next week.':'Prescribed effort targets are unchanged.'),
                     h('p',null,'Evidence: two completed training weeks. Recorded workouts are not changed.'),
+                    decision.sourceActiveFirstWeekId!==undefined&&h('p',{'data-maintenance-rolling-history':true},
+                        (proposed.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0)+' archived weeks retained · '+proposed.weeks.length+' active weeks · '+weeks.length+' total weeks.'),
                     h('ul',null,decision.evidenceWeekIds.map(id=>{const w=weeks.find(x=>x.id===id);return h('li',{key:id,'data-maintenance-evidence-week':true},'Week '+w.absoluteWeek+' · '+w.sessions.length+' completed workouts');})),
                     h('details',null,h('summary',null,'Direct muscle volume by muscle'),
                         h('ul',null,[...new Set([...priorDose.keys(),...newDose.map(t=>t.id)])].sort().map(id=>{

@@ -10,7 +10,7 @@ import {reviewPercentageRecalibration} from './percentage-recalibration.mjs';
 import {reviewTrainingMax,validTrainingMaxRegistry,reviewInitialPercentageEquipmentRebind} from './training-max.mjs';
 import {configurePeakEvent,validPeakEvent,reviewPeakEvent} from './peak-event.mjs';
 import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconcileCalendarWeeks} from './training-calendar.mjs';
-import {planWeekHistory,validatePlanHistory,appendContinuousWeeks} from './continuous-history.mjs';
+import {planWeekHistory,validatePlanHistory,appendContinuousWeeks,ACTIVE_WEEK_LIMIT} from './continuous-history.mjs';
 import {compileCoachPhase,auditCoachPhase,reviewCoachPhaseStrategy,selectCoachPhase} from './coach-phase.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {reviewExerciseEffectiveness,auditAmplifierCarryover,reviewAmplifierSuspension,reviewAmplifierRestoration,openAmplifierSuspensions,reviewRecoveryAmplifierSuspensions} from './exercise-effectiveness.mjs';
@@ -1106,6 +1106,12 @@ function exactMaintenanceGroups(before,after){
         return next&&same(s.executionGroups??[],next.executionGroups??[]);
     });
 }
+// A rolling append may archive the entire previous active block. Store
+// its exact original layout, not a guessed active offset after rollover.
+const maintenanceHistoryLayout=plan=>({
+    activeWeekIds:plan.weeks.map(w=>w.id),
+    archivedBlocks:(plan.archivedBlocks??[]).map(b=>({blockId:b.blockId,weekIds:b.weeks.map(w=>w.id)}))
+});
 // Narrow reconstruction authority for a completed ordinary continuous
 // predecessor followed by one unchanged, unissued productive round.
 // The original recipe remains the historical athlete intent; it is NOT
@@ -1118,9 +1124,9 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
             !['optimize','refresh'].includes(request?.operation)||request.expectedWorkspaceRevision!==workspace.revision)
             return refuse('INVALID_OR_STALE_RECONSTRUCTION');
         const source=workspace.plans.find(p=>p.id===request.sourcePlanId),last=source?.weeks.at(-1),
-            prefix=source?.weeks.slice(0,-1);
+            prefix=source?planWeekHistory(source).slice(0,-1):[];
         if(!source||source.revision!==request.expectedPlanRevision||!validContinuous(source.continuous)||
-            source.customCatalogSnapshots||source.archivedBlocks?.length||source.legacyContinuousRehearsal||
+            source.customCatalogSnapshots||(source.archivedBlocks?.length&&!last?.coachMaintenanceDecision?.sourceActiveFirstWeekId)||source.legacyContinuousRehearsal||
             source.legacyPercentageMigration||source.peakEvent||request.targetPolicyVersion!==source.policyVersion||
             !prefix.length||prefix.some(w=>w.status!=='completed')||last.status!=='planned'||
             last.weekInBlock!==1||last.phase==='recovery'||last.phase==='peak'||last.coachPhaseDecision||
@@ -1149,14 +1155,22 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
                 decision.sourceWeekId!==baseline.id||!same(decision.evidenceWeekIds,prefix.slice(-2).map(w=>w.id)))
                 return refuse('EXACT_MAINTENANCE_DECISION_REQUIRED');
             const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
-            for(const w of source.weeks){
+            for(const w of planWeekHistory(source)){
                 const audit=auditFixedSwapWeek(w,catalog);
                 if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
                     return refuse({reason:'MAINTENANCE_ROUND_AUDIT_MISMATCH',weekId:w.id});
             }
-            const boundary={...structuredClone(source),revision:decision.sourcePlanRevision,weeks:structuredClone(prefix)};
-            boundary.calendar.entries=boundary.calendar.entries.filter(e=>prefix.some(w=>w.id===e.weekId));
+            const activeStart=decision.sourceActiveFirstWeekId===undefined?0:prefix.findIndex(w=>w.id===decision.sourceActiveFirstWeekId);
+            if(activeStart<0||prefix.length-activeStart>ACTIVE_WEEK_LIMIT||prefix[activeStart]?.weekInBlock!==1)
+                return refuse('EXACT_MAINTENANCE_HISTORY_LAYOUT_REQUIRED');
+            const boundary={...structuredClone(source),revision:decision.sourcePlanRevision,weeks:structuredClone(prefix.slice(activeStart))};
+            const oldArchives=(source.archivedBlocks??[]).filter(b=>b.weeks.at(-1).absoluteWeek<=activeStart);
+            if(oldArchives.length)boundary.archivedBlocks=structuredClone(oldArchives);else delete boundary.archivedBlocks;
+            if(!same(planWeekHistory(boundary),prefix)||
+                (decision.sourceActiveFirstWeekId!==undefined&&decision.sourceHistoryLayoutFingerprint!==await fingerprint(maintenanceHistoryLayout(boundary))))
+                return refuse('EXACT_MAINTENANCE_HISTORY_LAYOUT_REQUIRED');
             const prefixIds=new Set(prefix.map(w=>w.id));
+            boundary.calendar.entries=boundary.calendar.entries.filter(e=>prefixIds.has(e.weekId));
             const evidenceWorkspace={...workspace,plans:workspace.plans.map(p=>p.id===source.id?boundary:p),
                 finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||prefixIds.has(w.issuance.weekId)),
                 coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||prefixIds.has(r.weekId))};
@@ -1170,13 +1184,16 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
                 templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
             const rebuilt=replay.review?.proposal?.plan;
             if(replay.status!=='renewal_review_ready'||replay.action!=='review_maintain_structure'||
-                !rebuilt||!same(rebuilt.weeks,source.weeks)||!same(rebuilt.calendar,source.calendar))
+                !rebuilt||!same(rebuilt.weeks,source.weeks)||!same(rebuilt.archivedBlocks??[],source.archivedBlocks??[])||
+                !same(rebuilt.calendar,source.calendar))
                 return refuse({reason:'MAINTENANCE_DECISION_REPLAY_MISMATCH',detail:replay.reason??null});
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,evidence:{
                 kind:'renewed_ordinary_round_reconstructed',weekId:last.id,workingSets:last.audit.workingSets,
                 completedPrefix:prefix.length,recipeUnchanged:true,sourceWeekId:baseline.id,actualPredecessorVerified:true,
                 reviewedEffortReset:baseline.sessions.some(s=>s.exercises.some(row=>{const next=bySlot(last)?.get(row.slotId)?.exercise;return next?.prescription.rir!==row.prescription.rir;})),
                 evidenceWeeksVerified:evidenceWeeks.map(w=>w.id),maintenanceDecisionReplayed:true,
+                ...(decision.sourceActiveFirstWeekId!==undefined?{rollingHistoryReplayed:true,archivedWeeksVerified:(source.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0),
+                    sourceActiveWeeks:boundary.weeks.length}:{}),
                 ...(paired?{pairedGroupsVerified:true,groupCount:last.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0)}:{})}};
         }
         const reviewed=await reviewRenewedPersonalReconstruction(workspace,{...request,
@@ -2238,7 +2255,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 // custom and other specialized paths keep their authority.
                 const baseline=source.weeks.at(-1);
                 if(adaptation.action==='review_maintain_structure'&&appended.length===1&&source.constructionRecipe&&
-                    !source.customCatalogSnapshots&&!source.archivedBlocks?.length&&!source.legacyContinuousRehearsal&&
+                    !source.customCatalogSnapshots&&!source.legacyContinuousRehearsal&&
                     !source.peakEvent&&!source.legacyPercentageMigration&&!adaptation.volumeExperiment&&!adaptation.amplifierSuspension&&
                     !adaptation.amplifierRestoration&&!adaptation.recoveryAmplifierSuspensions?.length&&
                     !request.userDirectedChanges?.length&&priorWeeks.length>=2&&
@@ -2257,7 +2274,11 @@ async function reviewPlanOperationOnce(workspace,request){
                         appended[0].coachMaintenanceDecision={policyVersion:'coach-maintenance-decision-v1',action:adaptation.action,
                             sourceWeekId:baseline.id,sourcePlanRevision:source.revision,evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),
                             asOf:request.asOf,sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),
-                            templateFingerprint:await fingerprint(request.construction)};
+                            templateFingerprint:await fingerprint(request.construction),
+                            // Keep pre-existing unarchived decision bytes compatible.
+                            ...((source.archivedBlocks?.length||source.weeks.length+appended.length>ACTIVE_WEEK_LIMIT)?{
+                                sourceActiveFirstWeekId:source.weeks[0].id,
+                                sourceHistoryLayoutFingerprint:await fingerprint(maintenanceHistoryLayout(source))}:{})};
                         transition.coachMaintenanceRequest=structuredClone(request);
                     }
                 }

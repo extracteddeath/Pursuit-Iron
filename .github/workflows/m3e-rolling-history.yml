@@ -1,0 +1,24 @@
+name: M3E focused rolling history
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/rolling-maintenance.test.mjs'
+      - '.github/workflows/m3e-rolling-history.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-rolling-history-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  focused-rolling-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Actual rolling history and exact archived reconstruction
+        run: node --test rewrite-engine/rolling-maintenance.test.mjs

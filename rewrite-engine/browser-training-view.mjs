@@ -910,7 +910,9 @@ function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,selectedIndex}
     const [draft,setDraft]=useState(null);
     const current=draft?.revision===active.revision?reviewLiveExerciseOrder(active,draft.choice):null;
     const names=new Map(railRows.map(r=>[r.id,r.name]));
-    return h('details',{'data-live-exercise-order':true},h('summary',{'aria-label':'Exercise list & reorder · '+railRows.length+' exercises'},h('span',null,'List & reorder'),h('small',null,railRows.length+' exercises')),
+    return h('details',{'data-live-exercise-order':true},h('summary',{'aria-label':'Exercise list & reorder · '+railRows.length+' exercises',
+            onClick:e=>{e.preventDefault();const details=e.currentTarget.parentElement;details.open=!details.open;}},
+            h('span',null,'List & reorder'),h('small',null,railRows.length+' exercises')),
         h('p',null,'Move adjacent unstarted isolation exercises. The saved program, working prescriptions and completed sets are unchanged.'),
         current?.status==='live_exercise_order_review'?h('div',{'data-live-order-review':true},
             h('p',null,'Before: '+current.before.map(id=>names.get(id)).join(' → ')),

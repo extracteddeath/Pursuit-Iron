@@ -81,7 +81,7 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
-        let strictCreationEvidence,automaticFixture,durableRestEvidence,calculatorEvidence,originalWorkoutToolsEvidence,stockStepperEvidence,durationEvidence,scopeComparisonEvidence,pendingEditEvidence,manualWarmupEvidence;
+        let strictCreationEvidence,automaticFixture,durableRestEvidence,calculatorEvidence,inlinePlateEvidence,originalWorkoutToolsEvidence,stockStepperEvidence,durationEvidence,scopeComparisonEvidence,pendingEditEvidence,manualWarmupEvidence;
         // Exercise the actual automatic builder form, not the explicit
         // fixture above. Match a validated novice/full-body intent.
         {
@@ -957,7 +957,7 @@ export async function runBrowserWorkspacePilot(){
                 render('30');await barWait('below_bar');
                 render('');await barWait('empty');
                 check(same(w,await store.read()),'inline strip never changes training');
-                console.log('M3E_INLINE_PLATE_STRIP',JSON.stringify({physicalBar:35,lower:95,upper:105,exact:105,belowBar:true,empty:true,action:true,readOnly:true,componentMount:true}));
+                inlinePlateEvidence={physicalBar:35,lower:95,upper:105,exact:105,belowBar:true,empty:true,action:true,readOnly:true,componentMount:true};
             }finally{barRoot.unmount();barHost.remove();}
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
             await waitFor(()=>host.querySelector('[data-next-session]'),'visual home from same persisted workspace');
@@ -2891,7 +2891,7 @@ export async function runBrowserWorkspacePilot(){
         // Stub only the OS capability. Exercise the actual Workout route and
         // preference, not a directly invoked lifecycle helper.
         const wakeDescriptor=Object.getOwnPropertyDescriptor(navigator,'wakeLock'),visibilityDescriptor=Object.getOwnPropertyDescriptor(document,'visibilityState');
-        const oldPref=localStorage.getItem('wpb:keep-awake'),wake={requests:0,releases:0,active:0};let hidden=false;
+        const oldPref=localStorage.getItem('wpb:keep-awake'),wake={requests:0,releases:0,active:0};let hidden=false,physicalPlateEvidence,wakeLockEvidence;
         Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>hidden?'hidden':'visible'});
         Object.defineProperty(navigator,'wakeLock',{configurable:true,value:{request:async type=>{
             check(type==='screen','screen lock only');wake.requests++;wake.active++;
@@ -2934,8 +2934,8 @@ export async function runBrowserWorkspacePilot(){
             (await waitBar(()=>barButton('Resume workout'),'resume physical workout')).click();
             await waitBar(()=>wake.active===1&&bh.querySelector('[data-rewrite-page="Workout"]'),'resumed workout reacquires');
             check(same(barIssued,await store.read()),'actual plate calculations and wake lifecycle never change training storage');
-            console.log('M3E_PHYSICAL_PLATE_WORKOUT',JSON.stringify({issued:true,inventory:true,typedDraft:true,calculator:true,stepper:true,readOnly:true}));
-            console.log('M3E_WORKOUT_WAKE_LOCK',JSON.stringify({acquire:true,hiddenRelease:true,visibleReacquire:true,off:true,on:true,leave:true,resume:true,deviceOnly:true,readOnly:true}));
+            physicalPlateEvidence={issued:true,inventory:true,typedDraft:true,calculator:true,stepper:true,readOnly:true};
+            wakeLockEvidence={acquire:true,hiddenRelease:true,visibleReacquire:true,off:true,on:true,leave:true,resume:true,deviceOnly:true,readOnly:true};
         }finally{
             rootBar.unmount();bh.remove();
             if(wakeDescriptor)Object.defineProperty(navigator,'wakeLock',wakeDescriptor);else delete navigator.wakeLock;
@@ -2943,10 +2943,12 @@ export async function runBrowserWorkspacePilot(){
             if(oldPref===null)localStorage.removeItem('wpb:keep-awake');else localStorage.setItem('wpb:keep-awake',oldPref);
         }
         check(wake.active===0,'unmount releases wake lock');
+        check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'device preference does not change original storage');
+        wakeLockEvidence.unmount=true;wakeLockEvidence.originalStorageUnchanged=true;
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:{observations:2,exactProjection:true,accessibleTable:true,noInterpolation:true,readOnly:true},mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}

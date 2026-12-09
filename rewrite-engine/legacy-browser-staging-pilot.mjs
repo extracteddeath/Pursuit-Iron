@@ -703,7 +703,15 @@ try{
                     });
                     assert.ok(effort?.choices===5&&effort.exact&&effort.contained&&effort.nonoverlap&&effort.minimum>=48,JSON.stringify({width,effort}));
                     if(width===320)assert.ok(effort.sideBySide,JSON.stringify({width,effort}));
-                    layouts.push({width,...layout,steps,effort});
+                    const stepAlignment=await page.evaluate(()=>{
+                        const pane=document.querySelector('.wpb-rewrite-workout-rows'),row=pane.querySelector('[data-workout-slot]:not([hidden]) [data-active="1"]');
+                        const inputs=[row.querySelector('input[name="load"]'),row.querySelector('input[name="reps"]')],groups=[...row.querySelectorAll('.wpb-m3-actual-step-group')];
+                        const center=r=>(r.left+r.right)/2;
+                        const offsets=groups.map((g,i)=>Math.abs(center(g.getBoundingClientRect())-center(inputs[i].getBoundingClientRect())));
+                        return {paneWidth:pane.clientWidth,aligned:offsets.every(n=>n<=2),offsets};
+                    });
+                    if(stepAlignment.paneWidth>=448)assert.ok(stepAlignment.aligned,JSON.stringify({width,stepAlignment}));
+                    layouts.push({width,...layout,steps,effort,stepAlignment});
                     if(width!==393)await capture(page,route+'-active-workout-'+width);
                 }
                 await workoutViewport(393);
@@ -825,14 +833,25 @@ try{
                 assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
                 console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
                 const list='[data-live-exercise-order]';
+                const listHit=await page.$eval(list+' summary',el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {w:r.width,h:r.height,hit:hit?.closest('summary')===el};});
+                assert.ok(listHit.w>=48&&listHit.h>=48&&listHit.hit,JSON.stringify({listHit}));
                 await page.click(list+' summary');
+                await page.waitForFunction(selector=>document.querySelector(selector)?.open,{timeout:5000},list);
+                await page.waitForFunction(selector=>[...document.querySelectorAll(selector+' [data-live-order-slot] button')].every(b=>b.getBoundingClientRect().width>=48&&b.getBoundingClientRect().height>=48),{timeout:5000},list);
+                await capture(page,route+'-full-workout-lineup');
                 const fullList=await page.$$eval(list+' [data-live-order-slot]',els=>els.map(el=>({
                     id:el.dataset.liveOrderSlot,name:el.querySelector('[data-workout-lineup-select]').innerText,
                     buttons:[...el.querySelectorAll('button')].map(b=>({w:b.getBoundingClientRect().width,h:b.getBoundingClientRect().height}))
                 })));
                 assert.deepEqual(fullList.map(x=>x.id),[...new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId))]);
-                assert.ok(fullList.every(x=>x.name&&x.buttons.length===3&&x.buttons.every(b=>b.w>=48&&b.h>=48)),'visible full exercise list and reorder controls');
+                assert.ok(fullList.every(x=>x.name&&x.buttons.length===3&&x.buttons.every(b=>b.w>=48&&b.h>=48)),JSON.stringify({fullList}));
                 await page.click(list+' summary');
+                await page.waitForFunction(selector=>!document.querySelector(selector)?.open,{timeout:5000},list);
+                await page.focus(list+' summary');await page.keyboard.press('Enter');
+                await page.waitForFunction(selector=>document.querySelector(selector)?.open,{timeout:5000},list);
+                await page.keyboard.press('Space');
+                await page.waitForFunction(selector=>!document.querySelector(selector)?.open,{timeout:5000},list);
+                console.log('M3E_COMPACT_LINEUP_INTERACTION',JSON.stringify({pointer:true,keyboard:true,hit:listHit,rows:fullList.length,readOnly:true}));
                 const anatomy=await page.evaluate(()=>{
                     const row=document.querySelector('[data-workout-slot]:not([hidden]) .wpb-rewrite-logger-row');
                     const wrap=row.closest('.wpb-rewrite-logger-item'),css=getComputedStyle(row);
@@ -1248,6 +1267,12 @@ try{
         console.log('M3E_MANUAL_WARMUP_EDIT',JSON.stringify(result.M3E_MANUAL_WARMUP_EDIT));
         assert.equal(result.M3E_PROFILE_OBSERVATION_CHART?.exactProjection,true);assert.equal(result.M3E_PROFILE_OBSERVATION_CHART?.readOnly,true);
         console.log('M3E_PROFILE_OBSERVATION_CHART',JSON.stringify(result.M3E_PROFILE_OBSERVATION_CHART));
+        assert.equal(result.M3E_INLINE_PLATE_STRIP?.readOnly,true);assert.equal(result.M3E_INLINE_PLATE_STRIP?.lower,95);assert.equal(result.M3E_INLINE_PLATE_STRIP?.upper,105);
+        console.log('M3E_INLINE_PLATE_STRIP',JSON.stringify(result.M3E_INLINE_PLATE_STRIP));
+        assert.equal(result.M3E_PHYSICAL_PLATE_WORKOUT?.typedDraft,true);assert.equal(result.M3E_PHYSICAL_PLATE_WORKOUT?.calculator,true);assert.equal(result.M3E_PHYSICAL_PLATE_WORKOUT?.readOnly,true);
+        console.log('M3E_PHYSICAL_PLATE_WORKOUT',JSON.stringify(result.M3E_PHYSICAL_PLATE_WORKOUT));
+        assert.equal(result.M3E_WORKOUT_WAKE_LOCK?.visibleReacquire,true);assert.equal(result.M3E_WORKOUT_WAKE_LOCK?.unmount,true);assert.equal(result.M3E_WORKOUT_WAKE_LOCK?.originalStorageUnchanged,true);assert.equal(result.M3E_WORKOUT_WAKE_LOCK?.readOnly,true);
+        console.log('M3E_WORKOUT_WAKE_LOCK',JSON.stringify(result.M3E_WORKOUT_WAKE_LOCK));
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();
     }

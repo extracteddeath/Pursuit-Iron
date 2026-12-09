@@ -149,3 +149,40 @@ test('appending an unreviewed staged block then deleting an earlier block never 
     const store=openBuilderDraftStore({scope:'incomplete-stage-deletion',storage:inMemoryStorage()}),d={choices:r,lift:null,step:3};
     assert.equal(store.write(d),true);assert.deepEqual(store.read(),d);
 });
+
+
+// Isolate builder-to-constructor parity from the much longer browser suite.
+// This exercises the same catalog and policy, not a synthetic plan snapshot.
+test('finite percentage builder intent produces exact canonical audited 5/3/1 and staged GZCLP prescriptions',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {compileAutomaticIntent,planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {compilePercentagePrescription}=await import('./percentage-prescription.mjs');
+    const common={...choices,name:'Canonical percentage builder',operation:'create_cycle',experience:'advanced',volumeApproach:'high_volume',minutes:120,
+        automaticPairing:'none',equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{chest:'specialization',triceps:'specialization',biceps:'high',traps:'high',forearms:'high',front_delts:'maintenance'},
+        anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
+            {dayId:'d2',exerciseId:'back_squat',sets:3,role:'primary_strength'},
+            {dayId:'d3',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'},
+            {dayId:'d5',exerciseId:'back_squat',sets:3,role:'primary_strength'}],excludedExerciseIds:['conventional_deadlift','barbell_ohp']};
+    for(const scheme of ['531','gzclp']){
+        const staged=scheme==='gzclp',stages=staged?[1,2,3,1]:null;
+        const anchor={...common.anchors[0],sets:staged?5:3,percentage:{scheme,tier:'t1',...(staged?{stage:1}:{})},...(staged?{percentageStages:stages}:{})};
+        const q={...common,operation:staged?'create_cycle':'create_program',phases:staged?stages.map(()=>({phase:'strength_accumulation',weeks:1})):[{phase:'strength_accumulation',weeks:4}],anchors:[anchor,...common.anchors.slice(1)]};
+        const normalized=normalizeBuilderChoices(q);assert.equal(normalized.status,'builder_ready');
+        const input={...normalized.input,catalog:EXERCISES};
+        const compiled=compileAutomaticIntent(input);assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify(compiled.reason));
+        assert.deepEqual(compiled.contract.phases.map(p=>p.visits.find(v=>v.id==='d1:barbell_bench').requiredSets),staged?[5,6,10,5]:[3]);
+        const result=planAutomaticCycle(input);assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify({reason:result.reason,detail:result.detail}).slice(0,12000));
+        const weeks=result.proposal.weeks;assert.equal(weeks.length,4);
+        for(const [i,w] of weeks.entries()){
+            assert.equal(w.audit.status,'pass');assert.equal(w.sessions.length,5);
+            const rows=w.sessions.flatMap(s=>s.exercises),lift=rows.find(e=>e.slotId==='d1:barbell_bench');
+            assert.equal(lift.sets,staged?[5,6,10,5][i]:3);
+            assert.equal(lift.prescription.progressionMethod,'percentage');
+            assert.deepEqual(lift.prescription.percentageProtocol,compilePercentagePrescription({scheme,tier:'t1',blockId:staged?'block'+i:'block0',week:staged?1:i+1,weeks:staged?1:4,phase:'strength_accumulation',...(staged?{stage:stages[i]}:{})}));
+            assert.equal(lift.prescription.strengthScheme,undefined);
+            for(const a of common.anchors.slice(1))assert.ok(rows.some(e=>e.slotId===a.dayId+':'+a.exerciseId&&e.sets===a.sets),'all ordinary authored lifts retained');
+        }
+        console.log('BUILDER_CANONICAL_PERCENTAGE',JSON.stringify({scheme,sets:weeks.map(w=>w.audit.workingSets),stages,exact:true,audited:true}));
+    }
+});

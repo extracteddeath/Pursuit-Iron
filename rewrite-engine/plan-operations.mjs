@@ -1236,6 +1236,46 @@ async function reviewNativePhaseReconstruction(workspace,request,source,catalog)
         evidenceWeeksVerified:evidence.map(w=>w.id),phaseDecisionReplayed:true}};
 }
 
+// A future-limit approval changes the recipe metadata without changing
+// the original completed execution. Replay the actual reviewed boundary
+// from its exact predecessor rather than mislabeling it ordinary renewal.
+async function reviewFutureIntentReconstruction(workspace,request,source,catalog){
+    const refuse=detail=>fail('EXACT_FUTURE_INTENT_RECONSTRUCTION_REQUIRED',detail);
+    const last=source.weeks.at(-1),d=last?.futureIntentDecision,prefix=source.weeks.slice(0,-1);
+    if(!d||d.policyVersion!=='future-intent-decision-v1'||d.sourcePlanId!==source.id||
+        source.revision!==request.expectedPlanRevision||request.targetPolicyVersion!==source.policyVersion||
+        source.revision!==d.sourcePlanRevision+1||source.archivedBlocks?.length||
+        source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||
+        source.peakEvent||source.futureBlockIntent||!same(request.scopeWeekIds,[last.id])||
+        last.status!=='planned'||last.weekInBlock!==1||!source.calendar||prefix.length<2||
+        prefix.some(w=>w.status!=='completed')||last.phase!==prefix.at(-1).phase||
+        !validFutureBlockIntent(d.draft)||!same(d.evidenceWeekIds,prefix.slice(-2).map(w=>w.id))||
+        !d.sourcePreferences||!d.sourceRecipe||!int(d.asOf,1,Number.MAX_SAFE_INTEGER)||
+        !/^[a-f0-9]{64}$/.test(d.sourcePlanFingerprint??''))
+        return refuse('EXACT_UNISSUED_FUTURE_BOUNDARY_REQUIRED');
+    const prior={...structuredClone(source),revision:d.sourcePlanRevision,weeks:structuredClone(prefix),
+        preferences:structuredClone(d.sourcePreferences),constructionRecipe:structuredClone(d.sourceRecipe),futureBlockIntent:structuredClone(d.draft)};
+    prior.calendar.entries=prior.calendar.entries.filter(e=>e.weekId!==last.id);
+    if(await fingerprint(prior)!==d.sourcePlanFingerprint)return refuse('FUTURE_INTENT_SOURCE_CHANGED');
+    const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,prior,prefix.slice(-2));
+    if(evidenceProblem)return refuse(evidenceProblem);
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    for(const w of source.weeks){
+        const audit=auditFixedSwapWeek(w,catalog);
+        if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
+            return refuse({reason:'FUTURE_INTENT_AUDIT_MISMATCH',weekId:w.id});
+    }
+    const priorWorkspace={...workspace,plans:workspace.plans.map(p=>p.id===source.id?prior:p)};
+    const replay=await reviewPlanOperation(priorWorkspace,{operation:'advance_future_intent',sourcePlanId:prior.id,
+        expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:prior.revision,targetPolicyVersion:prior.policyVersion,
+        blockId:last.blockId,asOf:d.asOf});
+    if(replay.status!=='operation_review'||!same(replay.proposal.plan,source))
+        return refuse({reason:'FUTURE_INTENT_DECISION_REPLAY_MISMATCH',detail:replay.reason??null});
+    return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,evidence:{
+        kind:'renewed_ordinary_round_reconstructed',weekId:last.id,workingSets:last.audit.workingSets,
+        completedPrefix:prefix.length,sourceWeekId:prefix.at(-1).id,actualPredecessorVerified:true,
+        evidenceWeeksVerified:d.evidenceWeekIds,futureIntentDecisionReplayed:true,appliedLimits:structuredClone(d.draft.proposed)}};
+}
 export async function reviewRenewedOrdinaryReconstruction(workspace,request,catalog){
     const refuse=detail=>fail('EXACT_RENEWED_ORDINARY_RECONSTRUCTION_REQUIRED',detail);
     try{
@@ -1244,6 +1284,8 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
             return refuse('INVALID_OR_STALE_RECONSTRUCTION');
         const source=workspace.plans.find(p=>p.id===request.sourcePlanId),last=source?.weeks.at(-1),
             prefix=source?planWeekHistory(source).slice(0,-1):[];
+        if(source&&last?.futureIntentDecision)
+            return await reviewFutureIntentReconstruction(workspace,request,source,catalog);
         if(source&&last?.coachRecoveryDecision?.nativeReplay)
             return await reviewNativeRecoveryReconstruction(workspace,request,source,catalog);
         if(source&&last&&source.weeks.find(w=>w.blockId===last.blockId)?.coachPhaseDecision?.nativeReplay)
@@ -1463,6 +1505,18 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     recipe.preferencesFingerprint=await fingerprint(next.preferences);
     next.constructionRecipe=recipe;
     delete next.futureBlockIntent;
+    // Preserve replay evidence for this exact ordinary, unarchived append.
+    // Legacy and unsupported specialized shapes retain their existing fences.
+    const priorWeeks=planWeekHistory(source);
+    if(!source.archivedBlocks?.length&&!next.archivedBlocks?.length&&!source.customCatalogSnapshots&&
+        !source.legacyContinuousRehearsal&&!source.legacyPercentageMigration&&!source.peakEvent&&source.calendar&&
+        priorWeeks.length>=2&&priorWeeks.slice(-2).every(w=>w.phase===exit.phase)&&
+        !await exactOrdinaryMaintenanceEvidence(workspace,source,priorWeeks.slice(-2))){
+        next.weeks.at(-1).futureIntentDecision={policyVersion:'future-intent-decision-v1',sourcePlanId:source.id,
+            sourcePlanRevision:source.revision,sourcePlanFingerprint:await fingerprint(source),asOf:request.asOf,
+            evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),sourcePreferences:structuredClone(source.preferences),
+            sourceRecipe:structuredClone(source.constructionRecipe),draft:structuredClone(draft)};
+    }
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('INVALID_FUTURE_INTENT_RESULT');
     const consent={draft:structuredClone(draft),priorWeekId:exit.id,appendedWeekId:appended[0].id,
@@ -2241,7 +2295,7 @@ async function reviewPlanOperationOnce(workspace,request){
                 const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
                 if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
                     return fail('RENEWED_PREFIX_AUDIT_REQUIRED',w.id);
-                if(isCopy&&(w.coachPhaseDecision||w.coachRecoveryDecision||w.coachMaintenanceDecision||w.accessoryRecoverySlotIds?.length||
+                if(isCopy&&(w.futureIntentDecision||w.coachPhaseDecision||w.coachRecoveryDecision||w.coachMaintenanceDecision||w.accessoryRecoverySlotIds?.length||
                     w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference||
                         e.prescription?.percentageProtocol||e.prescription?.legacyAdvancedProgression))))
                     return fail('RENEWED_PREFIX_COPY_PROTOCOL_REVIEW_REQUIRED',w.id);

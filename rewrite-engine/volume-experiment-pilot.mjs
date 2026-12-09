@@ -223,10 +223,32 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false,bounda
                 last.constructionLimits.days.every(d=>d.maximumSeconds===3600&&d.maxVisits===3)&&
                 same(plan.weeks.slice(0,-1),before.plans[0].weeks)&&same(committed.finishedWorkouts,before.finishedWorkouts)&&same(committed.coachingReceipts,before.coachingReceipts),'exact approved appended week and preserved history');
             unmount();store.close();store=await open();check(same(committed,await store.read()),'cold exact applied future limits');
+            const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
+            const req={operation:'optimize',sourcePlanId:plan.id,expectedWorkspaceRevision:committed.revision,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,scopeWeekIds:[last.id]};
+            const ui=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>new Date(asOf).toISOString().slice(0,10),
+                clock:()=>({wallMs:asOf,timebaseId:'future-reconstruction',elapsedMs:0}),newId:()=> 'future-reconstruction-'+(++serial)});
+            host=document.createElement('div');document.body.append(host);root=createRoot(host);
+            root.render(createElement(RewriteTrainingScreen,{session:ui}));await navigateTrainingPage(host,'Program');
+            const select=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'future exact unissued week');
+            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,last.id);select.dispatchEvent(new Event('change',{bubbles:true}));
+            await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','future exact scope');
+            for(const operation of ['Optimize','Refresh']){
+                const r=await ui.reviewReconstruction({workspaceRevision:committed.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
+                check(r.status==='operation_unchanged'&&r.evidence?.futureIntentDecisionReplayed===true&&same(r.evidence.appliedLimits,{minutes:60,maxVisits:3})&&r.evidence.workingSets===8,'actual independently reconstructed future '+operation+' '+JSON.stringify(r));
+                await click(operation);
+                await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed 8 working sets')),'mounted future '+operation);
+                check(same(committed,await store.read()),'reconstruction read only');
+            }
+            const tampered=structuredClone(committed);tampered.plans[0].weeks.at(-1).futureIntentDecision.draft.proposed.minutes=61;
+            check((await reviewRenewedOrdinaryReconstruction(tampered,req,EXERCISES)).status!=='operation_unchanged','tampered decision refused');
+            const missing=structuredClone(committed);missing.finishedWorkouts.pop();
+            check((await reviewRenewedOrdinaryReconstruction(missing,req,EXERCISES)).status!=='operation_unchanged','missing actual predecessor refused');
+            check((await reviewRenewedOrdinaryReconstruction(committed,{...req,scopeWeekIds:[plan.weeks[0].id,last.id]},EXERCISES)).status!=='operation_unchanged','locked scope refused');
+            unmount();
             committed=await completeVolumeFixtureWorkout(committed,'2026-12-29','approved-future-limits',null,persist);
             check(committed.finishedWorkouts.length===5&&committed.plans[0].weeks.at(-1).status==='completed'&&same(committed.finishedWorkouts.slice(0,4),before.finishedWorkouts)&&same(committed.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'actual issued and completed future block with immutable predecessors');
             store.close();store=await open();check(same(committed,await store.read()),'cold completed future block');
-            return {M3E_COACH_BOUNDARY_DRAFT_DISCOVERY:{...discovery,actualWorkouts:5,appliedMinutes:60,appliedMaxVisits:3,workingSets:8,revocation:true,actualCommit:true,actualCompletion:true,historyUnchanged:true,coldReplay:true}};
+            return {M3E_COACH_BOUNDARY_DRAFT_DISCOVERY:{...discovery,actualWorkouts:5,appliedMinutes:60,appliedMaxVisits:3,workingSets:8,revocation:true,actualCommit:true,actualCompletion:true,historyUnchanged:true,coldReplay:true,operations:['Optimize','Refresh'],futureIntentDecisionReplayed:true,tamperRefused:true,missingActualRefused:true,lockedScopeRefused:true}};
         }
         // Rebind the existing volume experiment baseline to the exact new
         // revision after two explicit draft metadata commits.

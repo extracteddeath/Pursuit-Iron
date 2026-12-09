@@ -3176,6 +3176,34 @@ function IndividualScheduleEditor({view,busy,onReview}){
 function hasPercentagePlan(plan){
     return !!plan&&(!!plan.trainingMaxBases?.length||plan.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol))));
 }
+function NativeWaveAppendPanel({plan,busy,onLoad,onReview}){
+    const [options,setOptions]=useState(null),[increments,setIncrements]=useState({}),[refusal,setRefusal]=useState(null);
+    const lifts=options?.status==='native_wave_options_ready'?options.lifts:[];
+    const ready=lifts.length>0&&lifts.every(x=>increments[x.slotId]?.trim()&&Number.isFinite(Number(increments[x.slotId]))&&Number(increments[x.slotId])>0);
+    const safeCode=x=>typeof x==='string'&&/^[A-Z][A-Z0-9_]{1,95}$/.test(x)?x:'WAVE_REVIEW_UNRESOLVED';
+    return h('div',{'data-native-wave-panel':true},
+        h('p',null,'After completing a compatible native 5/3/1 wave, review four more weeks with the same exercises and audited constraints. The engine may hold the prior training max. No new wave or load is saved without your approval.'),
+        action('Load completed 5/3/1 wave options',()=>onLoad(r=>{setOptions(r);setIncrements({});setRefusal(null);}),busy,'tonal'),
+        options&&options.status!=='native_wave_options_ready'&&h('p',{role:'status','data-native-wave-unavailable':true},'A compatible completed wave is not available: '+safeCode(options.reason)),
+        lifts.length>0&&h('form',{onSubmit:e=>{e.preventDefault();if(ready)onReview(lifts.map(x=>({slotId:x.slotId,increment:Number(increments[x.slotId])})),r=>setRefusal(r.status==='operation_review'?null:safeCode(r.detail?.reason??r.reason)));}},
+            h('p',null,'Completed weeks '+options.sourceWeeks.join(', ')+'. Review every main lift together.'),
+            lifts.map(x=>h('div',{key:x.slotId},h('strong',null,planExerciseName(plan,x.exerciseId)+' · '+x.load+' '+x.unit),
+                h('p',null,x.gymLabel+' · '+x.equipmentLabel),
+                h('label',null,'Requested increment ('+x.unit+')',h(UiField,{type:'number',min:.01,step:.01,inputMode:'decimal',required:true,
+                    'data-native-wave-increment':x.slotId,value:increments[x.slotId]??'',disabled:busy,onChange:e=>{setIncrements(old=>({...old,[x.slotId]:e.target.value}));setRefusal(null);}})))),
+            action('Review next 5/3/1 wave',undefined,busy||!ready,'tonal',{type:'submit'})),
+        refusal&&h('p',{role:'status','data-native-wave-refusal':refusal},'The engine did not approve this wave: '+refusal+'. Your current plan and entered choices are retained.'));
+}
+function NativeWaveAppendReview({review}){
+    const {plan,transition}=review.proposal,ids=transition.appendedWeekIds??[],weeks=plan.weeks.filter(w=>ids.includes(w.id));
+    return h('div',{'data-native-wave-review':true},
+        h('p',null,'Four new audited weeks are appended only after approval. All completed workouts and their load bases remain unchanged.'),
+        (transition.reviews??[]).map(r=>h('p',{key:r.basis.identity.slotId,'data-native-wave-reviewed-basis':r.basis.identity.slotId},
+            planExerciseName(plan,r.basis.identity.exerciseId)+' · '+r.basis.load+' '+r.basis.unit+' · '+label(r.evidence?.reason??'reviewed basis'))),
+        weeks.map(w=>h('div',{key:w.id,'data-native-wave-week':w.absoluteWeek},h('p',null,'Week '+w.absoluteWeek+' · '+w.audit.workingSets+' working sets'),
+            h(ReviewedWeekRoster,{week:w,plan}))),
+        h('p',null,'This reviewed append is not Auto Coach phase rotation. Later regeneration requires its own compatible construction review.'));
+}
 function InitialPercentageBasisPanel({plan,busy,onLoad,onReview}){
     const [options,setOptions]=useState(null),[scopeId,setScopeId]=useState(''),[bindingId,setBindingId]=useState(''),[load,setLoad]=useState(''),[mode,setMode]=useState('initialize');
     const shared=mode.startsWith('shared_'),recalibrate=['recalibrate','return_recalibrate','shared_recalibrate','shared_return_recalibrate'].includes(mode),
@@ -4822,6 +4850,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             onReview:values=>{setSettingsReview(null);return run(()=>session.reviewInitialPercentageBasis({workspaceRevision:screen.workspaceRevision,...values}),result=>{
                 if(result.status==='operation_review')setSettingsReview(result);
             });}}),'percentage-basis'),
+        v&&managingProgram&&!v.plan.continuous&&v.plan.weeks.every(w=>w.status==='completed')&&v.plan.weeks.at(-1)?.sessions.some(s=>s.exercises.some(e=>e.prescription?.percentageProtocol?.scheme==='531'))&&section('Continue completed 5/3/1 wave',h(NativeWaveAppendPanel,{
+            key:v.plan.id+':'+v.plan.revision+':'+screen.workspaceRevision,plan:v.plan,busy:busy||!!active||!!visibleSettings,
+            onLoad:after=>run(()=>session.readNativeWaveOptions({workspaceRevision:screen.workspaceRevision}),after),
+            onReview:(choices,after)=>{setSettingsReview(null);return run(()=>session.reviewNativeWaveAppend({workspaceRevision:screen.workspaceRevision,choices}),result=>{
+                after(result);if(result.status==='operation_review')setSettingsReview(result);
+            });}}),'native-wave'),
         v&&managingProgram&&(v.plan.peakEvent||v.peakEventChoices?.length>0)&&section('Peak event and taper',h(PeakEventEditor,{
             key:v.plan.id+':'+v.plan.revision+':'+screen.workspaceRevision+':'+v.calendar.today,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings,
             onForecast:(forecast,after)=>run(()=>session.readPeakForecast({workspaceRevision:screen.workspaceRevision,forecast}),after),
@@ -4951,6 +4985,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             workoutReviewPreferences?h('div',{'data-workout-permissions-review':true},
                 h('p',null,'Only future eligible workout reviews change. All weeks, equipment, progression, current prescriptions and actual history remain intact.'),
                 visibleSettings.proposal.diff.map(d=>h('p',{key:d.kind},workoutReviewLabels[d.kind]+': '+(d.from?'Enabled':'Disabled')+' → '+(d.to?'Enabled':'Disabled')))):
+            visibleSettings.proposal.operation==='renew_531_wave'?h(NativeWaveAppendReview,{review:visibleSettings}):
             ['configure_training_max','rebind_percentage_equipment','recalibrate_percentage'].includes(visibleSettings.proposal.operation)?h(InitialPercentageBasisReview,{review:visibleSettings,plan:visibleSettings.proposal.plan}):
             visibleSettings.proposal.operation==='configure_peak_event'?h('div',{'data-peak-event-review':true},
                 visibleSettings.proposal.plan.peakEvent?h(PeakEventAssessment,{assessment:visibleSettings.proposal.transition?.peakEvent,plan:visibleSettings.proposal.plan}):

@@ -31,6 +31,7 @@ import {percentageBasisHistory} from './percentage-recalibration.mjs';
 import {requiresSupplementalBasis,supplementalSlots} from './supplemental-basis.mjs';
 import {texasSlots} from './texas-progression.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
+import {native531WaveOptions} from './browser-531-wave-options.mjs';
 import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperimentReversal} from './observed-volume.mjs';
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
@@ -382,6 +383,25 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     return Object.freeze({
         readView,
         readTrainingScreen,
+        async readNativeWaveOptions({workspaceRevision,planId}={}){
+            const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
+            if(w.revision!==workspaceRevision||!plan||w.activeWorkout)return refused('NATIVE_WAVE_VIEW_STALE_OR_ACTIVE');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const r=native531WaveOptions(w,plan,EXERCISES);
+            if(r.status!=='native_wave_options_ready')return r;
+            const {constraints,...display}=r;
+            return {...display,workspaceRevision,planId};
+        },
+        async reviewNativeWaveAppend({workspaceRevision,planId,choices,blockId,basisRevision,asOf}={}){
+            const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
+            if(w.revision!==workspaceRevision||!plan||w.activeWorkout)return refused('NATIVE_WAVE_VIEW_STALE_OR_ACTIVE');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const options=native531WaveOptions(w,plan,EXERCISES);
+            if(options.status!=='native_wave_options_ready')return options;
+            return reviewPlanOperation(w,{operation:'renew_531_wave',sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
+                expectedWorkspaceRevision:w.revision,targetPolicyVersion:plan.policyVersion,
+                wave:{blockId,revision:basisRevision,asOf,choices:clone(choices),constraints:options.constraints}});
+        },
         async readInitialPercentageOptions({workspaceRevision,planId}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');

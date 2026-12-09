@@ -1055,3 +1055,7 @@ Expose exact Beginner main/FSL and Texas volume/recovery/intensity choices in th
 
 ### Actual linked builder construction and issuance candidate
 Use a separate explicit balanced three-day full-body, 180-minute fixture (not a modification to the accepted advanced high-volume ULPPL profile). Add full canonical audited construction tests for Beginner/FSL and Texas with exact ordinary squat exposure; exercise actual mounted selector changes, partial group refusal/remount, exact complete group review tables, cancellation, durable recipe, registered equipment, exact shared basis forecast, atomic commit/undo/reapply, all first-week actual linked member issuances and completion receipts, cold replay and immutable original workspace. Exact-head acceptance pending; no engine or production changes.
+
+
+### Native reviewed 5/3/1 wave continuation candidate
+Expose the existing finite native wave append authority through Program management for completed compatible 5/3/1 plans. Derive exact saved day constraints and stock from the actual completed predecessor, reject incomplete/continuous/legacy/paired/specialized incompatible scopes, require one explicit increment per main lift, and use the existing revision-bound renew_531_wave review/commit/undo. Review exposes all four appended weeks and exact approved basis, without automatically advancing load. Generic continuous creation/renewal remains gated. Native append does not claim reconstruction or rotating continuous parity; actual mounted append acceptance remains pending.

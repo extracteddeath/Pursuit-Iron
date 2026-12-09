@@ -68,6 +68,26 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('LIBRARY_PREVIEW_STALE_OR_ACTIVE');
             return {status:'library_plan_ready',workspaceRevision,planId,plan:result.plan,nextSession:result.nextSession};
         }),
+        readNativeWaveOptions:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('NATIVE_WAVE_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.readNativeWaveOptions({workspaceRevision,planId:current.selectedPlanId});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId?result:refuse('NATIVE_WAVE_VIEW_STALE_OR_ACTIVE');
+        }),
+        reviewNativeWaveAppend:({workspaceRevision,choices}={})=>exclusive(async()=>{
+            planReview=null;preview=null;
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('NATIVE_WAVE_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.reviewNativeWaveAppend({workspaceRevision,planId:current.selectedPlanId,choices,
+                blockId:'wave-'+newId(),basisRevision:'basis-'+newId(),asOf:clock().wallMs});
+            const after=await read();
+            if(after.workspaceRevision!==workspaceRevision||after.selectedPlanId!==current.selectedPlanId)return refuse('NATIVE_WAVE_VIEW_STALE_OR_ACTIVE');
+            if(result.status==='operation_review')planReview={review:structuredClone(result),id:newId()};
+            return result;
+        }),
         readInitialPercentageOptions:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)

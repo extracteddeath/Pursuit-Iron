@@ -258,3 +258,14 @@ test('linked finite builder choices construct fully audited canonical Beginner/F
         console.log('BUILDER_CANONICAL_LINKED_CONSTRUCTION',JSON.stringify({scheme,audited:true,weeklySets:result.proposal.weeks.map(w=>w.audit.workingSets),members:f.parts,sets:f.sets}));
     }
 });
+
+
+test('native wave options never expose generic continuous or incomplete plan renewal',async()=>{
+    const {native531WaveOptions}=await import('./browser-531-wave-options.mjs');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const w={activeWorkout:null},plan={continuous:{preset:'auto_coach'}};
+    assert.equal(native531WaveOptions(w,plan,EXERCISES).reason,'REVIEWED_NATIVE_WAVE_APPEND_REQUIRED');
+    assert.equal(native531WaveOptions({...w,activeWorkout:{}},{},EXERCISES).reason,'REVIEWED_NATIVE_WAVE_APPEND_REQUIRED');
+    assert.equal(native531WaveOptions(w,null,EXERCISES).reason,'REVIEWED_NATIVE_WAVE_APPEND_REQUIRED');
+    assert.deepEqual(plan,{continuous:{preset:'auto_coach'}});
+});

@@ -214,7 +214,7 @@ test('freestyle reviewed unscheduled runtime, exact physical stock and authored 
 });
 
 test('freestyle clocked CAS completion preserves plans, actual receipts and encrypted restore without a calendar',async()=>{
-    const {reviewFreestyleIssuance,commitScheduledTraining,reviewFinishedReceiptRepair,reviewScheduledWorkoutClock}=await import('./scheduled-workout.mjs');
+    const {reviewFreestyleIssuance,commitScheduledTraining,reviewFinishedReceiptRepair,reviewScheduledWorkoutClock,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewSavedFreestyleIssuance}=await import('./scheduled-workout.mjs');
     const {restoreWorkout}=await import('./session-runtime.mjs');
     const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('./workspace-backup.mjs');
     let w={revision:0,plans:[],finishedWorkouts:[],coachingReceipts:[],activeWorkout:null};
@@ -256,7 +256,29 @@ test('freestyle clocked CAS completion preserves plans, actual receipts and encr
     assert.equal(reviewFinishedReceiptRepair(w,'free-cas').status,'receipt_repair_not_needed');
     assert.deepEqual(restoreWorkout(w.finishedWorkouts[0]).state,w.finishedWorkouts[0]);
     assert.equal((await commitScheduledTraining(store,finish,'event')).reason,'ALREADY_APPLIED');
+    const savedActuals=structuredClone(w.finishedWorkouts),save={action:'save',expectedWorkspaceRevision:w.revision,operationId:'routine-save',routineId:'routine-one',
+        sourceWorkoutId:'free-cas',sourceRevision:w.finishedWorkouts[0].revision,name:'Curl day',at:wall+103000};
+    const savedReview=reviewFreestyleRoutineChange(w,save);
+    assert.equal(savedReview.status,'freestyle_routine_change_review',JSON.stringify(savedReview));
+    const saveCommand={request:save,review:savedReview,approval:{accepted:true}};
+    assert.equal((await commitScheduledTraining(store,{...saveCommand,approval:{accepted:false}},'freestyle_routine')).reason,'EXACT_FREESTYLE_ROUTINE_APPROVAL_REQUIRED');
+    assert.equal((await commitScheduledTraining(store,saveCommand,'freestyle_routine')).reason,'FREESTYLE_ROUTINE_SAVED');
+    assert.equal((await commitScheduledTraining(store,saveCommand,'freestyle_routine')).reason,'ALREADY_APPLIED');
+    const registry=readFreestyleRoutines(w);assert.equal(registry.status,'freestyle_routines_ready');assert.equal(registry.routines.length,1);
+    assert.deepEqual(registry.routines[0].choices,request.choices);
+    const routineStart=reviewSavedFreestyleIssuance(w,{routineId:'routine-one',workoutId:'free-repeat',issuedAt:wall+200000,expectedWorkspaceRevision:w.revision});
+    assert.equal(routineStart.status,'freestyle_issuance_review');assert.deepEqual(routineStart.state.issuance.exercises,savedActuals[0].issuance.exercises);
+    const wrongSource=structuredClone(w);wrongSource.freestyleRoutineEvents[0].routine.choices[0].targets[0].load=100;
+    assert.equal(readFreestyleRoutines(wrongSource).reason,'FREESTYLE_ROUTINE_SOURCE_CONFLICT');
     const password='freestyle local backup passphrase';
+    assert.equal((await createEncryptedWorkspaceBackup(wrongSource,password)).reason,'INVALID_FREESTYLE_ROUTINE_REGISTRY');
+    const withRoutine=await createEncryptedWorkspaceBackup(w,password);assert.equal(withRoutine.status,'encrypted_backup_ready');
+    assert.equal((await reviewWorkspaceRestore(prior,withRoutine.backup,password)).status,'workspace_restore_review');
+    const remove={action:'remove',expectedWorkspaceRevision:w.revision,operationId:'routine-remove',routineId:'routine-one',saveOperationId:'routine-save',at:wall+204000};
+    const removal=reviewFreestyleRoutineChange(w,remove);assert.equal(removal.status,'freestyle_routine_change_review');
+    assert.equal((await commitScheduledTraining(store,{request:remove,review:removal,approval:{accepted:true}},'freestyle_routine')).reason,'FREESTYLE_ROUTINE_REMOVED');
+    assert.equal(readFreestyleRoutines(w).routines.length,0);assert.deepEqual(w.finishedWorkouts,savedActuals);
+    assert.equal(reviewSavedFreestyleIssuance(w,{routineId:'routine-one'}).reason,'FREESTYLE_ROUTINE_UNAVAILABLE');
     const backup=await createEncryptedWorkspaceBackup(w,password);
     assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
     const restore=await reviewWorkspaceRestore(prior,backup.backup,password);

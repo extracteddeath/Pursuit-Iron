@@ -3,7 +3,7 @@ import {verifyLibraryStageArchive,verifyLibraryMaterialization,verifyInitialTran
 import {verifyBrowserEngineAuthority,verifyFreshAuthorityGenesis} from './browser-engine-authority.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {reviewFinishedReceiptRepair} from './scheduled-workout.mjs';
+import {reviewFinishedReceiptRepair,readFreestyleRoutines} from './scheduled-workout.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {injuryJournalIndex} from './injury-journal.mjs';
 import {verifyInjuryAdjustmentHistory} from './injury-adjustment.mjs';
@@ -62,6 +62,7 @@ async function inspect(w){
         if(reviewed.status!=='receipt_repair_not_needed')
             return fail('BACKUP_HISTORY_REVIEW_REQUIRED',{workoutId:snapshot.workoutId,reviewed});
     }
+    if(readFreestyleRoutines(w).status!=='freestyle_routines_ready')return fail('INVALID_FREESTYLE_ROUTINE_REGISTRY');
     // Receipt-only legacy history stays visible as unmatched evidence,
     // not falsely certified as an original replay.
     return {status:'backup_integrity_ready',summary:summary(w),
@@ -112,6 +113,7 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(!validGymWorkspace(current))return fail('INVALID_CURRENT_GYM_REGISTRY_HISTORY');
     if(!await verifyLegacyInjuryImports(current))return fail('INVALID_CURRENT_LEGACY_INJURY_IMPORT_HISTORY');
     if(!await verifyLegacyGymArchive(current))return fail('INVALID_CURRENT_LEGACY_GYM_ARCHIVE');
+    if(readFreestyleRoutines(current).status!=='freestyle_routines_ready')return fail('INVALID_CURRENT_FREESTYLE_ROUTINE_REGISTRY');
     const imported=await decrypt(backup,password);
     if(imported.status!=='backup_integrity_ready')return imported;
     // Only a pristine destination may adopt a foreign verified authority.

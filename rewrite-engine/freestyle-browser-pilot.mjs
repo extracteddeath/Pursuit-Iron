@@ -768,14 +768,17 @@ export async function runFreestyleBrowserPilot(){
         check(same(bodyExtra.activeWorkout.rows.slice(0,5),bodyExtraBase.activeWorkout.rows)&&bodyExtra.activeWorkout.rows[5].manualSupplementalSet===true&&bodyExtra.activeWorkout.rows[5].issuedTarget.load===0,'zero-only supplemental target preserves base actuals');
         await click('[data-remove-live-set]');await wait(()=>host.querySelectorAll('[data-row-id]').length===5,'bodyweight pending extra removed');await idle();
         check(same((await store.read()).activeWorkout.rows,bodyExtraBase.activeWorkout.rows),'bodyweight pending removal exact');
-        await addSet();
+        await click('[data-add-live-set="'+CSS.escape(bodyLiveSlot)+'"]');await wait(()=>host.querySelector('[data-live-set-review]'),'bodyweight extra reapproval');await idle();
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Add reviewed set'&&!b.disabled),'approve renewed bodyweight extra')).click();
+        await wait(()=>host.querySelectorAll('[data-row-id]').length===6,'renewed bodyweight supplemental row');await idle();
         const bodyExtraPending=await store.read();
+        check(bodyExtraPending.activeWorkout.rows.filter(r=>r.manualSupplementalSet).length===1&&bodyExtraPending.activeWorkout.rows.some(r=>r.manualSupplementalSet&&r.identity.slotId===bodyLiveSlot&&r.issuedTarget.load===0&&r.status==='pending'),'exact readded bodyweight slot');
         unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'bodyweight extra cold reopen');await idle();
         check(same(bodyExtraPending,await store.read()),'exact extra cold replay');
         await logOne();
         const bodyExtraPerformed=await store.read();
         const bodyDuplicate=await controller.reviewLiveSetAddition({expectedWorkspaceRevision:bodyExtraPerformed.revision,expectedRevision:bodyExtraPerformed.activeWorkout.revision,choice:{slotId:bodyLiveSlot}});
-        check(bodyDuplicate.status!=='live_set_addition_review'&&same(bodyExtraPerformed,await store.read()),'duplicate bodyweight extra refused');
+        check(bodyExtraPerformed.activeWorkout.rows.some(r=>r.manualSupplementalSet&&r.identity.slotId===bodyLiveSlot&&r.status==='performed'&&r.actual.load===0)&&bodyDuplicate.status!=='live_set_addition_review'&&same(bodyExtraPerformed,await store.read()),'duplicate bodyweight extra refused '+JSON.stringify({review:bodyDuplicate,extras:bodyExtraPerformed.activeWorkout.rows.filter(r=>r.manualSupplementalSet)}));
         const bodyLiveDone=await finish(),bodyLiveId=bodyLiveDone.finishedWorkouts.at(-1).workoutId;
         const bodyLiveReceipt=bodyLiveDone.coachingReceipts.find(r=>r.workoutId===bodyLiveId&&r.identity.slotId===bodyLiveSlot);
         check(bodyLiveReceipt?.liveAddition===true&&bodyLiveReceipt.sets.length===2&&bodyLiveReceipt.sets.every(t=>t.load===0&&t.reps===11)&&

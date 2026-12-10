@@ -6955,7 +6955,7 @@ export async function runBrowserAutoCoachPilot(){
 // Real persisted review/consent journey using the accepted six-workout topology fixture.
 async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false,phaseStrategy=false,renewed=false}){
     const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
-    const suffix=renewed?'-renewed':phaseStrategy?'-phase':anchored?'-anchored':'',fixtureId='browser-topology'+suffix,gymId='topology-gym'+suffix;
+    const suffix=renewed?(anchored?'-renewed-anchored':'-renewed'):phaseStrategy?'-phase':anchored?'-anchored':'',fixtureId='browser-topology'+suffix,gymId='topology-gym'+suffix;
     const initialAnchors=anchored?[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]:[];
     const n=normalizeBuilderChoices({name:'Topology fixture'+suffix,operation:'create_continuous',experience:'novice',volumeApproach:'minimalist',
         split:'full_body',count:3,minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
@@ -6989,7 +6989,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     // This fixture shares the persisted workspace with earlier journeys.
     // Start on the first civil UTC day after the latest actual receipt,
     // rather than replaying a historical date behind existing training.
-    const latest=Math.max(...w.coachingReceipts.filter(r=>r.sets.some(s=>s.status==='performed')).map(r=>r.completedAt),
+    const latest=Math.max(...(w.coachingReceipts??[]).filter(r=>r.sets.some(s=>s.status==='performed')).map(r=>r.completedAt),
         ...(renewed?[Date.parse('2026-12-01T00:00Z')]:[]));
     check(Number.isFinite(latest),'topology previous actual chronology');
     const firstDay=Math.floor(latest/86400000)*86400000+86400000;
@@ -7199,11 +7199,67 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         check(same(restored.preferences,p.preferences)&&same(restored.weeks,p.weeks)&&same(restored.constructionRecipe,p.constructionRecipe)&&same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'topology exact undo');
         const evidence={review:true,cancel:true,consent:true,applied:true,undo:true,historyUnchanged:true,previousSets,nextSets,days:4,localReset:true,...(anchored?{anchors:2,benchDay:'d1',squatDay:'d2',explicitMappingRequired:true}:{})};
         if(renewed)Object.assign(evidence,{actual:true,actualWorkouts:9,renewedTopologyDecisionReplayed:true,operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true});
-        console.log(renewed?'M3E_RENEWED_FUTURE_TOPOLOGY':anchored?'M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS':'M3E_FUTURE_TOPOLOGY',JSON.stringify(evidence));return evidence;
+        console.log(renewed?'M3E_RENEWED_FUTURE_TOPOLOGY':anchored?'M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS':'M3E_FUTURE_TOPOLOGY',JSON.stringify(evidence));
+        if(!renewed)return evidence;
+        // Commit the reviewed topology again after testing undo. New
+        // movements require an explicit reviewed gym registration; never
+        // pretend that a source equipment receipt belongs to a new slot.
+        const reopenedEditor=await wait(()=>host.querySelector('[data-future-topology-editor]'),'reopened topology editor');
+        reopenedEditor.open=true;
+        const newForm=reopenedEditor.querySelector('form');
+        select(newForm.elements.topologySplit,'upper_lower');await wait(()=>newForm.elements.topologySplit.value==='upper_lower','destination split');
+        select(newForm.elements.topologyDays,'4');select(newForm.elements['priority-biceps'],'high');
+        if(anchored){select(newForm.elements['anchor-day-0'],'d1');await wait(()=>newForm.elements['anchor-day-0'].value==='d1','destination bench mapping');
+            select(newForm.elements['anchor-day-1'],'d2');}
+        await review();host.querySelector('input[name="futureTopologyConsent"]').click();
+        (await wait(()=>button('Apply reviewed future programming'),'reapply topology')).click();
+        await wait(()=>button('Undo last settings change')&&!host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','destination topology applied');
+        w=await store.read();const destination=w.plans.find(x=>x.id===planId).weeks.at(-1);
+        check(destination.audit.workingSets===nextSets&&same(destination.sessions,next.weeks.at(-1).sessions)&&
+            same(w.finishedWorkouts,before.finishedWorkouts)&&same(w.coachingReceipts,before.coachingReceipts),'exact destination reapply');
+        const existingGym=w.gymRegistry.gyms.find(g=>g.id===gymId),known=new Set(existingGym.movements.map(m=>m.exerciseId));
+        const added=[...new Set(destination.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)))].filter(id=>!known.has(id));
+        if(added.length){
+            const gymEdit={operationId:fixtureId+'-destination-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
+                defaultGymId:w.gymRegistry.defaultGymId,gyms:w.gymRegistry.gyms.map(g=>g.id!==gymId?g:{...g,movements:[...g.movements,
+                    ...added.map(exerciseId=>({exerciseId,defaultId:exerciseId,variants:[{id:exerciseId,label:exerciseId,active:true,
+                        stockId:'topology-stock',attachments:['none'],defaultAttachmentId:'none'}]}))]})};
+            const reviewed=await controller.reviewGyms(gymEdit);
+            check(reviewed.status==='gym_registry_review','destination equipment review '+JSON.stringify(reviewed).slice(0,2000));
+            check((await controller.saveGyms({request:gymEdit,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}})).status==='gym_registry_update_ready','destination equipment registered');
+            w=await store.read();
+        }
+        for(const [j,offset] of [21,22,24,25].entries()){
+            const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,
+                day=destination.sessions[j],workoutId=fixtureId+'-destination-'+j;
+            check(slot.weekId===destination.id&&slot.dayId===day.dayId,'exact destination scheduled slot');
+            const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId,
+                sessionId:slot.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
+                equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                    inventory:topologyInventory,calibrationLoad:50}))});
+            check(started.status==='training_ready','destination actual issuance '+JSON.stringify(started).slice(0,3000));w=await store.read();
+            const event=async(type,extra={})=>{
+                const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
+                    id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                check(result.status==='training_ready','destination actual event '+JSON.stringify(result).slice(0,2000));w=await store.read();
+            };
+            for(const row of w.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+            await event('finish');
+            const receipts=w.coachingReceipts.filter(r=>r.workoutId===workoutId);
+            check(receipts.length===day.exercises.length&&receipts.reduce((n,r)=>n+r.sets.length,0)===day.exercises.reduce((n,e)=>n+e.sets,0)&&
+                day.exercises.every(e=>receipts.some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.sets.every(x=>x.status==='performed'))),'exact destination actual dose');
+        }
+        const final=w.plans.find(x=>x.id===planId),completed=final.weeks.at(-1);
+        check(completed.status==='completed'&&same(completed.sessions,destination.sessions)&&w.finishedWorkouts.length===before.finishedWorkouts.length+4&&
+            same(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts)&&same(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'immutable completed destination');
+        const destinationEvidence={actual:true,actualWorkouts:13,actualDestinationWorkouts:4,workingSets:nextSets,days:4,registeredNewMovements:added.length,
+            anchors:anchored?2:0,exactDestinationDose:true,historyUnchanged:true};
+        console.log('M3E_RENEWED_TOPOLOGY_DESTINATION',JSON.stringify(destinationEvidence));
+        return {...evidence,destination:destinationEvidence};
     }finally{root.unmount();host.remove();}
 }
 
-export async function runRenewedTopologyBrowserPilot(){
+export async function runRenewedTopologyBrowserPilot({anchored=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -7219,6 +7275,6 @@ export async function runRenewedTopologyBrowserPilot(){
         store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(await store.initializeEmpty({accepted:true}),'fresh topology workspace');
         return await runFutureTopologyBrowserJourney({store,controller:createBrowserTrainingController(store),check,same,
-            createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:true});
+            createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:true,anchored});
     }finally{store?.close();owner.release();}
 }

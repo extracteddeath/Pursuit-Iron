@@ -4490,6 +4490,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setSettingsReview(null);
         return run(()=>session.reviewPlanSettings({workspaceRevision:screen.workspaceRevision,...values}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
+            else if(values.kind==='future_intent'&&result.reason==='NO_FUTURE_INTENT_CHANGE')
+                setMessage(v?.plan?.futureBlockIntent?'These values match your current training preferences. Your saved draft is still pending. To remove it, choose Review discarding draft.':'These values match your current training preferences. There are no new changes to save.');
+            else if(values.kind==='future_intent'&&result.reason==='FUTURE_INTENT_DRAFT_UNCHANGED')
+                setMessage('This draft is already saved. No changes were made. Review future training limits at the completed block boundary.');
         });
     };
     const reviewNextBlock=(userDirectedChanges=[])=>{

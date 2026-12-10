@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels} from './gym-registry.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {issueWorkout,reduceWorkout,workoutReceipts} from './session-runtime.mjs';
 const stock=(id,inventory)=>({id,label:id,inventory});
@@ -153,4 +153,22 @@ test('deferred stock prefills only replayed actual loads from the latest exact e
     assert.equal(reviewGymBinding(bad,q).previousStock,undefined);
     const orphan=structuredClone(w);orphan.coachingReceipts=[];
     assert.equal(reviewGymBinding(orphan,q).previousStock,undefined);
+});
+
+test('historical equipment labels resolve exact current identities including retired variants, never defaults',async()=>{
+    const home=gym('home'),travel=gym('travel','kg');
+    home.label='Home gym';home.movements[0].variants[0].label='Old cable station';
+    home.movements[0].variants[0].active=false;home.movements[0].defaultId='B';
+    const initial={revision:0,plans:[]};
+    const w=(await applyGymRegistryUpdate(initial,await args(initial,[home,travel],'travel','history-equipment-create'))).workspace;
+    const registry=readGymRegistry(w).registry,identity={gymId:'home',exerciseId:'cable_curl',equipmentInstanceId:'A',attachmentId:'straight'};
+    const before=JSON.stringify(w);
+    assert.deepEqual(historyEquipmentLabels(registry,identity),{gymLabel:'Home gym',equipmentLabel:'Old cable station',gymActive:true,equipmentActive:false});
+    assert.deepEqual(historyEquipmentLabels(registry,{...identity,gymId:'travel'}),{gymLabel:'travel',equipmentLabel:'A',gymActive:true,equipmentActive:true});
+    for(const change of [{gymId:'unregistered'},{exerciseId:'db_curl'},{equipmentInstanceId:'B'},{attachmentId:'unknown'}])
+        assert.equal(historyEquipmentLabels(registry,{...identity,...change}),null);
+    const gyms=structuredClone(registry.gyms);gyms[0].label='Renamed home gym';gyms[0].active=false;
+    const updated=(await applyGymRegistryUpdate(w,await args(w,gyms,'travel','history-equipment-rename'))).workspace;
+    assert.deepEqual(historyEquipmentLabels(readGymRegistry(updated).registry,identity),{gymLabel:'Renamed home gym',equipmentLabel:'Old cable station',gymActive:false,equipmentActive:false});
+    assert.equal(JSON.stringify(w),before);
 });

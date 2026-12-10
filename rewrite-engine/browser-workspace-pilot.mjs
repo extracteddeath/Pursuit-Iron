@@ -7512,6 +7512,16 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 check(visibleHeading(historyCard.querySelector('h3')),'record heading below sticky chrome');
                 await window.captureRenewedTopology('additional-strength-exposure-history');
             }
+            const matchingRow=target.rows.find(r=>r.id===matchingIds.at(-1)),identity=matchingRow.identity,
+                registeredGym=w.gymRegistry.gyms.find(g=>g.id===identity.gymId),
+                registeredVariant=registeredGym.movements.find(m=>m.exerciseId===identity.exerciseId).variants.find(v=>v.id===identity.equipmentInstanceId&&v.attachments.includes(identity.attachmentId)),
+                exactLabels={gymLabel:registeredGym.label,equipmentLabel:registeredVariant.label,gymActive:registeredGym.active,equipmentActive:registeredVariant.active},
+                context=historyCard.querySelector('[data-history-equipment-context="'+matchingRow.id+'"]');
+            check(same(target.equipmentLabelsByRowId[matchingRow.id],exactLabels)&&
+                context?.querySelector('[data-history-equipment-label]')?.textContent.includes('Current registry: '+exactLabels.gymLabel+' · '+exactLabels.equipmentLabel)&&
+                context?.querySelector('[data-history-equipment-ids]')?.textContent===identity.gymId+' / '+identity.equipmentInstanceId+' / '+identity.attachmentId&&
+                same(w,await store.read()),'exact current equipment labels and recorded identity read-only');
+            const historyEquipmentContext={actual:true,exactCurrentLabels:true,exactRecordedIds:true,readOnly:true};
             const historyMatchingSets={actual:true,matchingRows:matchingIds.length,allRows:target.rows.length,exactIds:true,focus:true,
                 specificSetFocus:true,exactActualSummary:true,nonoverlappingNavigation:true,opaqueChrome:true,measuredScrollClearance:true,rootStyles:true,readOnly:true};
             console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify(historyMatchingSets));
@@ -7598,7 +7608,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             check(subsequentHistory.status==='training_history_ready'&&matching.length===expected.length+1&&
                 same(subsequentHistory.workouts.map(x=>x.workoutId).sort(),matching.map(x=>x.workoutId).sort())&&
                 same(w,await store.read()),'maintained incline history retains both actual exposures');
-            return {...evidence,historyMatchingSets,additionalStrengthExposure:exposureExecution,additionalStrengthContinuation:{actual:true,
+            return {...evidence,historyMatchingSets,historyEquipmentContext,additionalStrengthExposure:exposureExecution,additionalStrengthContinuation:{actual:true,
                 actualPredecessors:renewalBefore.finishedWorkouts.length,actualWorkouts:w.finishedWorkouts.length,actualDestinationWorkouts:3,
                 absoluteWeek:106,archivedWeeks:104,anchors:all,workingSets:[applied.audit.workingSets,mw.audit.workingSets],
                 evidenceWeeks,retainedRoster:true,canonicalLedgers:true,cancel:true,mountedApproval:true,operations:['Optimize','Refresh'],

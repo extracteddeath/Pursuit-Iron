@@ -80,6 +80,17 @@ export function readGymRegistry(workspace){
     if(r===undefined)return {status:'gym_registry_ready',registry:empty(),workspaceRevision:workspace?.revision};
     return {status:'gym_registry_ready',registry:clone(r),workspaceRevision:workspace.revision};
 }
+// History labels are a display projection of the current validated registry.
+ // Never use current defaults or other physical scopes for a historical row.
+ // Retired identities are still valid references, not executable bindings.
+export function historyEquipmentLabels(registry,identity){
+    if(!identity||!Array.isArray(registry?.gyms))return null;
+    const gym=registry.gyms.find(g=>g.id===identity.gymId);
+    const movement=gym?.movements.find(m=>m.exerciseId===identity.exerciseId);
+    const variant=movement?.variants.find(v=>v.id===identity.equipmentInstanceId&&v.attachments.includes(identity.attachmentId));
+    if(!gym||!variant)return null;
+    return {gymLabel:gym.label,equipmentLabel:variant.label,gymActive:gym.active,equipmentActive:variant.active};
+}
 export async function reviewGymRegistryUpdate(workspace,request){
     try{
         const old=readGymRegistry(workspace);

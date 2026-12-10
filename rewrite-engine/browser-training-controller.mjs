@@ -1,5 +1,5 @@
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
-import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,historyEquipmentLabels} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
 import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCatalogInjuryAdjustment} from './injury-catalog.mjs';
@@ -775,7 +775,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const day=civil(s.finishedAt);
                 return day!==null&&(!from||day>=from)&&(!to||day<=to);
             });
-            const workouts=[];
+            const workouts=[],gymRead=readGymRegistry(w),registry=gymRead.status==='gym_registry_ready'?gymRead.registry:null;
             for(const snapshot of filtered.slice(offset,offset+limit)){
                 const r=restoreWorkout(snapshot);
                 if(r.status!=='session_ready'||r.state.status!=='finished'||JSON.stringify(r.state)!==JSON.stringify(snapshot))
@@ -784,6 +784,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,
                     completedDate:civil(state.finishedAt),rows:clone(state.rows),
+                    equipmentLabelsByRowId:Object.fromEntries(state.rows.map(row=>[row.id,historyEquipmentLabels(registry,row.identity)])),
                     customExerciseNames:Object.fromEntries([...(state.issuance.exercises??[]),...(state.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]))});
             }
             const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit,includeProgramIndex:true,...(archiveProgramId?{programId:archiveProgramId}:{})});

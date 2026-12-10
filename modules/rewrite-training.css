@@ -687,3 +687,14 @@
 #root .wpb-wave-restoration-row summary{min-height:44px;display:list-item;align-content:center;cursor:pointer}
 #root .wpb-wave-restoration-row details details{padding-inline-start:12px}
 #root .wpb-wave-restoration-approval{display:flex;align-items:center;gap:12px;min-height:48px;margin-block:12px}
+
+/* History equipment labels are present-day references. Keep every recorded
+   set distinct and preserve the exact underlying identifiers on disclosure. */
+.wpb-rewrite-training [data-history-recorded-rows]>[data-history-row]{
+  padding-block:var(--pi-m3-space-12,12px);
+  border-block-end:1px solid var(--pi-color-divider,#555);
+}
+.wpb-rewrite-training [data-history-recorded-rows]>[data-history-row] h4{margin-block:0 var(--pi-m3-space-8,8px)}
+.wpb-rewrite-training .wpb-history-equipment-context>p{margin-block:4px}
+.wpb-history-equipment-context [data-history-equipment-identifiers]{font-size:var(--pi-m3-type-body-small-size,12px);overflow-wrap:anywhere}
+.wpb-history-equipment-context [data-history-equipment-identifiers]>summary{cursor:pointer;min-height:48px;align-content:center}

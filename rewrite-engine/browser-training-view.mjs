@@ -2640,6 +2640,17 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
     const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
         new Date(value).toLocaleString(): 'Date unavailable';
     const isMatchingRow=row=>!!applied.exerciseId&&row.kind==='working'&&row.status==='performed'&&row.identity.exerciseId===applied.exerciseId;
+    const equipmentContext=(workout,row)=>{
+        const resolved=workout.equipmentLabelsByRowId?.[row.id];
+        const identity=row.identity,raw=identity.gymId+' / '+identity.equipmentInstanceId+' / '+identity.attachmentId;
+        return h('div',{className:'wpb-history-equipment-context','data-history-equipment-context':row.id},
+            resolved?h('p',{className:'wpb-rewrite-support','data-history-equipment-label':true},
+                'Current registry: '+resolved.gymLabel+' · '+resolved.equipmentLabel+
+                (!resolved.gymActive?' · inactive gym':'')+(!resolved.equipmentActive?' · retired equipment':'')+
+                (identity.attachmentId==='none'?'':' · '+identity.attachmentId)):
+                h('p',{className:'wpb-rewrite-support','data-history-equipment-unresolved':true},'Equipment label unavailable in the current registry.'),
+            h('details',{'data-history-equipment-identifiers':true},h('summary',null,'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-history-equipment-ids':true},raw)));
+    };
     const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind);
     const showMatchingRows=event=>{
         const control=event.currentTarget,card=control.closest('[data-history-workout]'),details=card?.querySelector('[data-history-recorded-rows]');
@@ -2697,7 +2708,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                         isMatchingRow(row)&&h('p',{className:'wpb-rewrite-support'},'Matches selected exercise'),
                         row.manualSupplementalSet&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'supplemental'},'Extra working set · not part of prescribed progression.'),
                         row.manualAmplifier&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'amplifier'},'Manual amplifier · separate from ordinary working sets.'),
-                        h('p',{className:'wpb-rewrite-support'},row.identity.gymId+' / '+row.identity.equipmentInstanceId+' / '+row.identity.attachmentId),
+                        equipmentContext(w,row),
                         h('p',null,'Issued: '+target(row.issuedTarget)),
                         h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+target(row.actual):label(row.status)),
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&w.rows.some(r=>r.identity.slotId===row.identity.slotId&&(r.manualSupplementalSet||r.manualAmplifier))&&h('p',{className:'wpb-rewrite-support'},'This exercise contains reviewed extra work; its linked actuals require reconciliation before correction.'),

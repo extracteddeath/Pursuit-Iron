@@ -473,7 +473,28 @@ export async function runFreestyleBrowserPilot(){
             same(eighth.freestyleRoutineEvents,fifth.freestyleRoutineEvents)&&eighth.finishedWorkouts[7].rows.every(r=>r.actual?.load===27&&r.actual?.reps===9),'load actual completion and immutable predecessors');
         const afterLoad=reviewSavedFreestyleIssuance(eighth,{...request,workoutId:'progression-after-load',issuedAt:clock().wallMs,expectedWorkspaceRevision:eighth.revision});
         check(afterLoad.status==='freestyle_issuance_review'&&afterLoad.request.choices[0].targets.every(t=>t.load===27&&t.reps===9),'next progression retains verified load instead of dropping');
+        const {verifyFreestyleProgressionProvenance,reviewFinishedReceiptRepair}=await import('./scheduled-workout.mjs');
+        const approved=eighth.finishedWorkouts[7],proof=approved.issuance.freestyle.progression;
+        check(proof?.accepted===true&&proof.routineId===routine.routineId&&proof.saveOperationId===routine.saveOperationId&&
+            same(proof.decisions,loadProbe.progression.decisions)&&proof.workspaceRevision===withStock.revision&&
+            verifyFreestyleProgressionProvenance(eighth,approved),'durable exact reviewed approval provenance');
+        check(eighth.coachingReceipts.some(r=>r.workoutId===approved.workoutId&&same(r.freestyleProgression,proof)),'completion receipt retains exact approval');
+        const changed=structuredClone(eighth);changed.finishedWorkouts[7].issuance.freestyle.progression.decisions[0].sourceRevision+=1;
+        check(!verifyFreestyleProgressionProvenance(changed,changed.finishedWorkouts[7])&&reviewFinishedReceiptRepair(changed,approved.workoutId).status!=='receipt_repair_not_needed','altered historical provenance refused');
+        await click('[data-workout-completion-history]');const approvedHistory=await wait(()=>host.querySelector('[data-history-workout]'),'approved progression History');await idle();
+        const approvalDetails=approvedHistory.querySelector('[data-history-freestyle-progression]');
+        check(approvedHistory.dataset.historyWorkout===approved.workoutId&&approvalDetails?.textContent.includes('25 lb × 10 → 27 lb × 8'),'actual mounted historical approval');
+        approvalDetails.open=true;approvalDetails.scrollIntoView({block:'center'});await capture('freestyle-progression-history');
+        check(same(eighth,await store.read()),'read-only history approval');
+        const progressionBackup=await session.exportBackup({workspaceRevision:eighth.revision,password});
+        check(progressionBackup.status==='encrypted_backup_ready','progression evidence exported');
+        const {reviewWorkspaceRestore}=await import('./workspace-backup.mjs');
+        const backupReview=await reviewWorkspaceRestore(eighth,progressionBackup.backup,password);
+        check(backupReview.status==='workspace_restore_review','progression evidence backup review '+JSON.stringify(backupReview).slice(0,400));
+        unmount();store.close();await open();mount();await idle();
+        check(same(eighth,await store.read())&&verifyFreestyleProgressionProvenance(await store.read(),approved),'cold durable provenance replay');
         const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,
+            durableApproval:true,provenanceReceipt:true,provenanceTamperRefused:true,provenanceHistory:true,provenanceBackupReview:true,provenanceColdReplay:true,
             stockDisclosure:true,smallLoadIssued:true,stockRevisionRefusal:true,loadColdReplay:true,loadCompletion:true,loadContinuity:true,smallLoad:27,resetReps:8,actualAfterLoad:9,
             tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,
             sourceSets:3,previousReps:8,issuedReps:9,nextReps:10,load:25};

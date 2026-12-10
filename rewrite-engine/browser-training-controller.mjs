@@ -43,7 +43,7 @@ import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRest
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
-    reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier} from './scheduled-workout.mjs';
+    reviewFinishedReceiptRepair,verifyFreestyleProgressionProvenance,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier} from './scheduled-workout.mjs';
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
@@ -906,7 +906,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 if(r.status!=='session_ready'||r.state.status!=='finished'||JSON.stringify(r.state)!==JSON.stringify(snapshot))
                     return refused('FINISHED_WORKOUT_REPLAY_REQUIRED');
                 const state=r.state;
+                if(!verifyFreestyleProgressionProvenance(w,state))return refused('FREESTYLE_PROGRESSION_PROVENANCE_REQUIRED');
                 workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,
+                    ...(state.issuance.freestyle?.progression?{freestyleProgression:clone(state.issuance.freestyle.progression)}:{}),
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,...(state.issuance.freestyle?{freestyle:true}:{}),
                     completedDate:civil(state.finishedAt),rows:clone(state.rows),
                     equipmentLabelsByRowId:Object.fromEntries(state.rows.map(row=>[row.id,historyEquipmentLabels(registry,row.identity)])),

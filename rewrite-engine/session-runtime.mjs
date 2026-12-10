@@ -41,7 +41,8 @@ function supplementalActualStock(state,row,actual){
 export function validFreestyleIssuance(input){
     const f=input?.freestyle;
     const empty=Array.isArray(input?.exercises)&&input.exercises.length===0;
-    if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
+    const progression=f?.progression;
+    if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':progression?'inventory,kind,progression,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
         input.planRevision!=='freestyle-v1'||Object.keys(input).some(k=>!['workoutId','planRevision','issuedAt','exercises','freestyle','restTimerPolicy'].includes(k))||
         !Array.isArray(input.exercises)||!int(input.exercises.length,0,30)||!Array.isArray(f.inventory)||f.inventory.length!==input.exercises.length||empty&&!key(f.emptyGymId))
         return false;
@@ -59,6 +60,38 @@ export function validFreestyleIssuance(input){
             e.targets.some(t=>!t||Object.keys(t).sort().join(',')!=='kind,load,owner,reps,restSeconds,rir,unit'||
                 t.kind!=='working'||t.owner!=='manual'||!validActual(t)||t.rir===null||t.unit!==e.unit||t.load<=0||
                 !stock.loads.includes(loadHundredths(t.load))||!int(t.restSeconds,0,900)))return false;
+    }
+    if(progression){
+        if(empty||Object.keys(progression).sort().join(',')!=='accepted,decisions,policyVersion,routineId,saveOperationId,workspaceRevision'||
+            progression.policyVersion!=='freestyle-progression-v1'||progression.accepted!==true||
+            !key(progression.routineId)||!key(progression.saveOperationId)||!int(progression.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)||
+            !Array.isArray(progression.decisions)||progression.decisions.length!==input.exercises.length)return false;
+        const tv=t=>t&&Object.keys(t).sort().join(',')==='load,reps,restSeconds,rir,unit'&&validActual(t)&&t.rir!==null&&t.load>0&&int(t.restSeconds,0,900);
+        for(const [i,d] of progression.decisions.entries()){
+            const e=input.exercises[i],stock=resolveLoadInventory(f.inventory[i].inventory);
+            if(!d||Object.keys(d).some(k=>!['slotId','exerciseId','unit','sets','action','reason','previous','next','sourceWorkoutId','sourceRevision','sourceCompletedAt','actualSets','stockEvidence'].includes(k))||
+                d.slotId!==e.identity.slotId||d.exerciseId!==e.identity.exerciseId||d.unit!==e.unit||d.sets!==e.targets.length||
+                !['hold','load','reps'].includes(d.action)||!key(d.reason)||!tv(d.previous)||!tv(d.next)||d.previous.unit!==e.unit||d.next.unit!==e.unit||
+                (d.sourceWorkoutId===null?(d.sourceRevision!==undefined||d.sourceCompletedAt!==undefined||d.actualSets!==undefined):
+                    !key(d.sourceWorkoutId)||d.sourceWorkoutId===input.workoutId||!int(d.sourceRevision,1,Number.MAX_SAFE_INTEGER)||!int(d.sourceCompletedAt,1,input.issuedAt)))return false;
+            const targetMatches=(t,v)=>['load','unit','reps','rir','restSeconds'].every(k=>t[k]===v[k]);
+            if(!targetMatches(e.targets[0],d.next))return false;
+            if(d.action!=='hold'){
+                if(d.sourceWorkoutId===null||!d.stockEvidence||!Array.isArray(d.actualSets)||d.actualSets.length!==d.sets||
+                    !e.targets.every(t=>targetMatches(t,d.next))||d.previous.rir!==d.next.rir||d.previous.restSeconds!==d.next.restSeconds||
+                    !d.actualSets.every((s,j)=>s&&Object.keys(s).sort().join(',')==='load,position,reps,rir'&&s.position===j+1&&s.load===d.previous.load&&
+                        int(s.reps,d.previous.reps+1,100)&&int(s.rir,d.previous.rir,10)))return false;
+                if(d.action==='reps'&&(d.next.load!==d.previous.load||d.next.reps!==d.previous.reps+1)||
+                    d.action==='load'&&(d.next.load<=d.previous.load||d.next.reps>d.previous.reps))return false;
+            }
+            if(d.stockEvidence){
+                const s=d.stockEvidence,load=loadHundredths(d.previous.load),next=stock.loads.filter(n=>n>load).sort((a,b)=>a-b)[0];
+                if(Object.keys(s).sort().join(',')!=='currentLoad,nextRegisteredLoad,registryRevision,unit,withinTenPercent'||
+                    !int(s.registryRevision,1,Number.MAX_SAFE_INTEGER)||s.unit!==e.unit||s.currentLoad!==d.previous.load||!stock.loads.includes(load)||
+                    s.nextRegisteredLoad!==(next===undefined?null:next/100)||s.withinTenPercent!==(next!==undefined&&10*next<=11*load)||
+                    d.action==='load'&&(!s.withinTenPercent||d.next.load!==s.nextRegisteredLoad))return false;
+            }
+        }
     }
     return empty||gyms.size===1;
 }
@@ -932,6 +965,8 @@ export function workoutReceipts(state){
             ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
                 dayId:state.issuance.dayId}:{}),
             ...(context?{progressionContext:structuredClone(context)}:{}),
+            ...(state.issuance.freestyle?.progression?.decisions.some(d=>d.slotId===slotId)?{
+                freestyleProgression:structuredClone(state.issuance.freestyle.progression)}:{}),
             ...(manualEffort?{manualEffort:structuredClone(manualEffort)}:{}),
             ...(legacyAdvancedIssuance?{legacyAdvancedIssuance:structuredClone(legacyAdvancedIssuance)}:{}),
             ...(scheme?{strengthScheme:structuredClone(scheme)}:{}),

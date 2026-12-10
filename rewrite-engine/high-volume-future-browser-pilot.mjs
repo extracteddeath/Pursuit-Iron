@@ -79,6 +79,42 @@ export async function runHighVolumeFutureBrowserPilot(){
         w=approved;for(let i=10;i<15;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist);
         check(w.finishedWorkouts.length===15&&same(w.finishedWorkouts.slice(0,10),baseline.finishedWorkouts)&&same(w.coachingReceipts.slice(0,baseline.coachingReceipts.length),baseline.coachingReceipts),'actual five new workouts completed');
         store.close();store=await open();check(same(w,await store.read()),'cold actual history');
-        return {actual:true,actualWorkouts:15,actualPredecessors:10,actualRenewedWorkouts:5,workingSets:[120,120,120],limits,exactRoster:true,exactDirectDose:true,disclosedDays:5,disclosedExercises:30,directDoseDisclosures:prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length,severeCapacityRefused:true,mountedCapacityRefusal:true,capacityConflicts:refusal.detail.conflicts,actualConsent:true,cancel:true,operations:['Optimize','Refresh'],missingActualRefused:true,historyUnchanged:true,coldReplay:true};
+        // Continue through ordinary maintenance after the separately approved
+        // preference change. The same actual history must authorize this block.
+        const carrySource=await store.read(),carryDate=highVolumeOrdinaryDates[15],carryAsOf=Date.parse(carryDate+'T12:00Z');
+        const carryUi=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>carryDate,
+            clock:()=>({wallMs:carryAsOf,timebaseId:'high-volume-carry',elapsedMs:0}),newId:()=> 'high-carry-'+(++serial)});
+        host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:carryUi}));
+        await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
+        await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual subsequent Coach boundary');
+        const carryReview=async()=>{
+            await click('Review next training block');
+            const panel=await wait(()=>settled()&&host.querySelector('[data-native-maintenance-review]'),'actual ordinary carry review');
+            const capacity=[...panel.querySelectorAll('[data-maintenance-capacity]')];
+            check(capacity.length===5&&capacity.every(n=>Number(n.dataset.maximumSeconds)===6300&&Number(n.dataset.maxVisits)===7&&Number(n.dataset.visits)===6&&Number(n.dataset.auditedSeconds)<=6300),'exact applied limits carried to maintenance disclosure');
+            check(panel.querySelectorAll('[data-maintenance-evidence-week]').length===2&&panel.querySelectorAll('[data-maintenance-exercise]').length===30&&same(carrySource,await store.read()),'two actual weeks and complete read-only roster');
+        };
+        await carryReview();await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'cancel subsequent maintenance');
+        check(same(carrySource,await store.read()),'cancelled carry is immutable');
+        await carryReview();await click('Apply reviewed settings');
+        await wait(()=>settled()&&!host.querySelector('[data-settings-review]'),'ordinary maintenance committed');
+        const carried=await store.read(),cp=carried.plans[0],cw=cp.weeks.at(-1);
+        check(same(cp.weeks.map(x=>x.audit.workingSets),[120,120,120,120])&&same(roster(cw),roster(last))&&same(dose(cw),dose(last))&&
+            same(cp.weeks.slice(0,-1),carrySource.plans[0].weeks)&&same(carried.finishedWorkouts,carrySource.finishedWorkouts)&&
+            same(carried.coachingReceipts,carrySource.coachingReceipts)&&cw.constructionLimits.days.every(d=>d.maximumSeconds===6300&&d.maxVisits===7),'exact ordinary carry');
+        await navigateTrainingPage(host,'Program');
+        const carrySelect=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'carry suffix');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(carrySelect,cw.id);carrySelect.dispatchEvent(new Event('change',{bubbles:true}));
+        await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact carry suffix');
+        for(const operation of ['Optimize','Refresh']){
+            const result=await carryUi.reviewReconstruction({workspaceRevision:carried.revision,operation:operation.toLowerCase(),fromWeekId:cw.id});
+            check(result.status==='operation_unchanged'&&result.evidence?.maintenanceDecisionReplayed&&result.evidence.workingSets===120,'exact ordinary carry reconstruction '+JSON.stringify(result));
+            await click(operation);await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed 120 working sets')),'mounted carry '+operation);
+            check(same(carried,await store.read()),'carry reconstruction immutable');
+        }
+        unmount();w=carried;for(let i=15;i<20;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist);
+        check(w.finishedWorkouts.length===20&&same(w.finishedWorkouts.slice(0,15),carrySource.finishedWorkouts)&&same(w.coachingReceipts.slice(0,carrySource.coachingReceipts.length),carrySource.coachingReceipts),'five actual maintenance completions and immutable earlier history');
+        store.close();store=await open();check(same(w,await store.read()),'cold ordinary carry history');
+        return {actual:true,actualWorkouts:20,actualPredecessors:10,actualRenewedWorkouts:5,actualMaintenanceWorkouts:5,workingSets:[120,120,120,120],ordinaryCarry:true,exactCarriedCapacity:true,mountedMaintenance:true,maintenanceReconstruction:true,limits,exactRoster:true,exactDirectDose:true,disclosedDays:5,disclosedExercises:30,directDoseDisclosures:prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length,severeCapacityRefused:true,mountedCapacityRefusal:true,capacityConflicts:refusal.detail.conflicts,actualConsent:true,cancel:true,operations:['Optimize','Refresh'],missingActualRefused:true,historyUnchanged:true,coldReplay:true};
     }finally{unmount();store?.close();owner.release();}
 }

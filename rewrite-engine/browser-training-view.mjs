@@ -5099,6 +5099,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('details',{open:true},h('summary',null,'Week '+next.absoluteWeek+' workout breakdown'),
                         next.sessions.map(s=>h('details',{key:s.dayId,'data-maintenance-day':true},
                             h('summary',null,label(s.intent??s.dayId)+' · '+s.exercises.length+' exercises · '+s.exercises.reduce((n,e)=>n+e.sets,0)+' working sets'),
+                            (()=>{const a=next.audit.days.find(d=>d.dayId===s.dayId),l=next.constructionLimits?.days?.find(d=>d.dayId===s.dayId);
+                                if(!a||!l)return null;
+                                return h('p',{'data-maintenance-capacity':s.dayId,'data-audited-seconds':a.seconds,'data-maximum-seconds':l.maximumSeconds,
+                                    'data-visits':a.visits,'data-max-visits':l.maxVisits,'data-barbell-visits':a.barbellVisits,'data-max-barbell-visits':l.maxBarbellVisits},
+                                    'Estimated '+Math.ceil(a.seconds/60)+' of '+Math.floor(l.maximumSeconds/60)+' minutes · '+a.visits+' of '+l.maxVisits+' exercises · '+a.barbellVisits+' of '+l.maxBarbellVisits+' barbell exercises');})(),
                             h('ul',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-maintenance-exercise':e.slotId,'data-exercise-id':e.exerciseId,'data-working-sets':e.sets},
                                 exerciseName(e.exerciseId)+' · '+e.sets+' sets × '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'))),
                             ...(s.executionGroups??[]).map(g=>h('div',{key:g.id,'data-maintenance-pair':g.id,'data-pair-kind':g.kind,

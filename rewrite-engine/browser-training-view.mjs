@@ -2872,7 +2872,7 @@ function CoachPreferenceSummary({plan,coaching=true}){
         h('dl',{className:'wpb-rewrite-review-metrics'},fields.map(([name,value])=>h('div',{key:name},
             h('dt',null,name),h('dd',null,value??'Not recorded')))),
         plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal&&h('p',null,'A saved next-round configuration requires a separate review at the completed boundary.'),
-        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'Future session time, exercise and barbell limits, equipment availability, bodyweight and superset eligibility, and exercise exclusions can be reviewed in Coach. Other programming preferences require further support.'));
+        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'Future training limits and equipment eligibility can be reviewed in Coach. Eligible continuous programs can also review their split, frequency, muscle priorities, required lifts and phase strategy. Other programming changes require a separate review.'));
 }
 const futureFieldLabel={minutes:'Maximum minutes per workout',barbellCap:'Maximum barbell exercises per day',maxVisits:'Maximum exercises per workout',allowBodyweight:'Allow bodyweight exercises',excludedExerciseIds:'Excluded exercises',equipment:'Available training equipment',allowSupersets:'Allow supersets'};
 const futureValueText=(v,k)=>typeof v==='boolean'?(v?'Allowed':'Not allowed'):Array.isArray(v)?(v.length?v.map(k==='equipment'?label:exerciseName).join(', '):'None'):String(v);
@@ -2961,7 +2961,8 @@ function FutureTopologyEditor({plan,busy,onReview}){
         !!BUILDER_SPLITS[original.split]?.includes(original.days)&&p.musclePriorities!==undefined;
     const completed=plan.weeks.every(w=>w.status==='completed'),choices=BUILDER_SPLITS[split]??[];
     const targetDays=builderDays(split,days),mappingRequired=anchors.length>0;
-    const newAnchorsValid=!newAnchors.length||(!mappingRequired&&newAnchors.some(a=>a.role==='primary_strength')&&newAnchors.every(a=>a.exerciseId&&targetDays.some(d=>d.id===a.dayId)&&Number.isInteger(a.sets)&&a.sets>=2&&a.sets<=8)&&new Set(newAnchors.map(a=>a.dayId+':'+a.exerciseId)).size===newAnchors.length);
+    const retainedAnchorKeys=anchors.map((a,i)=>anchorDays[i]+':'+a.exerciseId),allAnchorKeys=[...retainedAnchorKeys,...newAnchors.map(a=>a.dayId+':'+a.exerciseId)];
+    const newAnchorsValid=!newAnchors.length||(anchors.length+newAnchors.length<=6&&[...anchors,...newAnchors].some(a=>a.role==='primary_strength')&&newAnchors.every(a=>a.exerciseId&&targetDays.some(d=>d.id===a.dayId)&&Number.isInteger(a.sets)&&a.sets>=2&&a.sets<=8)&&new Set(allAnchorKeys).size===allAnchorKeys.length);
     const mappingValid=anchorDays.length===anchors.length&&anchorDays.every(id=>targetDays.some(d=>d.id===id))&&newAnchorsValid;
     const changed=newAnchors.length>0||split!==original.split||days!==original.days||anchorDays.some((id,i)=>id!==originalDays[i])||BUILDER_MUSCLES.some(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m)));
     const updateSplit=v=>{if(v!==split)setAnchorDays(anchors.map(()=>''));setSplit(v);const options=BUILDER_SPLITS[v]??[];if(!options.includes(days))setDays(options[0]??0);};
@@ -2979,8 +2980,8 @@ function FutureTopologyEditor({plan,busy,onReview}){
                 anchors.map((a,i)=>h('label',{key:i},exerciseName(a.exerciseId)+' · '+a.sets+' sets · '+label(a.role)+' (was '+label(a.dayId)+')',
                     h(UiField,{as:'select',name:'anchor-day-'+i,value:anchorDays[i]??'',disabled:busy,onChange:e=>setAnchorDays(old=>old.map((id,j)=>j===i?e.target.value:id))},
                         h('option',{value:''},'Choose training day'),targetDays.map(d=>h('option',{key:d.id,value:d.id},label(d.id)+' · '+label(d.intent))))))),
-            !mappingRequired&&h('div',{'data-new-strength-exposures':true},h('h3',null,'Optional strength lifts'),
-                h('p',null,'Add explicit future bench, incline or squat exposures. No deadlift is required. Complete the reviewed productive week before changing your phase strategy. If Coach recommends recovery or another block first, follow that review.'),
+            anchors.length<6&&h('div',{'data-new-strength-exposures':true},h('h3',null,mappingRequired?'Additional strength lifts':'Optional strength lifts'),
+                h('p',null,(mappingRequired?'Add a lift exposure without removing or reducing your existing required lifts. ':'')+'Add explicit future bench, incline or squat exposures. No deadlift is required. Complete the reviewed productive week before changing your phase strategy. If Coach recommends recovery or another block first, follow that review.'),
                 newAnchors.map((a,i)=>h('div',{key:i,'data-new-strength-exposure':i},
                     h('label',null,'Lift',h(UiField,{as:'select',name:'new-lift-'+i,value:a.exerciseId,disabled:busy,onChange:e=>editNewAnchor(i,{exerciseId:e.target.value})},
                         h('option',{value:''},'Choose lift'),['barbell_bench','incline_db_press','incline_smith','back_squat'].filter(id=>!(p.excludedExerciseIds??[]).includes(id)).map(id=>h('option',{key:id,value:id},exerciseName(id))))),
@@ -2990,8 +2991,8 @@ function FutureTopologyEditor({plan,busy,onReview}){
                         h('option',{value:'primary_strength'},'Primary strength'),h('option',{value:'secondary_strength'},'Secondary strength'))),
                     h('label',null,'Working sets',h(UiField,{type:'number',min:2,max:8,step:1,name:'new-lift-sets-'+i,value:a.sets,disabled:busy,onChange:e=>editNewAnchor(i,{sets:Number(e.target.value)})})),
                     action('Remove lift',()=>setNewAnchors(old=>old.filter((_,j)=>j!==i)),busy,'text',{type:'button'}))),
-                newAnchors.length<6&&action('Add strength lift',()=>setNewAnchors(old=>[...old,{dayId:'',exerciseId:'',sets:3,role:'primary_strength'}]),busy,'tonal',{type:'button'}),
-                !newAnchorsValid&&h('p',null,'Choose a lift and day for each exposure, 2–8 sets, no duplicate lift on the same day, and at least one primary lift.')),
+                anchors.length+newAnchors.length<6&&action('Add strength lift',()=>setNewAnchors(old=>[...old,{dayId:'',exerciseId:'',sets:3,role:'primary_strength'}]),busy,'tonal',{type:'button'}),
+                !newAnchorsValid&&h('p',null,'Choose a lift and day for each new exposure, 2–8 sets, no duplicate retained or new lift on the same day, and at least one primary lift overall.')),
             h('div',{className:'wpb-rewrite-field-grid'},BUILDER_MUSCLES.map(m=>h('label',{key:m},label(m)+' priority',
                 h(UiField,{as:'select',name:'priority-'+m,value:priorities[m]??topologyDefaultPriority(m),disabled:busy,onChange:e=>setPriorities(old=>({...old,[m]:e.target.value}))},
                     topologyPriorityOptions.map(k=>h('option',{key:k,value:k},label(k))))))),

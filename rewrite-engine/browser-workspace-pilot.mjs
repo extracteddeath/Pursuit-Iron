@@ -7173,6 +7173,46 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 select(form.elements['anchor-day-0'],'d1');await wait(()=>form.elements['anchor-day-0'].value==='d1','bench assignment');
                 check(!button('Review future programming'),'unmapped squat blocks review');select(form.elements['anchor-day-1'],'d2');
                 await wait(()=>button('Review future programming'),'all anchors mapped');}};
+        if(rolling&&anchored){
+            // Review a third exposure on the same actual completed source.
+            // Do not alter the previously accepted two-anchor continuation.
+            const add=async(exercise,day)=>{
+                (await wait(()=>button('Add strength lift'),'add optional third exposure')).click();
+                await wait(()=>form.elements['new-lift-0'],'third exposure fields');
+                select(form.elements['new-lift-0'],exercise);select(form.elements['new-lift-day-0'],day);
+                select(form.elements['new-lift-role-0'],'secondary_strength');
+                await wait(()=>form.elements['new-lift-0'].value===exercise&&form.elements['new-lift-day-0'].value===day&&form.elements['new-lift-role-0'].value==='secondary_strength','local third exposure selection');
+            };
+            await add('barbell_bench','d1');
+            check(!button('Review future programming')&&same(before,await store.read()),'duplicate retained exposure blocks local review');
+            (await wait(()=>button('Remove lift'),'remove duplicate draft')).click();
+            await wait(()=>!form.elements['new-lift-0'],'duplicate draft removed');
+            const extra={dayId:'d2',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'};
+            await add(extra.exerciseId,extra.dayId);
+            const current=p.preferences.anchors,request={operation:'advance_future_topology',sourcePlanId:planId,expectedWorkspaceRevision:before.revision,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,asOf:Date.parse(reviewDate+'T12:00Z'),blockId:'additional-anchor-review',
+                futureTopology:{split:p.preferences.split,days:p.preferences.days,musclePriorities:p.preferences.musclePriorities,anchorDayIds:current.map(a=>a.dayId),newAnchors:[extra]}};
+            const duplicate=structuredClone(request);duplicate.futureTopology.newAnchors=[{...extra,dayId:current[0].dayId,exerciseId:current[0].exerciseId}];
+            check((await controller.reviewPlan(duplicate)).reason==='FUTURE_TOPOLOGY_DUPLICATE_ANCHOR_MAPPING'&&same(before,await store.read()),'duplicate existing anchor refused by engine');
+            const reference=await controller.reviewPlan(request);
+            check(reference.status==='operation_review','additional anchor canonical review '+JSON.stringify({reason:reference.reason,detail:reference.detail}).slice(0,4000));
+            const proposal=reference.proposal.plan,week=proposal.weeks.at(-1),all=[...current,extra],disclosure=reference.proposal.transition.futureTopologyConsent;
+            check(same(proposal.preferences.anchors,all)&&same(proposal.constructionRecipe.input.phases[0].anchors,all)&&
+                same(disclosure.newStrengthExposures,[extra])&&disclosure.anchorChanges.length===2&&
+                week.audit.workingSets>=p.weeks.at(-1).audit.workingSets&&all.every(a=>week.sessions.find(s=>s.dayId===a.dayId)?.exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role))&&
+                same(before,await store.read()),'exact retained and added executable anchor review');
+            (await wait(()=>button('Review future programming'),'mounted third exposure review')).click();
+            const panel=await wait(()=>host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-future-topology-consent]'),'mounted third exposure consent');
+            check(panel.querySelectorAll('[data-reviewed-new-lift]').length===1&&panel.querySelector('[data-reviewed-new-lift]').dataset.reviewedNewLift===extra.exerciseId&&
+                panel.querySelector('[data-reviewed-new-lift]').dataset.reviewedDay===extra.dayId&&panel.querySelector('[data-reviewed-anchor-mapping]')&&
+                !button('Apply reviewed future programming')&&same(before,await store.read()),'separate exact third exposure consent');
+            (await wait(()=>button('Cancel review'),'cancel additional exposure')).click();
+            await wait(()=>!host.querySelector('[data-future-topology-consent]'),'additional exposure cancellation');
+            (await wait(()=>button('Reset topology choices'),'reset additional exposure draft')).click();
+            await wait(()=>!form.elements['new-lift-0']&&!host.querySelector('[data-topology-local-comparison]'),'additional exposure reset');
+            check(same(before,await store.read()),'additional exposure preview and cancellation immutable');
+            console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_REVIEW',JSON.stringify({actualPredecessors:6,retained:current,added:extra,workingSets:[p.weeks.at(-1).audit.workingSets,week.audit.workingSets],separateConsent:true,duplicateRefused:true,cancel:true,historyUnchanged:true}));
+        }
         await edit();(await wait(()=>button('Reset topology choices'),'reset topology')).click();
         await wait(()=>!host.querySelector('[data-topology-local-comparison]'),'local topology reset');
         if(anchored)check(form.elements['anchor-day-0'].value==='d1'&&form.elements['anchor-day-1'].value==='d3','reset restores original required days');

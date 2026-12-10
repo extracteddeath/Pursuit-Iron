@@ -1709,7 +1709,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none'||
         exit.sessions.some(s=>s.executionGroups?.length||s.exercises.some(e=>e.prescription.advancedTechnique||e.prescription.percentageProtocol)))
         return fail('FUTURE_TOPOLOGY_SCOPE_REVIEW_REQUIRED');
-    if(!q||!['days,musclePriorities,split','anchorDayIds,days,musclePriorities,split','days,musclePriorities,newAnchors,split'].includes(Object.keys(q).sort().join(','))||!q.musclePriorities||
+    if(!q||!['days,musclePriorities,split','anchorDayIds,days,musclePriorities,split','days,musclePriorities,newAnchors,split','anchorDayIds,days,musclePriorities,newAnchors,split'].includes(Object.keys(q).sort().join(','))||!q.musclePriorities||
         typeof q.musclePriorities!=='object'||Array.isArray(q.musclePriorities))return fail('EXACT_FUTURE_TOPOLOGY_REQUIRED');
     const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
     const {builderDays}=await import('./browser-builder-choices.mjs');
@@ -1739,18 +1739,20 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         (!Array.isArray(q.anchorDayIds)||q.anchorDayIds.length!==anchors.length||
             q.anchorDayIds.some(id=>!desiredDays.some(d=>d.id===id))))
         return fail('FUTURE_TOPOLOGY_AUTHORED_ANCHOR_MAPPING_REQUIRED');
-    // First-time ordinary strength exposures require explicit athlete choices.
+    // New ordinary strength exposures require explicit athlete choices.
     // Existing authored exposures remain protected by the original mapping path.
     const adding=q.newAnchors!==undefined;
     const liftIds=['barbell_bench','incline_db_press','incline_smith','back_squat'];
-    if(adding&&(anchors.length||!Array.isArray(q.newAnchors)||!int(q.newAnchors.length,1,6)||
-        !q.newAnchors.some(a=>a?.role==='primary_strength')||
+    if(adding&&(!Array.isArray(q.newAnchors)||!int(q.newAnchors.length,1,6)||anchors.length+q.newAnchors.length>6||
+        anchors.length>0&&q.anchorDayIds===undefined||
+        ![...anchors,...q.newAnchors].some(a=>a?.role==='primary_strength')||
         q.newAnchors.some(a=>!a||Object.keys(a).sort().join(',')!=='dayId,exerciseId,role,sets'||
             !liftIds.includes(a.exerciseId)||!desiredDays.some(d=>d.id===a.dayId)||
             !['primary_strength','secondary_strength'].includes(a.role)||!int(a.sets,2,8)||
             (input.excludedExerciseIds??[]).includes(a.exerciseId))))
         return fail('EXACT_NEW_STRENGTH_EXPOSURES_REQUIRED');
-    const mapped=adding?structuredClone(q.newAnchors):anchors.map((a,i)=>({...a,dayId:q.anchorDayIds?.[i]??a.dayId}));
+    const retained=anchors.map((a,i)=>({...a,dayId:q.anchorDayIds?.[i]??a.dayId}));
+    const mapped=adding?[...retained,...structuredClone(q.newAnchors)]:retained;
     if(new Set(mapped.map(a=>JSON.stringify([a.dayId,a.exerciseId]))).size!==mapped.length)
         return fail('FUTURE_TOPOLOGY_DUPLICATE_ANCHOR_MAPPING');
     const anchorChanges=anchors.map((a,i)=>({exerciseId:a.exerciseId,role:a.role,sets:a.sets,fromDayId:a.dayId,toDayId:mapped[i].dayId}));
@@ -1846,7 +1848,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     next.constructionRecipe=await captureConstructionRecipe(next.archivedBlocks?.length?{...next,weeks:planWeekHistory(next)}:next,{kind:'automatic',input:nextInput});
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('INVALID_FUTURE_TOPOLOGY_RESULT');
-    const consent={before,after:{split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities)},anchorChanges,...(adding?{newStrengthExposures:structuredClone(mapped)}:{}),priorWeekId:exit.id,appendedWeekId:w.id,workingSets:{before:diff.previousSets,after:diff.proposedSets},
+    const consent={before,after:{split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities)},anchorChanges,...(adding?{newStrengthExposures:structuredClone(mapped.slice(anchors.length))}:{}),priorWeekId:exit.id,appendedWeekId:w.id,workingSets:{before:diff.previousSets,after:diff.proposedSets},
         dose:diff.doseComparison,transition:transition.changes,
         capacity:w.sessions.map(s=>{const a=w.audit.days.find(d=>d.dayId===s.dayId),l=w.constructionLimits.days.find(d=>d.dayId===s.dayId);
             return {dayId:s.dayId,intent:s.intent??null,seconds:a.seconds,maximumSeconds:l.maximumSeconds,

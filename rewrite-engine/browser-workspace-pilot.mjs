@@ -7652,8 +7652,13 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             for(const [j,offset] of [21,23,25].entries()){
                 const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,day=mw.sessions[j],workoutId=fixtureId+'-extra-maintained-'+j;
                 check(slot?.weekId===mw.id&&slot.dayId===day.dayId,'exact maintained third exposure calendar slot');
+                // Use the real issuance clock contract for a mounted live
+                // workout. A missing anchor correctly triggers recovery in
+                // production and cannot represent normal logging evidence.
+                const issuedAt=Date.parse(today+'T15:00Z');
+                let clockSample={timebaseId:workoutId+'-clock',wallMs:issuedAt,elapsedMs:0};
                 const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId,sessionId:slot.id,workoutId,today,
-                    issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,
+                    issuedAt,clockSample,equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,
                         attachmentId:'none',inventory:topologyInventory,calibrationLoad:50}))});
                 check(started.status==='training_ready','maintained third exposure actual issuance '+JSON.stringify(started).slice(0,2000));w=await store.read();
                 const issued=w.activeWorkout.rows.filter(r=>r.kind==='working');
@@ -7663,12 +7668,13 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     const exact=await controller.readHistory({filter:{exerciseId:extra.exerciseId,equipmentScope:scope}});
                     check(exact.status==='training_history_ready'&&exact.total===1&&exact.workouts[0].workoutId===target.workoutId,'active third exposure exact predecessor');
                     const inlineUi=createTrainingScreenSession(controller,{today:()=>today,
-                        clock:()=>({timebaseId:'additional-inline-history',wallMs:Date.parse(today+'T15:00Z'),elapsedMs:0}),newId:()=>fixtureId+'-inline-history-'+(++serial)});
+                        clock:()=>({...clockSample}),newId:()=>fixtureId+'-inline-history-'+(++serial)});
                     const previousPage=host.querySelector('main[data-rewrite-page]');
                     root.render(createElement(RewriteTrainingScreen,{key:'additional-inline-history',session:inlineUi}));
                     await wait(()=>{const node=host.querySelector('main[data-rewrite-page]');return node&&node!==previousPage&&node.getAttribute('aria-busy')==='false'&&(node.dataset.rewritePage==='Workout'||node.dataset.rewritePage==='Home');},'fresh active inline history screen');
                     if(host.querySelector('main[data-rewrite-page="Home"]'))(await wait(()=>button('Resume workout'),'resume maintained workout')).click();
-                    await wait(()=>host.querySelector('main[data-rewrite-page="Workout"]')?.getAttribute('aria-busy')==='false','actual active workout History mount');
+                    await wait(()=>host.querySelector('main[data-rewrite-page="Workout"]')?.getAttribute('aria-busy')==='false'&&
+                        host.querySelector('[data-workout-duration-state]')?.dataset.workoutDurationState==='running','actual clocked active workout History mount');
                     const slotIds=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];
                     if(host.querySelector('[data-selected-workout-slot]')?.dataset.selectedWorkoutSlot!==incline.identity.slotId){
                         const rail=await wait(()=>host.querySelectorAll('[aria-label="Workout exercises"] button')[slotIds.indexOf(incline.identity.slotId)],'actual incline slot in full workout');
@@ -7681,6 +7687,10 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     check(inline.dataset.inlineHistoryEquipmentScope===scope&&inline.dataset.inlineHistoryTotal==='1'&&
                         same([...inline.querySelectorAll('[data-workout-history-row]')].map(n=>n.dataset.workoutHistoryRow),matchingIds)&&
                         same(w,await store.read()),'exact controller scoped inline History and read-only active workout');
+                    check(w.workoutClockAnchor?.workoutId===workoutId&&w.workoutClockAnchor.timebaseId===clockSample.timebaseId&&
+                        host.querySelector('[data-workout-duration-state]')?.dataset.workoutDurationState==='running'&&
+                        !host.textContent.includes('INVALID WORKOUT CLOCK SAMPLE')&&!host.textContent.includes('Restart remaining rest'),
+                        'inline history normal workout clock; no recovery warning');
                     if(typeof window.captureRenewedTopology==='function'){
                         inline.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                         await window.captureRenewedTopology('additional-strength-exposure-inline-history');
@@ -7688,9 +7698,12 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     (await wait(()=>button('Close history'),'close inline History')).click();
                     await wait(()=>!host.querySelector('[data-workout-inline-history]'),'inline History closed');
                     check(same(w,await store.read()),'closing inline History preserves active and completed training');
-                    inlineHistoryEvidence={actual:true,exactEquipmentScope:true,matchingRows:matchingIds.length,priorWorkouts:exact.total,closed:true,readOnly:true};
+                    inlineHistoryEvidence={actual:true,exactEquipmentScope:true,matchingRows:matchingIds.length,priorWorkouts:exact.total,closed:true,readOnly:true,normalClock:true};
                 }
-                const event=async(type,extra={})=>{const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
+                const event=async(type,extra={})=>{
+                    const a=w.activeWorkout;
+                    clockSample={...clockSample,wallMs:clockSample.wallMs+1000,elapsedMs:clockSample.elapsedMs+1000};
+                    const result=await controller.event({expectedWorkspaceRevision:w.revision,today,clockSample,event:{
                     id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
                     check(result.status==='training_ready','maintained third exposure event '+JSON.stringify(result).slice(0,2000));w=await store.read();};
                 for(const row of w.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});

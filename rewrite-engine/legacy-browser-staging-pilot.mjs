@@ -111,7 +111,7 @@ try{
                 if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-history-equipment-filter.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');}
                 console.log('M3E_HISTORY_EQUIPMENT_CONTEXT',JSON.stringify(equipment));
                 const inline=result.inlineHistoryEvidence;
-                for(const field of ['actual','exactEquipmentScope','closed','readOnly','scopedPagination'])assert.equal(inline?.[field],true,field);
+                for(const field of ['actual','exactEquipmentScope','closed','readOnly','scopedPagination','normalClock'])assert.equal(inline?.[field],true,field);
                 assert.equal(inline.matchingRows,3);assert.equal(inline.priorWorkouts,1);assert.equal(inline.completedScopeWorkouts,2);
                 if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-inline-history.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');}
                 console.log('M3E_INLINE_EXACT_EQUIPMENT_HISTORY',JSON.stringify(inline));

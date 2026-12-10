@@ -543,7 +543,7 @@
 .wpb-m3-lineup-entry>[data-workout-lineup-select][aria-current="step"]{background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container)}
 .wpb-m3-lineup-entry>[data-live-order-direction]{min-width:48px;min-height:48px;padding:0}
 .wpb-m3-lineup-entry small{font-size:var(--pi-m3-type-label-small-size)}
-.wpb-m3-workout-history-preview{border-block:1px solid var(--pi-m3-outline-variant);padding-block:var(--pi-m3-space-8)}
+.wpb-m3-workout-history-preview{border-block:1px solid var(--pi-m3-outline-variant);padding-block:var(--pi-m3-space-8);padding-inline:var(--pi-m3-space-12,12px)}
 .wpb-m3-workout-history-preview li{overflow-wrap:anywhere}
 .wpb-m3-set-plate-action{min-height:48px;white-space:normal}
 .wpb-m3-workout-next-label{flex:0 1 auto;max-width:100%}

@@ -570,14 +570,18 @@ function InlineWorkoutHistory({entry,busy,onClose,onPage}){
     const matches=r=>r.kind==='working'&&r.status==='performed'&&r.actual&&r.actual.unit===unit&&
         ['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity[k]===scope[k]);
     const sessions=ready?result.workouts.map(w=>({w,rows:w.rows.filter(matches)})).filter(s=>s.rows.length):[];
-    return h('section',{className:'wpb-m3-workout-history-preview','data-workout-inline-history':true,'aria-label':'Verified exercise history'},
+    return h('section',{className:'wpb-m3-workout-history-preview','data-workout-inline-history':true,
+        'data-inline-history-equipment-scope':ready?result.filter.equipmentScope??'':null,
+        'data-inline-history-total':ready?result.total:null,'aria-label':'Verified exercise history'},
         h('h3',null,'Exercise history'),
         h('p',null,'Matching gym, equipment, attachment and '+unit+' only. Original archive is reference-only.'),
         ready?sessions.length?sessions.map(({w,rows})=>h('div',{key:w.workoutId},
             h('strong',null,new Date(w.finishedAt).toLocaleDateString()),
             h('ul',null,rows.map(r=>h('li',{key:r.id,'data-workout-history-row':r.id},(r.manualSupplementalSet?'Added set ':'Set ')+r.position+' · '+target(r.actual)))))):
             h('p',null,'No matching verified working sets on this page.'):
-            h('p',{role:'status'},result.reason==='HISTORY_EXERCISE_UNAVAILABLE'?'No verified completed exercise history yet.':'Verified history is unavailable.'),
+            h('p',{role:'status'},result.reason==='HISTORY_EXERCISE_UNAVAILABLE'?'No verified completed exercise history yet.':
+                result.reason==='HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE'?'No verified working sets on this exact equipment and unit yet.':'Verified history is unavailable.'),
+        ready&&h('p',{className:'wpb-rewrite-support'},result.total+' matching completed workout'+(result.total===1?'':'s')),
         ready&&h('div',null,action('Newer history',()=>onPage(Math.max(0,result.offset-result.limit)),busy||result.offset===0,'text'),
             action('Older history',()=>onPage(result.offset+result.limit),busy||!result.hasMore,'text')),
         action('Close history',onClose,busy,'tonal'));
@@ -2686,6 +2690,9 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 draft.exerciseId&&draft.exerciseId===applied.exerciseId&&scopeOptions.length>0&&h('label',null,'Recorded equipment and unit',
                     h(UiField,{as:'select',value:draft.equipmentScope,disabled:busy||locked,'data-history-equipment-filter':true,onChange:e=>update('equipmentScope',e.target.value)},
                         h('option',{value:''},'All equipment and units'),scopeOptions.map(s=>h('option',{key:s.key,value:s.key},scopeLabel(s))))),
+                draft.equipmentScope&&scopeOptions.some(s=>s.key===draft.equipmentScope)&&
+                    h('p',{className:'wpb-rewrite-support wpb-history-full-scope','data-history-selected-equipment':true},
+                        (draft.equipmentScope===applied.equipmentScope?'Applied equipment: ':'Selected equipment: ')+scopeLabel(scopeOptions.find(s=>s.key===draft.equipmentScope))),
                 draft.exerciseId&&draft.exerciseId!==applied.exerciseId&&h('p',{className:'wpb-rewrite-support'},'Apply the exercise filter to choose its recorded equipment.'),
                 invalid&&h('p',{role:'status'},'The through date cannot precede the from date.'),
                 action('Apply history filters',undefined,busy||locked||invalid||!changed,'tonal',{type:'submit'}),
@@ -4247,7 +4254,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     // The inline panel owns its scoped empty/unavailable state. Do not also
     // emit a persistent global error banner for an untrained movement.
     const openInlineWorkoutHistory=(row,offset=0)=>run(async()=>({history:await session.readHistory({
-        workspaceRevision:screen.workspaceRevision,offset,filter:{exerciseId:row.identity.exerciseId}})}),({history:result})=>{
+        workspaceRevision:screen.workspaceRevision,offset,filter:{exerciseId:row.identity.exerciseId,
+            equipmentScope:JSON.stringify([row.identity.exerciseId,row.identity.gymId,row.identity.equipmentInstanceId,row.identity.attachmentId,row.target.unit])}})}),({history:result})=>{
         setWorkoutHistory({workoutId:active.workoutId,slotId:row.identity.slotId,revision:screen.workspaceRevision,
             result,scope:row.identity,unit:row.target.unit});
     });

@@ -698,3 +698,7 @@
 .wpb-rewrite-training .wpb-history-equipment-context>p{margin-block:4px}
 .wpb-history-equipment-context [data-history-equipment-identifiers]{font-size:var(--pi-m3-type-body-small-size,12px);overflow-wrap:anywhere}
 .wpb-history-equipment-context [data-history-equipment-identifiers]>summary{cursor:pointer;min-height:48px;align-content:center}
+
+/* Native selects truncate long gym/station names. The adjacent full label
+   wraps instead of shrinking the text or hiding the recorded unit. */
+.wpb-rewrite-training .wpb-history-full-scope{overflow-wrap:anywhere;white-space:normal;margin-block:4px 8px}

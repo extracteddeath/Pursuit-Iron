@@ -7545,11 +7545,15 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 same([...scopedCard.querySelectorAll('[data-history-matching-row]')].map(r=>r.dataset.historyMatchingRow),matchingIds)&&
                 same([...scopedCard.querySelectorAll('[data-history-row]')].map(r=>r.dataset.historyRow),target.rows.map(r=>r.id))&&same(w,await store.read()),
                 'mounted equipment scope retains full workout and immutable history');
+            const fullScope=host.querySelector('[data-history-selected-equipment]');
+            check(fullScope?.textContent.includes('Applied equipment: '+scopeOption.textContent)&&
+                getComputedStyle(fullScope).whiteSpace==='normal'&&fullScope.scrollWidth<=fullScope.clientWidth+1,
+                'complete applied physical scope label visible and wrapping');
             if(typeof window.captureRenewedTopology==='function'){
                 host.querySelector('[data-history-equipment-filter]').scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                 await window.captureRenewedTopology('additional-strength-exposure-history-equipment-filter');
             }
-            const historyEquipmentContext={actual:true,exactCurrentLabels:true,exactRecordedIds:true,exactScope:true,wrongScopeRefused:true,mountedFilter:true,allRowsRetained:true,readOnly:true};
+            const historyEquipmentContext={actual:true,exactCurrentLabels:true,exactRecordedIds:true,exactScope:true,wrongScopeRefused:true,mountedFilter:true,fullScopeLabel:true,allRowsRetained:true,readOnly:true};
             const historyMatchingSets={actual:true,matchingRows:matchingIds.length,allRows:target.rows.length,exactIds:true,focus:true,
                 specificSetFocus:true,exactActualSummary:true,nonoverlappingNavigation:true,opaqueChrome:true,measuredScrollClearance:true,rootStyles:true,readOnly:true};
             console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify(historyMatchingSets));
@@ -7607,6 +7611,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 check(same(maintained,await store.read()),'additional maintenance reconstruction immutable');
             }
             w=await store.read();
+            let inlineHistoryEvidence;
             for(const [j,offset] of [21,23,25].entries()){
                 const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,day=mw.sessions[j],workoutId=fixtureId+'-extra-maintained-'+j;
                 check(slot?.weekId===mw.id&&slot.dayId===day.dayId,'exact maintained third exposure calendar slot');
@@ -7616,6 +7621,38 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 check(started.status==='training_ready','maintained third exposure actual issuance '+JSON.stringify(started).slice(0,2000));w=await store.read();
                 const issued=w.activeWorkout.rows.filter(r=>r.kind==='working');
                 check(issued.length===day.exercises.reduce((n,e)=>n+e.sets,0)&&day.exercises.every(e=>issued.filter(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId).length===e.sets),'exact maintained third exposure rows');
+                if(j===1){
+                    const incline=issued.find(r=>r.identity.exerciseId===extra.exerciseId),scope=JSON.stringify([incline.identity.exerciseId,incline.identity.gymId,incline.identity.equipmentInstanceId,incline.identity.attachmentId,incline.target.unit]);
+                    const exact=await controller.readHistory({filter:{exerciseId:extra.exerciseId,equipmentScope:scope}});
+                    check(exact.status==='training_history_ready'&&exact.total===1&&exact.workouts[0].workoutId===target.workoutId,'active third exposure exact predecessor');
+                    const inlineUi=createTrainingScreenSession(controller,{today:()=>today,
+                        clock:()=>({timebaseId:'additional-inline-history',wallMs:Date.parse(today+'T15:00Z'),elapsedMs:0}),newId:()=>fixtureId+'-inline-history-'+(++serial)});
+                    const previousPage=host.querySelector('main[data-rewrite-page]');
+                    root.render(createElement(RewriteTrainingScreen,{key:'additional-inline-history',session:inlineUi}));
+                    await wait(()=>{const node=host.querySelector('main[data-rewrite-page]');return node&&node!==previousPage&&node.getAttribute('aria-busy')==='false'&&(node.dataset.rewritePage==='Workout'||node.dataset.rewritePage==='Home');},'fresh active inline history screen');
+                    if(host.querySelector('main[data-rewrite-page="Home"]'))(await wait(()=>button('Resume workout'),'resume maintained workout')).click();
+                    await wait(()=>host.querySelector('main[data-rewrite-page="Workout"]')?.getAttribute('aria-busy')==='false','actual active workout History mount');
+                    const slotIds=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];
+                    if(host.querySelector('[data-selected-workout-slot]')?.dataset.selectedWorkoutSlot!==incline.identity.slotId){
+                        const rail=await wait(()=>host.querySelectorAll('[aria-label="Workout exercises"] button')[slotIds.indexOf(incline.identity.slotId)],'actual incline slot in full workout');
+                        rail.click();
+                    }
+                    const quick=await wait(()=>host.querySelector('[data-selected-workout-slot]')?.dataset.selectedWorkoutSlot===incline.identity.slotId&&
+                        host.querySelector('[data-workout-slot]:not([hidden]) [data-workout-tool="history"]:not(:disabled)'),'visible incline History tool');
+                    quick.click();
+                    const inline=await wait(()=>host.querySelector('[data-workout-slot]:not([hidden]) [data-workout-inline-history]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-workout-slot]:not([hidden]) [data-workout-inline-history]'),'mounted exact inline History');
+                    check(inline.dataset.inlineHistoryEquipmentScope===scope&&inline.dataset.inlineHistoryTotal==='1'&&
+                        same([...inline.querySelectorAll('[data-workout-history-row]')].map(n=>n.dataset.workoutHistoryRow),matchingIds)&&
+                        same(w,await store.read()),'exact controller scoped inline History and read-only active workout');
+                    if(typeof window.captureRenewedTopology==='function'){
+                        inline.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                        await window.captureRenewedTopology('additional-strength-exposure-inline-history');
+                    }
+                    (await wait(()=>button('Close history'),'close inline History')).click();
+                    await wait(()=>!host.querySelector('[data-workout-inline-history]'),'inline History closed');
+                    check(same(w,await store.read()),'closing inline History preserves active and completed training');
+                    inlineHistoryEvidence={actual:true,exactEquipmentScope:true,matchingRows:matchingIds.length,priorWorkouts:exact.total,closed:true,readOnly:true};
+                }
                 const event=async(type,extra={})=>{const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
                     id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
                     check(result.status==='training_ready','maintained third exposure event '+JSON.stringify(result).slice(0,2000));w=await store.read();};
@@ -7636,7 +7673,16 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             check(subsequentHistory.status==='training_history_ready'&&matching.length===expected.length+1&&
                 same(subsequentHistory.workouts.map(x=>x.workoutId).sort(),matching.map(x=>x.workoutId).sort())&&
                 same(w,await store.read()),'maintained incline history retains both actual exposures');
-            return {...evidence,historyMatchingSets,historyEquipmentContext,additionalStrengthExposure:exposureExecution,additionalStrengthContinuation:{actual:true,
+            const exactPages=[];
+            for(const offset of [0,1]){
+                const page=await controller.readHistory({offset,limit:1,filter:{exerciseId:extra.exerciseId,equipmentScope}});
+                check(page.status==='training_history_ready'&&page.total===2&&page.workouts.length===1&&page.hasMore===(offset===0)&&
+                    page.workouts.every(x=>matching.some(y=>y.workoutId===x.workoutId&&same(x.rows,y.rows))),'physical scope applied before exact history pagination');
+                exactPages.push(page.workouts[0].workoutId);
+            }
+            check(inlineHistoryEvidence?.actual&&new Set(exactPages).size===2&&same(w,await store.read()),'two exact distinct scoped pages and immutable history');
+            inlineHistoryEvidence.scopedPagination=true;inlineHistoryEvidence.completedScopeWorkouts=2;
+            return {...evidence,historyMatchingSets,historyEquipmentContext,inlineHistoryEvidence,additionalStrengthExposure:exposureExecution,additionalStrengthContinuation:{actual:true,
                 actualPredecessors:renewalBefore.finishedWorkouts.length,actualWorkouts:w.finishedWorkouts.length,actualDestinationWorkouts:3,
                 absoluteWeek:106,archivedWeeks:104,anchors:all,workingSets:[applied.audit.workingSets,mw.audit.workingSets],
                 evidenceWeeks,retainedRoster:true,canonicalLedgers:true,cancel:true,mountedApproval:true,operations:['Optimize','Refresh'],

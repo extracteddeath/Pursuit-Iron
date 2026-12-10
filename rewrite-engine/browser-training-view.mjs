@@ -245,6 +245,17 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
                     action('Save reviewed definition',async()=>{await onAccept();setMode(null);},busy,'primary'),
                     action('Cancel definition review',onCancel,busy,'text'))));
 }
+function ExerciseFormReference({exercise,busy}){
+    const reference=exercise.custom?EXERCISES.find(e=>e.id===exercise.referenceId):exercise;
+    if(!reference)return null;
+    const pinned=typeof reference.video==='string'&&/^https:\/\//i.test(reference.video);
+    const href=pinned?reference.video:'https://www.youtube.com/results?search_query='+encodeURIComponent(reference.name+' proper form');
+    return h('div',{'data-exercise-form-reference':reference.id},
+        h('p',{className:'wpb-rewrite-support'},exercise.custom?'Reference movement only; your personal exercise may differ.':'External form resources open only when selected. Internet access is required.'),
+        h(UiAction,{as:'a',variant:'tonal',href,target:'_blank',rel:'noopener noreferrer','data-exercise-form-link':pinned?'direct':'search',
+            'aria-label':(pinned?'Watch ':'Find ')+reference.name+' form videos'},
+            h(Play,{size:18,'aria-hidden':true}),pinned?'Watch form video':'Find form videos'));
+}
 function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy,requestedDetail,noteDashboard,onLoadNotes,onSaveNote,setups,setupReview,onReviewSetup,onAcceptSetup,onCancelSetup}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
@@ -308,6 +319,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                         action('Confirm favorite change',onAcceptFavorite,busy||goalLocked,'primary'),action('Cancel favorite change',onCancelFavorite,busy,'text')):
                         action(isFavorite?'Remove from favorites':'Add to favorites',()=>onReviewFavorite({exerciseId:detail,favorite:!isFavorite},favorite?.eventId??null),busy||goalLocked||profileReviewBusy||(!isFavorite&&e.archived)||!onReviewFavorite,'tonal',{'aria-pressed':isFavorite,'data-review-exercise-favorite':true})),
                 h('p',null,(e.equipment??[]).map(label).join(' · ')),
+                h(ExerciseFormReference,{exercise:e,busy}),
                 e.custom&&h('div',{'data-library-personal-detail':true},
                     h(UiTag,null,e.archived?'Archived personal exercise':'Personal exercise'),
                     e.referenceId&&h('p',null,'Reference movement: '+exerciseName(e.referenceId)),

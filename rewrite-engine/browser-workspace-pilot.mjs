@@ -6690,7 +6690,13 @@ export async function runBrowserAutoCoachPilot(){
                 check(same(after,await store.read()),'search Settings navigation read only');
                 (await searchFor('db_curl','exercises:db_curl')).click();
                 await wait(()=>host.querySelector('[data-library-exercise-detail="db_curl"]'),'search opens exact exercise detail');
+                const formLink=host.querySelector('[data-exercise-form-reference="db_curl"] a[data-exercise-form-link]');
+                const formExercise=EXERCISES.find(e=>e.id==='db_curl'),expectedForm=typeof formExercise.video==='string'&&/^https:\/\//i.test(formExercise.video)?formExercise.video:
+                    'https://www.youtube.com/results?search_query='+encodeURIComponent(formExercise.name+' proper form');
+                check(formLink?.getAttribute('href')===expectedForm&&formLink.target==='_blank'&&formLink.rel.includes('noopener'),'actual exact external exercise form reference');
+                check(!host.querySelector('[data-exercise-form-reference] iframe'),'no automatic external embed');
                 check(same(after,await store.read()),'search exercise navigation read only');
+                console.log('M3E_EXERCISE_FORM_REFERENCE',JSON.stringify({actual:true,exactCatalog:true,explicitExternal:true,readOnly:true}));
                 (await searchFor('Training history','places:History')).click();
                 await wait(()=>host.querySelector('main[data-rewrite-page="History"][aria-busy="false"]'),'search opens actual History');
                 check(same(after,await store.read()),'search History navigation read only');

@@ -127,6 +127,92 @@ function knownProgressionEvidence(workspace,asOf){
 // not a second program generation or an arbitrary UI-provided roster.
 // Equipment binding and calibration are explicit adapter inputs. Named
 // percentage/wave and manual-owned targets require dedicated authorities.
+// First unscheduled authority slice. This returns an exact reviewed runtime
+// candidate, never writes an active session or invents a calendar entry.
+// Only registered physical stock and explicitly authored ordinary targets
+// are allowed. The later durable lifecycle must use this same issuer.
+export function reviewFreestyleIssuance(workspace,request){
+    if(!validWorkspace(workspace)||!request||request.expectedWorkspaceRevision!==workspace.revision||
+        !key(request.workoutId)||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER)||
+        Object.keys(request).sort().join(',')!=='choices,expectedWorkspaceRevision,issuedAt,workoutId')
+        return fail('INVALID_OR_STALE_FREESTYLE_REQUEST');
+    if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_REQUIRES_RESUME');
+    if((workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
+        (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
+        return fail('WORKOUT_ID_ALREADY_USED');
+    if(!Array.isArray(request.choices)||!int(request.choices.length,1,30))
+        return fail('FREESTYLE_EXERCISES_REQUIRED');
+    const journal=readInjuryJournal(workspace);
+    if(journal.status!=='injury_journal_ready'||journal.active.length)
+        return fail('FREESTYLE_INJURY_REVIEW_REQUIRED');
+    const exercises=[],inventory=[],slots=new Set(),gymIds=new Set();
+    const catalog=new Map(EXERCISES.map(e=>[e.id,e]));
+    for(const q of request.choices){
+        if(!q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,slotId,targets'||
+            !['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(q[k]))||
+            slots.has(q.slotId)||!Array.isArray(q.targets)||!int(q.targets.length,1,20))
+            return fail('EXACT_FREESTYLE_EXERCISE_REQUIRED');
+        const ex=catalog.get(q.exerciseId);
+        // Loaded ordinary movements first. Bodyweight, custom, specialized
+        // prescriptions and injury modifications need their own review.
+        if(!ex||ex.flags?.bodyweight===true||typeof ex.flags?.compound!=='boolean')
+            return fail('FREESTYLE_MOVEMENT_REVIEW_REQUIRED');
+        slots.add(q.slotId);gymIds.add(q.gymId);
+        const identity=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]]));
+        const b=reviewGymBinding(workspace,identity),stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
+        if(stock?.status!=='inventory_ready')return fail('FREESTYLE_EXACT_STOCK_REQUIRED');
+        const targets=[];
+        for(const t of q.targets){
+            if(!t||Object.keys(t).sort().join(',')!=='load,reps,restSeconds,rir,unit'||
+                t.unit!==stock.unit||!stock.loads.includes(loadHundredths(t.load))||t.load<=0||
+                !int(t.reps,1,100)||!int(t.rir,0,10)||!int(t.restSeconds,0,900))
+                return fail('FREESTYLE_INVALID_TARGET_OR_STOCK');
+            targets.push({...structuredClone(t),kind:'working',owner:'manual'});
+        }
+        exercises.push({identity,unit:stock.unit,role:ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation',targets});
+        inventory.push({slotId:q.slotId,inventory:structuredClone(b.binding.inventory)});
+    }
+    if(gymIds.size!==1)return fail('FREESTYLE_SINGLE_GYM_REQUIRED');
+    const issuance={workoutId:request.workoutId,planRevision:'freestyle-v1',issuedAt:request.issuedAt,
+        freestyle:{schemaVersion:1,kind:'authored_unscheduled',inventory},exercises};
+    const candidate=issueWorkout(issuance);
+    if(candidate.status!=='session_ready')return fail(candidate.reason);
+    return {status:'freestyle_issuance_review',workspaceRevision:workspace.revision,request:structuredClone(request),
+        state:candidate.state,workingSets:candidate.state.rows.length,mayAutoApply:false};
+}
+export function acceptFreestyleIssuanceReview(workspace,request,review,approval){
+    const fresh=reviewFreestyleIssuance(workspace,request);
+    if(fresh.status!=='freestyle_issuance_review')return fresh;
+    if(approval?.accepted!==true||JSON.stringify(fresh)!==JSON.stringify(review))
+        return fail('EXACT_FREESTYLE_APPROVAL_REQUIRED');
+    return {status:'freestyle_runtime_candidate_ready',state:fresh.state};
+}
+// A saved routine candidate is explicit authored intent from a completed
+// unscheduled source, not an auto-generated progression or copied actual.
+// Skipped visits are excluded; all retained issued targets are preserved.
+export function reviewFreestyleRoutine(snapshot,name){
+    const replay=restoreWorkout(snapshot);
+    if(typeof name!=='string'||!name.trim()||name.trim().length>80||
+        replay.status!=='session_ready'||replay.state.status!=='finished'||
+        JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
+        snapshot.issuance.freestyle?.kind!=='authored_unscheduled'||snapshot.issuance.freestyle.schemaVersion!==1||
+        snapshot.issuance.planId!==undefined||snapshot.issuance.weekId!==undefined||snapshot.issuance.dayId!==undefined||
+        snapshot.planRevision!=='freestyle-v1'||snapshot.liveAddedExercises?.length||snapshot.executionGroups?.length||
+        snapshot.rows.some(r=>r.kind!=='working'||r.manualSupplementalSet||r.manualAmplifier))
+        return fail('EXACT_FINISHED_FREESTYLE_REQUIRED');
+    const choices=[];
+    for(const e of snapshot.issuance.exercises){
+        const rows=snapshot.rows.filter(r=>r.identity.slotId===e.identity.slotId&&r.status==='performed');
+        if(!rows.length)continue;
+        if(rows.some(r=>JSON.stringify(r.identity)!==JSON.stringify(e.identity)))return fail('FREESTYLE_ROUTINE_SCOPE_CHANGED');
+        choices.push({...structuredClone(e.identity),targets:rows.map(r=>Object.fromEntries(
+            ['load','unit','reps','rir','restSeconds'].map(k=>[k,r.target[k]])))});
+    }
+    if(!choices.length)return fail('FREESTYLE_ROUTINE_NO_COMPLETED_WORK');
+    return {status:'freestyle_routine_review',sourceWorkoutId:snapshot.workoutId,sourceRevision:snapshot.revision,
+        name:name.trim(),choices,mayAutoApply:false};
+}
+
 export function startScheduledWorkout(workspace,request){return startWorkout(workspace,request,false);}
 // Explicit detached pilot entry. Never called by the persistent command adapter.
 export function startLegacyPercentageShadowWorkout(workspace,request){return startWorkout(workspace,request,true);}

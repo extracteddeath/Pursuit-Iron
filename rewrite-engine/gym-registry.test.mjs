@@ -172,3 +172,43 @@ test('historical equipment labels resolve exact current identities including ret
     assert.deepEqual(historyEquipmentLabels(readGymRegistry(updated).registry,identity),{gymLabel:'Renamed home gym',equipmentLabel:'Old cable station',gymActive:false,equipmentActive:false});
     assert.equal(JSON.stringify(w),before);
 });
+
+test('freestyle reviewed unscheduled runtime, exact physical stock and authored routine candidate',async()=>{
+    const {reviewFreestyleIssuance,acceptFreestyleIssuanceReview,reviewFreestyleRoutine,reviewScheduledPerformance}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout}=await import('./session-runtime.mjs');
+    let w={revision:0,plans:[],finishedWorkouts:[],coachingReceipts:[]};
+    w=(await applyGymRegistryUpdate(w,await args(w,[gym('home')],'home','freestyle-gym'))).workspace;
+    const prior=structuredClone(w);
+    const choice={slotId:'free-curl',exerciseId:'cable_curl',gymId:'home',equipmentInstanceId:'A',attachmentId:'rope',
+        targets:[{load:20,unit:'lb',reps:10,rir:2,restSeconds:90},{load:25,unit:'lb',reps:8,rir:2,restSeconds:90}]};
+    const request={expectedWorkspaceRevision:w.revision,workoutId:'free-1',issuedAt:1000,choices:[choice]};
+    const review=reviewFreestyleIssuance(w,request);
+    assert.equal(review.status,'freestyle_issuance_review',JSON.stringify(review));
+    assert.equal(review.workingSets,2);assert.equal(review.state.issuance.planId,undefined);
+    assert.deepEqual(w,prior);
+    assert.equal(reviewFreestyleIssuance(w,{...request,choices:[]}).reason,'FREESTYLE_EXERCISES_REQUIRED');
+    assert.equal(reviewFreestyleIssuance(w,{...request,expectedWorkspaceRevision:0}).reason,'INVALID_OR_STALE_FREESTYLE_REQUEST');
+    assert.equal(reviewFreestyleIssuance(w,{...request,choices:[{...choice,targets:[{...choice.targets[0],load:21}]}]}).reason,'FREESTYLE_INVALID_TARGET_OR_STOCK');
+    assert.equal(acceptFreestyleIssuanceReview(w,request,review,{accepted:false}).reason,'EXACT_FREESTYLE_APPROVAL_REQUIRED');
+    assert.equal(acceptFreestyleIssuanceReview(w,request,{...review,workingSets:99},{accepted:true}).reason,'EXACT_FREESTYLE_APPROVAL_REQUIRED');
+    let s=acceptFreestyleIssuanceReview(w,request,review,{accepted:true}).state;
+    for(const row of s.rows){
+        const event={id:'free-event-'+s.revision,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+100000,
+            type:'complete',rowId:row.id,actual:{load:row.target.load,unit:'lb',reps:row.target.reps+1,rir:2}};
+        const logged=reduceWorkout(s,event);assert.equal(logged.status,'session_ready',JSON.stringify(logged));s=logged.state;
+    }
+    const finished=reduceWorkout(s,{id:'free-finish',workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,type:'finish'});
+    assert.equal(finished.status,'session_ready',JSON.stringify(finished));s=finished.state;
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+    const receipts=workoutReceipts(s);assert.equal(receipts.status,'receipts_ready');
+    assert.equal(receipts.receipts.length,1);assert.deepEqual(receipts.receipts[0].sets.map(x=>x.reps),[11,9]);
+    assert.equal(reviewScheduledPerformance({...w,finishedWorkouts:[s],coachingReceipts:receipts.receipts}).status,'performance_review');
+    const routine=reviewFreestyleRoutine(s,'Curl day');assert.equal(routine.status,'freestyle_routine_review',JSON.stringify(routine));
+    assert.deepEqual(routine.choices,[choice]);
+    const tampered=structuredClone(s);tampered.rows[0].actual.load=100;
+    assert.equal(reviewFreestyleRoutine(tampered,'Curl day').reason,'EXACT_FINISHED_FREESTYLE_REQUIRED');
+    const next=reviewFreestyleIssuance({...w,finishedWorkouts:[s],coachingReceipts:receipts.receipts},
+        {...request,workoutId:'free-2',issuedAt:s.finishedAt+1000,choices:routine.choices});
+    assert.equal(next.status,'freestyle_issuance_review');assert.deepEqual(next.state.issuance.exercises,s.issuance.exercises);
+    assert.deepEqual(w,prior);
+});

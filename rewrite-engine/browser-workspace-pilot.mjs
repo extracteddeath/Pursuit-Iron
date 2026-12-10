@@ -7321,10 +7321,10 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 w.coachingReceipts.filter(r=>r.weekId===completed.id).reduce((sum,r)=>sum+r.sets.filter(x=>x.status==='performed').length,0)===nextSets&&
                 same(completed.audit.ledgers,destination.audit.ledgers)&&same(completed.audit.days,destination.audit.days),'exact advanced completed dose and audited capacity');
             console.log('M3E_ADVANCED_TOPOLOGY_DESTINATION',JSON.stringify(destinationEvidence));
-            return {...evidence,destination:destinationEvidence};
+        }else{
+            console.log('M3E_RENEWED_TOPOLOGY_DESTINATION',JSON.stringify(destinationEvidence));
         }
-        console.log('M3E_RENEWED_TOPOLOGY_DESTINATION',JSON.stringify(destinationEvidence));
-        if(!anchored)return {...evidence,destination:destinationEvidence};
+        if(!anchored&&!advancedTopology)return {...evidence,destination:destinationEvidence};
         const expectedAnchors=initialAnchors.map((a,i)=>({...a,dayId:['d1','d2'][i]}));
         const actualAnchors=expectedAnchors.map(a=>{
             const slot=completed.sessions.find(s=>s.dayId===a.dayId)?.exercises.find(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role);
@@ -7333,7 +7333,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             check(receipt?.sets.length===a.sets&&receipt.sets.every(s=>s.status==='performed'),'exact actual authored exposure');
             return {exerciseId:a.exerciseId,dayId:a.dayId,sets:a.sets};
         });
-        const continuationBefore=await store.read(),continuationDate=dateAt(26),continuationAsOf=Date.parse(continuationDate+'T12:00Z');
+        const continuationBefore=await store.read(),continuationDate=dateAt(advancedTopology?20:26),continuationAsOf=Date.parse(continuationDate+'T12:00Z');
         const continuationUi=createTrainingScreenSession(controller,{today:()=>continuationDate,
             clock:()=>({timebaseId:'topology-continuation',wallMs:continuationAsOf,elapsedMs:0}),newId:()=>fixtureId+'-continuation-'+(++serial)});
         await continuationUi.select(planId);
@@ -7351,7 +7351,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 panel.textContent.includes(nextSets+' → '+nextSets+' working sets')&&same(continuationBefore,await store.read()),'exact read-only destination maintenance');
             if(typeof window.captureRenewedTopology==='function'){
                 panel.scrollIntoView({block:'start'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-                await window.captureRenewedTopology('renewed-topology-destination-maintenance');
+                await window.captureRenewedTopology(advancedTopology?'advanced-topology-destination-maintenance':'renewed-topology-destination-maintenance');
             }
         };
         await reviewContinuation();(await wait(()=>button('Cancel review'),'cancel destination maintenance')).click();
@@ -7361,7 +7361,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','destination maintenance committed');
         const maintained=await store.read(),mp=maintained.plans.find(x=>x.id===planId),mw=mp.weeks.at(-1);
         const roster=week=>week.sessions.map(s=>[s.dayId,s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets,e.prescription.reps,e.prescription.restSeconds])]);
-        const maintenanceChecks={split:mp.preferences.split==='upper_lower',days:mp.preferences.days===4,
+        const maintenanceChecks={split:mp.preferences.split===destinationSplit,days:mp.preferences.days===destinationDays,
             anchors:same(mp.preferences.anchors,expectedAnchors),workingSets:mw.audit.workingSets===nextSets,
             roster:same(roster(mw),roster(completed)),
             // The existing adaptation compiler fixes the solver preference
@@ -7391,6 +7391,42 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed '+nextSets+' working sets')),'mounted destination maintenance');
             check(same(maintained,await store.read()),'destination maintenance immutable');
         }
+        if(advancedTopology){
+            check(mp.preferences.experience==='advanced'&&mp.preferences.volumeApproach==='high_volume'&&
+                mp.preferences.musclePriorities.chest==='high'&&mp.preferences.musclePriorities.biceps==='high'&&
+                same(mw.audit.days,completed.audit.days)&&same(mw.constructionLimits,completed.constructionLimits)&&
+                mw.sessions.every(s=>s.exercises.every(e=>e.sets>=2||e.prescription.role.endsWith('_strength'))),'retained advanced productive capacity and preferences');
+            w=await store.read();
+            for(const [j,offset] of [21,22,24,25,26].entries()){
+                const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,
+                    day=mw.sessions[j],workoutId=fixtureId+'-maintenance-workout-'+j;
+                check(slot?.weekId===mw.id&&slot.dayId===day.dayId,'exact advanced maintenance slot');
+                const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId,
+                    sessionId:slot.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
+                    equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                        inventory:topologyInventory,calibrationLoad:50}))});
+                check(started.status==='training_ready','advanced maintenance actual issuance '+JSON.stringify(started).slice(0,3000));w=await store.read();
+                check(w.activeWorkout.rows.length===day.exercises.reduce((n,e)=>n+e.sets,0),'exact advanced issued dose');
+                const event=async(type,extra={})=>{const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
+                    id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                    check(result.status==='training_ready','advanced maintenance event '+JSON.stringify(result).slice(0,2000));w=await store.read();};
+                for(const row of w.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+                await event('finish');
+                const receipts=w.coachingReceipts.filter(r=>r.workoutId===workoutId);
+                check(receipts.length===day.exercises.length&&day.exercises.every(e=>receipts.some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&
+                    r.sets.length===e.sets&&r.sets.every(x=>x.status==='performed'))),'exact advanced maintenance actual receipts');
+            }
+            const executed=w.plans.find(x=>x.id===planId),last=executed.weeks.at(-1);
+            check(last.status==='completed'&&same(last.sessions,mw.sessions)&&same(last.audit,mw.audit)&&
+                same(executed.weeks.slice(0,-1),final.weeks)&&w.finishedWorkouts.length===20&&
+                same(w.finishedWorkouts.slice(0,maintained.finishedWorkouts.length),maintained.finishedWorkouts)&&
+                same(w.coachingReceipts.slice(0,maintained.coachingReceipts.length),maintained.coachingReceipts)&&
+                w.coachingReceipts.filter(r=>r.weekId===mw.id).reduce((sum,r)=>sum+r.sets.filter(x=>x.status==='performed').length,0)===nextSets,
+                'immutable advanced maintenance completion and exact actual weekly dose');
+            return {...evidence,destination:destinationEvidence,advancedContinuation:{actual:true,actualWorkouts:20,actualMaintenanceWorkouts:5,
+                workingSets:[previousSets,nextSets,nextSets],retainedRoster:true,canonicalLedgers:true,exactCapacity:true,mountedApproval:true,
+                operations:['Optimize','Refresh'],historyUnchanged:true}};
+        }
         return {...evidence,destination:destinationEvidence,authoredContinuation:{actual:true,actualWorkouts:13,
             retainedActualAnchors:actualAnchors,workingSets:[previousSets,nextSets,nextSets],mountedApproval:true,
             operations:['Optimize','Refresh'],historyUnchanged:true}};
@@ -7416,6 +7452,8 @@ export async function runRenewedTopologyBrowserPilot({anchored=false,initialRepl
             createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:!initialReplay,initialReplay,anchored,rolling,advancedTopology});
         const actual=await store.read();store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(same(actual,await store.read()),'exact renewed topology cold replay');
+        if(result.advancedContinuation){result.advancedContinuation.coldReplay=true;
+            console.log('M3E_ADVANCED_TOPOLOGY_MAINTENANCE',JSON.stringify(result.advancedContinuation));}
         if(result.authoredContinuation){result.authoredContinuation.coldReplay=true;
             console.log('M3E_RENEWED_AUTHORED_TOPOLOGY_CONTINUATION',JSON.stringify(result.authoredContinuation));}
         return {...result,coldReplay:true};

@@ -319,6 +319,64 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
                     action('Save reviewed definition',async()=>{await onAccept();setMode(null);},busy,'primary'),
                     action('Cancel definition review',onCancel,busy,'text'))));
 }
+// Bounded, explicitly authored local illustrations. Never infer a pose from
+// a muscle group, a custom exercise name, or the old engine's identifiers.
+const CURL_FIGURES=Object.freeze({
+    db_curl:{name:'Dumbbell Curl',equipment:'dumbbell'},
+    cable_curl:{name:'Cable Curl',equipment:'cable'}
+});
+function CurlFigure({reference}){
+    const model=CURL_FIGURES[reference.id];
+    const [expanded,setExpanded]=useState(false),[playing,setPlaying]=useState(false),[phase,setPhase]=useState(0);
+    const [reduced,setReduced]=useState(()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true);
+    useEffect(()=>{
+        const media=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+        if(!media)return;
+        const update=()=>{setReduced(media.matches);if(media.matches)setPlaying(false);};
+        update();media.addEventListener?.('change',update);
+        return ()=>media.removeEventListener?.('change',update);
+    },[]);
+    useEffect(()=>{
+        if(!expanded||!playing||reduced)return;
+        let raf=0,start=null,disposed=false;
+        const stop=()=>{if(raf)cancelAnimationFrame(raf);raf=0;};
+        const tick=now=>{
+            if(disposed||document.hidden)return;
+            if(start===null)start=now;
+            setPhase((1-Math.cos((now-start)/3600*2*Math.PI))/2);
+            raf=requestAnimationFrame(tick);
+        };
+        const visibility=()=>{stop();if(document.hidden)setPlaying(false);else{start=null;raf=requestAnimationFrame(tick);}};
+        document.addEventListener('visibilitychange',visibility);visibility();
+        return ()=>{disposed=true;stop();document.removeEventListener('visibilitychange',visibility);};
+    },[expanded,playing,reduced]);
+    if(!model)return null;
+    // Fixed shoulder, elbow and forearm length; no generated or prescribed motion.
+    const elbow=[105,95],angle=(82-142*phase)*Math.PI/180;
+    const hand=[elbow[0]+31*Math.cos(angle),elbow[1]+31*Math.sin(angle)];
+    const limb={fill:'none',stroke:'currentColor',strokeWidth:9,strokeLinecap:'round',strokeLinejoin:'round'};
+    const cable=model.equipment==='cable';
+    return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
+        action(expanded?'Hide movement illustration':'View movement illustration',()=>{setExpanded(v=>!v);setPlaying(false);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
+        expanded&&h('div',{'data-figure-panel':true},
+            h('p',{className:'wpb-rewrite-support'},'Schematic standing curl, side view. Illustrative only; equipment, individual range and technique vary.'),
+            h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment},
+                h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
+                cable&&h('g',{'data-figure-cable':true,fill:'none',stroke:'currentColor',strokeWidth:2.5},
+                    h('rect',{x:158,y:29,width:15,height:123,rx:3}),h('circle',{cx:158,cy:149,r:4}),h('path',{d:'M158 149 L'+hand[0]+' '+hand[1],strokeWidth:1.5})),
+                h('circle',{cx:93,cy:31,r:12,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                h('path',{d:'M93 44 L92 95 L82 127 L82 152 M92 95 L105 126 L105 152 M82 152 H92 M105 152 H117',...limb}),
+                h('path',{d:'M92 53 L105 95 L'+hand[0]+' '+hand[1],...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+                h('circle',{cx:105,cy:95,r:3.5,fill:'currentColor'}),
+                h('circle',{cx:hand[0],cy:hand[1],r:4,fill:'currentColor'}),
+                cable?h('path',{d:'M'+(hand[0]-5)+' '+hand[1]+' h10',stroke:'currentColor',strokeWidth:4,strokeLinecap:'round'}):
+                    h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none'},h('path',{d:'M'+(hand[0]-10)+' '+hand[1]+' h20'}),h('rect',{x:hand[0]-13,y:hand[1]-7,width:6,height:14,rx:2}),h('rect',{x:hand[0]+7,y:hand[1]-7,width:6,height:14,rx:2}))),
+            h('div',{className:'wpb-rewrite-figure-controls'},
+                action('Start position',()=>{setPlaying(false);setPhase(0);},false,'tonal',{'data-figure-start':true,'aria-pressed':!playing&&phase===0}),
+                action('End position',()=>{setPlaying(false);setPhase(1);},false,'tonal',{'data-figure-end':true,'aria-pressed':!playing&&phase===1}),
+                !reduced&&action(playing?'Pause animation':'Play animation',()=>setPlaying(v=>!v),false,'tonal',{'data-figure-play':true,'aria-pressed':playing})),
+            reduced&&h('p',{role:'status','data-figure-reduced-motion':true},'Reduced motion is enabled. Use the start and end positions.')));
+}
 function ExerciseFormReference({exercise,busy}){
     const reference=exercise.custom?EXERCISES.find(e=>e.id===exercise.referenceId):exercise;
     if(!reference)return null;
@@ -328,7 +386,8 @@ function ExerciseFormReference({exercise,busy}){
         h('p',{className:'wpb-rewrite-support'},exercise.custom?'Reference movement only; your personal exercise may differ.':'External form resources open only when selected. Internet access is required.'),
         h(UiAction,{as:'a',variant:'tonal',href,target:'_blank',rel:'noopener noreferrer','data-exercise-form-link':pinned?'direct':'search',
             'aria-label':(pinned?'Watch ':'Find ')+reference.name+' form videos'},
-            h(Play,{size:18,'aria-hidden':true}),pinned?'Watch form video':'Find form videos'));
+            h(Play,{size:18,'aria-hidden':true}),pinned?'Watch form video':'Find form videos'),
+        !exercise.custom&&CURL_FIGURES[reference.id]&&h(CurlFigure,{key:reference.id,reference}));
 }
 function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy,requestedDetail,noteDashboard,onLoadNotes,onSaveNote,setups,setupReview,onReviewSetup,onAcceptSetup,onCancelSetup}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');

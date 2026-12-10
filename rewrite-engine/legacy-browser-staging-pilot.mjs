@@ -89,6 +89,10 @@ try{
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);
+            const figure=result.figureEvidence;
+            for(const field of ['actual','exactDumbbell','exactCable','defaultVideo','explicitOptIn','staticPoses','animated','pause','unsupportedNotGuessed','readOnly'])assert.equal(figure?.[field],true,'figure '+field);
+            assert.equal(figure.supported,2);
+            console.log('M3E_EXERCISE_ILLUSTRATION',JSON.stringify(figure));
             console.log('M3E_EMPTY_FREESTYLE',JSON.stringify(empty));
             console.log('M3E_PROGRAM_GALLERY',JSON.stringify(gallery));
             console.log('M3E_FREESTYLE_MULTI_SLOT_EXTRA',JSON.stringify(multi));

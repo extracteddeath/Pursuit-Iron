@@ -747,3 +747,8 @@
 .wpb-rewrite-gallery-entry h3{margin-block:0 8px}
 .wpb-rewrite-gallery-entry summary{min-height:44px;align-content:center;cursor:pointer}
 .wpb-rewrite-gallery-entry code{overflow-wrap:anywhere}
+
+.wpb-rewrite-exercise-illustration{margin-block:12px;min-width:0}
+.wpb-rewrite-exercise-illustration svg{display:block;width:100%;max-width:320px;height:auto;margin-inline:auto;color:var(--pi-color-on-surface,currentColor)}
+.wpb-rewrite-figure-controls{display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
+.wpb-rewrite-figure-controls button{min-height:48px}

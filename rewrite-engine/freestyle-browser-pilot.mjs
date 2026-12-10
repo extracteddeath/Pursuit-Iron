@@ -347,6 +347,28 @@ export async function runFreestyleBrowserPilot(){
         await logOne();await logOne();const fifth=await finish(),fifthId=fifth.finishedWorkouts[4].workoutId;
         check(fifth.finishedWorkouts.length===5&&same(fifth.finishedWorkouts.slice(0,4),fourth.finishedWorkouts)&&
             fifth.coachingReceipts.filter(r=>r.workoutId===fifthId).length===1&&fifth.finishedWorkouts[4].rows.every(r=>r.actual?.load===30&&r.actual?.reps===11),'actual empty-start completion and immutable predecessors');
+        // Opt-in local illustrations preserve the original external form resource.
+        await navigateTrainingPage(document,'Exercises');await idle();
+        await click('[data-exercise-id="db_curl"]');
+        const figure=await wait(()=>host.querySelector('[data-exercise-illustration="db_curl"]'),'exact dumbbell illustration');
+        check(!figure.querySelector('svg')&&host.querySelector('[data-exercise-form-reference="db_curl"] [data-exercise-form-link]'),'video default and local opt-in');
+        await click('[data-figure-toggle]');await wait(()=>figure.querySelector('[data-figure-dumbbell]'),'dumbbell schematic');
+        const svg=figure.querySelector('svg');check(svg.dataset.figurePhase==='0','start pose');
+        await click('[data-figure-end]');await wait(()=>svg.dataset.figurePhase==='1','end pose');
+        check(!figure.querySelector('[data-figure-cable]'),'exact dumbbell equipment');
+        await capture('exercise-dumbbell-curl-figure');
+        await click('[data-figure-play]');await wait(()=>Number(svg.dataset.figurePhase)>0&&Number(svg.dataset.figurePhase)<1,'actual animation frames');
+        await click('[data-figure-play]');await wait(()=>figure.querySelector('[data-figure-play]').getAttribute('aria-pressed')==='false','paused animation');
+        const held=svg.dataset.figurePhase;await new Promise(resolve=>setTimeout(resolve,120));check(svg.dataset.figurePhase===held,'paused pose stable');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back to exercise list')).click();
+        await click('[data-exercise-id="cable_curl"]');await wait(()=>host.querySelector('[data-exercise-illustration="cable_curl"]'),'exact cable illustration');
+        await click('[data-figure-toggle]');await wait(()=>host.querySelector('[data-figure-cable]'),'cable schematic');
+        check(!host.querySelector('[data-figure-dumbbell]')&&host.querySelector('[data-exercise-form-reference="cable_curl"] [data-exercise-form-link]'),'distinct equipment and form reference');
+        await capture('exercise-cable-curl-figure');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back to exercise list')).click();
+        await click('[data-exercise-id="barbell_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]'),'unsupported figure exercise');
+        check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="barbell_bench"] [data-exercise-form-link]')&&same(fifth,await store.read()),'unsupported illustration never guessed and history immutable');
+        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,supported:2};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
         const galleryEvidence={actual:true,inventory:12,supported:3,unsupported:9,search:true,filter:true,exactMapping:true,draftProtected:true,
@@ -355,6 +377,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

@@ -1,0 +1,27 @@
+name: M3E focused paired future intent
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/volume-experiment-pilot.mjs'
+      - '.github/workflows/m3e-paired-future.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-paired-future-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  mounted-paired-future:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_PAIRED_FUTURE_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

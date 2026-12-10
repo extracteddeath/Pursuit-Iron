@@ -1291,6 +1291,7 @@ async function reviewFutureIntentReconstruction(workspace,request,source,catalog
         kind:'renewed_ordinary_round_reconstructed',weekId:last.id,workingSets:last.audit.workingSets,
         completedPrefix:prefix.length,sourceWeekId:prefix.at(-1).id,actualPredecessorVerified:true,
         evidenceWeeksVerified:d.evidenceWeekIds,futureIntentDecisionReplayed:true,appliedLimits:structuredClone(d.draft.proposed),
+        ...(last.sessions.some(s=>s.executionGroups?.length)?{pairedGroupsVerified:true,groupCount:last.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0)}:{}),
         ...(rolling?{rollingHistoryReplayed:true,archivedWeeksVerified:(source.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0),sourceActiveWeeks:prior.weeks.length}:{})}};
 }
 export async function reviewRenewedOrdinaryReconstruction(workspace,request,catalog){
@@ -1474,6 +1475,14 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         return fail('FUTURE_INTENT_DEFERRED_FOR_VOLUME_EXPERIMENT');
     const exit=source.weeks.at(-1),template=structuredClone(inputs.templates.review_maintain_structure);
     const days=template.input.phases[0].days;
+    // Future constraint changes in a paired program need actual evidence
+    // for the exact source grouping. A receipt-only approximation cannot
+    // authorize changing the available time or equipment of a live pair.
+    const hasPairs=exit.sessions.some(s=>s.executionGroups?.length);
+    const pairEvidenceWeeks=hasPairs?planWeekHistory(source).slice(-2):[];
+    if(hasPairs&&(pairEvidenceWeeks.length!==2||pairEvidenceWeeks.some(w=>w.phase!==exit.phase)||
+        await exactOrdinaryMaintenanceEvidence(workspace,source,pairEvidenceWeeks)))
+        return fail('FUTURE_INTENT_PAIRED_ACTUAL_EVIDENCE_REQUIRED');
     // Eligibility is not authorization to generate or dissolve a pair.
     // The first supported change preserves a completely unpaired exit.
     if(Object.hasOwn(draft.proposed,'allowSupersets')){
@@ -1527,7 +1536,8 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         appended[0].audit?.status!=='pass'||appended[0].audit.workingSets!==exit.audit.workingSets||
         !same(appended[0].sessions,unchanged[0].sessions)||
         !same(appended[0].audit.ledgers,unchanged[0].audit.ledgers)||
-        !same(appended[0].protectedSlotIds,unchanged[0].protectedSlotIds))
+        !same(appended[0].protectedSlotIds,unchanged[0].protectedSlotIds)||
+        hasPairs&&!exactMaintenanceGroups(exit,appended[0]))
         return fail('FUTURE_INTENT_CHANGED_PRODUCTIVE_PROGRAMMING');
     const limits=appended[0].constructionLimits?.days;
     if(!Array.isArray(limits)||limits.length!==days.length||
@@ -1564,6 +1574,7 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('INVALID_FUTURE_INTENT_RESULT');
     const consent={draft:structuredClone(draft),priorWeekId:exit.id,appendedWeekId:appended[0].id,
+        ...(hasPairs?{pairedEvidenceWeekIds:pairEvidenceWeeks.map(w=>w.id),pairedGroups:appended[0].sessions.flatMap(s=>(s.executionGroups??[]).map(g=>({dayId:s.dayId,id:g.id,kind:g.kind,optionIds:[...g.optionIds],schedule:structuredClone(g.schedule??null),members:g.optionIds.map(id=>{const row=s.exercises.find(x=>x.slotId===id);return {slotId:id,exerciseId:row.exerciseId,sets:row.sets,restSeconds:row.prescription.restSeconds};})})))}:{}),
         limits:structuredClone(limits),workingSets:appended[0].audit.workingSets,
         auditedDays:structuredClone(appended[0].audit.days),
         ...(Object.keys(draft.proposed).some(futurePolicyField)?{reviewedPolicy:Object.fromEntries(Object.keys(draft.proposed).filter(futurePolicyField).map(k=>[k,structuredClone(futurePolicyValue(k,appended[0].constructionLimits.swapPolicy))]))}:{})};

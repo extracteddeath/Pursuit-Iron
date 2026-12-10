@@ -87,6 +87,8 @@ try{
             const gallery=result.galleryEvidence;
             for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
             assert.equal(gallery.inventory,12);assert.equal(gallery.supported,5);assert.equal(gallery.unsupported,7);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
+            assert.equal(gallery.calfCoverageRepair,true);assert.equal(gallery.calfWeeks.length,4);assert.ok(gallery.calfWeeks.every(w=>w.after>=w.before&&w.after>=w.minimum));assert.ok(gallery.calfWeeks.some(w=>w.after>w.before));
+            console.log('M3E_EQUIPMENT_LIMITED_CALF_COVERAGE',JSON.stringify(gallery.calfWeeks));
             assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);

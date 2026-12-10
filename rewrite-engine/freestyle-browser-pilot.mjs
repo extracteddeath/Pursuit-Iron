@@ -625,6 +625,9 @@ export async function runFreestyleBrowserPilot(){
         check(dbReview.querySelectorAll('[data-reviewed-week-card]').length===4&&dbReview.querySelectorAll('[data-reviewed-day]').length===12&&dbSlots.length>0&&
             dbSlots.every(slot=>{const e=EXERCISES.find(x=>x.id===slot.dataset.reviewedExercise);return e&&[e.equipment,...(e.equipmentAlternatives??[])].some(req=>Array.isArray(req)&&req.every(v=>stock.has(v)));})&&
             same(galleryCommitted,await store.read()),'actual 12-session review restricted to selected physical equipment');
+        const calfReview=dbReview.querySelector('[data-calf-coverage-repair]');
+        const calfWeeks=[...(calfReview?.querySelectorAll('[data-calf-week]')??[])].map(e=>({before:Number(e.dataset.calfBefore),after:Number(e.dataset.calfAfter),minimum:Number(e.dataset.calfMinimum)}));
+        check(calfWeeks.length===4&&calfWeeks.every(w=>w.after>=w.before&&w.after>=w.minimum)&&calfWeeks.some(w=>w.after>w.before),'equipment-limited calf reference repair mounted: '+JSON.stringify(calfWeeks));
         await capture('program-gallery-dumbbell-review');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel dumbbell starter review')).click();
         await wait(()=>!host.querySelector('[data-settings-review]'),'dumbbell review canceled');await idle();
@@ -1015,7 +1018,7 @@ export async function runFreestyleBrowserPilot(){
         const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,supported:4};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
-        const galleryEvidence={actual:true,inventory:12,supported:5,unsupported:7,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
+        const galleryEvidence={actual:true,inventory:12,supported:5,unsupported:7,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
             canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};

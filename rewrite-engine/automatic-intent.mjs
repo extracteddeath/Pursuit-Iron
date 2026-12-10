@@ -141,7 +141,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,personalPhaseSource=null}={}){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,personalPhaseSource=null}={}){
     const catalog=input.catalog,days=input.days;
     if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
         !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
@@ -225,7 +225,9 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
                 ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
             (compactPull&&compactCorePlacement&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.core?.credit===1)||
-            (compactPpl&&compactRearDeltFallback&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.rear_delts?.credit===1));
+            (compactPpl&&compactRearDeltFallback&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.rear_delts?.credit===1)||
+            (compactPpl&&days.length===3&&['push','pull'].includes(compactCalfPlacement)&&day.intent===compactCalfPlacement&&
+                !ex.flags.compound&&ex.movementFamily==='calf'&&ex.muscles.calves?.credit===1));
     const overrides=input.progressionOverrides??{};
     if(!overrides||typeof overrides!=='object'||Array.isArray(overrides)||
         Object.entries(overrides).some(([slot,method])=>!id(slot)||
@@ -384,7 +386,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     return {status:'visits_ready',visits};
 }
 
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,archivedSeedOnly=false,focusedChestPhaseExperiment=false,personalPhaseSource=null}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,archivedSeedOnly=false,focusedChestPhaseExperiment=false,personalPhaseSource=null}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -439,7 +441,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,personalPhaseSource});
+            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource});
         if(options.status!=='visits_ready')return options;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
@@ -835,6 +837,41 @@ export function planAutomaticCycle(input,{focusedChestPhaseExperiment=true,allow
         strict.reason!=='WEEK_CONSTRUCTION_REFUSED'||!input?.days?.every(d=>d.maximumSeconds<=5400))return strict;
     const compiled=compileAutomaticIntent(input,{focusedChestPhaseExperiment});
     const candidate=reviewConstrainedSession(compiled,input);
-    if(candidate.status==='cycle_constructed_for_review')return candidate;
+    if(candidate.status==='cycle_constructed_for_review'){
+        // Only fresh, equipment-limited three-day hypertrophy PPL. Try a
+        // second calf exposure, not a higher visit cap or modified priorities.
+        const reference=candidate.assumptions.constrainedSessionReview;
+        const eligible=input.split==='ppl'&&input.days.length===3&&input.days.every(d=>['push','pull','legs'].includes(d.intent)&&!d.equipmentOverride)&&
+            new Set(input.days.map(d=>d.intent)).size===3&&input.equipment.includes('dumbbell')&&
+            input.equipment.every(e=>['dumbbell','bench','inclinebench'].includes(e))&&input.phases.length===1&&
+            input.phases[0].phase==='hypertrophy_accumulation'&&reference.weeks.some(w=>w.shortfalls.some(t=>t.id==='fractional.calves'));
+        if(eligible){
+            const attempts=[];
+            for(const placement of ['push','pull']){
+                const trial=reviewConstrainedSession(compileAutomaticIntent(input,{focusedChestPhaseExperiment,compactCalfPlacement:placement}),input,{calfReference:reference});
+                if(trial.status!=='cycle_constructed_for_review'){attempts.push({placement,reason:trial.reason});continue;}
+                const next=trial.assumptions.constrainedSessionReview.weeks;
+                const gap=(w,id)=>{const t=w.shortfalls.find(t=>t.id===id);return t?t.referenceMinimum-t.actual:0;};
+                const dose=(w,id)=>w.audit.ledgers.find(t=>t.id===id)?.actual??0;
+                const repaired=next.length===reference.weeks.length&&next.every((w,i)=>{
+                    const before=reference.weeks[i],old=candidate.proposal.weeks[i],after=trial.proposal.weeks[i];
+                    return gap(w,'fractional.calves')===0&&w.shortfalls.every(t=>gap(w,t.id)<=gap(before,t.id))&&
+                        before.focus.every(t=>dose(after,t.id)>=dose(old,t.id))&&after.audit.status==='pass'&&
+                        after.audit.days.every(d=>d.seconds<=input.days.find(x=>x.id===d.dayId)?.maximumSeconds);
+                });
+                const rows=trial.proposal.weeks.map((w,i)=>({absoluteWeek:i+1,before:dose(candidate.proposal.weeks[i],'fractional.calves'),
+                    after:dose(w,'fractional.calves'),minimum:reference.weeks[i].shortfalls.find(t=>t.id==='fractional.calves')?.referenceMinimum??null,
+                    placements:w.sessions.filter(x=>x.exercises.some(e=>input.catalog.find(c=>c.id===e.exerciseId)?.movementFamily==='calf')).map(x=>x.dayId)}));
+                const addedDay=input.days.find(d=>d.intent===placement).id;
+                if(repaired&&rows.every(w=>w.after>=w.before)&&rows.some(w=>w.after>w.before&&w.placements.includes(addedDay))){
+                    return {...trial,assumptions:{...trial.assumptions,constrainedSessionReview:{...trial.assumptions.constrainedSessionReview,
+                        calfCoverageRepair:{policy:'compact_ppl_calf_coverage_v1',placement,rows,unchangedTimeAndPriorities:true,retainedOtherReferenceCoverage:true}}}};
+                }
+                attempts.push({placement,reason:'REFERENCE_COVERAGE_COMPARISON_REFUSED',rows});
+            }
+            return {...candidate,assumptions:{...candidate.assumptions,constrainedSessionReview:{...reference,calfCoverageAttempts:attempts}}};
+        }
+        return candidate;
+    }
     return {...strict,constrainedSessionAttempt:{reason:candidate.reason,detail:candidate.detail}};
 }

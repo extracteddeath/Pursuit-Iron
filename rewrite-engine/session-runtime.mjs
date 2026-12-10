@@ -65,7 +65,7 @@ export function validFreestyleIssuance(input){
             !binding||Object.keys(binding).sort().join(',')!=='inventory,slotId'||binding.slotId!==e.identity.slotId||
             !Array.isArray(e.targets)||!int(e.targets.length,1,20))return false;
         const entry=e.identity.exerciseId.startsWith('custom:')?(validFreestyleCustomSnapshot(e.customCatalog,e.identity.exerciseId)?e.customCatalog.entry:null):EXERCISES.find(x=>x.id===e.identity.exerciseId);
-        if(!entry||typeof entry.flags?.compound!=='boolean'||(!e.identity.exerciseId.startsWith('custom:')&&e.customCatalog!==undefined)||e.role!==(entry.flags.compound?'hypertrophy_compound':'hypertrophy_isolation')||progression&&e.customCatalog)return false;
+        if(!entry||typeof entry.flags?.compound!=='boolean'||(!e.identity.exerciseId.startsWith('custom:')&&e.customCatalog!==undefined)||e.role!==(entry.flags.compound?'hypertrophy_compound':'hypertrophy_isolation') )return false;
         slots.add(e.identity.slotId);gyms.add(e.identity.gymId);
         const stock=freestyleStockInventory(e.identity.exerciseId,binding.inventory);
         if(stock.status!=='inventory_ready'||stock.unit!==e.unit||

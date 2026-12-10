@@ -297,12 +297,23 @@ export function reviewFreestyleRoutine(snapshot,name){
 
 // Append-only saved routine intent. A later actual-only correction cannot
 // change a saved routine's original authored targets or delete its history.
+// Custom snapshots are immutable historical definitions, not the current
+// editable library. Verify their actual profile event before using a receipt.
+function verifyFreestyleCustomLineage(workspace,state){
+    const events=workspace.profileEvents??[];
+    return workoutExercises(state).filter(e=>e.identity.exerciseId.startsWith('custom:')).every(e=>{
+        const d=e.customCatalog?.definition;
+        const event=events.find(x=>x.id===d?.eventId&&x.type==='custom_exercise');
+        return !!event&&event.at<=state.issuance.issuedAt&&
+            JSON.stringify({...event.value,eventId:event.id})===JSON.stringify(d);
+    });
+}
 function freestyleRoutineSource(workspace,workoutId,revision){
     const matches=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===workoutId);
     if(matches.length!==1||freestyleCalendarConflict(workspace,workoutId))return null;
     const snapshot=matches[0],replay=restoreWorkout(snapshot);
     if(replay.status!=='session_ready'||replay.state.status!=='finished'||!validFreestyleIssuance(replay.state.issuance)||
-        JSON.stringify(replay.state)!==JSON.stringify(snapshot)||!int(revision,1,snapshot.revision))return null;
+        JSON.stringify(replay.state)!==JSON.stringify(snapshot)||!verifyFreestyleCustomLineage(workspace,replay.state)||!int(revision,1,snapshot.revision))return null;
     const derived=workoutReceipts(replay.state);
     if(derived.status!=='receipts_ready'||!['coachingReceipts','extensionReceipts','warmupReceipts'].every(name=>{
         const expected=name==='coachingReceipts'?derived.receipts:derived[name];
@@ -385,6 +396,12 @@ export function applyFreestyleRoutineChange(workspace,command){
     return ready(next,command.request.action==='save'?'FREESTYLE_ROUTINE_SAVED':'FREESTYLE_ROUTINE_REMOVED');
 }
 // Opt-in, exact-scope progression. No changes to saved routine intent.
+function matchingFreestyleCustomRoutine(workspace,routine,exercises){
+    const custom=exercises.filter(e=>e.customCatalog);
+    if(!custom.length)return true;
+    const original=freestyleRoutineSource(workspace,routine.sourceWorkoutId,routine.sourceRevision);
+    return !!original&&custom.every(e=>JSON.stringify(workoutExerciseBySlot(original,e.identity.slotId)?.customCatalog)===JSON.stringify(e.customCatalog));
+}
 export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
     if(!validWorkspace(workspace)||workspace.activeWorkout||!key(routineId)||!int(asOf,1,Number.MAX_SAFE_INTEGER))
         return fail('INACTIVE_FREESTYLE_PROGRESSION_REQUIRED');
@@ -394,13 +411,13 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
     if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
     const compiled=compileFreestyleChoices(workspace,routine.choices);
     if(compiled.status!=='freestyle_choices_ready')return compiled;
-    if(compiled.exercises.some(e=>e.customCatalog))return fail('FREESTYLE_CUSTOM_PROGRESSION_REQUIRES_REVIEW');
+    if(!matchingFreestyleCustomRoutine(workspace,routine,compiled.exercises))return fail('FREESTYLE_CUSTOM_DEFINITION_CHANGED');
     const scope=(r,q)=>['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r?.identity?.[k]===q[k]);
     const targetView=t=>Object.fromEntries(['load','unit','reps','rir','restSeconds'].map(k=>[k,t[k]]));
     const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const choices=[],decisions=[];
     for(const q of routine.choices){
-        const chosen=structuredClone(q),first=q.targets[0];
+        const chosen=structuredClone(q),first=q.targets[0],issued=compiled.exercises.find(e=>e.identity.slotId===q.slotId);
         const d={slotId:q.slotId,exerciseId:q.exerciseId,unit:first.unit,sets:q.targets.length,action:'hold',
             reason:'No eligible completed session; retain authored targets',previous:targetView(first),next:targetView(first),sourceWorkoutId:null};
         const add=()=>{choices.push(chosen);decisions.push(d);};
@@ -415,6 +432,7 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
         if(latest.finishedAt>asOf||recent[1]?.finishedAt===latest.finishedAt)return fail('FREESTYLE_PROGRESSION_TIME_SCOPE_UNRESOLVED');
         const verified=freestyleRoutineSource(workspace,latest.workoutId,latest.revision);
         if(!verified)return fail('FREESTYLE_PROGRESSION_EXACT_RECEIPT_REQUIRED');
+        if(issued.customCatalog&&JSON.stringify(workoutExerciseBySlot(verified,q.slotId)?.customCatalog)!==JSON.stringify(issued.customCatalog))return fail('FREESTYLE_CUSTOM_DEFINITION_CHANGED');
         d.sourceWorkoutId=verified.workoutId;d.sourceRevision=verified.revision;d.sourceCompletedAt=verified.finishedAt;
         const rows=verified.rows.filter(matching),last=rows[0]?.issuedTarget;
         if(!last||rows.length!==q.targets.length||rows.some((r,i)=>r.identity.slotId!==q.slotId||r.position!==i+1||
@@ -432,7 +450,7 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
             !['pain','interrupted','nonComparable','techniqueBreakdown'].some(k=>r.actual[k]===true))){
             d.reason='Not all prescribed sets exceeded target at requested effort; hold';add();continue;
         }
-        const catalog=EXERCISES.find(e=>e.id===q.exerciseId),cap=Math.min(first.reps+4,catalog?.practicalReps?.[1]??first.reps);
+        const catalog=issued.customCatalog?.entry??EXERCISES.find(e=>e.id===q.exerciseId),cap=Math.min(first.reps+4,catalog?.practicalReps?.[1]??first.reps);
         const load=loadHundredths(last.load),nextLoad=stock.loads.filter(n=>n>load).sort((a,b)=>a-b)[0];
         d.stockEvidence={registryRevision:workspace.gymRegistry.revision,unit:stock.unit,
             currentLoad:load/100,nextRegisteredLoad:nextLoad===undefined?null:nextLoad/100,
@@ -450,6 +468,7 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
 // Validate the durable accepted evidence against original routine intent and
 // the exact historical source revision, not today's equipment defaults.
 export function verifyFreestyleProgressionProvenance(workspace,state){
+    if(state?.issuance?.freestyle&&!verifyFreestyleCustomLineage(workspace,state))return false;
     const p=state?.issuance?.freestyle?.progression;
     if(!p)return true;
     if(!validFreestyleIssuance(state.issuance)||p.workspaceRevision>=workspace.revision)return false;
@@ -458,7 +477,7 @@ export function verifyFreestyleProgressionProvenance(workspace,state){
     if(!saved||saved.request.at>state.issuance.issuedAt||saved.request.expectedWorkspaceRevision>=p.workspaceRevision||
         events.some(e=>e.request?.action==='remove'&&e.request.routineId===p.routineId&&e.request.expectedWorkspaceRevision<p.workspaceRevision))return false;
     const routine=freestyleSavedRoutine(workspace,saved.request);
-    if(!routine||JSON.stringify(saved.routine)!==JSON.stringify(routine)||routine.choices.length!==p.decisions.length)return false;
+    if(!routine||JSON.stringify(saved.routine)!==JSON.stringify(routine)||routine.choices.length!==p.decisions.length||!matchingFreestyleCustomRoutine(workspace,routine,state.issuance.exercises))return false;
     const tv=t=>Object.fromEntries(['load','unit','reps','rir','restSeconds'].map(k=>[k,t[k]]));
     const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     for(const [i,d] of p.decisions.entries()){
@@ -467,7 +486,7 @@ export function verifyFreestyleProgressionProvenance(workspace,state){
             d.sets!==q.targets.length)return false;
         if(d.sourceWorkoutId===null){if(d.action!=='hold'||!eq(ex.targets.map(tv),q.targets.map(tv)))return false;continue;}
         const source=freestyleRoutineSource(workspace,d.sourceWorkoutId,d.sourceRevision);
-        if(!source||source.finishedAt!==d.sourceCompletedAt||source.finishedAt>state.issuance.issuedAt||
+        if(!source||ex.customCatalog&&JSON.stringify(workoutExerciseBySlot(source,q.slotId)?.customCatalog)!==JSON.stringify(ex.customCatalog)||source.finishedAt!==d.sourceCompletedAt||source.finishedAt>state.issuance.issuedAt||
             source.workoutId!==routine.sourceWorkoutId&&source.finishedAt<routine.savedAt)return false;
         const rows=source.rows.filter(r=>r.kind==='working'&&!r.manualSupplementalSet&&
             ['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity[k]===q[k])&&r.target.unit===first.unit);
@@ -493,6 +512,9 @@ export function reviewSavedFreestyleIssuance(workspace,{routineId,workoutId,issu
         if(proposed.status!=='freestyle_progression_ready')return proposed;
         return reviewFreestyleIssuance(workspace,{workoutId,issuedAt,expectedWorkspaceRevision,choices:proposed.choices,progressionRoutineId:routineId});
     }
+    const compiled=compileFreestyleChoices(workspace,routine.choices);
+    if(compiled.status!=='freestyle_choices_ready')return compiled;
+    if(!matchingFreestyleCustomRoutine(workspace,routine,compiled.exercises))return fail('FREESTYLE_CUSTOM_DEFINITION_CHANGED');
     return reviewFreestyleIssuance(workspace,{workoutId,issuedAt,expectedWorkspaceRevision,choices:routine.choices});
 }
 

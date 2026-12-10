@@ -135,7 +135,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             review.progression&&h('div',{'data-freestyle-progression-review':true},
                 h('h4',null,'Reviewed progression'),h('p',null,'Only this workout changes. Your saved routine remains unchanged. Extra sets are excluded.'),
                 review.progression.decisions.map(d=>h('div',{key:d.slotId,'data-freestyle-progression-slot':d.slotId,'data-progression-action':d.action},
-                    h('strong',null,exerciseName(d.exerciseId)),h('p',null,d.previous.load+' '+d.unit+' × '+d.previous.reps+' → '+d.next.load+' '+d.unit+' × '+d.next.reps+' · '+d.sets+' sets'),
+                    h('strong',null,displayName(d.exerciseId)),h('p',null,d.previous.load+' '+d.unit+' × '+d.previous.reps+' → '+d.next.load+' '+d.unit+' × '+d.next.reps+' · '+d.sets+' sets'),
                     h('p',null,d.reason),d.stockEvidence&&h('p',{'data-progression-stock':true},
                         d.stockEvidence.nextRegisteredLoad===null?(d.previous.load===0?'Bodyweight only · rep progression, no added weight':'No higher registered load'):('Next registered load: '+d.stockEvidence.nextRegisteredLoad+' '+d.unit+(d.stockEvidence.withinTenPercent?' · within 10%':' · exceeds 10%'))),
                     d.sourceCompletedAt&&h('p',null,'Verified session: '+new Date(d.sourceCompletedAt).toLocaleString()),
@@ -173,7 +173,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             routines.map(r=>h('div',{key:r.routineId,className:'wpb-freestyle-routine','data-freestyle-routine':r.routineId},h('strong',null,r.name),
                 h('p',null,r.choices.length+' '+(r.choices.length===1?'exercise':'exercises')+' · '+r.choices.reduce((n,q)=>n+q.targets.length,0)+' sets'),
                 action('Review routine workout',()=>onReview({routineId:r.routineId}),busy,'tonal',{'data-freestyle-reuse':r.routineId}),
-                r.choices.some(q=>q.exerciseId.startsWith('custom:'))?h('p',null,'Custom exercises: use authored routine targets. Automatic progression is not available yet.'):action('Review progression',()=>onReview({routineId:r.routineId,progression:true}),busy,'tonal',{'data-freestyle-progress-routine':r.routineId}),
+                action('Review progression',()=>onReview({routineId:r.routineId,progression:true}),busy,'tonal',{'data-freestyle-progress-routine':r.routineId}),
                 action('Remove routine',()=>onRoutineReview({action:'remove',routineId:r.routineId,saveOperationId:r.saveOperationId}),busy,'text',{'data-freestyle-remove':r.routineId}))),
             sources.length>0&&h('form',{'data-freestyle-save-form':true,onSubmit:e=>{e.preventDefault();if(sourceEntry&&routineName.trim())onRoutineReview({action:'save',sourceWorkoutId:sourceEntry.workoutId,sourceRevision:sourceEntry.revision,name:routineName.trim()});}},
                 h('h3',null,'Save a completed workout'),
@@ -1139,15 +1139,17 @@ function ProgramRestEditor({week,plan,busy,onReview}){
 function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onClose}){
     const [selected,setSelected]=useState('');
     const option=dashboard.options[Number(selected)],scope=o=>[o.name,o.equipmentLabel,o.attachmentId].join(' · ');
+    const reviewRef=useRef(null);
+    useEffect(()=>{if(review&&reviewRef.current){reviewRef.current.focus({preventScroll:true});reviewRef.current.scrollIntoView({block:'center',behavior:'instant'});}},[review]);
     return h(UiCard,{'data-live-addition-panel':true,className:'wpb-rewrite-card'},
         h('h3',null,'Add exercise to this workout'),
         h('p',null,dashboard.freestyle?'Add ordinary working sets to this unscheduled workout. Choose exact registered equipment.':'Extra work is recorded separately from your original program. Only exact saved equipment and an audited session are eligible.'),
-        review?h('div',{'data-live-addition-review':true},
+        review?h('div',{'data-live-addition-review':true,ref:reviewRef,tabIndex:-1},
             h('p',null,(review.customCatalog?.entry.name??exerciseName(review.identity.exerciseId))+' · '+review.identity.gymId+' / '+review.identity.equipmentInstanceId+' / '+review.identity.attachmentId),
             h('p',null,review.choice.sets+' × '+review.choice.reps+' at '+(dashboard.freestyle&&review.choice.load===0?'bodyweight (0 added '+review.choice.unit+')':review.choice.load+' '+review.choice.unit)+' · '+review.choice.rir+' RIR'),
             h('p',null,dashboard.freestyle?'Workout working sets '+review.audit.beforeSets+' → '+review.audit.afterSets:'Weekly planned plus added working sets '+review.audit.beforeSets+' → '+review.audit.afterSets+' · estimated session '+Math.ceil(review.audit.beforeSeconds/60)+' → '+Math.ceil(review.audit.afterSeconds/60)+' min.'),
             h('p',null,'Manual addition. Actual records count; this is not an automatic progression exposure.'),
-            action('Add reviewed exercise',onAccept,busy,'primary'),action('Cancel addition review',onCancel,busy,'text')):
+            action('Add reviewed exercise',onAccept,busy,'primary',{'data-live-addition-confirm':true}),action('Cancel addition review',onCancel,busy,'text')):
         dashboard.options.length?h('div',null,
             h('label',null,'Exercise and exact equipment',h(UiField,{as:'select','data-live-addition-option':true,value:selected,disabled:busy,onChange:e=>setSelected(e.target.value)},
                 h('option',{value:''},'Select exercise'),dashboard.options.map((o,i)=>h('option',{key:JSON.stringify([o.exerciseId,o.equipmentInstanceId,o.attachmentId]),value:String(i)},scope(o))))),

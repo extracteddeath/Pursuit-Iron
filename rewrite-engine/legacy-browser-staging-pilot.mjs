@@ -107,6 +107,10 @@ try{
             const bodyLive=result.bodyweightLiveEvidence;
             for(const field of ['actual','exactStock','mixedRefused','additionCancel','additionCommit','baseRowsPreserved','extraReview','extraCancel','pendingRemoval','coldReplay','duplicateRefused','separateReceipts','routineSource','history','immutablePriorActuals','immutablePlan'])assert.equal(bodyLive?.[field],true,'bodyweight live '+field);
             assert.equal(bodyLive.baseSets,5);assert.equal(bodyLive.actualSets,6);assert.equal(bodyLive.load,0);
+            const custom=result.customEvidence;
+            for(const field of ['actual','canonicalSnapshot','namedReview','originalLogger','tamperRefused','coldReplay','exactReceipts','history','routineSave','ordinaryReuse','reviewedProgression','progressionReceipt','definitionTamperRefused','liveAddition','liveCancel','liveColdReplay','liveReceipt','distinctSlotRefused','archiveRefused','archiveHistory','actualEncryptedRestore','restoredPicker','immutablePriorActuals','immutablePlan'])assert.equal(custom?.[field],true,'custom Freestyle '+field);
+            assert.equal(custom.load,30);assert.equal(custom.initialReps,10);assert.equal(custom.issuedReps,11);assert.equal(custom.actualReps,12);
+            console.log('M3E_FREESTYLE_CUSTOM',JSON.stringify(custom));
             console.log('M3E_FREESTYLE_BODYWEIGHT_LIVE',JSON.stringify(bodyLive));
             console.log('M3E_FREESTYLE_BODYWEIGHT',JSON.stringify(bodyweight));
             console.log('M3E_FREESTYLE_PROGRESSION',JSON.stringify(progression));

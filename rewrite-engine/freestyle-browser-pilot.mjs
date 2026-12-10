@@ -743,7 +743,13 @@ export async function runFreestyleBrowserPilot(){
         };
         await fillBodyLive();
         check(host.querySelector('[data-live-addition-review]').textContent.includes('bodyweight (0 added lb)')&&same(bodyLiveBase,await store.read()),'explicit bodyweight live review is read-only');
-        await new Promise(resolve=>setTimeout(resolve,350));
+        const visibleAddition=async()=>{
+            const panel=await wait(()=>host.querySelector('[data-live-addition-review]'),'actual addition panel');
+            panel.scrollIntoView({block:'center',behavior:'instant'});
+            await wait(()=>{const a=panel.querySelector('[data-live-addition-confirm]'),r=a?.getBoundingClientRect(),p=panel.getBoundingClientRect();
+                return r&&p.top>=0&&r.top>=0&&r.bottom<=window.innerHeight&&a.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));},'actual live addition review and confirmation visible');
+        };
+        await visibleAddition();
         await capture('freestyle-bodyweight-live-review');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel addition review'&&!b.disabled),'cancel bodyweight addition')).click();
         await wait(()=>!host.querySelector('[data-live-addition-review]'),'bodyweight addition canceled');await idle();
@@ -837,6 +843,87 @@ export async function runFreestyleBrowserPilot(){
         const customHistory=host.querySelector('[data-history-workout="'+customWorkoutId+'"]');customHistory.querySelector('[data-history-recorded-rows]').open=true;
         check(customHistory.textContent.includes(customName)&&customHistory.querySelectorAll('[data-history-row]').length===2,'custom historical name and rows');
         customHistory.querySelector('[data-history-row]').scrollIntoView({block:'center',behavior:'instant'});await capture('freestyle-custom-history');
+        // Save the original authored personal routine and reuse its exact
+        // physical identity before separately consenting to progression.
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const customSave=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'custom routine save');
+        field(customSave.querySelector('[data-freestyle-source]'),customWorkoutId);field(customSave.elements.routineName,'Personal curl routine');
+        await click('[data-freestyle-save]');await wait(()=>host.querySelector('[data-freestyle-routine-review="save"]'),'custom save review');await idle();
+        check(host.querySelector('[data-freestyle-routine-review]').textContent.includes(customName)&&same(customDone,await store.read()),'named custom routine review immutable');
+        await click('[data-freestyle-confirm-routine]');await idle();
+        const customSaved=await store.read(),customRoutine=(await controller.readFreestyleDashboard()).routines.find(r=>r.name==='Personal curl routine');
+        check(customRoutine?.choices[0].exerciseId===customId&&customRoutine.choices[0].targets.every(t=>t.load===30&&t.reps===10),'custom saved exact authored targets');
+        await click('[data-freestyle-reuse="'+customRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'ordinary custom reuse review');await idle();
+        check(host.querySelector('[data-freestyle-start-review]').textContent.includes(customName)&&!host.querySelector('[data-freestyle-progression-review]')&&same(customSaved,await store.read()),'ordinary custom reuse unchanged');
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'ordinary custom reuse issued');await idle();
+        const customReused=await store.read();
+        check(same(customReused.activeWorkout.issuance.exercises[0],customIssued),'exact authored custom reuse');
+        await logOne();await logOne();const customReuseDone=await finish();
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const customProbe=reviewSavedFreestyleIssuance(customReuseDone,{routineId:customRoutine.routineId,workoutId:'custom-probe',issuedAt:clock().wallMs,expectedWorkspaceRevision:customReuseDone.revision,progression:true});
+        check(customProbe.status==='freestyle_issuance_review'&&customProbe.progression.decisions[0].action==='reps'&&customProbe.request.choices[0].targets.every(t=>t.load===30&&t.reps===11),'custom exact reviewed rep progression '+JSON.stringify(customProbe));
+        await click('[data-freestyle-progress-routine="'+customRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-progression-review]'),'custom progression mounted');await idle();
+        check(host.querySelector('[data-freestyle-progression-review]').textContent.includes(customName)&&same(customReuseDone,await store.read()),'named consent and immutable review');
+        await capture('freestyle-custom-progression');
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'custom progressed logger');await idle();
+        const customProgressIssued=await store.read();
+        check(customProgressIssued.activeWorkout.rows.every(r=>r.issuedTarget.load===30&&r.issuedTarget.reps===11)&&same(customProgressIssued.activeWorkout.issuance.exercises[0].customCatalog,customIssued.customCatalog),'exact progressed custom targets');
+        await logOne();await logOne();const customProgressDone=await finish(),customProof=customProgressDone.finishedWorkouts.at(-1);
+        check(verifyFreestyleProgressionProvenance(customProgressDone,customProof)&&customProgressDone.coachingReceipts.some(r=>r.workoutId===customProof.workoutId&&r.sets.every(t=>t.load===30&&t.reps===12)&&r.freestyleProgression?.decisions[0].action==='reps')&&same(customProgressDone.freestyleRoutineEvents,customSaved.freestyleRoutineEvents),'custom receipt proof and immutable routine');
+        const forgedDefinition=structuredClone(customProgressDone);
+        forgedDefinition.profileEvents.find(e=>e.id==='free-custom-definition').value.notes='Altered setup';
+        check(!verifyFreestyleProgressionProvenance(forgedDefinition,customProof),'altered historical definition refused');
+        // Add the same personal exercise to a distinct loaded workout.
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await click('[data-freestyle-reuse="'+routine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'custom live base review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'custom live base logger');await idle();
+        for(let i=0;i<3;i++)await logOne();
+        const customLiveBase=await store.read();
+        await click('[data-live-addition-open]');await idle();
+        const customLiveSelect=await wait(()=>host.querySelector('[data-live-addition-option]'),'custom live option');
+        const customLiveIndex=[...customLiveSelect.options].find(o=>o.textContent.includes(customName))?.value;
+        check(customLiveIndex!==undefined,'custom live exact picker');field(customLiveSelect,customLiveIndex);
+        const fillCustomLive=async()=>{const f=await wait(()=>host.querySelector('[data-live-addition-form]'),'custom live form');
+            f.elements.sets.value='2';f.elements.load.value='30';f.elements.reps.value='10';f.elements.rir.value='2';f.elements.restSeconds.value='90';f.requestSubmit();
+            await wait(()=>host.querySelector('[data-live-addition-review]'),'custom live review');await idle();};
+        await fillCustomLive();
+        check(host.querySelector('[data-live-addition-review]').textContent.includes(customName)&&same(customLiveBase,await store.read()),'custom addition review named and immutable');
+        await visibleAddition();await capture('freestyle-custom-live-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel addition review'&&!b.disabled),'custom addition cancel')).click();
+        await wait(()=>!host.querySelector('[data-live-addition-review]'),'custom canceled');await idle();
+        check(same(customLiveBase,await store.read()),'custom addition cancellation immutable');
+        await fillCustomLive();await click('[data-live-addition-confirm]');await wait(()=>host.querySelectorAll('[data-row-id]').length===5,'custom live rows');await idle();
+        const customLiveIssued=await store.read(),customLiveEx=customLiveIssued.activeWorkout.liveAddedExercises[0];
+        check(same(customLiveIssued.activeWorkout.rows.slice(0,3),customLiveBase.activeWorkout.rows)&&same(customLiveEx.customCatalog,customIssued.customCatalog),'custom live original rows and snapshot preserved');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'custom live cold replay');await idle();
+        check(same(customLiveIssued,await store.read()),'exact custom live cold replay');
+        await logOne();await logOne();const customLiveDone=await finish(),customLiveWorkout=customLiveDone.finishedWorkouts.at(-1);
+        check(customLiveDone.coachingReceipts.some(r=>r.workoutId===customLiveWorkout.workoutId&&r.identity.exerciseId===customId&&r.liveAddition===true&&r.sets.length===2&&r.sets.every(t=>t.load===30&&t.reps===11))&&same(customLiveDone.finishedWorkouts.slice(0,-1),customProgressDone.finishedWorkouts),'custom live exact receipt');
+        // The most recent live visit has a different slot and must not be
+        // silently substituted for the saved routine progression source.
+        const customAfterLive=reviewSavedFreestyleIssuance(customLiveDone,{routineId:customRoutine.routineId,workoutId:'custom-after-live',issuedAt:clock().wallMs,expectedWorkspaceRevision:customLiveDone.revision,progression:true});
+        check(customAfterLive.status!=='freestyle_issuance_review'||customAfterLive.progression.decisions[0].action==='hold','different custom slot does not advance saved routine');
+        const customBackup=await session.exportBackup({workspaceRevision:customLiveDone.revision,password});
+        check(customBackup.status==='encrypted_backup_ready','custom encrypted backup');
+        const archiveReview=await controller.reviewProfileChange({workspaceRevision:customLiveDone.revision,id:'free-custom-archive',at:clock().wallMs,type:'custom_exercise',value:{...customDefinition,archived:true},previousEventId:'free-custom-definition'});
+        check(archiveReview.status==='profile_change_review','custom archive review');
+        check((await controller.saveProfileEvent(archiveReview.proposal.request)).status==='profile_event_ready','custom archive committed');
+        const customArchived=await store.read();
+        check(!(await controller.readFreestyleDashboard()).options.some(o=>o.exerciseId===customId)&&same(customArchived.finishedWorkouts,customLiveDone.finishedWorkouts)&&verifyFreestyleProgressionProvenance(customArchived,customProof),'archive preserves historical custom proof and removes picker');
+        for(const progression of [false,true])check(reviewSavedFreestyleIssuance(customArchived,{routineId:customRoutine.routineId,workoutId:'archived-custom-'+progression,issuedAt:clock().wallMs,expectedWorkspaceRevision:customArchived.revision,progression}).status!=='freestyle_issuance_review','archived routine issuance refused');
+        const customSafety=await session.exportBackup({workspaceRevision:customArchived.revision,password});
+        check(customSafety.status==='encrypted_backup_ready','archived custom safety backup');
+        const customRestoreRequest={workspaceRevision:customArchived.revision,backup:customBackup.backup,password},customRestoreReview=await session.reviewRestore(customRestoreRequest);
+        check(customRestoreReview.status==='workspace_restore_review','custom encrypted restore review');
+        check((await session.acceptRestore({...customRestoreRequest,safetyBackup:customSafety.backup,safetyPassword:password,fingerprint:customRestoreReview.approvalFingerprint,accepted:true,safetySaved:true})).status==='workspace_restored','actual custom restore');
+        unmount();store.close();await open();mount();await idle();
+        const customRestored=await store.read();
+        check(same(customRestored.profileEvents,customLiveDone.profileEvents)&&same(customRestored.finishedWorkouts,customLiveDone.finishedWorkouts)&&same(customRestored.coachingReceipts,customLiveDone.coachingReceipts)&&same(customRestored.freestyleRoutineEvents,customLiveDone.freestyleRoutineEvents)&&same(customRestored.plans,customBase.plans)&&verifyFreestyleProgressionProvenance(customRestored,customProof),'custom encrypted restored lineage and exact historical evidence');
+        check((await controller.readFreestyleDashboard()).options.some(o=>o.exerciseId===customId),'restored custom picker');
+        const customEvidence={actual:true,canonicalSnapshot:true,namedReview:true,originalLogger:true,tamperRefused:true,coldReplay:true,exactReceipts:true,history:true,routineSave:true,ordinaryReuse:true,reviewedProgression:true,progressionReceipt:true,definitionTamperRefused:true,liveAddition:true,liveCancel:true,liveColdReplay:true,liveReceipt:true,distinctSlotRefused:true,archiveRefused:true,archiveHistory:true,actualEncryptedRestore:true,restoredPicker:true,immutablePriorActuals:true,immutablePlan:true,load:30,initialReps:10,issuedReps:11,actualReps:12};
         const bodyweightLiveEvidence={actual:true,exactStock:true,mixedRefused:true,additionCancel:true,additionCommit:true,baseRowsPreserved:true,extraReview:true,extraCancel:true,pendingRemoval:true,coldReplay:true,duplicateRefused:true,separateReceipts:true,routineSource:true,history:true,immutablePriorActuals:true,immutablePlan:true,baseSets:5,actualSets:6,load:0};
         const bodyweightEvidence={actual:true,exactZeroStock:true,mixedRefused:true,loadedZeroRefused:true,positiveRefused:true,originalLogger:true,coldActiveReplay:true,exactReceipts:true,history:true,routine:true,repOnly:true,approvedProgression:true,durableProof:true,immutablePriorActuals:true,immutablePlan:true,coldReplay:true,actualEncryptedRestore:true,restoredContinuity:true,load:0,initialReps:10,issuedReps:11,actualReps:12};
         const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,
@@ -854,6 +941,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

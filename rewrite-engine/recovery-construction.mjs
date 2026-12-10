@@ -64,7 +64,7 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
         return fail('RECOVERY_ADVANCED_ROSTER_REVIEW_REQUIRED');
     const template={policyVersion:'explicit-phase-curves-v1',catalog:structuredClone(constraints.catalog),
         equipment:structuredClone(constraints.equipment),allowBodyweight:constraints.allowBodyweight,
-        excludedExerciseIds:structuredClone(constraints.excludedExerciseIds),
+        ...(constraints.allowSupersets===true?{allowSupersets:true}:{}),excludedExerciseIds:structuredClone(constraints.excludedExerciseIds),
         athleteDoseBounds:structuredClone(constraints.athleteDoseBounds),
         phases:[{id:constraints.blockId,phase:restoring?exit.phase:'recovery',weeks:restoring?(constraints.weeks??1):1,days:structuredClone(constraints.days),visits,
             doseCurve:{entryPermille:1000,exitPermille:1000},

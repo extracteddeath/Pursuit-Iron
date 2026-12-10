@@ -107,6 +107,8 @@ try{
             const evidence=result.M3E_COACH_BOUNDARY_DRAFT_DISCOVERY;
             assert.equal(evidence.actual,true);assert.equal(evidence.actualWorkouts,5);assert.equal(evidence.actualCommit,true);assert.equal(evidence.actualCompletion,true);assert.equal(evidence.coldReplay,true);
             console.log('M3E_COACH_BOUNDARY_DRAFT_DISCOVERY',JSON.stringify(evidence));
+            assert.equal(result.M3E_FUTURE_SUPERSET_ELIGIBILITY?.actual,true);assert.equal(result.M3E_FUTURE_SUPERSET_ELIGIBILITY.actualWorkouts,6);
+            console.log('M3E_FUTURE_SUPERSET_ELIGIBILITY',JSON.stringify(result.M3E_FUTURE_SUPERSET_ELIGIBILITY));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_ORDINARY_RECONSTRUCTION_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();

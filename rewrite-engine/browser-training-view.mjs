@@ -2872,9 +2872,9 @@ function CoachPreferenceSummary({plan,coaching=true}){
         h('dl',{className:'wpb-rewrite-review-metrics'},fields.map(([name,value])=>h('div',{key:name},
             h('dt',null,name),h('dd',null,value??'Not recorded')))),
         plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal&&h('p',null,'A saved next-round configuration requires a separate review at the completed boundary.'),
-        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'Future session time, exercise and barbell limits, equipment availability, bodyweight eligibility and exercise exclusions can be reviewed in Coach. Other programming preferences require further support.'));
+        h('p',{className:'wpb-rewrite-support'},(coaching?'Coaching permissions can be reviewed below. ':'')+'Future session time, exercise and barbell limits, equipment availability, bodyweight and superset eligibility, and exercise exclusions can be reviewed in Coach. Other programming preferences require further support.'));
 }
-const futureFieldLabel={minutes:'Maximum minutes per workout',barbellCap:'Maximum barbell exercises per day',maxVisits:'Maximum exercises per workout',allowBodyweight:'Allow bodyweight exercises',excludedExerciseIds:'Excluded exercises',equipment:'Available training equipment'};
+const futureFieldLabel={minutes:'Maximum minutes per workout',barbellCap:'Maximum barbell exercises per day',maxVisits:'Maximum exercises per workout',allowBodyweight:'Allow bodyweight exercises',excludedExerciseIds:'Excluded exercises',equipment:'Available training equipment',allowSupersets:'Allow supersets'};
 const futureValueText=(v,k)=>typeof v==='boolean'?(v?'Allowed':'Not allowed'):Array.isArray(v)?(v.length?v.map(k==='equipment'?label:exerciseName).join(', '):'None'):String(v);
 function FutureIntentEditor({plan,busy,onReview}){
     const draft=plan.futureBlockIntent,recipe=plan.constructionRecipe;
@@ -2882,6 +2882,7 @@ function FutureIntentEditor({plan,busy,onReview}){
     const [barbellCap,setBarbellCap]=useState(String(draft?.proposed.barbellCap??''));
     const [maxVisits,setMaxVisits]=useState(String(draft?.proposed.maxVisits??''));
     const [bodyweight,setBodyweight]=useState(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight));
+    const [supersets,setSupersets]=useState(draft?.proposed.allowSupersets===undefined?'':String(draft.proposed.allowSupersets));
     const [editExclusions,setEditExclusions]=useState(Array.isArray(draft?.proposed.excludedExerciseIds));
     const [exclusions,setExclusions]=useState(()=>[...(draft?.proposed.excludedExerciseIds??recipe?.input?.excludedExerciseIds??[])]);
     const [editEquipment,setEditEquipment]=useState(Array.isArray(draft?.proposed.equipment));
@@ -2894,20 +2895,21 @@ function FutureIntentEditor({plan,busy,onReview}){
         const days=recipe?.kind==='automatic'?(input?.phases?.some(p=>p.days!==undefined)?[]:input?.days??[]):input?.phases?.flatMap(p=>p.days??[])??[];
         const vals=days.map(d=>k==='minutes'?d.maximumSeconds/60:k==='barbellCap'?d.maxBarbellVisits:d.maxVisits);
         return vals.length&&vals.every(v=>Number.isInteger(v)&&v===vals[0])?vals[0]:undefined;};
-    const recorded=k=>draft?.before?.[k]??plan.preferences?.[k]??(['allowBodyweight','excludedExerciseIds','equipment'].includes(k)?recipe?.input?.[k]:recordedDay(k));
+    const recorded=k=>draft?.before?.[k]??plan.preferences?.[k]??(k==='allowSupersets'&&recipe?.input?recipe.input.allowSupersets===true:['allowBodyweight','excludedExerciseIds','equipment'].includes(k)?recipe?.input?.[k]:recordedDay(k));
     const localChanged=minutes!==String(draft?.proposed.minutes??'')||barbellCap!==String(draft?.proposed.barbellCap??'')||maxVisits!==String(draft?.proposed.maxVisits??'')||
         bodyweight!==(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight))||
+        supersets!==(draft?.proposed.allowSupersets===undefined?'':String(draft.proposed.allowSupersets))||
         editExclusions!==Array.isArray(draft?.proposed.excludedExerciseIds)||JSON.stringify(exclusions)!==JSON.stringify(initialExclusions)||
         editEquipment!==Array.isArray(draft?.proposed.equipment)||JSON.stringify(equipment)!==JSON.stringify(initialEquipment);
     const resetLocal=()=>{setMinutes(String(draft?.proposed.minutes??''));setBarbellCap(String(draft?.proposed.barbellCap??''));setMaxVisits(String(draft?.proposed.maxVisits??''));
-        setBodyweight(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight));
+        setBodyweight(draft?.proposed.allowBodyweight===undefined?'':String(draft.proposed.allowBodyweight));setSupersets(draft?.proposed.allowSupersets===undefined?'':String(draft.proposed.allowSupersets));
         setEditExclusions(Array.isArray(draft?.proposed.excludedExerciseIds));setExclusions([...initialExclusions]);setEditEquipment(Array.isArray(draft?.proposed.equipment));setEquipment([...initialEquipment]);setQuery('');};
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const matches=query.trim().length>=2?EXERCISES.filter(e=>!exclusions.includes(e.id)&&terms.every(t=>(exerciseName(e.id)+' '+e.id).toLowerCase().includes(t))):[];
     const supplied=fields.filter(([,value])=>value!=='');
-    const valid=(supplied.length>0||bodyweight!==''||editExclusions||editEquipment)&&(!editEquipment||equipment.length>0)&&supplied.every(([,value,,min,max])=>Number.isInteger(Number(value))&&Number(value)>=min&&Number(value)<=max);
+    const valid=(supplied.length>0||bodyweight!==''||supersets!==''||editExclusions||editEquipment)&&(!editEquipment||equipment.length>0)&&supplied.every(([,value,,min,max])=>Number.isInteger(Number(value))&&Number(value)>=min&&Number(value)<=max);
     const legacyBlocked=plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal;
-    const localProposed={...Object.fromEntries(supplied.map(([k,val])=>[k,Number(val)])),...(bodyweight!==''?{allowBodyweight:bodyweight==='true'}:{}),...(editExclusions?{excludedExerciseIds:exclusions}:{}),...(editEquipment?{equipment:[...equipment].sort()}: {})};
+    const localProposed={...Object.fromEntries(supplied.map(([k,val])=>[k,Number(val)])),...(bodyweight!==''?{allowBodyweight:bodyweight==='true'}:{}),...(supersets!==''?{allowSupersets:supersets==='true'}:{}),...(editExclusions?{excludedExerciseIds:exclusions}:{}),...(editEquipment?{equipment:[...equipment].sort()}: {})};
     return h('div',{'data-future-intent-editor':true},
         h('p',null,'Save future programming preferences for a separate reviewed productive block. Current workouts, dose and exercises stay unchanged. Recovery and phase reviews take priority. A change that conflicts with the existing roster requires a separate programming review.'),
         draft&&h('div',{'data-saved-future-intent':true},
@@ -2924,6 +2926,9 @@ function FutureIntentEditor({plan,busy,onReview}){
             fields.map(([key,value,set,min,max])=>h('label',{key},futureFieldLabel[key],h(UiField,{type:'number',name:key,min,max,step:1,value,disabled:busy,onChange:e=>set(e.target.value)}))),
             h('label',null,'Future bodyweight eligibility',h(UiField,{as:'select',name:'futureBodyweight',value:bodyweight,disabled:busy,onChange:e=>setBodyweight(e.target.value)},
                 h('option',{value:''},'Leave unchanged'),h('option',{value:'true'},'Allow bodyweight'),h('option',{value:'false'},'Do not allow bodyweight'))),
+            h('label',null,'Future superset eligibility',h(UiField,{as:'select',name:'futureSupersets',value:supersets,disabled:busy,onChange:e=>setSupersets(e.target.value)},
+                h('option',{value:''},'Leave unchanged'),h('option',{value:'true'},'Allow supersets'),h('option',{value:'false'},'Do not allow supersets'))),
+            h('p',{className:'wpb-rewrite-support'},'This changes eligibility only; it does not add or remove exercise pairs. Existing paired programming requires a separate review.'),
             h('label',null,h(UiField,{type:'checkbox',name:'futureEditEquipment',checked:editEquipment,disabled:busy,onChange:e=>setEditEquipment(e.target.checked)}),'Review future equipment availability'),
             editEquipment&&h('div',{'data-future-equipment-editor':true},h('p',null,'Equipment availability changes apply to future programming only. This does not change your gym inventory, previous equipment bindings or logged loads.'),
                 [...new Set([...BUILDER_EQUIPMENT,...initialEquipment])].map(id=>h('label',{key:id},h(UiField,{type:'checkbox',checked:equipment.includes(id),disabled:busy,'data-future-equipment':id,onChange:e=>setEquipment(old=>e.target.checked?[...old,id]:old.filter(x=>x!==id))}),label(id)))),
@@ -4485,7 +4490,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         return run(()=>session.reviewFutureIntentBoundary({workspaceRevision:screen.workspaceRevision}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
             else{
-                const reasons={FUTURE_INTENT_DEFERRED_FOR_COACH_REVIEW:'Review the next training block first. Your training evidence requires a separate coaching decision; the saved draft has not been applied.',FUTURE_INTENT_DEFERRED_FOR_VOLUME_EXPERIMENT:'Review the active volume experiment before applying future limits. The saved draft is unchanged.',FUTURE_INTENT_EXISTING_ROSTER_CONFLICT:'These limits conflict with the current exercise roster. Review different limits or a separate future programming change. The saved draft is unchanged.',FUTURE_INTENT_INCOMPATIBLE_VISIT_LIMIT:'The exercise limit conflicts with the required visits. Review a different limit. The saved draft is unchanged.',STALE_FUTURE_INTENT_DRAFT:'Your training preferences have changed since this draft was saved. Review and save a new draft before applying it.'};
+                const reasons={FUTURE_SUPERSET_PAIR_REVIEW_REQUIRED:'Existing pairing or specialized programming requires a separate review before changing superset eligibility. Your saved draft is unchanged.',FUTURE_SUPERSET_ACTUAL_EVIDENCE_REQUIRED:'Complete comparable productive training before changing superset eligibility. Your saved draft is unchanged.',FUTURE_INTENT_DEFERRED_FOR_COACH_REVIEW:'Review the next training block first. Your training evidence requires a separate coaching decision; the saved draft has not been applied.',FUTURE_INTENT_DEFERRED_FOR_VOLUME_EXPERIMENT:'Review the active volume experiment before applying future limits. The saved draft is unchanged.',FUTURE_INTENT_EXISTING_ROSTER_CONFLICT:'These limits conflict with the current exercise roster. Review different limits or a separate future programming change. The saved draft is unchanged.',FUTURE_INTENT_INCOMPATIBLE_VISIT_LIMIT:'The exercise limit conflicts with the required visits. Review a different limit. The saved draft is unchanged.',STALE_FUTURE_INTENT_DRAFT:'Your training preferences have changed since this draft was saved. Review and save a new draft before applying it.'};
                 setMessage(reasons[result.reason]??label(result.reason??'Future training requires review'));
             }
         });

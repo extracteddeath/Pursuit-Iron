@@ -68,10 +68,20 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedL
         const derived=deriveProductiveRenewalConstraints(productive,catalog,original.bounds);
         if(derived.status!=='productive_renewal_constraints_ready')return derived;
         const {common,visits}=derived,{days,athleteDoseBounds:bounds}=common;
+        // Carry only the explicitly reviewed future eligibility. Keep
+        // historical canonical templates byte-compatible for older plans.
+        const pairingDecision=history.findLast(w=>Object.hasOwn(w.futureIntentDecision?.draft?.proposed??{},'allowSupersets'));
+        if(pairingDecision){
+            const allowed=pairingDecision.futureIntentDecision.draft.proposed.allowSupersets;
+            if(typeof allowed!=='boolean'||plan.preferences.allowSupersets!==allowed||recipe?.input?.allowSupersets!==allowed||
+                (productive.constructionLimits?.swapPolicy?.allowSupersets===true)!==allowed)
+                return fail('REVIEWED_SUPERSET_POLICY_CHANGED');
+            if(allowed)common.allowSupersets=true;
+        }
         const template={kind:'explicit',preferences:clone(plan.preferences),input:{
             policyVersion:'explicit-phase-curves-v1',catalog:common.catalog,equipment:common.equipment,
             excludedExerciseIds:common.excludedExerciseIds,allowBodyweight:common.allowBodyweight,
-            athleteDoseBounds:bounds,phases:[{id:blockId,phase:productive.phase,weeks:1,days,visits,
+            ...(common.allowSupersets===true?{allowSupersets:true}:{}),athleteDoseBounds:bounds,phases:[{id:blockId,phase:productive.phase,weeks:1,days,visits,
                 doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:0,maximumWorkingSets:3600,
                 minimumPreviousSetRatioPermille:800,maximumPreviousSetRatioPermille:1000,
                 recoveryBudgets:common.recoveryBudgets,muscleWindowBudgets:common.muscleWindowBudgets}]}};

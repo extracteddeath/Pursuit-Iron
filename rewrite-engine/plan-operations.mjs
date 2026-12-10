@@ -49,13 +49,14 @@ export async function fingerprint(v){
 }
 // A saved future intent is a draft, not a prescription or a renewal
 // authorization. Scope the first slice to exact uniform recipe caps.
-const futureIntentFields={minutes:{min:40,max:240},barbellCap:{min:0,max:12},maxVisits:{min:1,max:12},allowBodyweight:{policy:true},excludedExerciseIds:{policy:true},equipment:{policy:true}};
+const futureIntentFields={minutes:{min:40,max:240},barbellCap:{min:0,max:12},maxVisits:{min:1,max:12},allowBodyweight:{policy:true},excludedExerciseIds:{policy:true},equipment:{policy:true},allowSupersets:{policy:true}};
 const futurePolicyField=k=>futureIntentFields[k]?.policy===true;
-const validFutureValue=(k,v,prior=false)=>k==='allowBodyweight'?typeof v==='boolean':k==='equipment'?
+const validFutureValue=(k,v,prior=false)=>['allowBodyweight','allowSupersets'].includes(k)?typeof v==='boolean':k==='equipment'?
     Array.isArray(v)&&v.length>0&&v.length<=64&&v.every(key)&&new Set(v).size===v.length:k==='excludedExerciseIds'?
     Array.isArray(v)&&v.length<=600&&v.every(key)&&new Set(v).size===v.length:
     int(v,prior?0:futureIntentFields[k].min,prior?1440:futureIntentFields[k].max);
 const sameFutureValue=(k,a,b)=>k==='equipment'?Array.isArray(a)&&Array.isArray(b)&&same([...a].sort(order),[...b].sort(order)):same(a,b);
+const futurePolicyValue=(k,input)=>k==='allowSupersets'&&input?.[k]===undefined?false:input?.[k];
 const futureDayValue=(d,k)=>k==='minutes'?d.maximumSeconds/60:k==='maxVisits'?d.maxVisits:d.maxBarbellVisits;
 function validFutureBlockIntent(v){
     if(v?.schemaVersion!==1||v.status!=='draft_only'||v.effectiveBoundary!=='future_review_only'||
@@ -1422,10 +1423,10 @@ async function reviewFutureIntentDraft(workspace,request,source){
                     return fail('NONUNIFORM_OR_CONFLICTING_FUTURE_LIMIT',field);
             }
             const policy=futurePolicyField(field);
-            const prior=policy?[input[field]]:days.map(d=>futureDayValue(d,field));
+            const prior=policy?[futurePolicyValue(field,input)]:days.map(d=>futureDayValue(d,field));
             const productive=saved.futureOnly?saved.productive.constructionLimits:null;
             if(prior.some(v=>!validFutureValue(field,v,true)||!sameFutureValue(field,v,prior[0]))||
-                (productive&&(policy?!sameFutureValue(field,productive.swapPolicy?.[field],prior[0]):productive.days.some(d=>!same(futureDayValue(d,field),prior[0]))))||
+                (productive&&(policy?!sameFutureValue(field,futurePolicyValue(field,productive.swapPolicy),prior[0]):productive.days.some(d=>!same(futureDayValue(d,field),prior[0]))))||
                 (field==='equipment'&&productive&&(!Array.isArray(productive.swapPolicy?.dayEquipment)||productive.swapPolicy.dayEquipment.some(d=>!sameFutureValue(field,d.equipment,prior[0]))))||
                 (source.preferences[field]!==undefined&&!sameFutureValue(field,source.preferences[field],prior[0])))
                 return fail('NONUNIFORM_OR_CONFLICTING_FUTURE_LIMIT',field);
@@ -1473,6 +1474,19 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         return fail('FUTURE_INTENT_DEFERRED_FOR_VOLUME_EXPERIMENT');
     const exit=source.weeks.at(-1),template=structuredClone(inputs.templates.review_maintain_structure);
     const days=template.input.phases[0].days;
+    // Eligibility is not authorization to generate or dissolve a pair.
+    // The first supported change preserves a completely unpaired exit.
+    if(Object.hasOwn(draft.proposed,'allowSupersets')){
+        if(source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.peakEvent||!source.calendar||
+            source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none'||
+            source.constructionRecipe.input.phases.some(p=>p.pairs?.length)||
+            exit.sessions.some(s=>s.executionGroups?.length))
+            return fail('FUTURE_SUPERSET_PAIR_REVIEW_REQUIRED');
+        const evidence=planWeekHistory(source).slice(-2);
+        if(evidence.length!==2||evidence.some(w=>w.phase!==exit.phase)||
+            await exactOrdinaryMaintenanceEvidence(workspace,source,evidence))
+            return fail('FUTURE_SUPERSET_ACTUAL_EVIDENCE_REQUIRED');
+    }
     const applyLimits=rows=>{
         for(const d of rows){
             if(Object.hasOwn(draft.proposed,'minutes'))d.maximumSeconds=draft.proposed.minutes*60;
@@ -1484,7 +1498,7 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     // A change in the actual productive predecessor's limits may not be
     // silently flattened into the saved draft, even if recipe bytes match.
     if(Object.entries(draft.before).some(([k,v])=>futurePolicyField(k)?
-        !sameFutureValue(k,template.input[k],v)||(k==='equipment'&&days.some(d=>!sameFutureValue(k,d.equipmentOverride??template.input.equipment,v))):days.some(d=>!same(futureDayValue(d,k),v))))
+        !sameFutureValue(k,k==='allowSupersets'?futurePolicyValue(k,exit.constructionLimits?.swapPolicy):futurePolicyValue(k,template.input),v)||(k==='equipment'&&days.some(d=>!sameFutureValue(k,d.equipmentOverride??template.input.equipment,v))):days.some(d=>!same(futureDayValue(d,k),v))))
         return fail('FUTURE_INTENT_PREDECESSOR_LIMITS_CHANGED');
     const applyPolicy=input=>{
         for(const [k,v] of Object.entries(draft.proposed))if(futurePolicyField(k))input[k]=structuredClone(v);
@@ -1518,7 +1532,7 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     const limits=appended[0].constructionLimits?.days;
     if(!Array.isArray(limits)||limits.length!==days.length||
         Object.entries(draft.proposed).some(([k,v])=>futurePolicyField(k)?
-            !sameFutureValue(k,appended[0].constructionLimits.swapPolicy?.[k],v)||(k==='equipment'&&(!Array.isArray(appended[0].constructionLimits.swapPolicy?.dayEquipment)||appended[0].constructionLimits.swapPolicy.dayEquipment.some(d=>!sameFutureValue(k,d.equipment,v)))):limits.some(d=>!same(futureDayValue(d,k),v))))
+            !sameFutureValue(k,futurePolicyValue(k,appended[0].constructionLimits.swapPolicy),v)||(k==='equipment'&&(!Array.isArray(appended[0].constructionLimits.swapPolicy?.dayEquipment)||appended[0].constructionLimits.swapPolicy.dayEquipment.some(d=>!sameFutureValue(k,d.equipment,v)))):limits.some(d=>!same(futureDayValue(d,k),v))))
         return fail('FUTURE_INTENT_EXECUTABLE_LIMIT_MISMATCH');
     const next=structuredClone(proposal.plan);
     next.preferences={...next.preferences,...draft.proposed};
@@ -1552,7 +1566,7 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     const consent={draft:structuredClone(draft),priorWeekId:exit.id,appendedWeekId:appended[0].id,
         limits:structuredClone(limits),workingSets:appended[0].audit.workingSets,
         auditedDays:structuredClone(appended[0].audit.days),
-        ...(Object.keys(draft.proposed).some(futurePolicyField)?{reviewedPolicy:Object.fromEntries(Object.keys(draft.proposed).filter(futurePolicyField).map(k=>[k,structuredClone(appended[0].constructionLimits.swapPolicy[k])]))}:{})};
+        ...(Object.keys(draft.proposed).some(futurePolicyField)?{reviewedPolicy:Object.fromEntries(Object.keys(draft.proposed).filter(futurePolicyField).map(k=>[k,structuredClone(futurePolicyValue(k,appended[0].constructionLimits.swapPolicy))]))}:{})};
     return envelopeReview(workspace,request,source,next,proposal.diff,null,{
         ...proposal.transition,futureIntentBoundaryRequest:structuredClone(request),
         futureIntentConsent:consent,futureIntentConsentFingerprint:await fingerprint(consent),

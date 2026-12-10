@@ -307,12 +307,54 @@ export async function runFreestyleBrowserPilot(){
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel starter review')).click();
         await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'cancel keeps starter draft');await idle();
         check(same(fourth,await store.read()),'cancel preserves exact prior actuals and workspace');
+        // Empty active sessions have zero issuance rows and use the same clock
+        // and exact live addition authority. No synthetic exercise is issued.
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await click('[data-freestyle-empty-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'empty review');await idle();
+        check(host.querySelector('[data-freestyle-start-review]').textContent.includes('0 working sets')&&same(fourth,await store.read()),'empty reviewed without writes');
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-empty-freestyle-active]'),'empty active workout');await idle();
+        const empty=await store.read();
+        check(empty.activeWorkout.rows.length===0&&empty.activeWorkout.issuance.exercises.length===0&&empty.activeWorkout.issuance.freestyle.emptyGymId===gym.id&&
+            empty.workoutClockAnchor&&host.querySelector('[data-workout-header-control="finish"]').disabled,'exact empty clocked issuance and finish refusal');
+        await capture('freestyle-empty-active');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-empty-freestyle-active]'),'empty cold reopen');await idle();
+        check(same(empty,await store.read()),'empty exact cold resume');
+        await click('[data-empty-freestyle-discard]');await click('[data-empty-freestyle-cancel-discard]');await idle();
+        check(same(empty,await store.read()),'discard cancel unchanged');
+        await click('[data-empty-freestyle-discard]');await click('[data-empty-freestyle-confirm-discard]');await idle();
+        await wait(()=>!host.querySelector('[data-empty-freestyle-active]'),'discard persisted');
+        const discarded=await store.read();
+        check(!discarded.activeWorkout&&!discarded.workoutClockAnchor&&same(discarded.finishedWorkouts,fourth.finishedWorkouts)&&same(discarded.coachingReceipts,fourth.coachingReceipts),'empty discard publishes no receipt or history');
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await click('[data-freestyle-empty-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'second empty review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-empty-freestyle-active]'),'second empty active');await idle();
+        const secondEmpty=await store.read();
+        await click('[data-live-addition-open]');await idle();
+        const emptySelect=await wait(()=>host.querySelector('[data-live-addition-option]'),'empty first exercise choice');
+        field(emptySelect,[...emptySelect.options].find(o=>o.value!==''&&o.textContent.includes('Cable')).value);
+        const emptyForm=await wait(()=>host.querySelector('[data-live-addition-form]'),'empty first exercise form');
+        emptyForm.elements.load.value='30';emptyForm.elements.sets.value='2';emptyForm.elements.reps.value='10';emptyForm.elements.rir.value='2';emptyForm.elements.restSeconds.value='90';
+        emptyForm.requestSubmit();await wait(()=>host.querySelector('[data-live-addition-review]'),'empty first exercise review');await idle();
+        check(same(secondEmpty,await store.read()),'first addition review unchanged');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Add reviewed exercise'&&!b.disabled),'approve first exercise')).click();
+        await wait(()=>host.querySelectorAll('[data-row-id]').length===2,'first two live rows');await idle();
+        check(!host.querySelector('[data-empty-freestyle-active]')&&host.querySelector('[data-workout-exercise-heading]'),'original logger after empty start');
+        const addedFromEmpty=await store.read();
+        check(addedFromEmpty.activeWorkout.issuance.exercises.length===0&&addedFromEmpty.activeWorkout.liveAddedExercises.length===1&&
+            addedFromEmpty.activeWorkout.rows.length===2,'first added exercise retains empty issuance provenance');
+        await capture('freestyle-empty-first-exercise');
+        await logOne();await logOne();const fifth=await finish(),fifthId=fifth.finishedWorkouts[4].workoutId;
+        check(fifth.finishedWorkouts.length===5&&same(fifth.finishedWorkouts.slice(0,4),fourth.finishedWorkouts)&&
+            fifth.coachingReceipts.filter(r=>r.workoutId===fifthId).length===1&&fifth.finishedWorkouts[4].rows.every(r=>r.actual?.load===30&&r.actual?.reps===11),'actual empty-start completion and immutable predecessors');
+        const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
+            firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
         const galleryEvidence={actual:true,inventory:12,supported:3,unsupported:9,search:true,filter:true,exactMapping:true,draftProtected:true,
             canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

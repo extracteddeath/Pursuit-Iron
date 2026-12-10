@@ -86,6 +86,10 @@ try{
             for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
             assert.equal(gallery.inventory,12);assert.equal(gallery.supported,3);assert.equal(gallery.unsupported,9);
             assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
+            const empty=result.emptyEvidence;
+            for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
+            assert.equal(empty.workingSets,2);
+            console.log('M3E_EMPTY_FREESTYLE',JSON.stringify(empty));
             console.log('M3E_PROGRAM_GALLERY',JSON.stringify(gallery));
             console.log('M3E_FREESTYLE_MULTI_SLOT_EXTRA',JSON.stringify(multi));
             console.log('M3E_FREESTYLE_SUPPLEMENTAL_SET',JSON.stringify(supplemental));

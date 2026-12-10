@@ -105,6 +105,8 @@ function RewriteHomeWeek({view,onOpenPlan}){
 function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,onCancel,onRoutineReview,onRoutineAccept,onRoutineCancel,onClose,onGyms}){
     const [choices,setChoices]=useState([]),[selected,setSelected]=useState(''),[source,setSource]=useState(''),[routineName,setRoutineName]=useState('');
     const options=dashboard.options??[],routines=dashboard.routines??[],sources=dashboard.sources??[];
+    const gyms=[...new Map(options.map(o=>[o.gymId,o.gymLabel])).entries()];
+    const [emptyGym,setEmptyGym]=useState(''),chosenEmptyGym=emptyGym||gyms[0]?.[0]||'';
     const option=selected===''?null:options[Number(selected)];
     const sameGym=o=>!choices.length||choices[0].gymId===o.gymId;
     const add=e=>{
@@ -128,7 +130,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
         h('p',null,'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
         review?h('div',{'data-freestyle-start-review':true},
             h('h3',null,'Review workout'),h('p',null,review.workingSets+' working sets · no scheduled session'),
-            h('ul',null,review.request.choices.map(q=>h('li',{key:q.slotId},rowText(q)))),
+            review.request.emptyGymId?h('p',null,'Start the workout clock with no exercises. Add exercises as you train at '+(gyms.find(([id])=>id===review.request.emptyGymId)?.[1]??'the reviewed gym')+'.'):h('ul',null,review.request.choices.map(q=>h('li',{key:q.slotId},rowText(q)))),
             action('Start reviewed Freestyle',onStart,busy,'primary',{'data-freestyle-confirm-start':true}),
             action('Cancel Freestyle review',onCancel,busy,'text')):
         routineReview?h('div',{'data-freestyle-routine-review':routineReview.request.action},
@@ -154,6 +156,9 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                     h('label',null,'Rest seconds',h(UiField,{name:'rest',type:'number',min:0,max:900,defaultValue:90,required:true,disabled:busy})),
                     h(UiAction,{type:'submit',variant:'tonal',disabled:busy||choices.length>=30,'data-freestyle-add-draft':true},'Add to workout'))),
             action('Review Freestyle workout',()=>onReview({choices}),busy||!choices.length,'primary',{'data-freestyle-review-start':true}),
+            !choices.length&&gyms.length>0&&h('div',null,
+                gyms.length>1&&h('label',null,'Gym for empty workout',h(UiField,{as:'select',value:chosenEmptyGym,disabled:busy,onChange:e=>setEmptyGym(e.target.value)},gyms.map(([id,name])=>h('option',{key:id,value:id},name)))),
+                action('Start empty workout',()=>onReview({choices:[],emptyGymId:chosenEmptyGym}),busy||!chosenEmptyGym,'tonal',{'data-freestyle-empty-start':true})),
             h('h3',null,'Saved routines'),
             !routines.length&&h('p',null,'No saved routines yet. Save a completed Freestyle workout below.'),
             routines.map(r=>h('div',{key:r.routineId,className:'wpb-freestyle-routine','data-freestyle-routine':r.routineId},h('strong',null,r.name),
@@ -4399,7 +4404,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const remainingWorking=workingRows.filter(row=>row.status==='pending').length;
     const completedWorking=workingRows.filter(row=>row.status==='performed').length;
     const omittedWorking=workingRows.length-remainingWorking-completedWorking;
-    const canFinishWorkout=active&&!busy&&!active.rows.some(row=>row.status==='pending');
+    const emptyFreestyle=!!active?.issuance?.freestyle?.emptyGymId&&active.rows.length===0;
+    const canFinishWorkout=active&&!busy&&completedWorking>0&&!active.rows.some(row=>row.status==='pending');
+    const [emptyDiscard,setEmptyDiscard]=useState(null);
     const focusRow=nextWorkoutFocusRow(active);
     // A resolved set may change the next executable slot (including paired
     // sequences). Follow that controller projection, not an index increment.
@@ -5213,7 +5220,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     'aria-pressed':durationPaused,onClick:()=>event(durationPaused?'resume_workout_duration':'pause_workout_duration')},
                     h(OriginalWorkoutTimerFace,{value:ageDigits}),durationPaused&&h('span',{className:'wpb-m3-duration-symbol','aria-hidden':true},'Ⅱ'),durationIncomplete&&h('span',{className:'wpb-m3-duration-symbol','aria-hidden':true},'*')),
                 h('div',{className:'wpb-m3-workout-header-spacer','aria-hidden':true}),
-                h(UiAction,{variant:'icon','data-icon-only':true,'data-workout-header-control':'focus',disabled:busy,
+                h(UiAction,{variant:'icon','data-icon-only':true,'data-workout-header-control':'focus',disabled:busy||emptyFreestyle,
                     'aria-label':focusMode?'Exit focus mode':'Focus mode','aria-pressed':focusMode,onClick:toggleWorkoutFocus,title:focusMode?'Exit focus mode':'Focus mode'},
                     h(focusMode?Minimize2:Maximize2,{size:19,'aria-hidden':true}),
                     h('span',{className:'wpb-m3-visually-hidden'},focusMode?'Exit focus mode':'Focus mode')),
@@ -5225,7 +5232,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             h('p',null,'The timer counts session time including rest while running. Reset clears the displayed duration only; sets, rest countdown and session history are unchanged.'+(durationIncomplete?' An unmeasured clock gap was excluded.':'')),
                             action('Reset workout duration',()=>event('reset_workout_duration'),busy||sessionAge===null,'text',{'data-workout-duration-reset':true})),
                         action(keepAwake?'Turn screen lock prevention off':'Keep screen on',toggleKeepAwake,busy||!wakeSupported,'text',{'aria-pressed':wakeSupported&&keepAwake,'data-workout-keep-awake':true}),
-                        action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy,'text'),
+                        action('Workout notes',()=>openWorkoutNotes(active.workoutId),busy||emptyFreestyle,'text'),
                         action('Review injuries and recovery',()=>changePage('Recovery'),busy,'text'),
                         h('details',{'data-workout-rest-preferences':true},h('summary',null,'Rest alerts'),
                             typeof globalThis.navigator?.vibrate==='function'&&action(restVibration?'Disable rest vibration':'Enable rest vibration',
@@ -6052,19 +6059,22 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('div',{className:'wpb-rewrite-workout-progress'},
                 h('div',{className:'wpb-m3-workout-summary-line'},
                     h('strong',null,completedWorking+' / '+workingRows.length+' sets · '),
-                    focusMode?h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length):
+                    emptyFreestyle?h('span',null,'No exercises yet'):focusMode?h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length):
                         h(LiveExerciseOrder,{key:'order:'+active.workoutId,active,railRows,busy,selectedIndex:selectedWorkoutIndex,onSelect:chooseWorkoutExercise,
                             onApply:exerciseOrder=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'reorder_live_exercises',exerciseOrder}))}),
                     h('p',null,omittedWorking?omittedWorking+' skipped or omitted':remainingWorking+' remaining')),
                 h('progress',{value:workingRows.length-remainingWorking,max:Math.max(1,workingRows.length),'aria-label':'Working sets resolved, including omissions'})),
-            h(WorkoutExerciseRail,{data:railRows,exIdx:selectedWorkoutIndex,disabled:busy,onSelect:chooseWorkoutExercise}),
+            !emptyFreestyle&&h(WorkoutExerciseRail,{data:railRows,exIdx:selectedWorkoutIndex,disabled:busy,onSelect:chooseWorkoutExercise}),
             h('div',{'data-workout-display-controls':true,className:'wpb-rewrite-workout-display','data-workout-focus':focusMode?'focused':'all'},
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
             workoutView.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
             h('div',{className:'wpb-workout-scroll wpb-rewrite-workout-canvas'},
-                !focusMode&&h(OriginalWorkoutLineup,{data:railRows,exIdx:selectedWorkoutIndex,doneSets:completedWorking,totalSets:workingRows.length,onSelect:chooseWorkoutExercise,disabled:busy}),
+                emptyFreestyle&&h('div',{'data-empty-freestyle-active':true,className:'wpb-rewrite-card'},
+                    h('h2',null,'Your workout is ready'),h('p',null,'Your clock is running. Add your first exercise and choose the sets and weights as you train. Nothing has been logged yet.'),
+                    action('Discard empty workout',()=>setEmptyDiscard(active.workoutId),busy,'text',{'data-empty-freestyle-discard':true})),
+                !emptyFreestyle&&!focusMode&&h(OriginalWorkoutLineup,{data:railRows,exIdx:selectedWorkoutIndex,doneSets:completedWorking,totalSets:workingRows.length,onSelect:chooseWorkoutExercise,disabled:busy}),
                 h('div',{className:'wpb-rewrite-workout-rows','data-selected-workout-slot':selectedWorkoutSlot},visibleRows.map((row,index)=>{
                 const id=row.identity.exerciseId;
                 const previous=row.kind==='working'?active.rows.find(r=>r.kind==='working'&&r.status==='performed'&&
@@ -6157,6 +6167,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 !focusMode&&railRows.length>1&&h(LiveRosterEditor,{key:'roster:'+active.workoutId,active,railRows,busy,
                     onApply:rosterChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_roster',rosterChange}))})),
             ))),
+        page==='Workout'&&emptyFreestyle&&emptyDiscard===active.workoutId&&h(SessionChoiceDialog,{title:'Discard empty workout?',onClose:()=>setEmptyDiscard(null)},
+            h('p',null,'No exercises or sets have been logged. Your previous workouts and saved plans stay unchanged.'),
+            action('Discard empty workout',()=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'discard_empty_freestyle',approved:true}),r=>{
+                if(r.status==='training_ready'){setEmptyDiscard(null);setPage('Home');}
+            }),busy,'primary',{'data-empty-freestyle-confirm-discard':true}),
+            action('Keep workout',()=>setEmptyDiscard(null),busy,'text',{'data-empty-freestyle-cancel-discard':true})),
         page==='Workout'&&active&&pairTool?.workoutId===active.workoutId&&h(SessionChoiceDialog,{title:'Exercise pairing',onClose:()=>setPairTool(null)},
             h(LiveSequenceEditor,{key:'scoped-pair:'+active.workoutId+':'+pairTool.slotId,scopeSlot:pairTool.slotId,active,railRows,busy,
                 onApply:sequenceChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_sequence',sequenceChange}),result=>{if(result.status==='training_ready')setPairTool(null);})}),

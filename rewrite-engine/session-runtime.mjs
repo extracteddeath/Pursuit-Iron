@@ -40,9 +40,10 @@ function supplementalActualStock(state,row,actual){
 // be used to bypass the scheduled calendar/advanced-prescription guards.
 export function validFreestyleIssuance(input){
     const f=input?.freestyle;
-    if(!f||Object.keys(f).sort().join(',')!=='inventory,kind,schemaVersion'||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
+    const empty=Array.isArray(input?.exercises)&&input.exercises.length===0;
+    if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
         input.planRevision!=='freestyle-v1'||Object.keys(input).some(k=>!['workoutId','planRevision','issuedAt','exercises','freestyle','restTimerPolicy'].includes(k))||
-        !Array.isArray(input.exercises)||!int(input.exercises.length,1,30)||!Array.isArray(f.inventory)||f.inventory.length!==input.exercises.length)
+        !Array.isArray(input.exercises)||!int(input.exercises.length,0,30)||!Array.isArray(f.inventory)||f.inventory.length!==input.exercises.length||empty&&!key(f.emptyGymId))
         return false;
     const slots=new Set(),gyms=new Set();
     for(const [i,e] of input.exercises.entries()){
@@ -59,7 +60,7 @@ export function validFreestyleIssuance(input){
                 t.kind!=='working'||t.owner!=='manual'||!validActual(t)||t.rir===null||t.unit!==e.unit||t.load<=0||
                 !stock.loads.includes(loadHundredths(t.load))||!int(t.restSeconds,0,900)))return false;
     }
-    return gyms.size===1;
+    return empty||gyms.size===1;
 }
 const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pending','finish','correct_finished_actual',
     'reorder_live_exercises','edit_live_roster','add_live_exercise','add_live_set','remove_live_set','adjust_rest','dismiss_rest','control_rest','recover_clock',
@@ -78,7 +79,7 @@ function validFreestyleEvent(state,event){
 export function issueWorkout(input){return issueWorkoutWithPolicy(input,false);}
 function issueWorkoutWithPolicy(input,replaying){
     if(!input||!key(input.workoutId)||!key(input.planRevision)||!int(input.issuedAt,1,Number.MAX_SAFE_INTEGER)||
-        !Array.isArray(input.exercises)||!int(input.exercises.length,1,30))return refuse('INVALID_ISSUANCE');
+        !Array.isArray(input.exercises)||!int(input.exercises.length,input.freestyle?.emptyGymId?0:1,30))return refuse('INVALID_ISSUANCE');
     if(input.amplifierTriggerPolicy!==undefined&&input.amplifierTriggerPolicy!=='all-working-sets-v2')
         return refuse('INVALID_AMPLIFIER_TRIGGER_POLICY');
     // New sessions always use the stricter rule. Legacy unversioned
@@ -414,7 +415,7 @@ function reviewFreestyleRuntimeAddition(state,r){
         r.policyVersion!=='freestyle-live-addition-v1'||r.workoutId!==state.workoutId||r.revision!==state.revision||
         !q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit'||
         !validIdentity(i)||!fields.every(k=>i[k]===q[k])||!q.slotId.startsWith('live-add:')||!int(q.sets,1,20)||
-        i.gymId!==state.issuance.exercises[0].identity.gymId||workoutExercises(state).length>=30||
+        i.gymId!==(state.issuance.freestyle.emptyGymId??state.issuance.exercises[0]?.identity.gymId)||workoutExercises(state).length>=30||
         workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
         r.audit?.beforeSets!==state.rows.filter(x=>x.kind==='working').length||r.audit.afterSets!==r.audit.beforeSets+q.sets)
         return refuse('INVALID_FREESTYLE_LIVE_ADDITION');

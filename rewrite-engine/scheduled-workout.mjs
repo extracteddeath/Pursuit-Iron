@@ -170,18 +170,33 @@ function compileFreestyleChoices(workspace,choices){
 export function reviewFreestyleIssuance(workspace,request){
     if(!validWorkspace(workspace)||!request||request.expectedWorkspaceRevision!==workspace.revision||
         !key(request.workoutId)||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER)||
-        Object.keys(request).sort().join(',')!=='choices,expectedWorkspaceRevision,issuedAt,workoutId')
+        !['choices,expectedWorkspaceRevision,issuedAt,workoutId','choices,emptyGymId,expectedWorkspaceRevision,issuedAt,workoutId'].includes(Object.keys(request).sort().join(',')))
         return fail('INVALID_OR_STALE_FREESTYLE_REQUEST');
     if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_REQUIRES_RESUME');
     if((workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
         (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
         return fail('WORKOUT_ID_ALREADY_USED');
     if(freestyleCalendarConflict(workspace,request.workoutId))return fail('FREESTYLE_AUTHORITY_CONFLICT');
-    const compiled=compileFreestyleChoices(workspace,request.choices);
+    let compiled;
+    if(Object.hasOwn(request,'emptyGymId')){
+        if(!key(request.emptyGymId)||!Array.isArray(request.choices)||request.choices.length)return fail('EXACT_EMPTY_FREESTYLE_REQUIRED');
+        const journal=readInjuryJournal(workspace),registry=readGymRegistry(workspace);
+        if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('FREESTYLE_INJURY_REVIEW_REQUIRED');
+        const gym=registry.status==='gym_registry_ready'&&registry.registry.gyms.find(g=>g.active&&g.id===request.emptyGymId);
+        if(!gym||!gym.movements.some(m=>{
+            const ex=EXERCISES.find(e=>e.id===m.exerciseId);
+            return ex&&ex.flags?.bodyweight!==true&&typeof ex.flags?.compound==='boolean'&&m.variants.some(v=>v.active&&v.attachments.some(attachmentId=>{
+                const b=reviewGymBinding(workspace,{exerciseId:m.exerciseId,slotId:'freestyle-empty-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId});
+                const stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
+                return stock?.status==='inventory_ready'&&stock.loads.some(n=>n>0);
+            }));
+        }))return fail('FREESTYLE_EXACT_STOCK_REQUIRED');
+        compiled={status:'freestyle_choices_ready',exercises:[],inventory:[]};
+    }else compiled=compileFreestyleChoices(workspace,request.choices);
     if(compiled.status!=='freestyle_choices_ready')return compiled;
     const {exercises,inventory}=compiled;
     const issuance={workoutId:request.workoutId,planRevision:'freestyle-v1',issuedAt:request.issuedAt,
-        freestyle:{schemaVersion:1,kind:'authored_unscheduled',inventory},exercises};
+        freestyle:{schemaVersion:1,kind:'authored_unscheduled',inventory,...(Object.hasOwn(request,'emptyGymId')?{emptyGymId:request.emptyGymId}:{})},exercises};
     const candidate=issueWorkout(issuance);
     if(candidate.status!=='session_ready')return fail(candidate.reason);
     return {status:'freestyle_issuance_review',workspaceRevision:workspace.revision,request:structuredClone(request),
@@ -214,6 +229,17 @@ function freestyleCalendarConflict(workspace,workoutId){
 function applyFreestyleEvent(workspace,state,event){
     if(!validFreestyleIssuance(state.issuance)||JSON.stringify(restoreWorkout(workspace.activeWorkout).state)!==JSON.stringify(workspace.activeWorkout)||
         freestyleCalendarConflict(workspace,state.workoutId))return fail('FREESTYLE_AUTHORITY_CONFLICT');
+    if(event.type==='discard_empty_freestyle'){
+        if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,type,workoutId'||
+            !key(event.id)||event.workoutId!==state.workoutId||event.expectedRevision!==state.revision||
+            !int(event.at,state.lastEventAt,Number.MAX_SAFE_INTEGER)||!state.issuance.freestyle.emptyGymId||
+            state.rows.length||workoutExercises(state).length||
+            (workspace.trainingNotes??[]).some(n=>n.scope?.kind==='session'&&n.scope.workoutId===state.workoutId))
+            return fail('ONLY_UNRECORDED_EMPTY_FREESTYLE_CAN_BE_DISCARDED');
+        const next={...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:null};
+        delete next.workoutClockAnchor;delete next.restAlertAcknowledgedId;
+        return ready(next,'EMPTY_FREESTYLE_DISCARDED');
+    }
     if(event.type==='add_live_set'){
         const fresh=reviewFreestyleLiveSet(workspace,{expectedWorkspaceRevision:workspace.revision,expectedRevision:state.revision,choice:{slotId:event.review?.slotId}});
         if(fresh.status!=='live_set_addition_review'||event.approved!==true||JSON.stringify(fresh)!==JSON.stringify(event.review))
@@ -1024,7 +1050,7 @@ function freestyleLiveContext(workspace,request){
     const journal=readInjuryJournal(workspace),saved=readGymRegistry(workspace);
     if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('FREESTYLE_INJURY_REVIEW_REQUIRED');
     if(saved.status!=='gym_registry_ready')return fail('FREESTYLE_EXACT_STOCK_REQUIRED');
-    const gym=saved.registry.gyms.find(g=>g.active&&g.id===state.issuance.exercises[0].identity.gymId);
+    const gym=saved.registry.gyms.find(g=>g.active&&g.id===(state.issuance.freestyle.emptyGymId??state.issuance.exercises[0]?.identity.gymId));
     if(!gym||workoutExercises(state).length>=30)return fail('FREESTYLE_ADDITION_SCOPE_REFUSED');
     const used=new Set(workoutExercises(state).map(e=>e.identity.exerciseId)),options=[];
     for(const m of gym.movements){

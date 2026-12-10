@@ -7569,11 +7569,18 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             // First-time authored strength exposures on an existing
             // advanced specialization. Use a real productive maintenance
             // boundary so all normal renewal/evidence gates still apply.
+            let mountedRenewalResult=null;
             const mountBoundary=async(offset,key)=>{
                 const at=dateAt(offset),boundaryUi=createTrainingScreenSession(controller,{today:()=>at,
                     clock:()=>({timebaseId:key,wallMs:Date.parse(at+'T12:00Z'),elapsedMs:0}),newId:()=>fixtureId+'-'+key+'-'+(++serial)});
                 await boundaryUi.select(planId);
-                root.render(createElement(RewriteTrainingScreen,{key,session:boundaryUi}));
+                mountedRenewalResult=null;
+                const observedUi={...boundaryUi,reviewNextBlock:async args=>{
+                    const result=await boundaryUi.reviewNextBlock(args);
+                    mountedRenewalResult=result;
+                    return result;
+                }};
+                root.render(createElement(RewriteTrainingScreen,{key,session:observedUi}));
                 await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 (await wait(()=>button('Open coaching workspace'),'open '+key+' Coach')).click();
                 await wait(()=>host.querySelector('main[data-rewrite-page="Coach"]')?.getAttribute('aria-busy')==='false','actual '+key+' Coach');
@@ -8040,9 +8047,20 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     check(diagnostic.status==='renewal_review_ready'&&diagnostic.action===action&&same(before,await store.read()),
                         'exact specialized recovery boundary '+JSON.stringify(diagnosticSummary).slice(0,16000));
                     const inspect=async()=>{
+                        mountedRenewalResult=null;
                         (await wait(()=>button('Review next training block'),'review specialized '+action)).click();
+                        await wait(()=>mountedRenewalResult,'actual mounted recovery command result');
+                        const actual=mountedRenewalResult,proposed=actual.review?.proposal?.plan?.weeks?.at(-1);
+                        const mountedDiagnostic={status:actual.status,action:actual.action,reason:actual.reason,
+                            assessment:summarizeAssessment(actual.assessment??actual.detail?.assessment),
+                            constructionReason:actual.detail?.review?.reason,constructionDetail:actual.detail?.review?.detail,
+                            proposedDecision:proposed?.coachRecoveryDecision,proposedSets:proposed?.audit?.workingSets,
+                            transitionKeys:Object.keys(actual.review?.proposal?.transition??{}),
+                            workspaceRevision:before.revision,blockId:proposed?.blockId};
+                        check(actual.status==='renewal_review_ready'&&actual.action===action&&proposed?.coachRecoveryDecision?.nativeReplay,
+                            'M3E_SPECIALIZED_MOUNTED_RECOVERY_BOUNDARY '+JSON.stringify(mountedDiagnostic).slice(0,16000));
                         const panel=await wait(()=>host.querySelector('[data-native-recovery-review="'+action+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
-                            host.querySelector('[data-native-recovery-review="'+action+'"]'),'actual specialized '+action);
+                            host.querySelector('[data-native-recovery-review="'+action+'"]'),'actual specialized '+action+' '+JSON.stringify(mountedDiagnostic).slice(0,8000));
                         check(same([...panel.querySelectorAll('[data-recovery-evidence-week]')].map(n=>n.dataset.recoveryEvidenceWeek),expectedEvidence.map(w=>w.id))&&
                             panel.querySelector('[data-recovery-productive-baseline]')?.dataset.recoveryProductiveBaseline===productive.id&&
                             same([...panel.querySelectorAll('[data-recovery-retained-priority]')].map(n=>[n.dataset.recoveryRetainedPriority,n.dataset.priority]),focus)&&

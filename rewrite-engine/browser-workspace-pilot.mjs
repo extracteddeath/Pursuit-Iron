@@ -7472,10 +7472,94 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             const historyCard=await wait(()=>host.querySelector('[data-history-match-count="'+expected.length+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-history-workout="'+target.workoutId+'"]'),'mounted additional exposure history');
             check(same([...historyCard.querySelectorAll('[data-history-row]')].map(r=>r.dataset.historyRow),target.rows.map(r=>r.id))&&same(w,await store.read()),'all actual historical rows retained and no writes');
             if(typeof window.captureRenewedTopology==='function'){historyCard.scrollIntoView({block:'start'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await window.captureRenewedTopology('additional-strength-exposure-history');}
-            return {...evidence,additionalStrengthExposure:{actual:true,actualPredecessors:base.finishedWorkouts.length,actualWorkouts:w.finishedWorkouts.length,
+            const exposureExecution={actual:true,actualPredecessors:base.finishedWorkouts.length,actualWorkouts:w.finishedWorkouts.length,
                 actualDestinationWorkouts:3,retained:source.preferences.anchors,added:extra,workingSets:[source.weeks.at(-1).audit.workingSets,applied.audit.workingSets],
                 registeredNewMovements:added.length,separateConsent:true,exactCanonicalReview:true,operations:['Optimize','Refresh'],undo:true,
-                missingActualRefused:true,tamperedSourceRefused:true,exactReceipts:true,historyUnchanged:true,exactIssuedRows:true,activeAndCompletedScopeRefused:true,mountedHistory:true,historyMatches:expected.length}};
+                missingActualRefused:true,tamperedSourceRefused:true,exactReceipts:true,historyUnchanged:true,exactIssuedRows:true,activeAndCompletedScopeRefused:true,mountedHistory:true,historyMatches:expected.length};
+            // The extra strength exposure is only useful if it survives the
+            // next ordinary Auto Coach renewal, including a rolling archive.
+            const {planWeekHistory}=await import('./continuous-history.mjs');
+            const renewalBefore=w,sourceHistory=planWeekHistory(final),evidenceWeeks=sourceHistory.slice(-2).map(x=>x.id);
+            check(sourceHistory.length===105&&sourceHistory.at(-1).id===completed.id&&sourceHistory.slice(-2).every(x=>x.status==='completed'),
+                'additional exposure continuation uses exact rolling predecessors');
+            await nav(document,'Program');
+            (await wait(()=>button('Open coaching workspace'),'open additional exposure continuation')).click();
+            await wait(()=>host.querySelector('main[data-rewrite-page="Coach"]')?.getAttribute('aria-busy')==='false','additional continuation Coach');
+            const reviewNext=async()=>{
+                (await wait(()=>button('Review next training block'),'review third exposure maintenance')).click();
+                const panel=await wait(()=>host.querySelector('[data-native-maintenance-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-native-maintenance-review]'),'third exposure maintenance review');
+                check(panel.dataset.maintenanceAction==='review_maintain_structure'&&
+                    same([...panel.querySelectorAll('[data-maintenance-evidence-week]')].map(n=>n.dataset.evidenceWeekId),evidenceWeeks)&&
+                    panel.querySelectorAll('[data-maintenance-exercise]').length===completed.sessions.reduce((n,s)=>n+s.exercises.length,0)&&
+                    panel.textContent.includes(applied.audit.workingSets+' → '+applied.audit.workingSets+' working sets')&&
+                    same(renewalBefore,await store.read()),'exact read-only third exposure maintenance');
+                return panel;
+            };
+            await reviewNext();
+            (await wait(()=>button('Cancel review'),'cancel third exposure maintenance')).click();
+            await wait(()=>!host.querySelector('[data-settings-review]'),'third exposure maintenance cancelled');
+            check(same(renewalBefore,await store.read()),'additional maintenance cancellation immutable');
+            const nextPanel=await reviewNext();
+            if(typeof window.captureRenewedTopology==='function'){nextPanel.scrollIntoView({block:'start'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await window.captureRenewedTopology('additional-strength-exposure-maintenance');}
+            (await wait(()=>button('Apply reviewed plan'),'apply third exposure maintenance')).click();
+            await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','third exposure maintenance applied');
+            const maintained=await store.read(),mp=maintained.plans.find(x=>x.id===planId),mw=mp.weeks.at(-1);
+            const roster=week=>week.sessions.map(s=>[s.dayId,s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets,e.prescription.role,e.prescription.reps,e.prescription.restSeconds])]);
+            check(mw.absoluteWeek===106&&mw.coachMaintenanceDecision?.action==='review_maintain_structure'&&
+                same(mw.coachMaintenanceDecision.evidenceWeekIds,evidenceWeeks)&&same(mp.preferences.anchors,all)&&
+                same(planWeekHistory(mp).slice(0,-1),sourceHistory)&&same(mp.archivedBlocks,final.archivedBlocks)&&
+                same(roster(mw),roster(completed))&&mw.audit.workingSets===applied.audit.workingSets&&
+                same(mw.audit.ledgers,completed.audit.ledgers.map(l=>({...l,preferred:l.actual})))&&
+                same(maintained.finishedWorkouts,renewalBefore.finishedWorkouts)&&same(maintained.coachingReceipts,renewalBefore.coachingReceipts),
+                'third exposure maintenance retains all three authored anchors, canonical dose and exact history');
+            await nav(document,'Program');
+            const nextScope=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'third exposure maintenance scope');
+            select(nextScope,mw.id);await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','third exposure maintenance selected');
+            for(const operation of ['Optimize','Refresh']){
+                const reviewed=await historyUi.reviewReconstruction({workspaceRevision:maintained.revision,operation:operation.toLowerCase(),fromWeekId:mw.id});
+                check(reviewed.status==='operation_unchanged'&&reviewed.evidence?.maintenanceDecisionReplayed&&
+                    same(reviewed.evidence.evidenceWeeksVerified,evidenceWeeks)&&reviewed.evidence.workingSets===mw.audit.workingSets,
+                    'third exposure maintenance reconstruction '+JSON.stringify(reviewed));
+                (await wait(()=>button(operation),'mounted third exposure maintenance '+operation)).click();
+                await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>
+                    n.textContent.includes(operation+': already up to date. Reconstructed '+mw.audit.workingSets+' working sets')),'mounted third exposure maintenance reconstruction');
+                check(same(maintained,await store.read()),'additional maintenance reconstruction immutable');
+            }
+            w=await store.read();
+            for(const [j,offset] of [21,23,25].entries()){
+                const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,day=mw.sessions[j],workoutId=fixtureId+'-extra-maintained-'+j;
+                check(slot?.weekId===mw.id&&slot.dayId===day.dayId,'exact maintained third exposure calendar slot');
+                const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId,sessionId:slot.id,workoutId,today,
+                    issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,
+                        attachmentId:'none',inventory:topologyInventory,calibrationLoad:50}))});
+                check(started.status==='training_ready','maintained third exposure actual issuance '+JSON.stringify(started).slice(0,2000));w=await store.read();
+                const issued=w.activeWorkout.rows.filter(r=>r.kind==='working');
+                check(issued.length===day.exercises.reduce((n,e)=>n+e.sets,0)&&day.exercises.every(e=>issued.filter(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId).length===e.sets),'exact maintained third exposure rows');
+                const event=async(type,extra={})=>{const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
+                    id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                    check(result.status==='training_ready','maintained third exposure event '+JSON.stringify(result).slice(0,2000));w=await store.read();};
+                for(const row of w.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+                await event('finish');
+            }
+            const continued=w.plans.find(x=>x.id===planId),last=continued.weeks.at(-1),actualReceipts=w.coachingReceipts.filter(r=>r.weekId===last.id);
+            check(last.status==='completed'&&same(last.sessions,mw.sessions)&&same(last.audit,mw.audit)&&same(continued.preferences.anchors,all)&&
+                same(planWeekHistory(continued).slice(0,-1),sourceHistory)&&same(w.finishedWorkouts.slice(0,renewalBefore.finishedWorkouts.length),renewalBefore.finishedWorkouts)&&
+                same(w.coachingReceipts.slice(0,renewalBefore.coachingReceipts.length),renewalBefore.coachingReceipts)&&
+                w.finishedWorkouts.length===renewalBefore.finishedWorkouts.length+3&&
+                actualReceipts.length===mw.sessions.reduce((n,d)=>n+d.exercises.length,0)&&mw.sessions.every(d=>d.exercises.every(e=>actualReceipts.some(r=>
+                    r.dayId===d.dayId&&r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.sets.length===e.sets&&r.sets.every(s=>s.status==='performed'))))&&
+                all.every(a=>actualReceipts.some(r=>r.dayId===a.dayId&&r.identity.exerciseId===a.exerciseId&&r.sets.length===a.sets)),
+                'maintained third exposure executed with exact receipts and prior history');
+            const subsequentHistory=await controller.readHistory({filter:{exerciseId:extra.exerciseId}});
+            const matching=w.finishedWorkouts.filter(x=>x.rows.some(r=>r.kind==='working'&&r.status==='performed'&&r.identity.exerciseId===extra.exerciseId));
+            check(subsequentHistory.status==='training_history_ready'&&matching.length===expected.length+1&&
+                same(subsequentHistory.workouts.map(x=>x.workoutId).sort(),matching.map(x=>x.workoutId).sort())&&
+                same(w,await store.read()),'maintained incline history retains both actual exposures');
+            return {...evidence,additionalStrengthExposure:exposureExecution,additionalStrengthContinuation:{actual:true,
+                actualPredecessors:renewalBefore.finishedWorkouts.length,actualWorkouts:w.finishedWorkouts.length,actualDestinationWorkouts:3,
+                absoluteWeek:106,archivedWeeks:104,anchors:all,workingSets:[applied.audit.workingSets,mw.audit.workingSets],
+                evidenceWeeks,retainedRoster:true,canonicalLedgers:true,cancel:true,mountedApproval:true,operations:['Optimize','Refresh'],
+                exactIssuedRows:true,exactReceipts:true,historyMatches:matching.length,historyUnchanged:true}};
         }
         if(!renewed&&!advancedTopology)return evidence;
         // Commit the reviewed topology again after testing undo. New
@@ -8388,6 +8472,8 @@ export async function runRenewedTopologyBrowserPilot({anchored=false,initialRepl
         check(same(actual,await store.read()),'exact renewed topology cold replay');
         if(result.additionalStrengthExposure){result.additionalStrengthExposure.coldReplay=true;
             console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_EXECUTION',JSON.stringify(result.additionalStrengthExposure));}
+        if(result.additionalStrengthContinuation){result.additionalStrengthContinuation.coldReplay=true;
+            console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_CONTINUATION',JSON.stringify(result.additionalStrengthContinuation));}
         if(result.specializedObservedRecovery){result.specializedObservedRecovery.coldReplay=true;
             console.log('M3E_SPECIALIZED_OBSERVED_RECOVERY',JSON.stringify(result.specializedObservedRecovery));}
         if(result.specializedPhaseChain){result.specializedPhaseChain.coldReplay=true;

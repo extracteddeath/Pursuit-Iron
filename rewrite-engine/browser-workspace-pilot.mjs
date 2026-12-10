@@ -7296,11 +7296,20 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','destination maintenance committed');
         const maintained=await store.read(),mp=maintained.plans.find(x=>x.id===planId),mw=mp.weeks.at(-1);
         const roster=week=>week.sessions.map(s=>[s.dayId,s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets,e.prescription.reps,e.prescription.restSeconds])]);
-        check(mp.preferences.split==='upper_lower'&&mp.preferences.days===4&&same(mp.preferences.anchors,expectedAnchors)&&
-            mw.audit.workingSets===nextSets&&same(roster(mw),roster(completed))&&
-            same(mw.audit.ledgers,completed.audit.ledgers)&&same(mp.weeks.slice(0,-1),final.weeks)&&
-            same(maintained.finishedWorkouts,continuationBefore.finishedWorkouts)&&same(maintained.coachingReceipts,continuationBefore.coachingReceipts)&&
-            mw.coachMaintenanceDecision?.action==='review_maintain_structure','durable destination maintenance');
+        const maintenanceChecks={split:mp.preferences.split==='upper_lower',days:mp.preferences.days===4,
+            anchors:same(mp.preferences.anchors,expectedAnchors),workingSets:mw.audit.workingSets===nextSets,
+            roster:same(roster(mw),roster(completed)),ledgers:same(mw.audit.ledgers,completed.audit.ledgers),
+            priorWeeks:same(mp.weeks.slice(0,-1),final.weeks),actuals:same(maintained.finishedWorkouts,continuationBefore.finishedWorkouts),
+            receipts:same(maintained.coachingReceipts,continuationBefore.coachingReceipts),
+            decision:mw.coachMaintenanceDecision?.action==='review_maintain_structure'};
+        const previousLedgers=new Map(completed.audit.ledgers.map(l=>[l.id,l]));
+        const currentLedgers=new Map(mw.audit.ledgers.map(l=>[l.id,l]));
+        check(Object.values(maintenanceChecks).every(Boolean),'durable destination maintenance '+JSON.stringify({checks:maintenanceChecks,
+            priorLedgerIds:[...previousLedgers.keys()],currentLedgerIds:[...currentLedgers.keys()],
+            ledgerDifferences:[...new Set([...previousLedgers.keys(),...currentLedgers.keys()])].filter(id=>!same(previousLedgers.get(id),currentLedgers.get(id)))
+                .map(id=>({id,before:previousLedgers.get(id),after:currentLedgers.get(id)})),
+            rosterDifferences:maintenanceChecks.roster?[]:roster(mw).filter((row,i)=>!same(row,roster(completed)[i])),
+            decision:mw.coachMaintenanceDecision?.action,anchors:mp.preferences.anchors}).slice(0,9000));
         await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
         const maintenanceScope=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'destination maintenance scope');
         select(maintenanceScope,mw.id);await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact destination maintenance scope');

@@ -45,7 +45,12 @@ export function validatePlanHistory(plan){
     for(const [i,w] of history.entries()){
         const topology=w.renewedTopologyDecision;
         if(topology!==undefined){
-            const prior=history.slice(i-2,i),initial=topology?.sourceBoundary==='initial_native';
+            const prior=history.slice(i-2,i),initial=topology?.sourceBoundary==='initial_native',
+                layoutStart=topology?.sourceActiveFirstWeekId===undefined?null:history.findIndex(old=>old.id===topology.sourceActiveFirstWeekId);
+            if((layoutStart!==null&&(layoutStart<0||layoutStart>=i||i-layoutStart>ACTIVE_WEEK_LIMIT||
+                history[layoutStart].weekInBlock!==1||typeof topology.sourceHadArchivedBlocks!=='boolean'||
+                !/^[a-f0-9]{64}$/.test(topology.sourceHistoryLayoutFingerprint??'')))||
+                (layoutStart===null&&(topology?.sourceHadArchivedBlocks!==undefined||topology?.sourceHistoryLayoutFingerprint!==undefined)))return false;
             if(!plan.continuous||i<(initial?2:3)||!topology||topology.policyVersion!=='renewed-topology-decision-v1'||
                 (topology.sourceBoundary!==undefined&&!initial)||w.weekInBlock!==1||
                 w.phase!=='hypertrophy_accumulation'||w.coachMaintenanceDecision||w.coachRecoveryDecision||w.coachPhaseDecision||w.futureIntentDecision||

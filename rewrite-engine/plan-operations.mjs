@@ -1299,17 +1299,29 @@ async function reviewFutureIntentReconstruction(workspace,request,source,catalog
 // it as maintenance or trusting the destination recipe in isolation.
 async function reviewRenewedTopologyReconstruction(workspace,request,source,catalog){
     const refuse=detail=>fail('EXACT_RENEWED_TOPOLOGY_RECONSTRUCTION_REQUIRED',detail);
-    const last=source.weeks.at(-1),d=last?.renewedTopologyDecision,prefix=source.weeks.slice(0,-1),
-        initial=d?.sourceBoundary==='initial_native';
+    const last=source.weeks.at(-1),d=last?.renewedTopologyDecision,prefix=planWeekHistory(source).slice(0,-1),
+        initial=d?.sourceBoundary==='initial_native',rolling=d?.sourceActiveFirstWeekId!==undefined;
     if(!d||d.policyVersion!=='renewed-topology-decision-v1'||(d.sourceBoundary!==undefined&&!initial)||source.revision!==request.expectedPlanRevision||
         source.revision!==d.sourcePlanRevision+1||request.targetPolicyVersion!==source.policyVersion||
-        source.archivedBlocks?.length||source.customCatalogSnapshots||source.futureBlockIntent||!source.calendar||
+        (!rolling&&source.archivedBlocks?.length)||source.customCatalogSnapshots||source.futureBlockIntent||!source.calendar||
         last.status!=='planned'||!same(request.scopeWeekIds,[last.id])||prefix.length<(initial?2:3)||
         prefix.some(w=>w.status!=='completed')||(!initial&&prefix.at(-1)?.coachMaintenanceDecision?.action!=='review_maintain_structure')||
         !same(d.evidenceWeekIds,prefix.slice(-2).map(w=>w.id)))
         return refuse('EXACT_UNISSUED_TOPOLOGY_SCOPE_REQUIRED');
-    const prior={...structuredClone(source),revision:d.sourcePlanRevision,weeks:structuredClone(prefix),
+    const activeStart=rolling?prefix.findIndex(w=>w.id===d.sourceActiveFirstWeekId):0;
+    if(activeStart<0||prefix.length-activeStart>ACTIVE_WEEK_LIMIT||prefix[activeStart]?.weekInBlock!==1||
+        (rolling&&typeof d.sourceHadArchivedBlocks!=='boolean')||(!rolling&&(d.sourceHadArchivedBlocks!==undefined||d.sourceHistoryLayoutFingerprint!==undefined)))
+        return refuse('EXACT_TOPOLOGY_HISTORY_LAYOUT_REQUIRED');
+    const prior={...structuredClone(source),revision:d.sourcePlanRevision,weeks:structuredClone(prefix.slice(activeStart)),
         preferences:structuredClone(d.sourcePreferences),constructionRecipe:structuredClone(d.sourceRecipe)};
+    if(rolling){
+        const oldArchives=(source.archivedBlocks??[]).filter(b=>b.weeks.at(-1).absoluteWeek<=activeStart);
+        if(d.sourceHadArchivedBlocks)prior.archivedBlocks=structuredClone(oldArchives);
+        else if(!oldArchives.length)delete prior.archivedBlocks;
+        else return refuse('EXACT_TOPOLOGY_HISTORY_LAYOUT_REQUIRED');
+    }
+    if(!same(planWeekHistory(prior),prefix)||(rolling&&d.sourceHistoryLayoutFingerprint!==await fingerprint(maintenanceHistoryLayout(prior))))
+        return refuse('EXACT_TOPOLOGY_HISTORY_LAYOUT_REQUIRED');
     prior.calendar.entries=prior.calendar.entries.filter(x=>x.weekId!==last.id);
     if(await fingerprint(prior)!==d.sourcePlanFingerprint)return refuse('TOPOLOGY_SOURCE_CHANGED');
     if(initial){
@@ -1323,7 +1335,7 @@ async function reviewRenewedTopologyReconstruction(workspace,request,source,cata
     const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,prior,prefix.slice(-2));
     if(evidenceProblem)return refuse(evidenceProblem);
     const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
-    for(const w of source.weeks){
+    for(const w of planWeekHistory(source)){
         const audit=auditFixedSwapWeek(w,catalog);
         if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))return refuse('TOPOLOGY_AUDIT_MISMATCH');
     }
@@ -1338,7 +1350,9 @@ async function reviewRenewedTopologyReconstruction(workspace,request,source,cata
         completedPrefix:prefix.length,actualPredecessorVerified:true,sourceWeekId:prefix.at(-1).id,
         evidenceWeeksVerified:d.evidenceWeekIds,renewedTopologyDecisionReplayed:true,
         reviewedSplit:source.preferences.split,reviewedDays:source.preferences.days,
-        ...(initial?{initialTopologyDecisionReplayed:true}:{})}};
+        ...(initial?{initialTopologyDecisionReplayed:true}:{}),
+        ...(rolling?{rollingHistoryReplayed:true,archivedWeeksVerified:(source.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0),
+            sourceActiveWeeks:prior.weeks.length}:{})}};
 }
 export async function reviewRenewedOrdinaryReconstruction(workspace,request,catalog){
     const refuse=detail=>fail('EXACT_RENEWED_ORDINARY_RECONSTRUCTION_REQUIRED',detail);
@@ -1690,7 +1704,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!key(request.blockId)||history.some(w=>w.status!=='completed')||
         history.some(w=>w.blockId===request.blockId)||exit?.phase!=='hypertrophy_accumulation'||source.calendar?.mode!=='flexible'||
         source.futureBlockIntent||source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.peakEvent||
-        source.archivedBlocks?.length||source.trainingMaxBases?.length||source.preferences.phaseStrategy||
+        source.trainingMaxBases?.length||source.preferences.phaseStrategy||
         source.preferences.reviewedDoseBounds?.length||source.preferences.reviewedStrengthContinuity||
         source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none'||
         exit.sessions.some(s=>s.executionGroups?.length||s.exercises.some(e=>e.prescription.advancedTechnique||e.prescription.percentageProtocol)))
@@ -1800,21 +1814,30 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
             sourcePlanFingerprint:await fingerprint(source),sourcePreferences:structuredClone(source.preferences),
             sourceRecipe:structuredClone(source.constructionRecipe),choices:structuredClone(q),
             evidenceWeekIds:history.slice(-2).map(x=>x.id),asOf:request.asOf,
-            ...(initialNative?{sourceBoundary:'initial_native'}:{})};
+            ...(initialNative?{sourceBoundary:'initial_native'}:{}),
+            ...((source.archivedBlocks?.length||source.weeks.length+1>ACTIVE_WEEK_LIMIT)?{
+                sourceActiveFirstWeekId:source.weeks[0].id,sourceHadArchivedBlocks:Object.hasOwn(source,'archivedBlocks'),
+                sourceHistoryLayoutFingerprint:await fingerprint(maintenanceHistoryLayout(source))}:{})};
     }
     const rolling=appendContinuousWeeks(source,[w]);
-    if(rolling.status!=='history_ready'||rolling.archivedThisAppend.length)return fail('FUTURE_TOPOLOGY_ARCHIVE_REVIEW_REQUIRED');
+    if(rolling.status!=='history_ready'||((source.archivedBlocks?.length||rolling.archivedThisAppend.length)&&!w.renewedTopologyDecision))
+        return fail('FUTURE_TOPOLOGY_ARCHIVE_REVIEW_REQUIRED');
     const preferences={...structuredClone(source.preferences),split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities),
         ...(anchors.length?{anchors:mapped}:{}),focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m]))};
-    const next={...structuredClone(source),revision:source.revision+1,preferences,weeks:rolling.weeks};
+    const next={...structuredClone(source),revision:source.revision+1,preferences,weeks:rolling.weeks,
+        ...(rolling.archivedBlocks.length?{archivedBlocks:rolling.archivedBlocks}:{})};
     const calendar=extendCalendar(source,next);
     if(calendar.status!=='calendar_ready')return fail('FUTURE_TOPOLOGY_CALENDAR_UNRESOLVED',calendar);
     if(calendar.calendar!==undefined)next.calendar=calendar.calendar;
-    next.constructionRecipe=await captureConstructionRecipe(next,{kind:'automatic',input:nextInput});
+    // A topology recipe can later be needed after another rollover. Bind
+    // the complete historical prefix, not an unstable active-window slice.
+    next.constructionRecipe=await captureConstructionRecipe(next.archivedBlocks?.length?{...next,weeks:planWeekHistory(next)}:next,{kind:'automatic',input:nextInput});
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('INVALID_FUTURE_TOPOLOGY_RESULT');
     const consent={before,after:{split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities)},anchorChanges,priorWeekId:exit.id,appendedWeekId:w.id,workingSets:{before:diff.previousSets,after:diff.proposedSets},
-        dose:diff.doseComparison,transition:transition.changes};
+        dose:diff.doseComparison,transition:transition.changes,
+        ...(next.archivedBlocks?.length?{history:{archivedWeeks:next.archivedBlocks.reduce((n,b)=>n+b.weeks.length,0),
+            activeWeeks:next.weeks.length,totalWeeks:planWeekHistory(next).length,archivedThisAppend:rolling.archivedThisAppend.map(b=>b.blockId)}}:{})};
     return envelopeReview(workspace,request,source,next,[diff],null,{futureTopologyRequest:structuredClone(request),
         futureTopologyConsent:consent,futureTopologyConsentFingerprint:await fingerprint(consent),requiresSeparateFutureTopologyConsent:true});
 }

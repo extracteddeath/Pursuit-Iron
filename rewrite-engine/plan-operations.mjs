@@ -1539,8 +1539,24 @@ async function reviewFutureIntentBoundary(workspace,request,source){
             asOf:request.asOf,construction:template},{futureSequentialEligibility:draft.proposed.allowSupersets})
     }:await reviewContinuousRenewal(workspace,{...baseRequest,
         templates:{...baseRequest.templates,review_maintain_structure:template}});
-    if(reviewed.status!=='renewal_review_ready'||reviewed.action!=='review_maintain_structure'||reviewed.review?.status!=='operation_review')
+    if(reviewed.status!=='renewal_review_ready'||reviewed.action!=='review_maintain_structure'||reviewed.review?.status!=='operation_review'){
+        // Diagnose only canonical construction refusal; never relax capacity or
+        // substitute reduced programming for the retained productive prescription.
+        const retained=planWeekHistory(baseline.review.proposal.plan).at(-1);
+        const conflicts=days.flatMap(d=>{
+            const a=retained?.audit?.days?.find(row=>row.dayId===d.id);
+            if(!a)return [];
+            return [
+                ['minutes',a.seconds,d.maximumSeconds],
+                ['maxVisits',a.visits,d.maxVisits],
+                ['barbellCap',a.barbellVisits,d.maxBarbellVisits]
+            ].filter(([field,required,available])=>Object.hasOwn(draft.proposed,field)&&
+                Number.isInteger(required)&&Number.isInteger(available)&&required>available)
+                .map(([field,required,available])=>({dayId:a.dayId,field,required,available}));
+        });
+        if(conflicts.length)return fail('FUTURE_INTENT_RETAINED_CAPACITY_CONFLICT',{conflicts});
         return fail('FUTURE_INTENT_CONSTRUCTION_UNRESOLVED',reviewed);
+    }
     const proposal=reviewed.review.proposal,old=planWeekHistory(source),all=planWeekHistory(proposal.plan),appended=all.slice(old.length);
     const unchanged=planWeekHistory(baseline.review.proposal.plan).slice(old.length);
     if(appended.length!==1||unchanged.length!==1||old.some((w,i)=>!same(w,all[i]))||

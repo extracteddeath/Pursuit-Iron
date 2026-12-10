@@ -62,7 +62,7 @@ export function validFreestyleIssuance(input){
     return gyms.size===1;
 }
 const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pending','finish','correct_finished_actual',
-    'reorder_live_exercises','edit_live_roster','adjust_rest','dismiss_rest','control_rest','recover_clock',
+    'reorder_live_exercises','edit_live_roster','add_live_exercise','adjust_rest','dismiss_rest','control_rest','recover_clock',
     'pause_workout_duration','resume_workout_duration','reset_workout_duration']);
 function validFreestyleEvent(state,event){
     if(!validFreestyleIssuance(state.issuance)||!FREESTYLE_EVENTS.has(event.type))return false;
@@ -70,7 +70,8 @@ function validFreestyleEvent(state,event){
         ['complete','edit_actual','correct_finished_actual'].includes(event.type)?event.actual:null;
     if(!['complete','edit_actual','correct_finished_actual','edit_pending'].includes(event.type))return true;
     const row=state.rows.find(r=>r.id===event.rowId);
-    const inventory=state.issuance.freestyle.inventory.find(v=>v.slotId===row?.identity.slotId)?.inventory;
+    const inventory=state.issuance.freestyle.inventory.find(v=>v.slotId===row?.identity.slotId)?.inventory??
+        state.liveAddedExercises?.find(e=>e.identity.slotId===row?.identity.slotId)?.inventory;
     const stock=resolveLoadInventory(inventory);
     return validActual(value)&&value.load>0&&stock.status==='inventory_ready'&&stock.unit===value.unit&&stock.loads.includes(loadHundredths(value.load));
 }
@@ -284,7 +285,7 @@ export function ordinaryPendingTargetEditable(state,row){
     if(state?.status!=='active'||!row||row.manualWarmup===true||row.status!=='pending'||!['working','warmup'].includes(row.kind)||
         state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
         groupFor(state,row.id)||state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))return false;
-    const issued=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId);
+    const issued=state.issuance.freestyle?workoutExerciseBySlot(state,row.identity.slotId):state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId);
     return !!issued&&!issued.technique&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&
         !issued.legacyAdvancedIssuance&&!issued.temporaryLoad&&!issued.interruptionReturn&&!issued.manualEffort&&
         !row.issuedTarget.repBridge&&!row.issuedTarget.amrap&&!row.issuedTarget.percentage&&!row.issuedTarget.failure&&
@@ -341,8 +342,8 @@ export function reviewLiveExerciseOrder(state,q){
     const slots=[...new Set(state.rows.map(r=>r.identity.slotId))],i=slots.indexOf(q.slotId),j=i+q.direction;
     if(i<0||j<0||j>=slots.length)return refuse('LIVE_ORDER_ADJACENT_SLOT_REQUIRED');
     const eligible=slot=>{
-        const rows=state.rows.filter(r=>r.identity.slotId===slot),ex=state.issuance.exercises.find(e=>e.identity.slotId===slot);
-        return ex?.role==='hypertrophy_isolation'&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
+        const rows=state.rows.filter(r=>r.identity.slotId===slot),ex=state.issuance.freestyle?workoutExerciseBySlot(state,slot):state.issuance.exercises.find(e=>e.identity.slotId===slot);
+        return (ex?.role==='hypertrophy_isolation'||state.issuance.freestyle&&ex?.role==='hypertrophy_compound')&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&
             !ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&!ex.strengthScheme&&!ex.manualEffort&&
             !ex.progressionContext?.straightCurve&&!state.executionGroups?.some(g=>g.optionIds.includes(slot))&&
             !state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===slot)&&
@@ -407,7 +408,25 @@ export function reviewLiveSequence(state,q,catalog){
 // The scheduled owner separately rechecks catalog, physical stock and dose.
 export const workoutExercises=state=>[...(state?.issuance?.exercises??[]),...(state?.liveAddedExercises??[])];
 export const workoutExerciseBySlot=(state,slotId)=>workoutExercises(state).find(e=>e.identity.slotId===slotId);
+function reviewFreestyleRuntimeAddition(state,r){
+    const q=r?.choice,i=r?.identity;
+    if(state?.status!=='active'||!validFreestyleIssuance(state.issuance)||r?.status!=='live_exercise_addition_review'||
+        r.policyVersion!=='freestyle-live-addition-v1'||r.workoutId!==state.workoutId||r.revision!==state.revision||
+        !q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit'||
+        !validIdentity(i)||!fields.every(k=>i[k]===q[k])||!q.slotId.startsWith('live-add:')||!int(q.sets,1,20)||
+        i.gymId!==state.issuance.exercises[0].identity.gymId||workoutExercises(state).length>=30||
+        workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
+        r.audit?.beforeSets!==state.rows.filter(x=>x.kind==='working').length||r.audit.afterSets!==r.audit.beforeSets+q.sets)
+        return refuse('INVALID_FREESTYLE_LIVE_ADDITION');
+    const targets=Array.from({length:q.sets},()=>({load:q.load,reps:q.reps,rir:q.rir,restSeconds:q.restSeconds,unit:q.unit,kind:'working',owner:'manual'}));
+    const exercise={identity:structuredClone(i),unit:q.unit,role:r.role,targets};
+    const probe={workoutId:state.workoutId,planRevision:'freestyle-v1',issuedAt:state.issuedAt,
+        freestyle:{schemaVersion:1,kind:'authored_unscheduled',inventory:[{slotId:i.slotId,inventory:r.inventory}]},exercises:[exercise]};
+    if(!validFreestyleIssuance(probe))return refuse('INVALID_FREESTYLE_LIVE_ADDITION');
+    return {status:'live_exercise_addition_ready',exercise:{...exercise,inventory:structuredClone(r.inventory),liveAddition:true}};
+}
 export function reviewLiveExerciseAddition(state,r){
+    if(state?.issuance?.freestyle)return reviewFreestyleRuntimeAddition(state,r);
     const q=r?.choice,i=r?.identity,a=r?.audit;
     if(state?.status!=='active'||state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
         state.issuance.peakEvent||state.issuance.legacyPercentageShadow||state.executionGroups?.length||
@@ -474,7 +493,7 @@ export function reviewLiveRosterOmission(state,q){
         state.executionGroups?.some(g=>g.optionIds.includes(q.slotId))||
         state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===q.slotId)||
         rows.some(r=>r.kind==='extension'||r.omissionReason||r.issuedTarget.repBridge||r.issuedTarget.amrap||
-            r.issuedTarget.percentage||r.issuedTarget.failure||r.kind==='working'&&r.target.owner!=='prescription'&&ex.liveAddition!==true))
+            r.issuedTarget.percentage||r.issuedTarget.failure||r.kind==='working'&&r.target.owner!=='prescription'&&ex.liveAddition!==true&&!state.issuance.freestyle))
         return refuse('LIVE_ROSTER_PROTECTED_SLOT');
     if(q.action==='omit'){
         if(rows.some(r=>r.status!=='pending'||r.manualRosterOmission)||

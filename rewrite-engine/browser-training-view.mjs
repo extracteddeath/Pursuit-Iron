@@ -1041,11 +1041,11 @@ function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onC
     const option=dashboard.options[Number(selected)],scope=o=>[o.name,o.equipmentLabel,o.attachmentId].join(' · ');
     return h(UiCard,{'data-live-addition-panel':true,className:'wpb-rewrite-card'},
         h('h3',null,'Add exercise to this workout'),
-        h('p',null,'Extra work is recorded separately from your original program. Only exact saved equipment and an audited session are eligible.'),
+        h('p',null,dashboard.freestyle?'Add ordinary working sets to this unscheduled workout. Choose exact registered equipment.':'Extra work is recorded separately from your original program. Only exact saved equipment and an audited session are eligible.'),
         review?h('div',{'data-live-addition-review':true},
             h('p',null,(review.customCatalog?.entry.name??exerciseName(review.identity.exerciseId))+' · '+review.identity.gymId+' / '+review.identity.equipmentInstanceId+' / '+review.identity.attachmentId),
             h('p',null,review.choice.sets+' × '+review.choice.reps+' at '+review.choice.load+' '+review.choice.unit+' · '+review.choice.rir+' RIR'),
-            h('p',null,'Weekly planned plus added working sets '+review.audit.beforeSets+' → '+review.audit.afterSets+' · estimated session '+Math.ceil(review.audit.beforeSeconds/60)+' → '+Math.ceil(review.audit.afterSeconds/60)+' min.'),
+            h('p',null,dashboard.freestyle?'Workout working sets '+review.audit.beforeSets+' → '+review.audit.afterSets:'Weekly planned plus added working sets '+review.audit.beforeSets+' → '+review.audit.afterSets+' · estimated session '+Math.ceil(review.audit.beforeSeconds/60)+' → '+Math.ceil(review.audit.afterSeconds/60)+' min.'),
             h('p',null,'Manual addition. Actual records count; this is not an automatic progression exposure.'),
             action('Add reviewed exercise',onAccept,busy,'primary'),action('Cancel addition review',onCancel,busy,'text')):
         dashboard.options.length?h('div',null,
@@ -1062,8 +1062,8 @@ function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onC
                     h('p',{className:'wpb-rewrite-support'},'Reference only. Choose an available load; no automatic increase or transfer to another machine.')),
                 option.priorActual?.status==='unavailable'&&h('p',null,'Previous exact equipment history requires review. Choose a load manually.'),
                 h('label',null,'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Choose saved load'),option.loads.map(n=>h('option',{key:n,value:String(n)},String(n))))),
-                ...[['sets','Working sets',2,2,4],['reps','Reps',option.reps[0],...option.reps],['rir','RIR',option.rir,1,5],
-                    ['restSeconds','Rest seconds',option.restSeconds,option.restSeconds,option.role==='hypertrophy_isolation'?180:300]].map(([name,title,value,min,max])=>
+                ...(dashboard.freestyle?[['sets','Working sets',2,1,20],['reps','Reps',10,1,100],['rir','RIR',2,0,10],['restSeconds','Rest seconds',90,0,900]]:[['sets','Working sets',2,2,4],['reps','Reps',option.reps[0],...option.reps],['rir','RIR',option.rir,1,5],
+                    ['restSeconds','Rest seconds',option.restSeconds,option.restSeconds,option.role==='hypertrophy_isolation'?180:300]]).map(([name,title,value,min,max])=>
                     h('label',{key:name},title,h(UiField,{name,type:'number',min,max,step:1,defaultValue:value,required:true,disabled:busy}))),
                 action('Review exercise addition',undefined,busy,'primary',{type:'submit'}))):h('p',null,'No other eligible exercise has verified stock in this gym.'),
         action('Close exercise addition',onClose,busy,'text'));
@@ -6035,7 +6035,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&notes.length>0&&h('div',{'data-workout-exercise-notes':id},
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text)))),
-                    firstSlot&&issued?.liveAddition===true&&h('p',{'data-live-added-exercise':true},'Added for this workout · manual targets; original program unchanged.'),
+                    firstSlot&&issued?.liveAddition===true&&h('p',{'data-live-added-exercise':true},freestyleActive?'Added to Freestyle · manual targets':'Added for this workout · manual targets; original program unchanged.'),
                     firstSlot&&issued&&!issued.liveAddition&&!freestyleActive&&h(PrescriptionExplanation,{className:'wpb-rewrite-logger-guidance',exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&issued?.technique&&h('p',null,label(issued.technique.protocol.type)+' is optional after eligible final working set. Uses actual final working load.'),
                     firstSlot&&issued?.amplifierHold&&h('p',null,'Amplifier held: '+label(issued.amplifierHold.reason)),
@@ -6071,7 +6071,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             h('p',null,'This additional set is only for today. The saved program and prescribed progression sets are unchanged.'),
                             action('Add reviewed set',acceptSupplementalSet,busy,'primary'),action('Cancel added set',()=>setSupplementalSetReview(null),busy,'text'))));
             })),
-                !freestyleActive&&!focusMode&&action('Add exercise',openLiveAddition,busy,'tonal',{'data-live-addition-open':true}),
+                !focusMode&&action('Add exercise',openLiveAddition,busy,'tonal',{'data-live-addition-open':true}),
                 !focusMode&&workoutAddition?.workspaceRevision===screen.workspaceRevision&&workoutAddition.workoutRevision===active.revision&&
                     h(LiveAdditionPanel,{key:'addition:'+active.workoutId+':'+active.revision,dashboard:workoutAddition,review:workoutAdditionReview,busy,
                         onReview:reviewLiveAddition,onAccept:acceptLiveAddition,onCancel:()=>setWorkoutAdditionReview(null),onClose:()=>{setWorkoutAddition(null);setWorkoutAdditionReview(null);}}),

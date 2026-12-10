@@ -112,7 +112,37 @@ export async function runFreestyleBrowserPilot(){
         await click('[data-freestyle-reuse]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'routine reuse review');await idle();
         await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'routine workout issued');await idle();
         const repeated=await store.read();check(same(repeated.activeWorkout.issuance.exercises,started.activeWorkout.issuance.exercises),'exact routine reissuance '+JSON.stringify({expected:started.activeWorkout.issuance.exercises,actual:repeated.activeWorkout.issuance.exercises}));
-        await logOne();await logOne();await logOne();const twice=await finish();
+        const initialRows=structuredClone(repeated.activeWorkout.rows);
+        await click('[data-live-addition-open]');await idle();
+        const liveSelect=await wait(()=>host.querySelector('[data-live-addition-option]'),'live addition choices');
+        const cable=[...liveSelect.options].find(o=>o.value!==''&&o.textContent.includes('Cable'))?.value;check(cable!==undefined,'exact live addition scope');field(liveSelect,cable);
+        const addForm=await wait(()=>host.querySelector('[data-live-addition-form]'),'actual live addition form');
+        addForm.elements.load.value='30';addForm.elements.sets.value='2';addForm.elements.reps.value='10';addForm.elements.rir.value='2';addForm.elements.restSeconds.value='90';
+        addForm.requestSubmit();await wait(()=>host.querySelector('[data-live-addition-review]'),'review live exercise');await idle();
+        check(same(repeated,await store.read()),'addition review immutable');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel addition review'&&!b.disabled),'cancel live addition')).click();
+        await wait(()=>!host.querySelector('[data-live-addition-review]'),'cancel leaves draft');
+        addForm.requestSubmit();await wait(()=>host.querySelector('[data-live-addition-review]'),'renewed live review');await idle();
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Add reviewed exercise'&&!b.disabled),'approve live addition')).click();
+        await idle();await wait(()=>host.querySelectorAll('[data-row-id]').length===5,'new live rows');
+        const added=await store.read();check(same(added.activeWorkout.rows.slice(0,3),initialRows)&&added.activeWorkout.rows.length===5&&added.activeWorkout.liveAddedExercises.length===1,'original rows unchanged');
+        // The added exercise is selected by the actual logger. Complete it
+        // first, then use the existing lineup to return to the first slot.
+        const choose=async slotId=>{
+            const rail=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.getAttribute('data-workout-lineup-trigger')!==null&&!b.disabled),'lineup');
+            rail.click();
+            const name=added.activeWorkout.rows.find(r=>r.identity.slotId===slotId).identity.exerciseId==='db_curl'?'Dumbbell':'Cable';
+            const item=await wait(()=>[...host.querySelectorAll('[role="dialog"] button')].find(b=>b.textContent.includes(name)&&!b.disabled),'select exercise in lineup');
+            item.click();await idle();
+        };
+        // Reopen after the addition; the normal executable focus points to
+        // the first pending row, then moves to the added slot automatically.
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'cold reopen added rows');await idle();
+        check(same(added,await store.read()),'live addition cold replay exact');
+        for(let i=0;i<5;i++)await logOne();
+        const twice=await finish();
+        check(twice.coachingReceipts.length===3&&twice.finishedWorkouts[1].rows.length===5,'added exercise receipt');
+        const candidate=await controller.readFreestyleDashboard();check(candidate.sources.some(x=>x.workoutId===twice.finishedWorkouts[1].workoutId&&x.workingSets===5&&x.exerciseCount===2),'added exercise available in source routine');
         check(twice.finishedWorkouts.length===2&&same(twice.finishedWorkouts[0],complete.finishedWorkouts[0]),'both completed workouts preserved');
         const password='freestyle mounted backup passphrase',backup=await session.exportBackup({workspaceRevision:twice.revision,password});
         check(backup.status==='encrypted_backup_ready','encrypted routine backup');
@@ -131,6 +161,6 @@ export async function runFreestyleBrowserPilot(){
         const after=await store.read();
         check(same(after.finishedWorkouts,twice.finishedWorkouts)&&same(after.coachingReceipts,twice.coachingReceipts)&&after.plans.length===0,'restored exact history');
         check(same(old,[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')]),'original storage unchanged');
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:6};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true};
     }finally{unmount();store?.close();owner.release();}
 }

@@ -71,8 +71,8 @@ try{
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
             if(screenshotDir)await page.exposeFunction('captureFreestyle',name=>capture(page,name).then(()=>true));
             const result=await page.evaluate(async()=>{const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');return runFreestyleBrowserPilot();});
-            for(const field of ['actual','noPlan','reviewCancel','clocked','originalLogger','coldResume','history','progress','recap','routineSave','routineReuse','routineRemove','encryptedRestore','immutableActuals','originalStorageUnchanged'])assert.equal(result[field],true,field);
-            assert.equal(result.completedWorkouts,2);assert.equal(result.workingSets,6);
+            for(const field of ['actual','noPlan','reviewCancel','clocked','originalLogger','coldResume','history','progress','recap','routineSave','routineReuse','routineRemove','encryptedRestore','immutableActuals','originalStorageUnchanged','liveAddition','liveAdditionColdReplay','liveAdditionRoutineSource'])assert.equal(result[field],true,field);
+            assert.equal(result.completedWorkouts,2);assert.equal(result.workingSets,8);
             console.log('M3E_FREESTYLE_MOUNTED',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'){

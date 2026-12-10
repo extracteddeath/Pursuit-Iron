@@ -743,6 +743,7 @@ export async function runFreestyleBrowserPilot(){
         };
         await fillBodyLive();
         check(host.querySelector('[data-live-addition-review]').textContent.includes('bodyweight (0 added lb)')&&same(bodyLiveBase,await store.read()),'explicit bodyweight live review is read-only');
+        await new Promise(resolve=>setTimeout(resolve,350));
         await capture('freestyle-bodyweight-live-review');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel addition review'&&!b.disabled),'cancel bodyweight addition')).click();
         await wait(()=>!host.querySelector('[data-live-addition-review]'),'bodyweight addition canceled');await idle();
@@ -757,6 +758,7 @@ export async function runFreestyleBrowserPilot(){
         const bodyExtraBase=await store.read();
         await click('[data-add-live-set="'+CSS.escape(bodyLiveSlot)+'"]');await wait(()=>host.querySelector('[data-live-set-review]'),'bodyweight supplemental review');await idle();
         check(host.querySelector('[data-live-set-review]').textContent.includes('Workout working sets 5 → 6')&&same(bodyExtraBase,await store.read()),'exact bodyweight extra review');
+        await new Promise(resolve=>setTimeout(resolve,350));
         await capture('freestyle-bodyweight-extra-review');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel added set'&&!b.disabled),'cancel bodyweight extra')).click();
         await wait(()=>!host.querySelector('[data-live-set-review]'),'bodyweight extra canceled');await idle();

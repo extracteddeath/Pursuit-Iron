@@ -82,6 +82,11 @@ try{
             const multi=result.multiSlotEvidence;
             for(const field of ['actual','liveAddedSlot','distinctSlots','duplicateRefused','exactReceipts','coldReplay','routineSource','history','immutableActuals'])assert.equal(multi?.[field],true,'Freestyle multi slot '+field);
             assert.equal(multi.baseSets,5);assert.equal(multi.actualSets,7);
+            const gallery=result.galleryEvidence;
+            for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
+            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,3);assert.equal(gallery.unsupported,9);
+            assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
+            console.log('M3E_PROGRAM_GALLERY',JSON.stringify(gallery));
             console.log('M3E_FREESTYLE_MULTI_SLOT_EXTRA',JSON.stringify(multi));
             console.log('M3E_FREESTYLE_SUPPLEMENTAL_SET',JSON.stringify(supplemental));
             console.log('M3E_MUSCLE_RECOVERY_EVIDENCE',JSON.stringify(recovery));

@@ -739,3 +739,11 @@
 #root[data-pi-motion="expressive"] .wpb .wpb-progress.wpb-progress .wpb-premium-tabs.wpb-rewrite-progress-tabs[data-pi-m3-track]::before{content:none!important;display:none!important}
 #root[data-pi-motion="expressive"] .wpb .wpb-progress.wpb-progress .wpb-premium-tabs.wpb-rewrite-progress-tabs>button[aria-selected="true"]{background:var(--pi-color-active)!important;background-image:none!important;color:var(--pi-color-on-active)!important;border-radius:var(--pi-shape-pill);box-shadow:none!important}
 @media(forced-colors:active){#root[data-pi-motion="expressive"] .wpb .wpb-progress.wpb-progress .wpb-premium-tabs.wpb-rewrite-progress-tabs>button[aria-selected="true"]{background:Highlight!important;color:HighlightText!important}}
+
+.wpb-rewrite-gallery{min-width:0;overflow-wrap:anywhere}
+.wpb-rewrite-gallery label{display:grid;gap:6px;margin-block:12px}
+.wpb-rewrite-gallery input,.wpb-rewrite-gallery select,.wpb-rewrite-gallery button{min-height:48px;max-width:100%}
+.wpb-rewrite-gallery-entry{padding-block:12px;border-block-end:1px solid var(--pi-color-divider)}
+.wpb-rewrite-gallery-entry h3{margin-block:0 8px}
+.wpb-rewrite-gallery-entry summary{min-height:44px;align-content:center;cursor:pointer}
+.wpb-rewrite-gallery-entry code{overflow-wrap:anywhere}

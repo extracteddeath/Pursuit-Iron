@@ -269,10 +269,50 @@ export async function runFreestyleBrowserPilot(){
             host.querySelector('[data-history-workout]').querySelectorAll('[data-history-extra-work="supplemental"]').length===2,'all seven actuals with both supplemental labels');
         host.querySelectorAll('[data-history-extra-work="supplemental"]')[1]?.scrollIntoView({block:'center'});
         await new Promise(resolve=>setTimeout(resolve,350));await capture('freestyle-multi-slot-extra-history');
+        // Gallery remains a read-only source; starters enter the exact same
+        // mounted builder and never execute an original generation seed.
+        await navigateTrainingPage(document,'Home');await idle();await click('[data-home-gallery-open]');await idle();
+        const gallery=await wait(()=>host.querySelector('[data-program-gallery] [data-gallery-count="12"]')?.closest('[data-program-gallery]'),'original twelve gallery entries');
+        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===3&&
+            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===9&&gallery.querySelectorAll('[data-gallery-use]').length===3,'exact inventory and bounded supported mappings');
+        check(same(fourth,await store.read()),'gallery read-only');
+        await capture('program-gallery-inventory');
+        field(gallery.querySelector('[data-gallery-filter]'),'legacy');
+        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===9,'unsupported seeds filter');
+        check(!gallery.querySelector('[data-gallery-use]'),'legacy entries cannot issue');
+        field(gallery.querySelector('[data-gallery-filter]'),'all');
+        field(gallery.querySelector('[data-gallery-search]'),'Upper / Lower — 4 day');
+        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===1,'exact search result');
+        await click('[data-gallery-use="PI-6RCM-C60F-ZR00-000E-JF50-4M"]');
+        const builder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'canonical starter draft');await idle();
+        const value=title=>[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
+        check(value('Plan name')==='Upper / Lower — 4 day'&&value('Weekly split')==='upper_lower'&&value('Days per week')==='4'&&value('Maximum minutes per workout')==='90'&&
+            value('Experience')==='intermediate'&&value('Volume approach')==='balanced'&&same(fourth,await store.read()),'exact starter intent and immutable workspace');
+        await click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');await idle();
+        await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-draft-protected]'),'existing draft protected');await idle();
+        await wait(()=>host.querySelector('[data-gallery-count="12"]'),'protected gallery inventory');
+        check([...host.querySelectorAll('[data-gallery-use]')].every(b=>b.disabled),'all starter choices disabled with existing draft');
+        await capture('program-gallery-protected');
+        await click('[data-gallery-close]');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Resume plan draft'&&!b.disabled),'resume protected draft')).click();
+        await wait(()=>host.querySelector('.wpb-rewrite-builder'),'retained starter draft');await idle();
+        check([...host.querySelectorAll('.wpb-rewrite-builder label')].find(l=>l.firstChild?.textContent==='Plan name')?.querySelector('input')?.value==='Upper / Lower — 4 day','original starter draft retained');
+        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'starter choices review');await idle();
+        await capture('program-gallery-starter-choices');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct reviewed starter')).click();
+        const reviewed=await wait(()=>host.querySelector('[data-settings-review]'),'canonical engine review');await idle();
+        check(reviewed.querySelectorAll('[data-reviewed-week-card]').length===4&&reviewed.querySelectorAll('[data-reviewed-day]').length===16&&
+            reviewed.querySelectorAll('[data-reviewed-slot]').length>0&&same(fourth,await store.read()),'actual four-week canonical review, exact day count and read-only history');
+        await capture('program-gallery-engine-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel starter review')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'cancel keeps starter draft');await idle();
+        check(same(fourth,await store.read()),'cancel preserves exact prior actuals and workspace');
+        const galleryEvidence={actual:true,inventory:12,supported:3,unsupported:9,search:true,filter:true,exactMapping:true,draftProtected:true,
+            canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

@@ -3927,6 +3927,66 @@ const CREATION_OPERATIONS=['create_program','create_cycle','create_continuous'];
 const BUILDER_STAGES=['Direction','Schedule & equipment','Priorities & preferences','Lifts & blocks','Review choices'];
 const BUILDER_GROUP_STAGE={'Training direction':0,'Weekly schedule':1,'Available equipment':1,'Training preferences':2,'Muscle priorities':2,'Excluded exercises':2,'Personal exercise preferences':2,'Required strength lifts':3,'Training blocks':3};
 
+// The original PI seed is an identifier only, not an executable prescription.
+const GALLERY_STARTERS=Object.freeze({
+    'PI-6RP4-C60F-ZR00-000F-3Q60-RM':{title:'Push / Pull / Legs — 6 day',split:'ppl',count:6,experience:'advanced',volumeApproach:'high_volume',minutes:90},
+    'PI-6RCM-C60F-ZR00-000E-JF50-4M':{title:'Upper / Lower — 4 day',split:'upper_lower',count:4,experience:'intermediate',volumeApproach:'balanced',minutes:90},
+    'PI-6R32-840F-ZR00-000F-WTB0-10':{title:'Full Body — 3 day',split:'full_body',count:3,experience:'novice',volumeApproach:'balanced',minutes:90}
+});
+function galleryStarter(entry){
+    const mapping=GALLERY_STARTERS[entry.code];
+    if(!mapping||mapping.title!==entry.title)return null;
+    const {title,...choices}=mapping;
+    return {...structuredClone(DEFAULT_BUILDER_CHOICES),...choices,name:title};
+}
+function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
+    const [entries,setEntries]=useState(null),[error,setError]=useState(false),[query,setQuery]=useState(''),[filter,setFilter]=useState('all');
+    useEffect(()=>{
+        const abort=new AbortController();
+        (async()=>{
+            try{
+                const response=await fetch(new URL('../gallery.json',import.meta.url),{signal:abort.signal});
+                if(!response.ok)throw Error('gallery unavailable');
+                const data=await response.json();
+                if(data.version!==1||!Array.isArray(data.programs)||data.programs.length>300||
+                    new Set(data.programs.map(e=>e?.code)).size!==data.programs.length||
+                    data.programs.some(e=>!e||typeof e.code!=='string'||e.code.length>140000||typeof e.title!=='string'||e.title.length>160||
+                        typeof e.note!=='string'||e.note.length>2000||typeof e.author!=='string'||!Array.isArray(e.tags)||e.tags.some(t=>typeof t!=='string')))
+                    throw Error('invalid gallery inventory');
+                if(!abort.signal.aborted)setEntries(data.programs);
+            }catch{if(!abort.signal.aborted)setError(true);}
+        })();
+        return ()=>abort.abort();
+    },[]);
+    const shown=(entries??[]).filter(e=>{
+        const mapped=!!galleryStarter(e);
+        return (filter==='all'||(filter==='supported'?mapped:!mapped))&&
+            [e.title,e.note,e.author,...e.tags].join(' ').toLowerCase().includes(query.trim().toLowerCase());
+    });
+    return h(UiCard,{as:'section',className:'wpb-rewrite-card wpb-rewrite-gallery','data-program-gallery':true},
+        h(UiSectionTitle,null,'Program gallery'),
+        h('p',null,'Browse the original gallery. Supported starters open editable choices for a new plan constructed by the current engine. They are not exact copies of the old seed programs.'),
+        protectedDraft&&h('p',{role:'status','data-gallery-draft-protected':true},'You already have a plan draft. Resume or explicitly discard it before loading a starter. Your draft will not be replaced.'),
+        error?h('p',{role:'status'},'Gallery unavailable. Your plans and draft are unchanged. Close and reopen to try again.'):
+        entries===null?h('p',{role:'status'},'Loading gallery…'):
+        h('div',null,
+            h('label',null,'Search gallery',h(UiField,{value:query,disabled:busy,'data-gallery-search':true,onChange:e=>setQuery(e.target.value)})),
+            h('label',null,'Show',h(UiField,{as:'select',value:filter,disabled:busy,'data-gallery-filter':true,onChange:e=>setFilter(e.target.value)},
+                h('option',{value:'all'},'All entries'),h('option',{value:'supported'},'Supported starters'),h('option',{value:'legacy'},'Legacy seeds only'))),
+            h('p',{role:'status','data-gallery-count':entries.length},shown.length+' of '+entries.length+' entries · '+entries.filter(e=>galleryStarter(e)).length+' supported starters'),
+            !shown.length&&h('p',null,'No matching programs.'),
+            shown.map(e=>{
+                const starter=galleryStarter(e);
+                return h('article',{key:e.code,'data-gallery-entry':e.code,'data-gallery-supported':String(!!starter),className:'wpb-rewrite-gallery-entry'},
+                    h('h3',null,e.title),h('p',null,e.note),h('p',{className:'wpb-rewrite-support'},'By '+(e.author||'Unknown')+' · '+e.tags.join(' · ')),
+                    starter?h('div',null,h('p',null,'New starter: '+starter.count+' days/week · '+starter.minutes+' min/workout · '+label(starter.experience)+' · '+label(starter.volumeApproach)+' · 4 weeks hypertrophy'),
+                        action('Use starter choices',()=>onSelect(e),busy||protectedDraft,'tonal',{'data-gallery-use':e.code})):
+                        h('p',{'data-gallery-legacy-disclosure':true},'Original legacy seed — exact reconstruction not supported. No plan will be generated from this code.'),
+                    h('details',null,h('summary',null,'Original seed reference'),h('code',null,e.code)));
+            })),
+        action('Close gallery',onClose,busy,'text',{'data-gallery-close':true}));
+}
+
 function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,setLift,step,setStep,today,personalOptions=[]}){
     const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
     const stepHeading=useRef(null),focusStep=useRef(false);
@@ -4197,7 +4257,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [clock,setClock]=useState(null),[planWeek,setPlanWeek]=useState(null),
         [comparison,setComparison]=useState(null),[settingsReview,setSettingsReview]=useState(null),[volumeReport,setVolumeReport]=useState(null),[volumeCandidates,setVolumeCandidates]=useState(null),
         [libraryOpen,setLibraryOpen]=useState(false),[libraryQuery,setLibraryQuery]=useState(''),[libraryExactId,setLibraryExactId]=useState(null),[libraryMode,setLibraryMode]=useState('all'),[libraryStatus,setLibraryStatus]=useState('all'),[libraryOrder,setLibraryOrder]=useState('saved'),[libraryPreview,setLibraryPreview]=useState(null),
-        [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),
+        [undoRevision,setUndoRevision]=useState(null),[builderOpen,setBuilderOpen]=useState(false),[builderFailure,setBuilderFailure]=useState(null),[galleryOpen,setGalleryOpen]=useState(false),
         [archivedReview,setArchivedReview]=useState(null),[archivedLoads,setArchivedLoads]=useState({}),
         [history,setHistory]=useState(null),[historyCorrection,setHistoryCorrection]=useState(null),[historyReceiptRepair,setHistoryReceiptRepair]=useState(null),[performanceReturn,setPerformanceReturn]=useState(null),
         [dashboard,setDashboard]=useState(null),[strength,setStrength]=useState(null),[profile,setProfile]=useState(null),[profileChange,setProfileChange]=useState(null),
@@ -4261,7 +4321,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         });
     }
     function showBuilder(open){
-        setBuilderOpen(open);setSettingsReview(null);setBuilderFailure(null);
+        setBuilderOpen(open);setGalleryOpen(false);setSettingsReview(null);setBuilderFailure(null);
+    }
+    function useGalleryStarter(entry){
+        if(busy||screen?.selectionLocked||hasBuilderDraft)return;
+        const choices=galleryStarter(entry);
+        if(!choices||normalizeBuilderChoices(choices).status!=='builder_ready')return;
+        setDraftState({session,value:{choices,lift:structuredClone(DEFAULT_BUILDER_LIFT),step:0}});
+        showBuilder(true);
     }
     function resetBuilderDraft(){
         showBuilder(false);setDraftState({session,value:null,clear:hasBuilderDraft});
@@ -5285,6 +5352,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         screen&&page==='Home'&&!active&&screen.library?.length===0&&section('Start training',h('div',null,
             h('p',null,'Create your first training plan, configure your gym, or restore a compatible backup.'),
             action(hasBuilderDraft?'Resume plan draft':'Create your first plan',()=>{changePage('Program');showBuilder(true);},busy,'primary'),
+            action('Browse program gallery',()=>{changePage('Program');showBuilder(false);setGalleryOpen(true);},busy,'tonal',{'data-home-gallery-open':true}),
             action('Set up gym',()=>changePage('Gyms'),busy),
             action('Backup and restore',()=>changePage('Data'),busy))),
         v&&!freestyleActive&&page==='Home'&&h(GamePlan,{view:v}),
@@ -5340,7 +5408,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),'cycle'),
         screen&&managingProgram&&section('Create training plan',
-            action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary'),'create'),
+            h('div',null,action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary'),
+                action('Browse program gallery',()=>setGalleryOpen(true),busy||!!active||!!visibleSettings,'tonal',{'data-gallery-open':true})),'create'),
+        screen&&managingProgram&&galleryOpen&&!active&&h(ProgramGallery,{busy:busy||!!visibleSettings,protectedDraft:hasBuilderDraft,onSelect:useGalleryStarter,onClose:()=>setGalleryOpen(false)}),
         creatingPlan&&h('div',{className:'wpb-rewrite-creation'},
             !visibleSettings&&h(BuilderForm,{busy,onReview:reviewCreation,failedReview:builderFailure,today:v?.calendar?.today,personalOptions:screen.personalExerciseOptions??[],
                 choices:builderDraft?.choices??DEFAULT_BUILDER_CHOICES,setChoices:update=>editBuilderDraft('choices',DEFAULT_BUILDER_CHOICES,update),

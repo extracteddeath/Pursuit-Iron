@@ -7503,10 +7503,67 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             const pu=await store.read(),up=pu.plans.find(x=>x.id===planId);
             check(same(up.weeks,priorityPlan.weeks)&&same(up.preferences,priorityPlan.preferences)&&same(up.constructionRecipe,priorityPlan.constructionRecipe)&&
                 same(pu.finishedWorkouts,priorityBefore.finishedWorkouts)&&same(pu.coachingReceipts,priorityBefore.coachingReceipts),'exact priority undo');
+            // Reapply the exact reviewed specialization after proving undo.
+            const reopened=await wait(()=>host.querySelector('[data-future-topology-editor]'),'reopened priority editor');reopened.open=true;
+            const rp=reopened.querySelector('form');
+            select(rp.elements['priority-traps'],'high');select(rp.elements['priority-forearms'],'high');
+            await wait(()=>button('Review future programming'),'specialization reapply ready');
+            pp=await priorityReview();
+            check(same(readDose(pp),pd),'exact specialization reapply dose');
+            pp.querySelector('input[name="futureTopologyConsent"]').click();
+            (await wait(()=>button('Apply reviewed future programming'),'reapply specialization')).click();
+            await wait(()=>!host.querySelector('[data-future-topology-consent]')&&button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','specialization reapplied');
+            w=await store.read();
+            const specialized=w.plans.find(x=>x.id===planId).weeks.at(-1);
+            check(same(specialized.sessions,pw.sessions)&&same(specialized.audit,pw.audit)&&same(specialized.constructionLimits,pw.constructionLimits)&&
+                same(w.finishedWorkouts,priorityBefore.finishedWorkouts)&&same(w.coachingReceipts,priorityBefore.coachingReceipts),'exact specialization reapply');
+            const sg=w.gymRegistry.gyms.find(g=>g.id===gymId),knownSpecialized=new Set(sg.movements.map(m=>m.exerciseId));
+            const addedSpecialized=[...new Set(specialized.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId)))].filter(id=>!knownSpecialized.has(id));
+            if(addedSpecialized.length){
+                const request={operationId:fixtureId+'-specialization-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
+                    defaultGymId:w.gymRegistry.defaultGymId,gyms:w.gymRegistry.gyms.map(g=>g.id!==gymId?g:{...g,movements:[...g.movements,
+                        ...addedSpecialized.map(exerciseId=>({exerciseId,defaultId:exerciseId,variants:[{id:exerciseId,label:exerciseId,active:true,
+                            stockId:'topology-stock',attachments:['none'],defaultAttachmentId:'none'}]}))]})};
+                const reviewed=await controller.reviewGyms(request);
+                check(reviewed.status==='gym_registry_review','specialization equipment review '+JSON.stringify(reviewed).slice(0,2000));
+                check((await controller.saveGyms({request,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}})).status==='gym_registry_update_ready','specialization equipment registered');
+                w=await store.read();
+            }
+            const specializationStart=w;
+            for(const [j,offset] of [28,29,31,32,33].entries()){
+                const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,
+                    day=specialized.sessions[j],workoutId=fixtureId+'-specialization-workout-'+j;
+                check(slot?.weekId===specialized.id&&slot.dayId===day.dayId,'exact specialization slot');
+                const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId,
+                    sessionId:slot.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
+                    equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                        inventory:topologyInventory,calibrationLoad:50}))});
+                check(started.status==='training_ready','specialization actual issuance '+JSON.stringify(started).slice(0,3000));w=await store.read();
+                check(w.activeWorkout.rows.length===day.exercises.reduce((n,e)=>n+e.sets,0),'exact specialization issued dose');
+                const event=async(type,extra={})=>{const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
+                    id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                    check(result.status==='training_ready','specialization actual event '+JSON.stringify(result).slice(0,2000));w=await store.read();};
+                for(const row of w.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+                await event('finish');
+                const receipts=w.coachingReceipts.filter(r=>r.workoutId===workoutId);
+                check(receipts.length===day.exercises.length&&day.exercises.every(e=>receipts.some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&
+                    r.sets.length===e.sets&&r.sets.every(x=>x.status==='performed'))),'exact specialization actual receipts');
+            }
+            const specializedPlan=w.plans.find(x=>x.id===planId),specializedCompleted=specializedPlan.weeks.at(-1),
+                specializedReceipts=w.coachingReceipts.filter(r=>r.weekId===specialized.id);
+            check(specializedCompleted.status==='completed'&&same(specializedCompleted.sessions,specialized.sessions)&&same(specializedCompleted.audit,specialized.audit)&&
+                same(specializedPlan.weeks.slice(0,-1),priorityPlan.weeks)&&w.finishedWorkouts.length===25&&
+                same(w.finishedWorkouts.slice(0,specializationStart.finishedWorkouts.length),specializationStart.finishedWorkouts)&&
+                same(w.coachingReceipts.slice(0,specializationStart.coachingReceipts.length),specializationStart.coachingReceipts)&&
+                same(w.gymRegistry,specializationStart.gymRegistry)&&
+                specializedReceipts.reduce((sum,r)=>sum+r.sets.filter(x=>x.status==='performed').length,0)===specialized.audit.workingSets,
+                'exact specialization completed dose and immutable history');
+            const priorityDestination={actual:true,actualWorkouts:25,actualSpecializedWorkouts:5,workingSets:[nextSets,specialized.audit.workingSets],
+                registeredNewMovements:addedSpecialized.length,exactReceipts:true,exactDose:true,historyUnchanged:true};
             const priorityContinuation={actual:true,actualWorkouts:20,split:'pplul',days:5,workingSets:[nextSets,pw.audit.workingSets],
                 focusedMuscles:focusDose.map(({id,before,after,min,max})=>({id,before,after,min,max})),reviewedBounds:true,review:true,cancel:true,consent:true,
                 operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true,undo:true,historyUnchanged:true};
-            return {...evidence,destination:destinationEvidence,priorityContinuation,advancedContinuation:{actual:true,actualWorkouts:20,actualMaintenanceWorkouts:5,
+            return {...evidence,destination:destinationEvidence,priorityContinuation,priorityDestination,advancedContinuation:{actual:true,actualWorkouts:20,actualMaintenanceWorkouts:5,
                 workingSets:[previousSets,nextSets,nextSets],retainedRoster:true,canonicalLedgers:true,exactCapacity:true,mountedApproval:true,
                 operations:['Optimize','Refresh'],historyUnchanged:true}};
         }
@@ -7535,6 +7592,8 @@ export async function runRenewedTopologyBrowserPilot({anchored=false,initialRepl
             createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:!initialReplay,initialReplay,anchored,rolling,advancedTopology});
         const actual=await store.read();store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(same(actual,await store.read()),'exact renewed topology cold replay');
+        if(result.priorityDestination){result.priorityDestination.coldReplay=true;
+            console.log('M3E_ADVANCED_PRIORITY_DESTINATION',JSON.stringify(result.priorityDestination));}
         if(result.priorityContinuation){result.priorityContinuation.coldReplay=true;
             console.log('M3E_ADVANCED_PRIORITY_CONTINUATION',JSON.stringify(result.priorityContinuation));}
         if(result.advancedContinuation){result.advancedContinuation.coldReplay=true;

@@ -78,12 +78,17 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
         await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes('needs 6 exercises, limit 5')&&
             n.textContent.includes('barbell exercises, limit 0')&&n.textContent.includes('No workouts or sets were reduced')),'mounted exact roster capacity refusal');
         check(same(rosterDraft,await store.read())&&!host.querySelector('[data-future-intent-consent]'),'roster refusal retains saved draft and history');
-        await editLimits({minutes:120,maxVisits:8,barbellCap:2});
+        // Reverting all fields to recorded values is deliberately not a
+        // new intent. Use the actual reviewed discard path, not a no-op save.
+        await click('Review discarding draft');
+        await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'actual discard review');
+        check(same(rosterDraft,await store.read()),'discard preview immutable');
+        await click('Apply reviewed settings');
+        await wait(()=>settled()&&!host.querySelector('[data-saved-future-intent]')&&!host.querySelector('[data-settings-review]'),'actual discarded draft');
         const reset=await store.read();
-        check(same(reset.plans[0].weeks,source.weeks)&&same(reset.finishedWorkouts,baseline.finishedWorkouts),'reset capacity draft retains historical workouts');
-        for(const [k,val] of Object.entries(limits)){const field=host.querySelector('[data-future-intent-editor] [name="'+k+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,String(val));field.dispatchEvent(new Event('input',{bubbles:true}));}
-        await click('Review future preferences');await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'actual draft review');check(same(reset,await store.read()),'preview read only');
-        await click('Apply reviewed settings');await wait(()=>settled()&&host.querySelector('[data-coach-boundary-draft]'),'actual saved draft');
+        check(!reset.plans[0].futureBlockIntent&&same(reset.plans[0].weeks,source.weeks)&&same(reset.finishedWorkouts,baseline.finishedWorkouts)&&
+            same(reset.coachingReceipts,baseline.coachingReceipts),'discard retains historical workouts');
+        await editLimits({...limits,barbellCap:''});
         const staged=await store.read();check(same(staged.plans[0].futureBlockIntent.proposed,limits)&&same(staged.plans[0].weeks,source.weeks),'exact draft and immutable prior');
         const review=async()=>{
             await click('Review future training limits');const panel=await wait(()=>settled()&&host.querySelector('[data-future-intent-consent]'),'actual future approval');

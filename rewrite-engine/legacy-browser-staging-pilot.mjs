@@ -8,7 +8,8 @@ const root=resolve('.');
 const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
 const uiBatchOnly=process.env.PURSUIT_UI_BATCH_ONLY==='1';
 if(uiBatchOnly&&!verifyStartup)throw Error('UI batch checks require actual startup');
-const screenshotDir=process.env.PURSUIT_UI_PARITY_SCREENSHOTS;
+const screenshotDir=process.env.PURSUIT_UI_PARITY_SCREENSHOTS||
+    (process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'&&process.env.PURSUIT_ROLLING_TOPOLOGY==='1'?'artifacts/renewed-topology':undefined);
 if(screenshotDir)await mkdir(screenshotDir,{recursive:true});
 const navigate=(page,destination)=>page.evaluate(async destination=>{
     const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
@@ -68,6 +69,19 @@ try{
                 if(anchored){assert.equal(result.authoredContinuation.actual,true);assert.equal(result.authoredContinuation.retainedActualAnchors.length,2);assert.equal(result.authoredContinuation.coldReplay,true);}
             }
             if(rolling){assert.equal(result.rollingHistoryReplayed,true);assert.equal(result.archivedWeeks,104);assert.equal(result.historicalSkippedSessions,306);assert.equal(result.actualBoundaryWorkouts,6);assert.equal(result.tamperedLayoutRefused,true);}
+            if(rolling&&anchored){
+                // Assert the additional exposure at the external runner boundary;
+                // the generic rolling marker alone is not sufficient evidence.
+                const e=result.additionalStrengthExposure;
+                assert.equal(e?.actual,true);assert.equal(e.actualPredecessors,6);assert.equal(e.actualWorkouts,9);assert.equal(e.actualDestinationWorkouts,3);
+                assert.deepEqual(e.retained,[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]);
+                assert.deepEqual(e.added,{dayId:'d2',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'});
+                assert.deepEqual(e.workingSets,[53,53]);assert.equal(e.registeredNewMovements,1);
+                assert.deepEqual(e.operations,['Optimize','Refresh']);
+                for(const field of ['separateConsent','exactCanonicalReview','undo','missingActualRefused','tamperedSourceRefused','exactReceipts','historyUnchanged','coldReplay'])assert.equal(e[field],true,field);
+                if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-consent.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a','additional exposure screenshot captured');}
+                console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_EXECUTION',JSON.stringify(e));
+            }
             if(advancedTopology){assert.equal(result.advancedHighVolume,true);assert.equal(result.exactCapacityDisclosure,true);assert.equal(result.exactDirectDoseDisclosure,true);assert.ok(result.nextSets>=result.previousSets);}
             if(observedRecovery){assert.equal(result.specializedObservedRecovery.actualWorkouts,95);assert.equal(result.specializedObservedRecovery.actualRecoveryWorkouts,5);assert.equal(result.specializedObservedRecovery.actualRestorationWorkouts,5);assert.equal(result.specializedObservedRecovery.coldReplay,true);}
             console.log(advancedTopology?'M3E_ADVANCED_HIGH_VOLUME_TOPOLOGY':rolling?'M3E_ROLLING_TOPOLOGY_RECONSTRUCTION':initialReplay?'M3E_INITIAL_TOPOLOGY_RECONSTRUCTION':'M3E_RENEWED_FUTURE_TOPOLOGY',JSON.stringify(result));

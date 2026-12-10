@@ -709,3 +709,8 @@
 .wpb-rewrite-training .wpb-verified-activity-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;list-style:none;padding:0;margin:8px 0}
 .wpb-rewrite-training .wpb-verified-activity-grid li{min-width:0;display:grid;justify-items:center;gap:2px;padding:6px 0;border-radius:8px;background:var(--pi-color-control);font-size:var(--pi-type-support)}
 .wpb-rewrite-training .wpb-verified-activity-grid li:not([data-workout-count="0"]){background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container)}
+
+.wpb-rewrite-training .wpb-verified-activity-grid li{padding:0;min-height:48px;align-items:center}
+.wpb-rewrite-training .wpb-verified-activity-grid button,.wpb-rewrite-training .wpb-overview-rest-day{display:grid;justify-items:center;align-content:center;gap:2px;width:100%;min-height:48px;min-width:0;padding:4px 0;border:0;background:transparent;color:inherit;font:inherit;border-radius:8px}
+.wpb-rewrite-training .wpb-verified-activity-grid button{cursor:pointer;touch-action:manipulation}
+.wpb-rewrite-training .wpb-verified-activity-grid button:focus-visible{outline:2px solid var(--pi-m3-outline);outline-offset:1px}

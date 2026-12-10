@@ -1317,7 +1317,7 @@ function ScopedPerformanceExport({dashboard:d,busy}){
             h(BackupDownload,{bytes:prepared.bytes,name:'pursuit-iron-performance.json',caption:'Download performance JSON',actionVariant:'tonal'}),
             action('Discard performance export',()=>setPrepared(null),busy,'text')));
 }
-function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume}){
+function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume,onDay,onImprovement}){
     if(!model)return null;
     if(model.status!=='ready')return section('Training overview',h('p',null,'Recent activity is unavailable. Verified individual records remain accessible below.'));
     const m=model,w=m.week,n=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:1});
@@ -1338,19 +1338,20 @@ function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume}){
         section('Consistency · last 4 weeks',h('div',null,
             h('p',{'data-overview-trained-days':m.trainedDays},m.trainedDays+' of 28 days with completed workouts'),
             h('ol',{className:'wpb-verified-activity-grid','aria-label':'Last 28 calendar days'},m.days.map(d=>h('li',{key:d.date,'data-overview-day':d.date,'data-workout-count':d.workouts,
-                'aria-label':d.date+': '+d.workouts+' completed workouts',title:d.date+': '+d.workouts+' completed workouts'},h('span',null,d.date.slice(-2)),h('strong',null,d.workouts||'–')))))),
+                'aria-label':d.date+': '+d.workouts+' completed workouts',title:d.date+': '+d.workouts+' completed workouts'},d.workouts>0?h('button',{type:'button',disabled:busy,onClick:()=>onDay(d.date),'data-overview-open-day':d.date,'aria-label':'View completed workouts on '+d.date},h('span',null,d.date.slice(-2)),h('strong',null,d.workouts)):h('span',{className:'wpb-overview-rest-day'},h('span',null,d.date.slice(-2)),h('strong',null,'–'))))))),
         m.featured&&section('Frequently trained equipment',h('div',null,
             h('p',{'data-overview-featured-scope':m.featured.scope,className:'wpb-history-full-scope'},scopeName(m.featured.scope)),
             h('p',null,m.featured.workouts+' workouts in the last 28 days · Estimated 1RM: '+n(m.featured.first/100)+' → '+n(m.featured.latest/100)+' '+JSON.parse(m.featured.scope)[4]),
-            action('View strength trend',()=>onScope(m.featured.scope),busy,'tonal'))),
+            action('View strength trend',()=>onScope(m.featured.scope),busy,'tonal',{'data-overview-open-scope':m.featured.scope}))),
         section('Recent verified improvements',h('div',null,
             h('p',{'data-overview-improvement-count':m.improvementCount},m.improvementCount+' improved metrics in the last 7 days'),
             m.recentImprovements.map(e=>h('div',{key:e.id,'data-overview-improvement':e.id},
                 h('p',{className:'wpb-history-full-scope'},scopeName(e.scope)),
                 h('p',null,recordMetric(e.metric,JSON.parse(e.scope)[4])+': '+recordValue(e.metric,e.previous,JSON.parse(e.scope)[4])+' → '+recordValue(e.metric,e.value,JSON.parse(e.scope)[4])),
-                action('View equipment records',()=>onScope(e.scope),busy,'text'))))));
+                action('View equipment records',()=>onScope(e.scope),busy,'text',{'data-overview-open-scope':e.scope}),
+                action('View source workout',()=>onImprovement(e.id),busy,'text',{'data-overview-open-improvement':e.id,'data-overview-source-workout':e.workoutId}))))));
 }
-function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory,showOverview=false,onVolume,favorites=[],favoriteReview,locked,onReviewFavorite,onAcceptFavorite,onCancelFavorite}){
+function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory,showOverview=false,onVolume,onOverviewScope,onOverviewDay,onOverviewImprovement,favorites=[],favoriteReview,locked,onReviewFavorite,onAcceptFavorite,onCancelFavorite}){
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
     const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name'),[onlyFavorites,setOnlyFavorites]=useState(false),[chartPins,setChartPins]=useState(readChartPins);
     const terms=scopeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1374,7 +1375,7 @@ function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory
             'data-performance-source-id':record.workoutId,
             ...(eventId===null?{'data-performance-record-source':metric}:{'data-performance-improvement-source':eventId})});
     return h('div',{'data-performance-dashboard':true},
-        showOverview&&h(VerifiedProgressOverview,{model:d.overview,scopes:d.scopes,busy:busy||!!review,onScope,onVolume}),
+        showOverview&&h(VerifiedProgressOverview,{model:d.overview,scopes:d.scopes,busy:busy||!!review||locked,onScope:onOverviewScope,onVolume,onDay:onOverviewDay,onImprovement:onOverviewImprovement}),
         section('Training progress',h('div',null,
             h('p',{'data-performance-coverage':true},partial?
                 'Verified replacement-engine history only. Earlier archived or unmatched records are not included; these are not verified lifetime PRs.':
@@ -4499,6 +4500,27 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(name==='Gyms'&&screen){setGymDashboard(null);void loadGyms();}
         if(name==='Recovery'&&screen){setInjuries(null);void loadInjuries();}
     };
+    const overviewReady=()=>!busy&&screen&&page==='Progress'&&dashboard?.workspaceRevision===screen.workspaceRevision&&dashboard.overview?.status==='ready'&&!profileChange;
+    const openOverviewScope=scopeId=>{
+        if(!overviewReady()||!dashboard.scopes.some(s=>s.id===scopeId)||
+            dashboard.overview.featured?.scope!==scopeId&&!dashboard.overview.recentImprovements.some(e=>e.scope===scopeId))return;
+        changePage('Lifts',null,null,false,scopeId);
+    };
+    const openOverviewDay=date=>{
+        if(!overviewReady()||!dashboard.overview.days.some(d=>d.date===date&&d.workouts>0))return;
+        const scopeId=dashboard.selected?.id??null;
+        changePage('History',null,null,false,null,{from:date,to:date});
+        setPerformanceReturn({page:'Progress',scopeId,workoutId:null,date});
+    };
+    const openOverviewImprovement=eventId=>{
+        if(!overviewReady())return;
+        const event=dashboard.overview.recentImprovements.find(e=>e.id===eventId);
+        const scope=event&&dashboard.scopes.find(s=>s.id===event.scope);
+        if(!scope)return;
+        const scopeId=dashboard.selected?.id??null;
+        changePage('History',null,event.workoutId,false,null,{exerciseId:scope.exerciseId,equipmentScope:scope.id});
+        setPerformanceReturn({page:'Progress',scopeId,workoutId:event.workoutId,overview:true});
+    };
     const openPerformanceSource=(workoutId,scopeId)=>{
         if(busy||!screen||!['Progress','Lifts'].includes(page)||dashboard?.workspaceRevision!==screen.workspaceRevision||dashboard.selected?.id!==scopeId)return;
         // Source navigation is restricted to exact replay-derived chart, record or improvement evidence in the selected scope.
@@ -5639,7 +5661,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             (page==='Progress'&&dashboard.historyCoverage.scope==='available_replay_history'&&dashboard.historyCoverage.replayedWorkouts===0?
                 h('div',{'data-performance-dashboard':true},h(OriginalProgressEmpty,{palette:THEMES[frameTheme].palette},
                     next&&action('Start '+sessionName(next.session),()=>changePage('Home'),busy,'primary'))):
-                h(PerformancePanel,{dashboard,busy,onScope:loadDashboard,onSourceWorkout:openPerformanceSource,onScopeHistory:openPerformanceHistory,showOverview:page==='Progress',onVolume:()=>changePage('Volume'),favorites:screen?.exerciseFavorites??[],locked:!!screen?.selectionLocked||!!(profileChange&&profileChange.proposal.request.event.type!=='exercise_favorite'),
+                h(PerformancePanel,{dashboard,busy,onScope:loadDashboard,onSourceWorkout:openPerformanceSource,onScopeHistory:openPerformanceHistory,showOverview:page==='Progress',onVolume:()=>changePage('Volume'),onOverviewScope:openOverviewScope,onOverviewDay:openOverviewDay,onOverviewImprovement:openOverviewImprovement,favorites:screen?.exerciseFavorites??[],locked:!!screen?.selectionLocked||!!(profileChange&&profileChange.proposal.request.event.type!=='exercise_favorite'),
                     favoriteReview:profileChange?.proposal.request.event.type==='exercise_favorite'&&profileChange.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision?profileChange:null,
                     onReviewFavorite:(value,previous)=>reviewProfileChange('exercise_favorite',value,previous),onAcceptFavorite:scope=>acceptExerciseGoal(scope,'Exercise favorite updated.'),onCancelFavorite:()=>setProfileChange(null)})):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
@@ -5684,8 +5706,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onSave:saveWorkoutNote,onFeedback:saveWorkoutFeedback,onBack:()=>changePage(workoutNotes.finished?'History':'Workout')}):
             h('p',null,'Notes unavailable. Return to the workout or history to reopen.')),
         page==='History'&&performanceReturn&&h('div',{'data-performance-source-return':performanceReturn.workoutId??'','data-performance-return-scope':performanceReturn.scopeId},
-            h('p',{className:'wpb-rewrite-support'},performanceReturn.workoutId?'Source of the selected verified performance, with matching equipment sets highlighted.':'All completed workouts matching the selected physical equipment and unit.'),
-            action('Return to selected performance',()=>changePage(performanceReturn.page,null,null,false,performanceReturn.scopeId),busy||!!historyCorrection||historyReceiptRepair?.status==='receipt_repair_review','tonal')),
+            h('p',{className:'wpb-rewrite-support'},performanceReturn.date?'Completed workouts on '+performanceReturn.date+'.':performanceReturn.workoutId?'Source of the selected verified performance, with matching equipment sets highlighted.':'All completed workouts matching the selected physical equipment and unit.'),
+            action(performanceReturn.date||performanceReturn.overview?'Return to Progress overview':'Return to selected performance',()=>changePage(performanceReturn.page,null,null,false,performanceReturn.scopeId),busy||!!historyCorrection||historyReceiptRepair?.status==='receipt_repair_review','tonal')),
         page==='History'&&(history?.workspaceRevision===screen?.workspaceRevision&&history?
             h(HistoryPanel,{history,busy,onPage:(offset,archiveOffset,filter,archiveProgramId=history.archive.programId??'')=>loadHistory(offset,archiveOffset,filter,archiveProgramId),onReview:reviewHistoryCorrection,onNotes:openWorkoutNotes,
                 review:historyCorrection?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?historyCorrection:null,

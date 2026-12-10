@@ -1123,7 +1123,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 }else if(r.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
                     if(reviewedRestoration.has(slotId)||binding.restoration!==undefined||restoration?.approved!==true||
                         reviewed?.status!=='progression_review'||reviewed.referenceId!==restoration.productiveReceiptId)break;
+                    const {recoveryReceiptId,productiveReceiptId}=restoration;
+                    const recovery=(w.coachingReceipts??[]).find(x=>x.receiptId===recoveryReceiptId),
+                        productive=(w.coachingReceipts??[]).find(x=>x.receiptId===productiveReceiptId);
+                    if(!recovery||!productive||recoveryReceiptId===productiveReceiptId||
+                        recovery.planId!==request.planId||productive.planId!==request.planId||
+                        recovery.identity?.slotId!==slotId||productive.identity?.slotId!==slotId||
+                        recovery.completedAt<=productive.completedAt)break;
                     reviewedRestoration.add(slotId);binding.restoration=clone(restoration);
+                    // Ordinary observed-recovery restoration needs the same
+                    // explicit, source-bound load disclosure and approval as
+                    // wave and post-peak restoration. Do not auto-apply it.
+                    waveRestorations.push({slotId,recoveryReceiptId,productiveReceiptId,recovery:clone(recovery),productive:clone(productive),ordinaryRecovery:true});
                 }else break;
                 r=project();
             }
@@ -1145,7 +1156,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     sets:q.sets.map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))});
                 return {slotId:x.slotId,identity:clone(exercise.identity),unit:exercise.unit,
                     recovery:summarize(x.recovery),productive:summarize(x.productive),
-                    targets:clone(exercise.targets.filter(t=>t.kind==='working')),reason:receipt.reason,...(x.crossPlan?{crossPlan:x.crossPlan}:{})};
+                    targets:clone(exercise.targets.filter(t=>t.kind==='working')),reason:receipt.reason,...(x.ordinaryRecovery?{ordinaryRecovery:true}:{}),...(x.crossPlan?{crossPlan:x.crossPlan}:{})};
             });
             if(waveRestorationReviews.some(x=>!x))return refused('EXACT_WAVE_RESTORATION_PREVIEW_REQUIRED');
             // Labels are presentation-only; exact identities, sources and

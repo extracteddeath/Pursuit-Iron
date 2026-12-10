@@ -2900,6 +2900,14 @@ export async function runBrowserWorkspacePilot(){
                                 'actual read-only restoration start preview '+JSON.stringify(preview).slice(0,8000));
                             const approvals=preview.request.equipment.filter(b=>b.restoration?.approved===true);
                             const first=approvals.find(b=>b.slotId===refused.detail.slotId);
+                            const disclosed=preview.waveRestorationReviews?.filter(r=>r.ordinaryRecovery===true)??[];
+                            check(disclosed.length===approvals.length&&disclosed.every(r=>{
+                                const b=approvals.find(x=>x.slotId===r.slotId),issued=preview.issuance.exercises.find(x=>x.identity.slotId===r.slotId);
+                                const a=live.coachingReceipts.find(x=>x.receiptId===r.productive.receiptId),z=live.coachingReceipts.find(x=>x.receiptId===r.recovery.receiptId);
+                                return b&&issued&&a&&z&&b.restoration.productiveReceiptId===r.productive.receiptId&&b.restoration.recoveryReceiptId===r.recovery.receiptId&&
+                                    same(a.identity,r.identity)&&same(z.identity,r.identity)&&same(issued.identity,r.identity)&&
+                                    same(r.targets,issued.targets.filter(t=>t.kind==='working'));
+                            }),'exact ordinary recovery load consent disclosure');
                             check(approvals.length>0&&first&&same(first.restoration,refused.detail.restoration)&&
                                 approvals.every(b=>live.coachingReceipts.some(r=>r.receiptId===b.restoration.recoveryReceiptId&&r.planId===plan.id)&&
                                     live.coachingReceipts.some(r=>r.receiptId===b.restoration.productiveReceiptId&&r.planId===plan.id)),

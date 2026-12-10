@@ -3480,7 +3480,7 @@ function PeakEventEditor({view,busy,onReview,onForecast,onTest}){
 function WaveRestorationConsent({preview,plan,busy,onStart}){
     const [accepted,setAccepted]=useState(false),reviews=preview.waveRestorationReviews;
     const isPostPeak=r=>['RESTORE_PRE_PEAK_STRENGTH_CAPACITY','RESTORE_PRE_PEAK_ACCESSORY_BASELINE'].includes(r.reason);
-    const postPeak=reviews.some(isPostPeak),crossCycle=reviews.some(r=>r.crossPlan);
+    const postPeak=reviews.some(isPostPeak),crossCycle=reviews.some(r=>r.crossPlan),ordinaryRecovery=reviews.some(r=>r.ordinaryRecovery===true);
     const describe=(sets,unit)=>{
         const groups=[];
         for(const t of sets){
@@ -3510,7 +3510,7 @@ function WaveRestorationConsent({preview,plan,busy,onStart}){
                     h('p',{className:'wpb-rewrite-support'},'Equipment identity: '+r.identity.gymId+' · '+r.identity.equipmentInstanceId+' · '+r.identity.attachmentId)));
         }),
         h('label',{className:'wpb-wave-restoration-approval'},h(UiField,{type:'checkbox',checked:accepted,disabled:busy,'data-wave-restoration-acknowledgement':true,onChange:e=>setAccepted(e.target.checked)}),
-            crossCycle?'I approve these reviewed targets from my previous cycle.':postPeak?'I approve these reviewed post-peak targets.':'I approve these reviewed accessory targets.'),
+            crossCycle?'I approve these reviewed targets from my previous cycle.':postPeak?'I approve these reviewed post-peak targets.':ordinaryRecovery?'I approve these reviewed productive loads after recovery.':'I approve these reviewed accessory targets.'),
         preview.request.peakEvent?h(PeakStartConsent,{preview,plan,busy:busy||!accepted,onStart:consent=>onStart({...consent,waveRestorationAccepted:true,waveRestorationReviews:reviews})}):
             action('Start reviewed workout',()=>onStart({waveRestorationAccepted:true,waveRestorationReviews:reviews}),busy||!accepted,'primary'));
 }

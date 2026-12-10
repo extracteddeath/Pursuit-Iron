@@ -1704,6 +1704,9 @@ export async function runBrowserWorkspacePilot(){
                 same(restoredPlan.constructionRecipe,deloadPlan.constructionRecipe)&&
                 same(restored.finishedWorkouts,deloadBaseline.finishedWorkouts),'undo restores exact weeks, calendar and construction recipe');
             const interiorButton=()=>deloadHost.querySelector('[data-interior-deload-block="recovery"]:not(:disabled)');
+            const interiorLink=await waitDeload(()=>deloadHost.querySelector('[data-program-section-link="interior-deload"]:not(:disabled)'),'interior Program directory entry');
+            interiorLink.click();await waitDeload(()=>document.activeElement===deloadHost.querySelector('[data-program-section="interior-deload"]'),'interior section focused');
+            check(same(restored,await store.read()),'interior directory is read-only');
             const interiorPreview=async()=>{
                 (await waitDeload(interiorButton,'actual interior deload action')).click();
                 await waitDeload(()=>deloadHost.querySelector('[data-interior-deload-mapping]')&&deloadButton('Remove reviewed deload'),'actual interior reconstruction preview');
@@ -1741,7 +1744,7 @@ export async function runBrowserWorkspacePilot(){
             const undone=await store.read(),again=undone.plans.find(x=>x.id===p.id);
             check(same(again.weeks,restoredPlan.weeks)&&same(again.calendar,restoredPlan.calendar)&&same(again.constructionRecipe,restoredPlan.constructionRecipe)&&
                 same(undone.finishedWorkouts,restored.finishedWorkouts)&&same(undone.coachingReceipts,restored.coachingReceipts),'interior undo restores exact source and immutable history');
-            interiorDeloadEvidence={actual:true,removedWeeks:1,retainedWeeks:p.weeks.length,exactMapping:true,unchangedPrescriptions:true,canonicalRecipe:true,review:true,cancel:true,commit:true,undo:true,historyUnchanged:true,reconstructionOperations};
+            interiorDeloadEvidence={actual:true,removedWeeks:1,retainedWeeks:p.weeks.length,exactMapping:true,unchangedPrescriptions:true,canonicalRecipe:true,review:true,cancel:true,commit:true,undo:true,historyUnchanged:true,reconstructionOperations,sectionNavigation:true};
         }finally{deloadRoot.unmount();deloadHost.remove();}
         const afterDeload=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
@@ -6152,6 +6155,7 @@ export async function runBrowserAutoCoachPilot(){
         const beforeCorrection=structuredClone(w),later=w.finishedWorkouts.find(x=>x.workoutId==='browser-flex-1');
         const correctedRow=later.rows.find(r=>r.kind==='working');
         let libraryDoseEvidence=null,exerciseGoalEvidence=null,historyCalendarEvidence=null;
+        let disposeOverviewMotion,disposeOverviewLayout;
         const correctionUI=createTrainingScreenSession(controller,{today:()=> '2027-01-13',
             clock:()=>({timebaseId:'history-review',wallMs:Date.parse('2027-01-13T15:00Z'),elapsedMs:0}),
             newId:()=> 'history-flex-'+(++ids)});
@@ -6403,7 +6407,15 @@ export async function runBrowserAutoCoachPilot(){
                 applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
                 if(typeof window.prepareVerifiedOverviewStyles==='function')await window.prepareVerifiedOverviewStyles();
                 else for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await new Promise((resolve,reject)=>{const link=document.createElement('link');link.rel='stylesheet';link.href=url;link.onload=resolve;link.onerror=reject;document.head.append(link);});
+                const {installAppMotion}=await import('../modules/ui-motion.js'),{installNoticeLayout}=await import('../modules/ui-layout.js');
+                disposeOverviewMotion=installAppMotion(host);disposeOverviewLayout=installNoticeLayout(host);
                 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const nav=host.querySelector('.wpb-tabbar'),tabs=[...nav.querySelectorAll('.wpb-tab')],overviewBounds=el=>el.getBoundingClientRect();
+                check(host.dataset.piMotion==='expressive'&&tabs.length===5&&tabs.every(b=>overviewBounds(b).height>=47.5&&overviewBounds(b).width>=47.5&&
+                    Math.abs(overviewBounds(b).top-overviewBounds(tabs[0]).top)<=1&&overviewBounds(b).left>=overviewBounds(nav).left-1&&overviewBounds(b).right<=overviewBounds(nav).right+1),
+                    'actual installed single-row bottom navigation and touch targets');
+                const overviewActions=[...actualOverview.querySelectorAll('button[data-overview-open-improvement],button[data-overview-open-scope],button[data-overview-open-strength]')];
+                check(overviewActions.every(b=>overviewBounds(b).height>=47.5&&getComputedStyle(b).borderRadius!=='0px'),'installed overview action touch targets');
                 const activityGrid=actualOverview.querySelector('.wpb-verified-activity-grid');
                 check(getComputedStyle(activityGrid).display==='grid'&&getComputedStyle(activityGrid).gridTemplateColumns.split(' ').length===7&&
                     [...activityGrid.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=47.5)&&
@@ -6416,7 +6428,7 @@ export async function runBrowserAutoCoachPilot(){
                 const overviewSections=[...actualOverview.querySelectorAll(':scope > section')];
                 await captureOverview('verified-progress-week',actualOverview);
                 await captureOverview('verified-progress-consistency',overviewSections[1]??actualOverview);
-                await captureOverview('verified-progress-improvements',overviewSections.at(-1)??actualOverview);
+                await captureOverview('verified-progress-improvements',actualOverview.querySelector('[data-overview-improvement-count]').closest('section'));
                 const day=overview.days.filter(d=>d.workouts>0).at(-1);
                 const exactDay=await controller.readHistory({filter:{from:day.date,to:day.date},timeZone:overviewZone});
                 check(exactDay.status==='training_history_ready'&&exactDay.total===day.workouts,'exact overview day source');
@@ -6445,7 +6457,19 @@ export async function runBrowserAutoCoachPilot(){
                 const select=await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)'),'return to Progress scope control');
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,flexScope);select.dispatchEvent(new Event('change',{bubbles:true}));
                 await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)')?.value===flexScope&&host.querySelector('[data-performance-metric]'),'original scope restored for later acceptance');
-                libraryDoseEvidence.progressOverview={actual:true,civilDays:28,workouts:overview.week.workouts,workingSets:overview.week.workingSets,exactDays:true,exactVolumeUnits:true,exactActuals:true,exactDuration:true,readOnly:true,dayHistory:true,improvementSource:true,exactEquipment:true,allRows:true,scopeRestored:true,scopeNavigation:true,styledCalendar:true};
+                const mondays=new Set(completed.map(s=>{const d=new Date(zoneDate(s.finishedAt)+'T00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.getTime();}));
+                const nowMonday=new Date(zoneDate(overviewAsOf)+'T00:00Z');nowMonday.setUTCDate(nowMonday.getUTCDate()-(nowMonday.getUTCDay()+6)%7);
+                let overviewStreak=0,weekStart=nowMonday.getTime();if(!mondays.has(weekStart))weekStart-=7*86400000;
+                while(mondays.has(weekStart)){overviewStreak++;weekStart-=7*86400000;}
+                check(overview.streakWeeks===overviewStreak&&Number(host.querySelector('[data-overview-streak-weeks]').dataset.overviewStreakWeeks)===overviewStreak,'exact current civil-week streak');
+                (await wait(()=>host.querySelector('[data-overview-open-strength]:not(:disabled)'),'overview strength standards shortcut')).click();
+                await wait(()=>host.querySelector('main[data-rewrite-page="Strength"] [data-strength-dashboard]'),'actual strength dashboard from overview');
+                check(same(after,await store.read()),'strength shortcut is read-only');
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Progress');
+                const restoredOverviewScope=await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)'),'restore overview scope after strength');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(restoredOverviewScope,flexScope);restoredOverviewScope.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)')?.value===flexScope&&host.querySelector('[data-performance-metric]'),'original scope after strength shortcut');
+                libraryDoseEvidence.progressOverview={actual:true,civilDays:28,workouts:overview.week.workouts,workingSets:overview.week.workingSets,exactDays:true,exactVolumeUnits:true,exactActuals:true,exactDuration:true,readOnly:true,dayHistory:true,improvementSource:true,exactEquipment:true,allRows:true,scopeRestored:true,scopeNavigation:true,styledCalendar:true,installedNavigation:true,actionTouchTargets:true,exactStreak:true,strengthShortcut:true,streakWeeks:overviewStreak};
                 const recentScopes=await controller.readPerformanceDashboard({scope:flexScope});
                 check(recentScopes.status==='performance_dashboard_ready'&&recentScopes.scopes.every(s=>Number.isSafeInteger(s.lastVerifiedAt)),'verified scope recency projection');
                 const orderedIds=[...recentScopes.scopes].sort((a,b)=>b.lastVerifiedAt-a.lastVerifiedAt||a.id.localeCompare(b.id)).map(s=>s.id);
@@ -6788,7 +6812,7 @@ export async function runBrowserAutoCoachPilot(){
                 console.log('M3E_EXERCISE_FAVORITES',JSON.stringify(libraryDoseEvidence.favorites));
                 console.log('M3E_PROGRESS_EXACT_SCOPE_SEARCH',JSON.stringify({scopes:originalOptions.length,selectionPreserved:true,recordsPreserved:true,sourceUnchanged:true,recentScopeOrder:true}));
                 w=after;
-            }finally{root.unmount();host.remove();}
+            }finally{disposeOverviewLayout?.();disposeOverviewMotion?.();root.unmount();host.remove();}
         }
         await reopen();
         if(libraryDoseEvidence?.favorites){

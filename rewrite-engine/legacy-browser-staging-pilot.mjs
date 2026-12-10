@@ -1812,7 +1812,7 @@ try{
         assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,2);assert.equal(result.mixedEquipment,true);
         assert.equal(result.clockedWorkoutJourney,true);assert.equal(result.clockedPreview,true);assert.equal(result.restAlertRecovery,true);
         const interior=result.M3E_INTERIOR_DELOAD_REMOVAL;
-        for(const field of ['actual','exactMapping','unchangedPrescriptions','canonicalRecipe','review','cancel','commit','undo','historyUnchanged','coldReplay'])assert.equal(interior?.[field],true,field);
+        for(const field of ['actual','exactMapping','unchangedPrescriptions','canonicalRecipe','review','cancel','commit','undo','historyUnchanged','coldReplay','sectionNavigation'])assert.equal(interior?.[field],true,field);
         assert.equal(interior.removedWeeks,1);assert.equal(interior.retainedWeeks,5);
         assert.deepEqual(interior.reconstructionOperations,['optimize','refresh']);
         console.log('M3E_INTERIOR_DELOAD_REMOVAL',JSON.stringify(interior));
@@ -1886,7 +1886,7 @@ try{
         for(const field of ['actual','allRows','readOnly','noStaleAnnouncement','savedWorkout','earnedPR','exactEquipment'])assert.equal(completionHistory?.[field],true,field);
         console.log('M3E_COMPLETION_SOURCE_HISTORY',JSON.stringify(completionHistory));
         const overview=result.M3E_LIBRARY_PLANNED_DOSE.progressOverview;
-        for(const field of ['actual','exactDays','exactVolumeUnits','exactActuals','exactDuration','readOnly','dayHistory','improvementSource','exactEquipment','allRows','scopeRestored','scopeNavigation','styledCalendar'])assert.equal(overview?.[field],true,field);
+        for(const field of ['actual','exactDays','exactVolumeUnits','exactActuals','exactDuration','readOnly','dayHistory','improvementSource','exactEquipment','allRows','scopeRestored','scopeNavigation','styledCalendar','installedNavigation','actionTouchTargets','exactStreak','strengthShortcut'])assert.equal(overview?.[field],true,field);
         assert.equal(overview.civilDays,28);assert.ok(overview.workouts>0&&overview.workingSets>0);
         if(screenshotDir)for(const name of ['verified-progress-week','verified-progress-consistency','verified-progress-improvements','verified-progress-improvement-source']){
             const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');

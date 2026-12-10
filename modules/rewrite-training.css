@@ -714,3 +714,10 @@
 .wpb-rewrite-training .wpb-verified-activity-grid button,.wpb-rewrite-training .wpb-overview-rest-day{display:grid;justify-items:center;align-content:center;gap:2px;width:100%;min-height:48px;min-width:0;padding:4px 0;border:0;background:transparent;color:inherit;font:inherit;border-radius:8px}
 .wpb-rewrite-training .wpb-verified-activity-grid button{cursor:pointer;touch-action:manipulation}
 .wpb-rewrite-training .wpb-verified-activity-grid button:focus-visible{outline:2px solid var(--pi-m3-outline);outline-offset:1px}
+
+/* Keep populated overview actions comfortable and distinct; preserve the compact seven-day grid. */
+.wpb-rewrite-training [data-verified-progress-overview]{display:grid;gap:12px}
+.wpb-rewrite-training [data-overview-improvement]{padding-block:8px;border-block-end:1px solid var(--pi-color-divider,transparent)}
+.wpb-rewrite-training [data-overview-improvement]:last-child{border-block-end:0}
+.wpb-rewrite-training [data-verified-progress-overview] button.wpb-ui-action{min-height:48px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.wpb-rewrite-training .wpb-verified-overview-trend{display:block;width:100%;height:72px;color:var(--pi-m3-primary,var(--wpb-theme-accent));margin-block:8px}

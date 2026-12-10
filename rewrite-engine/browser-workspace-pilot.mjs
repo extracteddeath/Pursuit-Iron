@@ -7310,6 +7310,138 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             ...(initialReplay?{initialTopologyDecisionReplayed:true}:{}),...(rolling?{rollingHistoryReplayed:true,archivedWeeks:104,activeWeeks:1,
                 historicalSkippedSessions:306,actualBoundaryWorkouts:6,tamperedLayoutRefused:true}:{}),operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true});
         console.log(renewed?'M3E_RENEWED_FUTURE_TOPOLOGY':anchored?'M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS':'M3E_FUTURE_TOPOLOGY',JSON.stringify(evidence));
+        if(rolling&&anchored){
+            // Execute the optional third exposure only after the original
+            // two-anchor rolling topology review, reconstruction and undo.
+            const sourceWorkspace=await store.read(),source=sourceWorkspace.plans.find(x=>x.id===planId),
+                extra={dayId:'d2',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'},
+                all=[...source.preferences.anchors,extra],nav=(await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage;
+            const mount=async key=>{
+                const session=createTrainingScreenSession(controller,{today:()=>reviewDate,
+                    clock:()=>({timebaseId:key,wallMs:Date.parse(reviewDate+'T12:00Z'),elapsedMs:0}),newId:()=>key+'-'+(++serial)});
+                await session.select(planId);root.render(createElement(RewriteTrainingScreen,{key,session}));
+                await nav(document,'Program');(await wait(()=>button('Open coaching workspace'),'open additional exposure Coach')).click();
+                await wait(()=>host.querySelector('main[data-rewrite-page="Coach"]')?.getAttribute('aria-busy')==='false','additional exposure Coach ready');
+                return session;
+            };
+            const editAdditional=async()=>{
+                const ed=await wait(()=>host.querySelector('[data-future-topology-editor]'),'additional exposure editor');ed.open=true;
+                const form=ed.querySelector('form');
+                check(source.preferences.anchors.every((a,i)=>form.elements['anchor-day-'+i].value===a.dayId),'retained original anchor days');
+                (await wait(()=>button('Add strength lift'),'add third exposure')).click();
+                await wait(()=>form.elements['new-lift-0'],'third exposure form');
+                select(form.elements['new-lift-0'],extra.exerciseId);select(form.elements['new-lift-day-0'],extra.dayId);
+                select(form.elements['new-lift-role-0'],extra.role);
+                await wait(()=>button('Review future programming')&&form.elements['new-lift-0'].value===extra.exerciseId&&
+                    form.elements['new-lift-day-0'].value===extra.dayId&&form.elements['new-lift-role-0'].value===extra.role,'valid additional exposure');
+            };
+            const reviewAdditional=async()=>{
+                (await wait(()=>button('Review future programming'),'review third exposure')).click();
+                const panel=await wait(()=>host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                    host.querySelector('[data-future-topology-consent]'),'third exposure review');
+                const item=panel.querySelector('[data-reviewed-new-lift]');
+                check(panel.querySelectorAll('[data-reviewed-new-lift]').length===1&&item.dataset.reviewedNewLift===extra.exerciseId&&
+                    item.dataset.reviewedDay===extra.dayId&&+item.dataset.reviewedSets===extra.sets&&item.dataset.reviewedRole===extra.role&&
+                    panel.querySelector('[data-reviewed-anchor-mapping]')&&!button('Apply reviewed future programming'),'exact third exposure separate consent');
+                if(typeof window.captureRenewedTopology==='function'){
+                    item.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                    await window.captureRenewedTopology('additional-strength-exposure-consent');
+                }
+                return panel;
+            };
+            const applyAdditional=async panel=>{
+                panel.querySelector('input[name="futureTopologyConsent"]').click();
+                (await wait(()=>button('Apply reviewed future programming'),'approve third exposure')).click();
+                await wait(()=>button('Undo last settings change')&&!host.querySelector('[data-future-topology-consent]')&&
+                    host.querySelector('main')?.getAttribute('aria-busy')==='false','third exposure applied');
+            };
+            let screen=await mount('additional-exposure');await editAdditional();
+            const base=await store.read(),basePlan=base.plans.find(x=>x.id===planId);
+            check(same(basePlan,source)&&same(base.finishedWorkouts,sourceWorkspace.finishedWorkouts)&&same(base.coachingReceipts,sourceWorkspace.coachingReceipts),'additional source unchanged');
+            let panel=await reviewAdditional();check(same(base,await store.read()),'third exposure preview read only');
+            await applyAdditional(panel);
+            const approved=await store.read(),plan=approved.plans.find(x=>x.id===planId),week=plan.weeks.at(-1);
+            const request={operation:'advance_future_topology',sourcePlanId:planId,expectedWorkspaceRevision:base.revision,
+                expectedPlanRevision:basePlan.revision,targetPolicyVersion:basePlan.policyVersion,asOf:Date.parse(reviewDate+'T12:00Z'),blockId:week.blockId,
+                futureTopology:{split:source.preferences.split,days:source.preferences.days,musclePriorities:source.preferences.musclePriorities,
+                    anchorDayIds:source.preferences.anchors.map(a=>a.dayId),newAnchors:[extra]}};
+            const {reviewPlanOperation,reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
+            const reference=await reviewPlanOperation(base,request);
+            check(reference.status==='operation_review'&&same(reference.proposal.plan,plan)&&
+                same(plan.preferences.anchors,all)&&same(plan.constructionRecipe.input.phases[0].anchors,all)&&
+                same(plan.preferences.musclePriorities,source.preferences.musclePriorities)&&
+                week.audit.status==='pass'&&week.audit.workingSets>=source.weeks.at(-1).audit.workingSets&&
+                all.every(a=>week.sessions.find(s=>s.dayId===a.dayId)?.exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role))&&
+                same(plan.archivedBlocks?.[0]?.weeks,source.weeks)&&same(approved.finishedWorkouts,base.finishedWorkouts)&&same(approved.coachingReceipts,base.coachingReceipts),
+                'exact additional canonical review and immutable archive '+JSON.stringify({reason:reference.reason,sets:week.audit.workingSets}));
+            await nav(document,'Program');
+            const scope=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'third exposure reconstruction scope');
+            select(scope,week.id);await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','third exposure exact scope');
+            for(const operation of ['Optimize','Refresh']){
+                const result=await screen.reviewReconstruction({workspaceRevision:approved.revision,operation:operation.toLowerCase(),fromWeekId:week.id});
+                check(result.status==='operation_unchanged'&&result.evidence?.renewedTopologyDecisionReplayed&&result.evidence?.rollingHistoryReplayed&&
+                    result.evidence.workingSets===week.audit.workingSets,'exact additional exposure reconstruction '+JSON.stringify(result));
+                (await wait(()=>button(operation),'mounted third exposure '+operation)).click();
+                await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>
+                    n.textContent.includes(operation+': already up to date. Reconstructed '+week.audit.workingSets+' working sets')),'actual third exposure reconstruction');
+                check(same(approved,await store.read()),'third exposure reconstruction immutable');
+            }
+            const req={operation:'optimize',sourcePlanId:planId,expectedWorkspaceRevision:approved.revision,expectedPlanRevision:plan.revision,
+                targetPolicyVersion:plan.policyVersion,scopeWeekIds:[week.id]};
+            const missing=structuredClone(approved);missing.finishedWorkouts.pop();
+            check((await reviewRenewedOrdinaryReconstruction(missing,req,EXERCISES)).status!=='operation_unchanged','additional missing predecessor refused');
+            const tampered=structuredClone(approved);tampered.plans.find(x=>x.id===planId).weeks.at(-1).renewedTopologyDecision.sourcePlanFingerprint='0'.repeat(64);
+            check((await reviewRenewedOrdinaryReconstruction(tampered,req,EXERCISES)).status!=='operation_unchanged','additional tampered source refused');
+            await nav(document,'Program');(await wait(()=>button('Open coaching workspace'),'return additional Coach')).click();
+            (await wait(()=>button('Undo last settings change'),'undo third exposure')).click();
+            await wait(()=>!button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','additional exposure undone');
+            const undone=await store.read(),up=undone.plans.find(x=>x.id===planId);
+            check(same(up.weeks,source.weeks)&&same(up.archivedBlocks,source.archivedBlocks)&&same(up.preferences,source.preferences)&&
+                same(up.constructionRecipe,source.constructionRecipe)&&same(undone.finishedWorkouts,base.finishedWorkouts)&&same(undone.coachingReceipts,base.coachingReceipts),'exact third exposure undo');
+            screen=await mount('additional-reapply');await editAdditional();panel=await reviewAdditional();await applyAdditional(panel);
+            w=await store.read();const applied=w.plans.find(x=>x.id===planId).weeks.at(-1);
+            check(same(applied.sessions,week.sessions)&&same(applied.audit,week.audit)&&same(w.finishedWorkouts,base.finishedWorkouts),'exact third exposure reapply');
+            const gym=w.gymRegistry.gyms.find(g=>g.id===gymId),known=new Set(gym.movements.map(m=>m.exerciseId)),
+                added=[...new Set(applied.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId)))].filter(id=>!known.has(id));
+            if(added.length){
+                const request={operationId:'additional-exposure-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
+                    defaultGymId:w.gymRegistry.defaultGymId,gyms:w.gymRegistry.gyms.map(g=>g.id!==gymId?g:{...g,movements:[...g.movements,
+                        ...added.map(exerciseId=>({exerciseId,defaultId:exerciseId,variants:[{id:exerciseId,label:exerciseId,active:true,
+                            stockId:'topology-stock',attachments:['none'],defaultAttachmentId:'none'}]}))]})};
+                const reviewed=await controller.reviewGyms(request);
+                check(reviewed.status==='gym_registry_review','additional equipment review');
+                check((await controller.saveGyms({request,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}})).status==='gym_registry_update_ready','additional equipment registered');
+                w=await store.read();
+            }
+            const startWorkspace=w;
+            for(const [j,offset] of [14,16,18].entries()){
+                const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,day=applied.sessions[j],
+                    workoutId=fixtureId+'-extra-'+j;
+                check(slot?.weekId===applied.id&&slot.dayId===day.dayId,'additional exact scheduled slot');
+                const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId,sessionId:slot.id,
+                    workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,
+                        attachmentId:'none',inventory:topologyInventory,calibrationLoad:50}))});
+                check(started.status==='training_ready','additional actual issuance '+JSON.stringify(started).slice(0,2500));w=await store.read();
+                const event=async(type,extra={})=>{const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
+                    id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                    check(result.status==='training_ready','additional actual event '+JSON.stringify(result).slice(0,2000));w=await store.read();};
+                for(const row of w.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+                await event('finish');
+                const receipts=w.coachingReceipts.filter(r=>r.workoutId===workoutId);
+                check(receipts.length===day.exercises.length&&day.exercises.every(e=>receipts.some(r=>r.identity.slotId===e.slotId&&
+                    r.identity.exerciseId===e.exerciseId&&r.sets.length===e.sets&&r.sets.every(x=>x.status==='performed'))),'additional exact actual receipts');
+            }
+            const final=w.plans.find(x=>x.id===planId),completed=final.weeks.at(-1),receipts=w.coachingReceipts.filter(r=>r.weekId===completed.id);
+            check(completed.status==='completed'&&same(completed.sessions,applied.sessions)&&same(completed.audit,applied.audit)&&
+                same(final.preferences.anchors,all)&&same(final.archivedBlocks,startWorkspace.plans.find(x=>x.id===planId).archivedBlocks)&&
+                same(w.finishedWorkouts.slice(0,base.finishedWorkouts.length),base.finishedWorkouts)&&same(w.coachingReceipts.slice(0,base.coachingReceipts.length),base.coachingReceipts)&&
+                w.finishedWorkouts.length===base.finishedWorkouts.length+3&&receipts.reduce((n,r)=>n+r.sets.filter(x=>x.status==='performed').length,0)===applied.audit.workingSets&&
+                all.every(a=>receipts.some(r=>r.dayId===a.dayId&&r.identity.exerciseId===a.exerciseId&&r.sets.length===a.sets)),'exact completed third exposure and protected archive');
+            return {...evidence,additionalStrengthExposure:{actual:true,actualPredecessors:base.finishedWorkouts.length,actualWorkouts:w.finishedWorkouts.length,
+                actualDestinationWorkouts:3,retained:source.preferences.anchors,added:extra,workingSets:[source.weeks.at(-1).audit.workingSets,applied.audit.workingSets],
+                registeredNewMovements:added.length,separateConsent:true,exactCanonicalReview:true,operations:['Optimize','Refresh'],undo:true,
+                missingActualRefused:true,tamperedSourceRefused:true,exactReceipts:true,historyUnchanged:true}};
+        }
         if(!renewed&&!advancedTopology)return evidence;
         // Commit the reviewed topology again after testing undo. New
         // movements require an explicit reviewed gym registration; never
@@ -8219,6 +8351,8 @@ export async function runRenewedTopologyBrowserPilot({anchored=false,initialRepl
             createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:!initialReplay,initialReplay,anchored,rolling,advancedTopology,observedRecovery});
         const actual=await store.read();store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(same(actual,await store.read()),'exact renewed topology cold replay');
+        if(result.additionalStrengthExposure){result.additionalStrengthExposure.coldReplay=true;
+            console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_EXECUTION',JSON.stringify(result.additionalStrengthExposure));}
         if(result.specializedObservedRecovery){result.specializedObservedRecovery.coldReplay=true;
             console.log('M3E_SPECIALIZED_OBSERVED_RECOVERY',JSON.stringify(result.specializedObservedRecovery));}
         if(result.specializedPhaseChain){result.specializedPhaseChain.coldReplay=true;

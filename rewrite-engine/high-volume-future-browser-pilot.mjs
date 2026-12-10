@@ -40,6 +40,19 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
         check(refusal.reason==='FUTURE_INTENT_RETAINED_CAPACITY_CONFLICT'&&refusal.detail?.conflicts?.length>0&&
             refusal.detail.conflicts.every(c=>c.field==='minutes'&&c.required>2400&&c.available===2400)&&
             same(baseline,await store.read()),'severe cap refuses with exact retained time requirements without reducing dose');
+        const rosterLimit=await reviewPlanOperation(baseline,{...base,futureIntent:{action:'save_draft',maxVisits:5,barbellCap:0}});
+        check(rosterLimit.status==='operation_review','review conflicting visit and barbell draft');
+        const rl=await applyPlanOperation(baseline,rosterLimit,{accepted:true,fingerprint:rosterLimit.approvalFingerprint});
+        check(rl.status==='operation_applied_for_persistence','isolated conflicting roster draft');
+        const rp=rl.workspace.plans[0],rosterRefusal=await reviewPlanOperation(rl.workspace,{operation:'advance_future_intent',sourcePlanId:rp.id,
+            expectedWorkspaceRevision:rl.workspace.revision,expectedPlanRevision:rp.revision,targetPolicyVersion:rp.policyVersion,blockId:'too-few-visits',asOf});
+        const expectedRosterConflicts=prior.audit.days.flatMap(a=>[
+            {dayId:a.dayId,field:'maxVisits',required:a.visits,available:5},
+            {dayId:a.dayId,field:'barbellCap',required:a.barbellVisits,available:0}
+        ].filter(c=>c.required>c.available));
+        check(rosterRefusal.reason==='FUTURE_INTENT_EXISTING_ROSTER_CONFLICT'&&same(rosterRefusal.detail?.conflicts,expectedRosterConflicts)&&
+            expectedRosterConflicts.filter(c=>c.field==='maxVisits').length===5&&expectedRosterConflicts.some(c=>c.field==='barbellCap')&&
+            same(baseline,await store.read()),'exact visit and barbell refusal from retained canonical round');
         await persist(baseline,ts.workspace);
         const ui=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>highVolumeOrdinaryDates[10],clock:()=>({wallMs:asOf,timebaseId:'high-volume-future',elapsedMs:0}),newId:()=> 'high-future-'+(++serial)});
         host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
@@ -49,8 +62,27 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
         await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes('No workouts or sets were reduced')&&n.textContent.includes('limit 40 min')),'mounted retained capacity refusal');
         check(same(ts.workspace,await store.read())&&!host.querySelector('[data-future-intent-consent]'),'refusal retains exact saved draft and history');
         const editor=await wait(()=>host.querySelector('[data-future-intent-editor]'),'future editor');
-        for(const [k,val] of Object.entries(limits)){const field=editor.querySelector('[name="'+k+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,String(val));field.dispatchEvent(new Event('input',{bubbles:true}));}
-        await click('Review future preferences');await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'actual draft review');check(same(ts.workspace,await store.read()),'preview read only');
+        const editLimits=async values=>{
+            for(const [k,val] of Object.entries(values)){
+                const field=editor.querySelector('[name="'+k+'"]')??host.querySelector('[data-future-intent-editor] [name="'+k+'"]');
+                const current=host.querySelector('[data-future-intent-editor] [name="'+k+'"]')??field;
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(current,String(val));
+                current.dispatchEvent(new Event('input',{bubbles:true}));
+            }
+            await click('Review future preferences');await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'actual capacity draft review');
+            await click('Apply reviewed settings');await wait(()=>settled()&&host.querySelector('[data-coach-boundary-draft]')&&!host.querySelector('[data-settings-review]'),'actual capacity draft saved');
+        };
+        await editLimits({minutes:120,maxVisits:5,barbellCap:0});
+        const rosterDraft=await store.read();
+        await click('Review future training limits');
+        await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes('needs 6 exercises, limit 5')&&
+            n.textContent.includes('barbell exercises, limit 0')&&n.textContent.includes('No workouts or sets were reduced')),'mounted exact roster capacity refusal');
+        check(same(rosterDraft,await store.read())&&!host.querySelector('[data-future-intent-consent]'),'roster refusal retains saved draft and history');
+        await editLimits({minutes:120,maxVisits:8,barbellCap:2});
+        const reset=await store.read();
+        check(same(reset.plans[0].weeks,source.weeks)&&same(reset.finishedWorkouts,baseline.finishedWorkouts),'reset capacity draft retains historical workouts');
+        for(const [k,val] of Object.entries(limits)){const field=host.querySelector('[data-future-intent-editor] [name="'+k+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,String(val));field.dispatchEvent(new Event('input',{bubbles:true}));}
+        await click('Review future preferences');await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'actual draft review');check(same(reset,await store.read()),'preview read only');
         await click('Apply reviewed settings');await wait(()=>settled()&&host.querySelector('[data-coach-boundary-draft]'),'actual saved draft');
         const staged=await store.read();check(same(staged.plans[0].futureBlockIntent.proposed,limits)&&same(staged.plans[0].weeks,source.weeks),'exact draft and immutable prior');
         const review=async()=>{
@@ -277,6 +309,6 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
             return {...recoveryResult,postRecoveryBridge,resumedProgression:{actual:true,actualWorkouts:40,workingSets:[120,120,120,120,60,120,120,120],
                 freshEvidenceWeekIds:[restored.id,bw.id],earnedSlot,earnedIncrementLb:5,exactMountedEvidence:true,operations:['Optimize','Refresh'],historyUnchanged:true,coldReplay:true}};
         }
-        return {actual:true,actualWorkouts:20,actualPredecessors:10,actualRenewedWorkouts:5,actualMaintenanceWorkouts:5,workingSets:[120,120,120,120],ordinaryCarry:true,exactCarriedCapacity:true,mountedMaintenance:true,maintenanceReconstruction:true,limits,exactRoster:true,exactDirectDose:true,disclosedDays:5,disclosedExercises:30,directDoseDisclosures:prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length,severeCapacityRefused:true,mountedCapacityRefusal:true,capacityConflicts:refusal.detail.conflicts,actualConsent:true,cancel:true,operations:['Optimize','Refresh'],missingActualRefused:true,historyUnchanged:true,coldReplay:true};
+        return {actual:true,actualWorkouts:20,actualPredecessors:10,actualRenewedWorkouts:5,actualMaintenanceWorkouts:5,workingSets:[120,120,120,120],ordinaryCarry:true,exactCarriedCapacity:true,mountedMaintenance:true,maintenanceReconstruction:true,limits,exactRoster:true,exactDirectDose:true,disclosedDays:5,disclosedExercises:30,directDoseDisclosures:prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length,severeCapacityRefused:true,mountedCapacityRefusal:true,capacityConflicts:refusal.detail.conflicts,rosterCapacityConflicts:rosterRefusal.detail.conflicts,mountedRosterCapacityRefusal:true,actualConsent:true,cancel:true,operations:['Optimize','Refresh'],missingActualRefused:true,historyUnchanged:true,coldReplay:true};
     }finally{unmount();store?.close();owner.release();}
 }

@@ -1530,6 +1530,17 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         const ex=catalog.find(x=>x.id===e.exerciseId);
         return !ex||!catalogExerciseEligible(ex,new Set(policyAfter.equipment),policyAfter.allowBodyweight,new Set(policyAfter.excludedExerciseIds));
     })))return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
+    // Exact productive roster counts are already known. A visit or barbell
+    // limit cannot dissolve visits, pairs, or required working sets. Report
+    // the conflicts from the canonical retained round, before construction.
+    const retained=planWeekHistory(baseline.review.proposal.plan).at(-1);
+    const rosterCapacityConflicts=(retained?.audit?.days??[]).flatMap(a=>[
+        ['maxVisits',a.visits,draft.proposed.maxVisits],
+        ['barbellCap',a.barbellVisits,draft.proposed.barbellCap]
+    ].filter(([field,required,available])=>Object.hasOwn(draft.proposed,field)&&
+        Number.isInteger(required)&&Number.isInteger(available)&&required>available)
+        .map(([field,required,available])=>({dayId:a.dayId,field,required,available})));
+    if(rosterCapacityConflicts.length)return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT',{conflicts:rosterCapacityConflicts});
     if(Object.hasOwn(draft.proposed,'maxVisits')&&exit.sessions.some(s=>s.exercises.length>draft.proposed.maxVisits))
         return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
     applyLimits(days);applyPolicy(template.input);

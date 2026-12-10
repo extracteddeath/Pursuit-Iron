@@ -5,6 +5,8 @@ on:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
       - '.github/workflows/m3e-specialized-observed-recovery.yml'
+      - 'rewrite-engine/recovery-construction.mjs'
+      - 'rewrite-engine/coach-adaptation.mjs'
 permissions:
   contents: read
 concurrency:

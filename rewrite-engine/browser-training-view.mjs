@@ -4529,7 +4529,19 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         return run(()=>session.reviewNextBlock({workspaceRevision:screen.workspaceRevision,userDirectedChanges}),result=>{
             if(result.status==='renewal_review_ready'){
                 setSettingsReview(result.review);setMessage(result.action==='review_evidence_maintenance'?'Review one unchanged productive week to collect the second comparable week of training. No adaptive increase is authorized.':'Review '+label(result.action.replace(/^review_/,''))+' before continuing.');
-            }else setMessage(label(result.detail?.review?.reason??result.reason??'Renewal requires review'));
+            }else {
+                const assessment=result.detail?.assessment??result.detail;
+                const reason=result.detail?.review?.reason??result.reason;
+                const messages={
+                    RECOVERY_EXIT_EVIDENCE_INSUFFICIENT:'The completed recovery week does not yet support a return to productive training. Review your actual performance and any interruptions. No new workouts or loads were saved.',
+                    COMPLETE_RECOVERY_AND_BASELINE_RECEIPTS_REQUIRED:'The recovery and productive weeks need complete verified training records before restoration. Your existing history is unchanged.',
+                    PAIN_REPORTED:'Pain was recorded during training. Review your discomfort before continuing; Coach has not issued a new block.',
+                    AUTOMATIC_RECOVERY_UNRESOLVED:'The engine could not construct an exact recovery or restoration within your saved training constraints. No new program was saved.',
+                    COACH_WORKOUT_RECEIPT_REPAIR_REQUIRED:'The recorded workout evidence needs review before Coach can use it. Your training is unchanged.',
+                    ATHLETE_OR_EVIDENCE_REVIEW_REQUIRED:'Coach needs more verified training evidence or your explicit review before continuing. No new programming was saved.'
+                };
+                setMessage(messages[assessment?.reason]??messages[reason]??label(reason??'Renewal requires review'));
+            }
         });
     };
     const reviewFutureBoundary=()=>{

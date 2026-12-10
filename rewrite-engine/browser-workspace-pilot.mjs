@@ -7613,6 +7613,11 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                         check(reviewed.status==='workout_start_review'&&reviewed.mayAutoApply===false&&same(before,await store.read()),'read-only observed productive restoration '+JSON.stringify(reviewed).slice(0,3000));
                         const decision=week.coachRecoveryDecision;
                         const bindings=reviewed.request.equipment.filter(b=>b.restoration?.approved);
+                        const disclosed=reviewed.waveRestorationReviews?.filter(r=>r.ordinaryRecovery===true)??[];
+                        check(disclosed.length===bindings.length&&disclosed.every(r=>{
+                            const b=bindings.find(x=>x.slotId===r.slotId),e=reviewed.issuance.exercises.find(x=>x.identity.slotId===r.slotId);
+                            return b&&e&&b.restoration.productiveReceiptId===r.productive.receiptId&&b.restoration.recoveryReceiptId===r.recovery.receiptId&&same(r.targets,e.targets.filter(t=>t.kind==='working'));
+                        }),'ordinary observed restoration exact disclosed sources and working targets');
                         check(bindings.length===day.exercises.length&&bindings.every(b=>{
                             const a=before.coachingReceipts.find(r=>r.receiptId===b.restoration.productiveReceiptId),
                                 z=before.coachingReceipts.find(r=>r.receiptId===b.restoration.recoveryReceiptId);
@@ -8019,6 +8024,21 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     const before=await store.read(),source=before.plans.find(p=>p.id===planId),prior=source.weeks.at(-1),
                         expectedEvidence=source.weeks.slice(-2),screen=await mountBoundary(offset,'specialized-observed-'+action);
                     const focus=Object.entries(source.preferences.musclePriorities).filter(([,p])=>['high','specialization','primary'].includes(p));
+                    // Resolve the actual read-only result before requiring the
+                    // mounted panel. A safety hold is not a successful review.
+                    const diagnosticInputs=await deriveBrowserRenewalInputs(source,EXERCISES,fixtureId+'-diagnostic-'+action);
+                    check(diagnosticInputs.status==='renewal_inputs_ready','specialized recovery boundary inputs '+JSON.stringify(diagnosticInputs).slice(0,4000));
+                    const diagnostic=await reviewContinuousRenewal(before,{planId,expectedWorkspaceRevision:before.revision,
+                        expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf:Date.parse(dateAt(offset)+'T12:00Z'),
+                        templates:diagnosticInputs.templates,recoveryConstraints:diagnosticInputs.recoveryConstraints,restorationConstraints:diagnosticInputs.restorationConstraints});
+                    const summarizeAssessment=a=>a?{status:a.status,state:a.state,reason:a.reason,evidence:a.evidence?.map(e=>({weekId:e.weekId,planned:e.planned,performed:e.performed,comparable:e.comparable,hardMisses:e.hardMisses,interrupted:e.interrupted,pain:e.pain,mixedEquipment:e.mixedEquipment})),recommendations:a.recommendations}:null;
+                    const diagnosticSummary={action,actualWorkouts:before.finishedWorkouts.length,status:diagnostic.status,reason:diagnostic.reason,
+                        assessment:summarizeAssessment(diagnostic.assessment??diagnostic.detail?.assessment),
+                        constructionStatus:diagnostic.detail?.review?.status,constructionReason:diagnostic.detail?.review?.reason,
+                        constructionDetail:diagnostic.detail?.review?.detail};
+                    console.log('M3E_SPECIALIZED_RECOVERY_BOUNDARY',JSON.stringify(diagnosticSummary).slice(0,16000));
+                    check(diagnostic.status==='renewal_review_ready'&&diagnostic.action===action&&same(before,await store.read()),
+                        'exact specialized recovery boundary '+JSON.stringify(diagnosticSummary).slice(0,16000));
                     const inspect=async()=>{
                         (await wait(()=>button('Review next training block'),'review specialized '+action)).click();
                         const panel=await wait(()=>host.querySelector('[data-native-recovery-review="'+action+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&

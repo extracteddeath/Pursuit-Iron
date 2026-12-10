@@ -31,6 +31,23 @@ const input=()=>({athlete:{experience:'advanced',volumeApproach:'high_volume',
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const check=(v,m)=>{if(!v)throw Error(m);};
 const assert={equal:(a,b,m)=>check(a===b,m??JSON.stringify({a,b})),deepEqual:(a,b)=>check(same(a,b),'exact replay mismatch')};
+function checkPhaseCapacity(day,week,session){
+    const n=day.querySelector('[data-phase-capacity]'),a=week.audit.days.find(x=>x.dayId===session.dayId),
+        l=week.constructionLimits.days.find(x=>x.dayId===session.dayId);
+    check(n&&a&&l&&n.dataset.phaseCapacity===session.dayId&&Number(n.dataset.auditedSeconds)===a.seconds&&
+        Number(n.dataset.maximumSeconds)===l.maximumSeconds&&Number(n.dataset.visits)===a.visits&&
+        Number(n.dataset.maxVisits)===l.maxVisits&&Number(n.dataset.barbellVisits)===a.barbellVisits&&
+        Number(n.dataset.maxBarbellVisits)===l.maxBarbellVisits&&a.seconds<=l.maximumSeconds&&
+        a.visits<=l.maxVisits&&a.barbellVisits<=l.maxBarbellVisits&&
+        n.textContent.includes('Estimated '+Math.ceil(a.seconds/60)+' of '+Math.floor(l.maximumSeconds/60)+' minutes'),
+        'exact disclosed phase capacity '+week.id+' '+session.dayId);
+}
+function checkPhaseBounds(n,ledger){
+    check(ledger&&Number(n.dataset.phaseDoseMin)===ledger.min&&Number(n.dataset.phaseDoseMax)===ledger.max&&
+        ledger.actual>=ledger.min&&ledger.actual<=ledger.max&&
+        n.textContent.includes('Reviewed phase range: '+ledger.min/1000+'–'+ledger.max/1000+' sets'),
+        'exact visible phase muscle bounds '+ledger?.id);
+}
 export async function runNativePhaseBrowserPilot(){
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
@@ -124,6 +141,7 @@ export async function runNativePhaseBrowserPilot(){
                 const expectedWeek=round[i],dose=[...el.querySelectorAll('[data-phase-direct-dose]')];
                 check(dose.length===expectedWeek.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length&&dose.every(n=>{
                     const id=n.dataset.phaseDirectDose;
+                    checkPhaseBounds(n,expectedWeek.audit.ledgers.find(t=>t.id===id));
                     return Number(n.dataset.phaseProposedDose)===expectedWeek.audit.ledgers.find(t=>t.id===id)?.actual&&
                         Number(n.dataset.phaseBaselineDose)===(source.weeks.at(-1).audit.ledgers.find(t=>t.id===id)?.actual??0);
                 }),'exact direct dose week '+i);
@@ -131,10 +149,11 @@ export async function runNativePhaseBrowserPilot(){
                 check(days.length===5,'exact five-day destination');
                 for(const [j,day] of days.entries()){
                     const s=expectedWeek.sessions[j],rows=[...day.querySelectorAll('[data-phase-exercise]')];
+                    checkPhaseCapacity(day,expectedWeek,s);
                     check(day.dataset.phaseDay===s.dayId&&rows.length===s.exercises.length&&rows.every((n,k)=>{
                         const e=s.exercises[k];return n.dataset.phaseExercise===e.slotId&&n.dataset.phaseExerciseId===e.exerciseId&&
                             Number(n.dataset.phaseExerciseSets)===e.sets&&Number(n.dataset.phaseExerciseRir)===e.prescription.rir&&
-                            Number(n.dataset.phaseExerciseRest)===e.prescription.restSeconds&&n.dataset.phaseExerciseReps===e.prescription.reps.join(':');
+                            Number(n.dataset.phaseExerciseRest)===e.prescription.restSeconds&&n.dataset.phaseExerciseReps===e.prescription.reps.join(':')&&n.dataset.phaseExerciseRole===e.prescription.role;
                     }),'exact exercise disclosure week '+i+' day '+j);disclosures+=rows.length;
                 }
             }
@@ -164,7 +183,7 @@ export async function runNativePhaseBrowserPilot(){
         unmount();store.close();store=await open();check(same(approved,await store.read()),'cold approved phase replay');
         w=await store.read();await finishNext();check(w.finishedWorkouts.length===21&&same(w.finishedWorkouts.slice(0,20),before.finishedWorkouts)&&same(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'actual destination and immutable prefix');
         store.close();store=await open();check(same(w,await store.read()),'cold completed phase replay');
-        const accepted={actual:true,actualPredecessors:20,actualDestinationWorkouts:1,productiveSets:[145,150,160,160],destinationSets:[127,139,145],exactDirectDoseDisclosure:true,exerciseDisclosures:disclosures,bothEvidenceWeeks:true,actualCoachReview:true,cancel:true,commit:true,operations,exactSuffix:true,exactRecipe:true,historyUnchanged:true,coldReplay:true};
+        const accepted={actual:true,actualPredecessors:20,actualDestinationWorkouts:1,productiveSets:[145,150,160,160],destinationSets:[127,139,145],exactDirectDoseDisclosure:true,exactPhaseBounds:true,exactPhaseCapacity:true,exactStrengthRoleDisclosure:true,exerciseDisclosures:disclosures,bothEvidenceWeeks:true,actualCoachReview:true,cancel:true,commit:true,operations,exactSuffix:true,exactRecipe:true,historyUnchanged:true,coldReplay:true};
         console.log('M3E_NATIVE_PHASE_RECONSTRUCTION_BASE',JSON.stringify(accepted));
         // Extend the same durable lineage, not a synthetic peak template or receipt-only fixture.
         const transitions=[];
@@ -200,16 +219,17 @@ export async function runNativePhaseBrowserPilot(){
                 for(const [i,el] of weeks.entries()){
                     const ew=proposed[i],direct=ew.audit.ledgers.filter(t=>t.id.startsWith('direct.'));
                     const dl=[...el.querySelectorAll('[data-phase-direct-dose]')];
-                    check(dl.length===direct.length&&dl.every((n,k)=>n.dataset.phaseDirectDose===direct[k].id&&
-                        Number(n.dataset.phaseProposedDose)===direct[k].actual&&Number(n.dataset.phaseBaselineDose)===(baseline.audit.ledgers.find(t=>t.id===direct[k].id)?.actual??0)),'exact direct dose '+nextPhase+' week '+i);
+                    check(dl.length===direct.length&&dl.every((n,k)=>{checkPhaseBounds(n,direct[k]);return n.dataset.phaseDirectDose===direct[k].id&&
+                        Number(n.dataset.phaseProposedDose)===direct[k].actual&&Number(n.dataset.phaseBaselineDose)===(baseline.audit.ledgers.find(t=>t.id===direct[k].id)?.actual??0);}), 'exact direct dose '+nextPhase+' week '+i);
                     const days=[...el.querySelectorAll('[data-phase-day]')];
                     check(days.length===ew.sessions.length,'exact session count '+nextPhase);
                     for(const [j,day] of days.entries()){
                         const s=ew.sessions[j],rows=[...day.querySelectorAll('[data-phase-exercise]')];
+                        checkPhaseCapacity(day,ew,s);
                         check(day.dataset.phaseDay===s.dayId&&rows.length===s.exercises.length&&rows.every((n,k)=>{
                             const e=s.exercises[k];return n.dataset.phaseExercise===e.slotId&&n.dataset.phaseExerciseId===e.exerciseId&&
                                 Number(n.dataset.phaseExerciseSets)===e.sets&&Number(n.dataset.phaseExerciseRir)===e.prescription.rir&&
-                                Number(n.dataset.phaseExerciseRest)===e.prescription.restSeconds&&n.dataset.phaseExerciseReps===e.prescription.reps.join(':');
+                                Number(n.dataset.phaseExerciseRest)===e.prescription.restSeconds&&n.dataset.phaseExerciseReps===e.prescription.reps.join(':')&&n.dataset.phaseExerciseRole===e.prescription.role;
                         }),'exact exercise '+nextPhase+' week '+i+' day '+j);count+=rows.length;
                     }
                 }
@@ -240,7 +260,7 @@ export async function runNativePhaseBrowserPilot(){
             check(w.finishedWorkouts.length===predecessorCount+1&&same(w.finishedWorkouts.slice(0,predecessorCount),prior.finishedWorkouts)&&
                 same(w.coachingReceipts.slice(0,prior.coachingReceipts.length),prior.coachingReceipts),'actual destination issuance and completion '+nextPhase);
             store.close();store=await open();check(same(w,await store.read()),'cold completed '+nextPhase);
-            transitions.push({nextPhase,actualPredecessors:predecessorCount,actualDestinationWorkouts:1,doses,exerciseDisclosures:count,
+            transitions.push({nextPhase,actualPredecessors:predecessorCount,actualDestinationWorkouts:1,doses,exerciseDisclosures:count,exactPhaseBounds:true,exactPhaseCapacity:true,exactStrengthRoleDisclosure:true,
                 bothEvidenceWeeks:true,actualCoachReview:true,cancel:true,commit:true,operations:['Optimize','Refresh'],exactSuffix:true,exactRecipe:true,historyUnchanged:true,coldReplay:true});
             console.log('M3E_NATIVE_PHASE_CHAIN_STEP',JSON.stringify(transitions.at(-1)));
         }

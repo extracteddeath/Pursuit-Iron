@@ -1836,6 +1836,11 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         return fail('INVALID_FUTURE_TOPOLOGY_RESULT');
     const consent={before,after:{split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities)},anchorChanges,priorWeekId:exit.id,appendedWeekId:w.id,workingSets:{before:diff.previousSets,after:diff.proposedSets},
         dose:diff.doseComparison,transition:transition.changes,
+        capacity:w.sessions.map(s=>{const a=w.audit.days.find(d=>d.dayId===s.dayId),l=w.constructionLimits.days.find(d=>d.dayId===s.dayId);
+            return {dayId:s.dayId,intent:s.intent??null,seconds:a.seconds,maximumSeconds:l.maximumSeconds,
+                visits:a.visits,maxVisits:l.maxVisits,barbellVisits:a.barbellVisits,maxBarbellVisits:l.maxBarbellVisits};}),
+        directDose:w.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>({id:t.id,
+            before:exit.audit.ledgers.find(x=>x.id===t.id)?.actual??0,after:t.actual,min:t.min,max:t.max})),
         ...(next.archivedBlocks?.length?{history:{archivedWeeks:next.archivedBlocks.reduce((n,b)=>n+b.weeks.length,0),
             activeWeeks:next.weeks.length,totalWeeks:planWeekHistory(next).length,archivedThisAppend:rolling.archivedThisAppend.map(b=>b.blockId)}}:{})};
     return envelopeReview(workspace,request,source,next,[diff],null,{futureTopologyRequest:structuredClone(request),

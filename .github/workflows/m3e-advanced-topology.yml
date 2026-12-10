@@ -1,0 +1,35 @@
+name: M3E advanced high-volume topology
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/plan-operations.mjs'
+      - 'rewrite-engine/browser-workspace-pilot.mjs'
+      - '.github/workflows/m3e-advanced-topology.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-advanced-topology-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  mounted-advanced-topology:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_UI_PARITY_SCREENSHOTS=artifacts/advanced-topology PURSUIT_ADVANCED_TOPOLOGY=1 PURSUIT_INITIAL_TOPOLOGY_REPLAY=1 PURSUIT_RENEWED_TOPOLOGY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Retain advanced topology review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-advanced-topology-visuals
+          path: artifacts/advanced-topology/*.png
+          if-no-files-found: ignore

@@ -1216,12 +1216,13 @@ function recordValue(metric,value,unit){
     return (count?value:value/100).toLocaleString(undefined,{maximumFractionDigits:2})+
         (count?'':metric.endsWith('Volume')?' '+unit+' × reps':' '+unit);
 }
-function WorkoutCompletionSummary({performance,onDismiss}){
+function WorkoutCompletionSummary({performance,workoutId,busy,onHistory,onDismiss}){
     const notices=performance?.prNotifications;
     const groups=notices?.status==='pr_notifications_ready'?notices.notifications:[];
     const withheld=notices?.withheldEventIds?.length??0;
     return h(UiCard,{className:'wpb-rewrite-card','data-workout-completion':true},
         h(UiSectionTitle,null,'Workout saved'),
+        action('View saved workout',()=>onHistory(),busy||!workoutId,'tonal',{'data-workout-completion-history':workoutId}),
         groups.length>0&&h('h3',null,'New verified personal records'),
         groups.map(g=>{
             const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(g.scope);
@@ -1229,7 +1230,8 @@ function WorkoutCompletionSummary({performance,onDismiss}){
                 h('h4',null,EXERCISES.find(e=>e.id===exerciseId)?.name??label(exerciseId)),
                 h('p',null,[gymId,equipmentInstanceId,attachmentId].join(' / ')),
                 h('ul',null,g.metrics.map(m=>h('li',{key:m.eventId},recordMetric(m.metric,unit)+': '+
-                    recordValue(m.metric,m.previous,unit)+' → '+recordValue(m.metric,m.value,unit)))));
+                    recordValue(m.metric,m.previous,unit)+' → '+recordValue(m.metric,m.value,unit)))),
+                g.workoutId===workoutId&&action('View PR sets',()=>onHistory(g.scope),busy,'text',{'aria-label':'View PR sets for '+(EXERCISES.find(e=>e.id===exerciseId)?.name??label(exerciseId)),'data-workout-completion-pr-history':g.scope}));
         }),
         withheld>0&&h('p',null,'Improvements were recorded, but incomplete earlier history prevents a verified personal-record claim. See Progress for replayed records.'),
         performance?.status!=='performance_review'&&h('p',null,'Your workout was saved. Performance records could not be verified yet.'),
@@ -4440,6 +4442,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     });
     const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false,performanceScope=null,historyQuery=null)=>{
         setPerformanceReturn(null);
+        // A completion announcement belongs to the immediately saved workout, not a later corrected History view.
+        if(name!=='Home')setWorkoutCompletion(null);
         if(!retainSettingsSearch){setSettingsQuery('');settingsReturnFocus.current=null;}
         setGlobalSearchOpen(false);setExerciseSearchTarget(null);setSettingsFocus(focus);
         setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryPreview(null);setCalculator(null);
@@ -4572,7 +4576,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const event=(type,rowId,actual)=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,type,rowId,actual}),result=>{
         if(type==='finish'&&result.status==='training_ready'){
-            if(result.reason==='WORKOUT_COMPLETED')setWorkoutCompletion({performance:result.performance??null});
+            if(result.reason==='WORKOUT_COMPLETED')setWorkoutCompletion({workoutId:active.workoutId,performance:result.performance??null});
             setPage('Home');setPreview(null);setEquipment(null);
         }
     });
@@ -4930,7 +4934,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             onReadPerformance:screen?scope=>{setProfileChange(null);void loadDashboard(scope);}:null,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
         message&&h('p',{role:'status'},message),
         draftStorageIssue&&(page==='Program'||page==='Home'&&screen?.library?.length===0)&&h('p',{role:'status'},draftStorageIssue),
-        workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,onDismiss:()=>setWorkoutCompletion(null)}),
+        workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,workoutId:workoutCompletion.workoutId,busy,
+            onHistory:scope=>{
+                if(busy||!screen||!workoutCompletion.workoutId)return;
+                if(!scope){changePage('History',null,workoutCompletion.workoutId);return;}
+                const group=workoutCompletion.performance?.prNotifications?.notifications?.find(g=>g.scope===scope&&g.workoutId===workoutCompletion.workoutId);
+                if(group)changePage('History',null,workoutCompletion.workoutId,false,null,{exerciseId:JSON.parse(group.scope)[0],equipmentScope:group.scope});
+            },onDismiss:()=>setWorkoutCompletion(null)}),
         dueRestAlert&&h(UiCard,{className:'wpb-rewrite-card','data-rest-alert':true},
             h('p',{role:'status'},'Rest complete · '+(active.rows.find(r=>r.id===dueRestAlert.nextRowId)?.identity.exerciseId?
                 'Next: '+label(active.rows.find(r=>r.id===dueRestAlert.nextRowId).identity.exerciseId):'Ready for your next set')),

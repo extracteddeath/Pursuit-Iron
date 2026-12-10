@@ -1872,6 +1872,9 @@ try{
         for(const field of ['actual','bestSource','allRows','scopeRestored','readOnly'])assert.equal(recordSource?.[field],true,field);
         assert.ok(recordSource.exactRecordCount>0);assert.equal(recordSource.improvementSource,recordSource.exactImprovementCount>0);
         console.log('M3E_PERFORMANCE_RECORD_SOURCE',JSON.stringify(recordSource));
+        const completionHistory=result.M3E_LIBRARY_PLANNED_DOSE.completionHistory;
+        for(const field of ['actual','allRows','readOnly','noStaleAnnouncement','savedWorkout','earnedPR','exactEquipment'])assert.equal(completionHistory?.[field],true,field);
+        console.log('M3E_COMPLETION_SOURCE_HISTORY',JSON.stringify(completionHistory));
         assert.equal(result.M3E_EXERCISE_GOAL?.protectedWorkspace,true);assert.equal(result.M3E_EXERCISE_GOAL?.removed,true);
         console.log('M3E_LIBRARY_PLANNED_DOSE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE));
         console.log('M3E_EXERCISE_GOAL',JSON.stringify(result.M3E_EXERCISE_GOAL));

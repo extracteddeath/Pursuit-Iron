@@ -6018,7 +6018,7 @@ export async function runBrowserAutoCoachPilot(){
         const flexBaseline=await store.read();
         check(flexBaseline.plans.find(p=>p.id==='browser-flex').weeks.every(v=>
             v.sessions[0].exercises[0].prescription.rir===2),'constant effort bridge fixture');
-        let setupWorkoutEvidence=null;
+        let setupWorkoutEvidence=null,completionHistoryEvidence={};
         async function performFlex(i,date){
             const expected=[null,[50,16,'build_above_range'],[50,16,'build_above_range'],[50,17,'build_above_range'],[50,18,'build_above_range'],[60,9,'enter_below_range'],[60,10,null]][i];
             const wall=Date.parse(date+'T15:00Z');
@@ -6073,6 +6073,24 @@ export async function runBrowserAutoCoachPilot(){
                 if(i<=1)check(i===0?!summary.querySelector('[data-workout-pr]'):
                     !!summary.querySelector('[data-workout-pr]')&&summary.textContent.includes('Total reps'),
                     'baseline versus earned PR distinction');
+                if(i<=1){
+                    const completed=await store.read(),workoutId=start.workoutId,source=completed.finishedWorkouts.find(x=>x.workoutId===workoutId);
+                    check(source&&summary.querySelector('[data-workout-completion-history]')?.dataset.workoutCompletionHistory===workoutId,'saved summary binds the exact completed workout');
+                    const scope=JSON.stringify([visit.exerciseId,'g','coarse-db','none','lb']);
+                    const sourceButton=i===0?summary.querySelector('[data-workout-completion-history]'):summary.querySelector('[data-workout-completion-pr-history]');
+                    check(sourceButton&&!sourceButton.disabled&&(i===0||sourceButton.dataset.workoutCompletionPrHistory===scope),'actual saved workout or earned PR source action');
+                    sourceButton.click();
+                    const history=await wait(()=>host.querySelector('[data-history-exact-workout]')?.dataset.historyExactWorkout===workoutId&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-history-workout="'+workoutId+'"]'),'mounted completion source History');
+                    check(same([...history.querySelectorAll('[data-history-row]')].map(n=>n.dataset.historyRow),source.rows.map(r=>r.id))&&same(completed,await store.read()),'completion source retains all original rows and immutable records');
+                    if(i===1){
+                        const matching=source.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual?.unit==='lb'&&JSON.stringify([r.identity.exerciseId,r.identity.gymId,r.identity.equipmentInstanceId,r.identity.attachmentId,r.actual.unit])===scope);
+                        check(matching.length>0&&host.querySelector('[data-training-history]')?.dataset.historyAppliedEquipmentScope===scope&&same([...history.querySelectorAll('[data-history-matching-row]')].map(n=>n.dataset.historyMatchingRow),matching.map(r=>r.id)),'earned PR source highlights exact equipment sets');
+                    }
+                    await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
+                    await wait(()=>host.querySelector('main[data-rewrite-page="Home"]')?.getAttribute('aria-busy')==='false','return after saved source inspection');
+                    check(!host.querySelector('[data-workout-completion]')&&same(completed,await store.read()),'source inspection does not leave a stale PR announcement or mutate training');
+                    completionHistoryEvidence={...completionHistoryEvidence,actual:true,allRows:true,readOnly:true,noStaleAnnouncement:true,...(i===0?{savedWorkout:true}:{earnedPR:true,exactEquipment:true})};
+                }
             }finally{root.unmount();host.remove();}
             w=await store.read();await reopen();
         }
@@ -6714,6 +6732,7 @@ export async function runBrowserAutoCoachPilot(){
             await performFlex(index+2,date);
         check(setupWorkoutEvidence?.actualWorkout===true,'actual setup cue workout acceptance executed');
         libraryDoseEvidence.workoutSetup=setupWorkoutEvidence;
+        libraryDoseEvidence.completionHistory=completionHistoryEvidence;
         const bridgePlan=w.plans.find(p=>p.id==='browser-flex'),bridgeRecords=await controller.reviewPerformance();
         check(bridgePlan.weeks.every(v=>v.status==='completed'&&v.sessions[0].exercises[0].prescription.reps.join(',')==='10,15')&&
             same(w.finishedWorkouts.slice(0,-5),correctedBaseline.finishedWorkouts)&&

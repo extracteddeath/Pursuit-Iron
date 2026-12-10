@@ -1811,6 +1811,10 @@ try{
         const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
         assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,2);assert.equal(result.mixedEquipment,true);
         assert.equal(result.clockedWorkoutJourney,true);assert.equal(result.clockedPreview,true);assert.equal(result.restAlertRecovery,true);
+        const interior=result.M3E_INTERIOR_DELOAD_REMOVAL;
+        for(const field of ['actual','exactMapping','unchangedPrescriptions','canonicalRecipe','review','cancel','commit','undo','historyUnchanged','coldReplay'])assert.equal(interior?.[field],true,field);
+        assert.equal(interior.removedWeeks,1);assert.equal(interior.retainedWeeks,5);
+        console.log('M3E_INTERIOR_DELOAD_REMOVAL',JSON.stringify(interior));
         assert.equal(result.legacyUnchanged,true);
         for(const marker of ['M3E_EXACT_STOCK_STEPPERS','M3E_DURABLE_WORKOUT_DURATION','M3E_SCOPED_BLOCK_COMPARISON','M3E_PENDING_TARGET_EDIT']){
             assert.ok(result[marker]?.sourceUnchanged===true||marker==='M3E_DURABLE_WORKOUT_DURATION'&&result[marker]?.rowsUnchanged===true,marker);
@@ -1854,6 +1858,10 @@ try{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        await page.exposeFunction('prepareVerifiedOverviewStyles',async()=>{
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            return true;
+        });
         if(screenshotDir)await page.exposeFunction('captureVerifiedOverview',name=>capture(page,name).then(()=>true));
         const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
@@ -1877,7 +1885,7 @@ try{
         for(const field of ['actual','allRows','readOnly','noStaleAnnouncement','savedWorkout','earnedPR','exactEquipment'])assert.equal(completionHistory?.[field],true,field);
         console.log('M3E_COMPLETION_SOURCE_HISTORY',JSON.stringify(completionHistory));
         const overview=result.M3E_LIBRARY_PLANNED_DOSE.progressOverview;
-        for(const field of ['actual','exactDays','exactVolumeUnits','exactActuals','exactDuration','readOnly','dayHistory','improvementSource','exactEquipment','allRows','scopeRestored','scopeNavigation'])assert.equal(overview?.[field],true,field);
+        for(const field of ['actual','exactDays','exactVolumeUnits','exactActuals','exactDuration','readOnly','dayHistory','improvementSource','exactEquipment','allRows','scopeRestored','scopeNavigation','styledCalendar'])assert.equal(overview?.[field],true,field);
         assert.equal(overview.civilDays,28);assert.ok(overview.workouts>0&&overview.workingSets>0);
         if(screenshotDir)for(const name of ['verified-progress-week','verified-progress-consistency','verified-progress-improvements','verified-progress-improvement-source']){
             const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');

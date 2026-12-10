@@ -560,3 +560,28 @@ test('reviewed program name preserves exact recipe and rejects forged changes',a
     const saved=await restoreSavedConstruction(np,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
     assert.equal((await reviewPlanOperation(next,{...q,expectedWorkspaceRevision:next.revision,expectedPlanRevision:np.revision})).status,'operation_unchanged');
 });
+
+
+test('interior deload removal recompiles exact retained prescriptions and renumbers only future flexible weeks',async()=>{
+    const initial={...workspace(),activeWorkout:null},c=construction(),base=c.input.phases[0];
+    c.input.phases.push({...structuredClone(base),id:'recovery',phase:'recovery',weeks:1},{...structuredClone(base),id:'next',weeks:2});
+    const built=await reviewPlanOperation(initial,request(initial,'create_cycle',{construction:c,calendar:{},recordConstructionRecipe:true}));
+    assert.equal(built.status,'operation_review',JSON.stringify(built));
+    const w=(await accept(initial,built)).workspace,p=w.plans[0],before=structuredClone(w);
+    const q={operation:'remove_planned_deload',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,deload:{blockId:'recovery',reason:'Remove optional interior recovery'}};
+    const r=await reviewPlanOperation(w,q);assert.equal(r.status,'operation_review',JSON.stringify(r));
+    const next=r.proposal.plan;assert.deepEqual(next.weeks.slice(0,2),p.weeks.slice(0,2));
+    assert.deepEqual(next.weeks.slice(2).map(x=>[x.id,x.absoluteWeek,x.sessions]),p.weeks.slice(3).map((x,i)=>[x.id,i+3,x.sessions]));
+    assert.deepEqual(next.calendar.entries.map(e=>e.absoluteWeek),[1,2,3,4]);
+    assert.equal((await restoreSavedConstruction(next,EXERCISES)).status,'saved_construction_ready');
+    const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence');assert.deepEqual(w,before);
+    const shortened=applied.workspace,recipe=await restoreSavedConstruction(shortened.plans[0],EXERCISES);
+    for(const operation of ['optimize','refresh']){
+        const review=await reviewPlanOperation(shortened,edit(shortened,{operation,construction:recipe.construction}));
+        assert.equal(review.status,'operation_unchanged',JSON.stringify(review));
+    }
+    const tampered=structuredClone(r);tampered.proposal.plan.weeks[2].sessions[0].exercises[0].sets=1;tampered.approvalFingerprint=await fingerprint(tampered.proposal);
+    assert.equal((await accept(w,tampered)).reason,'DELOAD_REMOVAL_REVIEW_CHANGED');
+    const recorded=structuredClone(w);recorded.coachingReceipts=[{planId:p.id,weekId:p.weeks.at(-1).id}];assert.equal((await reviewPlanOperation(recorded,q)).reason,'DELOAD_REMOVAL_RECORDED_ACTIVITY');
+    const protectedW=structuredClone(w);protectedW.plans[0].weeks.at(-1).protectedSlotIds=['upper:extension'];assert.equal((await reviewPlanOperation(protectedW,q)).reason,'DELOAD_REMOVAL_PROTECTED_WORK');
+});

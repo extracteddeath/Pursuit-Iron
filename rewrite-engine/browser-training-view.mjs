@@ -4795,6 +4795,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         const weeks=v.plan.weeks.filter(w=>w.blockId===blockId);
         return {id:blockId,phase:weeks[0].phase,weeks};
     }):[];
+    const interiorRecoveryBlocks=v&&!v.plan.continuous&&!v.plan.archivedBlocks?.length&&!v.plan.peakEvent&&!v.plan.legacyPercentageMigration&&
+        !v.plan.trainingMaxBases?.length&&!v.plan.percentageRecalibrations?.length&&(!v.plan.calendar||v.plan.calendar.mode==='flexible')&&v.plan.constructionRecipe?
+        blocks.filter((b,i)=>i>0&&i<blocks.length-1&&b.phase==='recovery'&&v.plan.weeks.slice(v.plan.weeks.findIndex(w=>w.blockId===b.id)).every(w=>w.status==='planned')):[];
     const selectedBlock=blocks.find(b=>b.id===week?.blockId);
     const originalPlan=v&&page==='Plan'?projectOriginalPlan(v,name,sessionName,id=>planExerciseName(v.plan,id),phaseTitle,phasePurpose):null;
     const selectedVolume=useMemo(()=>page==='Plan'&&week?projectOriginalWeekVolume(week,planCustomCatalog(v.plan,EXERCISES)):null,[page,week,v?.plan?.customCatalogSnapshots]);
@@ -5144,6 +5147,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             action('Review final deload removal',()=>reviewSettings({kind:'remove_planned_deload',
                 deload:{blockId:lastPlanWeek.blockId,reason:'Athlete chose to remove the final deload'}}),
                 busy||!!active||!!visibleSettings,'tonal')),'deload'),
+        v&&managingProgram&&interiorRecoveryBlocks.length>0&&section('Interior deload',h('div',null,
+            h('p',null,'Review removing an unissued recovery block. Later weeks must reconstruct with identical prescriptions and valid predecessor audits. Strict dates and protected work are not changed.'),
+            interiorRecoveryBlocks.map(b=>action('Review deload removal · Week '+b.weeks[0].absoluteWeek,()=>reviewSettings({kind:'remove_planned_deload',
+                deload:{blockId:b.id,reason:'Athlete chose to remove an interior deload'}}),busy||!!active||!!visibleSettings,'tonal',{key:b.id,'data-interior-deload-block':b.id})))) ,
         v&&managingProgram&&hasPercentagePlan(v.plan)&&section('Percentage load basis',h(InitialPercentageBasisPanel,{
             key:v.plan.id+':'+v.plan.revision+':'+screen.workspaceRevision,plan:v.plan,busy:busy||!!active||!!visibleSettings,
             onLoad:after=>run(()=>session.readInitialPercentageOptions({workspaceRevision:screen.workspaceRevision}),after),
@@ -5196,7 +5203,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     if(result.status==='operation_review')setSettingsReview(result);
                     else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
                 });}})),
-        showSettingsReview&&visibleSettings&&section(workoutReviewPreferences?'Review workout permissions':prescriptionEditReview?'Review program prescription':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
+        showSettingsReview&&visibleSettings&&section(workoutReviewPreferences?'Review workout permissions':prescriptionEditReview?'Review program prescription':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?(visibleSettings.proposal.transition?.record?.interior?'Review interior deload removal':'Review final deload removal'):reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 prescriptionEditReview?'Only the reviewed unissued exercise changes. Recorded workouts and unrelated prescriptions are retained.':
                 visibleSettings.proposal.transition?.phaseSelection?'Review the new phase, its working sets, lift exposures and session capacity. Completed workouts stay unchanged.':
@@ -5487,8 +5494,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             visibleSettings.proposal.operation==='configure_future_intent'?h('div',{'data-future-intent-draft-review':true},
                 h('p',null,visibleSettings.proposal.transition.proposed?'Save this draft only. No current prescription or renewal is changed.':'Discard the saved draft. Current training is unchanged.'),
                 ...Object.entries(visibleSettings.proposal.transition.proposed?.proposed??{}).map(([key,n])=>h('p',{key},futureFieldLabel[key]+': '+futureValueText(visibleSettings.proposal.transition.proposed.before[key],key)+' → '+futureValueText(n,key)))):
-            removalReview?h('ul',null,visibleSettings.proposal.diff.map(d=>h('li',{key:d.weekId},
-                'Week '+d.absoluteWeek+' · '+d.previousSets+' → '+d.proposedSets+' working sets (removed)'))):
+            removalReview?h('div',null,h('ul',null,visibleSettings.proposal.diff.map(d=>h('li',{key:d.weekId},
+                'Week '+d.absoluteWeek+' · '+d.previousSets+' → '+d.proposedSets+' working sets (removed)'))),
+                visibleSettings.proposal.transition?.record?.interior&&h('div',{'data-interior-deload-mapping':true},
+                    h('p',null,'Later weeks have passed reconstruction with identical prescriptions. Their stable week IDs are retained; only their position changes.'),
+                    visibleSettings.proposal.transition.record.retainedWeekMapping.map(d=>h('p',{key:d.weekId,'data-deload-retained-week':d.weekId},'Week '+d.from+' → '+d.to+' · '+d.workingSets+' working sets retained')))):
             visibleSettings.proposal.operation==='configure_continuous'?
                 h('ul',null,Object.entries(visibleSettings.proposal.plan.continuous.permissions).map(([id,value])=>
                     h('li',{key:id},label(id)+': '+(value?'Allowed':'Not allowed')))):

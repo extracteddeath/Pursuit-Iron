@@ -1638,7 +1638,9 @@ export async function runBrowserWorkspacePilot(){
         const productive=deloadConstruction.input.phases[0];
         productive.minimumPreviousSetRatioPermille=0;
         productive.maximumPreviousSetRatioPermille=null;
-        deloadConstruction.input.phases.push({...structuredClone(productive),id:'recovery',phase:'recovery',weeks:1});
+        deloadConstruction.input.phases.push({...structuredClone(productive),id:'recovery',phase:'recovery',weeks:1},
+            {...structuredClone(productive),id:'post-recovery'},
+            {...structuredClone(productive),id:'final-recovery',phase:'recovery',weeks:1});
         const beforeDeloadCreate=await store.read();
         const deloadReview=await controller.reviewPlan({operation:'create_cycle',
             expectedWorkspaceRevision:beforeDeloadCreate.revision,targetPolicyVersion:'rewrite-v1',
@@ -1650,7 +1652,7 @@ export async function runBrowserWorkspacePilot(){
         check(deloadCreated.status==='transaction_committed',JSON.stringify(deloadCreated));
         let deloadBaseline=await store.read();
         const deloadPlan=deloadBaseline.plans.find(x=>x.id==='browser-deload-cycle');
-        check(deloadPlan?.weeks.length===3&&deloadPlan.weeks.at(-1).phase==='recovery','fixed cycle has terminal deload');
+        check(deloadPlan?.weeks.length===6&&deloadPlan.weeks[2].blockId==='recovery'&&deloadPlan.weeks.at(-1).blockId==='final-recovery','fixed cycle has interior and terminal deloads');
         const deloadSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>endSample,
             newId:()=> 'browser-deload-'+(++visualIds)});
         const selectedDeload=await deloadSession.select(deloadPlan.id);
@@ -1660,6 +1662,7 @@ export async function runBrowserWorkspacePilot(){
         check(deloadBaseline.selectedTrainingPlanId===deloadPlan.id&&
             same(beforeSelection.plans,deloadBaseline.plans)&&same(beforeSelection.finishedWorkouts,deloadBaseline.finishedWorkouts),
             'selection changes preference only before review');
+        let interiorDeloadEvidence=null;
         const deloadHost=document.createElement('div');document.body.append(deloadHost);
         const deloadRoot=createRoot(deloadHost);
         const deloadButton=text=>[...deloadHost.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
@@ -1691,7 +1694,7 @@ export async function runBrowserWorkspacePilot(){
                 same(removed.plans.filter(x=>x.id!==deloadPlan.id),deloadBaseline.plans.filter(x=>x.id!==deloadPlan.id)),
                 'removal retains productive weeks, other plans and actual workout evidence');
             const shortenedRecipe=await restoreSavedConstruction(shortened,EXERCISES);
-            check(shortenedRecipe.status==='saved_construction_ready'&&shortenedRecipe.construction.input.phases.length===1,
+            check(shortenedRecipe.status==='saved_construction_ready'&&shortenedRecipe.construction.input.phases.length===3,
                 'removed deload cannot silently return during reconstruction');
             check(!deloadButton('Review final deload removal'),'no duplicate removal action');
             (await waitDeload(()=>deloadButton('Undo last settings change'),'undo deload')).click();
@@ -1700,10 +1703,40 @@ export async function runBrowserWorkspacePilot(){
             check(same(restoredPlan.weeks,deloadPlan.weeks)&&same(restoredPlan.calendar,deloadPlan.calendar)&&
                 same(restoredPlan.constructionRecipe,deloadPlan.constructionRecipe)&&
                 same(restored.finishedWorkouts,deloadBaseline.finishedWorkouts),'undo restores exact weeks, calendar and construction recipe');
+            const interiorButton=()=>deloadHost.querySelector('[data-interior-deload-block="recovery"]:not(:disabled)');
+            const interiorPreview=async()=>{
+                (await waitDeload(interiorButton,'actual interior deload action')).click();
+                await waitDeload(()=>deloadHost.querySelector('[data-interior-deload-mapping]')&&deloadButton('Remove reviewed deload'),'actual interior reconstruction preview');
+                const mapped=[...deloadHost.querySelectorAll('[data-deload-retained-week]')];
+                const suffix=restoredPlan.weeks.slice(3);
+                check(same(mapped.map(n=>n.dataset.deloadRetainedWeek),suffix.map(w=>w.id))&&mapped.every((n,i)=>n.textContent.includes('Week '+suffix[i].absoluteWeek+' → '+(suffix[i].absoluteWeek-1)))&&
+                    deloadHost.textContent.includes('3 → 0 working sets (removed)')&&same(restored,await store.read()),'exact retained week mapping and read-only review');
+            };
+            await interiorPreview();
+            (await waitDeload(()=>deloadButton('Cancel review'),'cancel interior preview')).click();
+            await waitDeload(()=>interiorButton()&&!deloadHost.querySelector('[data-settings-review]'),'interior preview cancelled');
+            check(same(restored,await store.read()),'interior cancellation preserves workspace');
+            await interiorPreview();
+            (await waitDeload(()=>deloadButton('Remove reviewed deload'),'confirm reviewed interior removal')).click();
+            await waitDeload(()=>deloadButton('Undo last settings change')&&!deloadHost.querySelector('[data-settings-review]'),'interior committed');
+            const applied=await store.read(),p=applied.plans.find(x=>x.id===deloadPlan.id);
+            check(same(p.weeks.slice(0,2),restoredPlan.weeks.slice(0,2))&&same(p.weeks.slice(2).map(w=>[w.id,w.absoluteWeek,w.sessions]),restoredPlan.weeks.slice(3).map(w=>[w.id,w.absoluteWeek-1,w.sessions]))&&
+                p.weeks.every(w=>w.audit.status==='pass')&&!p.calendar.entries.some(e=>e.weekId===restoredPlan.weeks[2].id)&&
+                same(applied.finishedWorkouts,restored.finishedWorkouts)&&same(applied.coachingReceipts,restored.coachingReceipts)&&same(applied.plans.filter(x=>x.id!==p.id),restored.plans.filter(x=>x.id!==p.id)),
+                'interior removal preserves exact prescriptions, identities and recorded history');
+            const recipe=await restoreSavedConstruction(p,EXERCISES);
+            check(recipe.status==='saved_construction_ready'&&same(recipe.construction.input.phases.map(x=>x.id),['h','post-recovery','final-recovery'].map((id,i)=>i===0?productive.id:id)),'shortened exact construction recipe');
+            (await waitDeload(()=>deloadButton('Undo last settings change'),'undo interior removal')).click();
+            await waitDeload(()=>interiorButton()&&!deloadButton('Undo last settings change'),'interior removal undone');
+            const undone=await store.read(),again=undone.plans.find(x=>x.id===p.id);
+            check(same(again.weeks,restoredPlan.weeks)&&same(again.calendar,restoredPlan.calendar)&&same(again.constructionRecipe,restoredPlan.constructionRecipe)&&
+                same(undone.finishedWorkouts,restored.finishedWorkouts)&&same(undone.coachingReceipts,restored.coachingReceipts),'interior undo restores exact source and immutable history');
+            interiorDeloadEvidence={actual:true,removedWeeks:1,retainedWeeks:p.weeks.length,exactMapping:true,unchangedPrescriptions:true,canonicalRecipe:true,review:true,cancel:true,commit:true,undo:true,historyUnchanged:true};
         }finally{deloadRoot.unmount();deloadHost.remove();}
         const afterDeload=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(afterDeload,await store.read()),'deload undo survives cold reopen');
+        interiorDeloadEvidence.coldReplay=true;
         // Reuse the actual automatic builder recipe in the same persisted
         // workspace, which now has completed training and other saved plans.
         // The swap is not authorized by a synthetic template or fake audit.
@@ -5405,7 +5438,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,M3E_INITIAL_TOP_SET_CALIBRATION:mountedTopSetEvidence,M3E_NATIVE_531_WAVE_APPEND:nativeWaveAppendEvidence,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_PERCENTAGE_RECALIBRATION:percentageRecalibrationEvidence,M3E_PERCENTAGE_HARD_RECOVERY:percentageHardRecoveryEvidence,M3E_SHARED_PERCENTAGE_BASIS:sharedPercentageEvidence,M3E_SHARED_PERCENTAGE_RECOVERY:sharedRecoveryEvidence,M3E_PROTOCOL_RENEWAL:otherProtocolEvidence,M3E_PERCENTAGE_BUILDER:percentageBuilderEvidence,M3E_STAGED_PERCENTAGE_BUILDER:stagedPercentageBuilderEvidence,M3E_BUILDER_REVIEW_REFUSAL:builderRefusalEvidence,M3E_LINKED_PERCENTAGE_BUILDER:linkedBuilderEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,M3E_INITIAL_TOP_SET_CALIBRATION:mountedTopSetEvidence,M3E_NATIVE_531_WAVE_APPEND:nativeWaveAppendEvidence,M3E_PEAK_EVENT:peakEventEvidence,M3E_INITIAL_PERCENTAGE_BASIS:initialPercentageEvidence,M3E_INITIAL_PERCENTAGE_REBIND:percentageRebindEvidence,M3E_PERCENTAGE_ADVANCEMENT:percentageAdvanceEvidence,M3E_PERCENTAGE_RECALIBRATION:percentageRecalibrationEvidence,M3E_PERCENTAGE_HARD_RECOVERY:percentageHardRecoveryEvidence,M3E_SHARED_PERCENTAGE_BASIS:sharedPercentageEvidence,M3E_SHARED_PERCENTAGE_RECOVERY:sharedRecoveryEvidence,M3E_PROTOCOL_RENEWAL:otherProtocolEvidence,M3E_PERCENTAGE_BUILDER:percentageBuilderEvidence,M3E_STAGED_PERCENTAGE_BUILDER:stagedPercentageBuilderEvidence,M3E_BUILDER_REVIEW_REFUSAL:builderRefusalEvidence,M3E_LINKED_PERCENTAGE_BUILDER:linkedBuilderEvidence,M3E_SETTINGS_DIRECTORY_SEARCH:settingsSearchEvidence,M3E_INLINE_PLATE_STRIP:inlinePlateEvidence,M3E_PHYSICAL_PLATE_WORKOUT:physicalPlateEvidence,M3E_WORKOUT_WAKE_LOCK:wakeLockEvidence,M3E_REST_VIBRATION_PREFERENCE:restVibrationEvidence,M3E_PROGRAM_LIBRARY_FILTERS:programLibraryEvidence,M3E_PROGRAM_NAME:programNameEvidence,M3E_BUILDER_STRICT_SCHEDULE:strictCreationEvidence,M3E_MANUAL_PROGRAM_REST:restEditEvidence,M3E_MANUAL_PROGRAM_PRESCRIPTION:manualPrescriptionEvidence,M3E_PROGRAM_PROGRESSION_METHOD:progressionMethodEvidence,M3E_WORKOUT_REVIEW_PERMISSIONS:workoutPermissionsEvidence,M3E_LIVE_EXERCISE_ADDITION:liveAdditionEvidence,M3E_CUSTOM_EXERCISE_EXECUTION:customAdditionEvidence,M3E_PLANNED_CUSTOM_AUTOMATIC_REPLACEMENT:personalEvidence,M3E_MANUAL_WARMUP_EDIT:manualWarmupEvidence,M3E_MANUAL_PROGRAM_ORDER:orderEvidence,M3E_PENDING_TARGET_EDIT:pendingEditEvidence,M3E_EXACT_STOCK_STEPPERS:stockStepperEvidence,M3E_DURABLE_WORKOUT_DURATION:durationEvidence,M3E_SCOPED_BLOCK_COMPARISON:scopeComparisonEvidence,automaticSwapEvidence:autoSwapEvidence,M3E_SCOPED_RECONSTRUCTION:scopedReconstructionEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,M3E_INTERIOR_DELOAD_REMOVAL:interiorDeloadEvidence,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,M3E_PROGRAM_SHARE_FILE:shareFileEvidence,M3E_LEGACY_MAPPED_IMPORT:mappedImportEvidence,bodyMeasurementJournal:true,M3E_PROFILE_OBSERVATION_CHART:profileObservationChartEvidence,M3E_HISTORY_RECEIPT_REPAIR:receiptRepairEvidence,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
@@ -6353,6 +6386,18 @@ export async function runBrowserAutoCoachPilot(){
                     Number(actualOverview.querySelector('[data-overview-reps]').dataset.overviewReps)===overview.week.totalReps,'weekly actual working sets and reps');
                 check(['lb','kg'].every(unit=>overview.week.loadVolumeByUnit[unit]===actualSets.filter(r=>r.actual.unit===unit).reduce((a,r)=>a+r.actual.load*r.actual.reps,0)&&Number(actualOverview.querySelector('[data-overview-volume-unit="'+unit+'"]').dataset.overviewVolume)===overview.week.loadVolumeByUnit[unit])&&same(after,await store.read()),'separate recorded units and immutable workspace');
                 check(Number(actualOverview.querySelector('[data-overview-duration-ms]').dataset.overviewDurationMs)===overview.week.durationMs&&Number(actualOverview.querySelector('[data-overview-improvement-count]').dataset.overviewImprovementCount)===overview.improvementCount,'exact timer and improvement projection');
+                // Reproduce installed root, palette and styles before visual acceptance.
+                check(!document.getElementById('root'),'isolated overview root');
+                host.id='root';
+                const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
+                applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
+                if(typeof window.prepareVerifiedOverviewStyles==='function')await window.prepareVerifiedOverviewStyles();
+                else for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await new Promise((resolve,reject)=>{const link=document.createElement('link');link.rel='stylesheet';link.href=url;link.onload=resolve;link.onerror=reject;document.head.append(link);});
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const activityGrid=actualOverview.querySelector('.wpb-verified-activity-grid');
+                check(getComputedStyle(activityGrid).display==='grid'&&getComputedStyle(activityGrid).gridTemplateColumns.split(' ').length===7&&
+                    [...activityGrid.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=47.5)&&
+                    getComputedStyle(document.documentElement).getPropertyValue('--wpb-theme-bg').trim(),'actual styled seven-column calendar and touch targets');
                 const captureOverview=async(name,node)=>{
                     if(typeof window.captureVerifiedOverview!=='function')return;
                     node.scrollIntoView({block:'start'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -6390,7 +6435,7 @@ export async function runBrowserAutoCoachPilot(){
                 const select=await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)'),'return to Progress scope control');
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,flexScope);select.dispatchEvent(new Event('change',{bubbles:true}));
                 await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)')?.value===flexScope&&host.querySelector('[data-performance-metric]'),'original scope restored for later acceptance');
-                libraryDoseEvidence.progressOverview={actual:true,civilDays:28,workouts:overview.week.workouts,workingSets:overview.week.workingSets,exactDays:true,exactVolumeUnits:true,exactActuals:true,exactDuration:true,readOnly:true,dayHistory:true,improvementSource:true,exactEquipment:true,allRows:true,scopeRestored:true,scopeNavigation:true};
+                libraryDoseEvidence.progressOverview={actual:true,civilDays:28,workouts:overview.week.workouts,workingSets:overview.week.workingSets,exactDays:true,exactVolumeUnits:true,exactActuals:true,exactDuration:true,readOnly:true,dayHistory:true,improvementSource:true,exactEquipment:true,allRows:true,scopeRestored:true,scopeNavigation:true,styledCalendar:true};
                 const recentScopes=await controller.readPerformanceDashboard({scope:flexScope});
                 check(recentScopes.status==='performance_dashboard_ready'&&recentScopes.scopes.every(s=>Number.isSafeInteger(s.lastVerifiedAt)),'verified scope recency projection');
                 const orderedIds=[...recentScopes.scopes].sort((a,b)=>b.lastVerifiedAt-a.lastVerifiedAt||a.id.localeCompare(b.id)).map(s=>s.id);

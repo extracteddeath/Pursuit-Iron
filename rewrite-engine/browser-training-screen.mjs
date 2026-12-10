@@ -159,7 +159,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }else if(kind==='remove_planned_deload'){
                 if(typeof deload?.blockId!=='string'||typeof deload?.reason!=='string'||!deload.reason.trim())
                     return refuse('EXPLICIT_DELOAD_REMOVAL_REQUIRED');
-                request={...request,operation:'remove_planned_deload',deload:structuredClone(deload)};
+                request={...request,operation:'remove_planned_deload',catalog:EXERCISES,deload:structuredClone(deload)};
             }else if(kind==='configure_phase_strategy'){
                 request={...request,operation:'configure_phase_strategy',asOf:clock().wallMs,phaseStrategy:structuredClone(phaseStrategy)};
             }else if(kind==='rename_program'){

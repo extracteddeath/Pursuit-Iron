@@ -2089,7 +2089,61 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(!q||!key(q.blockId)||typeof q.reason!=='string'||!q.reason.trim()||q.reason.length>160)
                 return fail('EXPLICIT_DELOAD_REMOVAL_REQUIRED');
             const first=source.weeks.findIndex(w=>w.blockId===q.blockId);
-            if(first<=0||source.weeks.slice(first).some(w=>w.blockId!==q.blockId||w.phase!=='recovery'))
+            if(first<=0||source.weeks[first].phase!=='recovery')return fail('TERMINAL_RECOVERY_BLOCK_REQUIRED');
+            const end=source.weeks.findIndex((w,i)=>i>first&&w.blockId!==q.blockId);
+            if(end!==-1){
+                // First safe interior slice: exact native recipe, flexible
+                // dates, no protected or recorded work in the affected suffix.
+                // Recompile the entire shortened cycle and require byte-exact
+                // retained prescriptions; never bypass predecessor audits.
+                if(source.calendar&&source.calendar.mode!=='flexible')return fail('INTERIOR_DELOAD_STRICT_SCHEDULE_REVIEW_REQUIRED');
+                const affected=source.weeks.slice(first),removed=source.weeks.slice(first,end),ids=new Set(removed.map(w=>w.id));
+                const affectedIds=new Set(affected.map(w=>w.id));
+                if(affected.some(w=>w.status!=='planned'||protectedSlots(w).length||w.coachRecoveryDecision||w.coachPhaseDecision||
+                    w.volumeExperiment||w.volumeExperimentResolution||w.exerciseSwapSelections?.length||w.reviewedPairEdit||w.reviewedExerciseOrder||
+                    w.sessions.some(s=>s.exercises.some(e=>manual(e)||e.prescription?.percentageProtocol||e.prescription?.legacyPercentageReference||
+                        e.prescription?.legacyAdvancedProgression||e.prescription?.advancedTechnique||e.prescription?.strengthScheme||e.prescription?.straightCurve))))
+                    return fail('DELOAD_REMOVAL_PROTECTED_WORK');
+                if((workspace.finishedWorkouts??[]).some(w=>w.issuance?.planId===source.id&&affectedIds.has(w.issuance.weekId))||
+                    (workspace.coachingReceipts??[]).some(r=>r.planId===source.id&&affectedIds.has(r.weekId))||
+                    (workspace.history??[]).some(r=>r.planId===source.id&&affectedIds.has(r.weekId))||
+                    source.calendar?.entries.some(e=>affectedIds.has(e.weekId)&&(e.status!=='planned'||e.recoveredSkips?.length)))
+                    return fail('DELOAD_REMOVAL_RECORDED_ACTIVITY');
+                const saved=await restoreSavedConstruction(source,request.catalog);
+                if(saved.status!=='saved_construction_ready')return fail('INTERIOR_DELOAD_VERIFIED_RECIPE_REQUIRED',saved);
+                const c=saved.construction,phases=c.input.phases;
+                const keys=phases?.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1]));
+                if(keys?.length!==source.weeks.length||source.weeks.some((w,i)=>!same([w.blockId,w.phase,w.weekInBlock],keys[i]))||
+                    phases.filter(p=>p.id===q.blockId&&p.phase==='recovery'&&p.weeks===removed.length).length!==1)
+                    return fail('INTERIOR_DELOAD_EXACT_PHASE_MAPPING_REQUIRED');
+                const input={...c.input,phases:phases.filter(p=>p.id!==q.blockId)};
+                const rebuilt=c.kind==='automatic'?planAutomaticCycle(input):planCycle(input);
+                const retained=source.weeks.filter(w=>!ids.has(w.id)),generated=rebuilt.proposal?.weeks;
+                if(rebuilt.status!=='cycle_constructed_for_review'||generated?.length!==retained.length)
+                    return fail('INTERIOR_DELOAD_RECONSTRUCTION_UNRESOLVED',rebuilt);
+                for(const [i,w] of retained.entries()){
+                    const g=generated[i];
+                    if(g.audit?.status!=='pass'||g.prescriptionStatus!=='prescribed_for_review'||
+                        !same({...executable(w),absoluteWeek:i+1},executable(g))||
+                        !same(w.constructionLimits??null,g.constructionLimits??null))
+                        return fail('INTERIOR_DELOAD_PRODUCTIVE_CHANGE_REVIEW_REQUIRED',{weekId:w.id,absoluteWeek:w.absoluteWeek});
+                    if(i<first&&!same(w.audit,g.audit))return fail('INTERIOR_DELOAD_PREFIX_AUDIT_CHANGED',w.id);
+                }
+                const next={...structuredClone(source),revision:source.revision+1,weeks:retained.map((w,i)=>i<first?structuredClone(w):
+                    {...structuredClone(w),absoluteWeek:i+1,audit:structuredClone(generated[i].audit)})};
+                const newOrdinal=new Map(next.weeks.map(w=>[w.id,w.absoluteWeek]));
+                if(next.calendar)next.calendar.entries=next.calendar.entries.filter(e=>!ids.has(e.weekId)).map(e=>({...e,absoluteWeek:newOrdinal.get(e.weekId)}));
+                const moved=retained.slice(first).map(w=>({weekId:w.id,from:w.absoluteWeek,to:newOrdinal.get(w.id),workingSets:w.audit.workingSets}));
+                const record={policyVersion:'manual-deload-removal-v1',reason:q.reason.trim(),blockId:q.blockId,removedWeekIds:[...ids],sourceRevision:source.revision,
+                    interior:true,retainedWeekMapping:moved,sourceRecipeFingerprint:await fingerprint(source.constructionRecipe)};
+                next.deloadRemovalHistory=[...structuredClone(source.deloadRemovalHistory??[]),record];
+                next.constructionRecipe=await captureConstructionRecipe(next,{...c,input});
+                if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
+                    return fail('DELOAD_REMOVAL_CALENDAR_OR_HISTORY_CONFLICT');
+                return envelopeReview(workspace,request,source,next,removed.map(w=>({kind:'remove_planned_deload',weekId:w.id,absoluteWeek:w.absoluteWeek,
+                    previousSets:w.audit.workingSets,proposedSets:0})),null,{deloadRemovalRequest:structuredClone(request),record});
+            }
+            if(source.weeks.slice(first).some(w=>w.blockId!==q.blockId||w.phase!=='recovery'))
                 return fail('TERMINAL_RECOVERY_BLOCK_REQUIRED');
             const removed=source.weeks.slice(first),ids=new Set(removed.map(w=>w.id));
             if(removed.some(w=>w.status!=='planned'||protectedSlots(w).length||

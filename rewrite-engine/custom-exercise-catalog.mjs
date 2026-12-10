@@ -20,6 +20,19 @@ export function validLiveCustomSnapshot(s,id){
         e?.id===id&&e.name===d.name&&e.custom===true&&e.flags?.barbell===false&&e.flags?.bodyweight===false&&
         typeof e.movementFamily==='string'&&Array.isArray(e.equipment)&&!!e.muscles&&typeof e.muscles==='object';
 }
+// Freestyle initially supports explicitly mapped, loaded isolation movements.
+export function validFreestyleCustomSnapshot(snapshot,id){
+    if(!validLiveCustomSnapshot(snapshot,id)||snapshot.entry.flags?.compound!==false)return false;
+    const base=EXERCISES.find(e=>e.id===snapshot.definition.baseExerciseId);
+    return !!base&&base.flags?.compound===false&&base.flags?.barbell===false&&base.flags?.bodyweight===false&&
+        JSON.stringify(snapshot.entry)===JSON.stringify({...base,id,name:snapshot.definition.name,custom:true});
+}
+export function freestyleCatalogEntry(workspace,id){
+    const canonical=EXERCISES.find(e=>e.id===id);
+    if(canonical)return {entry:canonical};
+    const customCatalog=(liveCustomExerciseSnapshots(workspace)??[]).find(s=>s.entry.id===id);
+    return validFreestyleCustomSnapshot(customCatalog,id)?{entry:customCatalog.entry,customCatalog}:null;
+}
 export function mergeHistoricalCustomCatalog(canonical,workouts){
     const catalog=[...canonical],seen=new Map(catalog.map(e=>[e.id,e]));
     const doseShape=e=>({movementFamily:e.movementFamily,legacyPart:e.legacyPart,legacySubregion:e.legacySubregion,muscles:e.muscles});

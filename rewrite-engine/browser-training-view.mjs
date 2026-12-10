@@ -105,6 +105,7 @@ function RewriteHomeWeek({view,onOpenPlan}){
 function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,onCancel,onRoutineReview,onRoutineAccept,onRoutineCancel,onClose,onGyms}){
     const [choices,setChoices]=useState([]),[selected,setSelected]=useState(''),[source,setSource]=useState(''),[routineName,setRoutineName]=useState('');
     const options=dashboard.options??[],routines=dashboard.routines??[],sources=dashboard.sources??[];
+    const displayName=id=>review?.state?.issuance?.exercises?.find(e=>e.identity.exerciseId===id)?.customCatalog?.entry.name??options.find(o=>o.exerciseId===id)?.name??exerciseName(id);
     const gyms=[...new Map(options.map(o=>[o.gymId,o.gymLabel])).entries()];
     const [emptyGym,setEmptyGym]=useState(''),chosenEmptyGym=emptyGym||gyms[0]?.[0]||'';
     const option=selected===''?null:options[Number(selected)];
@@ -121,7 +122,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
     const rowText=q=>{
         const describe=t=>(t.load===0?'Bodyweight (0 added '+t.unit+')':t.load+' '+t.unit)+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s rest';
         const descriptions=q.targets.map(describe),same=descriptions.every(v=>v===descriptions[0]);
-        return exerciseName(q.exerciseId)+' · '+q.targets.length+' '+(q.targets.length===1?'set':'sets')+' · '+
+        return displayName(q.exerciseId)+' · '+q.targets.length+' '+(q.targets.length===1?'set':'sets')+' · '+
             (same?descriptions[0]:descriptions.map((v,i)=>'Set '+(i+1)+': '+v).join('; '));
     };
     const sourceEntry=sources.find(s=>s.workoutId===source);
@@ -151,7 +152,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
         h('div',null,
             h('h3',null,'New workout'),
             choices.length>0&&h('ul',{'data-freestyle-draft':true},choices.map((q,i)=>h('li',{key:i},rowText(q),
-                action('Remove exercise',()=>setChoices(old=>old.filter((_,j)=>j!==i)),busy,'text',{'aria-label':'Remove '+exerciseName(q.exerciseId)+' from draft'})))),
+                action('Remove exercise',()=>setChoices(old=>old.filter((_,j)=>j!==i)),busy,'text',{'aria-label':'Remove '+displayName(q.exerciseId)+' from draft'})))),
             !options.length?h('div',null,h('p',null,'Register an exercise and available loads in your gym before starting.'),action('Set up gym',onGyms,busy,'tonal')):
             h('div',null,
                 h('label',null,'Exercise and equipment',h(UiField,{as:'select',value:selected,disabled:busy,'data-freestyle-exercise':true,onChange:e=>setSelected(e.target.value)},
@@ -172,7 +173,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             routines.map(r=>h('div',{key:r.routineId,className:'wpb-freestyle-routine','data-freestyle-routine':r.routineId},h('strong',null,r.name),
                 h('p',null,r.choices.length+' '+(r.choices.length===1?'exercise':'exercises')+' · '+r.choices.reduce((n,q)=>n+q.targets.length,0)+' sets'),
                 action('Review routine workout',()=>onReview({routineId:r.routineId}),busy,'tonal',{'data-freestyle-reuse':r.routineId}),
-                action('Review progression',()=>onReview({routineId:r.routineId,progression:true}),busy,'tonal',{'data-freestyle-progress-routine':r.routineId}),
+                r.choices.some(q=>q.exerciseId.startsWith('custom:'))?h('p',null,'Custom exercises: use authored routine targets. Automatic progression is not available yet.'):action('Review progression',()=>onReview({routineId:r.routineId,progression:true}),busy,'tonal',{'data-freestyle-progress-routine':r.routineId}),
                 action('Remove routine',()=>onRoutineReview({action:'remove',routineId:r.routineId,saveOperationId:r.saveOperationId}),busy,'text',{'data-freestyle-remove':r.routineId}))),
             sources.length>0&&h('form',{'data-freestyle-save-form':true,onSubmit:e=>{e.preventDefault();if(sourceEntry&&routineName.trim())onRoutineReview({action:'save',sourceWorkoutId:sourceEntry.workoutId,sourceRevision:sourceEntry.revision,name:routineName.trim()});}},
                 h('h3',null,'Save a completed workout'),

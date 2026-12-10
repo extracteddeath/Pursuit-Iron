@@ -1,5 +1,5 @@
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
-import {validLiveCustomSnapshot} from './custom-exercise-catalog.mjs';
+import {validLiveCustomSnapshot,validFreestyleCustomSnapshot} from './custom-exercise-catalog.mjs';
 import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmentSwitches,equipmentActualDependency} from './equipment-switch.mjs';
 import {timerIdentity,restRemainingMs,projectWorkoutDuration} from './workout-clock.mjs';
 import {validateIssuedPercentage} from './percentage-prescription.mjs';
@@ -59,11 +59,13 @@ export function validFreestyleIssuance(input){
     const slots=new Set(),gyms=new Set();
     for(const [i,e] of input.exercises.entries()){
         const binding=f.inventory[i];
-        if(!e||Object.keys(e).sort().join(',')!=='identity,role,targets,unit'||!validIdentity(e.identity)||
+        if(!e||Object.keys(e).sort().join(',')!==(e.customCatalog?'customCatalog,identity,role,targets,unit':'identity,role,targets,unit')||!validIdentity(e.identity)||
             Object.keys(e.identity).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,slotId'||
             slots.has(e.identity.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)||
             !binding||Object.keys(binding).sort().join(',')!=='inventory,slotId'||binding.slotId!==e.identity.slotId||
             !Array.isArray(e.targets)||!int(e.targets.length,1,20))return false;
+        const entry=e.identity.exerciseId.startsWith('custom:')?(validFreestyleCustomSnapshot(e.customCatalog,e.identity.exerciseId)?e.customCatalog.entry:null):EXERCISES.find(x=>x.id===e.identity.exerciseId);
+        if(!entry||typeof entry.flags?.compound!=='boolean'||(!e.identity.exerciseId.startsWith('custom:')&&e.customCatalog!==undefined)||e.role!==(entry.flags.compound?'hypertrophy_compound':'hypertrophy_isolation')||progression&&e.customCatalog)return false;
         slots.add(e.identity.slotId);gyms.add(e.identity.gymId);
         const stock=freestyleStockInventory(e.identity.exerciseId,binding.inventory);
         if(stock.status!=='inventory_ready'||stock.unit!==e.unit||
@@ -463,7 +465,7 @@ function reviewFreestyleRuntimeAddition(state,r){
         r.audit?.beforeSets!==state.rows.filter(x=>x.kind==='working').length||r.audit.afterSets!==r.audit.beforeSets+q.sets)
         return refuse('INVALID_FREESTYLE_LIVE_ADDITION');
     const targets=Array.from({length:q.sets},()=>({load:q.load,reps:q.reps,rir:q.rir,restSeconds:q.restSeconds,unit:q.unit,kind:'working',owner:'manual'}));
-    const exercise={identity:structuredClone(i),unit:q.unit,role:r.role,targets};
+    const exercise={identity:structuredClone(i),unit:q.unit,role:r.role,targets,...(r.customCatalog?{customCatalog:structuredClone(r.customCatalog)}:{})};
     const probe={workoutId:state.workoutId,planRevision:'freestyle-v1',issuedAt:state.issuedAt,
         freestyle:{schemaVersion:1,kind:'authored_unscheduled',inventory:[{slotId:i.slotId,inventory:r.inventory}]},exercises:[exercise]};
     if(!validFreestyleIssuance(probe))return refuse('INVALID_FREESTYLE_LIVE_ADDITION');

@@ -38,7 +38,7 @@ import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout,workoutExerciseBySlot,workoutReceipts,freestyleStockInventory} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
-import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
@@ -466,11 +466,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async readFreestyleDashboard(){
             const w=await store.read(),r=readFreestyleRoutines(w);
             if(r.status!=='freestyle_routines_ready')return r;
-            const registry=readGymRegistry(w),{EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const registry=readGymRegistry(w);
             const options=[];
             if(registry.status==='gym_registry_ready')for(const gym of registry.registry.gyms.filter(g=>g.active)){
                 for(const m of gym.movements){
-                    const ex=EXERCISES.find(e=>e.id===m.exerciseId);
+                    const ex=freestyleCatalogEntry(w,m.exerciseId)?.entry;
                     if(!ex||typeof ex.flags?.compound!=='boolean')continue;
                     for(const v of m.variants.filter(v=>v.active))for(const attachmentId of v.attachments){
                         const identity={exerciseId:ex.id,slotId:'freestyle-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId};

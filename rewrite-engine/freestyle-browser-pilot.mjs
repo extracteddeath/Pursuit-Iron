@@ -794,6 +794,49 @@ export async function runFreestyleBrowserPilot(){
         const bodyExtraLabel=bodyExtraHistory.querySelector('[data-history-extra-work="supplemental"]');
         check(bodyExtraHistory.querySelectorAll('[data-history-row]').length===6&&bodyExtraLabel&&bodyExtraHistory.textContent.includes('Actual: 0 lb · 11 reps'),'exact six actual rows and bodyweight extra History');
         bodyExtraLabel.scrollIntoView({block:'center',behavior:'instant'});await capture('freestyle-bodyweight-extra-history');
+        // Custom definition and exact stock registration through the existing
+        // reviewed profile and gym authorities, then actual mounted Freestyle.
+        const customId='custom:freestyle-curl',customName='Personal Freestyle Curl';
+        const customBefore=await store.read();
+        const customDefinition={exerciseId:customId,name:customName,baseExerciseId:'cable_curl',notes:'Exact rope setup',archived:false};
+        const customProfile=await controller.reviewProfileChange({workspaceRevision:customBefore.revision,id:'free-custom-definition',at:clock().wallMs,type:'custom_exercise',value:customDefinition,previousEventId:null});
+        check(customProfile.status==='profile_change_review','custom definition review '+JSON.stringify(customProfile));
+        check((await controller.saveProfileEvent(customProfile.proposal.request)).status==='profile_event_ready','custom definition persisted');
+        const customGymState=await controller.readGyms(),customGyms=structuredClone(customGymState.registry.gyms);
+        customGyms.find(g=>g.id==='free-gym').movements.push({exerciseId:customId,defaultId:'custom-rope',variants:[{id:'custom-rope',label:'Personal rope',stockId:'cable-stock',active:true,attachments:['rope'],defaultAttachmentId:'rope'}]});
+        const customGymRequest={operationId:'free-custom-register',expectedWorkspaceRevision:(await store.read()).revision,expectedRegistryRevision:customGymState.registry.revision,gyms:customGyms,defaultGymId:customGymState.registry.defaultGymId};
+        const customGymReview=await controller.reviewGyms(customGymRequest);
+        check(customGymReview.status==='gym_registry_review','custom exact gym review');
+        check((await controller.saveGyms({request:customGymRequest,review:customGymReview,approval:{accepted:true,fingerprint:customGymReview.approvalFingerprint}})).status==='gym_registry_update_ready','custom gym registration');
+        unmount();store.close();await open();mount();await idle();
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const customBase=await store.read(),customSelect=await wait(()=>host.querySelector('[data-freestyle-exercise]'),'custom Freestyle picker');
+        const customIndex=[...customSelect.options].find(o=>o.textContent.includes(customName)&&o.textContent.includes('Personal rope'))?.value;
+        check(customIndex!==undefined,'exact named personal equipment option');field(customSelect,customIndex);
+        const customForm=await wait(()=>host.querySelector('[data-freestyle-exercise-form]'),'custom authored form');
+        customForm.elements.sets.value='2';customForm.elements.load.value='30';customForm.elements.reps.value='10';customForm.elements.rir.value='2';customForm.elements.rest.value='90';customForm.requestSubmit();
+        await wait(()=>host.querySelector('[data-freestyle-draft]'),'custom authored draft');
+        await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'custom start review');await idle();
+        check(host.querySelector('[data-freestyle-start-review]').textContent.includes(customName)&&same(customBase,await store.read()),'custom review named and immutable');
+        await capture('freestyle-custom-review');
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'custom logger');await idle();
+        const customActive=await store.read(),customIssued=customActive.activeWorkout.issuance.exercises[0];
+        check(customIssued.customCatalog.entry.name===customName&&customIssued.customCatalog.definition.eventId==='free-custom-definition'&&customActive.activeWorkout.rows.every(r=>r.identity.exerciseId===customId&&r.issuedTarget.load===30),'exact custom snapshot and issued targets');
+        check(host.querySelector('[data-workout-exercise-heading]').textContent.includes(customName),'custom logger title');
+        await capture('freestyle-custom-logger');
+        const {issueWorkout:issueCustomProbe}=await import('./session-runtime.mjs');
+        const forgedCustom=structuredClone(customActive.activeWorkout.issuance);
+        forgedCustom.exercises[0].customCatalog.entry.flags.compound=true;
+        check(issueCustomProbe(forgedCustom).status!=='session_ready','altered custom snapshot refused');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'custom cold active');await idle();
+        check(same(customActive,await store.read()),'exact custom active replay');
+        await logOne();await logOne();const customDone=await finish(),customWorkoutId=customDone.finishedWorkouts.at(-1).workoutId;
+        check(customDone.coachingReceipts.some(r=>r.workoutId===customWorkoutId&&r.identity.exerciseId===customId&&r.sets.length===2&&r.sets.every(t=>t.load===30&&t.reps===11))&&same(customDone.finishedWorkouts.slice(0,-1),customBase.finishedWorkouts)&&same(customDone.plans,customBase.plans),'exact custom actuals and unchanged predecessors');
+        await click('[data-workout-completion-history]');await wait(()=>host.querySelector('[data-history-workout="'+customWorkoutId+'"]'),'custom History');await idle();
+        const customHistory=host.querySelector('[data-history-workout="'+customWorkoutId+'"]');customHistory.querySelector('[data-history-recorded-rows]').open=true;
+        check(customHistory.textContent.includes(customName)&&customHistory.querySelectorAll('[data-history-row]').length===2,'custom historical name and rows');
+        customHistory.querySelector('[data-history-row]').scrollIntoView({block:'center',behavior:'instant'});await capture('freestyle-custom-history');
         const bodyweightLiveEvidence={actual:true,exactStock:true,mixedRefused:true,additionCancel:true,additionCommit:true,baseRowsPreserved:true,extraReview:true,extraCancel:true,pendingRemoval:true,coldReplay:true,duplicateRefused:true,separateReceipts:true,routineSource:true,history:true,immutablePriorActuals:true,immutablePlan:true,baseSets:5,actualSets:6,load:0};
         const bodyweightEvidence={actual:true,exactZeroStock:true,mixedRefused:true,loadedZeroRefused:true,positiveRefused:true,originalLogger:true,coldActiveReplay:true,exactReceipts:true,history:true,routine:true,repOnly:true,approvedProgression:true,durableProof:true,immutablePriorActuals:true,immutablePlan:true,coldReplay:true,actualEncryptedRestore:true,restoredContinuity:true,load:0,initialReps:10,issuedReps:11,actualReps:12};
         const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,

@@ -29,7 +29,7 @@ import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier} from './technique-runtime.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
@@ -138,15 +138,14 @@ function compileFreestyleChoices(workspace,choices){
     if(journal.status!=='injury_journal_ready'||journal.active.length)
         return fail('FREESTYLE_INJURY_REVIEW_REQUIRED');
     const exercises=[],inventory=[],slots=new Set(),gymIds=new Set();
-    const catalog=new Map(EXERCISES.map(e=>[e.id,e]));
     for(const q of choices){
         if(!q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,slotId,targets'||
             !['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(q[k]))||
             slots.has(q.slotId)||!Array.isArray(q.targets)||!int(q.targets.length,1,20))
             return fail('EXACT_FREESTYLE_EXERCISE_REQUIRED');
-        const ex=catalog.get(q.exerciseId);
-        // Catalog ordinary movements only. Bodyweight requires an explicit
-        // zero-only registered inventory; custom and advanced remain fenced.
+        const mapped=freestyleCatalogEntry(workspace,q.exerciseId),ex=mapped?.entry;
+        // Exact canonical or explicitly mapped personal isolation movement.
+        // Bodyweight continues to require zero-only registered stock.
         if(!ex||typeof ex.flags?.compound!=='boolean')
             return fail('FREESTYLE_MOVEMENT_REVIEW_REQUIRED');
         slots.add(q.slotId);gymIds.add(q.gymId);
@@ -161,7 +160,7 @@ function compileFreestyleChoices(workspace,choices){
                 return fail('FREESTYLE_INVALID_TARGET_OR_STOCK');
             targets.push({load:t.load,reps:t.reps,rir:t.rir,restSeconds:t.restSeconds,unit:t.unit,kind:'working',owner:'manual'});
         }
-        exercises.push({identity,unit:stock.unit,role:ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation',targets});
+        exercises.push({identity,unit:stock.unit,role:ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation',targets,...(mapped.customCatalog?{customCatalog:structuredClone(mapped.customCatalog)}:{})});
         inventory.push({slotId:q.slotId,inventory:structuredClone(b.binding.inventory)});
     }
     if(gymIds.size!==1)return fail('FREESTYLE_SINGLE_GYM_REQUIRED');
@@ -190,7 +189,7 @@ export function reviewFreestyleIssuance(workspace,request){
         if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('FREESTYLE_INJURY_REVIEW_REQUIRED');
         const gym=registry.status==='gym_registry_ready'&&registry.registry.gyms.find(g=>g.active&&g.id===request.emptyGymId);
         if(!gym||!gym.movements.some(m=>{
-            const ex=EXERCISES.find(e=>e.id===m.exerciseId);
+            const ex=freestyleCatalogEntry(workspace,m.exerciseId)?.entry;
             return ex&&typeof ex.flags?.compound==='boolean'&&m.variants.some(v=>v.active&&v.attachments.some(attachmentId=>{
                 const b=reviewGymBinding(workspace,{exerciseId:m.exerciseId,slotId:'freestyle-empty-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId});
                 const stock=b.status==='gym_binding_ready'?freestyleStockInventory(ex.id,b.binding.inventory):null;
@@ -395,6 +394,7 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
     if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
     const compiled=compileFreestyleChoices(workspace,routine.choices);
     if(compiled.status!=='freestyle_choices_ready')return compiled;
+    if(compiled.exercises.some(e=>e.customCatalog))return fail('FREESTYLE_CUSTOM_PROGRESSION_REQUIRES_REVIEW');
     const scope=(r,q)=>['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r?.identity?.[k]===q[k]);
     const targetView=t=>Object.fromEntries(['load','unit','reps','rir','restSeconds'].map(k=>[k,t[k]]));
     const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -1165,7 +1165,7 @@ function freestyleLiveContext(workspace,request){
     if(!gym||workoutExercises(state).length>=30)return fail('FREESTYLE_ADDITION_SCOPE_REFUSED');
     const used=new Set(workoutExercises(state).map(e=>e.identity.exerciseId)),options=[];
     for(const m of gym.movements){
-        const ex=EXERCISES.find(e=>e.id===m.exerciseId);
+        const ex=freestyleCatalogEntry(workspace,m.exerciseId)?.entry;
         if(!ex||typeof ex.flags?.compound!=='boolean'||used.has(ex.id))continue;
         for(const v of m.variants.filter(v=>v.active)){
             for(const attachmentId of v.attachments){
@@ -1195,7 +1195,7 @@ function reviewFreestyleLiveAddition(workspace,request){
     const ex=compiled.exercises[0],inventory=compiled.inventory[0].inventory;
     const beforeSets=c.state.rows.filter(r=>r.kind==='working').length;
     const review={status:'live_exercise_addition_review',policyVersion:'freestyle-live-addition-v1',workoutId:c.state.workoutId,revision:c.state.revision,
-        choice:structuredClone(q),identity:ex.identity,inventory,role:ex.role,audit:{beforeSets,afterSets:beforeSets+q.sets}};
+        choice:structuredClone(q),identity:ex.identity,inventory,role:ex.role,...(ex.customCatalog?{customCatalog:structuredClone(ex.customCatalog)}:{}),audit:{beforeSets,afterSets:beforeSets+q.sets}};
     const checked=reviewLiveExerciseAddition(c.state,review);
     return checked.status==='live_exercise_addition_ready'?review:fail(checked.reason);
 }

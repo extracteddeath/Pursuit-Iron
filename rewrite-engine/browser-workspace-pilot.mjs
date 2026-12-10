@@ -7871,7 +7871,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             check(w.finishedWorkouts.length===55&&strengthWeeks.every(s=>w.plans.find(p=>p.id===planId).weeks.find(x=>x.id===s.id)?.status==='completed'),
                 'all fifteen actual specialized strength workouts');
             const specializedPhases=[];
-            for(const [phase,offset,expectedWeeks,predecessors,anchorSets] of [['peak',76,2,55,2],['hypertrophy_accumulation',90,4,65,3]]){
+            for(const [phase,offset,expectedWeeks,predecessors,anchorSets] of [['peak',76,2,55,Math.max(1,Math.ceil(3*.67))],['hypertrophy_accumulation',90,4,65,3]]){
                 const before=await store.read(),source=before.plans.find(p=>p.id===planId);
                 check(before.finishedWorkouts.length===predecessors&&source.weeks.every(w=>w.status==='completed'),'completed actual specialized phase source '+phase);
                 const screen=await mountBoundary(offset,'specialized-phase-'+phase);
@@ -7905,12 +7905,22 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 const reference=await reviewContinuousRenewal(before,{planId,expectedWorkspaceRevision:before.revision,
                     expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf:Date.parse(dateAt(offset)+'T12:00Z'),
                     templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
-                check(reference.status==='renewal_review_ready'&&reference.action==='review_next_phase'&&same(p,reference.review.proposal.plan)&&
-                    weeks.length===expectedWeeks&&weeks[0].coachPhaseDecision?.nativeReplay&&
-                    weeks.every((w,i)=>w.phase===phase&&w.audit.status==='pass'&&w.audit.workingSets===reviewed[i].sets&&
-                        lifts.every(a=>w.sessions.find(s=>s.dayId===a.dayId)?.exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===anchorSets&&e.prescription.role===a.role)))&&
-                    same(p.preferences,source.preferences)&&same(p.weeks.slice(0,source.weeks.length),source.weeks)&&same(p.constructionRecipe,source.constructionRecipe)&&
-                    same(saved.finishedWorkouts,before.finishedWorkouts)&&same(saved.coachingReceipts,before.coachingReceipts),'exact committed specialized '+phase+' '+JSON.stringify({reason:reference.reason,sets:weeks.map(w=>w.audit.workingSets)}));
+                // Peak's canonical rounded exposure policy uses ceil(sets * .67).
+                // For three-set anchors this is three, not an assumed two.
+                // The full reference comparison still binds every saved byte.
+                const exactPhaseChecks={reference:reference.status==='renewal_review_ready'&&reference.action==='review_next_phase'&&same(p,reference.review.proposal.plan),
+                    length:weeks.length===expectedWeeks,nativeReplay:!!weeks[0]?.coachPhaseDecision?.nativeReplay,
+                    weeks:weeks.map((w,i)=>({phase:w.phase===phase,audit:w.audit.status==='pass',dose:w.audit.workingSets===reviewed[i].sets,
+                        sets:w.audit.workingSets,anchors:lifts.map(a=>{const row=w.sessions.find(s=>s.dayId===a.dayId)?.exercises.find(e=>e.exerciseId===a.exerciseId&&e.prescription.role===a.role);
+                            const expected=phase==='peak'?Math.max(1,Math.ceil(a.sets*.67)):a.sets;
+                            return {exercise:a.exerciseId,expected,actual:row?.sets,ok:row?.sets===expected};})})),
+                    preferences:same(p.preferences,source.preferences),prefix:same(p.weeks.slice(0,source.weeks.length),source.weeks),
+                    recipe:same(p.constructionRecipe,source.constructionRecipe),actuals:same(saved.finishedWorkouts,before.finishedWorkouts),
+                    receipts:same(saved.coachingReceipts,before.coachingReceipts)};
+                check(exactPhaseChecks.reference&&exactPhaseChecks.length&&exactPhaseChecks.nativeReplay&&
+                    exactPhaseChecks.weeks.every(w=>w.phase&&w.audit&&w.dose&&w.anchors.every(a=>a.ok))&&
+                    exactPhaseChecks.preferences&&exactPhaseChecks.prefix&&exactPhaseChecks.recipe&&exactPhaseChecks.actuals&&exactPhaseChecks.receipts,
+                    'exact committed specialized '+phase+' '+JSON.stringify(exactPhaseChecks));
                 const doses=weeks.map(w=>w.audit.workingSets);
                 await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 const scope=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'specialized '+phase+' reconstruction scope');

@@ -5106,6 +5106,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             h('p',{className:'wpb-rewrite-support'},'This is a training review based on logged sets, not a medical assessment.')),
                     h('p',{'data-recovery-working-sets':true},prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
                     h('p',{'data-recovery-productive-baseline':productive.id},'Productive baseline: Week '+productive.absoluteWeek+' · '+productive.audit.workingSets+' working sets'),
+                    Object.entries(plan.preferences.musclePriorities??{}).some(([,p])=>['high','specialization','primary'].includes(p))&&
+                        h('details',{'data-recovery-retained-priorities':true},h('summary',null,'Retained muscle priorities'),
+                            h('p',null,'Recovery temporarily changes training dose, not your selected muscle priorities. Review the productive baseline and the proposed dose below.'),
+                            h('ul',null,Object.entries(plan.preferences.musclePriorities).filter(([,p])=>['high','specialization','primary'].includes(p)).map(([m,p])=>
+                                h('li',{key:m,'data-recovery-retained-priority':m,'data-priority':p},label(m)+' · '+label(p))))),
                     restoring&&next.sessions.some(s=>s.exercises.some(e=>b.get(e.slotId)?.prescription.rir!==e.prescription.rir))&&
                         h('p',{'data-recovery-effort-reset':true},'Productive volume returns, with opening-week effort targets for the new block. Prior effort targets are shown below.'),
                     d.nativeReplay.sourceActiveFirstWeekId!==undefined&&h('p',{'data-recovery-rolling-history':true},
@@ -5127,14 +5132,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             'data-previous-sets':a.get(e.slotId)?.sets,'data-productive-sets':b.get(e.slotId)?.sets,'data-proposed-sets':e.sets,
                             'data-proposed-rir':e.prescription.rir,'data-rest-seconds':e.prescription.restSeconds,
                             'data-previous-rir':a.get(e.slotId)?.prescription.rir,'data-productive-rir':b.get(e.slotId)?.prescription.rir,
-                            'data-rep-min':e.prescription.reps[0],'data-rep-max':e.prescription.reps[1]},
-                            exerciseName(e.exerciseId)+' · '+a.get(e.slotId)?.sets+' → '+e.sets+' sets · '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+a.get(e.slotId)?.prescription.rir+' → '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'+
+                            'data-rep-min':e.prescription.reps[0],'data-rep-max':e.prescription.reps[1],'data-recovery-exercise-role':e.prescription.role},
+                            exerciseName(e.exerciseId)+(e.prescription.role==='primary_strength'?' · Required primary lift':e.prescription.role==='secondary_strength'?' · Secondary strength exposure':'')+' · '+a.get(e.slotId)?.sets+' → '+e.sets+' sets · '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps · '+a.get(e.slotId)?.prescription.rir+' → '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'+
                             (restoring?' · Previous productive effort: '+b.get(e.slotId)?.prescription.rir+' RIR':'')))))),
                     h('details',null,h('summary',null,'Direct muscle volume'),
                         h('ul',null,next.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>{
                             const old=prior.audit.ledgers.find(x=>x.id===t.id)?.actual??0,base=productive.audit.ledgers.find(x=>x.id===t.id)?.actual??0;
-                            return h('li',{key:t.id,'data-recovery-direct-dose':t.id,'data-previous-milli-sets':old,'data-productive-milli-sets':base,'data-proposed-milli-sets':t.actual},
-                                label(t.id.slice(7).replaceAll('_',' '))+': '+old/1000+' → '+t.actual/1000+' direct sets (productive baseline '+base/1000+')');
+                            return h('li',{key:t.id,'data-recovery-direct-dose':t.id,'data-previous-milli-sets':old,'data-productive-milli-sets':base,'data-proposed-milli-sets':t.actual,'data-recovery-dose-min':t.min,'data-recovery-dose-max':t.max},
+                                label(t.id.slice(7).replaceAll('_',' '))+': '+old/1000+' → '+t.actual/1000+' direct sets (productive baseline '+base/1000+') · Reviewed range: '+t.min/1000+'–'+t.max/1000+' sets');
                         }))));
             })(),
             visibleSettings.proposal.transition?.coachMaintenanceRequest&&(()=>{

@@ -212,3 +212,56 @@ test('freestyle reviewed unscheduled runtime, exact physical stock and authored 
     assert.equal(next.status,'freestyle_issuance_review');assert.deepEqual(next.state.issuance.exercises,s.issuance.exercises);
     assert.deepEqual(w,prior);
 });
+
+test('freestyle clocked CAS completion preserves plans, actual receipts and encrypted restore without a calendar',async()=>{
+    const {reviewFreestyleIssuance,commitScheduledTraining,reviewFinishedReceiptRepair,reviewScheduledWorkoutClock}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout}=await import('./session-runtime.mjs');
+    const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('./workspace-backup.mjs');
+    let w={revision:0,plans:[],finishedWorkouts:[],coachingReceipts:[],activeWorkout:null};
+    w=(await applyGymRegistryUpdate(w,await args(w,[gym('home')],'home','freestyle-cas-gym'))).workspace;
+    const prior=structuredClone(w);
+    const store={async read(){return structuredClone(w);},async compareAndSwap(expected,next){
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w)||next.revision!==w.revision+1)return false;
+        w=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const wall=Date.UTC(2026,11,10),sample=elapsedMs=>({elapsedMs,wallMs:wall+elapsedMs,timebaseId:'freestyle-test'});
+    const request={expectedWorkspaceRevision:w.revision,workoutId:'free-cas',issuedAt:wall,choices:[
+        {slotId:'free-1',exerciseId:'cable_curl',gymId:'home',equipmentInstanceId:'A',attachmentId:'rope',
+            targets:[{load:20,unit:'lb',reps:10,rir:2,restSeconds:90},{load:25,unit:'lb',reps:8,rir:2,restSeconds:90}]}]};
+    const review=reviewFreestyleIssuance(w,request),command={request,review,approval:{accepted:true},clockSample:sample(0)};
+    assert.equal(review.status,'freestyle_issuance_review',JSON.stringify(review));
+    assert.equal((await commitScheduledTraining(store,{...command,approval:{accepted:false}},'freestyle_start')).reason,'EXACT_FREESTYLE_APPROVAL_REQUIRED');
+    assert.deepEqual(w,prior);
+    assert.equal((await commitScheduledTraining(store,command,'freestyle_start')).reason,'FREESTYLE_WORKOUT_STARTED');
+    assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);
+    const cmd=(type,at,extra={})=>({expectedWorkspaceRevision:w.revision,clockSample:sample(at),
+        event:{id:'event-'+w.activeWorkout.revision,workoutId:w.activeWorkout.workoutId,expectedRevision:w.activeWorkout.revision,
+            type,at:wall+at,...extra}});
+    const rowId=w.activeWorkout.rows[0].id;
+    const invalid=cmd('complete',1000,{rowId,actual:{load:21,unit:'lb',reps:11,rir:2}});
+    assert.equal((await commitScheduledTraining(store,invalid,'event')).reason,'FREESTYLE_EVENT_OR_STOCK_UNSUPPORTED');
+    const first=cmd('complete',1000,{rowId,actual:{load:20,unit:'lb',reps:11,rir:2}});
+    assert.equal((await commitScheduledTraining(store,first,'event')).reason,'EVENT_APPLIED');
+    assert.equal((await commitScheduledTraining(store,first,'event')).reason,'ALREADY_APPLIED');
+    assert.equal(reviewScheduledWorkoutClock(w,sample(31000)).remainingSeconds,60);
+    assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);
+    assert.equal((await commitScheduledTraining(store,cmd('complete',101000,{rowId:w.activeWorkout.rows[1].id,
+        actual:{load:25,unit:'lb',reps:9,rir:2}}),'event')).reason,'EVENT_APPLIED');
+    const finish=cmd('finish',102000);
+    const result=await commitScheduledTraining(store,finish,'event');
+    assert.equal(result.reason,'WORKOUT_COMPLETED',JSON.stringify(result));assert.equal(result.unscheduled,true);
+    assert.equal(w.activeWorkout,null);assert.equal(w.workoutClockAnchor,undefined);
+    assert.deepEqual(w.plans,prior.plans);assert.equal(w.finishedWorkouts.length,1);
+    assert.deepEqual(w.coachingReceipts[0].sets.map(x=>x.reps),[11,9]);
+    assert.equal(reviewFinishedReceiptRepair(w,'free-cas').status,'receipt_repair_not_needed');
+    assert.deepEqual(restoreWorkout(w.finishedWorkouts[0]).state,w.finishedWorkouts[0]);
+    assert.equal((await commitScheduledTraining(store,finish,'event')).reason,'ALREADY_APPLIED');
+    const password='freestyle local backup passphrase';
+    const backup=await createEncryptedWorkspaceBackup(w,password);
+    assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
+    const restore=await reviewWorkspaceRestore(prior,backup.backup,password);
+    assert.equal(restore.status,'workspace_restore_review',JSON.stringify(restore));
+    assert.equal(restore.proposal.after.finishedWorkouts,1);
+    const damaged=structuredClone(w);damaged.finishedWorkouts[0].issuance.freestyle.inventory[0].inventory.increment=7;
+    assert.equal((await createEncryptedWorkspaceBackup(damaged,password)).reason,'BACKUP_HISTORY_REVIEW_REQUIRED');
+});

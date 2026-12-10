@@ -27,7 +27,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -186,6 +186,36 @@ export function acceptFreestyleIssuanceReview(workspace,request,review,approval)
     if(approval?.accepted!==true||JSON.stringify(fresh)!==JSON.stringify(review))
         return fail('EXACT_FREESTYLE_APPROVAL_REQUIRED');
     return {status:'freestyle_runtime_candidate_ready',state:fresh.state};
+}
+// Internal command candidate: persistent activation stays inaccessible from
+// the UI until plan-independent selection/resume and routine management are
+// wired. It uses the same workspace revision, CAS and monotonic clock.
+export function startFreestyleWorkout(workspace,command){
+    const q=command?.request;
+    if(command?.clockSample?.wallMs!==q?.issuedAt)return fail('EXACT_ISSUANCE_CLOCK_SAMPLE_REQUIRED');
+    const checked=acceptFreestyleIssuanceReview(workspace,q,command.review,command.approval);
+    if(checked.status!=='freestyle_runtime_candidate_ready')return checked;
+    const captured=captureWorkoutClock(checked.state,command.clockSample);
+    if(captured.status!=='workout_clock_anchor')return fail(captured.reason);
+    const next={...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:checked.state,workoutClockAnchor:captured.anchor};
+    delete next.restAlertAcknowledgedId;
+    return ready(next,'FREESTYLE_WORKOUT_STARTED',{unscheduled:true});
+}
+function freestyleCalendarConflict(workspace,workoutId){
+    return workspace.plans.some(p=>p.calendar?.entries.some(e=>e.workoutId===workoutId));
+}
+function applyFreestyleEvent(workspace,state,event){
+    if(!validFreestyleIssuance(state.issuance)||JSON.stringify(restoreWorkout(workspace.activeWorkout).state)!==JSON.stringify(workspace.activeWorkout)||
+        freestyleCalendarConflict(workspace,state.workoutId))return fail('FREESTYLE_AUTHORITY_CONFLICT');
+    const applied=reduceWorkout(state,event);
+    if(applied.status!=='session_ready')return fail(applied.reason);
+    const next={...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:applied.state};
+    if(applied.state.status!=='finished')return ready(next,'EVENT_APPLIED');
+    const receipts=workoutReceipts(applied.state);
+    if(receipts.status!=='receipts_ready')return fail('WORKOUT_RECEIPTS_UNRESOLVED');
+    const ids=new Set((workspace.coachingReceipts??[]).map(r=>r.receiptId));
+    if(receipts.receipts.some(r=>ids.has(r.receiptId)))return fail('DUPLICATE_WORKOUT_RECEIPT');
+    return publishCompletedWorkout(workspace,next,applied.state,receipts,false,true);
 }
 // A saved routine candidate is explicit authored intent from a completed
 // unscheduled source, not an auto-generated progression or copied actual.
@@ -1012,7 +1042,9 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
     if(!clockReviewed&&(workspace.workoutClockAnchor!==undefined||['recover_clock','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(event.type)))
         return fail('CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
-    const state=restored.state,source=planFor(workspace,state.issuance.planId);
+    const state=restored.state;
+    if(state.issuance.freestyle!==undefined)return applyFreestyleEvent(workspace,state,event);
+    const source=planFor(workspace,state.issuance.planId);
     if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
     if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
@@ -1081,9 +1113,13 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(plan.calendar.entries.filter(e=>e.weekId===week.id).every(resolved))week.status='completed';
     plan.revision++;
     if(!validateCalendar(plan))return fail('COMPLETED_CALENDAR_CONFLICT');
-    const next=nextState(workspace,plan);
+    return publishCompletedWorkout(workspace,nextState(workspace,plan),applied.state,receipts,week.status==='completed',false);
+}
+// Common completion publication: one actual-history and receipt authority.
+function publishCompletedWorkout(workspace,next,state,receipts,weekCompleted,unscheduled){
+    const old=workspace.coachingReceipts??[];
     next.activeWorkout=null;
-    next.finishedWorkouts=[...structuredClone(workspace.finishedWorkouts??[]),applied.state];
+    next.finishedWorkouts=[...structuredClone(workspace.finishedWorkouts??[]),state];
     next.coachingReceipts=[...structuredClone(old),...receipts.receipts];
     next.extensionReceipts=[...structuredClone(workspace.extensionReceipts??[]),...receipts.extensionReceipts];
     next.warmupReceipts=[...structuredClone(workspace.warmupReceipts??[]),...receipts.warmupReceipts];
@@ -1095,14 +1131,14 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const replayedWorkoutIds=new Set(next.finishedWorkouts.map(w=>w.workoutId));
     const performanceUpdate=performance.status==='performance_review'?{
         status:performance.status,historyCoverage:performance.historyCoverage,
-        events:performance.events.filter(e=>e.workoutId===applied.state.workoutId),
-        prNotifications:reviewPRNotifications({events:performance.events,workoutId:applied.state.workoutId,
+        events:performance.events.filter(e=>e.workoutId===state.workoutId),
+        prNotifications:reviewPRNotifications({events:performance.events,workoutId:state.workoutId,
             unmatchedReceipts:next.coachingReceipts.filter(r=>!replayedWorkoutIds.has(r.workoutId)),
             unknownHistoricalCoverage:referenceOnlyHistoryCoverage(next).unknown}),
         plateaus:Object.fromEntries(Object.entries(performance.plateaus)
             .filter(([,p])=>receipts.receipts.some(r=>r.receiptId===p.receiptId)))
     }:performance;
-    return ready(next,'WORKOUT_COMPLETED',{weekCompleted:week.status==='completed',
+    return ready(next,'WORKOUT_COMPLETED',{weekCompleted,...(unscheduled?{unscheduled:true}:{}),
         receipts:receipts.receipts,performance:performanceUpdate});
 }
 
@@ -1315,12 +1351,17 @@ export function reviewFinishedReceiptRepair(workspace,workoutId){
     const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     if(r.status!=='session_ready'||r.state.status!=='finished'||!eq(r.state,snapshot))
         return fail('EXACT_FINISHED_SNAPSHOT_REPLAY_REQUIRED');
-    const plan=planFor(workspace,r.state.issuance.planId);
-    if(!plan||!validatePlanHistory(plan)||!validateCalendar(plan))
-        return fail('FINISHED_CALENDAR_LINK_REQUIRED');
-    const links=plan.calendar?.entries.filter(e=>e.workoutId===workoutId&&e.status==='completed'&&
-        e.weekId===r.state.issuance.weekId&&e.dayId===r.state.issuance.dayId)??[];
-    if(links.length!==1)return fail('FINISHED_CALENDAR_LINK_REQUIRED');
+    if(r.state.issuance.freestyle!==undefined){
+        if(!validFreestyleIssuance(r.state.issuance)||freestyleCalendarConflict(workspace,workoutId))
+            return fail('FINISHED_FREESTYLE_AUTHORITY_REQUIRED');
+    }else{
+        const plan=planFor(workspace,r.state.issuance.planId);
+        if(!plan||!validatePlanHistory(plan)||!validateCalendar(plan))
+            return fail('FINISHED_CALENDAR_LINK_REQUIRED');
+        const links=plan.calendar?.entries.filter(e=>e.workoutId===workoutId&&e.status==='completed'&&
+            e.weekId===r.state.issuance.weekId&&e.dayId===r.state.issuance.dayId)??[];
+        if(links.length!==1)return fail('FINISHED_CALENDAR_LINK_REQUIRED');
+    }
     const derived=workoutReceipts(r.state);
     if(derived.status!=='receipts_ready')return fail('WORKOUT_RECEIPTS_UNRESOLVED');
     const missing={},orderRepair=[];
@@ -1468,14 +1509,15 @@ export function applyClockedScheduledTraining(workspace,request,kind){
 
 export async function commitScheduledTraining(store,request,kind){
     if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
-        !['start','event','exercise_feedback','rest_alert_ack','history_receipt_repair'].includes(kind))return fail('INVALID_TRAINING_STORE');
+        !['start','freestyle_start','event','exercise_feedback','rest_alert_ack','history_receipt_repair'].includes(kind))return fail('INVALID_TRAINING_STORE');
     try{
         const current=await store.read();
         if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
             return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
         const clocked=kind==='start'?request?.clockSample!==undefined:
             kind==='event'&&(current.workoutClockAnchor!==undefined||request?.clockSample!==undefined);
-        const result=kind==='history_receipt_repair'?applyFinishedReceiptRepair(current,request):
+        const result=kind==='freestyle_start'?startFreestyleWorkout(current,request):
+            kind==='history_receipt_repair'?applyFinishedReceiptRepair(current,request):
             kind==='rest_alert_ack'?applyRestAlertAcknowledgement(current,request):
             clocked?applyClockedScheduledTraining(current,request,kind):
             kind==='start'?startScheduledWorkout(current,request):kind==='exercise_feedback'?

@@ -35,6 +35,45 @@ function supplementalActualStock(state,row,actual){
     const stock=resolveLoadInventory(event?.review?.inventory);
     return stock.status==='inventory_ready'&&stock.unit===actual.unit&&stock.loads.includes(loadHundredths(actual.load));
 }
+// Unscheduled issuance has a distinct, strictly bounded schema. This
+// validation also runs during cold replay; arbitrary extra context cannot
+// be used to bypass the scheduled calendar/advanced-prescription guards.
+export function validFreestyleIssuance(input){
+    const f=input?.freestyle;
+    if(!f||Object.keys(f).sort().join(',')!=='inventory,kind,schemaVersion'||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
+        input.planRevision!=='freestyle-v1'||Object.keys(input).some(k=>!['workoutId','planRevision','issuedAt','exercises','freestyle','restTimerPolicy'].includes(k))||
+        !Array.isArray(input.exercises)||!int(input.exercises.length,1,30)||!Array.isArray(f.inventory)||f.inventory.length!==input.exercises.length)
+        return false;
+    const slots=new Set(),gyms=new Set();
+    for(const [i,e] of input.exercises.entries()){
+        const binding=f.inventory[i];
+        if(!e||Object.keys(e).sort().join(',')!=='identity,role,targets,unit'||!validIdentity(e.identity)||
+            Object.keys(e.identity).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,slotId'||
+            slots.has(e.identity.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)||
+            !binding||Object.keys(binding).sort().join(',')!=='inventory,slotId'||binding.slotId!==e.identity.slotId||
+            !Array.isArray(e.targets)||!int(e.targets.length,1,20))return false;
+        slots.add(e.identity.slotId);gyms.add(e.identity.gymId);
+        const stock=resolveLoadInventory(binding.inventory);
+        if(stock.status!=='inventory_ready'||stock.unit!==e.unit||
+            e.targets.some(t=>!t||Object.keys(t).sort().join(',')!=='kind,load,owner,reps,restSeconds,rir,unit'||
+                t.kind!=='working'||t.owner!=='manual'||!validActual(t)||t.rir===null||t.unit!==e.unit||t.load<=0||
+                !stock.loads.includes(loadHundredths(t.load))||!int(t.restSeconds,0,900)))return false;
+    }
+    return gyms.size===1;
+}
+const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pending','finish','correct_finished_actual',
+    'reorder_live_exercises','edit_live_roster','adjust_rest','dismiss_rest','control_rest','recover_clock',
+    'pause_workout_duration','resume_workout_duration','reset_workout_duration']);
+function validFreestyleEvent(state,event){
+    if(!validFreestyleIssuance(state.issuance)||!FREESTYLE_EVENTS.has(event.type))return false;
+    const value=event.type==='edit_pending'?event.target:
+        ['complete','edit_actual','correct_finished_actual'].includes(event.type)?event.actual:null;
+    if(!['complete','edit_actual','correct_finished_actual','edit_pending'].includes(event.type))return true;
+    const row=state.rows.find(r=>r.id===event.rowId);
+    const inventory=state.issuance.freestyle.inventory.find(v=>v.slotId===row?.identity.slotId)?.inventory;
+    const stock=resolveLoadInventory(inventory);
+    return validActual(value)&&value.load>0&&stock.status==='inventory_ready'&&stock.unit===value.unit&&stock.loads.includes(loadHundredths(value.load));
+}
 export function issueWorkout(input){return issueWorkoutWithPolicy(input,false);}
 function issueWorkoutWithPolicy(input,replaying){
     if(!input||!key(input.workoutId)||!key(input.planRevision)||!int(input.issuedAt,1,Number.MAX_SAFE_INTEGER)||
@@ -48,6 +87,8 @@ function issueWorkoutWithPolicy(input,replaying){
     if(input.restTimerPolicy!==undefined&&input.restTimerPolicy!=='exact-source-v2')
         return refuse('INVALID_REST_TIMER_POLICY');
     if(!replaying)input={...input,restTimerPolicy:'exact-source-v2'};
+    if(input.freestyle!==undefined&&!validFreestyleIssuance(input)||input.planRevision==='freestyle-v1'&&!input.freestyle)
+        return refuse('INVALID_FREESTYLE_ISSUANCE');
     const contextFields=['planId','weekId','dayId'];
     if(contextFields.some(k=>input[k]!==undefined)&&!contextFields.every(k=>key(input[k])))
         return refuse('INCOMPLETE_WORKOUT_PLAN_CONTEXT');
@@ -457,6 +498,7 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
     // another payload is a conflict. Revisions cannot be bypassed.
     if(prior)return JSON.stringify(prior)===JSON.stringify(event)?ok(state,'ALREADY_APPLIED'):
         refuse('EVENT_ID_CONFLICT');
+    if(state.issuance.freestyle!==undefined&&!validFreestyleEvent(state,event))return refuse('FREESTYLE_EVENT_OR_STOCK_UNSUPPORTED');
     const correcting=state.status==='finished'&&event.type==='correct_finished_actual';
     if(state.status!=='active'&&!correcting)return refuse('WORKOUT_ALREADY_FINISHED');
     if(event.expectedRevision!==state.revision)return refuse('STALE_SESSION_REVISION');

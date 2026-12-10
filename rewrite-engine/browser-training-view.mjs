@@ -1143,7 +1143,7 @@ function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onC
         h('p',null,dashboard.freestyle?'Add ordinary working sets to this unscheduled workout. Choose exact registered equipment.':'Extra work is recorded separately from your original program. Only exact saved equipment and an audited session are eligible.'),
         review?h('div',{'data-live-addition-review':true},
             h('p',null,(review.customCatalog?.entry.name??exerciseName(review.identity.exerciseId))+' · '+review.identity.gymId+' / '+review.identity.equipmentInstanceId+' / '+review.identity.attachmentId),
-            h('p',null,review.choice.sets+' × '+review.choice.reps+' at '+review.choice.load+' '+review.choice.unit+' · '+review.choice.rir+' RIR'),
+            h('p',null,review.choice.sets+' × '+review.choice.reps+' at '+(dashboard.freestyle&&review.choice.load===0?'bodyweight (0 added '+review.choice.unit+')':review.choice.load+' '+review.choice.unit)+' · '+review.choice.rir+' RIR'),
             h('p',null,dashboard.freestyle?'Workout working sets '+review.audit.beforeSets+' → '+review.audit.afterSets:'Weekly planned plus added working sets '+review.audit.beforeSets+' → '+review.audit.afterSets+' · estimated session '+Math.ceil(review.audit.beforeSeconds/60)+' → '+Math.ceil(review.audit.afterSeconds/60)+' min.'),
             h('p',null,'Manual addition. Actual records count; this is not an automatic progression exposure.'),
             action('Add reviewed exercise',onAccept,busy,'primary'),action('Cancel addition review',onCancel,busy,'text')):
@@ -1160,7 +1160,7 @@ function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onC
                     h('p',null,new Date(option.priorActual.completedAt).toLocaleDateString()+' · '+option.priorActual.sets.map(t=>t.load+' '+option.unit+' × '+t.reps+(t.rir===null?'':' @ '+t.rir+' RIR')).join(' · ')),
                     h('p',{className:'wpb-rewrite-support'},'Reference only. Choose an available load; no automatic increase or transfer to another machine.')),
                 option.priorActual?.status==='unavailable'&&h('p',null,'Previous exact equipment history requires review. Choose a load manually.'),
-                h('label',null,'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Choose saved load'),option.loads.map(n=>h('option',{key:n,value:String(n)},String(n))))),
+                h('label',null,dashboard.freestyle&&option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Choose saved load'),option.loads.map(n=>h('option',{key:n,value:String(n)},dashboard.freestyle&&n===0?'Bodyweight · 0 added '+option.unit:String(n))))),
                 ...(dashboard.freestyle?[['sets','Working sets',2,1,20],['reps','Reps',10,1,100],['rir','RIR',2,0,10],['restSeconds','Rest seconds',90,0,900]]:[['sets','Working sets',2,2,4],['reps','Reps',option.reps[0],...option.reps],['rir','RIR',option.rir,1,5],
                     ['restSeconds','Rest seconds',option.restSeconds,option.restSeconds,option.role==='hypertrophy_isolation'?180:300]]).map(([name,title,value,min,max])=>
                     h('label',{key:name},title,h(UiField,{name,type:'number',min,max,step:1,defaultValue:value,required:true,disabled:busy}))),

@@ -722,6 +722,74 @@ export async function runFreestyleBrowserPilot(){
             same(bodyRestored.freestyleRoutineEvents,bodyProgressDone.freestyleRoutineEvents)&&same(bodyRestored.plans,bodyBase.plans)&&verifyFreestyleProgressionProvenance(bodyRestored,bodyProof),'exact restored bodyweight proof, receipts, routines and original plan');
         const bodyNext=reviewSavedFreestyleIssuance(bodyRestored,{routineId:bodyRoutine.routineId,workoutId:'body-restored-next',issuedAt:clock().wallMs,expectedWorkspaceRevision:bodyRestored.revision,progression:true});
         check(bodyNext.status==='freestyle_issuance_review'&&bodyNext.request.choices[0].targets.every(t=>t.load===0&&t.reps===12),'restored next rep continuity');
+        // The same unweighted slot can be added during a loaded workout.
+        // Separate extra-set evidence must never rewrite the base targets.
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await click('[data-freestyle-reuse="'+routine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'mixed workout review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'mixed loaded workout active');await idle();
+        for(let i=0;i<3;i++)await logOne();
+        const bodyLiveBase=await store.read();
+        await click('[data-live-addition-open]');await idle();
+        const bodyLiveSelect=await wait(()=>host.querySelector('[data-live-addition-option]'),'bodyweight live choices');
+        const bodyLiveIndex=[...bodyLiveSelect.options].find(o=>o.value!==''&&o.textContent.includes('Bodyweight Crunch')&&o.textContent.includes('Mat'))?.value;
+        check(bodyLiveIndex!==undefined&&![...bodyLiveSelect.options].some(o=>o.textContent.includes('Mixed stock')),'live exact zero scope and mixed refusal');
+        field(bodyLiveSelect,bodyLiveIndex);
+        const fillBodyLive=async()=>{
+            const f=await wait(()=>host.querySelector('[data-live-addition-form]'),'bodyweight live form');
+            check([...f.elements.load.options].filter(o=>o.value!=='').map(o=>o.value).join(',')==='0','zero-only live load selection');
+            f.elements.load.value='0';f.elements.sets.value='2';f.elements.reps.value='10';f.elements.rir.value='2';f.elements.restSeconds.value='90';f.requestSubmit();
+            await wait(()=>host.querySelector('[data-live-addition-review]'),'bodyweight live addition review');await idle();
+        };
+        await fillBodyLive();
+        check(host.querySelector('[data-live-addition-review]').textContent.includes('bodyweight (0 added lb)')&&same(bodyLiveBase,await store.read()),'explicit bodyweight live review is read-only');
+        await capture('freestyle-bodyweight-live-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel addition review'&&!b.disabled),'cancel bodyweight addition')).click();
+        await wait(()=>!host.querySelector('[data-live-addition-review]'),'bodyweight addition canceled');await idle();
+        check(same(bodyLiveBase,await store.read()),'live cancellation immutable');
+        await fillBodyLive();
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Add reviewed exercise'&&!b.disabled),'approve bodyweight addition')).click();
+        await wait(()=>host.querySelectorAll('[data-row-id]').length===5,'bodyweight live rows');await idle();
+        const bodyLiveAdded=await store.read(),bodyLiveSlot=bodyLiveAdded.activeWorkout.liveAddedExercises[0].identity.slotId;
+        check(same(bodyLiveAdded.activeWorkout.rows.slice(0,3),bodyLiveBase.activeWorkout.rows)&&
+            bodyLiveAdded.activeWorkout.rows.slice(3).every(r=>r.identity.slotId===bodyLiveSlot&&r.issuedTarget.load===0&&r.issuedTarget.reps===10),'exact bodyweight addition preserves loaded rows');
+        await logOne();await logOne();
+        const bodyExtraBase=await store.read();
+        await click('[data-add-live-set="'+CSS.escape(bodyLiveSlot)+'"]');await wait(()=>host.querySelector('[data-live-set-review]'),'bodyweight supplemental review');await idle();
+        check(host.querySelector('[data-live-set-review]').textContent.includes('Workout working sets 5 → 6')&&same(bodyExtraBase,await store.read()),'exact bodyweight extra review');
+        await capture('freestyle-bodyweight-extra-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel added set'&&!b.disabled),'cancel bodyweight extra')).click();
+        await wait(()=>!host.querySelector('[data-live-set-review]'),'bodyweight extra canceled');await idle();
+        check(same(bodyExtraBase,await store.read()),'bodyweight extra cancellation immutable');
+        await click('[data-add-live-set="'+CSS.escape(bodyLiveSlot)+'"]');await wait(()=>host.querySelector('[data-live-set-review]'),'renewed bodyweight extra');await idle();
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Add reviewed set'&&!b.disabled),'approve bodyweight extra')).click();
+        await wait(()=>host.querySelectorAll('[data-row-id]').length===6,'bodyweight supplemental row');await idle();
+        const bodyExtra=await store.read();
+        check(same(bodyExtra.activeWorkout.rows.slice(0,5),bodyExtraBase.activeWorkout.rows)&&bodyExtra.activeWorkout.rows[5].manualSupplementalSet===true&&bodyExtra.activeWorkout.rows[5].issuedTarget.load===0,'zero-only supplemental target preserves base actuals');
+        await click('[data-remove-live-set]');await wait(()=>host.querySelectorAll('[data-row-id]').length===5,'bodyweight pending extra removed');await idle();
+        check(same((await store.read()).activeWorkout.rows,bodyExtraBase.activeWorkout.rows),'bodyweight pending removal exact');
+        await addSet();
+        const bodyExtraPending=await store.read();
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'bodyweight extra cold reopen');await idle();
+        check(same(bodyExtraPending,await store.read()),'exact extra cold replay');
+        await logOne();
+        const bodyExtraPerformed=await store.read();
+        const bodyDuplicate=await controller.reviewLiveSetAddition({expectedWorkspaceRevision:bodyExtraPerformed.revision,expectedRevision:bodyExtraPerformed.activeWorkout.revision,choice:{slotId:bodyLiveSlot}});
+        check(bodyDuplicate.status!=='live_set_addition_review'&&same(bodyExtraPerformed,await store.read()),'duplicate bodyweight extra refused');
+        const bodyLiveDone=await finish(),bodyLiveId=bodyLiveDone.finishedWorkouts.at(-1).workoutId;
+        const bodyLiveReceipt=bodyLiveDone.coachingReceipts.find(r=>r.workoutId===bodyLiveId&&r.identity.slotId===bodyLiveSlot);
+        check(bodyLiveReceipt?.liveAddition===true&&bodyLiveReceipt.sets.length===2&&bodyLiveReceipt.sets.every(t=>t.load===0&&t.reps===11)&&
+            bodyLiveReceipt.supplementalSets?.length===1&&bodyLiveReceipt.supplementalSets[0].actual.load===0&&bodyLiveReceipt.supplementalSets[0].actual.reps===11&&
+            same(bodyLiveDone.finishedWorkouts.slice(0,-1),bodyRestored.finishedWorkouts)&&same(bodyLiveDone.plans,bodyRestored.plans)&&same(bodyLiveDone.freestyleRoutineEvents,bodyRestored.freestyleRoutineEvents),'exact separate zero-load receipts and immutable predecessors');
+        const bodyLiveDashboard=await controller.readFreestyleDashboard();
+        check(bodyLiveDashboard.sources.some(s=>s.workoutId===bodyLiveId&&s.exerciseCount===2&&s.workingSets===6),'actual mixed workout routine source');
+        await click('[data-workout-completion-history]');await wait(()=>host.querySelector('[data-history-workout="'+bodyLiveId+'"]'),'bodyweight extra History');await idle();
+        const bodyExtraHistory=host.querySelector('[data-history-workout="'+bodyLiveId+'"]');
+        bodyExtraHistory.querySelector('[data-history-recorded-rows]').open=true;
+        const bodyExtraLabel=bodyExtraHistory.querySelector('[data-history-extra-work="supplemental"]');
+        check(bodyExtraHistory.querySelectorAll('[data-history-row]').length===6&&bodyExtraLabel&&bodyExtraHistory.textContent.includes('Actual: 0 lb · 11 reps'),'exact six actual rows and bodyweight extra History');
+        bodyExtraLabel.scrollIntoView({block:'center',behavior:'instant'});await capture('freestyle-bodyweight-extra-history');
+        const bodyweightLiveEvidence={actual:true,exactStock:true,mixedRefused:true,additionCancel:true,additionCommit:true,baseRowsPreserved:true,extraReview:true,extraCancel:true,pendingRemoval:true,coldReplay:true,duplicateRefused:true,separateReceipts:true,routineSource:true,history:true,immutablePriorActuals:true,immutablePlan:true,baseSets:5,actualSets:6,load:0};
         const bodyweightEvidence={actual:true,exactZeroStock:true,mixedRefused:true,loadedZeroRefused:true,positiveRefused:true,originalLogger:true,coldActiveReplay:true,exactReceipts:true,history:true,routine:true,repOnly:true,approvedProgression:true,durableProof:true,immutablePriorActuals:true,immutablePlan:true,coldReplay:true,actualEncryptedRestore:true,restoredContinuity:true,load:0,initialReps:10,issuedReps:11,actualReps:12};
         const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,
             removedRoutineProof:true,restoreConsentRefused:true,actualEncryptedProgressionRestore:true,restoredExactReceipts:true,restoredProgressionContinuity:true,
@@ -738,6 +806,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

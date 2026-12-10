@@ -9,6 +9,7 @@ on:
       - 'rewrite-engine/coach-adaptation.mjs'
       - 'rewrite-engine/browser-training-screen.mjs'
       - 'rewrite-engine/browser-training-view.mjs'
+      - 'rewrite-engine/browser-workspace-pilot.mjs'
 permissions:
   contents: read
 concurrency:

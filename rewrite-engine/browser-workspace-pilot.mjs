@@ -7572,7 +7572,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             let mountedRenewalResult=null;
             const mountBoundary=async(offset,key)=>{
                 const at=dateAt(offset),boundaryUi=createTrainingScreenSession(controller,{today:()=>at,
-                    clock:()=>({timebaseId:key,wallMs:Date.parse(at+'T12:00Z'),elapsedMs:0}),newId:()=>fixtureId+'-'+key+'-'+(++serial)});
+                    clock:()=>({timebaseId:key,wallMs:Date.parse(at+'T12:00Z'),elapsedMs:0}),newId:()=>fixtureId+'-'+(key.startsWith('specialized-observed-')?'obs-'+offset:key)+'-'+(++serial)});
                 await boundaryUi.select(planId);
                 mountedRenewalResult=null;
                 const observedUi={...boundaryUi,reviewNextBlock:async args=>{
@@ -8039,6 +8039,23 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                         expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf:Date.parse(dateAt(offset)+'T12:00Z'),
                         templates:diagnosticInputs.templates,recoveryConstraints:diagnosticInputs.recoveryConstraints,restorationConstraints:diagnosticInputs.restorationConstraints});
                     const summarizeAssessment=a=>a?{status:a.status,state:a.state,reason:a.reason,evidence:a.evidence?.map(e=>({weekId:e.weekId,planned:e.planned,performed:e.performed,comparable:e.comparable,hardMisses:e.hardMisses,interrupted:e.interrupted,pain:e.pain,mixedEquipment:e.mixedEquipment})),recommendations:a.recommendations}:null;
+                    if(restoring){
+                        // The prior mounted fixture generated an overlong ID
+                        // (unlike the application's UUID-based ID provider).
+                        // Prove that exact invalid input is refused while the
+                        // valid canonical source remains eligible.
+                        const oldBlockId='renewal-'+fixtureId+'-specialized-observed-'+action+'-'+(serial+1);
+                        check(oldBlockId.length>80,'previous fixture restoration ID exceeds canonical limit');
+                        const invalid=await deriveBrowserRenewalInputs(source,EXERCISES,oldBlockId);
+                        check(invalid.status==='renewal_inputs_ready','overlong ID derived without rewriting source');
+                        const refusal=await reviewContinuousRenewal(before,{planId,expectedWorkspaceRevision:before.revision,
+                            expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf:Date.parse(dateAt(offset)+'T12:00Z'),
+                            templates:invalid.templates,recoveryConstraints:invalid.recoveryConstraints,restorationConstraints:invalid.restorationConstraints});
+                        check(refusal.status==='renewal_waiting'&&refusal.reason==='RENEWAL_CONSTRUCTION_UNRESOLVED'&&
+                            refusal.detail?.review?.reason==='AUTOMATIC_RECOVERY_UNRESOLVED'&&
+                            refusal.detail?.review?.detail?.reason==='COMPLETED_RECOVERY_BOUNDARY_REQUIRED'&&same(before,await store.read()),
+                            'exact previous overlong restoration ID refusal '+JSON.stringify({length:oldBlockId.length,reason:refusal.reason,detail:refusal.detail?.review}).slice(0,3000));
+                    }
                     const diagnosticSummary={action,actualWorkouts:before.finishedWorkouts.length,status:diagnostic.status,reason:diagnostic.reason,
                         assessment:summarizeAssessment(diagnostic.assessment??diagnostic.detail?.assessment),
                         constructionStatus:diagnostic.detail?.review?.status,constructionReason:diagnostic.detail?.review?.reason,
@@ -8059,6 +8076,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                             workspaceRevision:before.revision,blockId:proposed?.blockId};
                         check(actual.status==='renewal_review_ready'&&actual.action===action&&proposed?.coachRecoveryDecision?.nativeReplay,
                             'M3E_SPECIALIZED_MOUNTED_RECOVERY_BOUNDARY '+JSON.stringify(mountedDiagnostic).slice(0,16000));
+                        check(proposed.blockId.length<=80,'valid mounted recovery block identity');
                         const panel=await wait(()=>host.querySelector('[data-native-recovery-review="'+action+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
                             host.querySelector('[data-native-recovery-review="'+action+'"]'),'actual specialized '+action+' '+JSON.stringify(mountedDiagnostic).slice(0,8000));
                         check(same([...panel.querySelectorAll('[data-recovery-evidence-week]')].map(n=>n.dataset.recoveryEvidenceWeek),expectedEvidence.map(w=>w.id))&&

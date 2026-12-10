@@ -81,6 +81,13 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
                         same([...panel.querySelectorAll('[data-recovery-evidence-week]')].map(n=>n.dataset.evidenceArchived),i===2?['true','true']:['true','false']),
                         'exact rolling recovery archive and cross-boundary evidence');
                 }
+                const capacity=[...panel.querySelectorAll('[data-recovery-capacity]')];
+                check(capacity.length===productive.sessions.length&&capacity.every(node=>{
+                    const l=productive.constructionLimits.days.find(d=>d.dayId===node.dataset.recoveryCapacity);
+                    return l&&Number(node.dataset.maximumSeconds)===l.maximumSeconds&&Number(node.dataset.maxVisits)===l.maxVisits&&
+                        Number(node.dataset.maxBarbellVisits)===l.maxBarbellVisits&&Number(node.dataset.auditedSeconds)<=l.maximumSeconds&&
+                        Number(node.dataset.visits)<=l.maxVisits&&Number(node.dataset.barbellVisits)<=l.maxBarbellVisits;
+                }),'exact retained recovery/restoration capacity disclosure');
                 const rows=[...panel.querySelectorAll('[data-recovery-exercise]')];
                 check(rows.length===2&&rows.every(n=>{const id=n.dataset.recoveryExercise,a=prior.sessions[0].exercises.find(e=>e.slotId===id),b=productive.sessions[0].exercises.find(e=>e.slotId===id);
                     if(!a||!b)return false;
@@ -144,7 +151,7 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
         if(rolling)check(same(final.plans[0].archivedBlocks[0].weeks,original.plans[0].weeks)&&final.plans[0].weeks.length===2,'exact final rolling archive');
         return {actual:true,actualWorkouts:final.finishedWorkouts.length,workingSets:[8,8,4,8],bothDecisions:true,exactProductiveBaseline:true,exactExerciseDisclosure:true,
             ...(rolling?{archivedWeeks:104,activeWeeks:2,exactArchiveCounts:true,crossArchiveEvidence:true,historicalInspector:true,protectedScopeCounts:true,rollingHistoryReplayed:true}:{}),
-            exactDirectDoseDisclosure:true,productiveEffortResetDisclosed:true,bothEvidenceWindows:true,actualCoachReview:true,cancel:true,commit:true,operations,exactScope:true,
+            exactDirectDoseDisclosure:true,exactRetainedCapacityDisclosure:true,productiveEffortResetDisclosed:true,bothEvidenceWindows:true,actualCoachReview:true,cancel:true,commit:true,operations,exactScope:true,
             exactRecipe:true,actualRecoveryLoads:true,actualRestoredIssuance:true,historyUnchanged:true,coldReplay:true};
     }finally{unmount();store?.close();owner.release();}
 }

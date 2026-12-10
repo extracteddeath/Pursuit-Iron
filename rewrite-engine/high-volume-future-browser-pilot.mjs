@@ -17,7 +17,7 @@ export async function runHighVolumeFutureBrowserPilot(){
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
     let store,root,host,serial=0;
     const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'high-volume future CAS');
-    const wait=async(predicate,message)=>{const end=performance.now()+45000;while(performance.now()<end){const result=predicate();if(result)return result;await new Promise(r=>setTimeout(r,25));}throw Error(message+' '+host?.textContent.slice(0,4500));};
+    const wait=async(predicate,message)=>{const end=performance.now()+45000;while(performance.now()<end){const result=predicate();if(result)return result;await new Promise(r=>setTimeout(r,25));}throw Error(message+' '+host?.querySelector('main')?.innerText.slice(0,4500));};
     const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
     const settled=()=>host?.querySelector('main')?.getAttribute('aria-busy')==='false';
     const click=async title=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled),title)).click();
@@ -96,7 +96,7 @@ export async function runHighVolumeFutureBrowserPilot(){
         };
         await carryReview();await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'cancel subsequent maintenance');
         check(same(carrySource,await store.read()),'cancelled carry is immutable');
-        await carryReview();await click('Apply reviewed settings');
+        await carryReview();await click('Apply reviewed plan');
         await wait(()=>settled()&&!host.querySelector('[data-settings-review]'),'ordinary maintenance committed');
         const carried=await store.read(),cp=carried.plans[0],cw=cp.weeks.at(-1);
         check(same(cp.weeks.map(x=>x.audit.workingSets),[120,120,120,120])&&same(roster(cw),roster(last))&&same(dose(cw),dose(last))&&

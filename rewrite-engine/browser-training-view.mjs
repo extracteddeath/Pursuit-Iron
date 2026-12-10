@@ -5055,6 +5055,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         return h('li',{key:w.id,'data-recovery-evidence-week':w.id,'data-evidence-archived':archived?'true':'false'},
                             'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+' · '+w.sessions.length+' completed workouts'+(archived?' · Archived history':''));
                     })),
+                    h('details',{open:true,'data-recovery-capacity-review':true},h('summary',null,'Reviewed workout capacity'),
+                        next.sessions.map(s=>{const a=next.audit.days.find(d=>d.dayId===s.dayId),l=next.constructionLimits?.days?.find(d=>d.dayId===s.dayId);
+                            if(!a||!l)return null;
+                            return h('div',{key:s.dayId,'data-recovery-capacity':s.dayId,'data-audited-seconds':a.seconds,'data-maximum-seconds':l.maximumSeconds,
+                                'data-visits':a.visits,'data-max-visits':l.maxVisits,'data-barbell-visits':a.barbellVisits,'data-max-barbell-visits':l.maxBarbellVisits},
+                                h('strong',null,label(s.intent??s.dayId)),
+                                h('p',null,'Estimated '+Math.ceil(a.seconds/60)+' of '+Math.floor(l.maximumSeconds/60)+' minutes · '+a.visits+' of '+l.maxVisits+' exercises · '+a.barbellVisits+' of '+l.maxBarbellVisits+' barbell exercises'));})),
                     h('details',{open:true},h('summary',null,'Reviewed exercise prescriptions'),
                         h('ul',null,next.sessions.flatMap(s=>s.exercises.map(e=>h('li',{key:e.slotId,'data-recovery-exercise':e.slotId,
                             'data-previous-sets':a.get(e.slotId)?.sets,'data-productive-sets':b.get(e.slotId)?.sets,'data-proposed-sets':e.sets,

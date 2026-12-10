@@ -28,6 +28,12 @@
   padding:var(--pi-space-3) var(--pi-page-inset) var(--pi-space-2);
   background:var(--pi-color-canvas);border-bottom:1px solid var(--pi-color-divider);
 }
+/* Coach is a substantive workspace, not a transient title. At narrow widths
+   retain its full heading and the original Back/Search touch targets. The
+   measured chrome clearance follows the resulting height. */
+#root .wpb .wpb-rewrite-training[data-rewrite-page="Coach"] .wpb-root-title-row>.wpb-screen-title{
+  min-width:0;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;line-height:1.2;
+}
 .wpb-rewrite-header-context {font-size:var(--pi-type-support);color:var(--pi-color-on-muted);margin:4px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wpb-rewrite-block-choices {display:flex;gap:var(--pi-space-2);overflow-x:auto;scrollbar-width:thin;overscroll-behavior-inline:contain;padding-block:var(--pi-space-1);align-items:center}
 .wpb-rewrite-block-choices>button {flex:0 0 auto;white-space:nowrap;min-height:var(--pi-control-touch,48px)}

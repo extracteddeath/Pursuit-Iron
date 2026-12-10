@@ -21,7 +21,7 @@ export async function runMountedWaveRestoration(fixture){
     })),'actual replayed productive and recovery sources');
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     const dbName=REWRITE_WORKSPACE_DB+(crossCycle?'-mounted-cross-peak-restoration':postPeak?'-mounted-post-peak-restoration':'-mounted-wave-restoration'),handles=new Set(),connections=new Set();
-    let store,root,host;
+    let store,root,host,ownedFixtureRoot,disposeMotion,disposeLayout;
     try{
         const raw=JSON.stringify({schemaVersion:1,workspace:source,fingerprint:await fingerprint(source)});
         await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);
@@ -65,8 +65,23 @@ export async function runMountedWaveRestoration(fixture){
         const direct={...structuredClone(request),expectedWorkspaceRevision:before.revision};
         const reference=await controller.reviewStart(direct);
         check(reference.status==='workout_start_review'&&same(reference.waveRestorationReviews,expected)&&same(before,await store.read()),'canonical review exact after registered stock '+JSON.stringify({reason:reference.reason,detail:reference.detail}));
-        check(!document.getElementById('root'),'no prior mounted restoration root');
-        host=document.createElement('div');host.id='root';document.body.append(host);root=createRoot(host);
+        // A standalone phase journey retains its themed fixture root between
+        // the native, post-peak and cross-cycle mounts. Never adopt an installed
+        // application root or another still-mounted restoration.
+        let fixture=document.getElementById('root');
+        if(fixture){
+            check(fixture.dataset.standalonePilotRoot==='true'&&fixture.childElementCount===0,
+                'only an empty isolated fixture root may be reused');
+        }else{
+            fixture=document.createElement('div');fixture.id='root';fixture.dataset.standalonePilotRoot='true';
+            document.body.append(fixture);ownedFixtureRoot=fixture;
+            const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
+            applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
+            const {installAppMotion}=await import('../modules/ui-motion.js');
+            const {installNoticeLayout}=await import('../modules/ui-layout.js');
+            disposeMotion=installAppMotion(fixture);disposeLayout=installNoticeLayout(fixture);
+        }
+        host=document.createElement('div');fixture.append(host);root=createRoot(host);
         window.scrollTo(0,0);
         const wait=async(fn,msg)=>{const end=Date.now()+30000;while(Date.now()<end){const r=fn();if(r)return r;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-3000));};
         const button=(title,enabled=true)=>[...host.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&(!enabled||!b.disabled));
@@ -136,7 +151,14 @@ export async function runMountedWaveRestoration(fixture){
             check(hit&&(hit===el||el.contains(hit)),'screenshot target not obstructed '+name);
             await globalThis.captureWaveRestoration?.(name);
         };
-        check(getComputedStyle(pane).overflowY==='auto','production scroll styling loaded');
+        const primary=host.querySelector('.wpb-rewrite-navigation .wpb-tabbar');
+        const opaque=el=>{const c=getComputedStyle(el).backgroundColor;return c!=='transparent'&&!/^rgba\(.*,[ ]*0\)$/.test(c);};
+        const paneBounds=pane.getBoundingClientRect(),navBounds=primary.getBoundingClientRect();
+        check(getComputedStyle(pane).overflowY==='auto'&&
+            getComputedStyle(document.documentElement).getPropertyValue('--wpb-theme-bg').trim()&&
+            opaque(chrome)&&opaque(primary)&&navBounds.height>0&&
+            (navBounds.top>=paneBounds.bottom-1||navBounds.right<=paneBounds.left+1),
+            'production themed scroll, opaque chrome and separated navigation');
         const capturePrefix=crossCycle?'native-cross-peak':postPeak?'native-post-peak':'native-wave-restoration';
         await reveal(panel.querySelector('h3'),capturePrefix+'-review');
         const evidenceDetails=cards[0].querySelector('details');
@@ -167,6 +189,7 @@ export async function runMountedWaveRestoration(fixture){
         return {actual:true,...(postPeak?{postPeak:true,exactPostPeakWording:true}:{}),...(crossCycle?{crossCycle:true,exactCycleDisclosure:true}:{}),sourceWorkouts:source.finishedWorkouts.length,restoredSlots:expected.length,exactSources:true,exactEquipment:true,exactTargets:true,registeredLabels:true,compactTargets:true,
             missingRefused:true,wrongRefused:true,revocation:true,actualIssuance:true,actualCompletion:true,exactReceipts:true,coldReplay:true,historyUnchanged:true};
     }finally{
-        root?.unmount();host?.remove();window.scrollTo(0,0);for(const h of handles)h.close();for(const c of connections)c.close();owner.release();
+        root?.unmount();host?.remove();disposeLayout?.();disposeMotion?.();ownedFixtureRoot?.remove();
+        window.scrollTo(0,0);for(const h of handles)h.close();for(const c of connections)c.close();owner.release();
     }
 }

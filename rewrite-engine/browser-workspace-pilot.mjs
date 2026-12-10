@@ -7298,7 +7298,12 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         const roster=week=>week.sessions.map(s=>[s.dayId,s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets,e.prescription.reps,e.prescription.restSeconds])]);
         const maintenanceChecks={split:mp.preferences.split==='upper_lower',days:mp.preferences.days===4,
             anchors:same(mp.preferences.anchors,expectedAnchors),workingSets:mw.audit.workingSets===nextSets,
-            roster:same(roster(mw),roster(completed)),ledgers:same(mw.audit.ledgers,completed.audit.ledgers),
+            roster:same(roster(mw),roster(completed)),
+            // The existing adaptation compiler fixes the solver preference
+            // to the retained actual dose. The actual dose and both bounds
+            // must remain exact; do not mistake an old optimization target
+            // for a prescription or loosen the full ledger comparison.
+            ledgers:same(mw.audit.ledgers,completed.audit.ledgers.map(l=>({...l,preferred:l.actual}))),
             priorWeeks:same(mp.weeks.slice(0,-1),final.weeks),actuals:same(maintained.finishedWorkouts,continuationBefore.finishedWorkouts),
             receipts:same(maintained.coachingReceipts,continuationBefore.coachingReceipts),
             decision:mw.coachMaintenanceDecision?.action==='review_maintain_structure'};

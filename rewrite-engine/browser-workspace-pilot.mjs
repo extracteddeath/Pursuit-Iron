@@ -7558,12 +7558,158 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 same(w.gymRegistry,specializationStart.gymRegistry)&&
                 specializedReceipts.reduce((sum,r)=>sum+r.sets.filter(x=>x.status==='performed').length,0)===specialized.audit.workingSets,
                 'exact specialization completed dose and immutable history');
+            // First-time authored strength exposures on an existing
+            // advanced specialization. Use a real productive maintenance
+            // boundary so all normal renewal/evidence gates still apply.
+            const mountBoundary=async(offset,key)=>{
+                const at=dateAt(offset),boundaryUi=createTrainingScreenSession(controller,{today:()=>at,
+                    clock:()=>({timebaseId:key,wallMs:Date.parse(at+'T12:00Z'),elapsedMs:0}),newId:()=>fixtureId+'-'+key+'-'+(++serial)});
+                await boundaryUi.select(planId);
+                root.render(createElement(RewriteTrainingScreen,{key,session:boundaryUi}));
+                await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                (await wait(()=>button('Open coaching workspace'),'open '+key+' Coach')).click();
+                await wait(()=>host.querySelector('main[data-rewrite-page="Coach"]')?.getAttribute('aria-busy')==='false','actual '+key+' Coach');
+                return boundaryUi;
+            };
+            await mountBoundary(34,'specialized-maintenance');
+            const beforeSpecialMaintenance=await store.read();
+            (await wait(()=>button('Review next training block'),'specialized maintenance review')).click();
+            const smPanel=await wait(()=>host.querySelector('[data-native-maintenance-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                host.querySelector('[data-native-maintenance-review]'),'specialized maintenance panel');
+            check(smPanel.dataset.maintenanceAction==='review_maintain_structure'&&
+                smPanel.textContent.includes(specialized.audit.workingSets+' → '+specialized.audit.workingSets+' working sets')&&same(beforeSpecialMaintenance,await store.read()),
+                'exact specialized maintenance before lift configuration');
+            (await wait(()=>button('Apply reviewed plan'),'approve specialized maintenance')).click();
+            await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','specialized maintenance saved');
+            w=await store.read();const smWeek=w.plans.find(x=>x.id===planId).weeks.at(-1);
+            check(same(roster(smWeek),roster(specializedCompleted))&&
+                same(smWeek.audit.ledgers,specializedCompleted.audit.ledgers.map(l=>({...l,preferred:l.actual})))&&
+                same(w.finishedWorkouts,beforeSpecialMaintenance.finishedWorkouts)&&same(w.coachingReceipts,beforeSpecialMaintenance.coachingReceipts),'exact specialized maintenance roster and history');
+            const finishReviewedWeek=async(week,offsets,key)=>{
+                const prior=await store.read();w=prior;
+                for(const [j,offset] of offsets.entries()){
+                    const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,
+                        day=week.sessions[j],workoutId=fixtureId+'-'+key+'-'+j;
+                    check(slot?.weekId===week.id&&slot.dayId===day.dayId,'exact '+key+' calendar slot');
+                    const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId,
+                        sessionId:slot.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
+                        equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                            inventory:topologyInventory,calibrationLoad:50}))});
+                    check(started.status==='training_ready',key+' actual issuance '+JSON.stringify(started).slice(0,3000));w=await store.read();
+                    check(w.activeWorkout.rows.filter(r=>r.kind==='working').length===day.exercises.reduce((n,e)=>n+e.sets,0),'exact '+key+' working rows');
+                    const event=async(type,extra={})=>{const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
+                        id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                        check(result.status==='training_ready',key+' event '+JSON.stringify(result).slice(0,2000));w=await store.read();};
+                    for(const row of w.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+                    await event('finish');
+                    const receipts=w.coachingReceipts.filter(r=>r.workoutId===workoutId);
+                    check(receipts.length===day.exercises.length&&day.exercises.every(e=>receipts.some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&
+                        r.sets.length===e.sets&&r.sets.every(x=>x.status==='performed'))),'exact '+key+' actual receipts');
+                }
+                const plan=w.plans.find(x=>x.id===planId),last=plan.weeks.at(-1);
+                check(last.status==='completed'&&same(last.sessions,week.sessions)&&same(last.audit,week.audit)&&
+                    w.finishedWorkouts.length===prior.finishedWorkouts.length+offsets.length&&
+                    same(w.finishedWorkouts.slice(0,prior.finishedWorkouts.length),prior.finishedWorkouts)&&
+                    same(w.coachingReceipts.slice(0,prior.coachingReceipts.length),prior.coachingReceipts)&&
+                    w.coachingReceipts.filter(r=>r.weekId===week.id).reduce((n,r)=>n+r.sets.filter(x=>x.status==='performed').length,0)===week.audit.workingSets,
+                    'immutable completed '+key+' dose');
+            };
+            await finishReviewedWeek(smWeek,[35,36,38,39,40],'specialized-maintenance');
+            const liftBefore=await store.read(),liftPlan=liftBefore.plans.find(x=>x.id===planId);
+            check(liftBefore.finishedWorkouts.length===30&&!liftPlan.preferences.anchors?.length,'actual specialized anchorless boundary');
+            const liftUi=await mountBoundary(41,'new-strength-exposures');
+            const lifts=[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
+                {dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'},
+                {dayId:'d4',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}];
+            const editLifts=async()=>{
+                const editor=await wait(()=>host.querySelector('[data-future-topology-editor]'),'new lift editor');editor.open=true;
+                const form=editor.querySelector('form');
+                for(const [i,a] of lifts.entries()){
+                    (await wait(()=>button('Add strength lift'),'add explicit lift')).click();
+                    await wait(()=>form.elements['new-lift-'+i],'new lift form');
+                    select(form.elements['new-lift-'+i],a.exerciseId);
+                    select(form.elements['new-lift-day-'+i],a.dayId);
+                    select(form.elements['new-lift-role-'+i],a.role);
+                    await wait(()=>form.elements['new-lift-'+i].value===a.exerciseId&&form.elements['new-lift-day-'+i].value===a.dayId,'explicit lift selection');
+                }
+                check(same(liftBefore.finishedWorkouts,(await store.read()).finishedWorkouts),'local lift choices do not change actuals');
+            };
+            const checkLiftReview=async()=>{
+                (await wait(()=>button('Review future programming'),'review new strength exposures')).click();
+                const panel=await wait(()=>host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                    host.querySelector('[data-future-topology-consent]'),'reviewed strength exposures');
+                const exact=[...panel.querySelectorAll('[data-reviewed-new-lift]')].map(n=>({dayId:n.dataset.reviewedDay,exerciseId:n.dataset.reviewedNewLift,
+                    sets:+n.dataset.reviewedSets,role:n.dataset.reviewedRole}));
+                check(same(exact,lifts)&&!button('Apply reviewed future programming'),'exact lift consent before approval');
+                if(typeof window.captureRenewedTopology==='function'){
+                    panel.querySelector('[data-reviewed-new-strength-exposures]').scrollIntoView({block:'start'});
+                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                    await window.captureRenewedTopology('advanced-new-strength-exposure-review');
+                }
+                return panel;
+            };
+            const invalidRequest={operation:'advance_future_topology',sourcePlanId:planId,expectedWorkspaceRevision:liftBefore.revision,
+                expectedPlanRevision:liftPlan.revision,targetPolicyVersion:liftPlan.policyVersion,asOf:Date.parse(dateAt(41)+'T12:00Z'),
+                blockId:fixtureId+'-invalid-lift',futureTopology:{split:'pplul',days:5,musclePriorities:liftPlan.preferences.musclePriorities,newAnchors:[{...lifts[0],dayId:'d9'}]}};
+            check((await controller.reviewPlan(invalidRequest)).reason==='EXACT_NEW_STRENGTH_EXPOSURES_REQUIRED'&&same(liftBefore,await store.read()),'invalid new lift mapping refusal');
+            await editLifts();await checkLiftReview();
+            (await wait(()=>button('Cancel review'),'cancel lift review')).click();
+            await wait(()=>!host.querySelector('[data-future-topology-consent]'),'lift review cancelled');
+            check(same(liftBefore,await store.read()),'new lift cancellation immutable');
+            let lp=await checkLiftReview();lp.querySelector('input[name="futureTopologyConsent"]').click();
+            (await wait(()=>button('Apply reviewed future programming'),'approve new lifts')).click();
+            await wait(()=>!host.querySelector('[data-future-topology-consent]')&&button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','new lifts approved');
+            const liftApproved=await store.read(),lap=liftApproved.plans.find(x=>x.id===planId),law=lap.weeks.at(-1);
+            check(same(lap.preferences.anchors,lifts)&&same(lap.constructionRecipe.input.phases[0].anchors,lifts)&&
+                same(lap.preferences.musclePriorities,liftPlan.preferences.musclePriorities)&&law.audit.workingSets>=smWeek.audit.workingSets&&
+                lifts.every(a=>law.sessions.find(d=>d.dayId===a.dayId)?.exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role))&&
+                same(lap.weeks.slice(0,-1),liftPlan.weeks)&&same(liftApproved.finishedWorkouts,liftBefore.finishedWorkouts)&&
+                same(liftApproved.coachingReceipts,liftBefore.coachingReceipts),'exact executable new lifts and preserved specialization');
+            await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const ls=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'new lift reconstruction scope');
+            select(ls,law.id);await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','new lift scope');
+            for(const operation of ['Optimize','Refresh']){
+                const reviewed=await liftUi.reviewReconstruction({workspaceRevision:liftApproved.revision,operation:operation.toLowerCase(),fromWeekId:law.id});
+                check(reviewed.status==='operation_unchanged'&&reviewed.evidence?.renewedTopologyDecisionReplayed&&reviewed.evidence.workingSets===law.audit.workingSets,'new lift exact reconstruction '+JSON.stringify(reviewed));
+                (await wait(()=>button(operation),'mounted new lifts '+operation)).click();
+                await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed '+law.audit.workingSets+' working sets')),'mounted lift reconstruction');
+                check(same(liftApproved,await store.read()),'new lift reconstruction immutable');
+            }
+            await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            (await wait(()=>button('Open coaching workspace'),'return to new lift Coach')).click();
+            (await wait(()=>button('Undo last settings change'),'undo new lifts')).click();
+            await wait(()=>!button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','new lift undo');
+            const liftUndone=await store.read(),lup=liftUndone.plans.find(x=>x.id===planId);
+            check(same(lup.weeks,liftPlan.weeks)&&same(lup.preferences,liftPlan.preferences)&&same(lup.constructionRecipe,liftPlan.constructionRecipe)&&
+                same(liftUndone.finishedWorkouts,liftBefore.finishedWorkouts)&&same(liftUndone.coachingReceipts,liftBefore.coachingReceipts),'exact new lift undo');
+            await editLifts();lp=await checkLiftReview();lp.querySelector('input[name="futureTopologyConsent"]').click();
+            (await wait(()=>button('Apply reviewed future programming'),'reapply new lifts')).click();
+            await wait(()=>!host.querySelector('[data-future-topology-consent]')&&button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','new lifts reapplied');
+            w=await store.read();const actualLiftWeek=w.plans.find(x=>x.id===planId).weeks.at(-1);
+            check(same(actualLiftWeek.sessions,law.sessions)&&same(actualLiftWeek.audit,law.audit),'exact reapplied lift prescriptions');
+            const liftGym=w.gymRegistry.gyms.find(g=>g.id===gymId),liftKnown=new Set(liftGym.movements.map(m=>m.exerciseId)),
+                liftAdded=[...new Set(actualLiftWeek.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId)))].filter(id=>!liftKnown.has(id));
+            if(liftAdded.length){
+                const request={operationId:fixtureId+'-lift-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,
+                    defaultGymId:w.gymRegistry.defaultGymId,gyms:w.gymRegistry.gyms.map(g=>g.id!==gymId?g:{...g,movements:[...g.movements,
+                        ...liftAdded.map(exerciseId=>({exerciseId,defaultId:exerciseId,variants:[{id:exerciseId,label:exerciseId,active:true,
+                            stockId:'topology-stock',attachments:['none'],defaultAttachmentId:'none'}]}))]})};
+                const reviewed=await controller.reviewGyms(request);
+                check(reviewed.status==='gym_registry_review','new lift equipment review');
+                check((await controller.saveGyms({request,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}})).status==='gym_registry_update_ready','reviewed lift equipment registration');
+            }
+            await finishReviewedWeek(actualLiftWeek,[42,43,45,46,47],'new-strength-exposures');
+            const liftReceipts=w.coachingReceipts.filter(r=>r.weekId===actualLiftWeek.id);
+            check(w.finishedWorkouts.length===35&&lifts.every(a=>liftReceipts.some(r=>r.dayId===a.dayId&&r.identity.exerciseId===a.exerciseId&&r.sets.length===a.sets&&r.sets.every(x=>x.status==='performed'))),'actual configured strength lift dose');
+            const newStrengthExposures={actual:true,actualWorkouts:35,actualPredecessors:30,actualDestinationWorkouts:5,
+                workingSets:[specialized.audit.workingSets,smWeek.audit.workingSets,actualLiftWeek.audit.workingSets],lifts,registeredNewMovements:liftAdded.length,
+                invalidMappingRefused:true,review:true,cancel:true,separateConsent:true,undo:true,operations:['Optimize','Refresh'],historyUnchanged:true};
             const priorityDestination={actual:true,actualWorkouts:25,actualSpecializedWorkouts:5,workingSets:[nextSets,specialized.audit.workingSets],
                 registeredNewMovements:addedSpecialized.length,exactReceipts:true,exactDose:true,historyUnchanged:true};
             const priorityContinuation={actual:true,actualWorkouts:20,split:'pplul',days:5,workingSets:[nextSets,pw.audit.workingSets],
                 focusedMuscles:focusDose.map(({id,before,after,min,max})=>({id,before,after,min,max})),reviewedBounds:true,review:true,cancel:true,consent:true,
                 operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true,undo:true,historyUnchanged:true};
-            return {...evidence,destination:destinationEvidence,priorityContinuation,priorityDestination,advancedContinuation:{actual:true,actualWorkouts:20,actualMaintenanceWorkouts:5,
+            return {...evidence,destination:destinationEvidence,priorityContinuation,priorityDestination,newStrengthExposures,advancedContinuation:{actual:true,actualWorkouts:20,actualMaintenanceWorkouts:5,
                 workingSets:[previousSets,nextSets,nextSets],retainedRoster:true,canonicalLedgers:true,exactCapacity:true,mountedApproval:true,
                 operations:['Optimize','Refresh'],historyUnchanged:true}};
         }
@@ -7592,6 +7738,8 @@ export async function runRenewedTopologyBrowserPilot({anchored=false,initialRepl
             createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:!initialReplay,initialReplay,anchored,rolling,advancedTopology});
         const actual=await store.read();store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(same(actual,await store.read()),'exact renewed topology cold replay');
+        if(result.newStrengthExposures){result.newStrengthExposures.coldReplay=true;
+            console.log('M3E_NEW_STRENGTH_EXPOSURES',JSON.stringify(result.newStrengthExposures));}
         if(result.priorityDestination){result.priorityDestination.coldReplay=true;
             console.log('M3E_ADVANCED_PRIORITY_DESTINATION',JSON.stringify(result.priorityDestination));}
         if(result.priorityContinuation){result.priorityContinuation.coldReplay=true;

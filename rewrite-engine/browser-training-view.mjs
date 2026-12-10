@@ -5052,6 +5052,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 if(!baseline)return null;
                 return h('div',{'data-native-phase-review':decision.nextPhase},
                     h('h3',null,'Exact phase programming'),
+                    Object.entries(plan.preferences.musclePriorities??{}).some(([,p])=>['high','specialization','primary'].includes(p))&&
+                        h('details',{'data-phase-retained-priorities':true},h('summary',null,'Retained muscle priorities'),
+                            h('p',null,'Your selected muscle priorities stay in place. The new phase has its own reviewed volume ranges and effort targets; a peak is not a new productive baseline.'),
+                            h('ul',null,Object.entries(plan.preferences.musclePriorities).filter(([,p])=>['high','specialization','primary'].includes(p)).map(([m,p])=>
+                                h('li',{key:m,'data-phase-retained-priority':m,'data-priority':p},label(m)+' · '+label(p))))),
                     h('p',{'data-phase-productive-baseline':baseline.id},'Productive baseline: Week '+baseline.absoluteWeek+' · '+baseline.audit.workingSets+' working sets'),
                     h('ul',null,decision.evidenceWeekIds.map(id=>{
                         const w=history.find(x=>x.id===id);

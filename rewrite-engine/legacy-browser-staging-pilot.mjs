@@ -98,10 +98,13 @@ try{
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureOrdinaryRestoration',name=>capture(page,name).then(()=>true));
             const result=await page.evaluate(async rolling=>{const {runNativeRecoveryBrowserPilot}=await import('/rewrite-engine/native-recovery-browser-pilot.mjs');return runNativeRecoveryBrowserPilot({rolling});},rolling);
             assert.equal(result.actual,true);assert.deepEqual(result.workingSets,[8,8,4,8]);assert.equal(result.coldReplay,true);
             assert.deepEqual(result.operations,['Optimize','Refresh','Optimize','Refresh']);
             assert.equal(result.actualWorkouts,rolling?106:4);
+            assert.equal(result.ordinaryRestorationConsent.actualCompletion,true);assert.equal(result.ordinaryRestorationConsent.wrongRefused,true);assert.equal(result.ordinaryRestorationConsent.revocation,true);
             if(rolling){assert.equal(result.archivedWeeks,104);assert.equal(result.activeWeeks,2);}
             console.log(rolling?'M3E_ROLLING_NATIVE_RECOVERY_RECONSTRUCTION':'M3E_NATIVE_RECOVERY_RECONSTRUCTION',JSON.stringify(result));
         }finally{await context.close();}

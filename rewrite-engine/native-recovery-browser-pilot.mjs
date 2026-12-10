@@ -23,7 +23,7 @@ const date=i=>new Date(Date.UTC(2026,11,1+i*7)).toISOString().slice(0,10);
 export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
-    let store,root,host,serial=0;
+    let store,root,host,serial=0,ordinaryRestorationConsent=null;
     const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'rolling workspace CAS');
     const wait=async(predicate,message)=>{
         const end=performance.now()+60000;
@@ -38,15 +38,77 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
         let w=await store.read();const plan=w.plans[0],today=date(i),entry=calendarToday(plan,today).next,
             session=plan.weeks.find(x=>x.id===entry.weekId).sessions[0],workoutId='native-recovery-'+i;
         const apply=async r=>{check(r.status==='training_ready',JSON.stringify({reason:r.reason,detail:r.detail}));await persist(w,r.workspace);w=r.workspace;};
-        await apply(startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId:plan.id,
+        const startRequest={expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId:plan.id,
             sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:session.exercises.map(e=>({
                 slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
                 inventory:{kind:'grid',unit:'lb',minimum:10,maximum:100,increment:2.5},calibrationLoad:50,
                 ...(i===3?{restoration:{approved:true,recoveryReceiptId:w.coachingReceipts.find(r=>r.weekId===planWeekHistory(plan).at(-2).id&&r.identity.slotId===e.slotId)?.receiptId,
-                    productiveReceiptId:w.coachingReceipts.find(r=>r.weekId===planWeekHistory(plan).at(-3).id&&r.identity.slotId===e.slotId)?.receiptId}}:{})}))}));
+                    productiveReceiptId:w.coachingReceipts.find(r=>r.weekId===planWeekHistory(plan).at(-3).id&&r.identity.slotId===e.slotId)?.receiptId}}:{})}))};
+        if(i!==3)await apply(startScheduledWorkout(w,startRequest));
+        else {
+            // Register the very same stock used by the actual historical
+            // fixture. Do not transfer or relabel the source receipt identity.
+            const controller=createBrowserTrainingController(store);
+            const gymRequest={operationId:'native-recovery-exact-stock',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry?.revision??0,defaultGymId:'g',gyms:[{
+                id:'g',label:'Verified recovery gym',active:true,equipment:['dumbbell','cable'],stocks:[{id:'recovery-stock',label:'Verified 2.5 lb increments',inventory:structuredClone(startRequest.equipment[0].inventory)}],
+                movements:session.exercises.map(e=>({exerciseId:e.exerciseId,defaultId:e.exerciseId,variants:[{id:e.exerciseId,label:'Verified '+e.exerciseId,active:true,stockId:'recovery-stock',attachments:['none'],defaultAttachmentId:'none'}]}))}]};
+            const gr=await controller.reviewGyms(gymRequest);check(gr.status==='gym_registry_review','ordinary recovery stock review '+JSON.stringify(gr));
+            check((await controller.saveGyms({request:gymRequest,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','ordinary recovery stock registered');
+            const sample={timebaseId:'native-recovery-consent',wallMs:startRequest.issuedAt,elapsedMs:0};
+            const ui=createTrainingScreenSession(controller,{today:()=>today,clock:()=>sample,newId:()=>workoutId});
+            await ui.select(plan.id);const before=await store.read();
+            check(same(w.finishedWorkouts,before.finishedWorkouts)&&same(w.coachingReceipts,before.coachingReceipts),'registration and selection preserve actual history');
+            const request={...startRequest,expectedWorkspaceRevision:before.revision,equipment:startRequest.equipment.map(({restoration,...b})=>b)};
+            const denied=await controller.start(request);
+            check(denied.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'&&same(before,await store.read()),'ordinary unreviewed restoration refused');
+            const reference=await controller.reviewStart(request);
+            check(reference.status==='workout_start_review'&&reference.mayAutoApply===false&&reference.waveRestorationReviews?.length===session.exercises.length&&
+                reference.waveRestorationReviews.every(r=>r.ordinaryRecovery===true)&&same(before,await store.read()),'exact ordinary restoration preview '+JSON.stringify(reference).slice(0,3000));
+            const expected=reference.waveRestorationReviews;
+            host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
+            await navigateTrainingPage(host,'Home');await click('Review workout');
+            for(const b of request.equipment){
+                const area=()=>[...host.querySelectorAll('[data-start-equipment-slot]')].find(n=>n.dataset.startEquipmentSlot===b.slotId);
+                await wait(()=>area()?.dataset.startEquipmentStatus==='gym_binding_ready','ordinary verified stock '+b.slotId);
+                const input=[...area().querySelectorAll('input')].find(e=>e.name===b.slotId&&!e.disabled);
+                if(input){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,String(b.calibrationLoad));input.dispatchEvent(new Event('input',{bubbles:true}));}
+            }
+            await click('Review prescribed sets');
+            const panel=await wait(()=>host.querySelector('[data-wave-restoration-consent]'),'actual ordinary restoration consent');
+            const cards=[...panel.querySelectorAll('[data-wave-restoration-slot]')];
+            check(panel.textContent.includes('I approve these reviewed productive loads after recovery.')&&cards.length===expected.length&&expected.every(r=>{
+                const card=cards.find(c=>c.dataset.waveRestorationSlot===r.slotId);
+                return card&&same([...card.querySelectorAll('[data-wave-restoration-source]')].map(n=>n.dataset.waveRestorationSource),[r.productive.receiptId,r.recovery.receiptId])&&
+                    same([...card.querySelectorAll('[data-wave-restoration-load]')].map(n=>+n.dataset.waveRestorationLoad),r.targets.map(t=>t.load))&&
+                    card.querySelector('[data-wave-restoration-equipment]')?.dataset.waveRestorationEquipment===r.identity.equipmentInstanceId&&
+                    card.textContent.includes('Verified recovery gym');
+            })&&same(before,await store.read()),'exact mounted ordinary source, load and equipment disclosure');
+            const start=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout');
+            const ack=panel.querySelector('[data-wave-restoration-acknowledgement]');
+            check(start()?.disabled&&ack&&!ack.checked,'ordinary start locked');
+            check((await ui.acceptStart()).reason==='EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED','missing ordinary consent refused');
+            const wrong=structuredClone(expected);wrong[0].targets[0].load+=5;
+            check((await ui.acceptStart({waveRestorationAccepted:true,waveRestorationReviews:wrong})).reason==='EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED'&&same(before,await store.read()),'wrong ordinary consent refused');
+            ack.click();await wait(()=>!start()?.disabled,'ordinary consent enables start');
+            ack.click();await wait(()=>start()?.disabled,'revoked ordinary consent disables start');
+            check(same(before,await store.read()),'ordinary revocation immutable');
+            const pane=host.querySelector('[data-rewrite-page]'),chrome=pane.querySelector('.wpb-rewrite-chrome');
+            const reveal=async(el,name)=>{pane.scrollTop=Math.max(0,pane.scrollTop+el.getBoundingClientRect().top-pane.getBoundingClientRect().top-(chrome?.getBoundingClientRect().height??0)-12);
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await globalThis.captureOrdinaryRestoration?.(name);};
+            await reveal(panel.querySelector('h3'),'ordinary-restoration-review');
+            const detail=cards[0].querySelector('details');detail.open=true;for(const d of detail.querySelectorAll('details'))d.open=true;
+            await reveal(detail.querySelector('[data-wave-restoration-source]'),'ordinary-restoration-exact-sources');
+            detail.open=false;await reveal(ack,'ordinary-restoration-revoked');
+            ack.click();await click('Start reviewed workout');
+            await wait(()=>host.querySelector('[data-row-id]'),'actual ordinary issued workout');w=await store.read();
+            check(same(w.activeWorkout.issuance.exercises,reference.issuance.exercises)&&same(w.finishedWorkouts,before.finishedWorkouts)&&
+                same(w.coachingReceipts,before.coachingReceipts),'exact approved ordinary issuance');
+            ordinaryRestorationConsent={slots:expected.length,exactSources:true,exactLoads:true,missingRefused:true,wrongRefused:true,revocation:true,actualIssuance:true};
+            unmount();
+        }
         const rows=w.activeWorkout.rows,trace=rows.map(r=>r.target.load);
         check(rows.length===(i===2?4:8)&& (i!==2||rows.every(r=>r.target.rir===5)),'exact issued dose and recovery effort');
-        const event=async(type,extra={})=>{const a=w.activeWorkout;await apply(applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
+        const event=async(type,extra={})=>{const a=w.activeWorkout,anchor=w.workoutClockAnchor;await apply(applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,...(anchor?{clockSample:{timebaseId:anchor.timebaseId,wallMs:anchor.wallMs+1000,elapsedMs:anchor.elapsedMs+1000}}:{}),event:{
             id:workoutId+'-e'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}}));};
         for(const row of rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:i>=0&&i<2?6:row.target.reps,rir:i>=0&&i<2?0:row.target.rir,unit:'lb'}});
         await event('finish');const snap=w.finishedWorkouts.at(-1),r=restoreWorkout(snap);
@@ -152,6 +214,6 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
         return {actual:true,actualWorkouts:final.finishedWorkouts.length,workingSets:[8,8,4,8],bothDecisions:true,exactProductiveBaseline:true,exactExerciseDisclosure:true,
             ...(rolling?{archivedWeeks:104,activeWeeks:2,exactArchiveCounts:true,crossArchiveEvidence:true,historicalInspector:true,protectedScopeCounts:true,rollingHistoryReplayed:true}:{}),
             exactDirectDoseDisclosure:true,exactRetainedCapacityDisclosure:true,productiveEffortResetDisclosed:true,bothEvidenceWindows:true,actualCoachReview:true,cancel:true,commit:true,operations,exactScope:true,
-            exactRecipe:true,actualRecoveryLoads:true,actualRestoredIssuance:true,historyUnchanged:true,coldReplay:true};
+            exactRecipe:true,actualRecoveryLoads:true,actualRestoredIssuance:true,ordinaryRestorationConsent:{...ordinaryRestorationConsent,actualCompletion:true,coldReplay:true},historyUnchanged:true,coldReplay:true};
     }finally{unmount();store?.close();owner.release();}
 }

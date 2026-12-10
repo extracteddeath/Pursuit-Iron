@@ -26,4 +26,11 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs
-          PURSUIT_ROLLING_RECOVERY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+          PURSUIT_UI_PARITY_SCREENSHOTS=artifacts/native-recovery PURSUIT_ROLLING_RECOVERY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Retain ordinary restoration consent
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-ordinary-restoration-visuals
+          path: artifacts/native-recovery/*.png
+          if-no-files-found: ignore

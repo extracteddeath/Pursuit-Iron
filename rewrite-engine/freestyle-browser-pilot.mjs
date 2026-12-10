@@ -220,10 +220,10 @@ export async function runFreestyleBrowserPilot(){
         check(extraDashboard.sources.some(x=>x.workoutId===third.finishedWorkouts[2].workoutId&&x.workingSets===4),'supplemental routine source');
         await click('[data-workout-completion-history]');await wait(()=>host.querySelector('[data-history-workout]'),'extra History');await idle();
         check(host.querySelector('[data-history-workout]').querySelectorAll('[data-history-row]').length===4,'four actual History rows');
-        const firstExtra=host.querySelector('[data-history-extra-work="supplemental"]');
-        firstExtra.closest('[data-history-recorded-rows]').open=true;
-        firstExtra.scrollIntoView({block:'center',behavior:'instant'});
-        check(firstExtra.getBoundingClientRect().height>0,'supplemental actual visible before capture');
+        const firstExtraHistoryLabel=host.querySelector('[data-history-extra-work="supplemental"]');
+        firstExtraHistoryLabel.closest('[data-history-recorded-rows]').open=true;
+        firstExtraHistoryLabel.scrollIntoView({block:'center',behavior:'instant'});
+        check(firstExtraHistoryLabel.getBoundingClientRect().height>0,'supplemental actual visible before capture');
         await new Promise(resolve=>setTimeout(resolve,350));
         await capture('freestyle-added-set-history');
         // Fourth workout: one extra in each of two independent slots,

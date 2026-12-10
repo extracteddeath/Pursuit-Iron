@@ -559,6 +559,36 @@ export async function runFreestyleBrowserPilot(){
         await click('[data-freestyle-progress-routine]');await wait(()=>host.querySelector('[data-freestyle-progression-review]'),'restored next progression mounted');await idle();
         check(host.querySelector('[data-freestyle-progression-review]').textContent.includes('27 lb × 8 → 27 lb × 9')&&same(restoredProgression,await store.read()),'restored next weight continuity and read-only review');
         await capture('freestyle-progression-restored-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'cancel restored next proposal')).click();
+        await wait(()=>!host.querySelector('[data-freestyle-progression-review]'),'restored proposal canceled');await idle();
+        check(same(restoredProgression,await store.read()),'restore review cancel preserves workspace');
+        // Separate new-plan creation from the no-plan workout and backup
+        // journeys. Compare every committed set count and movement with the
+        // actual mounted canonical review, not the original legacy seed.
+        await navigateTrainingPage(document,'Home');await idle();
+        await click('[data-home-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'gallery after restored workout history');await idle();
+        await click('[data-gallery-use="PI-B8P4-C680-0000-FWJV-04EE-0AP"]');
+        await wait(()=>host.querySelector('.wpb-rewrite-builder'),'gallery-origin creation draft');await idle();
+        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'gallery-origin choices');await idle();
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'review gallery creation')).click();
+        await wait(()=>host.querySelector('[data-settings-review]'),'actual gallery creation review');await idle();
+        const galleryCommitReview=host.querySelector('[data-settings-review]');
+        const rosterFromReview=[...galleryCommitReview.querySelectorAll('[data-reviewed-week-card]')].map(w=>[...w.querySelectorAll('[data-reviewed-day]')].map(d=>({
+            dayId:d.dataset.reviewedDay,slots:[...d.querySelectorAll('[data-reviewed-slot]')].map(s=>({slotId:s.dataset.reviewedSlot,exerciseId:s.dataset.reviewedExercise,
+                sets:Number(s.querySelector('[data-reviewed-core]').textContent.match(/^(\d+) working sets/)[1])}))
+        })));
+        check(rosterFromReview.length===4&&rosterFromReview.every(w=>w.length===6)&&same(restoredProgression,await store.read()),'exact 24 reviewed sessions before commit');
+        (await wait(()=>[...(host.querySelector('[data-settings-review]')?.querySelectorAll('button')??[])].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled),'approve gallery plan')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]')&&!host.querySelector('.wpb-rewrite-builder'),'gallery commit mounted');await idle();
+        const galleryCommitted=await store.read(),createdPlan=galleryCommitted.plans[0];
+        check(galleryCommitted.plans.length===1&&(createdPlan.preferences.name??createdPlan.name)==='PPL — hamstring emphasis'&&createdPlan.preferences.musclePriorities.hamstrings==='high'&&
+            same(createdPlan.weeks.map(w=>w.sessions.map(s=>({dayId:s.dayId,slots:s.exercises.map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets}))}))),rosterFromReview)&&
+            !!createdPlan.constructionRecipe,'exact gallery-origin committed roster and canonical recipe');
+        check(same(galleryCommitted.finishedWorkouts,restoredProgression.finishedWorkouts)&&same(galleryCommitted.coachingReceipts,restoredProgression.coachingReceipts)&&
+            same(galleryCommitted.freestyleRoutineEvents,restoredProgression.freestyleRoutineEvents),'gallery commit preserves actual workouts, receipts and routine');
+        await capture('program-gallery-committed');
+        unmount();store.close();await open();mount();await idle();
+        check(same(galleryCommitted,await store.read()),'gallery-origin exact cold reopen');
         const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,
             removedRoutineProof:true,restoreConsentRefused:true,actualEncryptedProgressionRestore:true,restoredExactReceipts:true,restoredProgressionContinuity:true,
             durableApproval:true,provenanceReceipt:true,provenanceTamperRefused:true,provenanceHistory:true,provenanceBackupReview:true,provenanceColdReplay:true,
@@ -568,7 +598,7 @@ export async function runFreestyleBrowserPilot(){
         const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,supported:3};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
-        const galleryEvidence={actual:true,inventory:12,supported:4,unsupported:8,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,search:true,filter:true,exactMapping:true,draftProtected:true,
+        const galleryEvidence={actual:true,inventory:12,supported:4,unsupported:8,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
             canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};

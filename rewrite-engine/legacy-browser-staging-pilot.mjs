@@ -105,6 +105,7 @@ try{
             console.log('M3E_EXERCISE_ILLUSTRATION',JSON.stringify(figure));
             console.log('M3E_EMPTY_FREESTYLE',JSON.stringify(empty));
             assert.equal(gallery.hamstringStarter,true);assert.equal(gallery.hamstringCanonicalReview,true);assert.equal(gallery.hamstringReviewedDays,24);
+            for(const field of ['galleryCommit','exactCommittedRoster','canonicalRecipe','commitColdReplay','commitImmutableActuals'])assert.equal(gallery[field],true,'gallery '+field);
             console.log('M3E_PROGRAM_GALLERY',JSON.stringify(gallery));
             console.log('M3E_FREESTYLE_MULTI_SLOT_EXTRA',JSON.stringify(multi));
             console.log('M3E_FREESTYLE_SUPPLEMENTAL_SET',JSON.stringify(supplemental));

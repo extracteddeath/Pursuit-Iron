@@ -802,7 +802,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return {status:'training_history_ready',workspaceRevision:w.revision,
                 workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,
                 filter:{from,to,planId,...(exerciseId?{exerciseId}:{}),...(workoutId?{workoutId}:{}),...(equipmentScope?{equipmentScope}:{})},historyPlans,historyExercises:[...movementIndex.values()],
-                historyEquipmentScopes:exerciseId?[...scopeIndex.values()].filter(s=>s.exerciseId===exerciseId):[],timeZone:formatter.resolvedOptions().timeZone,
+                // The unique recorded scopes also allow choosing exercise and equipment
+                // in one draft, before submitting. This is read-only discovery.
+                historyEquipmentScopes:exerciseId?[...scopeIndex.values()].filter(s=>s.exerciseId===exerciseId):[],
+                historyEquipmentScopeIndex:[...scopeIndex.values()],timeZone:formatter.resolvedOptions().timeZone,
                 archive,activeWorkout:!!w.activeWorkout};
         },
         // Dry-run the same historical correction reducer that owns commit.

@@ -107,7 +107,7 @@ try{
                 for(const field of ['exactIds','focus','specificSetFocus','exactActualSummary','nonoverlappingNavigation','opaqueChrome','measuredScrollClearance','rootStyles','readOnly'])assert.equal(h[field],true,field);
                 console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify(h));
                 const equipment=result.historyEquipmentContext;
-                for(const field of ['actual','exactCurrentLabels','exactRecordedIds','exactScope','wrongScopeRefused','mountedFilter','fullScopeLabel','allRowsRetained','readOnly'])assert.equal(equipment?.[field],true,field);
+                for(const field of ['actual','exactCurrentLabels','exactRecordedIds','exactScope','wrongScopeRefused','mountedFilter','fullScopeLabel','oneStepFilter','allRowsRetained','readOnly'])assert.equal(equipment?.[field],true,field);
                 if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-history-equipment-filter.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');}
                 console.log('M3E_HISTORY_EQUIPMENT_CONTEXT',JSON.stringify(equipment));
                 const inline=result.inlineHistoryEvidence;

@@ -234,3 +234,51 @@ test('supplemental actuals count toward records without changing prescribed set 
     const duplicated=structuredClone(two);duplicated.supplementalSets.push(extra);
     assert.equal(review(one,duplicated).status,'performance_unresolved');
 });
+
+test('verified recency history scope filters before pagination and exposes exact equipment discovery',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const make=(n,physical,unit)=>{
+        const base={...identity,...physical};
+        const working={kind:'working',load:50,reps:8,rir:2,unit,restSeconds:90,owner:'prescription'};
+        let issued=issueWorkout({workoutId:'scope-workout-'+n,planRevision:'scope-plan',issuedAt:n*100000,
+            exercises:[{identity:base,unit,targets:[working]},
+                {identity:{...base,exerciseId:'other',slotId:'other-slot'},unit,targets:[working]}]});
+        assert.equal(issued.status,'session_ready',JSON.stringify(issued));
+        let state=issued.state;
+        const apply=(type,extra={})=>{
+            const result=reduceWorkout(state,{id:'scope-event-'+(state.revision+1),type,workoutId:state.workoutId,
+                expectedRevision:state.revision,at:state.lastEventAt+1000,...extra});
+            assert.equal(result.status,'session_ready',JSON.stringify(result));state=result.state;
+        };
+        for(const row of state.rows)apply('complete',{rowId:row.id,actual:{load:50,reps:8,rir:2,unit}});
+        apply('finish');return state;
+    };
+    // The two matching old visits are behind more than an entire default
+    // page of newer visits that differ in gym, machine, attachment or unit.
+    const old=[make(1,{},'lb'),make(2,{},'lb')];
+    const others=Array.from({length:24},(_,i)=>{
+        const changes=[{gymId:'other-gym'},{equipmentInstanceId:'other-rack'},{attachmentId:'rope'},{}];
+        return make(i+3,changes[i%4],i%4===3?'kg':'lb');
+    });
+    const workspace={revision:0,plans:[],finishedWorkouts:[...old,...others]};
+    const original=structuredClone(workspace);
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(workspace),compareAndSwap:async()=>{throw Error('HISTORY_MUST_NOT_WRITE');}});
+    const scope=JSON.stringify(['bench','gym','rack','none','lb']);
+    const broad=await controller.readHistory({filter:{exerciseId:'bench'}});
+    assert.equal(broad.status,'training_history_ready');assert.equal(broad.total,26);
+    assert.equal(broad.workouts.length,20);assert.ok(broad.workouts.every(x=>!old.some(o=>o.workoutId===x.workoutId)));
+    const discovery=await controller.readHistory();
+    assert.equal(discovery.status,'training_history_ready');
+    assert.equal(discovery.historyEquipmentScopeIndex.filter(s=>s.exerciseId==='bench').length,5);
+    assert.ok(discovery.historyEquipmentScopeIndex.some(s=>s.key===scope&&s.labels===null));
+    for(const offset of [0,1]){
+        const page=await controller.readHistory({offset,limit:1,filter:{exerciseId:'bench',equipmentScope:scope}});
+        assert.equal(page.status,'training_history_ready');assert.equal(page.total,2);assert.equal(page.hasMore,offset===0);
+        assert.equal(page.workouts[0].workoutId,old[1-offset].workoutId);
+        assert.deepEqual(page.workouts[0].rows,old[1-offset].rows);
+        assert.equal(page.workouts[0].rows.length,2);
+    }
+    assert.equal((await controller.readHistory({filter:{exerciseId:'bench',equipmentScope:JSON.stringify(['bench','gym','rack','none','g'])}})).reason,'HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE');
+    assert.equal((await controller.readHistory({filter:{exerciseId:'other',equipmentScope:scope}})).reason,'HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE');
+    assert.deepEqual(workspace,original);
+});

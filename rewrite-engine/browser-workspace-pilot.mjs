@@ -7468,7 +7468,11 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             await nav(document,'History');
             const filter=await wait(()=>host.querySelector('[data-history-exercise-filter]:not(:disabled)'),'additional movement history filter');
             check([...filter.options].some(o=>o.value===extra.exerciseId),'new movement available in history filter');
-            select(filter,extra.exerciseId);(await wait(()=>button('Apply history filters'),'apply additional movement history')).click();
+            select(filter,extra.exerciseId);
+            const draftScope=await wait(()=>host.querySelector('[data-history-equipment-filter]:not(:disabled)'),'equipment scope available before first filter submission');
+            check(draftScope.options.length>1&&host.querySelector('[data-training-history]')?.dataset.historyAppliedEquipmentScope==='',
+                'exercise and physical equipment can be selected together before applying');
+            (await wait(()=>button('Apply history filters'),'apply additional movement history')).click();
             const history=await controller.readHistory({filter:{exerciseId:extra.exerciseId}}),expected=w.finishedWorkouts.filter(x=>x.rows.some(r=>r.kind==='working'&&r.status==='performed'&&r.identity.exerciseId===extra.exerciseId));
             check(history.status==='training_history_ready'&&history.workouts.length===expected.length&&history.workouts.every(x=>expected.some(y=>y.workoutId===x.workoutId)),'exact additional movement verified history');
             const target=history.workouts.find(x=>x.workoutId===fixtureId+'-extra-1');
@@ -7553,7 +7557,20 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 host.querySelector('[data-history-equipment-filter]').scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                 await window.captureRenewedTopology('additional-strength-exposure-history-equipment-filter');
             }
-            const historyEquipmentContext={actual:true,exactCurrentLabels:true,exactRecordedIds:true,exactScope:true,wrongScopeRefused:true,mountedFilter:true,fullScopeLabel:true,allRowsRetained:true,readOnly:true};
+            (await wait(()=>button('Clear history filters'),'clear applied equipment scope')).click();
+            await wait(()=>host.querySelector('[data-history-exercise-filter]')?.value===''&&
+                !host.querySelector('[data-history-equipment-filter]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','all history filters cleared');
+            select(host.querySelector('[data-history-exercise-filter]'),extra.exerciseId);
+            const combinedScope=await wait(()=>host.querySelector('[data-history-equipment-filter]:not(:disabled)'),'combined exercise/equipment draft');
+            select(combinedScope,equipmentScope);
+            check(host.querySelector('[data-history-selected-equipment]')?.textContent.startsWith('Selected equipment: ')&&
+                host.querySelector('[data-training-history]')?.dataset.historyAppliedEquipmentScope==='','unapplied scope remains a draft');
+            (await wait(()=>button('Apply history filters'),'one-step exact exercise and equipment')).click();
+            await wait(()=>host.querySelector('[data-training-history]')?.dataset.historyAppliedEquipmentScope===equipmentScope&&
+                host.querySelector('main')?.getAttribute('aria-busy')==='false','combined exact scope applied');
+            check(host.querySelector('[data-history-match-count]')?.dataset.historyMatchCount===String(expectedScoped.length)&&
+                same(w,await store.read()),'one-step scope gives exact results without writes');
+            const historyEquipmentContext={actual:true,exactCurrentLabels:true,exactRecordedIds:true,exactScope:true,wrongScopeRefused:true,mountedFilter:true,fullScopeLabel:true,oneStepFilter:true,allRowsRetained:true,readOnly:true};
             const historyMatchingSets={actual:true,matchingRows:matchingIds.length,allRows:target.rows.length,exactIds:true,focus:true,
                 specificSetFocus:true,exactActualSummary:true,nonoverlappingNavigation:true,opaqueChrome:true,measuredScrollClearance:true,rootStyles:true,readOnly:true};
             console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify(historyMatchingSets));

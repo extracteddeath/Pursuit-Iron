@@ -2641,7 +2641,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
     const changed=Object.keys(emptyFilter).some(key=>draft[key]!==applied[key]);
     const movements=[...(history.historyExercises??[])].sort((a,b)=>(a.recordedName??exerciseName(a.id)).localeCompare(b.recordedName??exerciseName(b.id))||a.id.localeCompare(b.id));
     const update=(key,value)=>setDraft(old=>({...old,[key]:value,...(key==='exerciseId'?{equipmentScope:''}:{})}));
-    const scopeOptions=draft.exerciseId===applied.exerciseId?(history.historyEquipmentScopes??[]):[];
+    const scopeOptions=(history.historyEquipmentScopeIndex??history.historyEquipmentScopes??[]).filter(s=>s.exerciseId===draft.exerciseId);
     const scopeLabel=s=>(s.labels?.gymLabel??s.gymId)+' · '+(s.labels?.equipmentLabel??s.equipmentInstanceId)+
         (s.attachmentId==='none'?'':' · '+s.attachmentId)+' · '+s.unit+
         (s.labels&&!s.labels.gymActive?' · inactive gym':'')+(s.labels&&!s.labels.equipmentActive?' · retired':'');
@@ -2687,13 +2687,13 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                     h('option',{value:''},'All programs'),(history.historyPlans??[]).map(p=>h('option',{key:p.id,value:p.id},p.name)))),
                 h('label',null,'Exercise performed',h(UiField,{as:'select',value:draft.exerciseId,disabled:busy||locked,'data-history-exercise-filter':true,onChange:e=>update('exerciseId',e.target.value)},
                     h('option',{value:''},'All exercises'),movements.map(m=>h('option',{key:m.id,value:m.id},m.recordedName??exerciseName(m.id))))),
-                draft.exerciseId&&draft.exerciseId===applied.exerciseId&&scopeOptions.length>0&&h('label',null,'Recorded equipment and unit',
+                draft.exerciseId&&scopeOptions.length>0&&h('label',null,'Recorded equipment and unit',
                     h(UiField,{as:'select',value:draft.equipmentScope,disabled:busy||locked,'data-history-equipment-filter':true,onChange:e=>update('equipmentScope',e.target.value)},
                         h('option',{value:''},'All equipment and units'),scopeOptions.map(s=>h('option',{key:s.key,value:s.key},scopeLabel(s))))),
                 draft.equipmentScope&&scopeOptions.some(s=>s.key===draft.equipmentScope)&&
                     h('p',{className:'wpb-rewrite-support wpb-history-full-scope','data-history-selected-equipment':true},
                         (draft.equipmentScope===applied.equipmentScope?'Applied equipment: ':'Selected equipment: ')+scopeLabel(scopeOptions.find(s=>s.key===draft.equipmentScope))),
-                draft.exerciseId&&draft.exerciseId!==applied.exerciseId&&h('p',{className:'wpb-rewrite-support'},'Apply the exercise filter to choose its recorded equipment.'),
+                draft.exerciseId&&scopeOptions.length===0&&h('p',{className:'wpb-rewrite-support'},'No recorded equipment scope is available for this exercise.'),
                 invalid&&h('p',{role:'status'},'The through date cannot precede the from date.'),
                 action('Apply history filters',undefined,busy||locked||invalid||!changed,'tonal',{type:'submit'}),
                 action('Clear history filters',()=>{setDraft(emptyFilter);onPage(0,history.archive.offset,emptyFilter);},busy||locked||(!changed&&!Object.values(applied).some(Boolean)),'text',{type:'button'}),

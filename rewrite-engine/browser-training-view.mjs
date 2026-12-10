@@ -129,7 +129,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
         h(UiSectionTitle,null,'Freestyle'),
         h('p',null,'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
         review?h('div',{'data-freestyle-start-review':true},
-            h('h3',null,'Review workout'),h('p',null,review.workingSets+' working sets · no scheduled session'),
+            h('h3',{tabIndex:-1},'Review workout'),h('p',null,review.workingSets+' working sets · no scheduled session'),
             review.request.emptyGymId?h('p',null,'Start the workout clock with no exercises. Add exercises as you train at '+(gyms.find(([id])=>id===review.request.emptyGymId)?.[1]??'the reviewed gym')+'.'):h('ul',null,review.request.choices.map(q=>h('li',{key:q.slotId},rowText(q)))),
             review.progression&&h('div',{'data-freestyle-progression-review':true},
                 h('h4',null,'Reviewed progression'),h('p',null,'Only this workout changes. Your saved routine remains unchanged. Extra sets are excluded.'),
@@ -142,7 +142,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             action('Start reviewed Freestyle',onStart,busy,'primary',{'data-freestyle-confirm-start':true}),
             action('Cancel Freestyle review',onCancel,busy,'text')):
         routineReview?h('div',{'data-freestyle-routine-review':routineReview.request.action},
-            h('h3',null,routineReview.request.action==='save'?'Save routine?':'Remove routine?'),
+            h('h3',{tabIndex:-1},routineReview.request.action==='save'?'Save routine?':'Remove routine?'),
             h('p',null,'Completed workouts and your training program stay unchanged.'),
             routineReview.event.routine&&h('div',null,h('strong',null,routineReview.event.routine.name),
                 h('ul',null,routineReview.event.routine.choices.map(q=>h('li',{key:q.slotId},rowText(q))))),
@@ -4449,6 +4449,17 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const workoutView=screen?.freestyleView??screen?.view;
     const active=workoutView?.activeWorkout,freestyleActive=!!active?.issuance?.freestyle;
     const [freestyleDashboard,setFreestyleDashboard]=useState(null),[freestyleReview,setFreestyleReview]=useState(null),[freestyleRoutineReview,setFreestyleRoutineReview]=useState(null);
+    // Review content replaces the draft and may sit far below an active
+    // program's Today card. Bring the new review into view, without moving
+    // the workout logger or writing training state.
+    useEffect(()=>{
+        if(page!=='Home'||busy||(!freestyleReview&&!freestyleRoutineReview))return;
+        const panel=trainingRoot.current?.querySelector(freestyleReview?'[data-freestyle-start-review]':'[data-freestyle-routine-review]');
+        const heading=panel?.querySelector('h3');
+        if(!panel||!heading)return;
+        heading.focus({preventScroll:true});
+        panel.scrollIntoView({block:'start',behavior:'instant'});
+    },[page,busy,freestyleReview,freestyleRoutineReview]);
     useEffect(()=>page==='Workout'&&active?.workoutId&&keepAwake&&wakeSupported?holdWorkoutScreenAwake():undefined,
         [page,active?.workoutId,keepAwake,wakeSupported]);
     const [warmupEditor,setWarmupEditor]=useState(null);

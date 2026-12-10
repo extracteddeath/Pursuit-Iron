@@ -666,6 +666,7 @@ export async function runFreestyleBrowserPilot(){
         bodyForm.requestSubmit();await wait(()=>host.querySelector('[data-freestyle-draft]'),'bodyweight draft');
         await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'bodyweight review');await idle();
         check(host.querySelector('[data-freestyle-start-review]').textContent.includes('Bodyweight (0 added lb)')&&same(bodyBase,await store.read()),'plain-language zero added load review and immutable');
+        await wait(()=>{const h=host.querySelector('[data-freestyle-start-review] h3'),r=h?.getBoundingClientRect();return r&&r.top>=0&&r.bottom<=window.innerHeight;},'freestyle-bodyweight-review review visible in selected-plan Home');
         await capture('freestyle-bodyweight-review');
         await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'bodyweight original logger');await idle();
         const bodyIssued=await store.read(),bodyId=bodyIssued.activeWorkout.workoutId;
@@ -694,6 +695,7 @@ export async function runFreestyleBrowserPilot(){
             bodyProgress.progression.decisions[0].stockEvidence.nextRegisteredLoad===null&&bodyProgress.request.choices[0].targets.every(t=>t.load===0&&t.reps===11),'verified rep-only bodyweight progression');
         await click('[data-freestyle-progress-routine="'+bodyRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-progression-review]'),'bodyweight progression mounted');await idle();
         check(host.querySelector('[data-freestyle-progression-review]').textContent.includes('Bodyweight only · rep progression, no added weight')&&same(bodySaved,await store.read()),'explicit rep-only consent review');
+        await wait(()=>{const h=host.querySelector('[data-freestyle-start-review] h3'),r=h?.getBoundingClientRect();return r&&r.top>=0&&r.bottom<=window.innerHeight;},'freestyle-bodyweight-progression review visible in selected-plan Home');
         await capture('freestyle-bodyweight-progression');
         await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'bodyweight progressed issuance');await idle();
         const bodyProgressIssued=await store.read();

@@ -45,18 +45,21 @@ export function validatePlanHistory(plan){
     for(const [i,w] of history.entries()){
         const maintenance=w.coachMaintenanceDecision;
         if(maintenance!==undefined){
-            const prior=history.slice(i-2,i);
+            const bridge=maintenance?.action==='review_evidence_maintenance',prior=history.slice(i-(bridge?1:2),i);
             const layoutStart=maintenance?.sourceActiveFirstWeekId===undefined?null:history.findIndex(p=>p.id===maintenance.sourceActiveFirstWeekId);
             if((layoutStart!==null&&(layoutStart<0||layoutStart>=i||i-layoutStart>ACTIVE_WEEK_LIMIT||
                     history[layoutStart].weekInBlock!==1||! /^[0-9a-f]{64}$/.test(maintenance.sourceHistoryLayoutFingerprint)))||
                 (layoutStart===null&&maintenance?.sourceHistoryLayoutFingerprint!==undefined))return false;
             if(!plan.continuous||i<2||w.weekInBlock!==1||!maintenance||w.coachRecoveryDecision!==undefined||w.coachPhaseDecision!==undefined||
-                maintenance.policyVersion!=='coach-maintenance-decision-v1'||maintenance.action!=='review_maintain_structure'||
+                maintenance.policyVersion!=='coach-maintenance-decision-v1'||!['review_maintain_structure','review_evidence_maintenance'].includes(maintenance.action)||
+                (bridge&&(i<3||history[i-2].phase!=='recovery'||history[i-3].phase!==w.phase||
+                    prior[0]?.coachRecoveryDecision?.action!=='review_productive_restoration'||!prior[0]?.coachRecoveryDecision?.nativeReplay||
+                    !history[i-2].coachRecoveryDecision?.nativeReplay))||
                 !int(maintenance.asOf,1,Number.MAX_SAFE_INTEGER)||!int(maintenance.sourcePlanRevision,1,plan.revision)||
                 !/^[0-9a-f]{64}$/.test(maintenance.sourceRecipeFingerprint)||!/^[0-9a-f]{64}$/.test(maintenance.templateFingerprint)||
-                !Array.isArray(maintenance.evidenceWeekIds)||maintenance.evidenceWeekIds.length!==2||prior.length!==2||
+                !Array.isArray(maintenance.evidenceWeekIds)||maintenance.evidenceWeekIds.length!==(bridge?1:2)||prior.length!==(bridge?1:2)||
                 prior.some((p,j)=>p.id!==maintenance.evidenceWeekIds[j]||p.status!=='completed'||p.phase!==w.phase)||
-                maintenance.sourceWeekId!==prior[1].id||['peak','recovery'].includes(w.phase))return false;
+                maintenance.sourceWeekId!==prior.at(-1).id||['peak','recovery'].includes(w.phase))return false;
         }
         const recovery=w.coachRecoveryDecision;
         if(recovery!==undefined){

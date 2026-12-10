@@ -5099,12 +5099,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     priorDose=new Map(prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>[t.id,t.actual])),
                     newDose=next.audit.ledgers.filter(t=>t.id.startsWith('direct.')),
                     exactDose=priorDose.size===newDose.length&&newDose.every(t=>priorDose.get(t.id)===t.actual);
-                return h('div',{'data-native-maintenance-review':true},
-                    h('h3',null,'Continue productive training'),
+                const bridge=decision.action==='review_evidence_maintenance';
+                return h('div',{'data-native-maintenance-review':true,'data-maintenance-action':decision.action},
+                    h('h3',null,bridge?'Collect a second productive training week':'Continue productive training'),
                     h('p',null,prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
                     h('p',null,exactDose?'Direct muscle volume is retained.':'Review the changed direct muscle volume before accepting.'),
                     h('p',null,changed.length?changed.length+' exercise effort targets change for the next week.':'Prescribed effort targets are unchanged.'),
-                    h('p',null,'Evidence: two completed training weeks. Recorded workouts are not changed.'),
+                    h('p',null,bridge?'Evidence: one completed restored productive week. Keep the exact prescriptions while collecting a second comparable week. This is not an adaptive increase or clearance to train harder. Recorded workouts are not changed.':'Evidence: two completed training weeks. Recorded workouts are not changed.'),
                     decision.sourceActiveFirstWeekId!==undefined&&h('p',{'data-maintenance-rolling-history':true},
                         (proposed.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0)+' archived weeks retained · '+proposed.weeks.length+' active weeks · '+weeks.length+' total weeks.'),
                     h('ul',null,decision.evidenceWeekIds.map(id=>{const w=weeks.find(x=>x.id===id),archived=!proposed.weeks.some(x=>x.id===id);

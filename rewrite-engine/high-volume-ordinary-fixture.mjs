@@ -41,7 +41,8 @@ export const highVolumeOrdinaryDates=['2026-12-01','2026-12-02','2026-12-04','20
     '2026-12-15','2026-12-16','2026-12-18','2026-12-19','2026-12-20',
     '2026-12-22','2026-12-23','2026-12-25','2026-12-26','2026-12-27',
     '2026-12-29','2026-12-30','2027-01-01','2027-01-02','2027-01-03',
-    '2027-01-05','2027-01-06','2027-01-08','2027-01-09','2027-01-10'];
+    '2027-01-05','2027-01-06','2027-01-08','2027-01-09','2027-01-10',
+    '2027-01-12','2027-01-13','2027-01-15','2027-01-16','2027-01-17'];
 export async function createHighVolumeOrdinaryPlan(initial,persist){
     const {prefs,input}=highVolumeOrdinaryConstruction();
     const reviewed=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:initial.revision,

@@ -1329,13 +1329,18 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
             return refuse('EXACT_HISTORICAL_RECIPE_REQUIRED');
         // Verify actual durable predecessor completions; an audit alone
         // does not establish that the source was performed.
-        const evidenceWeeks=last.coachMaintenanceDecision?prefix.slice(-2):[baseline];
-        const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,evidenceWeeks);
+        const bridge=last.coachMaintenanceDecision?.action==='review_evidence_maintenance';
+        const evidenceWeeks=bridge?[baseline]:last.coachMaintenanceDecision?prefix.slice(-2):[baseline];
+        const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,bridge?prefix.slice(-3):evidenceWeeks);
         if(evidenceProblem)return refuse(evidenceProblem);
         if(last.coachMaintenanceDecision){
             const decision=last.coachMaintenanceDecision;
             if(decision.sourceRecipeFingerprint!==await fingerprint(source.constructionRecipe)||
-                decision.sourceWeekId!==baseline.id||!same(decision.evidenceWeekIds,prefix.slice(-2).map(w=>w.id)))
+                decision.sourceWeekId!==baseline.id||!same(decision.evidenceWeekIds,evidenceWeeks.map(w=>w.id))||
+                (bridge&&(!baseline.coachRecoveryDecision?.nativeReplay||baseline.coachRecoveryDecision.action!=='review_productive_restoration'||
+                    prefix.at(-2)?.phase!=='recovery'||!prefix.at(-2)?.coachRecoveryDecision?.nativeReplay||
+                    !same(baseline.coachRecoveryDecision.evidenceWeekIds,prefix.slice(-3,-1).map(w=>w.id))||
+                    !same(last.sessions,baseline.sessions))))
                 return refuse('EXACT_MAINTENANCE_DECISION_REQUIRED');
             const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
             for(const w of planWeekHistory(source)){
@@ -1359,14 +1364,14 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
                 coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||prefixIds.has(r.weekId))};
             const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
             const inputs=await deriveBrowserRenewalInputs(boundary,catalog,last.blockId);
-            if(inputs.status!=='renewal_inputs_ready'||decision.templateFingerprint!==await fingerprint(inputs.templates.review_maintain_structure))
+            if(inputs.status!=='renewal_inputs_ready'||decision.templateFingerprint!==await fingerprint(inputs.templates[decision.action]))
                 return refuse('EXACT_MAINTENANCE_TEMPLATE_REQUIRED');
             const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
             const replay=await reviewContinuousRenewal(evidenceWorkspace,{planId:boundary.id,expectedWorkspaceRevision:workspace.revision,
                 expectedPlanRevision:boundary.revision,targetPolicyVersion:boundary.policyVersion,asOf:decision.asOf,
                 templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
             const rebuilt=replay.review?.proposal?.plan;
-            if(replay.status!=='renewal_review_ready'||replay.action!=='review_maintain_structure'||
+            if(replay.status!=='renewal_review_ready'||replay.action!==decision.action||
                 !rebuilt||!same(rebuilt.weeks,source.weeks)||!same(rebuilt.archivedBlocks??[],source.archivedBlocks??[])||
                 !same(rebuilt.calendar,source.calendar))
                 return refuse({reason:'MAINTENANCE_DECISION_REPLAY_MISMATCH',detail:replay.reason??null});
@@ -1375,6 +1380,7 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
                 completedPrefix:prefix.length,recipeUnchanged:true,sourceWeekId:baseline.id,actualPredecessorVerified:true,
                 reviewedEffortReset:baseline.sessions.some(s=>s.exercises.some(row=>{const next=bySlot(last)?.get(row.slotId)?.exercise;return next?.prescription.rir!==row.prescription.rir;})),
                 evidenceWeeksVerified:evidenceWeeks.map(w=>w.id),maintenanceDecisionReplayed:true,
+                ...(bridge?{evidenceMaintenanceDecisionReplayed:true,postRecoveryLineageVerified:prefix.slice(-3).map(w=>w.id)}:{}),
                 ...(decision.sourceActiveFirstWeekId!==undefined?{rollingHistoryReplayed:true,archivedWeeksVerified:(source.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0),
                     sourceActiveWeeks:boundary.weeks.length}:{}),
                 ...(paired?{pairedGroupsVerified:true,groupCount:last.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0)}:{})}};
@@ -2522,12 +2528,16 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 // only when the entire executable grouping is unchanged;
                 // custom and other specialized paths keep their authority.
                 const baseline=source.weeks.at(-1);
-                if(adaptation.action==='review_maintain_structure'&&appended.length===1&&source.constructionRecipe&&
+                const evidenceBridge=adaptation.action==='review_evidence_maintenance'&&priorWeeks.length>=3&&
+                    baseline.coachRecoveryDecision?.action==='review_productive_restoration'&&baseline.coachRecoveryDecision?.nativeReplay&&
+                    priorWeeks.at(-2)?.phase==='recovery'&&priorWeeks.at(-2)?.coachRecoveryDecision?.nativeReplay&&
+                    same(baseline.coachRecoveryDecision.evidenceWeekIds,priorWeeks.slice(-3,-1).map(w=>w.id));
+                if((adaptation.action==='review_maintain_structure'||evidenceBridge)&&appended.length===1&&source.constructionRecipe&&
                     !source.customCatalogSnapshots&&!source.legacyContinuousRehearsal&&
                     !source.peakEvent&&!source.legacyPercentageMigration&&!adaptation.volumeExperiment&&!adaptation.amplifierSuspension&&
                     !adaptation.amplifierRestoration&&!adaptation.recoveryAmplifierSuspensions?.length&&
                     !request.userDirectedChanges?.length&&priorWeeks.length>=2&&
-                    priorWeeks.slice(-2).every(w=>w.phase===baseline.phase)&&!['peak','recovery'].includes(baseline.phase)&&
+                    (evidenceBridge||priorWeeks.slice(-2).every(w=>w.phase===baseline.phase))&&!['peak','recovery'].includes(baseline.phase)&&
                     (!!source.calendar||!same(appended[0].sessions,baseline.sessions)||baseline.coachMaintenanceDecision!==undefined)&&
                     exactMaintenanceGroups(baseline,appended[0])&&
                     [baseline,appended[0]].every(w=>w.sessions.every(s=>s.exercises.every(e=>
@@ -2536,11 +2546,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                         !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange)))){
                     const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
                     const inputs=await deriveBrowserRenewalInputs(source,constructionInput.catalog,appended[0].blockId);
-                    if(inputs.status==='renewal_inputs_ready'&&same(inputs.templates.review_maintain_structure,request.construction)){
-                        const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,priorWeeks.slice(-2));
+                    if(inputs.status==='renewal_inputs_ready'&&same(inputs.templates[adaptation.action],request.construction)){
+                        const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,priorWeeks.slice(evidenceBridge?-3:-2));
                         if(evidenceProblem)return fail('COACH_MAINTENANCE_ACTUAL_EVIDENCE_REQUIRED',evidenceProblem);
                         appended[0].coachMaintenanceDecision={policyVersion:'coach-maintenance-decision-v1',action:adaptation.action,
-                            sourceWeekId:baseline.id,sourcePlanRevision:source.revision,evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),
+                            sourceWeekId:baseline.id,sourcePlanRevision:source.revision,evidenceWeekIds:priorWeeks.slice(evidenceBridge?-1:-2).map(w=>w.id),
                             asOf:request.asOf,sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),
                             templateFingerprint:await fingerprint(request.construction),
                             // Keep pre-existing unarchived decision bytes compatible.

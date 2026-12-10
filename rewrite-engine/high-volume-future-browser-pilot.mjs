@@ -2,7 +2,7 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {createHighVolumeOrdinaryPlan,completeHighVolumeOrdinaryWorkout,highVolumeOrdinaryDates} from './high-volume-ordinary-fixture.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint,reviewRenewedOrdinaryReconstruction} from './plan-operations.mjs';
-import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit,reviewPostRecoveryEvidenceWeek} from './coach-assessment.mjs';
 import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createAppStorageOwnership} from '../modules/app-storage-ownership.js';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -184,8 +184,58 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
             check(w.finishedWorkouts.length===30&&same(w.plans[0].weeks.map(x=>x.audit.workingSets),[120,120,120,120,60,120])&&
                 same(roster(w.plans[0].weeks.at(-1)),roster(productive))&&same(dose(w.plans[0].weeks.at(-1)),dose(productive))&&
                 same(w.finishedWorkouts.slice(0,20),original.finishedWorkouts),'complete high-volume recovery chain');
-            return {actual:true,actualWorkouts:30,workingSets:[120,120,120,120,60,120],limits,actualRecoveryWorkouts:5,actualRestoredWorkouts:5,
+            const recoveryResult={actual:true,actualWorkouts:30,workingSets:[120,120,120,120,60,120],limits,actualRecoveryWorkouts:5,actualRestoredWorkouts:5,
                 exactDirectDose:true,exactRetainedCapacityDisclosure:true,exactObservedCoachingEvidence:true,actualRecoveryLoads:true,actualRestoredIssuance:true,operations,historyUnchanged:true,coldReplay:true};
+            const bridgeSource=await store.read(),bp=bridgeSource.plans[0],restored=bp.weeks.at(-1),bridgeDate=highVolumeOrdinaryDates[30],bridgeAsOf=Date.parse(bridgeDate+'T12:00Z');
+            const context={plan:bp,receipts:bridgeSource.coachingReceipts,finishedWorkouts:bridgeSource.finishedWorkouts,asOf:bridgeAsOf};
+            check(assessContinuousCoaching(context).reason==='FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED','old productive evidence is not reused');
+            const evidence=reviewPostRecoveryEvidenceWeek(context);
+            check(evidence.state==='evidence_week_review'&&evidence.evidence.length===1&&evidence.evidence[0].weekId===restored.id,'only restored actual week authorizes bridge');
+            const bridgeUi=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>bridgeDate,
+                clock:()=>({wallMs:bridgeAsOf,timebaseId:'high-volume-bridge',elapsedMs:0}),newId:()=> 'high-bridge-'+(++serial)});
+            host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:bridgeUi}));
+            await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
+            await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual post-recovery Coach');
+            const reviewBridge=async()=>{
+                await click('Review next training block');
+                const panel=await wait(()=>settled()&&host.querySelector('[data-maintenance-action="review_evidence_maintenance"]'),'actual post-recovery evidence review');
+                check(panel.textContent.includes('one completed restored productive week')&&panel.textContent.includes('not an adaptive increase')&&
+                    panel.querySelectorAll('[data-maintenance-evidence-week]').length===1&&panel.querySelector('[data-maintenance-evidence-week]').dataset.evidenceWeekId===restored.id&&
+                    panel.querySelectorAll('[data-maintenance-exercise]').length===30&&same(bridgeSource,await store.read()),'exact reviewed bridge and truthful evidence disclosure');
+            };
+            await reviewBridge();await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'cancel bridge');
+            check(same(bridgeSource,await store.read()),'cancel bridge immutable');
+            await reviewBridge();await click('Apply reviewed plan');await wait(()=>settled()&&!host.querySelector('[data-settings-review]'),'commit bridge');
+            const bridge=await store.read(),bplan=bridge.plans[0],bw=bplan.weeks.at(-1);
+            check(bw.coachMaintenanceDecision?.action==='review_evidence_maintenance'&&same(bw.coachMaintenanceDecision.evidenceWeekIds,[restored.id])&&
+                same(bw.sessions,restored.sessions)&&same(dose(bw),dose(restored))&&bw.audit.workingSets===120&&
+                bw.constructionLimits.days.every(d=>d.maximumSeconds===6300&&d.maxVisits===7)&&same(bplan.weeks.slice(0,-1),bp.weeks)&&
+                same(bridge.finishedWorkouts,bridgeSource.finishedWorkouts)&&same(bridge.coachingReceipts,bridgeSource.coachingReceipts),'durable unchanged bridge');
+            await navigateTrainingPage(host,'Program');
+            const bridgeSelect=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'bridge suffix');
+            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(bridgeSelect,bw.id);bridgeSelect.dispatchEvent(new Event('change',{bubbles:true}));
+            await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact bridge scope');
+            for(const operation of ['Optimize','Refresh']){
+                const result=await bridgeUi.reviewReconstruction({workspaceRevision:bridge.revision,operation:operation.toLowerCase(),fromWeekId:bw.id});
+                check(result.status==='operation_unchanged'&&result.evidence?.evidenceMaintenanceDecisionReplayed&&same(result.evidence.evidenceWeeksVerified,[restored.id])&&
+                    same(result.evidence.postRecoveryLineageVerified,bp.weeks.slice(-3).map(w=>w.id))&&result.evidence.workingSets===120,'exact bridge reconstruction '+JSON.stringify(result));
+                await click(operation);await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed 120 working sets')),'mounted bridge '+operation);
+                check(same(bridge,await store.read()),'bridge reconstruction immutable');
+            }
+            const bridgeReq={operation:'optimize',sourcePlanId:bplan.id,expectedWorkspaceRevision:bridge.revision,expectedPlanRevision:bplan.revision,targetPolicyVersion:bplan.policyVersion,scopeWeekIds:[bw.id]};
+            const missingBridge=structuredClone(bridge);missingBridge.finishedWorkouts.pop();
+            check((await reviewRenewedOrdinaryReconstruction(missingBridge,bridgeReq,EXERCISES)).status!=='operation_unchanged','bridge missing actual refused');
+            const tamperedBridge=structuredClone(bridge);tamperedBridge.plans[0].weeks.at(-1).coachMaintenanceDecision.templateFingerprint='0'.repeat(64);
+            check((await reviewRenewedOrdinaryReconstruction(tamperedBridge,bridgeReq,EXERCISES)).status!=='operation_unchanged','bridge tampered template refused');
+            unmount();store.close();store=await open();check(same(bridge,await store.read()),'cold bridge approval');
+            w=bridge;for(let i=30;i<35;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist);
+            const fresh=assessContinuousCoaching({plan:w.plans[0],receipts:w.coachingReceipts,finishedWorkouts:w.finishedWorkouts,asOf:Date.parse('2027-01-19T12:00Z')});
+            check(w.finishedWorkouts.length===35&&fresh.state==='maintain'&&same(fresh.evidence.map(e=>e.weekId),[restored.id,bw.id])&&
+                same(w.finishedWorkouts.slice(0,30),bridgeSource.finishedWorkouts)&&same(w.coachingReceipts.slice(0,bridgeSource.coachingReceipts.length),bridgeSource.coachingReceipts),'fresh comparable productive evidence after actual bridge');
+            store.close();store=await open();check(same(w,await store.read()),'cold bridge actuals');
+            return {...recoveryResult,postRecoveryBridge:{actual:true,actualWorkouts:35,workingSets:[120,120,120,120,60,120,120],
+                exactUnchangedPrescription:true,actualMountedReview:true,operations:['Optimize','Refresh'],missingActualRefused:true,tamperedTemplateRefused:true,
+                freshEvidenceWeekIds:fresh.evidence.map(e=>e.weekId),historyUnchanged:true,coldReplay:true}};
         }
         return {actual:true,actualWorkouts:20,actualPredecessors:10,actualRenewedWorkouts:5,actualMaintenanceWorkouts:5,workingSets:[120,120,120,120],ordinaryCarry:true,exactCarriedCapacity:true,mountedMaintenance:true,maintenanceReconstruction:true,limits,exactRoster:true,exactDirectDose:true,disclosedDays:5,disclosedExercises:30,directDoseDisclosures:prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length,severeCapacityRefused:true,mountedCapacityRefusal:true,capacityConflicts:refusal.detail.conflicts,actualConsent:true,cancel:true,operations:['Optimize','Refresh'],missingActualRefused:true,historyUnchanged:true,coldReplay:true};
     }finally{unmount();store?.close();owner.release();}

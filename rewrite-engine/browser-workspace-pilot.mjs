@@ -7262,15 +7262,15 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             ...(initialReplay?{initialTopologyDecisionReplayed:true}:{}),...(rolling?{rollingHistoryReplayed:true,archivedWeeks:104,activeWeeks:1,
                 historicalSkippedSessions:306,actualBoundaryWorkouts:6,tamperedLayoutRefused:true}:{}),operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true});
         console.log(renewed?'M3E_RENEWED_FUTURE_TOPOLOGY':anchored?'M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS':'M3E_FUTURE_TOPOLOGY',JSON.stringify(evidence));
-        if(!renewed)return evidence;
+        if(!renewed&&!advancedTopology)return evidence;
         // Commit the reviewed topology again after testing undo. New
         // movements require an explicit reviewed gym registration; never
         // pretend that a source equipment receipt belongs to a new slot.
         const reopenedEditor=await wait(()=>host.querySelector('[data-future-topology-editor]'),'reopened topology editor');
         reopenedEditor.open=true;
         const newForm=reopenedEditor.querySelector('form');
-        select(newForm.elements.topologySplit,'upper_lower');await wait(()=>newForm.elements.topologySplit.value==='upper_lower','destination split');
-        select(newForm.elements.topologyDays,'4');select(newForm.elements['priority-biceps'],'high');
+        select(newForm.elements.topologySplit,destinationSplit);await wait(()=>newForm.elements.topologySplit.value===destinationSplit,'destination split');
+        select(newForm.elements.topologyDays,String(destinationDays));select(newForm.elements['priority-biceps'],'high');
         if(anchored){select(newForm.elements['anchor-day-0'],'d1');await wait(()=>newForm.elements['anchor-day-0'].value==='d1','destination bench mapping');
             select(newForm.elements['anchor-day-1'],'d2');}
         await review();host.querySelector('input[name="futureTopologyConsent"]').click();
@@ -7291,7 +7291,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             check((await controller.saveGyms({request:gymEdit,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}})).status==='gym_registry_update_ready','destination equipment registered');
             w=await store.read();
         }
-        for(const [j,offset] of [21,22,24,25].entries()){
+        for(const [j,offset] of (advancedTopology?[14,15,17,18,19]:[21,22,24,25]).entries()){
             const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,
                 day=destination.sessions[j],workoutId=fixtureId+'-destination-'+j;
             check(slot.weekId===destination.id&&slot.dayId===day.dayId,'exact destination scheduled slot');
@@ -7312,10 +7312,17 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 day.exercises.every(e=>receipts.some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&r.sets.every(x=>x.status==='performed'))),'exact destination actual dose');
         }
         const final=w.plans.find(x=>x.id===planId),completed=final.weeks.at(-1);
-        check(completed.status==='completed'&&same(completed.sessions,destination.sessions)&&w.finishedWorkouts.length===before.finishedWorkouts.length+4&&
+        check(completed.status==='completed'&&same(completed.sessions,destination.sessions)&&w.finishedWorkouts.length===before.finishedWorkouts.length+destinationDays&&
             same(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts)&&same(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'immutable completed destination');
-        const destinationEvidence={actual:true,actualWorkouts:13,actualDestinationWorkouts:4,workingSets:nextSets,days:4,registeredNewMovements:added.length,
+        const destinationEvidence={actual:true,actualWorkouts:(advancedTopology?10:9)+destinationDays,actualDestinationWorkouts:destinationDays,workingSets:nextSets,days:destinationDays,registeredNewMovements:added.length,
             anchors:anchored?2:0,exactDestinationDose:true,historyUnchanged:true};
+        if(advancedTopology){
+            check(completed.audit.workingSets===nextSets&&completed.sessions.length===5&&
+                w.coachingReceipts.filter(r=>r.weekId===completed.id).reduce((sum,r)=>sum+r.sets.filter(x=>x.status==='performed').length,0)===nextSets&&
+                same(completed.audit.ledgers,destination.audit.ledgers)&&same(completed.audit.days,destination.audit.days),'exact advanced completed dose and audited capacity');
+            console.log('M3E_ADVANCED_TOPOLOGY_DESTINATION',JSON.stringify(destinationEvidence));
+            return {...evidence,destination:destinationEvidence};
+        }
         console.log('M3E_RENEWED_TOPOLOGY_DESTINATION',JSON.stringify(destinationEvidence));
         if(!anchored)return {...evidence,destination:destinationEvidence};
         const expectedAnchors=initialAnchors.map((a,i)=>({...a,dayId:['d1','d2'][i]}));

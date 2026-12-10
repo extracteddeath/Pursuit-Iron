@@ -2954,18 +2954,21 @@ function FutureTopologyEditor({plan,busy,onReview}){
     const [priorities,setPriorities]=useState(()=>({...original.musclePriorities}));
     const anchors=p.anchors??[],originalDays=anchors.map(a=>a.dayId);
     const [anchorDays,setAnchorDays]=useState(originalDays);
+    const [newAnchors,setNewAnchors]=useState([]);
+    const editNewAnchor=(i,change)=>setNewAnchors(old=>old.map((a,j)=>i===j?{...a,...change}:a));
     const eligible=recipe?.kind==='automatic'&&recipe.input?.phases?.length===1&&
         recipe.input.phases[0].phase==='hypertrophy_accumulation'&&plan.calendar?.mode==='flexible'&&
         !!BUILDER_SPLITS[original.split]?.includes(original.days)&&p.musclePriorities!==undefined;
     const completed=plan.weeks.every(w=>w.status==='completed'),choices=BUILDER_SPLITS[split]??[];
     const targetDays=builderDays(split,days),mappingRequired=anchors.length>0;
-    const mappingValid=anchorDays.length===anchors.length&&anchorDays.every(id=>targetDays.some(d=>d.id===id));
-    const changed=split!==original.split||days!==original.days||anchorDays.some((id,i)=>id!==originalDays[i])||BUILDER_MUSCLES.some(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m)));
+    const newAnchorsValid=!newAnchors.length||(!mappingRequired&&newAnchors.some(a=>a.role==='primary_strength')&&newAnchors.every(a=>a.exerciseId&&targetDays.some(d=>d.id===a.dayId)&&Number.isInteger(a.sets)&&a.sets>=2&&a.sets<=8)&&new Set(newAnchors.map(a=>a.dayId+':'+a.exerciseId)).size===newAnchors.length);
+    const mappingValid=anchorDays.length===anchors.length&&anchorDays.every(id=>targetDays.some(d=>d.id===id))&&newAnchorsValid;
+    const changed=newAnchors.length>0||split!==original.split||days!==original.days||anchorDays.some((id,i)=>id!==originalDays[i])||BUILDER_MUSCLES.some(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m)));
     const updateSplit=v=>{if(v!==split)setAnchorDays(anchors.map(()=>''));setSplit(v);const options=BUILDER_SPLITS[v]??[];if(!options.includes(days))setDays(options[0]??0);};
-    return h('details',{'data-future-topology-editor':true},h('summary',null,'Split, frequency and muscle priorities'),
+    return h('details',{'data-future-topology-editor':true},h('summary',null,'Split, frequency, muscle priorities and lifts'),
         h('p',null,'Review new training at a completed productive block. This reconstructs future prescriptions; it never rewrites completed workouts. Recovery and phase reviews take priority.'),
         !eligible?h('p',null,'This first reviewed reconstruction path requires a verified single-phase automatic hypertrophy recipe and flexible scheduling. Other configurations need a separate mapping review.'):
-        h('form',{onSubmit:e=>{e.preventDefault();if(completed&&changed&&choices.includes(days)&&mappingValid&&!busy)onReview({split,days,musclePriorities:priorities,...(mappingRequired?{anchorDayIds:anchorDays}:{})});}},
+        h('form',{onSubmit:e=>{e.preventDefault();if(completed&&changed&&choices.includes(days)&&mappingValid&&!busy)onReview({split,days,musclePriorities:priorities,...(mappingRequired?{anchorDayIds:anchorDays}:{}),...(newAnchors.length?{newAnchors}:{})});}},
             !completed&&h('p',null,'Finish all current workouts before requesting reconstruction.'),
             h('label',null,'Future weekly split',h(UiField,{as:'select',name:'topologySplit',value:split,disabled:busy,onChange:e=>updateSplit(e.target.value)},
                 Object.keys(BUILDER_SPLITS).map(k=>h('option',{key:k,value:k},publicSplitName(k))))),
@@ -2976,6 +2979,19 @@ function FutureTopologyEditor({plan,busy,onReview}){
                 anchors.map((a,i)=>h('label',{key:i},exerciseName(a.exerciseId)+' · '+a.sets+' sets · '+label(a.role)+' (was '+label(a.dayId)+')',
                     h(UiField,{as:'select',name:'anchor-day-'+i,value:anchorDays[i]??'',disabled:busy,onChange:e=>setAnchorDays(old=>old.map((id,j)=>j===i?e.target.value:id))},
                         h('option',{value:''},'Choose training day'),targetDays.map(d=>h('option',{key:d.id,value:d.id},label(d.id)+' · '+label(d.intent))))))),
+            !mappingRequired&&h('div',{'data-new-strength-exposures':true},h('h3',null,'Optional strength lifts'),
+                h('p',null,'Add explicit future bench, incline or squat exposures. No deadlift is required. Complete the reviewed productive week before changing your phase strategy. If Coach recommends recovery or another block first, follow that review.'),
+                newAnchors.map((a,i)=>h('div',{key:i,'data-new-strength-exposure':i},
+                    h('label',null,'Lift',h(UiField,{as:'select',name:'new-lift-'+i,value:a.exerciseId,disabled:busy,onChange:e=>editNewAnchor(i,{exerciseId:e.target.value})},
+                        h('option',{value:''},'Choose lift'),['barbell_bench','incline_db_press','incline_smith','back_squat'].filter(id=>!(p.excludedExerciseIds??[]).includes(id)).map(id=>h('option',{key:id,value:id},exerciseName(id))))),
+                    h('label',null,'Training day',h(UiField,{as:'select',name:'new-lift-day-'+i,value:a.dayId,disabled:busy,onChange:e=>editNewAnchor(i,{dayId:e.target.value})},
+                        h('option',{value:''},'Choose day'),targetDays.map(d=>h('option',{key:d.id,value:d.id},label(d.id)+' · '+label(d.intent))))),
+                    h('label',null,'Exposure role',h(UiField,{as:'select',name:'new-lift-role-'+i,value:a.role,disabled:busy,onChange:e=>editNewAnchor(i,{role:e.target.value})},
+                        h('option',{value:'primary_strength'},'Primary strength'),h('option',{value:'secondary_strength'},'Secondary strength'))),
+                    h('label',null,'Working sets',h(UiField,{type:'number',min:2,max:8,step:1,name:'new-lift-sets-'+i,value:a.sets,disabled:busy,onChange:e=>editNewAnchor(i,{sets:Number(e.target.value)})})),
+                    action('Remove lift',()=>setNewAnchors(old=>old.filter((_,j)=>j!==i)),busy,'text',{type:'button'}))),
+                newAnchors.length<6&&action('Add strength lift',()=>setNewAnchors(old=>[...old,{dayId:'',exerciseId:'',sets:3,role:'primary_strength'}]),busy,'tonal',{type:'button'}),
+                !newAnchorsValid&&h('p',null,'Choose a lift and day for each exposure, 2–8 sets, no duplicate lift on the same day, and at least one primary lift.')),
             h('div',{className:'wpb-rewrite-field-grid'},BUILDER_MUSCLES.map(m=>h('label',{key:m},label(m)+' priority',
                 h(UiField,{as:'select',name:'priority-'+m,value:priorities[m]??topologyDefaultPriority(m),disabled:busy,onChange:e=>setPriorities(old=>({...old,[m]:e.target.value}))},
                     topologyPriorityOptions.map(k=>h('option',{key:k,value:k},label(k))))))),
@@ -2983,7 +2999,7 @@ function FutureTopologyEditor({plan,busy,onReview}){
                 h('p',null,publicSplitName(original.split)+' · '+original.days+' days → '+publicSplitName(split)+' · '+days+' days'),
                 BUILDER_MUSCLES.filter(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m))).map(m=>
                     h('p',{key:m},label(m)+': '+label(original.musclePriorities[m]??topologyDefaultPriority(m))+' → '+label(priorities[m]??topologyDefaultPriority(m))))),
-            changed&&action('Reset topology choices',()=>{setSplit(original.split);setDays(original.days);setPriorities({...original.musclePriorities});setAnchorDays(originalDays);},busy,'text',{type:'button'}),
+            changed&&action('Reset topology choices',()=>{setSplit(original.split);setDays(original.days);setPriorities({...original.musclePriorities});setAnchorDays(originalDays);setNewAnchors([]);},busy,'text',{type:'button'}),
             action('Review future programming',undefined,busy||!completed||!changed||!choices.includes(days)||!mappingValid,'tonal',{type:'submit'})));
 }
 function FuturePhaseStrategyEditor({plan,busy,onReview}){
@@ -3023,6 +3039,9 @@ function FutureTopologyConsent({review,busy,onApply}){
         c.anchorChanges?.length>0&&h('div',{'data-reviewed-anchor-mapping':true},h('h4',null,'Retained lift exposures'),
             c.anchorChanges.map((a,i)=>h('p',{key:i},exerciseName(a.exerciseId)+' · '+a.sets+' sets · '+label(a.role)+' · '+label(a.fromDayId)+' → '+label(a.toDayId))),
             h('p',null,'Moved slots require the ordinary verified starting-load review. Historical equipment and actuals remain attached to their original identities.')),
+        c.newStrengthExposures?.length>0&&h('div',{'data-reviewed-new-strength-exposures':true},h('h4',null,'New required strength exposures'),
+            c.newStrengthExposures.map((a,i)=>h('p',{key:i,'data-reviewed-new-lift':a.exerciseId,'data-reviewed-day':a.dayId,'data-reviewed-sets':a.sets,'data-reviewed-role':a.role},exerciseName(a.exerciseId)+' · '+label(a.dayId)+' · '+a.sets+' sets · '+label(a.role))),
+            h('p',null,'New lift slots require verified equipment and starting loads. Your recorded workouts and prior prescriptions stay unchanged.')),
         h('p',{'data-topology-working-sets':true},c.workingSets.before+' → '+c.workingSets.after+' audited working sets'),
         c.history&&h('p',{'data-topology-rolling-history':true},c.history.archivedWeeks+' archived weeks retained · '+c.history.activeWeeks+' active weeks · '+c.history.totalWeeks+' total weeks. Completed training stays unchanged.'),
         c.capacity?.length>0&&h('details',{open:true,'data-topology-capacity-review':true},h('summary',null,'Reviewed workout capacity'),

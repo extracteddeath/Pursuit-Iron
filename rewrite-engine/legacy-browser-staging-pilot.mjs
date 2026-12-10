@@ -1865,6 +1865,13 @@ try{
         assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.sourceUnchanged,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.navigation,true);
         assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.recency?.exactReplay,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.recency?.retained,true);
         console.log('M3E_LIBRARY_RECENCY_ACCEPTANCE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE.recency));
+        const exactPerformance=result.M3E_LIBRARY_PLANNED_DOSE.performanceSourceWorkout;
+        for(const field of ['actual','exactWorkout','allRows','exactEquipment','scopeRestored','recordsPreserved','readOnly','exactSetHighlights','directScopeHistory','currentEquipmentLabels'])assert.equal(exactPerformance?.[field],true,field);
+        console.log('M3E_PERFORMANCE_EXACT_HISTORY',JSON.stringify(exactPerformance));
+        const recordSource=result.M3E_LIBRARY_PLANNED_DOSE.performanceRecordSource;
+        for(const field of ['actual','bestSource','allRows','scopeRestored','readOnly'])assert.equal(recordSource?.[field],true,field);
+        assert.ok(recordSource.exactRecordCount>0);assert.equal(recordSource.improvementSource,recordSource.exactImprovementCount>0);
+        console.log('M3E_PERFORMANCE_RECORD_SOURCE',JSON.stringify(recordSource));
         assert.equal(result.M3E_EXERCISE_GOAL?.protectedWorkspace,true);assert.equal(result.M3E_EXERCISE_GOAL?.removed,true);
         console.log('M3E_LIBRARY_PLANNED_DOSE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE));
         console.log('M3E_EXERCISE_GOAL',JSON.stringify(result.M3E_EXERCISE_GOAL));

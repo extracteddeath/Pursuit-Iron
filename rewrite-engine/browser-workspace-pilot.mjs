@@ -6429,6 +6429,32 @@ export async function runBrowserAutoCoachPilot(){
                         check(same([...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent),chartRecordTexts)&&same(after,await store.read()),'direct history return preserves records');
                         libraryDoseEvidence.performanceSourceWorkout={actual:true,exactWorkout:true,allRows:true,exactEquipment:true,scopeRestored:true,recordsPreserved:true,readOnly:true,exactSetHighlights:true,directScopeHistory:true,currentEquipmentLabels:true};
                         console.log('M3E_PERFORMANCE_EXACT_HISTORY',JSON.stringify(libraryDoseEvidence.performanceSourceWorkout));
+                        // PR provenance can precede the bounded chart window. Use the actual record's
+                        // workout identity, not its date or a coincidentally visible chart exposure.
+                        const recordButtons=[...host.querySelectorAll('[data-performance-record-source]')];
+                        check(recordButtons.length===Object.keys(chartSource.records).length&&recordButtons.every(b=>chartSource.records[b.dataset.performanceRecordSource]?.workoutId===b.dataset.performanceSourceId),'every best and rep-specific record has its exact source');
+                        const improvementButtons=[...host.querySelectorAll('[data-performance-improvement-source]')];
+                        check(improvementButtons.length===chartSource.events.length&&improvementButtons.every(b=>chartSource.events.some(e=>e.id===b.dataset.performanceImprovementSource&&e.workoutId===b.dataset.performanceSourceId)),'improvement buttons bind exact event sources');
+                        const inspectRecordSource=async(buttonNode,workoutId)=>{
+                            check(buttonNode&&!buttonNode.disabled,'actual enabled performance source action');buttonNode.click();
+                            const exact=await controller.readHistory({filter:{workoutId,exerciseId:selected.exerciseId,equipmentScope:chartScope}});
+                            check(exact.status==='training_history_ready'&&exact.workouts.length===1&&exact.workouts[0].workoutId===workoutId,'authoritative record source');
+                            await wait(()=>host.querySelector('[data-history-exact-workout]')?.dataset.historyExactWorkout===workoutId&&host.querySelector('main')?.getAttribute('aria-busy')==='false','mounted exact record source');
+                            const actual=host.querySelector('[data-history-workout="'+workoutId+'"]'),rows=exact.workouts[0].rows;
+                            const matching=rows.filter(r=>r.status==='performed'&&r.kind==='working'&&r.actual?.unit===selected.unit&&['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity[k]===selected[k]));
+                            check(matching.length>0&&same([...actual.querySelectorAll('[data-history-row]')].map(n=>n.dataset.historyRow),rows.map(r=>r.id))&&same([...actual.querySelectorAll('[data-history-matching-row]')].map(n=>n.dataset.historyMatchingRow),matching.map(r=>r.id))&&same(after,await store.read()),'record source retains every row, exact matching scope and immutable data');
+                            (await wait(()=>button('Return to selected performance'),'return from record source')).click();
+                            await wait(()=>host.querySelector('[data-performance-scope]:not(:disabled)')?.value===chartScope&&host.querySelector('[data-performance-metric]'),'record scope restored');
+                            check(same([...host.querySelectorAll('[data-performance-metric]')].map(e=>e.textContent),chartRecordTexts)&&same(after,await store.read()),'record return retains exact records');
+                        };
+                        const best=await wait(()=>host.querySelector('[data-performance-record-source="heaviestLoad"]'),'actual heaviest load source');
+                        await inspectRecordSource(best,chartSource.records.heaviestLoad.workoutId);
+                        if(chartSource.events.length){
+                            const first=await wait(()=>host.querySelector('[data-performance-improvement-source]'),'actual improvement source');
+                            await inspectRecordSource(first,chartSource.events[0].workoutId);
+                        }
+                        libraryDoseEvidence.performanceRecordSource={actual:true,exactRecordCount:recordButtons.length,exactImprovementCount:improvementButtons.length,bestSource:true,improvementSource:chartSource.events.length>0,allRows:true,scopeRestored:true,readOnly:true};
+                        console.log('M3E_PERFORMANCE_RECORD_SOURCE',JSON.stringify(libraryDoseEvidence.performanceRecordSource));
                     }
                     if(chartScope!==flexScope)await selectChartScope(flexScope);
                     libraryDoseEvidence.scopedPerformanceExport={actualBlob:true,exactScope:true,rawRecords:true,exactAvailableEstimates:true,exactImprovements:true,coverage:true,privacyAllowlist:true,chartWindowIndependent:true,discard:true,scopeInvalidation:true,readOnly:true};

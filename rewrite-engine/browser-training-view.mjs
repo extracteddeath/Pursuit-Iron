@@ -1333,6 +1333,11 @@ function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory
     const retainedScope=s&&!matchingScopes.some(v=>v.id===s.id)?s:null;
     const offeredScopes=retainedScope?[retainedScope,...matchingScopes]:matchingScopes;
     const date=v=>new Date(v).toLocaleDateString();
+    const recordSource=(metric,record,eventId=null)=>onSourceWorkout&&typeof record.workoutId==='string'&&action(
+        'View workout',()=>onSourceWorkout(record.workoutId,s.id),busy||!!review,'text',{
+            'aria-label':'View source workout for '+recordMetric(metric,s.unit),
+            'data-performance-source-id':record.workoutId,
+            ...(eventId===null?{'data-performance-record-source':metric}:{'data-performance-improvement-source':eventId})});
     return h('div',{'data-performance-dashboard':true},
         section('Training progress',h('div',null,
             h('p',{'data-performance-coverage':true},partial?
@@ -1365,10 +1370,10 @@ function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory
             Number.isSafeInteger(s.lastVerifiedAt)&&h('p',{'data-performance-last-verified':s.lastVerifiedAt},'Latest verified performance: '+date(s.lastVerifiedAt)),
             h('dl',{className:'wpb-rewrite-record-grid'},Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>
                 h('div',{key:m,'data-performance-metric':m},h('dt',null,recordMetric(m,s.unit)),
-                    h('dd',null,h('strong',null,recordValue(m,r.value,s.unit)),h('small',null,' · '+date(r.completedAt)))))),
+                    h('dd',null,h('strong',null,recordValue(m,r.value,s.unit)),h('small',null,' · '+date(r.completedAt)),recordSource(m,r))))),
             h('details',null,h('summary',null,'Rep-specific and load-specific records'),
                 h('dl',null,Object.entries(d.records).filter(([m])=>!Object.hasOwn(metricNames,m)).map(([m,r])=>
-                    h('div',{key:m},h('dt',null,recordMetric(m,s.unit)),h('dd',null,recordValue(m,r.value,s.unit)))))))),
+                    h('div',{key:m},h('dt',null,recordMetric(m,s.unit)),h('dd',null,recordValue(m,r.value,s.unit),recordSource(m,r)))))))),
         s&&section('Performance export',h(ScopedPerformanceExport,{key:d.workspaceRevision+':'+s.id,dashboard:d,busy:busy||!!review})),
         s&&section('Estimated strength trend',h('div',null,
             h('p',null,'Epley estimate from actual performed sets of 1–10 reps, not a tested maximum. Showing '+d.strengthEvidence.length+' of '+d.strengthEvidenceTotal+' exposures.'),
@@ -1377,7 +1382,7 @@ function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory
             h('p',null,'Showing '+d.events.length+' of '+d.eventTotal+' verified improvements.'),
             !d.events.length&&h('p',null,'No verified improvements beyond the initial baseline yet.'),
             h('ul',null,d.events.map(e=>h('li',{key:e.id},
-                date(e.completedAt)+' · '+recordMetric(e.metric,s.unit)+': '+recordValue(e.metric,e.previous,s.unit)+' → '+recordValue(e.metric,e.value,s.unit)))))),
+                date(e.completedAt)+' · '+recordMetric(e.metric,s.unit)+': '+recordValue(e.metric,e.previous,s.unit)+' → '+recordValue(e.metric,e.value,s.unit),recordSource(e.metric,e,e.id)))))),
         s&&section('Progression and plateau review',h('div',null,
             h('p',null,'Comparable exposure windows are kept separate by plan, training day and effort. These observations never automatically change the plan.'),
             !d.plateaus.length&&h('p',null,'No comparable exposure window yet.'),
@@ -4457,7 +4462,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(name==='Recovery'&&screen){setInjuries(null);void loadInjuries();}
     };
     const openPerformanceSource=(workoutId,scopeId)=>{
-        if(busy||!screen||!['Progress','Lifts'].includes(page)||dashboard?.workspaceRevision!==screen.workspaceRevision||dashboard.selected?.id!==scopeId||!dashboard.strengthEvidence.some(p=>p.workoutId===workoutId))return;
+        if(busy||!screen||!['Progress','Lifts'].includes(page)||dashboard?.workspaceRevision!==screen.workspaceRevision||dashboard.selected?.id!==scopeId)return;
+        // Source navigation is restricted to exact replay-derived chart, record or improvement evidence in the selected scope.
+        if(!dashboard.strengthEvidence.some(p=>p.workoutId===workoutId)&&!Object.values(dashboard.records).some(r=>r.workoutId===workoutId)&&!dashboard.events.some(e=>e.workoutId===workoutId))return;
         changePage('History',null,workoutId,false,null,{exerciseId:dashboard.selected.exerciseId,equipmentScope:scopeId});
         setPerformanceReturn({page,scopeId,workoutId});
     };
@@ -5633,7 +5640,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onSave:saveWorkoutNote,onFeedback:saveWorkoutFeedback,onBack:()=>changePage(workoutNotes.finished?'History':'Workout')}):
             h('p',null,'Notes unavailable. Return to the workout or history to reopen.')),
         page==='History'&&performanceReturn&&h('div',{'data-performance-source-return':performanceReturn.workoutId??'','data-performance-return-scope':performanceReturn.scopeId},
-            h('p',{className:'wpb-rewrite-support'},performanceReturn.workoutId?'Source of the selected verified strength exposure, with matching equipment sets highlighted.':'All completed workouts matching the selected physical equipment and unit.'),
+            h('p',{className:'wpb-rewrite-support'},performanceReturn.workoutId?'Source of the selected verified performance, with matching equipment sets highlighted.':'All completed workouts matching the selected physical equipment and unit.'),
             action('Return to selected performance',()=>changePage(performanceReturn.page,null,null,false,performanceReturn.scopeId),busy||!!historyCorrection||historyReceiptRepair?.status==='receipt_repair_review','tonal')),
         page==='History'&&(history?.workspaceRevision===screen?.workspaceRevision&&history?
             h(HistoryPanel,{history,busy,onPage:(offset,archiveOffset,filter,archiveProgramId=history.archive.programId??'')=>loadHistory(offset,archiveOffset,filter,archiveProgramId),onReview:reviewHistoryCorrection,onNotes:openWorkoutNotes,

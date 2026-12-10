@@ -101,6 +101,10 @@ try{
             assert.equal(progression.smallLoad,27);assert.equal(progression.resetReps,8);assert.equal(progression.actualAfterLoad,9);
             for(const field of ['durableApproval','provenanceReceipt','provenanceTamperRefused','provenanceHistory','provenanceBackupReview','provenanceColdReplay'])assert.equal(progression?.[field],true,'progression '+field);
             for(const field of ['removedRoutineProof','restoreConsentRefused','actualEncryptedProgressionRestore','restoredExactReceipts','restoredProgressionContinuity'])assert.equal(progression?.[field],true,'progression '+field);
+            const bodyweight=result.bodyweightEvidence;
+            for(const field of ['actual','exactZeroStock','mixedRefused','loadedZeroRefused','positiveRefused','originalLogger','coldActiveReplay','exactReceipts','history','routine','repOnly','approvedProgression','durableProof','immutablePriorActuals','immutablePlan','coldReplay','actualEncryptedRestore','restoredContinuity'])assert.equal(bodyweight?.[field],true,'bodyweight '+field);
+            assert.equal(bodyweight.load,0);assert.equal(bodyweight.initialReps,10);assert.equal(bodyweight.issuedReps,11);assert.equal(bodyweight.actualReps,12);
+            console.log('M3E_FREESTYLE_BODYWEIGHT',JSON.stringify(bodyweight));
             console.log('M3E_FREESTYLE_PROGRESSION',JSON.stringify(progression));
             console.log('M3E_EXERCISE_ILLUSTRATION',JSON.stringify(figure));
             console.log('M3E_EMPTY_FREESTYLE',JSON.stringify(empty));

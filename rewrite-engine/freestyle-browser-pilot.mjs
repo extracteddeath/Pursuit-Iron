@@ -629,6 +629,98 @@ export async function runFreestyleBrowserPilot(){
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel dumbbell starter review')).click();
         await wait(()=>!host.querySelector('[data-settings-review]'),'dumbbell review canceled');await idle();
         check(same(galleryCommitted,await store.read()),'equipment-limited review immutable');
+        // Bodyweight remains an explicitly registered external-load-zero
+        // scope, independent of any measured athlete mass.
+        const bodyRegistry=await controller.readGyms(),bodyGyms=structuredClone(bodyRegistry.registry.gyms);
+        const bodyGym=bodyGyms.find(g=>g.id==='free-gym');
+        bodyGym.equipment.push('bodyweight');
+        bodyGym.stocks.push({id:'body-zero',label:'Bodyweight only',inventory:{kind:'exact',unit:'lb',loads:[0]}},
+            {id:'body-mixed',label:'Incompatible mixed stock',inventory:{kind:'exact',unit:'lb',loads:[0,10]}});
+        bodyGym.movements.push({exerciseId:'bodyweight_crunch',defaultId:'body-mat',variants:[
+            {id:'body-mat',label:'Mat',stockId:'body-zero',active:true,attachments:['none'],defaultAttachmentId:'none'},
+            {id:'body-invalid',label:'Mixed stock',stockId:'body-mixed',active:true,attachments:['none'],defaultAttachmentId:'none'}]});
+        const bodyRegistryRequest={operationId:'freestyle-bodyweight-register',expectedWorkspaceRevision:galleryCommitted.revision,
+            expectedRegistryRevision:bodyRegistry.registry.revision,gyms:bodyGyms,defaultGymId:bodyRegistry.registry.defaultGymId};
+        const bodyRegistryReview=await controller.reviewGyms(bodyRegistryRequest);
+        check(bodyRegistryReview.status==='gym_registry_review','bodyweight equipment reviewed');
+        check((await controller.saveGyms({request:bodyRegistryRequest,review:bodyRegistryReview,approval:{accepted:true,fingerprint:bodyRegistryReview.approvalFingerprint}})).status==='gym_registry_update_ready','explicit zero stock registered');
+        const bodyBase=await store.read(),bodyDashboard=await controller.readFreestyleDashboard();
+        const bodyOption=bodyDashboard.options.find(o=>o.exerciseId==='bodyweight_crunch');
+        check(bodyOption?.equipmentInstanceId==='body-mat'&&same(bodyOption.loads,[0])&&
+            !bodyDashboard.options.some(o=>o.equipmentInstanceId==='body-invalid')&&bodyDashboard.options.filter(o=>o.exerciseId==='db_curl').every(o=>o.loads.every(n=>n>0)),'exact zero-only option, incompatible mixed stock and loaded zero excluded');
+        const {reviewFreestyleIssuance}=await import('./scheduled-workout.mjs');
+        const bodyChoice={exerciseId:'bodyweight_crunch',slotId:'body-test',gymId:'free-gym',equipmentInstanceId:'body-mat',attachmentId:'none',
+            targets:Array.from({length:2},()=>({load:0,reps:10,rir:2,restSeconds:90,unit:'lb'}))};
+        const bodyRequest={workoutId:'body-stock-probe',issuedAt:clock().wallMs,expectedWorkspaceRevision:bodyBase.revision,choices:[bodyChoice]};
+        const badBody=structuredClone(bodyRequest);badBody.choices[0].targets[0].load=10;
+        const badMixed=structuredClone(bodyRequest);badMixed.choices[0].equipmentInstanceId='body-invalid';
+        const badLoaded=structuredClone(bodyRequest);Object.assign(badLoaded.choices[0],{exerciseId:'db_curl',equipmentInstanceId:'db'});
+        check([badBody,badMixed,badLoaded].every(q=>reviewFreestyleIssuance(bodyBase,q).status!=='freestyle_issuance_review')&&same(bodyBase,await store.read()),'positive bodyweight, mixed stock and zero loaded targets refused');
+        unmount();store.close();await open();mount();await idle();
+        await navigateTrainingPage(document,'Home');await idle();await click('[data-freestyle-open]');await idle();
+        const bodySelect=await wait(()=>host.querySelector('[data-freestyle-exercise]'),'bodyweight draft option');
+        const bodyIndex=[...bodySelect.options].find(o=>o.value!==''&&o.textContent.includes('Bodyweight Crunch')&&o.textContent.includes('Mat'))?.value;
+        check(bodyIndex!==undefined,'mounted exact bodyweight option');field(bodySelect,bodyIndex);
+        const bodyForm=await wait(()=>host.querySelector('[data-freestyle-exercise-form]'),'bodyweight draft form');
+        bodyForm.elements.sets.value='2';bodyForm.elements.load.value='0';bodyForm.elements.reps.value='10';bodyForm.elements.rir.value='2';bodyForm.elements.rest.value='90';
+        bodyForm.requestSubmit();await wait(()=>host.querySelector('[data-freestyle-draft]'),'bodyweight draft');
+        await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'bodyweight review');await idle();
+        check(host.querySelector('[data-freestyle-start-review]').textContent.includes('Bodyweight (0 added lb)')&&same(bodyBase,await store.read()),'plain-language zero added load review and immutable');
+        await capture('freestyle-bodyweight-review');
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'bodyweight original logger');await idle();
+        const bodyIssued=await store.read(),bodyId=bodyIssued.activeWorkout.workoutId;
+        check(bodyIssued.activeWorkout.rows.length===2&&bodyIssued.activeWorkout.rows.every(r=>r.issuedTarget.load===0&&r.issuedTarget.reps===10)&&
+            !bodyIssued.activeWorkout.issuance.planId&&same(bodyIssued.plans,bodyBase.plans),'actual bodyweight issuance independent of selected plan');
+        await capture('freestyle-bodyweight-logger');
+        const bodyFirst=await logOne();unmount();store.close();await open();mount();
+        await wait(()=>host.querySelector('[data-freestyle-active]'),'bodyweight cold active reopen');await idle();
+        check(same(bodyFirst,await store.read()),'bodyweight actual cold replay');await logOne();const bodyDone=await finish();
+        const bodyReceipt=bodyDone.coachingReceipts.find(r=>r.workoutId===bodyId);
+        check(bodyReceipt?.sets.length===2&&bodyReceipt.sets.every(t=>t.load===0&&t.reps===11)&&
+            same(bodyDone.finishedWorkouts.slice(0,8),bodyBase.finishedWorkouts)&&same(bodyDone.plans,bodyBase.plans),'exact zero external load receipts and prior actuals immutable');
+        await click('[data-workout-completion-history]');await wait(()=>host.querySelector('[data-history-workout="'+bodyId+'"]'),'bodyweight history');await idle();
+        const bodyHistory=host.querySelector('[data-history-workout="'+bodyId+'"]');bodyHistory.querySelector('[data-history-recorded-rows]').open=true;
+        check(bodyHistory.querySelectorAll('[data-history-row]').length===2&&bodyHistory.textContent.includes('Actual: 0 lb · 11 reps'),'exact bodyweight history');
+        bodyHistory.querySelector('[data-history-row]').scrollIntoView({block:'center',behavior:'instant'});await capture('freestyle-bodyweight-history');
+        await navigateTrainingPage(document,'Home');await idle();if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const bodySave=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'save bodyweight routine');
+        field(bodySave.querySelector('[data-freestyle-source]'),bodyId);field(bodySave.elements.routineName,'Bodyweight core');
+        await click('[data-freestyle-save]');await wait(()=>host.querySelector('[data-freestyle-routine-review="save"]'),'bodyweight routine save review');await idle();
+        await click('[data-freestyle-confirm-routine]');await idle();
+        const bodySaved=await store.read(),bodyRoutine=(await controller.readFreestyleDashboard()).routines.find(r=>r.name==='Bodyweight core');
+        check(bodyRoutine?.choices[0].targets.every(t=>t.load===0&&t.reps===10)&&same(bodySaved.finishedWorkouts,bodyDone.finishedWorkouts),'exact authored zero-load routine');
+        const bodyProgress=reviewSavedFreestyleIssuance(bodySaved,{routineId:bodyRoutine.routineId,workoutId:'body-progression-probe',issuedAt:clock().wallMs,expectedWorkspaceRevision:bodySaved.revision,progression:true});
+        check(bodyProgress.status==='freestyle_issuance_review'&&bodyProgress.progression.decisions[0].action==='reps'&&
+            bodyProgress.progression.decisions[0].stockEvidence.nextRegisteredLoad===null&&bodyProgress.request.choices[0].targets.every(t=>t.load===0&&t.reps===11),'verified rep-only bodyweight progression');
+        await click('[data-freestyle-progress-routine="'+bodyRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-progression-review]'),'bodyweight progression mounted');await idle();
+        check(host.querySelector('[data-freestyle-progression-review]').textContent.includes('Bodyweight only · rep progression, no added weight')&&same(bodySaved,await store.read()),'explicit rep-only consent review');
+        await capture('freestyle-bodyweight-progression');
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'bodyweight progressed issuance');await idle();
+        const bodyProgressIssued=await store.read();
+        check(bodyProgressIssued.activeWorkout.rows.every(r=>r.issuedTarget.load===0&&r.issuedTarget.reps===11),'actual progressed zero external load issuance');
+        await logOne();await logOne();const bodyProgressDone=await finish(),bodyProof=bodyProgressDone.finishedWorkouts.at(-1);
+        check(bodyProgressDone.coachingReceipts.some(r=>r.workoutId===bodyProof.workoutId&&r.sets.every(t=>t.load===0&&t.reps===12)&&r.freestyleProgression?.decisions[0].action==='reps')&&
+            verifyFreestyleProgressionProvenance(bodyProgressDone,bodyProof)&&same(bodyProgressDone.freestyleRoutineEvents,bodySaved.freestyleRoutineEvents),'exact progressed receipt and immutable saved routine');
+        const bodyBackup=await session.exportBackup({workspaceRevision:bodyProgressDone.revision,password});
+        check(bodyBackup.status==='encrypted_backup_ready','bodyweight backup');
+        unmount();store.close();await open();mount();await idle();
+        check(same(bodyProgressDone,await store.read())&&verifyFreestyleProgressionProvenance(await store.read(),bodyProof),'cold completed bodyweight replay');
+        await navigateTrainingPage(document,'Home');await idle();if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await click('[data-freestyle-remove="'+bodyRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-routine-review="remove"]'),'bodyweight routine removal review');await idle();
+        await click('[data-freestyle-confirm-routine]');await idle();
+        const bodyRemoved=await store.read(),bodySafety=await session.exportBackup({workspaceRevision:bodyRemoved.revision,password});
+        check(bodySafety.status==='encrypted_backup_ready'&&same(bodyRemoved.finishedWorkouts,bodyProgressDone.finishedWorkouts),'bodyweight safety backup and immutable removal');
+        const bodyRestoreRequest={workspaceRevision:bodyRemoved.revision,backup:bodyBackup.backup,password},bodyRestoreReview=await session.reviewRestore(bodyRestoreRequest);
+        check(bodyRestoreReview.status==='workspace_restore_review','bodyweight restore review');
+        const bodyRestore=await session.acceptRestore({...bodyRestoreRequest,safetyBackup:bodySafety.backup,safetyPassword:password,fingerprint:bodyRestoreReview.approvalFingerprint,accepted:true,safetySaved:true});
+        check(bodyRestore.status==='workspace_restored','actual encrypted bodyweight restore');
+        unmount();store.close();await open();mount();await idle();
+        const bodyRestored=await store.read();
+        check(same(bodyRestored.finishedWorkouts,bodyProgressDone.finishedWorkouts)&&same(bodyRestored.coachingReceipts,bodyProgressDone.coachingReceipts)&&
+            same(bodyRestored.freestyleRoutineEvents,bodyProgressDone.freestyleRoutineEvents)&&same(bodyRestored.plans,bodyBase.plans)&&verifyFreestyleProgressionProvenance(bodyRestored,bodyProof),'exact restored bodyweight proof, receipts, routines and original plan');
+        const bodyNext=reviewSavedFreestyleIssuance(bodyRestored,{routineId:bodyRoutine.routineId,workoutId:'body-restored-next',issuedAt:clock().wallMs,expectedWorkspaceRevision:bodyRestored.revision,progression:true});
+        check(bodyNext.status==='freestyle_issuance_review'&&bodyNext.request.choices[0].targets.every(t=>t.load===0&&t.reps===12),'restored next rep continuity');
+        const bodyweightEvidence={actual:true,exactZeroStock:true,mixedRefused:true,loadedZeroRefused:true,positiveRefused:true,originalLogger:true,coldActiveReplay:true,exactReceipts:true,history:true,routine:true,repOnly:true,approvedProgression:true,durableProof:true,immutablePriorActuals:true,immutablePlan:true,coldReplay:true,actualEncryptedRestore:true,restoredContinuity:true,load:0,initialReps:10,issuedReps:11,actualReps:12};
         const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,
             removedRoutineProof:true,restoreConsentRefused:true,actualEncryptedProgressionRestore:true,restoredExactReceipts:true,restoredProgressionContinuity:true,
             durableApproval:true,provenanceReceipt:true,provenanceTamperRefused:true,provenanceHistory:true,provenanceBackupReview:true,provenanceColdReplay:true,
@@ -644,6 +736,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

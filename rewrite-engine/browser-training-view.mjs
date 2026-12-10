@@ -135,7 +135,9 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                 h('h4',null,'Reviewed progression'),h('p',null,'Only this workout changes. Your saved routine remains unchanged. Extra sets are excluded.'),
                 review.progression.decisions.map(d=>h('div',{key:d.slotId,'data-freestyle-progression-slot':d.slotId,'data-progression-action':d.action},
                     h('strong',null,exerciseName(d.exerciseId)),h('p',null,d.previous.load+' '+d.unit+' × '+d.previous.reps+' → '+d.next.load+' '+d.unit+' × '+d.next.reps+' · '+d.sets+' sets'),
-                    h('p',null,d.reason),d.sourceCompletedAt&&h('p',null,'Verified session: '+new Date(d.sourceCompletedAt).toLocaleString()),
+                    h('p',null,d.reason),d.stockEvidence&&h('p',{'data-progression-stock':true},
+                        d.stockEvidence.nextRegisteredLoad===null?'No higher registered load':('Next registered load: '+d.stockEvidence.nextRegisteredLoad+' '+d.unit+(d.stockEvidence.withinTenPercent?' · within 10%':' · exceeds 10%'))),
+                    d.sourceCompletedAt&&h('p',null,'Verified session: '+new Date(d.sourceCompletedAt).toLocaleString()),
                     d.actualSets&&h('p',null,'Actual sets: '+d.actualSets.map(s=>s.status??(s.load+' '+d.unit+' × '+s.reps+' @ '+s.rir+' RIR')).join(' · '))))),
             action('Start reviewed Freestyle',onStart,busy,'primary',{'data-freestyle-confirm-start':true}),
             action('Cancel Freestyle review',onCancel,busy,'text')):

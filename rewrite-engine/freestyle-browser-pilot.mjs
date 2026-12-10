@@ -429,7 +429,52 @@ export async function runFreestyleBrowserPilot(){
             same(sixth.freestyleRoutineEvents,fifth.freestyleRoutineEvents)&&sixth.finishedWorkouts[5].rows.every(r=>r.actual?.load===25&&r.actual?.reps===10),'actual completion and immutable history');
         const next=reviewSavedFreestyleIssuance(sixth,{...request,workoutId:'progression-next-probe',issuedAt:clock().wallMs,expectedWorkspaceRevision:sixth.revision});
         check(next.status==='freestyle_issuance_review'&&next.request.choices[0].targets.every(t=>t.load===25&&t.reps===10),'next rep without large stock jump');
+        check(next.progression.decisions[0].stockEvidence.nextRegisteredLoad===30&&!next.progression.decisions[0].stockEvidence.withinTenPercent,'actual next registered stock exceeds ten percent');
+        const openProgression=async()=>{
+            await navigateTrainingPage(document,'Home');await idle();
+            if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+            await click('[data-freestyle-progress-routine]');
+            await wait(()=>host.querySelector('[data-freestyle-progression-review]'),'actual next progression review');await idle();
+            return host.querySelector('[data-freestyle-progression-review]');
+        };
+        const nextReview=await openProgression();
+        check(nextReview.textContent.includes('25 lb × 9 → 25 lb × 10')&&nextReview.querySelector('[data-progression-stock]').textContent.includes('30 lb · exceeds 10%')&&same(sixth,await store.read()),'mounted conservative second rep and stock disclosure');
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'second rep issuance');await idle();
+        const secondRep=await store.read();check(secondRep.activeWorkout.rows.every(r=>r.issuedTarget.load===25&&r.issuedTarget.reps===10),'second rep targets');
+        await logOne();await logOne();await logOne();const seventh=await finish();
+        check(seventh.finishedWorkouts.length===7&&same(seventh.finishedWorkouts.slice(0,6),sixth.finishedWorkouts),'second rep actual and predecessors preserved');
+        const registered=await controller.readGyms(),newGyms=structuredClone(registered.registry.gyms);
+        newGyms.find(g=>g.id==='free-gym').stocks.find(s=>s.id==='db-stock').inventory.loads=[20,25,27,30];
+        const stockRequest={operationId:'freestyle-progression-stock-update',expectedWorkspaceRevision:seventh.revision,
+            expectedRegistryRevision:registered.registry.revision,gyms:newGyms,defaultGymId:registered.registry.defaultGymId};
+        const stockReview=await controller.reviewGyms(stockRequest);check(stockReview.status==='gym_registry_review','explicit physical stock review');
+        check((await controller.saveGyms({request:stockRequest,review:stockReview,approval:{accepted:true,fingerprint:stockReview.approvalFingerprint}})).status==='gym_registry_update_ready','new registered stock persisted');
+        const withStock=await store.read();
+        check(same(withStock.finishedWorkouts,seventh.finishedWorkouts)&&same(withStock.freestyleRoutineEvents,seventh.freestyleRoutineEvents),'stock update leaves immutable records and routine');
+        const loadRequest={...request,workoutId:'progression-load-probe',issuedAt:clock().wallMs,expectedWorkspaceRevision:withStock.revision};
+        const loadProbe=reviewSavedFreestyleIssuance(withStock,loadRequest),decision=loadProbe.progression?.decisions[0];
+        check(loadProbe.status==='freestyle_issuance_review'&&decision.action==='load'&&decision.stockEvidence.nextRegisteredLoad===27&&decision.stockEvidence.withinTenPercent&&decision.stockEvidence.registryRevision===withStock.gymRegistry.revision&&
+            decision.sourceWorkoutId===seventh.finishedWorkouts[6].workoutId&&loadProbe.request.choices[0].targets.every(t=>t.load===27&&t.reps===8),'exact small registered load and reset reps '+JSON.stringify(loadProbe));
+        const stale=reviewSavedFreestyleIssuance(seventh,{...loadRequest,expectedWorkspaceRevision:seventh.revision});
+        check(stale.status==='freestyle_issuance_review'&&acceptFreestyleIssuanceReview(withStock,stale.request,stale,{accepted:true}).status!=='freestyle_runtime_candidate_ready','stale stock/revision approval refused');
+        unmount();store.close();await open();mount();await idle();
+        const loadReview=await openProgression();
+        check(loadReview.textContent.includes('25 lb × 10 → 27 lb × 8')&&loadReview.querySelector('[data-progression-stock]').textContent.includes('27 lb · within 10%')&&same(withStock,await store.read()),'mounted exact weight increase disclosure');
+        await capture('freestyle-progression-load-review');
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'actual load progression');await idle();
+        const loadIssued=await store.read();
+        check(loadIssued.activeWorkout.rows.length===3&&loadIssued.activeWorkout.rows.every(r=>r.issuedTarget.load===27&&r.issuedTarget.reps===8)&&
+            loadIssued.activeWorkout.issuance.freestyle.inventory[0].inventory.loads.includes(27),'exact issued registered stock and dose');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'load cold replay');await idle();
+        check(same(loadIssued,await store.read()),'load issuance cold replay');
+        await capture('freestyle-progression-load-issued');
+        await logOne();await logOne();await logOne();const eighth=await finish();
+        check(eighth.finishedWorkouts.length===8&&same(eighth.finishedWorkouts.slice(0,7),seventh.finishedWorkouts)&&
+            same(eighth.freestyleRoutineEvents,fifth.freestyleRoutineEvents)&&eighth.finishedWorkouts[7].rows.every(r=>r.actual?.load===27&&r.actual?.reps===9),'load actual completion and immutable predecessors');
+        const afterLoad=reviewSavedFreestyleIssuance(eighth,{...request,workoutId:'progression-after-load',issuedAt:clock().wallMs,expectedWorkspaceRevision:eighth.revision});
+        check(afterLoad.status==='freestyle_issuance_review'&&afterLoad.request.choices[0].targets.every(t=>t.load===27&&t.reps===9),'next progression retains verified load instead of dropping');
         const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,
+            stockDisclosure:true,smallLoadIssued:true,stockRevisionRefusal:true,loadColdReplay:true,loadCompletion:true,loadContinuity:true,smallLoad:27,resetReps:8,actualAfterLoad:9,
             tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,
             sourceSets:3,previousReps:8,issuedReps:9,nextReps:10,load:25};
         const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,supported:2};

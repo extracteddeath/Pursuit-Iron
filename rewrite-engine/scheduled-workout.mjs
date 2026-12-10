@@ -432,8 +432,11 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
         }
         const catalog=EXERCISES.find(e=>e.id===q.exerciseId),cap=Math.min(first.reps+4,catalog?.practicalReps?.[1]??first.reps);
         const load=loadHundredths(last.load),nextLoad=stock.loads.filter(n=>n>load).sort((a,b)=>a-b)[0];
+        d.stockEvidence={registryRevision:workspace.gymRegistry.revision,unit:stock.unit,
+            currentLoad:load/100,nextRegisteredLoad:nextLoad===undefined?null:nextLoad/100,
+            withinTenPercent:nextLoad!==undefined&&10*nextLoad<=11*load};
         let next=targetView(last);
-        if(last.reps>=first.reps+2&&nextLoad!==undefined&&nextLoad<=load*1.1){
+        if(last.reps>=first.reps+2&&d.stockEvidence.withinTenPercent){
             next={...next,load:nextLoad/100,reps:first.reps};d.action='load';d.reason='Next registered load within 10 percent';
         }else if(last.reps<cap){
             next={...next,reps:last.reps+1};d.action='reps';d.reason='All prescribed sets exceeded target; add one rep';

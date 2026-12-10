@@ -97,6 +97,8 @@ try{
             const progression=result.progressionEvidence;
             for(const field of ['actual','exactScope','verifiedReceipts','supplementalExcluded','conservativeReps','largeJumpAvoided','tamperedRefused','missingConsentRefused','cancel','ordinaryReuse','issued','coldReplay','completion','immutableRoutine','immutableActuals'])assert.equal(progression?.[field],true,'progression '+field);
             assert.equal(progression.sourceSets,3);assert.equal(progression.previousReps,8);assert.equal(progression.issuedReps,9);assert.equal(progression.nextReps,10);assert.equal(progression.load,25);
+            for(const field of ['stockDisclosure','smallLoadIssued','stockRevisionRefusal','loadColdReplay','loadCompletion','loadContinuity'])assert.equal(progression?.[field],true,'progression '+field);
+            assert.equal(progression.smallLoad,27);assert.equal(progression.resetReps,8);assert.equal(progression.actualAfterLoad,9);
             console.log('M3E_FREESTYLE_PROGRESSION',JSON.stringify(progression));
             console.log('M3E_EXERCISE_ILLUSTRATION',JSON.stringify(figure));
             console.log('M3E_EMPTY_FREESTYLE',JSON.stringify(empty));

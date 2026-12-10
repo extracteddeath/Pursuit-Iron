@@ -66,7 +66,7 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
             check(reference.status==='workout_start_review'&&reference.mayAutoApply===false&&reference.waveRestorationReviews?.length===session.exercises.length&&
                 reference.waveRestorationReviews.every(r=>r.ordinaryRecovery===true)&&same(before,await store.read()),'exact ordinary restoration preview '+JSON.stringify(reference).slice(0,3000));
             const expected=reference.waveRestorationReviews;
-            host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
+            host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
             await navigateTrainingPage(host,'Home');
             await wait(()=>host.textContent.includes('Week '+sessionWeekOrdinal(plan,entry.weekId)+' of '+plan.weeks.at(-1).absoluteWeek),'absolute rolling Today week label');
             await click('Review workout');
@@ -138,7 +138,7 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
                 restoring=i===3,expected=restoring?8:4,action=restoring?'review_productive_restoration':'review_recovery_week',evidence=planWeekHistory(source).slice(-2);
             const ui=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>date(i),
                 clock:()=>({wallMs:Date.parse(date(i)+'T12:00Z'),timebaseId:'native-recovery',elapsedMs:0}),newId:()=> 'native-recovery-'+(++serial)});
-            host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
+            host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
             await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
             await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual Coach');
             const review=async()=>{

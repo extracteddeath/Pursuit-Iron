@@ -2640,9 +2640,13 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
     const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
         new Date(value).toLocaleString(): 'Date unavailable';
     const isMatchingRow=row=>!!applied.exerciseId&&row.kind==='working'&&row.status==='performed'&&row.identity.exerciseId===applied.exerciseId;
+    const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind);
     const showMatchingRows=event=>{
-        const card=event.currentTarget.closest('[data-history-workout]'),details=card?.querySelector('[data-history-recorded-rows]');
-        const heading=details?.querySelector('[data-history-matching-row] h4');
+        const control=event.currentTarget,card=control.closest('[data-history-workout]'),details=card?.querySelector('[data-history-recorded-rows]');
+        const requested=control.dataset.historyInspectRow;
+        const matches=[...(details?.querySelectorAll('[data-history-matching-row]')??[])];
+        const row=requested?matches.find(el=>el.dataset.historyMatchingRow===requested):matches[0];
+        const heading=row?.querySelector('h4');
         if(!details||!heading)return;
         details.open=true;
         heading.focus({preventScroll:true});
@@ -2678,10 +2682,18 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy||locked),
                 !history.activeWorkout&&!review&&h(ReceiptRepairPanel,{key:w.workoutId+':'+history.workspaceRevision,workoutId:w.workoutId,result:receiptRepair,busy,locked,onReview:()=>onCheckReceipts(w.workoutId),onAccept:onApplyReceipts,onCancel:onCancelReceipts}),
                 !locked&&!history.activeWorkout&&h(WorkoutHistoryExport,{key:w.workoutId+':'+history.workspaceRevision,workout:w,revision:history.workspaceRevision,busy}),
-                applied.exerciseId&&w.rows.some(isMatchingRow)&&action('Show matching sets ('+w.rows.filter(isMatchingRow).length+')',showMatchingRows,busy||locked,'text',{'data-history-show-matches':w.rows.filter(isMatchingRow).length}),
+                applied.exerciseId&&w.rows.some(isMatchingRow)&&h('div',{className:'wpb-rewrite-history-match-summary','data-history-matching-summary':true},
+                    h('p',{className:'wpb-rewrite-support'},'Recorded sets for the selected exercise. Select a set for its original workout details.'),
+                    w.rows.filter(isMatchingRow).map(row=>h(UiAction,{key:row.id,variant:'tonal',className:'wpb-rewrite-history-set-summary',
+                        disabled:busy||locked,onClick:showMatchingRows,'data-history-inspect-row':row.id,
+                        'aria-label':'Inspect '+(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+historyPosition(row)+' · '+target(row.actual)},
+                        h('span',{className:'wpb-rewrite-history-set-position'},typeof historyPosition(row)==='number'?'Set '+historyPosition(row):historyPosition(row)),
+                        h('span',{className:'wpb-rewrite-history-set-values'},h('strong',{'data-history-summary-actual':true},target(row.actual)),
+                            target(row.actual)!==target(row.issuedTarget)&&h('small',{'data-history-summary-issued':true},'Issued: '+target(row.issuedTarget))))),
+                    action('Show matching sets ('+w.rows.filter(isMatchingRow).length+')',showMatchingRows,busy||locked,'text',{'data-history-show-matches':w.rows.filter(isMatchingRow).length})),
                 h('details',{'data-history-recorded-rows':true},h('summary',null,'View '+w.rows.length+' recorded rows'),
                     w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id,...(isMatchingRow(row)?{'data-history-matching-row':row.id}:{})},
-                        h('h4',isMatchingRow(row)?{tabIndex:-1}:null,(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+(row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind))),
+                        h('h4',isMatchingRow(row)?{tabIndex:-1}:null,(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+historyPosition(row)),
                         isMatchingRow(row)&&h('p',{className:'wpb-rewrite-support'},'Matches selected exercise'),
                         row.manualSupplementalSet&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'supplemental'},'Extra working set · not part of prescribed progression.'),
                         row.manualAmplifier&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'amplifier'},'Manual amplifier · separate from ordinary working sets.'),
@@ -4005,6 +4017,23 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     }
     const creatingPlan=page==='Program'&&builderOpen&&!!screen&&!active;
     const managingProgram=page==='Program'&&!creatingPlan;
+    // Sticky chrome can contain a second navigation row, a wrapped title or
+    // accessibility-scaled text. Reserve its measured height for native
+    // scrollIntoView and keyboard focus, rather than a fixed phone estimate.
+    // Keep the original workout logger's independently owned scroll geometry.
+    useLayoutEffect(()=>{
+        const main=trainingRoot.current,chrome=main?.querySelector('.wpb-rewrite-chrome');
+        if(!main||!chrome||page==='Workout')return;
+        const measure=()=>{
+            const clearance=Math.ceil(chrome.getBoundingClientRect().height)+12;
+            if(clearance>12)main.style.setProperty('--pi-rewrite-scroll-clearance',clearance+'px');
+        };
+        measure();
+        const observer=typeof ResizeObserver==='function'?new ResizeObserver(measure):null;
+        observer?.observe(chrome);
+        window.addEventListener('resize',measure,{passive:true});
+        return ()=>{observer?.disconnect();window.removeEventListener('resize',measure);main.style.removeProperty('--pi-rewrite-scroll-clearance');};
+    },[page,creatingPlan]);
     // Management and creation share a scroll viewport, but open at their own headings.
     useEffect(()=>{if(trainingRoot.current)trainingRoot.current.scrollTop=0;},[page,creatingPlan]);
     const workingRows=active?.rows.filter(row=>row.kind==='working')??[];

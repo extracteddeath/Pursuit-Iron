@@ -124,7 +124,7 @@ export async function runNativePhaseBrowserPilot(){
         check(same(round.map(x=>x.audit.workingSets),[127,139,145]),'exact three-week strength dose');
         const ui=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>new Date(asOf).toISOString().slice(0,10),
             clock:()=>({wallMs:asOf,elapsedMs:0,timebaseId:'mounted-phase'}),newId:()=> 'mounted-phase-'+(++serial)});
-        host=document.createElement('div');document.body.append(host);root=createRoot(host);
+        host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);
         root.render(createElement(RewriteTrainingScreen,{session:ui}));
         await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
         await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual phase Coach');
@@ -203,7 +203,7 @@ export async function runNativePhaseBrowserPilot(){
             const doses=proposed.map(x=>x.audit.workingSets);
             const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>new Date(at).toISOString().slice(0,10),
                 clock:()=>({wallMs:at,elapsedMs:0,timebaseId:'mounted-'+nextPhase}),newId:()=> 'mounted-phase-'+(++serial)});
-            host=document.createElement('div');document.body.append(host);root=createRoot(host);
+            host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);
             root.render(createElement(RewriteTrainingScreen,{session:screen}));
             await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
             await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual Coach '+nextPhase);

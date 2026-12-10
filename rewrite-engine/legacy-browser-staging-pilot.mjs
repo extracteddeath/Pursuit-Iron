@@ -16,6 +16,17 @@ const navigate=(page,destination)=>page.evaluate(async destination=>{
     await navigateTrainingPage(document,destination);
 },destination);
 const capture=(page,name)=>screenshotDir?page.screenshot({path:resolve(screenshotDir,name+'.png')}):Promise.resolve();
+// Only standalone fixture documents use this helper. Installed startup
+// continues to own its real root, theme and motion lifecycle.
+const prepareStandaloneFixture=page=>page.evaluate(async()=>{
+    if(document.getElementById('root'))throw Error('Standalone fixture must not replace an installed root');
+    const root=document.createElement('div');root.id='root';root.dataset.standalonePilotRoot='true';document.body.append(root);
+    const {readPresentationTheme,applyPresentationTheme}=await import('/modules/presentation-theme.js');
+    applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
+    const {installAppMotion}=await import('/modules/ui-motion.js'),{installNoticeLayout}=await import('/modules/ui-layout.js');
+    const disposeMotion=installAppMotion(root),disposeLayout=installNoticeLayout(root);
+    window.addEventListener('pagehide',()=>{disposeLayout();disposeMotion();},{once:true});
+});
 let startupNetworkBlocked=false;
 const server=createServer(async(req,res)=>{
     try{
@@ -91,6 +102,10 @@ try{
                     const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
                 }}
                 console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_CONTINUATION',JSON.stringify(c));
+                const h=result.historyMatchingSets;
+                assert.equal(h?.actual,true);assert.equal(h.matchingRows,3);assert.equal(h.allRows,18);
+                for(const field of ['exactIds','focus','specificSetFocus','exactActualSummary','nonoverlappingNavigation','opaqueChrome','measuredScrollClearance','rootStyles','readOnly'])assert.equal(h[field],true,field);
+                console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify(h));
             }
             if(advancedTopology){assert.equal(result.advancedHighVolume,true);assert.equal(result.exactCapacityDisclosure,true);assert.equal(result.exactDirectDoseDisclosure,true);assert.ok(result.nextSets>=result.previousSets);}
             if(observedRecovery){assert.equal(result.specializedObservedRecovery.actualWorkouts,95);assert.equal(result.specializedObservedRecovery.actualRecoveryWorkouts,5);assert.equal(result.specializedObservedRecovery.actualRestorationWorkouts,5);assert.equal(result.specializedObservedRecovery.coldReplay,true);}
@@ -103,6 +118,7 @@ try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
             const errors=[];page.on('pageerror',e=>errors.push(String(e?.stack??e)));
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            await prepareStandaloneFixture(page);
             assert.equal(await page.evaluate(()=>[...document.querySelectorAll('link[rel="stylesheet"]')].every(e=>e.sheet)),true,'actual phase styles loaded');
             if(screenshotDir)await page.exposeFunction('captureWaveRestoration',name=>capture(page,name).then(()=>true));
             const result=await page.evaluate(async()=>{const {runNativePhaseBrowserPilot}=await import('/rewrite-engine/native-phase-browser-pilot.mjs');return runNativePhaseBrowserPilot();});
@@ -123,6 +139,7 @@ try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            await prepareStandaloneFixture(page);
             if(screenshotDir)await page.exposeFunction('captureOrdinaryRestoration',name=>capture(page,name).then(()=>true));
             const result=await page.evaluate(async rolling=>{const {runNativeRecoveryBrowserPilot}=await import('/rewrite-engine/native-recovery-browser-pilot.mjs');return runNativeRecoveryBrowserPilot({rolling});},rolling);
             assert.equal(result.actual,true);assert.deepEqual(result.workingSets,[8,8,4,8]);assert.equal(result.coldReplay,true);
@@ -173,6 +190,7 @@ try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            await prepareStandaloneFixture(page);
             assert.equal(await page.evaluate(()=>[...document.querySelectorAll('link[rel="stylesheet"]')].every(e=>e.sheet)),true,'actual recovery styles loaded');
             if(screenshotDir)await page.exposeFunction('captureHighVolumeReview',name=>capture(page,name).then(()=>true));
             const result=await page.evaluate(async()=>{const {runHighVolumeFutureBrowserPilot}=await import('/rewrite-engine/high-volume-future-browser-pilot.mjs');return runHighVolumeFutureBrowserPilot({recoveryChain:true});});

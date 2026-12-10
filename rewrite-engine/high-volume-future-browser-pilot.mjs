@@ -55,7 +55,7 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
             same(baseline,await store.read()),'exact visit and barbell refusal from retained canonical round');
         await persist(baseline,ts.workspace);
         const ui=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>highVolumeOrdinaryDates[10],clock:()=>({wallMs:asOf,timebaseId:'high-volume-future',elapsedMs:0}),newId:()=> 'high-future-'+(++serial)});
-        host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
+        host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
         await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
         await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual Coach boundary');
         await click('Review future training limits');
@@ -122,7 +122,7 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
         const carrySource=await store.read(),carryDate=highVolumeOrdinaryDates[15],carryAsOf=Date.parse(carryDate+'T12:00Z');
         const carryUi=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>carryDate,
             clock:()=>({wallMs:carryAsOf,timebaseId:'high-volume-carry',elapsedMs:0}),newId:()=> 'high-carry-'+(++serial)});
-        host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:carryUi}));
+        host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:carryUi}));
         await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
         await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual subsequent Coach boundary');
         const carryReview=async()=>{
@@ -166,7 +166,7 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
                     'actual broad hard-miss/recovery-exit evidence');
                 const recoveryUi=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>date,
                     clock:()=>({wallMs:Date.parse(date+'T12:00Z'),timebaseId:'high-volume-recovery',elapsedMs:0}),newId:()=> 'high-recovery-'+(++serial)});
-                host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:recoveryUi}));
+                host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:recoveryUi}));
                 await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
                 await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual recovery Coach');
                 const reviewRecovery=async()=>{
@@ -230,7 +230,7 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
             check(evidence.state==='evidence_week_review'&&evidence.evidence.length===1&&evidence.evidence[0].weekId===restored.id,'only restored actual week authorizes bridge');
             const bridgeUi=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>bridgeDate,
                 clock:()=>({wallMs:bridgeAsOf,timebaseId:'high-volume-bridge',elapsedMs:0}),newId:()=> 'high-bridge-'+(++serial)});
-            host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:bridgeUi}));
+            host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:bridgeUi}));
             await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
             await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual post-recovery Coach');
             const reviewBridge=async()=>{
@@ -278,7 +278,7 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
             const resumedSource=await store.read(),rp=resumedSource.plans[0],resumedDate=highVolumeOrdinaryDates[35];
             const resumedUi=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>resumedDate,
                 clock:()=>({wallMs:Date.parse(resumedDate+'T12:00Z'),timebaseId:'high-volume-resumed',elapsedMs:0}),newId:()=> 'high-resumed-'+(++serial)});
-            host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:resumedUi}));
+            host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:resumedUi}));
             await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
             await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual resumed Coach');
             await click('Review next training block');

@@ -1,0 +1,34 @@
+name: M3E specialized observed recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - '.github/workflows/m3e-specialized-observed-recovery.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-specialized-observed-recovery-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  mounted-specialized-observed-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_UI_PARITY_SCREENSHOTS=artifacts/specialized-observed-recovery PURSUIT_SPECIALIZED_RECOVERY=1 PURSUIT_ADVANCED_TOPOLOGY=1 PURSUIT_INITIAL_TOPOLOGY_REPLAY=1 PURSUIT_RENEWED_TOPOLOGY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Retain specialized observed recovery review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-specialized-observed-recovery-visuals
+          path: artifacts/specialized-observed-recovery/*.png
+          if-no-files-found: ignore

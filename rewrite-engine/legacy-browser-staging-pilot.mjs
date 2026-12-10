@@ -50,7 +50,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
-        headless:true,protocolTimeout:uiBatchOnly?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+        headless:true,protocolTimeout:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
     if(process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
@@ -59,8 +59,8 @@ try{
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
             if(screenshotDir)await page.exposeFunction('captureRenewedTopology',name=>capture(page,name).then(()=>true));
             const anchored=process.env.PURSUIT_RENEWED_TOPOLOGY_ANCHORED==='1',initialReplay=process.env.PURSUIT_INITIAL_TOPOLOGY_REPLAY==='1',
-                rolling=process.env.PURSUIT_ROLLING_TOPOLOGY==='1',advancedTopology=process.env.PURSUIT_ADVANCED_TOPOLOGY==='1';
-            const result=await page.evaluate(async options=>{const {runRenewedTopologyBrowserPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runRenewedTopologyBrowserPilot(options);},{anchored,initialReplay,rolling,advancedTopology});
+                rolling=process.env.PURSUIT_ROLLING_TOPOLOGY==='1',advancedTopology=process.env.PURSUIT_ADVANCED_TOPOLOGY==='1',observedRecovery=process.env.PURSUIT_SPECIALIZED_RECOVERY==='1';
+            const result=await page.evaluate(async options=>{const {runRenewedTopologyBrowserPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runRenewedTopologyBrowserPilot(options);},{anchored,initialReplay,rolling,advancedTopology,observedRecovery});
             assert.equal(result.actual,true);assert.equal(result.actualWorkouts,advancedTopology?10:initialReplay?6:9);assert.equal(result.renewedTopologyDecisionReplayed,true);assert.equal(result.missingActualRefused,true);assert.equal(result.tamperedSourceRefused,true);assert.equal(result.coldReplay,true);
             if(initialReplay)assert.equal(result.initialTopologyDecisionReplayed,true);
             else{
@@ -69,6 +69,7 @@ try{
             }
             if(rolling){assert.equal(result.rollingHistoryReplayed,true);assert.equal(result.archivedWeeks,104);assert.equal(result.historicalSkippedSessions,306);assert.equal(result.actualBoundaryWorkouts,6);assert.equal(result.tamperedLayoutRefused,true);}
             if(advancedTopology){assert.equal(result.advancedHighVolume,true);assert.equal(result.exactCapacityDisclosure,true);assert.equal(result.exactDirectDoseDisclosure,true);assert.ok(result.nextSets>=result.previousSets);}
+            if(observedRecovery){assert.equal(result.specializedObservedRecovery.actualWorkouts,95);assert.equal(result.specializedObservedRecovery.actualRecoveryWorkouts,5);assert.equal(result.specializedObservedRecovery.actualRestorationWorkouts,5);assert.equal(result.specializedObservedRecovery.coldReplay,true);}
             console.log(advancedTopology?'M3E_ADVANCED_HIGH_VOLUME_TOPOLOGY':rolling?'M3E_ROLLING_TOPOLOGY_RECONSTRUCTION':initialReplay?'M3E_INITIAL_TOPOLOGY_RECONSTRUCTION':'M3E_RENEWED_FUTURE_TOPOLOGY',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_NATIVE_PHASE_ONLY==='1'){

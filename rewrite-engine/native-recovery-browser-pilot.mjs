@@ -95,7 +95,7 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
                     // curve, not the prior block's terminal effort target.
                     const compiled=visitPrescription(EXERCISES.find(e=>e.id===b.exerciseId),b.prescription.role,
                         restoring?productive.phase:'recovery',1,1,b.prescription.effortContext);
-                    return compiled&&Number(n.dataset.previousSets)===a.sets&&Number(n.dataset.productiveSets)===b.sets&&Number(n.dataset.proposedSets)===(restoring?4:2)&&
+                    return compiled&&n.dataset.recoveryExerciseRole===b.prescription.role&&Number(n.dataset.previousSets)===a.sets&&Number(n.dataset.productiveSets)===b.sets&&Number(n.dataset.proposedSets)===(restoring?4:2)&&
                         Number(n.dataset.restSeconds)===compiled.restSeconds&&Number(n.dataset.proposedRir)===compiled.rir&&
                         Number(n.dataset.productiveRir)===b.prescription.rir&&Number(n.dataset.previousRir)===a.prescription.rir&&
                         same([Number(n.dataset.repMin),Number(n.dataset.repMax)],compiled.reps)&&
@@ -104,7 +104,7 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
                 if(restoring)check(panel.querySelector('[data-recovery-effort-reset]')?.textContent.includes('opening-week effort'),'explicit productive effort reset');
                 const dose=[...panel.querySelectorAll('[data-recovery-direct-dose]')];
                 check(dose.length===productive.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length&&dose.every(n=>{const id=n.dataset.recoveryDirectDose,b=productive.audit.ledgers.find(t=>t.id===id).actual,a=prior.audit.ledgers.find(t=>t.id===id).actual;
-                    return Number(n.dataset.previousMilliSets)===a&&Number(n.dataset.productiveMilliSets)===b&&Number(n.dataset.proposedMilliSets)===(restoring?b:b/2);})&&same(before,await store.read()),'exact direct dose/read only');
+                    return Number(n.dataset.previousMilliSets)===a&&Number(n.dataset.productiveMilliSets)===b&&Number(n.dataset.proposedMilliSets)===(restoring?b:b/2)&&Number.isFinite(+n.dataset.recoveryDoseMin)&&Number.isFinite(+n.dataset.recoveryDoseMax)&&+n.dataset.recoveryDoseMin<=+n.dataset.proposedMilliSets&&+n.dataset.recoveryDoseMax>=+n.dataset.proposedMilliSets;})&&same(before,await store.read()),'exact direct dose/read only');
             };
             await review();await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'cancel');check(same(before,await store.read()),'cancel immutable');
             await review();await click('Apply reviewed plan');await wait(()=>settled()&&!host.querySelector('[data-settings-review]')&&[...host.querySelectorAll('button')].some(b=>b.textContent==='Undo last settings change'),'approval');

@@ -6953,7 +6953,7 @@ export async function runBrowserAutoCoachPilot(){
 
 
 // Real persisted review/consent journey using the accepted six-workout topology fixture.
-async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false,phaseStrategy=false,renewed=false,initialReplay=false,rolling=false,advancedTopology=false}){
+async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false,phaseStrategy=false,renewed=false,initialReplay=false,rolling=false,advancedTopology=false,observedRecovery=false}){
     const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
     const suffix=advancedTopology?'-advanced':renewed?(anchored?'-renewed-anchored':'-renewed'):phaseStrategy?'-phase':anchored?'-anchored':'',fixtureId='browser-topology'+suffix,gymId='topology-gym'+suffix;
     const initialAnchors=anchored?[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]:[];
@@ -7586,7 +7586,8 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 same(smWeek.audit.ledgers,specializedCompleted.audit.ledgers.map(l=>({...l,preferred:l.actual})))&&
                 same(w.finishedWorkouts,beforeSpecialMaintenance.finishedWorkouts)&&same(w.coachingReceipts,beforeSpecialMaintenance.coachingReceipts),'exact specialized maintenance roster and history');
             const reviewedPhaseRestorations=[];
-            const finishReviewedWeek=async(week,offsets,key)=>{
+            const observedRestorationStarts=[];
+            const finishReviewedWeek=async(week,offsets,key,{hardMisses=false,restoreProductive=false}={})=>{
                 const prior=await store.read();w=prior;
                 for(const [j,offset] of offsets.entries()){
                     const today=dateAt(offset),plan=w.plans.find(x=>x.id===planId),slot=calendarToday(plan,today).next,
@@ -7597,6 +7598,26 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                         equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,attachmentId:'none',
                             inventory:topologyInventory,calibrationLoad:50}))};
                     let started=await controller.start(request);
+                    if(restoreProductive){
+                        const before=w;
+                        check(started.status!=='training_ready'&&started.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'&&same(before,await store.read()),'ordinary start must require exact productive restoration');
+                        const reviewed=await controller.reviewStart(request);
+                        check(reviewed.status==='workout_start_review'&&reviewed.mayAutoApply===false&&same(before,await store.read()),'read-only observed productive restoration '+JSON.stringify(reviewed).slice(0,3000));
+                        const decision=week.coachRecoveryDecision;
+                        const bindings=reviewed.request.equipment.filter(b=>b.restoration?.approved);
+                        check(bindings.length===day.exercises.length&&bindings.every(b=>{
+                            const a=before.coachingReceipts.find(r=>r.receiptId===b.restoration.productiveReceiptId),
+                                z=before.coachingReceipts.find(r=>r.receiptId===b.restoration.recoveryReceiptId);
+                            return a?.planId===planId&&z?.planId===planId&&a.weekId===decision.evidenceWeekIds[0]&&z.weekId===decision.evidenceWeekIds[1]&&
+                                a.identity.slotId===b.slotId&&same(a.identity,z.identity)&&a.completedAt<z.completedAt&&
+                                reviewed.reviews.some(r=>r.slotId===b.slotId&&r.referenceId===a.receiptId);
+                        }),'exact reviewed observed restoration receipt bindings');
+                        const wrong=structuredClone(reviewed.request);wrong.equipment[0].restoration.productiveReceiptId=wrong.equipment[0].restoration.recoveryReceiptId;
+                        check((await controller.start(wrong)).status!=='training_ready'&&same(before,await store.read()),'wrong observed restoration refused');
+                        started=await controller.start(reviewed.request);
+                        check(started.status==='training_ready'&&same((await store.read()).activeWorkout.issuance,reviewed.issuance),'exact approved observed restoration issuance');
+                        observedRestorationStarts.push({dayId:day.dayId,slots:bindings.length});
+                    }
                     if(['POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED','POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED'].includes(started.reason)){
                         const refused=started,before=w,review=await controller.reviewStart(request);
                         check(week.phase==='hypertrophy_accumulation'&&key.startsWith('specialized-post-peak')&&
@@ -7624,7 +7645,12 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     const event=async(type,extra={})=>{const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
                         id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
                         check(result.status==='training_ready',key+' event '+JSON.stringify(result).slice(0,2000));w=await store.read();};
-                    for(const row of w.activeWorkout.rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+                    for(const row of w.activeWorkout.rows){
+                        const prescription=day.exercises.find(e=>e.slotId===row.identity.slotId)?.prescription;
+                        const miss=hardMisses&&row.kind==='working'&&prescription?.reps[0]>1;
+                        const reps=miss?Math.max(1,Math.min(prescription.reps[0]-3,row.target.reps-3)):row.target.reps;
+                        await event('complete',{rowId:row.id,actual:{load:row.target.load,reps,rir:miss?0:row.target.rir,unit:'lb'}});
+                    }
                     await event('finish');
                     const receipts=w.coachingReceipts.filter(r=>r.workoutId===workoutId);
                     check(receipts.length===day.exercises.length&&day.exercises.every(e=>receipts.some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&
@@ -7960,12 +7986,107 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 reviewedPhaseRestorations.some(r=>r.strength>0)&&reviewedPhaseRestorations.some(r=>r.accessory>0),'actual specialized post-peak strength and accessory restoration');
             const specializedPhaseChain={actual:true,actualWorkouts:70,actualStrengthWorkouts:15,actualPeakWorkouts:10,actualReturnWorkouts:5,
                 strengthDoses,phases:specializedPhases,restorations:reviewedPhaseRestorations,exactReceipts:true,historyUnchanged:true};
+            let specializedObservedRecovery;
+            if(observedRecovery){
+                // Separate opt-in journey: retain the normal phase-chain
+                // acceptance and test only actual recorded deterioration.
+                const returned=w.plans.find(p=>p.id===planId).weeks.slice(-4);
+                check(returned.length===4&&returned.every(x=>x.phase==='hypertrophy_accumulation')&&returned[0].status==='completed','real returned productive block');
+                for(let i=1;i<4;i++){
+                    const day=91+i*7;
+                    await finishReviewedWeek(returned[i],[day,day+1,day+3,day+4,day+5],
+                        'specialized-observed-productive-'+i,{hardMisses:i>=2});
+                }
+                const observedBefore=await store.read(),observedPlan=observedBefore.plans.find(p=>p.id===planId);
+                const {assessContinuousCoaching}=await import('./coach-assessment.mjs');
+                const assessment=assessContinuousCoaching({plan:observedPlan,receipts:observedBefore.coachingReceipts,
+                    finishedWorkouts:observedBefore.finishedWorkouts,asOf:Date.parse(dateAt(118)+'T12:00Z')});
+                check(observedBefore.finishedWorkouts.length===85&&assessment.status==='coach_assessment_ready'&&assessment.state==='recovery_review'&&
+                    assessment.reason==='REPEATED_BROAD_HARD_MISSES'&&same(assessment.evidence.map(e=>e.weekId),returned.slice(-2).map(x=>x.id))&&
+                    assessment.evidence.every(e=>e.hardMisses*100>=e.comparable*25&&e.signals.length>=2)&&
+                    assessment.recommendations.some(r=>r.kind==='review_recovery_week'&&r.authority==='coach'),
+                    'actual specialized observed recovery evidence '+JSON.stringify(assessment).slice(0,5000));
+                const productive=returned.at(-1),doseTrace=[productive.audit.workingSets],reviews=[];
+                for(const [action,offset,restoring] of [['review_recovery_week',118,false],['review_productive_restoration',125,true]]){
+                    const before=await store.read(),source=before.plans.find(p=>p.id===planId),prior=source.weeks.at(-1),
+                        expectedEvidence=source.weeks.slice(-2),screen=await mountBoundary(offset,'specialized-observed-'+action);
+                    const focus=Object.entries(source.preferences.musclePriorities).filter(([,p])=>['high','specialization','primary'].includes(p));
+                    const inspect=async()=>{
+                        (await wait(()=>button('Review next training block'),'review specialized '+action)).click();
+                        const panel=await wait(()=>host.querySelector('[data-native-recovery-review="'+action+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                            host.querySelector('[data-native-recovery-review="'+action+'"]'),'actual specialized '+action);
+                        check(same([...panel.querySelectorAll('[data-recovery-evidence-week]')].map(n=>n.dataset.recoveryEvidenceWeek),expectedEvidence.map(w=>w.id))&&
+                            panel.querySelector('[data-recovery-productive-baseline]')?.dataset.recoveryProductiveBaseline===productive.id&&
+                            same([...panel.querySelectorAll('[data-recovery-retained-priority]')].map(n=>[n.dataset.recoveryRetainedPriority,n.dataset.priority]),focus)&&
+                            same(before,await store.read()),'exact specialized recovery evidence and retained priorities');
+                        const evidence=[...panel.querySelectorAll('[data-recovery-observed-week]')].map(n=>({id:n.dataset.recoveryObservedWeek,comparable:+n.dataset.comparable,misses:+n.dataset.hardMisses}));
+                        if(!restoring)check(same(evidence,assessment.evidence.map(e=>({id:e.weekId,comparable:e.comparable,misses:e.hardMisses}))),'exact actual hard miss disclosure');
+                        const doses=[...panel.querySelectorAll('[data-recovery-direct-dose]')].map(n=>({id:n.dataset.recoveryDirectDose,before:+n.dataset.previousMilliSets,
+                            baseline:+n.dataset.productiveMilliSets,after:+n.dataset.proposedMilliSets,min:+n.dataset.recoveryDoseMin,max:+n.dataset.recoveryDoseMax}));
+                        check(doses.length===productive.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length&&doses.every(d=>
+                            d.baseline===productive.audit.ledgers.find(t=>t.id===d.id)?.actual&&d.before===prior.audit.ledgers.find(t=>t.id===d.id)?.actual&&
+                            d.after>=d.min&&d.after<=d.max&&(!restoring||d.after===d.baseline)),'exact specialized muscle bounds');
+                        const roles=[...panel.querySelectorAll('[data-recovery-exercise]')].map(n=>({id:n.dataset.recoveryExercise,role:n.dataset.recoveryExerciseRole,sets:+n.dataset.proposedSets,rir:+n.dataset.proposedRir}));
+                        if(typeof window.captureRenewedTopology==='function'){
+                            panel.querySelector('[data-recovery-retained-priorities]').open=true;panel.scrollIntoView({block:'start'});
+                            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                            await window.captureRenewedTopology('advanced-specialized-'+action);
+                        }
+                        return {doses,roles};
+                    };
+                    const first=await inspect();(await wait(()=>button('Cancel review'),'cancel '+action)).click();
+                    await wait(()=>!host.querySelector('[data-settings-review]'),'cancelled '+action);check(same(before,await store.read()),'specialized recovery cancellation immutable');
+                    const second=await inspect();check(same(first,second),'exact repeated recovery review');
+                    (await wait(()=>button('Apply reviewed plan'),'approve '+action)).click();
+                    await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','specialized recovery committed');
+                    const saved=await store.read(),plan=saved.plans.find(p=>p.id===planId),week=plan.weeks.at(-1);
+                    const inputs=await deriveBrowserRenewalInputs(source,EXERCISES,week.blockId);
+                    check(inputs.status==='renewal_inputs_ready','exact specialized recovery inputs');
+                    const reference=await reviewContinuousRenewal(before,{planId,expectedWorkspaceRevision:before.revision,expectedPlanRevision:source.revision,
+                        targetPolicyVersion:source.policyVersion,asOf:Date.parse(dateAt(offset)+'T12:00Z'),templates:inputs.templates,
+                        recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+                    const actualRows=week.sessions.flatMap(s=>s.exercises);
+                    check(reference.status==='renewal_review_ready'&&reference.action===action&&same(plan,reference.review.proposal.plan)&&
+                        week.coachRecoveryDecision?.nativeReplay&&same(week.coachRecoveryDecision.evidenceWeekIds,expectedEvidence.map(w=>w.id))&&
+                        week.audit.status==='pass'&&same(plan.preferences,source.preferences)&&same(plan.constructionRecipe,source.constructionRecipe)&&
+                        same(plan.weeks.slice(0,-1),source.weeks)&&same(saved.finishedWorkouts,before.finishedWorkouts)&&same(saved.coachingReceipts,before.coachingReceipts)&&
+                        actualRows.length===productive.sessions.flatMap(s=>s.exercises).length&&
+                        second.roles.length===actualRows.length&&second.roles.every((r,i)=>r.id===actualRows[i].slotId&&r.role===actualRows[i].prescription.role&&
+                            r.sets===actualRows[i].sets&&r.rir===actualRows[i].prescription.rir)&&
+                        second.doses.every(d=>{const l=week.audit.ledgers.find(x=>x.id===d.id);return l&&d.after===l.actual&&d.min===l.min&&d.max===l.max;})&&
+                        lifts.every(a=>week.sessions.find(s=>s.dayId===a.dayId)?.exercises.some(e=>e.exerciseId===a.exerciseId&&e.prescription.role===a.role&&e.sets===(restoring?a.sets:2)))&&
+                        (restoring?week.audit.workingSets===productive.audit.workingSets&&same(roster(week),roster(productive)):
+                            week.phase==='recovery'&&week.audit.workingSets*100>=productive.audit.workingSets*50&&week.audit.workingSets*100<=productive.audit.workingSets*75&&
+                            actualRows.every(e=>e.sets>=2&&e.prescription.rir===5)),
+                        'exact specialized observed '+action+' '+JSON.stringify({reason:reference.reason,sets:week.audit.workingSets,baseline:productive.audit.workingSets}));
+                    await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                    const scope=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'specialized recovery reconstruction scope');
+                    select(scope,week.id);await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact specialized recovery scope');
+                    for(const operation of ['Optimize','Refresh']){
+                        const replay=await screen.reviewReconstruction({workspaceRevision:saved.revision,operation:operation.toLowerCase(),fromWeekId:week.id});
+                        check(replay.status==='operation_unchanged'&&replay.evidence?.recoveryDecisionReplayed&&replay.evidence.recoveryAction===action&&
+                            replay.evidence.workingSets===week.audit.workingSets&&replay.evidence.productiveBaselineWeekId===productive.id,
+                            'exact specialized recovery reconstruction '+JSON.stringify(replay));
+                        (await wait(()=>button(operation),'mounted '+action+' '+operation)).click();
+                        await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(
+                            operation+': already up to date. Reconstructed '+week.audit.workingSets+' working sets from the verified completed predecessor.')),'mounted specialized recovery reconstruction');
+                        check(same(saved,await store.read()),'specialized recovery reconstruction immutable');
+                    }
+                    const day=offset+1;await finishReviewedWeek(week,[day,day+1,day+3,day+4,day+5],
+                        'specialized-observed-'+action,{restoreProductive:restoring});
+                    doseTrace.push(week.audit.workingSets);reviews.push({action,evidence:expectedEvidence.map(w=>w.id),exactBounds:true,retainedPriorities:focus,operations:['Optimize','Refresh']});
+                }
+                check(w.finishedWorkouts.length===95&&observedRestorationStarts.length===5&&doseTrace[0]===doseTrace[2],'complete specialized observed recovery and restored actuals');
+                specializedObservedRecovery={actual:true,actualWorkouts:95,actualPredecessors:85,actualRecoveryWorkouts:5,actualRestorationWorkouts:5,
+                    doseTrace,hardMisses:assessment.evidence.map(e=>({weekId:e.weekId,comparable:e.comparable,hardMisses:e.hardMisses})),
+                    reviews,restorationStarts:observedRestorationStarts,exactReceipts:true,historyUnchanged:true};
+            }
             const priorityDestination={actual:true,actualWorkouts:25,actualSpecializedWorkouts:5,workingSets:[nextSets,specialized.audit.workingSets],
                 registeredNewMovements:addedSpecialized.length,exactReceipts:true,exactDose:true,historyUnchanged:true};
             const priorityContinuation={actual:true,actualWorkouts:20,split:'pplul',days:5,workingSets:[nextSets,pw.audit.workingSets],
                 focusedMuscles:focusDose.map(({id,before,after,min,max})=>({id,before,after,min,max})),reviewedBounds:true,review:true,cancel:true,consent:true,
                 operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true,undo:true,historyUnchanged:true};
-            return {...evidence,destination:destinationEvidence,priorityContinuation,priorityDestination,newStrengthExposures,authoredPowerbuilding,specializedPhaseChain,advancedContinuation:{actual:true,actualWorkouts:20,actualMaintenanceWorkouts:5,
+            return {...evidence,destination:destinationEvidence,priorityContinuation,priorityDestination,newStrengthExposures,authoredPowerbuilding,specializedPhaseChain,...(specializedObservedRecovery?{specializedObservedRecovery}:{}),advancedContinuation:{actual:true,actualWorkouts:20,actualMaintenanceWorkouts:5,
                 workingSets:[previousSets,nextSets,nextSets],retainedRoster:true,canonicalLedgers:true,exactCapacity:true,mountedApproval:true,
                 operations:['Optimize','Refresh'],historyUnchanged:true}};
         }
@@ -7975,7 +8096,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     }finally{root.unmount();host.remove();}
 }
 
-export async function runRenewedTopologyBrowserPilot({anchored=false,initialReplay=false,rolling=false,advancedTopology=false}={}){
+export async function runRenewedTopologyBrowserPilot({anchored=false,initialReplay=false,rolling=false,advancedTopology=false,observedRecovery=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -7991,9 +8112,11 @@ export async function runRenewedTopologyBrowserPilot({anchored=false,initialRepl
         store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(await store.initializeEmpty({accepted:true}),'fresh topology workspace');
         const result=await runFutureTopologyBrowserJourney({store,controller:createBrowserTrainingController(store),check,same,
-            createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:!initialReplay,initialReplay,anchored,rolling,advancedTopology});
+            createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:!initialReplay,initialReplay,anchored,rolling,advancedTopology,observedRecovery});
         const actual=await store.read();store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(same(actual,await store.read()),'exact renewed topology cold replay');
+        if(result.specializedObservedRecovery){result.specializedObservedRecovery.coldReplay=true;
+            console.log('M3E_SPECIALIZED_OBSERVED_RECOVERY',JSON.stringify(result.specializedObservedRecovery));}
         if(result.specializedPhaseChain){result.specializedPhaseChain.coldReplay=true;
             console.log('M3E_SPECIALIZED_PHASE_CHAIN',JSON.stringify(result.specializedPhaseChain));}
         if(result.authoredPowerbuilding){result.authoredPowerbuilding.coldReplay=true;

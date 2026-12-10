@@ -7319,7 +7319,13 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             const mount=async key=>{
                 const session=createTrainingScreenSession(controller,{today:()=>reviewDate,
                     clock:()=>({timebaseId:key,wallMs:Date.parse(reviewDate+'T12:00Z'),elapsedMs:0}),newId:()=>key+'-'+(++serial)});
-                await session.select(planId);root.render(createElement(RewriteTrainingScreen,{key,session}));
+                await session.select(planId);
+                const previousPage=host.querySelector('main[data-rewrite-page]');
+                root.render(createElement(RewriteTrainingScreen,{key,session}));
+                // React root.render schedules a new keyed tree. Do not click a
+                // stale tab in the previous tree before the new Home mounts.
+                await wait(()=>{const page=host.querySelector('main[data-rewrite-page]');
+                    return page&&page!==previousPage&&page.dataset.rewritePage==='Home'&&page.getAttribute('aria-busy')==='false';},'fresh additional exposure Home mounted');
                 await nav(document,'Program');(await wait(()=>button('Open coaching workspace'),'open additional exposure Coach')).click();
                 await wait(()=>host.querySelector('main[data-rewrite-page="Coach"]')?.getAttribute('aria-busy')==='false','additional exposure Coach ready');
                 return session;

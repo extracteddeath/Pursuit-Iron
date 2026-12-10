@@ -353,13 +353,38 @@ export async function runFreestyleBrowserPilot(){
         const figure=await wait(()=>host.querySelector('[data-exercise-illustration="db_curl"]'),'exact dumbbell illustration');
         check(!figure.querySelector('svg')&&host.querySelector('[data-exercise-form-reference="db_curl"] [data-exercise-form-link]'),'video default and local opt-in');
         await click('[data-figure-toggle]');await wait(()=>figure.querySelector('[data-figure-dumbbell]'),'dumbbell schematic');
-        const svg=figure.querySelector('svg');check(svg.dataset.figurePhase==='0','start pose');
-        await click('[data-figure-end]');await wait(()=>svg.dataset.figurePhase==='1','end pose');
+        const svg=figure.querySelector('svg');check(svg.dataset.figurePhase==='0.000','start pose');
+        await click('[data-figure-end]');await wait(()=>svg.dataset.figurePhase==='1.000','end pose');
         check(!figure.querySelector('[data-figure-cable]'),'exact dumbbell equipment');
         await capture('exercise-dumbbell-curl-figure');
         await click('[data-figure-play]');await wait(()=>Number(svg.dataset.figurePhase)>0&&Number(svg.dataset.figurePhase)<1,'actual animation frames');
         await click('[data-figure-play]');await wait(()=>figure.querySelector('[data-figure-play]').getAttribute('aria-pressed')==='false','paused animation');
         const held=svg.dataset.figurePhase;await new Promise(resolve=>setTimeout(resolve,120));check(svg.dataset.figurePhase===held,'paused pose stable');
+        // Exercise the real browser media query, not an alternate component.
+        check(typeof window.setFreestyleReducedMotion==='function','browser media test bridge');
+        await click('[data-figure-play]');
+        await window.setFreestyleReducedMotion(true);
+        await wait(()=>figure.querySelector('[data-figure-reduced-motion]')&&!figure.querySelector('[data-figure-play]'),'reduced motion stops playback');
+        await click('[data-figure-start]');await wait(()=>svg.dataset.figurePhase==='0.000','reduced static start');
+        await click('[data-figure-end]');await wait(()=>svg.dataset.figurePhase==='1.000','reduced static end');
+        await capture('exercise-curl-reduced-motion');
+        await window.setFreestyleReducedMotion(false);
+        await wait(()=>figure.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','reduced motion removal does not autoplay');
+        // Deterministic visibility event injection: test the mounted handler
+        // without relying on headless Chromium's foreground heuristics.
+        const hiddenDescriptor=Object.getOwnPropertyDescriptor(document,'hidden');
+        try{
+            await click('[data-figure-play]');await wait(()=>Number(svg.dataset.figurePhase)>0&&Number(svg.dataset.figurePhase)<1,'playing before visibility event');
+            Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            await wait(()=>figure.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','hidden document pauses');
+            const hiddenPhase=svg.dataset.figurePhase;
+            await new Promise(resolve=>setTimeout(resolve,150));check(svg.dataset.figurePhase===hiddenPhase,'hidden phase stable');
+        }finally{
+            if(hiddenDescriptor)Object.defineProperty(document,'hidden',hiddenDescriptor);else delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }
+        await new Promise(resolve=>setTimeout(resolve,150));check(figure.querySelector('[data-figure-play]').getAttribute('aria-pressed')==='false','visible again does not autoplay');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back to exercise list')).click();
         await click('[data-exercise-id="cable_curl"]');await wait(()=>host.querySelector('[data-exercise-illustration="cable_curl"]'),'exact cable illustration');
         await click('[data-figure-toggle]');await wait(()=>host.querySelector('[data-figure-cable]'),'cable schematic');
@@ -368,7 +393,7 @@ export async function runFreestyleBrowserPilot(){
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back to exercise list')).click();
         await click('[data-exercise-id="barbell_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]'),'unsupported figure exercise');
         check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="barbell_bench"] [data-exercise-form-link]')&&same(fifth,await store.read()),'unsupported illustration never guessed and history immutable');
-        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,supported:2};
+        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,supported:2};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
         const galleryEvidence={actual:true,inventory:12,supported:3,unsupported:9,search:true,filter:true,exactMapping:true,draftProtected:true,

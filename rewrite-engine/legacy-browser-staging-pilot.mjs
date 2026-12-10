@@ -69,6 +69,8 @@ try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            await page.exposeFunction('setFreestyleReducedMotion',enabled=>page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:enabled?'reduce':'no-preference'}]).then(()=>true));
+            await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
             if(screenshotDir)await page.exposeFunction('captureFreestyle',name=>capture(page,name).then(()=>true));
             const result=await page.evaluate(async()=>{const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');return runFreestyleBrowserPilot();});
             for(const field of ['actual','noPlan','reviewCancel','clocked','originalLogger','coldResume','history','progress','recap','routineSave','routineReuse','routineRemove','encryptedRestore','immutableActuals','originalStorageUnchanged','liveAddition','liveAdditionColdReplay','liveAdditionRoutineSource'])assert.equal(result[field],true,field);
@@ -90,7 +92,7 @@ try{
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);
             const figure=result.figureEvidence;
-            for(const field of ['actual','exactDumbbell','exactCable','defaultVideo','explicitOptIn','staticPoses','animated','pause','unsupportedNotGuessed','readOnly'])assert.equal(figure?.[field],true,'figure '+field);
+            for(const field of ['actual','exactDumbbell','exactCable','defaultVideo','explicitOptIn','staticPoses','animated','pause','unsupportedNotGuessed','readOnly','reducedMotion','visibilityEvent','noAutoplay'])assert.equal(figure?.[field],true,'figure '+field);
             assert.equal(figure.supported,2);
             console.log('M3E_EXERCISE_ILLUSTRATION',JSON.stringify(figure));
             console.log('M3E_EMPTY_FREESTYLE',JSON.stringify(empty));

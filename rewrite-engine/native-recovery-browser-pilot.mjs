@@ -4,7 +4,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewPlanOperation,fingerprint} from './plan-operations.mjs';
 import {calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining} from './scheduled-workout.mjs';
 import {construction,preferences,accept,completeVolumeFixtureWorkout} from './volume-experiment-pilot.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {planWeekHistory,ACTIVE_WEEK_LIMIT} from './continuous-history.mjs';
@@ -108,8 +108,10 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
         }
         const rows=w.activeWorkout.rows,trace=rows.map(r=>r.target.load);
         check(rows.length===(i===2?4:8)&& (i!==2||rows.every(r=>r.target.rir===5)),'exact issued dose and recovery effort');
-        const event=async(type,extra={})=>{const a=w.activeWorkout,anchor=w.workoutClockAnchor;await apply(applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,...(anchor?{clockSample:{timebaseId:anchor.timebaseId,wallMs:anchor.wallMs+1000,elapsedMs:anchor.elapsedMs+1000}}:{}),event:{
-            id:workoutId+'-e'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}}));};
+        const event=async(type,extra={})=>{const a=w.activeWorkout,anchor=w.workoutClockAnchor;
+            const request={expectedWorkspaceRevision:w.revision,today,...(anchor?{clockSample:{timebaseId:anchor.timebaseId,wallMs:anchor.wallMs+1000,elapsedMs:anchor.elapsedMs+1000}}:{}),event:{
+                id:workoutId+'-e'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}};
+            await apply(anchor?applyClockedScheduledTraining(w,request,'event'):applyScheduledWorkoutEvent(w,request));};
         for(const row of rows)await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:i>=0&&i<2?6:row.target.reps,rir:i>=0&&i<2?0:row.target.rir,unit:'lb'}});
         await event('finish');const snap=w.finishedWorkouts.at(-1),r=restoreWorkout(snap);
         check(r.status==='session_ready'&&same(r.state,snap),'completed actual replay');return {w,trace};

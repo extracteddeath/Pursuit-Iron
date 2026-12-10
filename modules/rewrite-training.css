@@ -732,3 +732,10 @@
 .wpb-freestyle-panel button{margin:4px 4px 4px 0;white-space:normal}
 .wpb-freestyle-panel ul{padding-inline-start:20px;overflow-wrap:anywhere}
 .wpb-freestyle-routine{padding:12px 0;border-top:1px solid var(--wpb-theme-border,rgba(128,128,128,.28))}
+
+/* The rewrite can change Progress destinations and widths within a single
+   render. Paint selection on the actual semantic button, not stale sampled
+   track geometry. Leave the incumbent shared motion implementation alone. */
+#root[data-pi-motion="expressive"] .wpb .wpb-progress.wpb-progress .wpb-premium-tabs.wpb-rewrite-progress-tabs[data-pi-m3-track]::before{content:none!important;display:none!important}
+#root[data-pi-motion="expressive"] .wpb .wpb-progress.wpb-progress .wpb-premium-tabs.wpb-rewrite-progress-tabs>button[aria-selected="true"]{background:var(--pi-color-active)!important;background-image:none!important;color:var(--pi-color-on-active)!important;border-radius:var(--pi-shape-pill);box-shadow:none!important}
+@media(forced-colors:active){#root[data-pi-motion="expressive"] .wpb .wpb-progress.wpb-progress .wpb-premium-tabs.wpb-rewrite-progress-tabs>button[aria-selected="true"]{background:Highlight!important;color:HighlightText!important}}

@@ -171,13 +171,23 @@ export async function runFreestyleBrowserPilot(){
         await wait(()=>host.querySelector('[data-overview-working-sets]'),'restored Progress');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='View logged muscle volume'&&!b.disabled),'open restored volume')).click();
         const restoredRecovery=await wait(()=>host.querySelector('[data-muscle-recovery-evidence]'),'restored recovery evidence');await idle();
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const rail=host.querySelector('.wpb-rewrite-progress-tabs'),tabs=[...rail.querySelectorAll('[role="tab"]')];
+        const selected=tabs.filter(t=>t.getAttribute('aria-selected')==='true');
+        check(tabs.length===5&&selected.length===1&&selected[0].textContent.trim()==='Volume','exact semantic Volume tab');
+        check(getComputedStyle(rail,'::before').display==='none'||getComputedStyle(rail,'::before').content==='none','no displaced shared selection track');
+        check(!['transparent','rgba(0, 0, 0, 0)'].includes(getComputedStyle(selected[0]).backgroundColor),'selected button owns its fill');
+        check(tabs.every((t,i)=>i===0||tabs[i-1].getBoundingClientRect().right<=t.getBoundingClientRect().left+1),'tab targets do not overlap');
         const biceps=restoredRecovery.querySelector('[data-muscle-recovery-row="direct.biceps"]');
         check(biceps&&biceps.dataset.recoverySets==='8'&&biceps.dataset.recoverySessions==='2'&&
             Number(biceps.dataset.recoveryLastCompleted)===twice.finishedWorkouts[1].finishedAt,'exact two distinct direct exposures and latest completion');
         check(restoredRecovery.textContent.includes('not a recovery score')&&same(after,await store.read()),'restored recovery read-only and uncertainty');
         await capture('freestyle-recovery-restored');
         // Separate third workout preserves the exact accepted two-workout recovery fixture.
-        await navigateTrainingPage(document,'Home');await idle();await click('[data-freestyle-open]');await idle();
+        // Returning from Progress may retain the already-open routine picker.
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await wait(()=>host.querySelector('[data-freestyle-routine]'),'retained or reopened routine picker');
         await click('[data-freestyle-reuse]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'third routine review');await idle();
         await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'third routine active');await idle();
         for(let i=0;i<3;i++)await logOne();

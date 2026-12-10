@@ -1,0 +1,136 @@
+// Actual Chromium/IndexedDB mounted Freestyle acceptance, separate pristine
+// fixture origin. No scheduled plan and no incumbent storage mutation.
+export async function runFreestyleBrowserPilot(){
+    const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
+    const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+    const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+    const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
+    const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
+    const check=(x,m)=>{if(!x)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const old=[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')],owner=createAppStorageOwnership(navigator.locks);
+    await owner.acquire();
+    let store,controller,session,root,host,ids=0,elapsed=0;
+    const wall=Date.now()-3600000,clock=()=>({wallMs:wall+elapsed,elapsedMs:elapsed,timebaseId:'freestyle-mounted'});
+    const open=async()=>{store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});controller=createBrowserTrainingController(store);
+        session=createTrainingScreenSession(controller,{clock,today:()=>new Date(clock().wallMs).toISOString().slice(0,10),newId:()=> 'freestyle-ui-'+(++ids)});};
+    const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
+    const mount=()=>{host=document.createElement('div');host.id='root';document.body.append(host);
+        applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session}));};
+    const wait=async(pred,msg)=>{const end=performance.now()+12000;while(performance.now()<end){
+        const r=pred();if(r)return r;await new Promise(resolve=>setTimeout(resolve,20));}
+        throw Error(msg+' '+host?.textContent?.slice(-4500));};
+    const idle=()=>wait(()=>host?.querySelector('main[aria-busy="false"]'),'screen settles');
+    const button=selector=>wait(()=>host?.querySelector(selector+':not(:disabled)'),'enabled '+selector);
+    const click=async selector=>{(await button(selector)).click();};
+    const field=(el,value)=>{const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));};
+    const capture=async name=>{if(typeof window.captureFreestyle==='function')await window.captureFreestyle(name);};
+    const activeRows=()=>[...host.querySelectorAll('[data-row-id]')];
+    async function logOne(){
+        await idle();
+        const before=await store.read(),row=before.activeWorkout.rows.find(r=>r.status==='pending');
+        check(row,'pending actual row');
+        const node=await wait(()=>activeRows().find(n=>n.dataset.rowId===row.id&&n.dataset.rowStatus==='pending'&&!n.closest('[hidden]')),'visible active row');
+        const form=node.querySelector('form');check(form,'actual set form');
+        form.elements.load.value=String(row.target.load);form.elements.reps.value=String(row.target.reps+1);form.elements.rir.value=String(row.target.rir);
+        elapsed+=100000;form.requestSubmit();
+        await wait(()=>activeRows().find(n=>n.dataset.rowId===row.id)?.dataset.rowStatus==='performed','actual performed');
+        await idle();
+        const saved=await store.read(),actual=saved.activeWorkout.rows.find(r=>r.id===row.id);
+        check(actual.actual.reps===row.target.reps+1&&actual.actual.load===row.target.load,'exact actual persisted');
+        return saved;
+    }
+    async function finish(){
+        await click('[data-workout-header-control="finish"]');
+        await wait(()=>host.querySelector('[data-workout-completion]'),'completion mounted');await idle();
+        return store.read();
+    }
+    async function prepareRecap(el,expected){
+        check(el,'recap available');el.open=true;
+        check(el.querySelectorAll('[data-recap-line]')[expected.index].textContent===expected.text,'exact recap totals');
+        el.querySelector('[data-recap-prepare]').click();
+        const a=await wait(()=>el.querySelector('[data-recap-download]'),'actual prepared recap');
+        const png=await(await fetch(a.href)).blob(),bitmap=await createImageBitmap(png);
+        check(png.type==='image/png'&&bitmap.width===1080&&bitmap.height>=900,'PNG generated');bitmap.close();
+        el.querySelector('[data-recap-discard]').click();await wait(()=>!el.querySelector('[data-recap-ready]'),'recap discarded');
+    }
+    try{
+        await open();check(await store.initializeEmpty({accepted:true}),'fresh workspace');
+        const before=await store.read();
+        const gym={id:'free-gym',label:'Training gym',active:true,equipment:['dumbbell','cable'],
+            stocks:[{id:'db-stock',label:'Dumbbells',inventory:{kind:'exact',unit:'lb',loads:[20,25,30]}},
+                {id:'cable-stock',label:'Cable stack',inventory:{kind:'exact',unit:'lb',loads:[25,30,35]}}],
+            movements:[{exerciseId:'db_curl',defaultId:'db',variants:[{id:'db',label:'Dumbbells',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]},
+                {exerciseId:'cable_curl',defaultId:'cable',variants:[{id:'cable',label:'Cable',stockId:'cable-stock',active:true,attachments:['rope'],defaultAttachmentId:'rope'}]}]};
+        const q={operationId:'free-gym-create',expectedWorkspaceRevision:before.revision,expectedRegistryRevision:0,gyms:[gym],defaultGymId:gym.id};
+        const gr=await controller.reviewGyms(q);check(gr.status==='gym_registry_review',JSON.stringify(gr));
+        check((await controller.saveGyms({request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','gym persisted');
+        const baseline=await store.read();check(baseline.plans.length===0,'no selected plan');
+        mount();await idle();await click('[data-freestyle-open]');
+        await wait(()=>host.querySelector('[data-freestyle-panel]'),'Freestyle panel');await idle();
+        const select=host.querySelector('[data-freestyle-exercise]');
+        const idx=[...select.options].find(o=>o.textContent.includes('Dumbbell')&&o.value!=='')?.value;
+        check(idx!==undefined,'exact catalog option');field(select,idx);
+        const form=await wait(()=>host.querySelector('[data-freestyle-exercise-form]'),'draft exercise form');
+        form.elements.sets.value='3';form.elements.load.value='25';form.elements.reps.value='8';form.elements.rir.value='2';form.elements.rest.value='90';
+        form.requestSubmit();await wait(()=>host.querySelector('[data-freestyle-draft]'),'authored draft');
+        await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'start review');await idle();
+        check(same(baseline,await store.read()),'review immutable');
+        await capture('freestyle-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'cancel review')).click();
+        await wait(()=>!host.querySelector('[data-freestyle-start-review]')&&host.querySelector('[data-freestyle-draft]'),'retained draft');await idle();
+        check(same(baseline,await store.read()),'cancel immutable');
+        await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'renewed review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'mounted logger');await idle();
+        const started=await store.read(),id=started.activeWorkout.workoutId;
+        check(started.plans.length===0&&!started.activeWorkout.issuance.planId&&started.activeWorkout.rows.length===3&&started.workoutClockAnchor,'real independent clocked issuance');
+        check(host.querySelector('[data-workout-lineup-trigger]')&&host.querySelector('[data-workout-navigation]')&&host.querySelector('[data-workout-exercise-heading]'),'original logger hierarchy');
+        await capture('freestyle-workout');
+        const first=await logOne();unmount();store.close();await open();mount();
+        await wait(()=>host.querySelector('[data-freestyle-active]'),'cold active resume');await idle();
+        check(same(first,await store.read())&&activeRows().some(n=>n.dataset.rowStatus==='performed'),'cold active actual preserved');
+        await logOne();await logOne();const complete=await finish();
+        check(!complete.activeWorkout&&complete.plans.length===0&&complete.finishedWorkouts.length===1&&complete.coachingReceipts.length===1,'completed independent receipts');
+        await click('[data-workout-completion-history]');const history=await wait(()=>host.querySelector('[data-history-workout]'),'completed History');await idle();
+        check(history.dataset.historyWorkout===id&&history.textContent.includes('Freestyle')&&history.querySelectorAll('[data-history-row]').length===3,'exact History rows');
+        await prepareRecap(history.querySelector('[data-rewrite-recap="workout-recap"]'),{index:0,text:'3 working sets · 27 reps'});
+        check(same(complete,await store.read()),'history and recap immutable');
+        await navigateTrainingPage(document,'Progress');await idle();
+        const total=await wait(()=>host.querySelector('[data-overview-working-sets]'),'Progress overview');
+        check(total.dataset.overviewWorkingSets==='3'&&host.querySelector('[data-overview-reps]').dataset.overviewReps==='27','Progress exact unscheduled actuals');
+        await prepareRecap(host.querySelector('[data-rewrite-recap="weekly-recap"]'),{index:1,text:'3 working sets · 27 reps'});
+        await navigateTrainingPage(document,'Home');await idle();await click('[data-freestyle-open]');await idle();
+        const sf=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'save completed routine');
+        field(sf.querySelector('[data-freestyle-source]'),id);field(sf.elements.routineName,'Curl day');
+        await click('[data-freestyle-save]');await wait(()=>host.querySelector('[data-freestyle-routine-review="save"]'),'routine review');await idle();
+        await click('[data-freestyle-confirm-routine]');await wait(()=>host.querySelector('[data-freestyle-routine]'),'saved routine');await idle();
+        const withRoutine=await store.read();check(same(withRoutine.finishedWorkouts,complete.finishedWorkouts),'routine source immutable');
+        await capture('freestyle-routines');
+        await click('[data-freestyle-reuse]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'routine reuse review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'routine workout issued');await idle();
+        const repeated=await store.read();check(same(repeated.activeWorkout.issuance.exercises,started.activeWorkout.issuance.exercises),'exact routine reissuance');
+        await logOne();await logOne();await logOne();const twice=await finish();
+        check(twice.finishedWorkouts.length===2&&same(twice.finishedWorkouts[0],complete.finishedWorkouts[0]),'both completed workouts preserved');
+        const password='freestyle mounted backup passphrase',backup=await session.exportBackup({workspaceRevision:twice.revision,password});
+        check(backup.status==='encrypted_backup_ready','encrypted routine backup');
+        await click('[data-freestyle-open]');await idle();await click('[data-freestyle-remove]');
+        await wait(()=>host.querySelector('[data-freestyle-routine-review="remove"]'),'routine removal review');await idle();
+        await click('[data-freestyle-confirm-routine]');await wait(()=>!host.querySelector('[data-freestyle-routine]')&&!host.querySelector('[data-freestyle-routine-review]'),'routine removed');await idle();
+        const removed=await store.read();check(same(removed.finishedWorkouts,twice.finishedWorkouts),'removal retains actuals');
+        const safety=await session.exportBackup({workspaceRevision:removed.revision,password});check(safety.status==='encrypted_backup_ready','safety backup');
+        const review=await session.reviewRestore({workspaceRevision:removed.revision,backup:backup.backup,password});
+        check(review.status==='workspace_restore_review','restore reviewed');
+        const restore=await session.acceptRestore({workspaceRevision:removed.revision,backup:backup.backup,password,safetyBackup:safety.backup,safetyPassword:password,
+            fingerprint:review.approvalFingerprint,accepted:true,safetySaved:true});
+        check(restore.status==='workspace_restored',JSON.stringify(restore));
+        unmount();store.close();await open();mount();await idle();await click('[data-freestyle-open]');await idle();
+        await wait(()=>host.querySelector('[data-freestyle-routine]'),'restored routine cold reopen');
+        const after=await store.read();
+        check(same(after.finishedWorkouts,twice.finishedWorkouts)&&same(after.coachingReceipts,twice.coachingReceipts)&&after.plans.length===0,'restored exact history');
+        check(same(old,[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')]),'original storage unchanged');
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:6};
+    }finally{unmount();store?.close();owner.release();}
+}

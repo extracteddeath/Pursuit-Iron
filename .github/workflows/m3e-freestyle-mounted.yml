@@ -1,0 +1,45 @@
+name: M3E mounted Freestyle
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/freestyle-browser-pilot.mjs'
+      - 'rewrite-engine/browser-training-controller.mjs'
+      - 'rewrite-engine/browser-training-screen.mjs'
+      - 'rewrite-engine/browser-training-view.mjs'
+      - 'rewrite-engine/scheduled-workout.mjs'
+      - 'rewrite-engine/session-runtime.mjs'
+      - 'rewrite-engine/workspace-backup.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+      - '.github/workflows/m3e-freestyle-mounted.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-freestyle-mounted-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  mounted-freestyle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Freestyle source contracts
+        run: node --test --test-name-pattern='freestyle reviewed unscheduled|freestyle clocked CAS' rewrite-engine/gym-registry.test.mjs
+      - name: Actual mounted independent workout and routines
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_FREESTYLE_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/m3e-freestyle" node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Retain Freestyle visuals
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-freestyle-visuals
+          path: ${{ runner.temp }}/m3e-freestyle/
+          if-no-files-found: ignore
+          retention-days: 7

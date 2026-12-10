@@ -63,7 +63,19 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'){
+    if(process.env.PURSUIT_FREESTYLE_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureFreestyle',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');return runFreestyleBrowserPilot();});
+            for(const field of ['actual','noPlan','reviewCancel','clocked','originalLogger','coldResume','history','progress','recap','routineSave','routineReuse','routineRemove','encryptedRestore','immutableActuals','originalStorageUnchanged'])assert.equal(result[field],true,field);
+            assert.equal(result.completedWorkouts,2);assert.equal(result.workingSets,6);
+            console.log('M3E_FREESTYLE_MOUNTED',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});

@@ -7423,7 +7423,90 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 same(w.coachingReceipts.slice(0,maintained.coachingReceipts.length),maintained.coachingReceipts)&&
                 w.coachingReceipts.filter(r=>r.weekId===mw.id).reduce((sum,r)=>sum+r.sets.filter(x=>x.status==='performed').length,0)===nextSets,
                 'immutable advanced maintenance completion and exact actual weekly dose');
-            return {...evidence,destination:destinationEvidence,advancedContinuation:{actual:true,actualWorkouts:20,actualMaintenanceWorkouts:5,
+            // Review a further priority change after the destination and
+            // its maintenance week have actually been completed.
+            const priorityBefore=await store.read(),priorityPlan=priorityBefore.plans.find(x=>x.id===planId),
+                priorityDate=dateAt(27);
+            const priorityUi=createTrainingScreenSession(controller,{today:()=>priorityDate,
+                clock:()=>({timebaseId:'advanced-priority-continuation',wallMs:Date.parse(priorityDate+'T12:00Z'),elapsedMs:0}),
+                newId:()=>fixtureId+'-priority-'+(++serial)});
+            await priorityUi.select(planId);
+            root.render(createElement(RewriteTrainingScreen,{key:'advanced-priority-continuation',session:priorityUi}));
+            await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            (await wait(()=>button('Open coaching workspace'),'open advanced priority Coach')).click();
+            const editor=await wait(()=>host.querySelector('[data-future-topology-editor]'),'advanced priority editor');editor.open=true;
+            const pf=editor.querySelector('form');
+            check(pf&&pf.elements.topologySplit.value==='pplul'&&pf.elements.topologyDays.value==='5','exact retained topology');
+            select(pf.elements['priority-traps'],'high');
+            select(pf.elements['priority-forearms'],'high');
+            await wait(()=>host.querySelector('[data-topology-local-comparison]')?.textContent.includes('Traps: Maintenance → High')&&
+                host.querySelector('[data-topology-local-comparison]')?.textContent.includes('Forearms: Maintenance → High'),'actual two muscle priority edits');
+            const priorityReview=async()=>{
+                (await wait(()=>button('Review future programming'),'review advanced priorities')).click();
+                return await wait(()=>host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                    host.querySelector('[data-future-topology-consent]'),'advanced priorities reviewed');
+            };
+            let pp=await priorityReview();
+            const readDose=panel=>[...panel.querySelectorAll('[data-topology-direct-dose]')].map(d=>({id:d.dataset.topologyDirectDose,
+                before:+d.dataset.before,after:+d.dataset.after,min:+d.dataset.min,max:+d.dataset.max,text:d.textContent}));
+            const pd=readDose(pp);
+            const focusDose=pd.filter(d=>['direct.traps','direct.forearms'].includes(d.id));
+            const pm=pp.querySelector('[data-topology-working-sets]').textContent.match(/(\d+)\s*→\s*(\d+)/);
+            check(pm&&+pm[1]===nextSets&&+pm[2]>=nextSets&&focusDose.length===2&&focusDose.every(d=>d.after>=d.min&&d.after>0&&
+                d.text.includes('Reviewed range: '+d.min/1000+'–'+d.max/1000+' sets'))&&
+                same(priorityBefore,await store.read()),'exact advanced priorities and read-only review');
+            if(typeof window.captureRenewedTopology==='function'){
+                pp.querySelector('[data-topology-direct-dose-review]').scrollIntoView({block:'start'});
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                await window.captureRenewedTopology('advanced-priority-continuation-dose');
+            }
+            check(!button('Apply reviewed future programming'),'independent priority consent');
+            (await wait(()=>button('Cancel review'),'cancel advanced priorities')).click();
+            await wait(()=>!host.querySelector('[data-future-topology-consent]'),'priority cancellation');
+            check(same(priorityBefore,await store.read()),'priority cancellation immutable');
+            pp=await priorityReview();
+            check(same(readDose(pp),pd),'exact repeated priority review');
+            pp.querySelector('input[name="futureTopologyConsent"]').click();
+            (await wait(()=>button('Apply reviewed future programming'),'apply advanced priorities')).click();
+            await wait(()=>!host.querySelector('[data-future-topology-consent]')&&button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','priority applied');
+            const priorityAfter=await store.read(),pa=priorityAfter.plans.find(x=>x.id===planId),pw=pa.weeks.at(-1);
+            check(pa.preferences.split==='pplul'&&pa.preferences.days===5&&pa.preferences.musclePriorities.traps==='high'&&
+                pa.preferences.musclePriorities.forearms==='high'&&pa.preferences.musclePriorities.chest==='high'&&pa.preferences.musclePriorities.biceps==='high'&&
+                pa.preferences.volumeApproach==='high_volume'&&pa.preferences.experience==='advanced'&&pw.audit.workingSets===+pm[2]&&
+                pw.audit.status==='pass'&&pd.every(d=>{const l=pw.audit.ledgers.find(x=>x.id===d.id);return l?.actual===d.after&&l.min===d.min&&l.max===d.max;})&&
+                pw.sessions.every(s=>s.exercises.every(e=>e.sets>=2||e.prescription.role.endsWith('_strength')))&&
+                same(pa.weeks.slice(0,-1),priorityPlan.weeks)&&same(priorityAfter.finishedWorkouts,priorityBefore.finishedWorkouts)&&
+                same(priorityAfter.coachingReceipts,priorityBefore.coachingReceipts)&&same(priorityAfter.gymRegistry,priorityBefore.gymRegistry),
+                'exact durable advanced focus prescription and prior history');
+            await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const ps=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'priority reconstruction scope');
+            select(ps,pw.id);await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact priority scope');
+            for(const operation of ['Optimize','Refresh']){
+                const reviewed=await priorityUi.reviewReconstruction({workspaceRevision:priorityAfter.revision,operation:operation.toLowerCase(),fromWeekId:pw.id});
+                check(reviewed.status==='operation_unchanged'&&reviewed.evidence?.renewedTopologyDecisionReplayed&&
+                    reviewed.evidence.workingSets===pw.audit.workingSets&&same(reviewed.evidence.evidenceWeeksVerified,priorityPlan.weeks.slice(-2).map(x=>x.id)),
+                    'exact advanced priority reconstruction '+JSON.stringify(reviewed));
+                (await wait(()=>button(operation),'mounted priority '+operation)).click();
+                await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed '+pw.audit.workingSets+' working sets')),'mounted priority reconstruction');
+                check(same(priorityAfter,await store.read()),'priority reconstruction immutable');
+            }
+            const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
+            const req={operation:'refresh',sourcePlanId:planId,expectedWorkspaceRevision:priorityAfter.revision,expectedPlanRevision:pa.revision,targetPolicyVersion:pa.policyVersion,scopeWeekIds:[pw.id]};
+            const missing=structuredClone(priorityAfter);missing.finishedWorkouts.pop();
+            check((await reviewRenewedOrdinaryReconstruction(missing,req,EXERCISES)).status!=='operation_unchanged','missing priority actual refused');
+            const altered=structuredClone(priorityAfter);altered.plans.find(x=>x.id===planId).weeks.at(-1).renewedTopologyDecision.sourcePlanFingerprint='0'.repeat(64);
+            check((await reviewRenewedOrdinaryReconstruction(altered,req,EXERCISES)).status!=='operation_unchanged','tampered priority source refused');
+            await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            (await wait(()=>button('Open coaching workspace'),'return to priority Coach')).click();
+            (await wait(()=>button('Undo last settings change'),'undo advanced priorities')).click();
+            await wait(()=>!button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','priority undo settled');
+            const pu=await store.read(),up=pu.plans.find(x=>x.id===planId);
+            check(same(up.weeks,priorityPlan.weeks)&&same(up.preferences,priorityPlan.preferences)&&same(up.constructionRecipe,priorityPlan.constructionRecipe)&&
+                same(pu.finishedWorkouts,priorityBefore.finishedWorkouts)&&same(pu.coachingReceipts,priorityBefore.coachingReceipts),'exact priority undo');
+            const priorityContinuation={actual:true,actualWorkouts:20,split:'pplul',days:5,workingSets:[nextSets,pw.audit.workingSets],
+                focusedMuscles:focusDose.map(({id,before,after,min,max})=>({id,before,after,min,max})),reviewedBounds:true,review:true,cancel:true,consent:true,
+                operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true,undo:true,historyUnchanged:true};
+            return {...evidence,destination:destinationEvidence,priorityContinuation,advancedContinuation:{actual:true,actualWorkouts:20,actualMaintenanceWorkouts:5,
                 workingSets:[previousSets,nextSets,nextSets],retainedRoster:true,canonicalLedgers:true,exactCapacity:true,mountedApproval:true,
                 operations:['Optimize','Refresh'],historyUnchanged:true}};
         }
@@ -7452,6 +7535,8 @@ export async function runRenewedTopologyBrowserPilot({anchored=false,initialRepl
             createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:!initialReplay,initialReplay,anchored,rolling,advancedTopology});
         const actual=await store.read();store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(same(actual,await store.read()),'exact renewed topology cold replay');
+        if(result.priorityContinuation){result.priorityContinuation.coldReplay=true;
+            console.log('M3E_ADVANCED_PRIORITY_CONTINUATION',JSON.stringify(result.priorityContinuation));}
         if(result.advancedContinuation){result.advancedContinuation.coldReplay=true;
             console.log('M3E_ADVANCED_TOPOLOGY_MAINTENANCE',JSON.stringify(result.advancedContinuation));}
         if(result.authoredContinuation){result.authoredContinuation.coldReplay=true;

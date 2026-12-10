@@ -1045,3 +1045,88 @@ export const CHANGELOG = [
             [BarChart3, "History where you need it", "Open any exercise in a program to see every session you've logged for it on that day, with your best marked."],
         ] },
 ];
+
+// Editorial highlights for the rewritten About screen. The full historical
+// catalog above stays intact for troubleshooting and the original app. Do
+// not add implementation-only commits here; each entry describes a durable
+// user-facing outcome and references its historical source builds.
+export const CHANGELOG_HIGHLIGHTS = [
+    {
+        "title": "Navigation and workout logging",
+        "text": "Five main tabs, a weekly overview, global search, compact workout controls and clearer rest timing.",
+        "builds": [
+            "1092",
+            "1027",
+            "953"
+        ]
+    },
+    {
+        "title": "Freestyle and sharing",
+        "text": "Saved routines for repeat Freestyle workouts, workout and weekly recap images, and editable shared programs.",
+        "builds": [
+            "1026",
+            "441",
+            "930"
+        ]
+    },
+    {
+        "title": "Training cycles and program quality",
+        "text": "Connected Hypertrophy, Strength and Peak phases, reviewed recovery blocks, muscle-volume priorities, and corrected named strength-program prescriptions.",
+        "builds": [
+            "663",
+            "650",
+            "623",
+            "905"
+        ]
+    },
+    {
+        "title": "Progression and coaching",
+        "text": "More consistent load and rep progression, explanations for target changes, and protection for logged sets and manual edits. Myo-reps and drop sets no longer distort ordinary load progression.",
+        "builds": [
+            "936",
+            "824",
+            "943",
+            "574"
+        ]
+    },
+    {
+        "title": "Gyms and loading tools",
+        "text": "Separate gym equipment profiles, real available weights and plate counts, safer unit conversion and plate, 1RM and RIR calculators.",
+        "builds": [
+            "441",
+            "941",
+            "942",
+            "1092"
+        ]
+    },
+    {
+        "title": "History and training insights",
+        "text": "Correct recorded sets, inspect exercise history, and see recent activity, strength trends and personal records. Muscle-volume views show direct and indirect contributors.",
+        "builds": [
+            "770",
+            "935",
+            "1092",
+            "547"
+        ]
+    },
+    {
+        "title": "Recovery and exercise setup",
+        "text": "Injury and readiness reviews before changes, better recovery estimates, and saved exercise notes and equipment setup cues.",
+        "builds": [
+            "1026",
+            "944",
+            "941",
+            "932"
+        ]
+    },
+    {
+        "title": "Data protection and accessibility",
+        "text": "Workouts remain recoverable if saving fails; backup and restore previews protect drafts. Larger text, clearer contrast and accessible controls make training easier to log.",
+        "builds": [
+            "807",
+            "742",
+            "447",
+            "935"
+        ]
+    }
+];

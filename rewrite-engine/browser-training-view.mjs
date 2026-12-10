@@ -32,7 +32,7 @@ import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
-import {CHANGELOG} from '../modules/release-notes.js';
+import {CHANGELOG,CHANGELOG_HIGHLIGHTS} from '../modules/release-notes.js';
 import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs,saveProfileCardName,saveProfileShareChoices,PROFILE_SHARE_CHOICES,ProfileShareCard,exportProfileCard,readChartPins,saveChartPins} from '../modules/original-you-settings.js';
 
 // Isolated replacement screen candidate. The controller owns all training
@@ -2271,11 +2271,13 @@ function ReleaseInformation({busy}){
         h(UiAction,{as:'a',variant:'tonal',href:'mailto:pursuitiron@gmail.com?subject='+subject+'&body='+body,'data-rewrite-support-email':true},'Email a bug report'),
         h(UiAction,{as:'a',variant:'tonal',href:'https://ko-fi.com/extracteddeath',target:'_blank',rel:'noopener noreferrer','data-rewrite-support-link':true},'Support development (optional)'),
         h(UiAction,{as:'a',variant:'tonal',href:'./privacy.html',target:'_blank',rel:'noopener noreferrer','data-rewrite-privacy-link':true},'Privacy policy'),
-        h('h3',null,'Release history'),
-        h('p',null,'These are historical original-app release notes. They do not certify feature availability in this development rewrite.'),
-        action(expanded?'Hide historical changelog':'View historical changelog',()=>{setExpanded(!expanded);setSelected(0);},busy,'tonal',{'data-rewrite-changelog-toggle':true,'aria-expanded':expanded}),
+        h('h3',null,'Release highlights'),
+        h('p',{className:'wpb-rewrite-support'},'Major changes from the original app, grouped by what matters when you train. These historical highlights do not certify availability in this development rewrite.'),
+        h('ul',{'data-rewrite-changelog-highlights':true},CHANGELOG_HIGHLIGHTS.map(item=>h('li',{key:item.title,'data-release-highlight':true},
+            h('strong',null,item.title),h('p',null,item.text)))),
+        action(expanded?'Hide full build history':'Full build history',()=>{setExpanded(!expanded);setSelected(0);},busy,'text',{'data-rewrite-changelog-toggle':true,'aria-expanded':expanded}),
         expanded&&h('div',{'data-rewrite-changelog':true},
-            h('p',null,CHANGELOG.reduce((n,r)=>n+r.items.length,0)+' changes across '+CHANGELOG.length+' releases'),
+            h('p',{className:'wpb-rewrite-support'},'Detailed historical archive · '+CHANGELOG.length+' releases. Includes older fixes and technical changes for troubleshooting.'),
             h('label',null,'Release',h('select',{value:String(selected),onChange:e=>setSelected(Number(e.target.value)),disabled:busy,'data-rewrite-changelog-release':true,style:{width:'100%',minHeight:'48px'}},
                 CHANGELOG.map((r,i)=>h('option',{key:r.build+':'+i,value:String(i)},'v'+r.version+' · build '+r.build)))),
             h('h4',{'data-rewrite-changelog-heading':true},'v'+CHANGELOG[selected].version+' · build '+CHANGELOG[selected].build),

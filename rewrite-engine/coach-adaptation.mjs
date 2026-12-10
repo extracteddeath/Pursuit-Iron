@@ -21,7 +21,7 @@ const supported=new Set(['review_recovery_week','review_volume_reduction','revie
 // The supplied template provides reviewed equipment, day limits and athlete
 // bounds, not the desired set counts. The coach determines those counts.
 // No mutation, no synthetic history, no arbitrary replacement exercises.
-export function compileCoachAdaptation({plan,receipts,asOf,action,template,volumeExperiment,amplifierSuspension,amplifierRestoration,recoveryAmplifierSuspensions=[],finishedWorkouts}={}){
+export function compileCoachAdaptation({plan,receipts,asOf,action,template,volumeExperiment,amplifierSuspension,amplifierRestoration,recoveryAmplifierSuspensions=[],finishedWorkouts,futureSequentialEligibility}={}){
     if(!supported.has(action)||!template||!Array.isArray(template.catalog)||
         !Array.isArray(template.athleteDoseBounds)||!Array.isArray(template.phases)||
         template.phases.length!==1)return fail('INVALID_ADAPTATION_TEMPLATE');
@@ -145,7 +145,11 @@ export function compileCoachAdaptation({plan,receipts,asOf,action,template,volum
     })||(phase.pairs!==undefined&&!eqPair(phase.pairs,pairs)))
         return fail('PAIRED_ADAPTATION_SOURCE_MISMATCH');
     const alternating=new Set(pairs.filter(p=>p.kind==='superset').flatMap(p=>p.optionIds));
-    const allowSupersets=exit.constructionLimits?.swapPolicy?.allowSupersets===true;
+    if(futureSequentialEligibility!==undefined&&(typeof futureSequentialEligibility!=='boolean'||action!=='review_maintain_structure'||
+        !pairs.length||pairs.some(p=>p.kind!=='ordered_sequence')||experiment||amplifierSuspension||amplifierRestoration||
+        plan.futureBlockIntent?.proposed?.allowSupersets!==futureSequentialEligibility||template.allowSupersets!==futureSequentialEligibility))
+        return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
+    const allowSupersets=futureSequentialEligibility??(exit.constructionLimits?.swapPolicy?.allowSupersets===true);
     if(alternating.size&&!allowSupersets)
         return fail('PAIRED_ALTERNATING_PERMISSION_REQUIRED');
     if(experiment&&alternating.has(volumeExperiment.selectedSlotId))

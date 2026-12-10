@@ -1484,12 +1484,14 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         await exactOrdinaryMaintenanceEvidence(workspace,source,pairEvidenceWeeks)))
         return fail('FUTURE_INTENT_PAIRED_ACTUAL_EVIDENCE_REQUIRED');
     // Eligibility is not authorization to generate or dissolve a pair.
-    // The first supported change preserves a completely unpaired exit.
+    // Sequential execution is independent of alternating-superset eligibility.
+    const sequentialEligibility=hasPairs&&Object.hasOwn(draft.proposed,'allowSupersets')&&
+        exit.sessions.every(s=>(s.executionGroups??[]).every(g=>g.kind==='ordered_sequence'));
     if(Object.hasOwn(draft.proposed,'allowSupersets')){
         if(source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.peakEvent||!source.calendar||
             source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none'||
-            source.constructionRecipe.input.phases.some(p=>p.pairs?.length)||
-            exit.sessions.some(s=>s.executionGroups?.length))
+            source.constructionRecipe.input.phases.some(p=>(p.pairs??[]).some(g=>g.kind!=='ordered_sequence'))||
+            hasPairs&&!sequentialEligibility)
             return fail('FUTURE_SUPERSET_PAIR_REVIEW_REQUIRED');
         const evidence=planWeekHistory(source).slice(-2);
         if(evidence.length!==2||evidence.some(w=>w.phase!==exit.phase)||
@@ -1526,9 +1528,18 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
     applyLimits(days);applyPolicy(template.input);
     if(days.some(d=>d.minVisits>d.maxVisits))return fail('FUTURE_INTENT_INCOMPATIBLE_VISIT_LIMIT');
-    const reviewed=await reviewContinuousRenewal(workspace,{...baseRequest,
+    // Ordinary advance retains the source pairing policy. Only this private,
+    // separately consented boundary may override eligibility for sequential
+    // groups. The canonical baseline above already established the action.
+    const reviewed=sequentialEligibility?{
+        status:'renewal_review_ready',action:'review_maintain_structure',
+        review:await reviewPlanOperationOnce(workspace,{operation:'advance_continuous',
+            expectedWorkspaceRevision:workspace.revision,sourcePlanId:source.id,expectedPlanRevision:source.revision,
+            targetPolicyVersion:source.policyVersion,predecessorWeekId:exit.id,coachAction:'review_maintain_structure',
+            asOf:request.asOf,construction:template},{futureSequentialEligibility:draft.proposed.allowSupersets})
+    }:await reviewContinuousRenewal(workspace,{...baseRequest,
         templates:{...baseRequest.templates,review_maintain_structure:template}});
-    if(reviewed.status!=='renewal_review_ready'||reviewed.action!=='review_maintain_structure')
+    if(reviewed.status!=='renewal_review_ready'||reviewed.action!=='review_maintain_structure'||reviewed.review?.status!=='operation_review')
         return fail('FUTURE_INTENT_CONSTRUCTION_UNRESOLVED',reviewed);
     const proposal=reviewed.review.proposal,old=planWeekHistory(source),all=planWeekHistory(proposal.plan),appended=all.slice(old.length);
     const unchanged=planWeekHistory(baseline.review.proposal.plan).slice(old.length);
@@ -1821,7 +1832,7 @@ async function exactNativeWaveConstraints(workspace,plan,wave){
         return options.status==='native_wave_options_ready'&&same(options.constraints,wave.constraints);
     }catch{return false;}
 }
-async function reviewPlanOperationOnce(workspace,request){
+async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligibility}={}){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
             request.expectedWorkspaceRevision!==workspace.revision||
@@ -1831,6 +1842,9 @@ async function reviewPlanOperationOnce(workspace,request){
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if(futureSequentialEligibility!==undefined&&(typeof futureSequentialEligibility!=='boolean'||op!=='advance_continuous'||
+            request.coachAction!=='review_maintain_structure'||source?.futureBlockIntent?.proposed?.allowSupersets!==futureSequentialEligibility||
+            request.construction?.input?.allowSupersets!==futureSequentialEligibility))return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
         if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous','edit_exercise_pair','configure_phase_strategy'].includes(op))
             return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
         if(source?.customCatalogSnapshots&&source.continuous&&['optimize','refresh'].includes(op)){
@@ -2200,7 +2214,8 @@ async function reviewPlanOperationOnce(workspace,request){
                 if(recoveryAmplifierReview.status!=='recovery_amplifier_review')
                     return fail('RECOVERY_AMPLIFIER_REVIEW_REQUIRED',recoveryAmplifierReview);
                 const compiled=compileCoachAdaptation({...context,action:request.coachAction,volumeExperiment,
-                    amplifierSuspension,amplifierRestoration,recoveryAmplifierSuspensions:recoveryAmplifierReview.suspensions});
+                    amplifierSuspension,amplifierRestoration,recoveryAmplifierSuspensions:recoveryAmplifierReview.suspensions,
+                    ...(futureSequentialEligibility!==undefined?{futureSequentialEligibility}:{})});
                 if(compiled.status!=='adaptation_compiled')return fail('COACH_ADAPTATION_UNRESOLVED',compiled);
                 constructionInput=compiled.input;adaptation=compiled.evidence;
             }

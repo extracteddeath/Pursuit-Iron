@@ -2928,7 +2928,7 @@ function FutureIntentEditor({plan,busy,onReview}){
                 h('option',{value:''},'Leave unchanged'),h('option',{value:'true'},'Allow bodyweight'),h('option',{value:'false'},'Do not allow bodyweight'))),
             h('label',null,'Future superset eligibility',h(UiField,{as:'select',name:'futureSupersets',value:supersets,disabled:busy,onChange:e=>setSupersets(e.target.value)},
                 h('option',{value:''},'Leave unchanged'),h('option',{value:'true'},'Allow supersets'),h('option',{value:'false'},'Do not allow supersets'))),
-            h('p',{className:'wpb-rewrite-support'},'This changes eligibility only; it does not add or remove exercise pairs. Existing paired programming requires a separate review.'),
+            h('p',{className:'wpb-rewrite-support'},'This changes eligibility only; it does not add or remove exercise pairs. Sequential pairs can stay unchanged. Existing alternating supersets require a separate programming review.'),
             h('label',null,h(UiField,{type:'checkbox',name:'futureEditEquipment',checked:editEquipment,disabled:busy,onChange:e=>setEditEquipment(e.target.checked)}),'Review future equipment availability'),
             editEquipment&&h('div',{'data-future-equipment-editor':true},h('p',null,'Equipment availability changes apply to future programming only. This does not change your gym inventory, previous equipment bindings or logged loads.'),
                 [...new Set([...BUILDER_EQUIPMENT,...initialEquipment])].map(id=>h('label',{key:id},h(UiField,{type:'checkbox',checked:equipment.includes(id),disabled:busy,'data-future-equipment':id,onChange:e=>setEquipment(old=>e.target.checked?[...old,id]:old.filter(x=>x!==id))}),label(id)))),

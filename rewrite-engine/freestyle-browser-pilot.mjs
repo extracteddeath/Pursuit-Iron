@@ -493,7 +493,42 @@ export async function runFreestyleBrowserPilot(){
         check(backupReview.status==='workspace_restore_review','progression evidence backup review '+JSON.stringify(backupReview).slice(0,400));
         unmount();store.close();await open();mount();await idle();
         check(same(eighth,await store.read())&&verifyFreestyleProgressionProvenance(await store.read(),approved),'cold durable provenance replay');
+        // Restore an actual encrypted copy after a separately approved
+        // routine removal. Historical approvals must survive removal and
+        // must not depend on the routine remaining active today.
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await click('[data-freestyle-remove]');
+        await wait(()=>host.querySelector('[data-freestyle-routine-review="remove"]'),'progression routine removal review');await idle();
+        await click('[data-freestyle-confirm-routine]');
+        await wait(()=>!host.querySelector('[data-freestyle-routine]')&&!host.querySelector('[data-freestyle-routine-review]'),'progression routine removed');await idle();
+        const removedProgression=await store.read();
+        check(same(removedProgression.finishedWorkouts,eighth.finishedWorkouts)&&same(removedProgression.coachingReceipts,eighth.coachingReceipts)&&
+            verifyFreestyleProgressionProvenance(removedProgression,approved),'removed routine retains historical approval');
+        const progressionSafety=await session.exportBackup({workspaceRevision:removedProgression.revision,password});
+        check(progressionSafety.status==='encrypted_backup_ready','removed routine and approved progression safety backup');
+        const restoreRequest={workspaceRevision:removedProgression.revision,backup:progressionBackup.backup,password};
+        const restoreReview=await session.reviewRestore(restoreRequest);
+        check(restoreReview.status==='workspace_restore_review','exact progression restoration review');
+        const restoreArgs={...restoreRequest,safetyBackup:progressionSafety.backup,safetyPassword:password,
+            fingerprint:restoreReview.approvalFingerprint,accepted:true,safetySaved:true};
+        const rejected=await session.acceptRestore({...restoreArgs,accepted:false});
+        check(rejected.status!=='workspace_restored'&&same(removedProgression,await store.read()),'progression restore without consent refused');
+        const freshRestore=await session.reviewRestore(restoreRequest);
+        check(freshRestore.status==='workspace_restore_review','renewed progression restore review');
+        const restored=await session.acceptRestore({...restoreArgs,fingerprint:freshRestore.approvalFingerprint});
+        check(restored.status==='workspace_restored','actual approved encrypted progression restore '+JSON.stringify(restored));
+        unmount();store.close();await open();mount();await idle();
+        const restoredProgression=await store.read();
+        check(same(restoredProgression.finishedWorkouts,eighth.finishedWorkouts)&&same(restoredProgression.coachingReceipts,eighth.coachingReceipts)&&
+            same(restoredProgression.freestyleRoutineEvents,eighth.freestyleRoutineEvents)&&verifyFreestyleProgressionProvenance(restoredProgression,approved),'exact restored snapshots receipts and routine');
+        await click('[data-freestyle-open]');await idle();
+        await wait(()=>host.querySelector('[data-freestyle-routine]'),'restored progression routine mounted');
+        await click('[data-freestyle-progress-routine]');await wait(()=>host.querySelector('[data-freestyle-progression-review]'),'restored next progression mounted');await idle();
+        check(host.querySelector('[data-freestyle-progression-review]').textContent.includes('27 lb × 8 → 27 lb × 9')&&same(restoredProgression,await store.read()),'restored next weight continuity and read-only review');
+        await capture('freestyle-progression-restored-review');
         const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,
+            removedRoutineProof:true,restoreConsentRefused:true,actualEncryptedProgressionRestore:true,restoredExactReceipts:true,restoredProgressionContinuity:true,
             durableApproval:true,provenanceReceipt:true,provenanceTamperRefused:true,provenanceHistory:true,provenanceBackupReview:true,provenanceColdReplay:true,
             stockDisclosure:true,smallLoadIssued:true,stockRevisionRefusal:true,loadColdReplay:true,loadCompletion:true,loadContinuity:true,smallLoad:27,resetReps:8,actualAfterLoad:9,
             tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,

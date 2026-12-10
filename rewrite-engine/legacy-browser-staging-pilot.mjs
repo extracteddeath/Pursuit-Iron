@@ -100,6 +100,7 @@ try{
             for(const field of ['stockDisclosure','smallLoadIssued','stockRevisionRefusal','loadColdReplay','loadCompletion','loadContinuity'])assert.equal(progression?.[field],true,'progression '+field);
             assert.equal(progression.smallLoad,27);assert.equal(progression.resetReps,8);assert.equal(progression.actualAfterLoad,9);
             for(const field of ['durableApproval','provenanceReceipt','provenanceTamperRefused','provenanceHistory','provenanceBackupReview','provenanceColdReplay'])assert.equal(progression?.[field],true,'progression '+field);
+            for(const field of ['removedRoutineProof','restoreConsentRefused','actualEncryptedProgressionRestore','restoredExactReceipts','restoredProgressionContinuity'])assert.equal(progression?.[field],true,'progression '+field);
             console.log('M3E_FREESTYLE_PROGRESSION',JSON.stringify(progression));
             console.log('M3E_EXERCISE_ILLUSTRATION',JSON.stringify(figure));
             console.log('M3E_EMPTY_FREESTYLE',JSON.stringify(empty));

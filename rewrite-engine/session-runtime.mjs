@@ -454,17 +454,17 @@ export function reviewLiveExerciseAddition(state,r){
 }
 // Supplemental work has its own provenance, never a new prescribed set.
 function reviewFreestyleRuntimeSet(state,r){
-    const slot=r?.slotId,ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slot);
+    const slot=r?.slotId,ex=workoutExerciseBySlot(state,slot);
     const rows=state?.rows?.filter(x=>x.identity.slotId===slot&&x.kind==='working')??[],base=rows.at(-1);
     if(state?.status!=='active'||!validFreestyleIssuance(state.issuance)||r?.status!=='live_set_addition_review'||
         r.policyVersion!=='freestyle-supplemental-set-v1'||r.workoutId!==state.workoutId||r.workoutRevision!==state.revision||
-        !ex||!base||rows.length!==ex.targets.length||rows.length>=20||state.rows.some(x=>x.manualSupplementalSet||x.kind!=='working')||
+        !ex||!base||rows.length!==ex.targets.length||rows.length>=20||state.rows.some(x=>x.kind!=='working'||x.manualSupplementalSet&&x.identity.slotId===slot)||
         rows.some(x=>x.status!=='performed'||x.target.owner!=='manual'||!x.actual||x.actual.pain||x.actual.interrupted||
             x.actual.nonComparable||x.actual.techniqueBreakdown||identityKey(x.identity)!==identityKey(ex.identity))||
         r.baseRowId!==base.id||!validIdentity(r.identity)||identityKey(r.identity)!==identityKey(base.identity))
         return refuse('FREESTYLE_SUPPLEMENTAL_REQUIRES_CLEAN_COMPLETED_SLOT');
     const expected={load:base.actual.load,reps:base.issuedTarget.reps,rir:base.issuedTarget.rir,unit:base.actual.unit,restSeconds:base.issuedTarget.restSeconds};
-    const original=state.issuance.freestyle.inventory.find(x=>x.slotId===slot)?.inventory,stock=resolveLoadInventory(r.inventory);
+    const original=state.issuance.freestyle.inventory.find(x=>x.slotId===slot)?.inventory??(ex.liveAddition===true?ex.inventory:null),stock=resolveLoadInventory(r.inventory);
     if(JSON.stringify(original)!==JSON.stringify(r.inventory)||JSON.stringify(expected)!==JSON.stringify(r.target)||
         !validActual(expected)||expected.rir===null||expected.load<=0||stock.status!=='inventory_ready'||stock.unit!==expected.unit||
         !stock.loads.includes(loadHundredths(expected.load)))return refuse('SUPPLEMENTAL_SET_EXACT_STOCK_REQUIRED');

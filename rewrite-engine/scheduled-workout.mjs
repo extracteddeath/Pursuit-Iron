@@ -1120,7 +1120,7 @@ function reviewFreestyleLiveSet(workspace,request){
     if(!q||Object.keys(q).join(',')!=='slotId'||!key(q.slotId))return fail('EXACT_SUPPLEMENTAL_SLOT_REQUIRED');
     const journal=readInjuryJournal(workspace);
     if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('FREESTYLE_INJURY_REVIEW_REQUIRED');
-    const ex=state.issuance.exercises.find(e=>e.identity.slotId===q.slotId);
+    const ex=workoutExerciseBySlot(state,q.slotId);
     const base=state.rows.filter(r=>r.identity.slotId===q.slotId&&r.kind==='working').at(-1);
     if(!ex||!base?.actual)return fail('FREESTYLE_SUPPLEMENTAL_REQUIRES_CLEAN_COMPLETED_SLOT');
     const b=reviewGymBinding(workspace,base.identity);

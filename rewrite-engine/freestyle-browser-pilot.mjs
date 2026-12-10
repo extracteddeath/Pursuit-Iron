@@ -194,6 +194,7 @@ export async function runFreestyleBrowserPilot(){
         const base=await store.read(),slot=base.activeWorkout.rows[0].identity.slotId;
         await click('[data-add-live-set]');await wait(()=>host.querySelector('[data-live-set-review]'),'Freestyle added set review');await idle();
         check(host.querySelector('[data-live-set-review]').textContent.includes('Workout working sets 3 → 4')&&same(base,await store.read()),'exact review dose and immutable state');
+        await new Promise(resolve=>setTimeout(resolve,350));
         await capture('freestyle-added-set-review');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel added set'&&!b.disabled),'cancel added set')).click();
         await wait(()=>!host.querySelector('[data-live-set-review]'),'cancelled set review');check(same(base,await store.read()),'cancel immutable');
@@ -219,10 +220,59 @@ export async function runFreestyleBrowserPilot(){
         check(extraDashboard.sources.some(x=>x.workoutId===third.finishedWorkouts[2].workoutId&&x.workingSets===4),'supplemental routine source');
         await click('[data-workout-completion-history]');await wait(()=>host.querySelector('[data-history-workout]'),'extra History');await idle();
         check(host.querySelector('[data-history-workout]').querySelectorAll('[data-history-row]').length===4,'four actual History rows');
+        host.querySelector('[data-history-extra-work="supplemental"]')?.scrollIntoView({block:'center'});
+        await new Promise(resolve=>setTimeout(resolve,350));
         await capture('freestyle-added-set-history');
+        // Fourth workout: one extra in each of two independent slots,
+        // including a live-added exercise. Keep the accepted third intact.
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await click('[data-freestyle-reuse]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'fourth routine review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'fourth routine active');await idle();
+        for(let i=0;i<3;i++)await logOne();
+        const fourthBase=await store.read(),firstSlot=fourthBase.activeWorkout.rows[0].identity.slotId;
+        await addSet();await logOne();
+        const firstExtra=await store.read();
+        const duplicate=await controller.reviewLiveSetAddition({expectedWorkspaceRevision:firstExtra.revision,
+            expectedRevision:firstExtra.activeWorkout.revision,choice:{slotId:firstSlot}});
+        check(duplicate.status!=='live_set_addition_review'&&same(firstExtra,await store.read()),'same-slot second extra refused');
+        await click('[data-live-addition-open]');await idle();
+        const fourthSelect=await wait(()=>host.querySelector('[data-live-addition-option]'),'fourth live addition choices');
+        const fourthCable=[...fourthSelect.options].find(o=>o.value!==''&&o.textContent.includes('Cable'))?.value;
+        check(fourthCable!==undefined,'fourth exact cable scope');field(fourthSelect,fourthCable);
+        const fourthForm=await wait(()=>host.querySelector('[data-live-addition-form]'),'fourth addition form');
+        fourthForm.elements.load.value='30';fourthForm.elements.sets.value='2';fourthForm.elements.reps.value='10';fourthForm.elements.rir.value='2';fourthForm.elements.restSeconds.value='90';
+        fourthForm.requestSubmit();await wait(()=>host.querySelector('[data-live-addition-review]'),'fourth addition review');await idle();
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Add reviewed exercise'&&!b.disabled),'approve fourth live addition')).click();
+        await wait(()=>host.querySelectorAll('[data-row-id]').length===6,'six rows after live addition');await idle();
+        await logOne();await logOne();
+        const beforeCableExtra=await store.read(),cableSlot=beforeCableExtra.activeWorkout.liveAddedExercises[0].identity.slotId;
+        await click('[data-add-live-set="'+CSS.escape(cableSlot)+'"]');await wait(()=>host.querySelector('[data-live-set-review]'),'live-added slot extra review');await idle();
+        check(host.querySelector('[data-live-set-review]').textContent.includes('Workout working sets 6 → 7')&&same(beforeCableExtra,await store.read()),'live-added slot exact dose and read-only review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Add reviewed set'&&!b.disabled),'approve cable extra')).click();
+        await wait(()=>host.querySelectorAll('[data-row-id]').length===7,'seven actual rows');await idle();
+        const twoExtras=await store.read();
+        check(twoExtras.activeWorkout.rows.filter(r=>r.manualSupplementalSet).length===2&&
+            same(twoExtras.activeWorkout.rows.slice(0,6),beforeCableExtra.activeWorkout.rows),'separate slot extras preserve original rows');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'two extra slots cold reopen');await idle();
+        check(same(twoExtras,await store.read()),'two extras exact cold replay');
+        await logOne();const fourth=await finish(),fourthId=fourth.finishedWorkouts[3].workoutId;
+        const scopedReceipts=fourth.coachingReceipts.filter(r=>r.workoutId===fourthId);
+        check(scopedReceipts.length===2&&scopedReceipts.every(r=>r.supplementalSets?.length===1)&&
+            scopedReceipts.some(r=>r.identity.slotId===cableSlot&&r.sets.length===2&&r.supplementalSets[0].actual.load===30&&r.supplementalSets[0].actual.reps===11)&&
+            scopedReceipts.some(r=>r.identity.slotId===firstSlot&&r.sets.length===3&&r.supplementalSets[0].actual.load===25),'two separate exact scoped receipts');
+        check(same(fourth.finishedWorkouts.slice(0,3),third.finishedWorkouts),'all prior actuals immutable');
+        const fourthDashboard=await controller.readFreestyleDashboard();
+        check(fourthDashboard.sources.some(x=>x.workoutId===fourthId&&x.workingSets===7&&x.exerciseCount===2),'seven-set two-slot routine source');
+        await click('[data-workout-completion-history]');await wait(()=>host.querySelector('[data-history-workout]'),'two extra slots History');await idle();
+        check(host.querySelector('[data-history-workout]').querySelectorAll('[data-history-row]').length===7&&
+            host.querySelector('[data-history-workout]').querySelectorAll('[data-history-extra-work="supplemental"]').length===2,'all seven actuals with both supplemental labels');
+        host.querySelectorAll('[data-history-extra-work="supplemental"]')[1]?.scrollIntoView({block:'center'});
+        await new Promise(resolve=>setTimeout(resolve,350));await capture('freestyle-multi-slot-extra-history');
+        const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

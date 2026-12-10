@@ -79,6 +79,10 @@ try{
             const supplemental=result.supplementalEvidence;
             for(const field of ['actual','reviewCancel','pendingRemoval','coldReplay','exactReceipt','originalActuals','routineSource','history'])assert.equal(supplemental?.[field],true,'Freestyle set '+field);
             assert.equal(supplemental.baseSets,3);assert.equal(supplemental.actualSets,4);
+            const multi=result.multiSlotEvidence;
+            for(const field of ['actual','liveAddedSlot','distinctSlots','duplicateRefused','exactReceipts','coldReplay','routineSource','history','immutableActuals'])assert.equal(multi?.[field],true,'Freestyle multi slot '+field);
+            assert.equal(multi.baseSets,5);assert.equal(multi.actualSets,7);
+            console.log('M3E_FREESTYLE_MULTI_SLOT_EXTRA',JSON.stringify(multi));
             console.log('M3E_FREESTYLE_SUPPLEMENTAL_SET',JSON.stringify(supplemental));
             console.log('M3E_MUSCLE_RECOVERY_EVIDENCE',JSON.stringify(recovery));
             console.log('M3E_FREESTYLE_MOUNTED',JSON.stringify(result));

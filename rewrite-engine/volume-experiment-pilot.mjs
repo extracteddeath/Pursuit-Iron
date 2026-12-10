@@ -205,10 +205,23 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false,bounda
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
                 field.dispatchEvent(new Event('input',{bubbles:true}));
             }
+            // First prove the engine refuses removing equipment required by
+            // existing productive work without silently changing the roster.
+            const engine=await import('./plan-operations.mjs'),basePlan=baseline.plans[0];
+            const draftRequest={operation:'configure_future_intent',sourcePlanId:basePlan.id,expectedWorkspaceRevision:baseline.revision,expectedPlanRevision:basePlan.revision,targetPolicyVersion:basePlan.policyVersion};
+            const bad=await engine.reviewPlanOperation(baseline,{...draftRequest,futureIntent:{action:'save_draft',equipment:['dumbbell']}});
+            check(bad.status==='operation_review','review incompatible future equipment draft');
+            const badSaved=await accept(baseline,bad);check(badSaved.status==='operation_applied_for_persistence','isolated incompatible draft');
+            const bw=badSaved.workspace,bp=bw.plans[0],blocked=await engine.reviewPlanOperation(bw,{operation:'advance_future_intent',sourcePlanId:bp.id,expectedWorkspaceRevision:bw.revision,expectedPlanRevision:bp.revision,targetPolicyVersion:bp.policyVersion,blockId:'incompatible-equipment',asOf});
+            check(blocked.reason==='FUTURE_INTENT_EXISTING_ROSTER_CONFLICT'&&same(baseline,await store.read()),'required equipment removal refused without mounted mutation');
+            editor.querySelector('[name="futureEditEquipment"]').click();
+            const machine=await wait(()=>host.querySelector('[data-future-equipment="machine"]'),'future machine availability');
+            check(!machine.checked,'machine not in recorded equipment');machine.click();
+            await wait(()=>host.querySelector('[data-future-local-proposal]')?.textContent.includes('Machine'),'exact equipment local comparison');
             await click('Review future preferences');await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'second draft review');
             await click('Apply reviewed settings');await wait(()=>settled()&&host.querySelector('[data-coach-boundary-draft]'),'second saved draft');
             const before=await store.read();
-            check(same(before.plans[0].futureBlockIntent.proposed,{minutes:60,maxVisits:3})&&same(before.plans[0].weeks,baseline.plans[0].weeks),'exact second saved intent');
+            check(same(before.plans[0].futureBlockIntent.proposed,{minutes:60,maxVisits:3,equipment:['cable','dumbbell','machine']})&&same(before.plans[0].weeks,baseline.plans[0].weeks),'exact second saved intent');
             await click('Review future training limits');
             const consent=await wait(()=>settled()&&host.querySelector('[data-future-intent-consent]'),'actual future consent');
             check(!button('Apply reviewed future training')&&same(before,await store.read()),'no premature future advancement');
@@ -221,6 +234,7 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false,bounda
             let committed=await store.read(),plan=committed.plans[0],last=plan.weeks.at(-1);
             check(!plan.futureBlockIntent&&plan.preferences.minutes===60&&plan.preferences.maxVisits===3&&last.audit.workingSets===8&&
                 last.constructionLimits.days.every(d=>d.maximumSeconds===3600&&d.maxVisits===3)&&
+                same(plan.preferences.equipment,['cable','dumbbell','machine'])&&same(last.constructionLimits.swapPolicy.equipment,['cable','dumbbell','machine'])&&last.constructionLimits.swapPolicy.dayEquipment.every(d=>same(d.equipment,plan.preferences.equipment))&&
                 same(plan.weeks.slice(0,-1),before.plans[0].weeks)&&same(committed.finishedWorkouts,before.finishedWorkouts)&&same(committed.coachingReceipts,before.coachingReceipts),'exact approved appended week and preserved history');
             unmount();store.close();store=await open();check(same(committed,await store.read()),'cold exact applied future limits');
             const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
@@ -234,7 +248,7 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false,bounda
             await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','future exact scope');
             for(const operation of ['Optimize','Refresh']){
                 const r=await ui.reviewReconstruction({workspaceRevision:committed.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
-                check(r.status==='operation_unchanged'&&r.evidence?.futureIntentDecisionReplayed===true&&same(r.evidence.appliedLimits,{minutes:60,maxVisits:3})&&r.evidence.workingSets===8,'actual independently reconstructed future '+operation+' '+JSON.stringify(r));
+                check(r.status==='operation_unchanged'&&r.evidence?.futureIntentDecisionReplayed===true&&same(r.evidence.appliedLimits,{minutes:60,maxVisits:3,equipment:['cable','dumbbell','machine']})&&r.evidence.workingSets===8,'actual independently reconstructed future '+operation+' '+JSON.stringify(r));
                 await click(operation);
                 await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed 8 working sets')),'mounted future '+operation);
                 check(same(committed,await store.read()),'reconstruction read only');
@@ -248,7 +262,7 @@ export async function runVolumeExperimentBrowserPilot({ordinaryOnly=false,bounda
             committed=await completeVolumeFixtureWorkout(committed,'2026-12-29','approved-future-limits',null,persist);
             check(committed.finishedWorkouts.length===5&&committed.plans[0].weeks.at(-1).status==='completed'&&same(committed.finishedWorkouts.slice(0,4),before.finishedWorkouts)&&same(committed.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts),'actual issued and completed future block with immutable predecessors');
             store.close();store=await open();check(same(committed,await store.read()),'cold completed future block');
-            return {M3E_COACH_BOUNDARY_DRAFT_DISCOVERY:{...discovery,actualWorkouts:5,appliedMinutes:60,appliedMaxVisits:3,workingSets:8,revocation:true,actualCommit:true,actualCompletion:true,historyUnchanged:true,coldReplay:true,operations:['Optimize','Refresh'],futureIntentDecisionReplayed:true,tamperRefused:true,missingActualRefused:true,lockedScopeRefused:true}};
+            return {M3E_COACH_BOUNDARY_DRAFT_DISCOVERY:{...discovery,actualWorkouts:5,appliedMinutes:60,appliedMaxVisits:3,workingSets:8,revocation:true,actualCommit:true,actualCompletion:true,historyUnchanged:true,coldReplay:true,operations:['Optimize','Refresh'],futureIntentDecisionReplayed:true,tamperRefused:true,missingActualRefused:true,lockedScopeRefused:true,appliedEquipment:['cable','dumbbell','machine'],requiredEquipmentRefused:true}};
         }
         // Rebind the existing volume experiment baseline to the exact new
         // revision after two explicit draft metadata commits.

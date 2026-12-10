@@ -21,7 +21,7 @@ import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
 import {reviewedAccessoryRest,validReviewedRest,reviewedProgramPrescription} from './prescription-policy.mjs';
-import {executablePredecessor,catalogWeekContract} from './catalog-contract.mjs';
+import {executablePredecessor,catalogWeekContract,catalogExerciseEligible} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 
@@ -49,11 +49,13 @@ export async function fingerprint(v){
 }
 // A saved future intent is a draft, not a prescription or a renewal
 // authorization. Scope the first slice to exact uniform recipe caps.
-const futureIntentFields={minutes:{min:40,max:240},barbellCap:{min:0,max:12},maxVisits:{min:1,max:12},allowBodyweight:{policy:true},excludedExerciseIds:{policy:true}};
+const futureIntentFields={minutes:{min:40,max:240},barbellCap:{min:0,max:12},maxVisits:{min:1,max:12},allowBodyweight:{policy:true},excludedExerciseIds:{policy:true},equipment:{policy:true}};
 const futurePolicyField=k=>futureIntentFields[k]?.policy===true;
-const validFutureValue=(k,v,prior=false)=>k==='allowBodyweight'?typeof v==='boolean':k==='excludedExerciseIds'?
+const validFutureValue=(k,v,prior=false)=>k==='allowBodyweight'?typeof v==='boolean':k==='equipment'?
+    Array.isArray(v)&&v.length>0&&v.length<=64&&v.every(key)&&new Set(v).size===v.length:k==='excludedExerciseIds'?
     Array.isArray(v)&&v.length<=600&&v.every(key)&&new Set(v).size===v.length:
     int(v,prior?0:futureIntentFields[k].min,prior?1440:futureIntentFields[k].max);
+const sameFutureValue=(k,a,b)=>k==='equipment'?Array.isArray(a)&&Array.isArray(b)&&same([...a].sort(order),[...b].sort(order)):same(a,b);
 const futureDayValue=(d,k)=>k==='minutes'?d.maximumSeconds/60:k==='maxVisits'?d.maxVisits:d.maxBarbellVisits;
 function validFutureBlockIntent(v){
     if(v?.schemaVersion!==1||v.status!=='draft_only'||v.effectiveBoundary!=='future_review_only'||
@@ -62,7 +64,7 @@ function validFutureBlockIntent(v){
     const fields=Object.keys(v.proposed);
     return fields.length>0&&fields.length<=Object.keys(futureIntentFields).length&&Object.keys(v.before).length===fields.length&&
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
-            validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!same(v.before[k],v.proposed[k]));
+            validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!sameFutureValue(k,v.before[k],v.proposed[k]));
 }
 const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
@@ -1399,14 +1401,21 @@ async function reviewFutureIntentDraft(workspace,request,source){
             if(!validFutureValue(field,q[field]))return fail('INVALID_FUTURE_INTENT_VALUE',field);
             if(field==='excludedExerciseIds'&&q[field].some(id=>!catalog.some(e=>e.id===id)))
                 return fail('FUTURE_INTENT_UNKNOWN_EXERCISE');
+            if(field==='equipment'){
+                const known=new Set(catalog.flatMap(x=>[...(x.equipment??[]),...(x.equipmentAlternatives??[]).flat()]));
+                if(q[field].some(id=>id==='bodyweight'||!known.has(id)))return fail('FUTURE_INTENT_UNKNOWN_EQUIPMENT');
+                if(!Array.isArray(input.equipment)||days.some(d=>d.equipmentOverride!==undefined&&!sameFutureValue(field,d.equipmentOverride,input.equipment)))
+                    return fail('NONUNIFORM_OR_CONFLICTING_FUTURE_LIMIT',field);
+            }
             const policy=futurePolicyField(field);
             const prior=policy?[input[field]]:days.map(d=>futureDayValue(d,field));
             const productive=saved.futureOnly?saved.productive.constructionLimits:null;
-            if(prior.some(v=>!validFutureValue(field,v,true)||!same(v,prior[0]))||
-                (productive&&(policy?!same(productive.swapPolicy?.[field],prior[0]):productive.days.some(d=>!same(futureDayValue(d,field),prior[0]))))||
-                (source.preferences[field]!==undefined&&!same(source.preferences[field],prior[0])))
+            if(prior.some(v=>!validFutureValue(field,v,true)||!sameFutureValue(field,v,prior[0]))||
+                (productive&&(policy?!sameFutureValue(field,productive.swapPolicy?.[field],prior[0]):productive.days.some(d=>!same(futureDayValue(d,field),prior[0]))))||
+                (field==='equipment'&&productive&&(!Array.isArray(productive.swapPolicy?.dayEquipment)||productive.swapPolicy.dayEquipment.some(d=>!sameFutureValue(field,d.equipment,prior[0]))))||
+                (source.preferences[field]!==undefined&&!sameFutureValue(field,source.preferences[field],prior[0])))
                 return fail('NONUNIFORM_OR_CONFLICTING_FUTURE_LIMIT',field);
-            if(!same(q[field],prior[0])){before[field]=structuredClone(prior[0]);proposed[field]=structuredClone(q[field]);}
+            if(!sameFutureValue(field,q[field],prior[0])){before[field]=structuredClone(prior[0]);proposed[field]=field==='equipment'?[...q[field]].sort(order):structuredClone(q[field]);}
         }
         if(!Object.keys(proposed).length)return fail('NO_FUTURE_INTENT_CHANGE');
         const draft={schemaVersion:1,status:'draft_only',effectiveBoundary:'future_review_only',
@@ -1455,12 +1464,13 @@ async function reviewFutureIntentBoundary(workspace,request,source){
             if(Object.hasOwn(draft.proposed,'minutes'))d.maximumSeconds=draft.proposed.minutes*60;
             if(Object.hasOwn(draft.proposed,'barbellCap'))d.maxBarbellVisits=draft.proposed.barbellCap;
             if(Object.hasOwn(draft.proposed,'maxVisits'))d.maxVisits=draft.proposed.maxVisits;
+            if(Object.hasOwn(draft.proposed,'equipment')&&d.equipmentOverride!==undefined)d.equipmentOverride=structuredClone(draft.proposed.equipment);
         }
     };
     // A change in the actual productive predecessor's limits may not be
     // silently flattened into the saved draft, even if recipe bytes match.
     if(Object.entries(draft.before).some(([k,v])=>futurePolicyField(k)?
-        !same(template.input[k],v):days.some(d=>!same(futureDayValue(d,k),v))))
+        !sameFutureValue(k,template.input[k],v)||(k==='equipment'&&days.some(d=>!sameFutureValue(k,d.equipmentOverride??template.input.equipment,v))):days.some(d=>!same(futureDayValue(d,k),v))))
         return fail('FUTURE_INTENT_PREDECESSOR_LIMITS_CHANGED');
     const applyPolicy=input=>{
         for(const [k,v] of Object.entries(draft.proposed))if(futurePolicyField(k))input[k]=structuredClone(v);
@@ -1471,6 +1481,10 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     if(exit.sessions.some(s=>s.exercises.some(e=>policyAfter.excludedExerciseIds.includes(e.exerciseId)||
         !policyAfter.allowBodyweight&&catalog.find(x=>x.id===e.exerciseId)?.flags?.bodyweight)))
         return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
+    if(Object.hasOwn(draft.proposed,'equipment')&&exit.sessions.some(s=>s.exercises.some(e=>{
+        const ex=catalog.find(x=>x.id===e.exerciseId);
+        return !ex||!catalogExerciseEligible(ex,new Set(policyAfter.equipment),policyAfter.allowBodyweight,new Set(policyAfter.excludedExerciseIds));
+    })))return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
     if(Object.hasOwn(draft.proposed,'maxVisits')&&exit.sessions.some(s=>s.exercises.length>draft.proposed.maxVisits))
         return fail('FUTURE_INTENT_EXISTING_ROSTER_CONFLICT');
     applyLimits(days);applyPolicy(template.input);
@@ -1490,7 +1504,7 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     const limits=appended[0].constructionLimits?.days;
     if(!Array.isArray(limits)||limits.length!==days.length||
         Object.entries(draft.proposed).some(([k,v])=>futurePolicyField(k)?
-            !same(appended[0].constructionLimits.swapPolicy?.[k],v):limits.some(d=>!same(futureDayValue(d,k),v))))
+            !sameFutureValue(k,appended[0].constructionLimits.swapPolicy?.[k],v)||(k==='equipment'&&(!Array.isArray(appended[0].constructionLimits.swapPolicy?.dayEquipment)||appended[0].constructionLimits.swapPolicy.dayEquipment.some(d=>!sameFutureValue(k,d.equipment,v)))):limits.some(d=>!same(futureDayValue(d,k),v))))
         return fail('FUTURE_INTENT_EXECUTABLE_LIMIT_MISMATCH');
     const next=structuredClone(proposal.plan);
     next.preferences={...next.preferences,...draft.proposed};

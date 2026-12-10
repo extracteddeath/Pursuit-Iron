@@ -1726,12 +1726,22 @@ export async function runBrowserWorkspacePilot(){
                 'interior removal preserves exact prescriptions, identities and recorded history');
             const recipe=await restoreSavedConstruction(p,EXERCISES);
             check(recipe.status==='saved_construction_ready'&&same(recipe.construction.input.phases.map(x=>x.id),['h','post-recovery','final-recovery'].map((id,i)=>i===0?productive.id:id)),'shortened exact construction recipe');
+            // Use the actual screen-owned reconstruction commands on the shortened plan.
+            const reconstructionOperations=[];
+            for(const operation of ['optimize','refresh']){
+                const result=await deloadSession.reviewReconstruction({workspaceRevision:applied.revision,operation});
+                check(result.status==='operation_unchanged'||result.status==='operation_review'&&
+                    same(result.proposal.plan.weeks.map(w=>[w.id,w.absoluteWeek,w.sessions]),p.weeks.map(w=>[w.id,w.absoluteWeek,w.sessions])),
+                    'shortened recipe '+operation+' preserves every retained prescription '+JSON.stringify(result).slice(0,800));
+                check(same(applied,await store.read()),'shortened reconstruction review is read-only');
+                reconstructionOperations.push(operation);
+            }
             (await waitDeload(()=>deloadButton('Undo last settings change'),'undo interior removal')).click();
             await waitDeload(()=>interiorButton()&&!deloadButton('Undo last settings change'),'interior removal undone');
             const undone=await store.read(),again=undone.plans.find(x=>x.id===p.id);
             check(same(again.weeks,restoredPlan.weeks)&&same(again.calendar,restoredPlan.calendar)&&same(again.constructionRecipe,restoredPlan.constructionRecipe)&&
                 same(undone.finishedWorkouts,restored.finishedWorkouts)&&same(undone.coachingReceipts,restored.coachingReceipts),'interior undo restores exact source and immutable history');
-            interiorDeloadEvidence={actual:true,removedWeeks:1,retainedWeeks:p.weeks.length,exactMapping:true,unchangedPrescriptions:true,canonicalRecipe:true,review:true,cancel:true,commit:true,undo:true,historyUnchanged:true};
+            interiorDeloadEvidence={actual:true,removedWeeks:1,retainedWeeks:p.weeks.length,exactMapping:true,unchangedPrescriptions:true,canonicalRecipe:true,review:true,cancel:true,commit:true,undo:true,historyUnchanged:true,reconstructionOperations};
         }finally{deloadRoot.unmount();deloadHost.remove();}
         const afterDeload=await store.read();
         store.close();store=await open();controller=createBrowserTrainingController(store);

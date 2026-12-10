@@ -1814,6 +1814,7 @@ try{
         const interior=result.M3E_INTERIOR_DELOAD_REMOVAL;
         for(const field of ['actual','exactMapping','unchangedPrescriptions','canonicalRecipe','review','cancel','commit','undo','historyUnchanged','coldReplay'])assert.equal(interior?.[field],true,field);
         assert.equal(interior.removedWeeks,1);assert.equal(interior.retainedWeeks,5);
+        assert.deepEqual(interior.reconstructionOperations,['optimize','refresh']);
         console.log('M3E_INTERIOR_DELOAD_REMOVAL',JSON.stringify(interior));
         assert.equal(result.legacyUnchanged,true);
         for(const marker of ['M3E_EXACT_STOCK_STEPPERS','M3E_DURABLE_WORKOUT_DURATION','M3E_SCOPED_BLOCK_COMPARISON','M3E_PENDING_TARGET_EDIT']){

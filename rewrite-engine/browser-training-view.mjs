@@ -4666,6 +4666,22 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setSettingsReview(null);
         return run(()=>session.reviewPlanSettings({workspaceRevision:screen.workspaceRevision,...values}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
+            else if(values.kind==='remove_planned_deload'){
+                const reasonText={
+                    INTERIOR_DELOAD_STRICT_SCHEDULE_REVIEW_REQUIRED:'This recovery block is linked to strict dates. Removing it needs a separate schedule review.',
+                    INTERIOR_DELOAD_VERIFIED_RECIPE_REQUIRED:'The saved construction cannot be verified. Keep the recovery block until a verified mapping is available.',
+                    INTERIOR_DELOAD_EXACT_PHASE_MAPPING_REQUIRED:'The saved phase mapping does not match these weeks.',
+                    INTERIOR_DELOAD_RECONSTRUCTION_UNRESOLVED:'The shortened cycle cannot satisfy its original programming constraints.',
+                    INTERIOR_DELOAD_PRODUCTIVE_CHANGE_REVIEW_REQUIRED:'Removing this recovery block would change later prescriptions. A separate programming review is required.',
+                    INTERIOR_DELOAD_PREFIX_AUDIT_CHANGED:'The earlier training audit would change. This removal is not supported.',
+                    DELOAD_REMOVAL_PROTECTED_WORK:'The affected weeks contain protected, issued or specialized training.',
+                    DELOAD_REMOVAL_RECORDED_ACTIVITY:'The affected weeks contain recorded training or schedule activity.',
+                    DELOAD_REMOVAL_REQUIRES_DEPENDENCY_REVIEW:'This cycle has dependencies requiring a separate review.',
+                    DELOAD_REMOVAL_CALENDAR_OR_HISTORY_CONFLICT:'The proposed calendar or history cannot be validated.',
+                    ACTIVE_WORKOUT_LOCK:'Finish or resolve your active workout before reviewing removal.'
+                };
+                setMessage((reasonText[result.reason]??'This recovery block cannot be safely removed with the current plan.')+' No changes were saved.');
+            }
             else if(values.kind==='future_intent'&&result.reason==='NO_FUTURE_INTENT_CHANGE')
                 setMessage(v?.plan?.futureBlockIntent?'These values match your current training preferences. Your saved draft is still pending. To remove it, choose Review discarding draft.':'These values match your current training preferences. There are no new changes to save.');
             else if(values.kind==='future_intent'&&result.reason==='FUTURE_INTENT_DRAFT_UNCHANGED')
@@ -4795,9 +4811,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         const weeks=v.plan.weeks.filter(w=>w.blockId===blockId);
         return {id:blockId,phase:weeks[0].phase,weeks};
     }):[];
+    const allInteriorRecoveryBlocks=blocks.filter((b,i)=>i>0&&i<blocks.length-1&&b.phase==='recovery');
     const interiorRecoveryBlocks=v&&!v.plan.continuous&&!v.plan.archivedBlocks?.length&&!v.plan.peakEvent&&!v.plan.legacyPercentageMigration&&
         !v.plan.trainingMaxBases?.length&&!v.plan.percentageRecalibrations?.length&&(!v.plan.calendar||v.plan.calendar.mode==='flexible')&&v.plan.constructionRecipe?
-        blocks.filter((b,i)=>i>0&&i<blocks.length-1&&b.phase==='recovery'&&v.plan.weeks.slice(v.plan.weeks.findIndex(w=>w.blockId===b.id)).every(w=>w.status==='planned')):[];
+        allInteriorRecoveryBlocks.filter(b=>v.plan.weeks.slice(v.plan.weeks.findIndex(w=>w.blockId===b.id)).every(w=>w.status==='planned')):[];
     const selectedBlock=blocks.find(b=>b.id===week?.blockId);
     const originalPlan=v&&page==='Plan'?projectOriginalPlan(v,name,sessionName,id=>planExerciseName(v.plan,id),phaseTitle,phasePurpose):null;
     const selectedVolume=useMemo(()=>page==='Plan'&&week?projectOriginalWeekVolume(week,planCustomCatalog(v.plan,EXERCISES)):null,[page,week,v?.plan?.customCatalogSnapshots]);
@@ -4880,6 +4897,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             ['management','Program management','Rename, Optimize, Refresh or copy',Settings2],
             ...(screen.hasArchivedLoadReference?[['archive','Original archived plan','Review archived restart options',HistoryIcon]]:[]),
             ...(finalRecovery?[['deload','Final deload','Review removal of the unissued recovery block',Clock]]:[]),
+            ...(allInteriorRecoveryBlocks.length?[['interior-deload','Interior deload','Review recovery blocks and later-week dependencies',Clock]]:[]),
             ...(hasPercentagePlan(v.plan)?[['percentage-basis','Percentage load basis','Review exact initial basis and stock forecasts',Target]]:[]),
             ...(v.plan.peakEvent||v.peakEventChoices?.length>0?[['peak-event','Peak event and taper','Event date, lifts and rest window',Target]]:[]),
             ['schedule','Training schedule','Availability and scheduling preferences',Clock]]:[]),
@@ -5147,10 +5165,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             action('Review final deload removal',()=>reviewSettings({kind:'remove_planned_deload',
                 deload:{blockId:lastPlanWeek.blockId,reason:'Athlete chose to remove the final deload'}}),
                 busy||!!active||!!visibleSettings,'tonal')),'deload'),
-        v&&managingProgram&&interiorRecoveryBlocks.length>0&&section('Interior deload',h('div',null,
+        v&&managingProgram&&allInteriorRecoveryBlocks.length>0&&section('Interior deload',h('div',null,
             h('p',null,'Review removing an unissued recovery block. Later weeks must reconstruct with identical prescriptions and valid predecessor audits. Strict dates and protected work are not changed.'),
-            interiorRecoveryBlocks.map(b=>action('Review deload removal · Week '+b.weeks[0].absoluteWeek,()=>reviewSettings({kind:'remove_planned_deload',
-                deload:{blockId:b.id,reason:'Athlete chose to remove an interior deload'}}),busy||!!active||!!visibleSettings,'tonal',{key:b.id,'data-interior-deload-block':b.id})))) ,
+            allInteriorRecoveryBlocks.map(b=>h('div',{key:b.id},
+                h('p',null,'Week '+b.weeks[0].absoluteWeek+' · '+b.weeks.length+' recovery '+(b.weeks.length===1?'week':'weeks')),
+                interiorRecoveryBlocks.includes(b)?action('Review deload removal · Week '+b.weeks[0].absoluteWeek,()=>reviewSettings({kind:'remove_planned_deload',
+                    deload:{blockId:b.id,reason:'Athlete chose to remove an interior deload'}}),busy||!!active||!!visibleSettings,'tonal',{'data-interior-deload-block':b.id}):
+                    h('p',{'data-interior-deload-unavailable':b.id,className:'wpb-rewrite-support'},
+                        v.plan.calendar?.mode==='strict'?'Strict dates require a separate schedule review.':!v.plan.constructionRecipe?'A verified construction recipe is required.':
+                        v.plan.weeks.slice(v.plan.weeks.findIndex(w=>w.blockId===b.id)).some(w=>w.status!=='planned')?'Issued or completed training is protected.':'This cycle requires a separate dependency review.')))),'interior-deload'),
         v&&managingProgram&&hasPercentagePlan(v.plan)&&section('Percentage load basis',h(InitialPercentageBasisPanel,{
             key:v.plan.id+':'+v.plan.revision+':'+screen.workspaceRevision,plan:v.plan,busy:busy||!!active||!!visibleSettings,
             onLoad:after=>run(()=>session.readInitialPercentageOptions({workspaceRevision:screen.workspaceRevision}),after),

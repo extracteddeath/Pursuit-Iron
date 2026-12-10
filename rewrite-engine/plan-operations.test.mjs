@@ -584,4 +584,12 @@ test('interior deload removal recompiles exact retained prescriptions and renumb
     assert.equal((await accept(w,tampered)).reason,'DELOAD_REMOVAL_REVIEW_CHANGED');
     const recorded=structuredClone(w);recorded.coachingReceipts=[{planId:p.id,weekId:p.weeks.at(-1).id}];assert.equal((await reviewPlanOperation(recorded,q)).reason,'DELOAD_REMOVAL_RECORDED_ACTIVITY');
     const protectedW=structuredClone(w);protectedW.plans[0].weeks.at(-1).protectedSlotIds=['upper:extension'];assert.equal((await reviewPlanOperation(protectedW,q)).reason,'DELOAD_REMOVAL_PROTECTED_WORK');
+    const strictBuilt=await reviewPlanOperation(initial,request(initial,'create_cycle',{construction:c,
+        calendar:{anchorDate:'2026-12-07',patterns:[{dayId:'upper',offset:0}]},recordConstructionRecipe:true}));
+    assert.equal(strictBuilt.status,'operation_review',JSON.stringify(strictBuilt));
+    const strict=(await accept(initial,strictBuilt)).workspace,strictBefore=structuredClone(strict);
+    const blocked=await reviewPlanOperation(strict,{...q,expectedWorkspaceRevision:strict.revision,expectedPlanRevision:strict.plans[0].revision});
+    assert.equal(blocked.reason,'INTERIOR_DELOAD_STRICT_SCHEDULE_REVIEW_REQUIRED');assert.equal(blocked.proposal,null);
+    assert.deepEqual(strict,strictBefore);
+    console.log('M3E_INTERIOR_DELOAD_SOURCE_CONTRACT',JSON.stringify({optimize:true,refresh:true,protectedRefusal:true,recordedRefusal:true,strictRefusal:true,immutable:true}));
 });

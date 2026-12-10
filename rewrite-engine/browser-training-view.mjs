@@ -96,7 +96,7 @@ function RewriteHomeWeek({view,onOpenPlan}){
     const strict=view.calendar.mode==='strict';
     const planned=strict?entries.filter(e=>e.status!=='skipped'&&dayNumber(e.date)!==null&&dayNumber(e.date)>=first&&dayNumber(e.date)<=first+6).length:week?.sessions.length??0;
     return h(HomeWeekStripSurface,{strip:{days,streak,atRisk:!completedWeeks.has(first)&&streak>0,trainedThisWeek:days.filter(d=>d.trained).length},
-        planned,weekLabel:week?'Week '+week.absoluteWeek+' of '+view.plan.weeks.length:'Training week',
+        planned,weekLabel:week?'Week '+week.absoluteWeek+' of '+view.plan.weeks.at(-1).absoluteWeek:'Training week',
         onOpenPlan,flexible:!strict,coverageLabel:strict?'Selected plan · calendar records':'Selected plan · flexible schedule'});
 }
 function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,children}){

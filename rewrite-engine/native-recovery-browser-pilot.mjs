@@ -20,6 +20,7 @@ import {createRoot} from 'react-dom/client';
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const date=i=>new Date(Date.UTC(2026,11,1+i*7)).toISOString().slice(0,10);
+const sessionWeekOrdinal=(plan,weekId)=>plan.weeks.find(w=>w.id===weekId)?.absoluteWeek;
 export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
@@ -66,7 +67,9 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
                 reference.waveRestorationReviews.every(r=>r.ordinaryRecovery===true)&&same(before,await store.read()),'exact ordinary restoration preview '+JSON.stringify(reference).slice(0,3000));
             const expected=reference.waveRestorationReviews;
             host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
-            await navigateTrainingPage(host,'Home');await click('Review workout');
+            await navigateTrainingPage(host,'Home');
+            await wait(()=>host.textContent.includes('Week '+sessionWeekOrdinal(plan,entry.weekId)+' of '+plan.weeks.at(-1).absoluteWeek),'absolute rolling Today week label');
+            await click('Review workout');
             for(const b of request.equipment){
                 const area=()=>[...host.querySelectorAll('[data-start-equipment-slot]')].find(n=>n.dataset.startEquipmentSlot===b.slotId);
                 await wait(()=>area()?.dataset.startEquipmentStatus==='gym_binding_ready','ordinary verified stock '+b.slotId);
@@ -92,9 +95,13 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
             ack.click();await wait(()=>!start()?.disabled,'ordinary consent enables start');
             ack.click();await wait(()=>start()?.disabled,'revoked ordinary consent disables start');
             check(same(before,await store.read()),'ordinary revocation immutable');
-            const pane=host.querySelector('[data-rewrite-page]'),chrome=pane.querySelector('.wpb-rewrite-chrome');
-            const reveal=async(el,name)=>{pane.scrollTop=Math.max(0,pane.scrollTop+el.getBoundingClientRect().top-pane.getBoundingClientRect().top-(chrome?.getBoundingClientRect().height??0)-12);
-                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await globalThis.captureOrdinaryRestoration?.(name);};
+            const reveal=async(el,name)=>{
+                check(el?.isConnected,'restoration screenshot target '+name);
+                el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const r=el.getBoundingClientRect();
+                check(r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth,'restoration screenshot target in viewport '+name+' '+JSON.stringify(r.toJSON()));
+                await globalThis.captureOrdinaryRestoration?.(name);};
             await reveal(panel.querySelector('h3'),'ordinary-restoration-review');
             const detail=cards[0].querySelector('details');detail.open=true;for(const d of detail.querySelectorAll('details'))d.open=true;
             await reveal(detail.querySelector('[data-wave-restoration-source]'),'ordinary-restoration-exact-sources');

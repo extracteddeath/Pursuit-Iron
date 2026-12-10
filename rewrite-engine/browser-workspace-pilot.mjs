@@ -7158,7 +7158,11 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             nextSets=Number(match[2]);
         }
         check(host.querySelector('[data-topology-working-sets]').textContent.includes(previousSets+' → '+nextSets)&&host.querySelector('[data-reviewed-week-card]'),'exact executable topology comparison');
-        if(anchored){const mapping=host.querySelector('[data-reviewed-anchor-mapping]');check(mapping&&mapping.textContent.includes('D3 → D2')&&mapping.textContent.includes('3 sets'),'exact reviewed lift mapping');}
+        if(anchored){const mapping=host.querySelector('[data-reviewed-anchor-mapping]');check(mapping&&mapping.textContent.includes('D3 → D2')&&mapping.textContent.includes('3 sets'),'exact reviewed lift mapping');
+            if(renewed&&typeof window.captureRenewedTopology==='function'){
+                mapping.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                await window.captureRenewedTopology('renewed-topology-authored-lift-review');
+            }}
         check(!button('Apply reviewed future programming'),'topology separate consent required');
         (await wait(()=>button('Cancel review'),'cancel topology')).click();await wait(()=>!host.querySelector('[data-future-topology-consent]'),'cancel settled');
         check(same(before,await store.read()),'topology cancellation read only');
@@ -7255,7 +7259,62 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         const destinationEvidence={actual:true,actualWorkouts:13,actualDestinationWorkouts:4,workingSets:nextSets,days:4,registeredNewMovements:added.length,
             anchors:anchored?2:0,exactDestinationDose:true,historyUnchanged:true};
         console.log('M3E_RENEWED_TOPOLOGY_DESTINATION',JSON.stringify(destinationEvidence));
-        return {...evidence,destination:destinationEvidence};
+        if(!anchored)return {...evidence,destination:destinationEvidence};
+        const expectedAnchors=initialAnchors.map((a,i)=>({...a,dayId:['d1','d2'][i]}));
+        const actualAnchors=expectedAnchors.map(a=>{
+            const slot=completed.sessions.find(s=>s.dayId===a.dayId)?.exercises.find(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role);
+            check(slot,'exact completed authored lift');
+            const receipt=w.coachingReceipts.find(r=>r.weekId===completed.id&&r.dayId===a.dayId&&r.identity.slotId===slot.slotId);
+            check(receipt?.sets.length===a.sets&&receipt.sets.every(s=>s.status==='performed'),'exact actual authored exposure');
+            return {exerciseId:a.exerciseId,dayId:a.dayId,sets:a.sets};
+        });
+        const continuationBefore=await store.read(),continuationDate=dateAt(26),continuationAsOf=Date.parse(continuationDate+'T12:00Z');
+        const continuationUi=createTrainingScreenSession(controller,{today:()=>continuationDate,
+            clock:()=>({timebaseId:'topology-continuation',wallMs:continuationAsOf,elapsedMs:0}),newId:()=>fixtureId+'-continuation-'+(++serial)});
+        await continuationUi.select(planId);
+        root.render(createElement(RewriteTrainingScreen,{key:'topology-continuation',session:continuationUi}));
+        await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+        (await wait(()=>button('Open coaching workspace'),'open continuation Coach')).click();
+        await wait(()=>host.querySelector('main[data-rewrite-page="Coach"]')?.getAttribute('aria-busy')==='false','actual continuation Coach');
+        const reviewContinuation=async()=>{
+            (await wait(()=>button('Review next training block'),'review destination continuation')).click();
+            const panel=await wait(()=>host.querySelector('[data-native-maintenance-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-native-maintenance-review]'),'actual destination continuation');
+            const expectedEvidence=final.weeks.slice(-2).map(x=>x.id);
+            check(panel.dataset.maintenanceAction==='review_maintain_structure'&&
+                same([...panel.querySelectorAll('[data-maintenance-evidence-week]')].map(n=>n.dataset.evidenceWeekId),expectedEvidence)&&
+                panel.querySelectorAll('[data-maintenance-exercise]').length===completed.sessions.reduce((n,s)=>n+s.exercises.length,0)&&
+                panel.textContent.includes(nextSets+' → '+nextSets+' working sets')&&same(continuationBefore,await store.read()),'exact read-only destination maintenance');
+            if(typeof window.captureRenewedTopology==='function'){
+                panel.scrollIntoView({block:'start'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                await window.captureRenewedTopology('renewed-topology-destination-maintenance');
+            }
+        };
+        await reviewContinuation();(await wait(()=>button('Cancel review'),'cancel destination maintenance')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]'),'maintenance cancelled');
+        check(same(continuationBefore,await store.read()),'cancel immutable');
+        await reviewContinuation();(await wait(()=>button('Apply reviewed plan'),'apply destination maintenance')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','destination maintenance committed');
+        const maintained=await store.read(),mp=maintained.plans.find(x=>x.id===planId),mw=mp.weeks.at(-1);
+        const roster=week=>week.sessions.map(s=>[s.dayId,s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets,e.prescription.reps,e.prescription.restSeconds])]);
+        check(mp.preferences.split==='upper_lower'&&mp.preferences.days===4&&same(mp.preferences.anchors,expectedAnchors)&&
+            mw.audit.workingSets===nextSets&&same(roster(mw),roster(completed))&&
+            same(mw.audit.ledgers,completed.audit.ledgers)&&same(mp.weeks.slice(0,-1),final.weeks)&&
+            same(maintained.finishedWorkouts,continuationBefore.finishedWorkouts)&&same(maintained.coachingReceipts,continuationBefore.coachingReceipts)&&
+            mw.coachMaintenanceDecision?.action==='review_maintain_structure','durable destination maintenance');
+        await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+        const maintenanceScope=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'destination maintenance scope');
+        select(maintenanceScope,mw.id);await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact destination maintenance scope');
+        for(const operation of ['Optimize','Refresh']){
+            const reviewed=await continuationUi.reviewReconstruction({workspaceRevision:maintained.revision,operation:operation.toLowerCase(),fromWeekId:mw.id});
+            check(reviewed.status==='operation_unchanged'&&reviewed.evidence?.maintenanceDecisionReplayed&&reviewed.evidence.workingSets===nextSets&&
+                same(reviewed.evidence.evidenceWeeksVerified,final.weeks.slice(-2).map(x=>x.id)),'destination maintenance reconstruction '+JSON.stringify(reviewed));
+            (await wait(()=>button(operation),'mounted destination '+operation)).click();
+            await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed '+nextSets+' working sets')),'mounted destination maintenance');
+            check(same(maintained,await store.read()),'destination maintenance immutable');
+        }
+        return {...evidence,destination:destinationEvidence,authoredContinuation:{actual:true,actualWorkouts:13,
+            retainedActualAnchors:actualAnchors,workingSets:[previousSets,nextSets,nextSets],mountedApproval:true,
+            operations:['Optimize','Refresh'],historyUnchanged:true}};
     }finally{root.unmount();host.remove();}
 }
 
@@ -7274,7 +7333,12 @@ export async function runRenewedTopologyBrowserPilot({anchored=false}={}){
     try{
         store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(await store.initializeEmpty({accepted:true}),'fresh topology workspace');
-        return await runFutureTopologyBrowserJourney({store,controller:createBrowserTrainingController(store),check,same,
+        const result=await runFutureTopologyBrowserJourney({store,controller:createBrowserTrainingController(store),check,same,
             createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:true,anchored});
+        const actual=await store.read();store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+        check(same(actual,await store.read()),'exact renewed topology cold replay');
+        if(result.authoredContinuation){result.authoredContinuation.coldReplay=true;
+            console.log('M3E_RENEWED_AUTHORED_TOPOLOGY_CONTINUATION',JSON.stringify(result.authoredContinuation));}
+        return {...result,coldReplay:true};
     }finally{store?.close();owner.release();}
 }

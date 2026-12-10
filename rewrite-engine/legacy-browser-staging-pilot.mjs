@@ -119,6 +119,15 @@ try{
             assert.equal(result.actual,true);assert.equal(result.actualWorkouts,20);assert.deepEqual(result.workingSets,[120,120,120,120]);assert.equal(result.mountedCapacityRefusal,true);assert.equal(result.ordinaryCarry,true);assert.equal(result.exactCarriedCapacity,true);assert.equal(result.mountedMaintenance,true);assert.equal(result.maintenanceReconstruction,true);assert.equal(result.coldReplay,true);
             console.log('M3E_HIGH_VOLUME_FUTURE_INTENT',JSON.stringify(result));
         }finally{await context.close();}
+    }else if(process.env.PURSUIT_HIGH_VOLUME_RECOVERY_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const result=await page.evaluate(async()=>{const {runHighVolumeFutureBrowserPilot}=await import('/rewrite-engine/high-volume-future-browser-pilot.mjs');return runHighVolumeFutureBrowserPilot({recoveryChain:true});});
+            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,30);assert.deepEqual(result.workingSets,[120,120,120,120,60,120]);assert.equal(result.actualRecoveryLoads,true);assert.equal(result.actualRestoredIssuance,true);assert.equal(result.coldReplay,true);
+            console.log('M3E_HIGH_VOLUME_FUTURE_RECOVERY',JSON.stringify(result));
+        }finally{await context.close();}
     }else if(process.env.PURSUIT_PAIRED_FUTURE_ONLY==='1'){
         for(const kind of ['ordered_sequence','superset']){
             const context=await browser.createBrowserContext(),page=await context.newPage();

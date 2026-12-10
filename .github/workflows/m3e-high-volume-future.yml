@@ -4,6 +4,7 @@ on:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
       - 'rewrite-engine/high-volume-future-browser-pilot.mjs'
+      - 'rewrite-engine/high-volume-ordinary-fixture.mjs'
       - '.github/workflows/m3e-high-volume-future.yml'
 permissions:
   contents: read
@@ -25,3 +26,4 @@ jobs:
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs
           PURSUIT_HIGH_VOLUME_FUTURE_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+          PURSUIT_HIGH_VOLUME_RECOVERY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

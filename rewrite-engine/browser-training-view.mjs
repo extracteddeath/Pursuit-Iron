@@ -100,6 +100,70 @@ function RewriteHomeWeek({view,onOpenPlan}){
         planned,weekLabel:week?'Week '+week.absoluteWeek+' of '+view.plan.weeks.at(-1).absoluteWeek:'Training week',
         onOpenPlan,flexible:!strict,coverageLabel:strict?'Selected plan · calendar records':'Selected plan · flexible schedule'});
 }
+// Authored workout draft and routine picker: no automatic load or plan
+// construction. Only the rewritten controller may review and issue rows.
+function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,onCancel,onRoutineReview,onRoutineAccept,onRoutineCancel,onClose,onGyms}){
+    const [choices,setChoices]=useState([]),[selected,setSelected]=useState(''),[source,setSource]=useState(''),[routineName,setRoutineName]=useState('');
+    const options=dashboard.options??[],routines=dashboard.routines??[],sources=dashboard.sources??[];
+    const option=selected===''?null:options[Number(selected)];
+    const sameGym=o=>!choices.length||choices[0].gymId===o.gymId;
+    const add=e=>{
+        e.preventDefault();if(!option||busy||!sameGym(option))return;
+        const d=new FormData(e.currentTarget),sets=Number(d.get('sets')),load=Number(d.get('load')),reps=Number(d.get('reps')),rir=Number(d.get('rir')),restSeconds=Number(d.get('rest'));
+        if(!Number.isSafeInteger(sets)||sets<1||sets>20||!option.loads.includes(load)||!Number.isSafeInteger(reps)||reps<1||reps>100||
+            !Number.isSafeInteger(rir)||rir<0||rir>10||!Number.isSafeInteger(restSeconds)||restSeconds<0||restSeconds>900||choices.length>=30)return;
+        const {exerciseId,gymId,equipmentInstanceId,attachmentId,unit}=option;
+        setChoices(old=>[...old,{exerciseId,gymId,equipmentInstanceId,attachmentId,targets:Array.from({length:sets},()=>({load,reps,rir,restSeconds,unit}))}]);
+        setSelected('');
+    };
+    const rowText=q=>exerciseName(q.exerciseId)+' · '+q.targets.length+' sets · '+q.targets.map(t=>t.load+' '+t.unit+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s').join('; ');
+    const sourceEntry=sources.find(s=>s.workoutId===source);
+    return h(UiCard,{className:'wpb-rewrite-card','data-freestyle-panel':true},
+        h(UiSectionTitle,null,'Freestyle'),
+        h('p',null,'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
+        review?h('div',{'data-freestyle-start-review':true},
+            h('h3',null,'Review workout'),h('p',null,review.workingSets+' working sets · no scheduled session'),
+            h('ul',null,review.request.choices.map(q=>h('li',{key:q.slotId},rowText(q)))),
+            action('Start reviewed Freestyle',onStart,busy,'primary',{'data-freestyle-confirm-start':true}),
+            action('Cancel Freestyle review',onCancel,busy,'text')):
+        routineReview?h('div',{'data-freestyle-routine-review':routineReview.request.action},
+            h('h3',null,routineReview.request.action==='save'?'Save routine?':'Remove routine?'),
+            h('p',null,'Completed workouts and your training program stay unchanged.'),
+            routineReview.event.routine&&h('div',null,h('strong',null,routineReview.event.routine.name),
+                h('ul',null,routineReview.event.routine.choices.map(q=>h('li',{key:q.slotId},rowText(q))))),
+            action('Confirm routine change',onRoutineAccept,busy,'primary',{'data-freestyle-confirm-routine':true}),
+            action('Cancel routine change',onRoutineCancel,busy,'text')):
+        h('div',null,
+            h('h3',null,'New workout'),
+            choices.length>0&&h('ul',{'data-freestyle-draft':true},choices.map((q,i)=>h('li',{key:i},rowText(q),
+                action('Remove exercise',()=>setChoices(old=>old.filter((_,j)=>j!==i)),busy,'text',{'aria-label':'Remove '+exerciseName(q.exerciseId)+' from draft'})))),
+            !options.length?h('div',null,h('p',null,'Register an exercise and available loads in your gym before starting.'),action('Set up gym',onGyms,busy,'tonal')):
+            h('div',null,
+                h('label',null,'Exercise and equipment',h(UiField,{as:'select',value:selected,disabled:busy,'data-freestyle-exercise':true,onChange:e=>setSelected(e.target.value)},
+                    h('option',{value:''},'Choose exercise'),options.map((o,i)=>h('option',{key:i,value:String(i),disabled:!sameGym(o)},o.name+' · '+o.gymLabel+' · '+o.equipmentLabel+(o.attachmentId==='none'?'':' · '+o.attachmentId)+' · '+o.unit)))),
+                option&&sameGym(option)&&h('form',{key:selected,onSubmit:add,'data-freestyle-exercise-form':true},
+                    h('label',null,'Working sets',h(UiField,{name:'sets',type:'number',min:1,max:20,defaultValue:3,required:true,disabled:busy})),
+                    h('label',null,'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Select load'),option.loads.map(n=>h('option',{key:n,value:String(n)},n)))),
+                    h('label',null,'Reps',h(UiField,{name:'reps',type:'number',min:1,max:100,defaultValue:10,required:true,disabled:busy})),
+                    h('label',null,'RIR',h(UiField,{name:'rir',type:'number',min:0,max:10,defaultValue:2,required:true,disabled:busy})),
+                    h('label',null,'Rest seconds',h(UiField,{name:'rest',type:'number',min:0,max:900,defaultValue:90,required:true,disabled:busy})),
+                    h(UiAction,{type:'submit',variant:'tonal',disabled:busy||choices.length>=30,'data-freestyle-add-draft':true},'Add to workout'))),
+            action('Review Freestyle workout',()=>onReview({choices}),busy||!choices.length,'primary',{'data-freestyle-review-start':true}),
+            h('h3',null,'Saved routines'),
+            !routines.length&&h('p',null,'No saved routines yet. Save a completed Freestyle workout below.'),
+            routines.map(r=>h('div',{key:r.routineId,'data-freestyle-routine':r.routineId},h('strong',null,r.name),
+                h('p',null,r.choices.length+' exercises · '+r.choices.reduce((n,q)=>n+q.targets.length,0)+' sets'),
+                action('Review routine workout',()=>onReview({routineId:r.routineId}),busy,'tonal',{'data-freestyle-reuse':r.routineId}),
+                action('Remove routine',()=>onRoutineReview({action:'remove',routineId:r.routineId,saveOperationId:r.saveOperationId}),busy,'text',{'data-freestyle-remove':r.routineId}))),
+            sources.length>0&&h('form',{'data-freestyle-save-form':true,onSubmit:e=>{e.preventDefault();if(sourceEntry&&routineName.trim())onRoutineReview({action:'save',sourceWorkoutId:sourceEntry.workoutId,sourceRevision:sourceEntry.revision,name:routineName.trim()});}},
+                h('h3',null,'Save a completed workout'),
+                h('label',null,'Completed Freestyle workout',h(UiField,{as:'select',value:source,required:true,disabled:busy,onChange:e=>setSource(e.target.value),'data-freestyle-source':true},
+                    h('option',{value:''},'Choose workout'),sources.map(s=>h('option',{key:s.workoutId,value:s.workoutId},new Date(s.finishedAt).toLocaleString()+' · '+s.exerciseCount+' exercises · '+s.workingSets+' sets')))),
+                h('label',null,'Routine name',h(UiField,{name:'routineName',value:routineName,maxLength:80,required:true,disabled:busy,onChange:e=>setRoutineName(e.target.value)})),
+                h(UiAction,{type:'submit',variant:'tonal',disabled:busy||!sourceEntry||!routineName.trim(),'data-freestyle-save':true},'Review save routine'))),
+        action('Close Freestyle',onClose,busy,'text'));
+}
+
 function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,children}){
     const next=view.nextSession,active=view.activeWorkout;
     if(!next&&!active){
@@ -2895,8 +2959,8 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
             h('p',{'data-history-match-count':history.total,role:'status'},history.total+' of '+(history.allTotal??history.total)+' completed workouts'),
             history.workouts.length===0&&h('p',null,'No verified completed workouts match this page and filter.'),
             history.workouts.map(w=>h(UiCard,{key:w.workoutId,'data-history-workout':w.workoutId,className:'wpb-rewrite-card'},
-                h('h3',null,label(w.dayId)+' · '+date(w.finishedAt)),
-                h('p',{className:'wpb-rewrite-support'},(history.historyPlans.find(p=>p.id===w.planId)?.name??w.planId)+' · '+w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length+' performed working rows'),
+                h('h3',null,(w.freestyle?'Freestyle':label(w.dayId))+' · '+date(w.finishedAt)),
+                h('p',{className:'wpb-rewrite-support'},(w.freestyle?'Unscheduled workout':history.historyPlans.find(p=>p.id===w.planId)?.name??w.planId)+' · '+w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length+' performed working rows'),
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy||locked),
                 !history.activeWorkout&&!review&&h(ReceiptRepairPanel,{key:w.workoutId+':'+history.workspaceRevision,workoutId:w.workoutId,result:receiptRepair,busy,locked,onReview:()=>onCheckReceipts(w.workoutId),onAccept:onApplyReceipts,onCancel:onCancelReceipts}),
                 !locked&&!history.activeWorkout&&h(WorkoutHistoryExport,{key:w.workoutId+':'+history.workspaceRevision,workout:w,revision:history.workspaceRevision,busy}),
@@ -4203,7 +4267,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setDraftStorageIssue(saved?null:issue);
     },[draftState,session,builderDraftStore,draftWasApplied]);
     const lastVibration=useRef(null);
-    const active=screen?.view?.activeWorkout;
+    const workoutView=screen?.freestyleView??screen?.view;
+    const active=workoutView?.activeWorkout,freestyleActive=!!active?.issuance?.freestyle;
+    const [freestyleDashboard,setFreestyleDashboard]=useState(null),[freestyleReview,setFreestyleReview]=useState(null),[freestyleRoutineReview,setFreestyleRoutineReview]=useState(null);
     useEffect(()=>page==='Workout'&&active?.workoutId&&keepAwake&&wakeSupported?holdWorkoutScreenAwake():undefined,
         [page,active?.workoutId,keepAwake,wakeSupported]);
     const [warmupEditor,setWarmupEditor]=useState(null);
@@ -4333,7 +4399,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 if(token===generation.current){
                     if(after&&settleTogether)after(result);
                     setScreen(next);
-                    if(next.status==='training_screen_ready'&&next.selectionLocked&&!screen?.selectionLocked)setPage('Workout');
+                    if((next.status==='training_screen_ready'||next.freestyleView)&&next.selectionLocked&&!screen?.selectionLocked)setPage('Workout');
                     if(next.reason)setMessage(label(next.reason));
                 }
             }catch(error){if(token===generation.current)setMessage(label(error?.message??'Training command failed'));}
@@ -4505,7 +4571,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     });
     const openCalculator=(tab,contextRow=null,initialDraftLoad=null)=>run(()=>session.readGymDashboard({workspaceRevision:screen.workspaceRevision}),result=>{
         if(result.status==='gym_registry_ready')setCalculator({tab,dashboard:result,contextRow,initialDraftLoad,contextInventory:contextRow?
-            screen.view.actualEntryStock?.bySlotId?.[contextRow.identity.slotId]?.plateInventory??null:null});
+            workoutView.actualEntryStock?.bySlotId?.[contextRow.identity.slotId]?.plateInventory??null:null});
     });
     const reviewGymChange=choices=>run(()=>session.reviewGymChange({workspaceRevision:screen.workspaceRevision,...choices}),result=>{
         if(result.status==='gym_registry_review')setGymChange(result);
@@ -5108,9 +5174,22 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             action(updateApplying?'Restarting…':'Restart to update',applyAppUpdate,!screen||!!active||!!screen?.selectionLocked||busy||updateApplying,'primary')),
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
             h('span',{className:'wpb-home-date'},new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})))),
-        v&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
-        v&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan'),onCoach:()=>changePage('Coach')},
+        v&&!freestyleActive&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
+        v&&!freestyleActive&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan'),onCoach:()=>changePage('Coach')},
             next&&h(PlannedPairActions,{session:next.session,plan:v.plan,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&!(v.plan.continuous&&v.plan.customCatalogSnapshots&&v.plan.weeks.find(w=>w.id===next.weekId)?.phase==='recovery')&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
+        page==='Home'&&freestyleActive&&h(UiCard,{className:'wpb-hero wpb-home-hero','data-freestyle-resume':true},
+            h('h2',null,'Freestyle workout'),h('p',null,completedWorking+' working sets logged · no scheduled session'),
+            action('Resume workout',()=>changePage('Workout'),busy,'primary')),
+        page==='Home'&&screen&&!active&&h('div',{'data-freestyle-entry':true},
+            freestyleDashboard?.workspaceRevision===screen.workspaceRevision?h(FreestylePanel,{dashboard:freestyleDashboard,review:freestyleReview,routineReview:freestyleRoutineReview,busy,
+                onReview:choices=>run(()=>session.reviewFreestyleStart({workspaceRevision:screen.workspaceRevision,...choices}),r=>setFreestyleReview(r.status==='freestyle_issuance_review'?r:null)),
+                onStart:()=>run(()=>session.acceptFreestyleStart({review:freestyleReview,accepted:true}),r=>{if(r.status==='training_ready'){setFreestyleDashboard(null);setFreestyleReview(null);setWorkoutCompletion(null);setPage('Workout');}else if(r.reason!=='PERSISTENCE_RESULT_UNKNOWN')setFreestyleReview(null);}),
+                onCancel:()=>run(()=>session.cancelFreestyleStart(),()=>setFreestyleReview(null)),
+                onRoutineReview:choices=>run(()=>session.reviewFreestyleRoutineChange({workspaceRevision:screen.workspaceRevision,...choices}),r=>setFreestyleRoutineReview(r.status==='freestyle_routine_change_review'?r:null)),
+                onRoutineAccept:()=>run(()=>session.acceptFreestyleRoutineChange({review:freestyleRoutineReview,accepted:true}),r=>{if(r.status==='training_ready'){setFreestyleDashboard(r.dashboard);setFreestyleRoutineReview(null);}else if(r.reason!=='PERSISTENCE_RESULT_UNKNOWN')setFreestyleRoutineReview(null);}),
+                onRoutineCancel:()=>run(()=>session.cancelFreestyleRoutineChange(),()=>setFreestyleRoutineReview(null)),
+                onClose:()=>{setFreestyleDashboard(null);setFreestyleReview(null);setFreestyleRoutineReview(null);},onGyms:()=>changePage('Gyms')}):
+            action('Freestyle and saved routines',()=>run(()=>session.readFreestyleDashboard({workspaceRevision:screen.workspaceRevision}),r=>{setFreestyleReview(null);setFreestyleRoutineReview(null);setFreestyleDashboard(r.status==='freestyle_routines_ready'?r:null);}),busy||screen.selectionLocked,'tonal',{'data-freestyle-open':true})),
         (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
         page==='Profile'&&profile&&screen&&profile.workspaceRevision===screen.workspaceRevision&&h(RewriteProfileOverview,{
             key:profile.workspaceRevision,dashboard:profile,strength:strength?.workspaceRevision===screen?.workspaceRevision?strength:null,
@@ -5196,12 +5275,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         libraryPreview?.planId===p.id&&libraryPreview.workspaceRevision===screen.workspaceRevision&&!screen.selectionLocked&&
                             h(LibraryPlanPreview,{key:p.id+':'+p.revision,preview:libraryPreview,busy,onClose:()=>setLibraryPreview(null)}))),
                     !listedPlans.length&&h('p',null,'No matching programs.')))),
-        screen&&page==='Home'&&screen.library?.length===0&&section('Start training',h('div',null,
+        screen&&page==='Home'&&!active&&screen.library?.length===0&&section('Start training',h('div',null,
             h('p',null,'Create your first training plan, configure your gym, or restore a compatible backup.'),
             action(hasBuilderDraft?'Resume plan draft':'Create your first plan',()=>{changePage('Program');showBuilder(true);},busy,'primary'),
             action('Set up gym',()=>changePage('Gyms'),busy),
             action('Backup and restore',()=>changePage('Data'),busy))),
-        v&&page==='Home'&&h(GamePlan,{view:v}),
+        v&&!freestyleActive&&page==='Home'&&h(GamePlan,{view:v}),
         originalPlan&&week&&h(OriginalPlanView,{key:v.plan.id,...originalPlan,projection:{...originalPlan.projection,
             volume:(_p,n,open,onToggle)=>h(OriginalPlanVolumeCard,{model:selectedVolume,week:n,open,onToggle,label})},embedded:true,parentScroll:trainingRoot,busy,
             selectedWeek:week.absoluteWeek,onPickWeek:n=>setPlanWeek(v.plan.weeks.find(w=>w.absoluteWeek===n)?.id??null),
@@ -5892,6 +5971,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onCheckReceipts:checkHistoryReceipts,onApplyReceipts:applyHistoryReceipts,onCancelReceipts:cancelHistoryReceipts}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
         page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',{className:'wpb-m3-workout-logger'},
+            freestyleActive&&h('p',{'data-freestyle-active':true,className:'wpb-rewrite-support'},'Freestyle · unscheduled workout'),
             h('div',{className:'wpb-rewrite-workout-progress'},
                 h('div',{className:'wpb-m3-workout-summary-line'},
                     h('strong',null,completedWorking+' / '+workingRows.length+' sets · '),
@@ -5905,7 +5985,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 focusMode&&focusRow&&h('p',null,'Focused on '+label(focusRow.identity.exerciseId)+' · '+active.rows.filter(r=>r.status==='pending').length+' pending rows'),
                 focusGroup&&h('p',{'data-execution-group-progress':true},label(focusGroup.kind)+' · '+(focusGroup.rowIds.indexOf(focusRow.id)+1)+' of '+focusGroup.rowIds.length+' · Next: '+(EXERCISES.find(e=>e.id===focusRow.identity.exerciseId)?.name??label(focusRow.identity.exerciseId))+' · Set '+focusRow.position),
                 showLast&&h('p',null,'Previous actuals are display-only. Logging fields still use the issued target. Archived records are not replayed as actuals.')),
-            screen.view.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
+            workoutView.pinnedNotes?.status==='training_note_unresolved'&&h('p',null,'Pinned notes unavailable; workout prescriptions are unchanged.'),
             h('div',{className:'wpb-workout-scroll wpb-rewrite-workout-canvas'},
                 !focusMode&&h(OriginalWorkoutLineup,{data:railRows,exIdx:selectedWorkoutIndex,doneSets:completedWorking,totalSets:workingRows.length,onSelect:chooseWorkoutExercise,disabled:busy}),
                 h('div',{className:'wpb-rewrite-workout-rows','data-selected-workout-slot':selectedWorkoutSlot},visibleRows.map((row,index)=>{
@@ -5916,16 +5996,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     r.identity.attachmentId===row.identity.attachmentId&&r.target.unit===row.target.unit):null;
                 const issued=workoutExerciseBySlot(active,row.identity.slotId);
                 const firstSlot=visibleRows.find(r=>r.identity.slotId===row.identity.slotId)?.id===row.id;
-                const notes=firstSlot?(screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===id):[];
+                const notes=firstSlot?(workoutView.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===id):[];
                 const setupCues=firstSlot?(screen.exerciseSetups??[]).find(s=>s.exerciseId===id)?.fields??[]:[];
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
-                const warmupContext=firstSlot?manualWarmupContext(active,row.identity.slotId):null;
-                const warmupStock=screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId];
+                const warmupContext=firstSlot&&!freestyleActive?manualWarmupContext(active,row.identity.slotId):null;
+                const warmupStock=workoutView.actualEntryStock?.bySlotId?.[row.identity.slotId];
                 const slotRows=active.rows.filter(r=>r.identity.slotId===row.identity.slotId);
                 const finalSlotRow=slotRows.at(-1)?.id===row.id;
                 const supplemental=slotRows.find(r=>r.manualSupplementalSet===true);
                 const canReviewSupplemental=!!issued&&['hypertrophy_isolation','hypertrophy_compound'].includes(issued.role)&&!issued.livePolicy&&!issued.technique&&!issued.amplifierHold&&!issued.amplifierReentry&&!issued.manualEffort&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&!issued.legacyAdvancedIssuance&&!issued.liveAddition&&!active.executionGroups?.length&&!active.issuance.shortSession&&!active.issuance.temporarySession&&!active.issuance.interruptionReturn&&!active.rows.some(r=>r.manualSupplementalSet||r.kind==='extension')&&slotRows.filter(r=>r.kind==='working').every(r=>r.status==='performed'&&r.target.owner==='prescription'&&!r.actual?.pain&&!r.actual?.interrupted&&!r.actual?.nonComparable&&!r.actual?.techniqueBreakdown)&&!!warmupStock?.loads?.length;
-                const pairAvailable=firstSlot&&!focusMode&&['add','add_superset','remove'].some(action=>reviewLiveSequence(active,{slotId:row.identity.slotId,action},EXERCISES).status==='live_sequence_review');
+                const pairAvailable=!freestyleActive&&firstSlot&&!focusMode&&['add','add_superset','remove'].some(action=>reviewLiveSequence(active,{slotId:row.identity.slotId,action},EXERCISES).status==='live_sequence_review');
                 const finalWork=slotRows.filter(r=>r.kind==='working').at(-1);
                 const canReviewAmplifier=canReviewSupplemental&&!!finalWork&&finalWork.status==='performed'&&finalWork.actual?.rir!=null&&finalWork.actual.rir<=2&&active.timer?.sourceRowId===finalWork.id&&active.timer.startedAt===finalWork.completedAt&&!active.timer.control;
                 // Normal mode keeps other exact row drafts mounted but hidden from
@@ -5934,7 +6014,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 return h('div',{key:row.id,'data-workout-slot':row.identity.slotId,hidden:row.identity.slotId!==selectedWorkoutSlot,className:'wpb-rewrite-logger-item'},
                     firstSlot&&h(WorkoutExerciseHeading,{name:issued?.customCatalog?.entry.name??exerciseName(id),issued,active,slotId:row.identity.slotId,busy,
                         onHistory:()=>openInlineWorkoutHistory(row),
-                        onEquipment:pendingWorking&&!issued?.liveAddition?()=>openWorkoutEquipment(row.identity.slotId):null,
+                        onEquipment:!freestyleActive&&pendingWorking&&!issued?.liveAddition?()=>openWorkoutEquipment(row.identity.slotId):null,
                         onRoster:rosterChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_roster',rosterChange}))}),
                     firstSlot&&h(WorkoutExerciseContext,{exerciseId:id,issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&h(OriginalWorkoutTools,{disabled:busy,labeled:true,tools:[
@@ -5943,7 +6023,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         {k:'session-note',label:'Session note',shortLabel:'Session note',icon:Pencil,on:()=>openWorkoutNotes(active.workoutId)},
                         {k:'pain',label:'Pain check',icon:Activity,on:()=>changePage('Recovery')},
                         {k:'ss',label:'Superset',icon:Layers,active:!!active.executionGroups?.some(g=>g.kind==='superset'&&g.optionIds?.includes(row.identity.slotId)),disabled:!pairAvailable,unavailableReason:pairAvailable?undefined:'No eligible live pair change for this exercise; planned pairs remain protected',on:()=>setPairTool({workoutId:active.workoutId,slotId:row.identity.slotId})},
-                        {k:'equipment',label:'Switch equipment',shortLabel:'Equipment',icon:Dumbbell,hidden:!pendingWorking||issued?.liveAddition===true,on:()=>openWorkoutEquipment(row.identity.slotId)},
+                        {k:'equipment',label:'Switch equipment',shortLabel:'Equipment',icon:Dumbbell,hidden:freestyleActive||!pendingWorking||issued?.liveAddition===true,on:()=>openWorkoutEquipment(row.identity.slotId)},
                         {k:'progression',label:'Review workout coaching',shortLabel:'Coaching',icon:TrendingUp,hidden:!issued?.livePolicy||!pendingWorking,on:()=>loadWorkoutAdvice(row.identity.slotId)},
                         {k:'plates',label:'Plates',icon:Dumbbell,hidden:!pendingWorking||!(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)),on:()=>openCalculator('plates',pendingWorking)}
                     ]}),
@@ -5956,7 +6036,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text)))),
                     firstSlot&&issued?.liveAddition===true&&h('p',{'data-live-added-exercise':true},'Added for this workout · manual targets; original program unchanged.'),
-                    firstSlot&&issued&&!issued.liveAddition&&h(PrescriptionExplanation,{className:'wpb-rewrite-logger-guidance',exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
+                    firstSlot&&issued&&!issued.liveAddition&&!freestyleActive&&h(PrescriptionExplanation,{className:'wpb-rewrite-logger-guidance',exercise:issued,rows:active.rows.filter(r=>r.identity.slotId===row.identity.slotId)}),
                     firstSlot&&issued?.technique&&h('p',null,label(issued.technique.protocol.type)+' is optional after eligible final working set. Uses actual final working load.'),
                     firstSlot&&issued?.amplifierHold&&h('p',null,'Amplifier held: '+label(issued.amplifierHold.reason)),
                     firstSlot&&issued?.amplifierReentry&&h('p',null,'Amplifier reentry after verified tolerated straight-set exposures.'),
@@ -5969,11 +6049,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,
                         editBlocked:row.kind!=='extension'&&active.rows.some(r=>(r.kind==='extension'||r.manualSupplementalSet&&!row.manualSupplementalSet)&&r.identity.slotId===row.identity.slotId),
                         undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||!!row.manualRosterOmission||!row.manualSupplementalSet&&!!supplemental||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
-                        last:screen.view.previousActuals?.byRowId?.[row.id]??null,
-                        lastLimited:screen.view.previousActuals?.limited===true,actualStock:screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId],
-                        onPlate:(screen.view.actualEntryStock?.bySlotId?.[row.identity.slotId]?.plateInventory||(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)))?
+                        last:workoutView.previousActuals?.byRowId?.[row.id]??null,
+                        lastLimited:workoutView.previousActuals?.limited===true,actualStock:workoutView.actualEntryStock?.bySlotId?.[row.identity.slotId],
+                        onPlate:(workoutView.actualEntryStock?.bySlotId?.[row.identity.slotId]?.plateInventory||(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)))?
                             (row,load)=>openCalculator('plates',row,load):null}),
-                    !focusMode&&finalSlotRow&&h('div',{className:'wpb-m3-supplemental-actions','data-supplemental-slot':row.identity.slotId},
+                    !freestyleActive&&!focusMode&&finalSlotRow&&h('div',{className:'wpb-m3-supplemental-actions','data-supplemental-slot':row.identity.slotId},
                         supplemental?.status==='pending'?action('Remove added set',()=>removeSupplementalSet(supplemental.id),busy,'text',{'data-remove-live-set':supplemental.id}):
                             !supplemental&&action('+ Add set',()=>openSupplementalSet(row.identity.slotId),busy||!canReviewSupplemental,'text',{'data-add-live-set':row.identity.slotId,title:canReviewSupplemental?'Review one additional working set':'Available after eligible ordinary working sets are logged and stock is verified'}),
                         !supplemental&&action('+ Drop',()=>openManualAmplifier(row.identity.slotId,'drop_set'),busy||!canReviewAmplifier,'text',{'data-manual-amplifier':'drop_set',title:'Review drop set after the final eligible working set'}),
@@ -5991,11 +6071,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             h('p',null,'This additional set is only for today. The saved program and prescribed progression sets are unchanged.'),
                             action('Add reviewed set',acceptSupplementalSet,busy,'primary'),action('Cancel added set',()=>setSupplementalSetReview(null),busy,'text'))));
             })),
-                !focusMode&&action('Add exercise',openLiveAddition,busy,'tonal',{'data-live-addition-open':true}),
+                !freestyleActive&&!focusMode&&action('Add exercise',openLiveAddition,busy,'tonal',{'data-live-addition-open':true}),
                 !focusMode&&workoutAddition?.workspaceRevision===screen.workspaceRevision&&workoutAddition.workoutRevision===active.revision&&
                     h(LiveAdditionPanel,{key:'addition:'+active.workoutId+':'+active.revision,dashboard:workoutAddition,review:workoutAdditionReview,busy,
                         onReview:reviewLiveAddition,onAccept:acceptLiveAddition,onCancel:()=>setWorkoutAdditionReview(null),onClose:()=>{setWorkoutAddition(null);setWorkoutAdditionReview(null);}}),
-                !focusMode&&railRows.length>1&&pairTool?.workoutId!==active.workoutId&&h(LiveSequenceEditor,{key:'sequence:'+active.workoutId,active,railRows,busy,
+                !freestyleActive&&!focusMode&&railRows.length>1&&pairTool?.workoutId!==active.workoutId&&h(LiveSequenceEditor,{key:'sequence:'+active.workoutId,active,railRows,busy,
                     onApply:sequenceChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_sequence',sequenceChange}))}),
                 !focusMode&&railRows.length>1&&h(LiveRosterEditor,{key:'roster:'+active.workoutId,active,railRows,busy,
                     onApply:rosterChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_roster',rosterChange}))})),

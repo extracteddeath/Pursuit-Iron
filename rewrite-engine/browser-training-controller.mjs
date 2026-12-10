@@ -41,7 +41,7 @@ import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
+import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
     reviewFinishedReceiptRepair,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier} from './scheduled-workout.mjs';
 
@@ -57,7 +57,7 @@ function actualEntryStock(w,active){
         if(!ex||!switches)continue;
         let stock=switches.at(-1)?.review?.inventory;
         if(!switches.length){
-            stock=ex.liveAddition===true?ex.inventory:ex.livePolicy?.inventory??ex.technique?.inventory??ex.percentageInventory;
+            stock=active.issuance.freestyle?.inventory.find(x=>x.slotId===slotId)?.inventory??(ex.liveAddition===true?ex.inventory:ex.livePolicy?.inventory??ex.technique?.inventory??ex.percentageInventory);
             if(!stock&&registry.status==='gym_registry_ready'){
                 const gym=registry.registry.gyms.find(g=>g.id===row.identity.gymId&&g.active);
                 const movement=gym?.movements.find(m=>m.exerciseId===row.identity.exerciseId);
@@ -377,7 +377,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         const session=week?.sessions.find(s=>s.dayId===calendar.next?.dayId);
         if(calendar.next&&(!week||!session))return refused('NEXT_SESSION_PROJECTION_UNRESOLVED');
         let active=null;
-        if(w.activeWorkout){
+        if(w.activeWorkout&&!w.activeWorkout.issuance?.freestyle){
             const replay=restoreWorkout(w.activeWorkout);
             if(replay.status!=='session_ready')return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
             active=replay.state;
@@ -392,7 +392,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
                 phase:week.phase,session:clone(session)}:null,
             activeWorkout:active?clone(active):null,
-            canStart:!active&&calendar.issueEligible,
+            canStart:!w.activeWorkout&&calendar.issueEligible,
             canResume:!!active};
     }
     async function readView(request){return projectView(await store.read(),clone(request));}
@@ -403,10 +403,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         clockView=null;
         const w=await store.read();
         const activeId=w.activeWorkout?.issuance?.planId;
+        let freestyleView=null;
+        if(w.activeWorkout?.issuance?.freestyle){
+            const r=restoreWorkout(w.activeWorkout);
+            if(r.status!=='session_ready'||JSON.stringify(r.state)!==JSON.stringify(w.activeWorkout))return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+            const active=r.state;
+            freestyleView={activeWorkout:clone(active),pinnedNotes:readPinnedWorkoutNotes(w,[...new Set(active.rows.map(r=>r.identity.exerciseId))]),previousActuals:previousWorkoutActuals(w,active),actualEntryStock:actualEntryStock(w,active)};
+            clockView={workspaceRevision:w.revision,state:clone(active),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
+        }
         const validId=id=>w.plans.some(p=>p.id===id)?id:null;
         const requested=activeId??validId(planId)??validId(w.selectedTrainingPlanId)??
             validId(w.legacyLibraryMaterialization?.selectedPlanId)??(w.plans.length===1?w.plans[0].id:null);
-        const personalExerciseOptions=activeId?[]:(liveCustomExerciseSnapshots(w)??[]).filter(s=>s.entry.flags?.compound===false&&
+        const personalExerciseOptions=w.activeWorkout?[]:(liveCustomExerciseSnapshots(w)??[]).filter(s=>s.entry.flags?.compound===false&&
             reviewGymBinding(w,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id}).status==='gym_binding_ready');
         const profile=trainingProfileIndex(w.profileEvents);
         // Read-only discovery projection, not a construction catalog.
@@ -422,13 +430,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             mode:trainingModeView(p)}));
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups};
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
         return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,
-            selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,
+            selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,...(freestyleView?{freestyleView}:{}),
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
             workoutClockAnchor:w.workoutClockAnchor?clone(w.workoutClockAnchor):null};
@@ -438,6 +446,38 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
     return Object.freeze({
         readView,
         readTrainingScreen,
+        async readFreestyleDashboard(){
+            const w=await store.read(),r=readFreestyleRoutines(w);
+            if(r.status!=='freestyle_routines_ready')return r;
+            const registry=readGymRegistry(w),{EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const options=[];
+            if(registry.status==='gym_registry_ready')for(const gym of registry.registry.gyms.filter(g=>g.active)){
+                for(const m of gym.movements){
+                    const ex=EXERCISES.find(e=>e.id===m.exerciseId);
+                    if(!ex||ex.flags?.bodyweight===true||typeof ex.flags?.compound!=='boolean')continue;
+                    for(const v of m.variants.filter(v=>v.active))for(const attachmentId of v.attachments){
+                        const identity={exerciseId:ex.id,slotId:'freestyle-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId};
+                        const b=reviewGymBinding(w,identity),stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
+                        if(stock?.status!=='inventory_ready'||!stock.loads.some(n=>n>0))continue;
+                        options.push({exerciseId:ex.id,gymId:gym.id,equipmentInstanceId:v.id,attachmentId,unit:stock.unit,
+                            loads:stock.loads.filter(n=>n>0).map(n=>n/100),name:ex.name,gymLabel:gym.label,equipmentLabel:v.label});
+                    }
+                }
+            }
+            const sources=[];
+            if(!w.activeWorkout)for(const s of [...(w.finishedWorkouts??[])].reverse()){
+                if(!s.issuance?.freestyle||reviewFinishedReceiptRepair(w,s.workoutId).status!=='receipt_repair_not_needed')continue;
+                const candidate=reviewFreestyleRoutine(s,'Routine');
+                if(candidate.status==='freestyle_routine_review')sources.push({workoutId:s.workoutId,revision:s.revision,finishedAt:s.finishedAt,
+                    exerciseCount:candidate.choices.length,workingSets:candidate.choices.reduce((n,x)=>n+x.targets.length,0)});
+            }
+            return {...r,options,sources,activeWorkout:!!w.activeWorkout};
+        },
+        async reviewFreestyleStart(request){return reviewFreestyleIssuance(await store.read(),clone(request));},
+        async reviewSavedFreestyleStart(request){return reviewSavedFreestyleIssuance(await store.read(),clone(request));},
+        async startFreestyle(command){return commitScheduledTraining(store,clone(command),'freestyle_start');},
+        async reviewFreestyleRoutineChange(request){return reviewFreestyleRoutineChange(await store.read(),clone(request));},
+        async saveFreestyleRoutine(command){return commitScheduledTraining(store,clone(command),'freestyle_routine');},
         async readNativeWaveOptions({workspaceRevision,planId}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||!plan||w.activeWorkout)return refused('NATIVE_WAVE_VIEW_STALE_OR_ACTIVE');
@@ -780,7 +820,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const customNames=new Map([...(s.issuance.exercises??[]),...(s.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]));
                 const performed=[...new Map(s.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual).map(r=>[r.identity.exerciseId,{id:r.identity.exerciseId,recordedName:customNames.get(r.identity.slotId)??null}])).values()];
                 const date=Object.fromEntries(formatter.formatToParts(s.finishedAt).map(p=>[p.type,p.value]));
-                workouts.push({workoutId:s.workoutId,dayId:s.issuance.dayId,planId:s.issuance.planId,planName:plan?.preferences?.name??plan?.name??s.issuance.planId,
+                workouts.push({workoutId:s.workoutId,dayId:s.issuance.freestyle?'Freestyle':s.issuance.dayId,planId:s.issuance.planId,planName:s.issuance.freestyle?'Freestyle':plan?.preferences?.name??plan?.name??s.issuance.planId,
                     finishedAt:s.finishedAt,date:date.year+'-'+date.month+'-'+date.day,performed});
             }
             return {status:'workout_search_ready',workspaceRevision:w.revision,workouts,total:snapshots.length,complete:workouts.length===snapshots.length};
@@ -850,7 +890,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     return refused('FINISHED_WORKOUT_REPLAY_REQUIRED');
                 const state=r.state;
                 workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,
-                    planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,
+                    planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,...(state.issuance.freestyle?{freestyle:true}:{}),
                     completedDate:civil(state.finishedAt),rows:clone(state.rows),
                     equipmentLabelsByRowId:Object.fromEntries(state.rows.map(row=>[row.id,historyEquipmentLabels(registry,row.identity)])),
                     customExerciseNames:Object.fromEntries([...(state.issuance.exercises??[]),...(state.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]))});

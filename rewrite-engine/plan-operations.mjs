@@ -1588,6 +1588,11 @@ async function reviewFutureIntentBoundary(workspace,request,source){
         ...(hasPairs?{pairedEvidenceWeekIds:pairEvidenceWeeks.map(w=>w.id),pairedGroups:appended[0].sessions.flatMap(s=>(s.executionGroups??[]).map(g=>({dayId:s.dayId,id:g.id,kind:g.kind,optionIds:[...g.optionIds],schedule:structuredClone(g.schedule??null),members:g.optionIds.map(id=>{const row=s.exercises.find(x=>x.slotId===id);return {slotId:id,exerciseId:row.exerciseId,sets:row.sets,restSeconds:row.prescription.restSeconds};})})))}:{}),
         limits:structuredClone(limits),workingSets:appended[0].audit.workingSets,
         auditedDays:structuredClone(appended[0].audit.days),
+        // Bind the complete reviewed productive prescription and direct dose
+        // to the separate approval, not merely the weekly working-set count.
+        previousWorkingSets:exit.audit.workingSets,
+        directDose:appended[0].audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>({id:t.id,previous:exit.audit.ledgers.find(x=>x.id===t.id)?.actual??null,actual:t.actual,min:t.min,max:t.max})),
+        sessions:appended[0].sessions.map(s=>({dayId:s.dayId,intent:s.intent??null,exercises:s.exercises.map(row=>({slotId:row.slotId,exerciseId:row.exerciseId,sets:row.sets,prescription:structuredClone(row.prescription)}))})),
         ...(Object.keys(draft.proposed).some(futurePolicyField)?{reviewedPolicy:Object.fromEntries(Object.keys(draft.proposed).filter(futurePolicyField).map(k=>[k,structuredClone(futurePolicyValue(k,appended[0].constructionLimits.swapPolicy))]))}:{})};
     return envelopeReview(workspace,request,source,next,proposal.diff,null,{
         ...proposal.transition,futureIntentBoundaryRequest:structuredClone(request),

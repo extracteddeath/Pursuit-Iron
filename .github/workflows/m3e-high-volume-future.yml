@@ -1,0 +1,27 @@
+name: M3E high-volume future intent
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/high-volume-future-browser-pilot.mjs'
+      - '.github/workflows/m3e-high-volume-future.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-high-volume-future-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  mounted-high-volume-future:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_HIGH_VOLUME_FUTURE_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

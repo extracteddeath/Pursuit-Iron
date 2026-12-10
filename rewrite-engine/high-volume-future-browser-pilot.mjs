@@ -1,0 +1,78 @@
+// Isolated actual high-volume future approval; no synthetic workout evidence.
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {createHighVolumeOrdinaryPlan,completeHighVolumeOrdinaryWorkout,highVolumeOrdinaryDates} from './high-volume-ordinary-fixture.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint,reviewRenewedOrdinaryReconstruction} from './plan-operations.mjs';
+import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
+import {createAppStorageOwnership} from '../modules/app-storage-ownership.js';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {RewriteTrainingScreen} from './browser-training-view.mjs';
+import {navigateTrainingPage} from './browser-ui-navigation-pilot.mjs';
+import {createElement} from 'react';
+import {createRoot} from 'react-dom/client';
+const check=(v,m)=>{if(!v)throw Error(m);};
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+export async function runHighVolumeFutureBrowserPilot(){
+    const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+    const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+    let store,root,host,serial=0;
+    const persist=async(before,next)=>check(await store.compareAndSwap({revision:before.revision,fingerprint:await fingerprint(before)},next),'high-volume future CAS');
+    const wait=async(predicate,message)=>{const end=performance.now()+45000;while(performance.now()<end){const result=predicate();if(result)return result;await new Promise(r=>setTimeout(r,25));}throw Error(message+' '+host?.textContent.slice(0,4500));};
+    const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
+    const settled=()=>host?.querySelector('main')?.getAttribute('aria-busy')==='false';
+    const click=async title=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled),title)).click();
+    const asOf=Date.parse(highVolumeOrdinaryDates[10]+'T12:00Z'),limits={minutes:105,maxVisits:7};
+    const roster=w=>w.sessions.map(s=>[s.dayId,s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets,e.prescription.reps,e.prescription.restSeconds])]);
+    const dose=w=>w.audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>a[0].localeCompare(b[0]));
+    try{
+        store=await open();check(await store.initializeEmpty({accepted:true}),'fresh high-volume future workspace');
+        let w=await createHighVolumeOrdinaryPlan(await store.read(),persist);
+        for(let i=0;i<10;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist);
+        const baseline=await store.read(),source=baseline.plans[0],prior=source.weeks.at(-1);
+        check(baseline.finishedWorkouts.length===10&&prior.audit.workingSets===120,'actual productive predecessor');
+        const base={operation:'configure_future_intent',sourcePlanId:source.id,expectedWorkspaceRevision:baseline.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion};
+        const tooShort=await reviewPlanOperation(baseline,{...base,futureIntent:{action:'save_draft',minutes:40}});
+        check(tooShort.status==='operation_review','review severe limit draft');
+        const ts=await applyPlanOperation(baseline,tooShort,{accepted:true,fingerprint:tooShort.approvalFingerprint});check(ts.status==='operation_applied_for_persistence','isolated draft');
+        const tp=ts.workspace.plans[0];
+        const refusal=await reviewPlanOperation(ts.workspace,{operation:'advance_future_intent',sourcePlanId:tp.id,expectedWorkspaceRevision:ts.workspace.revision,expectedPlanRevision:tp.revision,targetPolicyVersion:tp.policyVersion,blockId:'too-short-future',asOf});
+        check(refusal.status!=='operation_review'&&same(baseline,await store.read()),'severe cap refuses without reducing dose');
+        const ui=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>highVolumeOrdinaryDates[10],clock:()=>({wallMs:asOf,timebaseId:'high-volume-future',elapsedMs:0}),newId:()=> 'high-future-'+(++serial)});
+        host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
+        await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
+        await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual Coach boundary');
+        const editor=await wait(()=>host.querySelector('[data-future-intent-editor]'),'future editor');
+        for(const [k,val] of Object.entries(limits)){const field=editor.querySelector('[name="'+k+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,String(val));field.dispatchEvent(new Event('input',{bubbles:true}));}
+        await click('Review future preferences');await wait(()=>settled()&&host.querySelector('[data-future-intent-draft-review]'),'actual draft review');check(same(baseline,await store.read()),'preview read only');
+        await click('Apply reviewed settings');await wait(()=>settled()&&host.querySelector('[data-coach-boundary-draft]'),'actual saved draft');
+        const staged=await store.read();check(same(staged.plans[0].futureBlockIntent.proposed,limits)&&same(staged.plans[0].weeks,source.weeks),'exact draft and immutable prior');
+        const review=async()=>{
+            await click('Review future training limits');const panel=await wait(()=>settled()&&host.querySelector('[data-future-intent-consent]'),'actual future approval');
+            const days=[...panel.querySelectorAll('[data-future-reviewed-day]')],rows=[...panel.querySelectorAll('[data-future-reviewed-exercise]')],direct=[...panel.querySelectorAll('[data-future-direct-dose]')],expected=prior.audit.ledgers.filter(t=>t.id.startsWith('direct.'));
+            check(panel.querySelector('[data-future-dose-total]')?.textContent==='120 → 120 weekly working sets'&&days.length===5&&rows.length===30&&direct.length===expected.length,'complete exact disclosure counts');
+            check(days.every(n=>Number(n.dataset.maximumSeconds)===6300&&Number(n.dataset.maxVisits)===7&&Number(n.dataset.visits)===6&&Number(n.dataset.auditedSeconds)<=6300),'exact reviewed daily capacity');
+            check(expected.every(t=>direct.some(n=>n.dataset.futureDirectDose===t.id&&Number(n.dataset.previousMilliSets)===t.actual&&Number(n.dataset.proposedMilliSets)===t.actual)),'exact direct muscle volume');
+            check(prior.sessions.every(s=>s.exercises.every(e=>rows.some(n=>n.dataset.futureReviewedExercise===e.slotId&&n.dataset.exerciseId===e.exerciseId&&Number(n.dataset.workingSets)===e.sets&&Number(n.dataset.restSeconds)===e.prescription.restSeconds&&Number.isFinite(Number(n.dataset.rir))))),'exact exercise disclosure');
+            check(same(staged,await store.read()),'read only consent');return panel;
+        };
+        await review();await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'cancel future approval');check(same(staged,await store.read()),'cancel immutable');
+        const panel=await review(),ack=panel.querySelector('input[type="checkbox"]');check(!ack.checked,'unchecked consent');ack.click();await click('Apply reviewed future training');
+        await wait(()=>settled()&&!host.querySelector('[data-settings-review]')&&!host.querySelector('[data-saved-future-intent]'),'approved future training');
+        const approved=await store.read(),plan=approved.plans[0],last=plan.weeks.at(-1);
+        check(same(plan.weeks.map(w=>w.audit.workingSets),[120,120,120])&&same(roster(last),roster(prior))&&same(dose(last),dose(prior))&&same(plan.weeks.slice(0,-1),source.weeks)&&same(approved.finishedWorkouts,baseline.finishedWorkouts)&&same(approved.coachingReceipts,baseline.coachingReceipts)&&same(last.futureIntentDecision.evidenceWeekIds,source.weeks.map(w=>w.id)),'actual high-volume append and immutable history');
+        await navigateTrainingPage(host,'Program');
+        const select=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'eligible suffix');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(select,last.id);select.dispatchEvent(new Event('change',{bubbles:true}));await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact suffix');
+        for(const operation of ['Optimize','Refresh']){
+            const result=await ui.reviewReconstruction({workspaceRevision:approved.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
+            check(result.status==='operation_unchanged'&&result.evidence?.futureIntentDecisionReplayed&&result.evidence.workingSets===120&&same(result.evidence.appliedLimits,limits),'actual exact high-volume reconstruction '+JSON.stringify(result));
+            await click(operation);await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed 120 working sets')),'mounted '+operation);check(same(approved,await store.read()),'reconstruction immutable');
+        }
+        const req={operation:'optimize',sourcePlanId:plan.id,expectedWorkspaceRevision:approved.revision,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,scopeWeekIds:[last.id]};
+        const missing=structuredClone(approved);missing.finishedWorkouts.pop();check((await reviewRenewedOrdinaryReconstruction(missing,req,EXERCISES)).status!=='operation_unchanged','missing actual refused');
+        unmount();store.close();store=await open();check(same(approved,await store.read()),'cold approved future week');
+        w=approved;for(let i=10;i<15;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist);
+        check(w.finishedWorkouts.length===15&&same(w.finishedWorkouts.slice(0,10),baseline.finishedWorkouts)&&same(w.coachingReceipts.slice(0,baseline.coachingReceipts.length),baseline.coachingReceipts),'actual five new workouts completed');
+        store.close();store=await open();check(same(w,await store.read()),'cold actual history');
+        return {actual:true,actualWorkouts:15,actualPredecessors:10,actualRenewedWorkouts:5,workingSets:[120,120,120],limits,exactRoster:true,exactDirectDose:true,disclosedDays:5,disclosedExercises:30,directDoseDisclosures:prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length,severeCapacityRefused:true,actualConsent:true,cancel:true,operations:['Optimize','Refresh'],missingActualRefused:true,historyUnchanged:true,coldReplay:true};
+    }finally{unmount();store?.close();owner.release();}
+}

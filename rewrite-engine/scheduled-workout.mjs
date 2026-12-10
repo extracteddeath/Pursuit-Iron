@@ -168,7 +168,7 @@ export function reviewFreestyleIssuance(workspace,request){
                 t.unit!==stock.unit||!stock.loads.includes(loadHundredths(t.load))||t.load<=0||
                 !int(t.reps,1,100)||!int(t.rir,0,10)||!int(t.restSeconds,0,900))
                 return fail('FREESTYLE_INVALID_TARGET_OR_STOCK');
-            targets.push({...structuredClone(t),kind:'working',owner:'manual'});
+            targets.push({load:t.load,reps:t.reps,rir:t.rir,restSeconds:t.restSeconds,unit:t.unit,kind:'working',owner:'manual'});
         }
         exercises.push({identity,unit:stock.unit,role:ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation',targets});
         inventory.push({slotId:q.slotId,inventory:structuredClone(b.binding.inventory)});

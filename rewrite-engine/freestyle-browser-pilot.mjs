@@ -111,7 +111,7 @@ export async function runFreestyleBrowserPilot(){
         await capture('freestyle-routines');
         await click('[data-freestyle-reuse]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'routine reuse review');await idle();
         await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'routine workout issued');await idle();
-        const repeated=await store.read();check(same(repeated.activeWorkout.issuance.exercises,started.activeWorkout.issuance.exercises),'exact routine reissuance');
+        const repeated=await store.read();check(same(repeated.activeWorkout.issuance.exercises,started.activeWorkout.issuance.exercises),'exact routine reissuance '+JSON.stringify({expected:started.activeWorkout.issuance.exercises,actual:repeated.activeWorkout.issuance.exercises}));
         await logOne();await logOne();await logOne();const twice=await finish();
         check(twice.finishedWorkouts.length===2&&same(twice.finishedWorkouts[0],complete.finishedWorkouts[0]),'both completed workouts preserved');
         const password='freestyle mounted backup passphrase',backup=await session.exportBackup({workspaceRevision:twice.revision,password});

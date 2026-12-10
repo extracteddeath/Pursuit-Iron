@@ -104,6 +104,12 @@ export async function runFreestyleBrowserPilot(){
         const total=await wait(()=>host.querySelector('[data-overview-working-sets]'),'Progress overview');
         check(total.dataset.overviewWorkingSets==='3'&&host.querySelector('[data-overview-reps]').dataset.overviewReps==='27','Progress exact unscheduled actuals');
         await prepareRecap(host.querySelector('[data-rewrite-recap="weekly-recap"]'),{index:1,text:'3 working sets · 27 reps'});
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='View logged muscle volume'&&!b.disabled),'open verified volume')).click();
+        const recovery=await wait(()=>host.querySelector('[data-muscle-recovery-evidence]'),'mounted recovery evidence');await idle();
+        const direct=[...recovery.querySelectorAll('[data-muscle-recovery-row]')];
+        check(direct.length>0&&direct.every(r=>r.dataset.recoverySets==='3'&&r.dataset.recoverySessions==='1'&&Number(r.dataset.recoveryLastCompleted)===complete.finishedWorkouts[0].finishedAt),'exact direct recovery exposure');
+        check(recovery.textContent.includes('not a recovery score')&&same(complete,await store.read()),'recovery disclosure and immutable actuals');
+        console.log('M3E_MUSCLE_RECOVERY_EVIDENCE',JSON.stringify({actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true}));
         await navigateTrainingPage(document,'Home');await idle();await click('[data-freestyle-open]');await idle();
         const sf=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'save completed routine');
         field(sf.querySelector('[data-freestyle-source]'),id);field(sf.elements.routineName,'Curl day');

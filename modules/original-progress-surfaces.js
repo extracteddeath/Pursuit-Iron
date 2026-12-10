@@ -24,6 +24,16 @@ export function OriginalLoggedVolume({model,label}){
         _jsx(UiSectionTitle,{children:'Volume · last 7 days'}),
         _jsx('p',{className:'wpb-volume-help',children:model.workingSets+' performed working sets across '+model.workouts+' verified workouts.'}),
         _jsx('p',{className:'wpb-volume-help',children:(model.partial?'Archived or unmatched training is excluded. These are verified totals only. ':'')+'Direct sets and estimated muscle credits are separate; overlapping muscle totals are not additive. Filters do not change the period totals or meter scale.'}),
+        _jsxs('section',{'aria-label':'Muscle recovery evidence','data-muscle-recovery-evidence':true,children:[
+            _jsx(UiSectionTitle,{children:'Muscle recovery evidence'}),
+            _jsx('p',{className:'wpb-volume-help',children:'Direct working sets and time since the last verified workout completion within the last 7 days. This is training history, not a recovery score or a recommendation to train.'}),
+            model.partial&&_jsx('p',{className:'wpb-volume-help',children:'Archived or unmatched activity may change the picture.'}),
+            !(model.recovery?.length)&&_jsx('p',{children:'No verified direct muscle work in this period.'}),
+            ...(model.recovery??[]).slice().sort((a,b)=>a.hoursSinceCompletion-b.hoursSinceCompletion||label(a.name).localeCompare(label(b.name))).map(r=>_jsxs('div',{'data-muscle-recovery-row':r.id,'data-recovery-sets':r.sets,'data-recovery-sessions':r.sessions,'data-recovery-last-completed':r.lastCompletedAt,children:[
+                _jsx('strong',{children:label(r.name)}),
+                _jsx('p',{className:'wpb-volume-help',children:r.sets+' direct sets · '+r.sessions+' '+(r.sessions===1?'workout':'workouts')+' · '+(r.hoursSinceCompletion===0?'Less than 1 hour':r.hoursSinceCompletion+' hours')+' since last completion'})
+            ]},r.id))
+        ]}),
         _jsxs('label',{children:['Muscle or region',_jsx(UiField,{type:'search',value:query,'data-volume-search':true,onChange:e=>setQuery(e.target.value)})]}),
         _jsxs('label',{children:['Volume measurement',_jsx(UiField,{as:'select',value:kind,'data-volume-measurement':true,onChange:e=>setKind(e.target.value),children:[
             _jsx('option',{value:'both',children:'Both, shown separately'}),_jsx('option',{value:'direct',children:'Direct sets only'}),_jsx('option',{value:'credited',children:'Estimated muscle credits only'})]})]}),

@@ -149,9 +149,26 @@ function loggedProgressVolume(w,catalog,asOf,coverage){
     const result=executablePredecessor({sessions},catalog,ids);
     if(result.status!=='predecessor_ready')return {status:'unavailable',reason:result.reason};
     const rows=result.predecessor.ledger.filter(r=>r.actual>0).map(r=>({id:r.id,name:r.id.split('.')[1],sets:r.actual/1000}));
+    // Recovery evidence is descriptive: count actual direct exposures and the
+    // last verified completion, not a prediction of physiological readiness.
+    const directIds=ids.filter(id=>id.startsWith('direct.')), exposure=new Map();
+    for(const [i,session] of sessions.entries()){
+        const dose=executablePredecessor({sessions:[session]},catalog,directIds);
+        if(dose.status!=='predecessor_ready')return {status:'unavailable',reason:dose.reason};
+        for(const row of dose.predecessor.ledger){
+            if(row.actual<=0)continue;
+            const prev=exposure.get(row.id);
+            exposure.set(row.id,{sessions:(prev?.sessions??0)+1,
+                lastCompletedAt:Math.max(prev?.lastCompletedAt??0,replayed[i].finishedAt)});
+        }
+    }
+    const recovery=rows.filter(r=>r.id.startsWith('direct.')).map(r=>{
+        const evidence=exposure.get(r.id);
+        return {...r,...evidence,hoursSinceCompletion:Math.floor((asOf-evidence.lastCompletedAt)/3600000)};
+    });
     return {status:'ready',workouts:recent.length,workingSets:result.predecessor.workingSets,
         partial:coverage.scope==='replay_history_only',direct:rows.filter(r=>r.id.startsWith('direct.')),
-        credited:rows.filter(r=>r.id.startsWith('fractional.'))};
+        credited:rows.filter(r=>r.id.startsWith('fractional.')),recovery};
 }
 // Display-only actuals. Never feed these into load selection. Match the
 // physical equipment and exact working-set position; do not merge sessions

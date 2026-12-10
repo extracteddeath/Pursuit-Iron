@@ -84,16 +84,18 @@ try{
             if(rolling){assert.equal(result.archivedWeeks,104);assert.equal(result.activeWeeks,2);}
             console.log(rolling?'M3E_ROLLING_NATIVE_RECOVERY_RECONSTRUCTION':'M3E_NATIVE_RECOVERY_RECONSTRUCTION',JSON.stringify(result));
         }finally{await context.close();}
-    }else if(process.env.PURSUIT_ROLLING_HISTORY_ONLY==='1'){
+    }else if(process.env.PURSUIT_ROLLING_HISTORY_ONLY==='1'||process.env.PURSUIT_ROLLING_FUTURE_ONLY==='1'){
+        const futureOnly=process.env.PURSUIT_ROLLING_FUTURE_ONLY==='1';
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-            const result=await page.evaluate(async()=>{const {runRollingMaintenanceBrowserPilot}=await import('/rewrite-engine/rolling-maintenance-browser-pilot.mjs');return runRollingMaintenanceBrowserPilot();});
+            const result=await page.evaluate(async futureOnly=>{const {runRollingMaintenanceBrowserPilot}=await import('/rewrite-engine/rolling-maintenance-browser-pilot.mjs');return runRollingMaintenanceBrowserPilot({futureOnly});},futureOnly);
             assert.equal(result.actual,true);assert.equal(result.actualWorkouts,106);
             assert.equal(result.archivedWeeks,104);assert.equal(result.activeWeeks,2);
             assert.equal(result.coldReplay,true);assert.deepEqual(result.operations,['Optimize','Refresh','Optimize','Refresh']);
-            console.log('M3E_ROLLING_NATIVE_MAINTENANCE',JSON.stringify(result));
+            if(futureOnly){assert.equal(result.actualConsent,true);assert.equal(result.reviews.length,2);assert.equal(result.tamperedLayoutRefused,true);assert.equal(result.missingActualRefused,true);}
+            console.log(futureOnly?'M3E_ROLLING_FUTURE_INTENT_RECONSTRUCTION':'M3E_ROLLING_NATIVE_MAINTENANCE',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_COACH_BOUNDARY_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();

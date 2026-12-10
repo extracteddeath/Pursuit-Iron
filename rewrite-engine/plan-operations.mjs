@@ -1243,10 +1243,12 @@ async function reviewNativePhaseReconstruction(workspace,request,source,catalog)
 // from its exact predecessor rather than mislabeling it ordinary renewal.
 async function reviewFutureIntentReconstruction(workspace,request,source,catalog){
     const refuse=detail=>fail('EXACT_FUTURE_INTENT_RECONSTRUCTION_REQUIRED',detail);
-    const last=source.weeks.at(-1),d=last?.futureIntentDecision,prefix=source.weeks.slice(0,-1);
+    const last=source.weeks.at(-1),d=last?.futureIntentDecision,prefix=planWeekHistory(source).slice(0,-1);
+    const rolling=d?.sourceActiveFirstWeekId!==undefined;
     if(!d||d.policyVersion!=='future-intent-decision-v1'||d.sourcePlanId!==source.id||
         source.revision!==request.expectedPlanRevision||request.targetPolicyVersion!==source.policyVersion||
-        source.revision!==d.sourcePlanRevision+1||source.archivedBlocks?.length||
+        source.revision!==d.sourcePlanRevision+1||!validContinuous(source.continuous)||
+        (!rolling&&source.archivedBlocks?.length)||
         source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||
         source.peakEvent||source.futureBlockIntent||!same(request.scopeWeekIds,[last.id])||
         last.status!=='planned'||last.weekInBlock!==1||!source.calendar||prefix.length<2||
@@ -1255,14 +1257,25 @@ async function reviewFutureIntentReconstruction(workspace,request,source,catalog
         !d.sourcePreferences||!d.sourceRecipe||!int(d.asOf,1,Number.MAX_SAFE_INTEGER)||
         !/^[a-f0-9]{64}$/.test(d.sourcePlanFingerprint??''))
         return refuse('EXACT_UNISSUED_FUTURE_BOUNDARY_REQUIRED');
-    const prior={...structuredClone(source),revision:d.sourcePlanRevision,weeks:structuredClone(prefix),
+    const activeStart=rolling?prefix.findIndex(w=>w.id===d.sourceActiveFirstWeekId):0;
+    if(activeStart<0||prefix.length-activeStart>ACTIVE_WEEK_LIMIT||prefix[activeStart]?.weekInBlock!==1||
+        (rolling&&typeof d.sourceHadArchivedBlocks!=='boolean')||(!rolling&&d.sourceHadArchivedBlocks!==undefined))
+        return refuse('EXACT_FUTURE_INTENT_HISTORY_LAYOUT_REQUIRED');
+    const prior={...structuredClone(source),revision:d.sourcePlanRevision,weeks:structuredClone(prefix.slice(activeStart)),
         preferences:structuredClone(d.sourcePreferences),constructionRecipe:structuredClone(d.sourceRecipe),futureBlockIntent:structuredClone(d.draft)};
+    if(rolling){
+        const oldArchives=(source.archivedBlocks??[]).filter(b=>b.weeks.at(-1).absoluteWeek<=activeStart);
+        if(d.sourceHadArchivedBlocks)prior.archivedBlocks=structuredClone(oldArchives);
+        else if(!oldArchives.length)delete prior.archivedBlocks;
+        else return refuse('EXACT_FUTURE_INTENT_HISTORY_LAYOUT_REQUIRED');
+    }
+    if(!same(planWeekHistory(prior),prefix))return refuse('EXACT_FUTURE_INTENT_HISTORY_LAYOUT_REQUIRED');
     prior.calendar.entries=prior.calendar.entries.filter(e=>e.weekId!==last.id);
     if(await fingerprint(prior)!==d.sourcePlanFingerprint)return refuse('FUTURE_INTENT_SOURCE_CHANGED');
     const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,prior,prefix.slice(-2));
     if(evidenceProblem)return refuse(evidenceProblem);
     const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
-    for(const w of source.weeks){
+    for(const w of planWeekHistory(source)){
         const audit=auditFixedSwapWeek(w,catalog);
         if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))
             return refuse({reason:'FUTURE_INTENT_AUDIT_MISMATCH',weekId:w.id});
@@ -1276,7 +1289,8 @@ async function reviewFutureIntentReconstruction(workspace,request,source,catalog
     return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,evidence:{
         kind:'renewed_ordinary_round_reconstructed',weekId:last.id,workingSets:last.audit.workingSets,
         completedPrefix:prefix.length,sourceWeekId:prefix.at(-1).id,actualPredecessorVerified:true,
-        evidenceWeeksVerified:d.evidenceWeekIds,futureIntentDecisionReplayed:true,appliedLimits:structuredClone(d.draft.proposed)}};
+        evidenceWeeksVerified:d.evidenceWeekIds,futureIntentDecisionReplayed:true,appliedLimits:structuredClone(d.draft.proposed),
+        ...(rolling?{rollingHistoryReplayed:true,archivedWeeksVerified:(source.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0),sourceActiveWeeks:prior.weeks.length}:{})}};
 }
 export async function reviewRenewedOrdinaryReconstruction(workspace,request,catalog){
     const refuse=detail=>fail('EXACT_RENEWED_ORDINARY_RECONSTRUCTION_REQUIRED',detail);
@@ -1519,17 +1533,19 @@ async function reviewFutureIntentBoundary(workspace,request,source){
     recipe.preferencesFingerprint=await fingerprint(next.preferences);
     next.constructionRecipe=recipe;
     delete next.futureBlockIntent;
-    // Preserve replay evidence for this exact ordinary, unarchived append.
-    // Legacy and unsupported specialized shapes retain their existing fences.
+    // Preserve exact source layout when a future approval crosses the rolling
+    // archive boundary. Legacy and unsupported specialized shapes stay fenced.
     const priorWeeks=planWeekHistory(source);
-    if(!source.archivedBlocks?.length&&!next.archivedBlocks?.length&&!source.customCatalogSnapshots&&
+    if(!source.customCatalogSnapshots&&
         !source.legacyContinuousRehearsal&&!source.legacyPercentageMigration&&!source.peakEvent&&source.calendar&&
         priorWeeks.length>=2&&priorWeeks.slice(-2).every(w=>w.phase===exit.phase)&&
         !await exactOrdinaryMaintenanceEvidence(workspace,source,priorWeeks.slice(-2))){
         next.weeks.at(-1).futureIntentDecision={policyVersion:'future-intent-decision-v1',sourcePlanId:source.id,
             sourcePlanRevision:source.revision,sourcePlanFingerprint:await fingerprint(source),asOf:request.asOf,
             evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),sourcePreferences:structuredClone(source.preferences),
-            sourceRecipe:structuredClone(source.constructionRecipe),draft:structuredClone(draft)};
+            sourceRecipe:structuredClone(source.constructionRecipe),draft:structuredClone(draft),
+            ...((source.archivedBlocks?.length||next.archivedBlocks?.length)?{sourceActiveFirstWeekId:source.weeks[0].id,
+                sourceHadArchivedBlocks:Object.hasOwn(source,'archivedBlocks')}:{})};
     }
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('INVALID_FUTURE_INTENT_RESULT');

@@ -6128,6 +6128,20 @@ export async function runBrowserAutoCoachPilot(){
                     sourceButton.click();
                     const history=await wait(()=>host.querySelector('[data-history-exact-workout]')?.dataset.historyExactWorkout===workoutId&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-history-workout="'+workoutId+'"]'),'mounted completion source History');
                     check(same([...history.querySelectorAll('[data-history-row]')].map(n=>n.dataset.historyRow),source.rows.map(r=>r.id))&&same(completed,await store.read()),'completion source retains all original rows and immutable records');
+                    const recap=history.querySelector('[data-rewrite-recap="workout-recap"]');
+                    check(recap&&summary.querySelector('[data-completion-recap-source]')?.dataset.completionRecapSource===workoutId,'completion recap links to verified source');
+                    recap.open=true;
+                    const actualRows=source.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual);
+                    check(recap.querySelector('[data-recap-line]').textContent===actualRows.length+' working sets · '+actualRows.reduce((n,r)=>n+r.actual.reps,0)+' reps','recap exact actual row totals');
+                    recap.querySelector('[data-recap-prepare]').click();
+                    const image=await wait(()=>recap.querySelector('[data-recap-download]'),'workout recap image');
+                    const png=await (await fetch(image.href)).blob();
+                    const bitmap=await createImageBitmap(png);check(png.type==='image/png'&&bitmap.width===1080&&bitmap.height>=900,'actual PNG workout image');bitmap.close();
+                    recap.querySelector('[data-recap-discard]').click();
+                    await wait(()=>!recap.querySelector('[data-recap-ready]'),'discard workout image');
+                    recap.open=false;
+                    check(same(completed,await store.read()),'workout recap leaves history immutable');
+                    console.log('M3E_WORKOUT_RECAP_IMAGE',JSON.stringify({actual:true,exactRows:true,png:true,discard:true,readOnly:true}));
                     if(i===1){
                         const matching=source.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual?.unit==='lb'&&JSON.stringify([r.identity.exerciseId,r.identity.gymId,r.identity.equipmentInstanceId,r.identity.attachmentId,r.actual.unit])===scope);
                         check(matching.length>0&&host.querySelector('[data-training-history]')?.dataset.historyAppliedEquipmentScope===scope&&same([...history.querySelectorAll('[data-history-matching-row]')].map(n=>n.dataset.historyMatchingRow),matching.map(r=>r.id)),'earned PR source highlights exact equipment sets');
@@ -6400,6 +6414,18 @@ export async function runBrowserAutoCoachPilot(){
                     Number(actualOverview.querySelector('[data-overview-reps]').dataset.overviewReps)===overview.week.totalReps,'weekly actual working sets and reps');
                 check(['lb','kg'].every(unit=>overview.week.loadVolumeByUnit[unit]===actualSets.filter(r=>r.actual.unit===unit).reduce((a,r)=>a+r.actual.load*r.actual.reps,0)&&Number(actualOverview.querySelector('[data-overview-volume-unit="'+unit+'"]').dataset.overviewVolume)===overview.week.loadVolumeByUnit[unit])&&same(after,await store.read()),'separate recorded units and immutable workspace');
                 check(Number(actualOverview.querySelector('[data-overview-duration-ms]').dataset.overviewDurationMs)===overview.week.durationMs&&Number(actualOverview.querySelector('[data-overview-improvement-count]').dataset.overviewImprovementCount)===overview.improvementCount,'exact timer and improvement projection');
+                const weeklyRecap=actualOverview.querySelector('[data-rewrite-recap="weekly-recap"]');
+                check(weeklyRecap,'actual weekly recap');
+                weeklyRecap.open=true;
+                const recapLines=[...weeklyRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent);
+                check(recapLines[0]===overview.week.workouts+' completed workouts'&&recapLines[1]===actualSets.length+' working sets · '+overview.week.totalReps+' reps','weekly recap uses verified totals');
+                weeklyRecap.querySelector('[data-recap-prepare]').click();
+                const recapDownload=await wait(()=>weeklyRecap.querySelector('[data-recap-download]'),'weekly recap image');
+                const recapPng=await (await fetch(recapDownload.href)).blob(),recapBitmap=await createImageBitmap(recapPng);
+                check(recapPng.type==='image/png'&&recapBitmap.width===1080&&recapBitmap.height>=900,'actual weekly PNG');recapBitmap.close();
+                weeklyRecap.querySelector('[data-recap-discard]').click();await wait(()=>!weeklyRecap.querySelector('[data-recap-ready]'),'discard weekly recap');weeklyRecap.open=false;
+                check(same(after,await store.read()),'weekly recap leaves workspace immutable');
+                console.log('M3E_WEEKLY_RECAP_IMAGE',JSON.stringify({actual:true,exactTotals:true,png:true,discard:true,readOnly:true}));
                 // Reproduce installed root, palette and styles before visual acceptance.
                 check(!document.getElementById('root'),'isolated overview root');
                 host.id='root';

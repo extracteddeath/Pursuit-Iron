@@ -1217,6 +1217,88 @@ function recordValue(metric,value,unit){
     return (count?value:value/100).toLocaleString(undefined,{maximumFractionDigits:2})+
         (count?'':metric.endsWith('Volume')?' '+unit+' × reps':' '+unit);
 }
+// Recap images use only the exact previewed presentation projection. No history
+// lookup, network call, prescription calculation, storage write or inferred PR.
+function RecapImage({kind,title,subtitle,lines,disclosure,busy}){
+    const [prepared,setPrepared]=useState(null),[notice,setNotice]=useState('');
+    const signature=JSON.stringify([kind,title,subtitle,lines,disclosure]);
+    const current=prepared?.signature===signature?prepared:null;
+    const prepare=()=>{
+        setPrepared(null);setNotice('');
+        try{
+            const C=THEMES[readPresentationTheme()].palette,canvas=document.createElement('canvas');
+            const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable');
+            const W=1080,pad=100,inner=W-2*pad;
+            const wrap=(value,size,weight=500)=>{
+                ctx.font=weight+' '+size+'px sans-serif';
+                const rows=[];let line='';
+                for(const word of String(value).split(/\s+/)){
+                    const next=line?line+' '+word:word;
+                    if(ctx.measureText(next).width<=inner){line=next;continue;}
+                    if(line)rows.push(line);line='';
+                    let part='';
+                    for(const char of word){
+                        if(ctx.measureText(part+char).width>inner&&part){rows.push(part);part='';}
+                        part+=char;
+                    }
+                    line=part;
+                }
+                if(line)rows.push(line);return rows;
+            };
+            const blocks=[{value:'PURSUIT IRON',size:30,weight:800,color:C.accentInk??C.accent,gap:30},
+                {value:title,size:62,weight:800,color:C.text,gap:24},
+                {value:subtitle,size:32,weight:500,color:C.muted,gap:45},
+                ...lines.map(value=>({value,size:38,weight:650,color:C.text,gap:22})),
+                {value:disclosure,size:27,weight:500,color:C.muted,gap:16}]
+                .map(b=>({...b,wrapped:wrap(b.value,b.size,b.weight)}));
+            const H=Math.max(900,200+blocks.reduce((n,b)=>n+b.wrapped.length*Math.ceil(b.size*1.35)+b.gap,0));
+            if(H>8192)throw Error('Image too tall');
+            canvas.width=W;canvas.height=H;ctx.fillStyle=C.bg;ctx.fillRect(0,0,W,H);
+            ctx.fillStyle=C.card;ctx.fillRect(48,48,W-96,H-96);ctx.fillStyle=C.accent;ctx.fillRect(48,48,W-96,14);
+            ctx.textBaseline='top';let y=100;
+            for(const b of blocks){ctx.font=b.weight+' '+b.size+'px sans-serif';ctx.fillStyle=b.color??C.text;
+                for(const line of b.wrapped){ctx.fillText(line,pad,y);y+=Math.ceil(b.size*1.35);}y+=b.gap;}
+            const url=canvas.toDataURL('image/png');if(!url.startsWith('data:image/png;base64,'))throw Error('PNG unavailable');
+            setPrepared({signature,url});
+        }catch{setNotice('Could not prepare the image. No training data was changed.');}
+    };
+    const filename='pursuit-iron-'+kind+'.png';
+    let shareFile=null;
+    if(current&&typeof File==='function'&&typeof navigator.canShare==='function'){
+        try{const candidate=new File([Uint8Array.from(atob(current.url.split(',')[1]),c=>c.charCodeAt(0))],filename,{type:'image/png'});
+            if(navigator.canShare({files:[candidate]}))shareFile=candidate;}catch{/* Download remains available. */}
+    }
+    return h('details',{'data-rewrite-recap':kind},
+        h('summary',null,kind==='weekly-recap'?'Share weekly recap':'Share workout recap'),
+        h('p',{className:'wpb-rewrite-support'},'Review the exact information below before sharing. No notes, profile, gym identifiers or workout IDs are included. Nothing is uploaded automatically.'),
+        h('div',{'data-recap-preview':true},h('strong',null,title),h('p',null,subtitle),
+            h('ul',null,lines.map((line,i)=>h('li',{key:i,'data-recap-line':true},line))),h('p',null,disclosure)),
+        action('Prepare recap image',prepare,busy,'tonal',{'data-recap-prepare':true}),
+        current&&h('div',{'data-recap-ready':true},
+            h('img',{src:current.url,alt:'Prepared '+title+' image',style:{width:'100%',height:'auto',maxWidth:320}}),
+            h(UiAction,{as:'a',variant:'primary',href:current.url,download:filename,'data-recap-download':true},'Download image'),
+            shareFile&&action('Share image',()=>{try{void navigator.share({files:[shareFile]}).catch(e=>{if(e.name!=='AbortError')setNotice('Sharing unavailable. Download the image instead.');});}catch{setNotice('Sharing unavailable. Download the image instead.');}},busy,'tonal'),
+            action('Discard image',()=>{setPrepared(null);setNotice('');},busy,'text',{'data-recap-discard':true})),
+        notice&&h('p',{role:'status'},notice));
+}
+function WorkoutRecapImage({workout,busy}){
+    const rows=workout.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual);
+    if(!rows.length)return null;
+    const total=rows.reduce((n,r)=>n+r.actual.reps,0),volumes={lb:0,kg:0},groups=new Map();
+    for(const r of rows){
+        const a=r.actual,k=JSON.stringify([r.identity.exerciseId,r.identity.gymId,r.identity.equipmentInstanceId,r.identity.attachmentId,a.unit]);
+        if(Object.hasOwn(volumes,a.unit))volumes[a.unit]+=a.load*a.reps;
+        const g=groups.get(k)??{name:workout.customExerciseNames?.[r.identity.slotId]??exerciseName(r.identity.exerciseId),sets:0,reps:0,top:a};
+        g.sets++;g.reps+=a.reps;if(a.load>g.top.load||a.load===g.top.load&&a.reps>g.top.reps)g.top=a;groups.set(k,g);
+    }
+    const entries=[...groups.values()],display=entries.slice(0,20);
+    const number=n=>n.toLocaleString(undefined,{maximumFractionDigits:2});
+    const lines=[rows.length+' working sets · '+total+' reps',...Object.entries(volumes).map(([unit,n])=>number(n)+' '+unit+' × reps'),
+        ...display.map(g=>g.name+' · '+g.sets+' sets · '+g.reps+' reps · heaviest recorded set '+g.top.load+' '+g.top.unit+' × '+g.top.reps),
+        ...(entries.length>display.length?[entries.length-display.length+' additional equipment groups not pictured; included in totals.']:[])];
+    return h(RecapImage,{kind:'workout-recap',title:'Workout complete',subtitle:new Date(workout.finishedAt).toISOString().slice(0,10)+' UTC',lines,busy,
+        disclosure:'Verified recorded working sets, including added working sets. Separate equipment groups and units; no PR or estimated strength claim. Warm-ups and technique extensions excluded.'});
+}
 function WorkoutCompletionSummary({performance,workoutId,busy,onHistory,onDismiss}){
     const notices=performance?.prNotifications;
     const groups=notices?.status==='pr_notifications_ready'?notices.notifications:[];
@@ -1224,6 +1306,7 @@ function WorkoutCompletionSummary({performance,workoutId,busy,onHistory,onDismis
     return h(UiCard,{className:'wpb-rewrite-card','data-workout-completion':true},
         h(UiSectionTitle,null,'Workout saved'),
         action('View saved workout',()=>onHistory(),busy||!workoutId,'tonal',{'data-workout-completion-history':workoutId}),
+        action('Share recap from saved workout',()=>onHistory(),busy||!workoutId,'text',{'data-completion-recap-source':workoutId}),
         groups.length>0&&h('h3',null,'New verified personal records'),
         groups.map(g=>{
             const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(g.scope);
@@ -1345,7 +1428,10 @@ function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume,onStrength
                 ...Object.entries(w.loadVolumeByUnit).map(([unit,value])=>h('div',{key:unit},h('dt',null,unit+' × reps'),h('dd',{'data-overview-volume-unit':unit,'data-overview-volume':value},n(value)))),
                 h('div',null,h('dt',null,'Recorded timer'),h('dd',{'data-overview-duration-ms':w.durationMs},Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m'))),
             w.incompleteDurations>0&&h('p',{className:'wpb-rewrite-support'},w.incompleteDurations+' workout timers have incomplete elapsed evidence; unmeasured time is excluded.'),
-            action('View logged muscle volume',onVolume,busy,'tonal'))),
+            action('View logged muscle volume',onVolume,busy,'tonal'),
+            w.workouts>0&&h(RecapImage,{kind:'weekly-recap',title:'Training recap',subtitle:m.from+' – '+m.through+' · '+m.timeZone,busy,
+                lines:[w.workouts+' completed workouts',w.workingSets+' working sets · '+w.totalReps+' reps',...Object.entries(w.loadVolumeByUnit).map(([unit,value])=>n(value)+' '+unit+' × reps'),Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m recorded timer',m.improvementCount+' improved metrics'],
+                disclosure:(m.partial?'Partial verified history; older or unmatched activity excluded. ':'Available verified history. ')+(w.incompleteDurations?'Incomplete timer evidence: unmeasured time excluded. ':'')+'Working sets only; units are not pooled.'}))),
         section('Consistency · last 4 weeks',h('div',null,
             h('p',{'data-overview-trained-days':m.trainedDays},m.trainedDays+' of 28 days with completed workouts'),
             h('p',{'data-overview-streak-weeks':m.streakWeeks},m.streakWeeks?m.streakWeeks+'-week '+(m.partial?'verified ':'')+'training streak':'No current '+(m.partial?'verified ':'')+'weekly training streak'),
@@ -2802,6 +2888,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy||locked),
                 !history.activeWorkout&&!review&&h(ReceiptRepairPanel,{key:w.workoutId+':'+history.workspaceRevision,workoutId:w.workoutId,result:receiptRepair,busy,locked,onReview:()=>onCheckReceipts(w.workoutId),onAccept:onApplyReceipts,onCancel:onCancelReceipts}),
                 !locked&&!history.activeWorkout&&h(WorkoutHistoryExport,{key:w.workoutId+':'+history.workspaceRevision,workout:w,revision:history.workspaceRevision,busy}),
+                !locked&&!history.activeWorkout&&h(WorkoutRecapImage,{key:'recap:'+w.workoutId+':'+history.workspaceRevision,workout:w,busy}),
                 applied.exerciseId&&w.rows.some(isMatchingRow)&&h('div',{className:'wpb-rewrite-history-match-summary','data-history-matching-summary':true},
                     h('p',{className:'wpb-rewrite-support'},'Recorded sets for the selected exercise. Select a set for its original workout details.'),
                     w.rows.filter(isMatchingRow).map(row=>h(UiAction,{key:row.id,variant:'tonal',className:'wpb-rewrite-history-set-summary',

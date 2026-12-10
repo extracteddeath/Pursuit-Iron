@@ -106,6 +106,10 @@ try{
                 assert.equal(h?.actual,true);assert.equal(h.matchingRows,3);assert.equal(h.allRows,18);
                 for(const field of ['exactIds','focus','specificSetFocus','exactActualSummary','nonoverlappingNavigation','opaqueChrome','measuredScrollClearance','rootStyles','readOnly'])assert.equal(h[field],true,field);
                 console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify(h));
+                const equipment=result.historyEquipmentContext;
+                for(const field of ['actual','exactCurrentLabels','exactRecordedIds','exactScope','wrongScopeRefused','mountedFilter','allRowsRetained','readOnly'])assert.equal(equipment?.[field],true,field);
+                if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-history-equipment-filter.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');}
+                console.log('M3E_HISTORY_EQUIPMENT_CONTEXT',JSON.stringify(equipment));
             }
             if(advancedTopology){assert.equal(result.advancedHighVolume,true);assert.equal(result.exactCapacityDisclosure,true);assert.equal(result.exactDirectDoseDisclosure,true);assert.ok(result.nextSets>=result.previousSets);}
             if(observedRecovery){assert.equal(result.specializedObservedRecovery.actualWorkouts,95);assert.equal(result.specializedObservedRecovery.actualRecoveryWorkouts,5);assert.equal(result.specializedObservedRecovery.actualRestorationWorkouts,5);assert.equal(result.specializedObservedRecovery.coldReplay,true);}

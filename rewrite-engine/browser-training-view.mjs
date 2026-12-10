@@ -2629,17 +2629,22 @@ function ReceiptRepairPanel({workoutId,result,busy,locked,onReview,onAccept,onCa
 function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onNotes,receiptRepair,onCheckReceipts,onApplyReceipts,onCancelReceipts}){
     const receiptPending=receiptRepair?.status==='receipt_repair_review';
     const locked=!!review||receiptPending;
-    const emptyFilter={from:'',to:'',planId:'',exerciseId:'',workoutId:''};
+    const emptyFilter={from:'',to:'',planId:'',exerciseId:'',workoutId:'',equipmentScope:''};
     const [draft,setDraft]=useState({...emptyFilter,...history.filter});
     const archiveProgramId=history.archive.programId??'';
     const applied={...emptyFilter,...history.filter};
     const invalid=!!(draft.from&&draft.to&&draft.from>draft.to);
     const changed=Object.keys(emptyFilter).some(key=>draft[key]!==applied[key]);
     const movements=[...(history.historyExercises??[])].sort((a,b)=>(a.recordedName??exerciseName(a.id)).localeCompare(b.recordedName??exerciseName(b.id))||a.id.localeCompare(b.id));
-    const update=(key,value)=>setDraft(old=>({...old,[key]:value}));
+    const update=(key,value)=>setDraft(old=>({...old,[key]:value,...(key==='exerciseId'?{equipmentScope:''}:{})}));
+    const scopeOptions=draft.exerciseId===applied.exerciseId?(history.historyEquipmentScopes??[]):[];
+    const scopeLabel=s=>(s.labels?.gymLabel??s.gymId)+' · '+(s.labels?.equipmentLabel??s.equipmentInstanceId)+
+        (s.attachmentId==='none'?'':' · '+s.attachmentId)+' · '+s.unit+
+        (s.labels&&!s.labels.gymActive?' · inactive gym':'')+(s.labels&&!s.labels.equipmentActive?' · retired':'');
     const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
         new Date(value).toLocaleString(): 'Date unavailable';
-    const isMatchingRow=row=>!!applied.exerciseId&&row.kind==='working'&&row.status==='performed'&&row.identity.exerciseId===applied.exerciseId;
+    const isMatchingRow=row=>!!applied.exerciseId&&row.kind==='working'&&row.status==='performed'&&!!row.actual&&row.identity.exerciseId===applied.exerciseId&&
+        (!applied.equipmentScope||JSON.stringify([row.identity.exerciseId,row.identity.gymId,row.identity.equipmentInstanceId,row.identity.attachmentId,row.actual.unit])===applied.equipmentScope);
     const equipmentContext=(workout,row)=>{
         const resolved=workout.equipmentLabelsByRowId?.[row.id];
         const identity=row.identity,raw=identity.gymId+' / '+identity.equipmentInstanceId+' / '+identity.attachmentId;
@@ -2678,10 +2683,14 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                     h('option',{value:''},'All programs'),(history.historyPlans??[]).map(p=>h('option',{key:p.id,value:p.id},p.name)))),
                 h('label',null,'Exercise performed',h(UiField,{as:'select',value:draft.exerciseId,disabled:busy||locked,'data-history-exercise-filter':true,onChange:e=>update('exerciseId',e.target.value)},
                     h('option',{value:''},'All exercises'),movements.map(m=>h('option',{key:m.id,value:m.id},m.recordedName??exerciseName(m.id))))),
+                draft.exerciseId&&draft.exerciseId===applied.exerciseId&&scopeOptions.length>0&&h('label',null,'Recorded equipment and unit',
+                    h(UiField,{as:'select',value:draft.equipmentScope,disabled:busy||locked,'data-history-equipment-filter':true,onChange:e=>update('equipmentScope',e.target.value)},
+                        h('option',{value:''},'All equipment and units'),scopeOptions.map(s=>h('option',{key:s.key,value:s.key},scopeLabel(s))))),
+                draft.exerciseId&&draft.exerciseId!==applied.exerciseId&&h('p',{className:'wpb-rewrite-support'},'Apply the exercise filter to choose its recorded equipment.'),
                 invalid&&h('p',{role:'status'},'The through date cannot precede the from date.'),
                 action('Apply history filters',undefined,busy||locked||invalid||!changed,'tonal',{type:'submit'}),
                 action('Clear history filters',()=>{setDraft(emptyFilter);onPage(0,history.archive.offset,emptyFilter);},busy||locked||(!changed&&!Object.values(applied).some(Boolean)),'text',{type:'button'}),
-                h('p',{className:'wpb-rewrite-support'},'Dates use '+(history.timeZone??'UTC')+'. Exercise filtering matches recorded performed working sets across equipment, and keeps all rows in each matching workout. Original archive records remain separate.')),
+                h('p',{className:'wpb-rewrite-support'},'Dates use '+(history.timeZone??'UTC')+'. Exercise filtering matches performed working sets. Optionally narrow by recorded gym, machine, attachment and unit. All rows in matching workouts are retained; original archive records remain separate.')),
             applied.workoutId&&h('div',{'data-history-exact-workout':applied.workoutId},
                 h('p',{className:'wpb-rewrite-support'},'Showing the exact selected workout.'),
                 action('Show all completed workouts',()=>{setDraft(emptyFilter);onPage(0,history.archive.offset,emptyFilter);},busy||locked,'text')),

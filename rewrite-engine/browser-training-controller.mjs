@@ -731,12 +731,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(archiveOffset)||archiveOffset<0||
                 !Number.isSafeInteger(limit)||limit<1||limit>50)return refused('INVALID_HISTORY_PAGE');
             if(typeof archiveProgramId!=='string'||archiveProgramId.length>160)return refused('INVALID_ARCHIVED_HISTORY_QUERY');
-            if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['from','to','planId','exerciseId','workoutId'].includes(k)))
+            if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['from','to','planId','exerciseId','workoutId','equipmentScope'].includes(k)))
                 return refused('INVALID_HISTORY_FILTER');
-            const {from='',to='',planId='',exerciseId='',workoutId=''}=filter;
+            const {from='',to='',planId='',exerciseId='',workoutId='',equipmentScope=''}=filter;
             if(typeof from!=='string'||typeof to!=='string'||typeof planId!=='string'||typeof exerciseId!=='string'||exerciseId.length>160||typeof workoutId!=='string'||workoutId.length>160||
                 from&&dayNumber(from)===null||to&&dayNumber(to)===null||from&&to&&from>to||
-                planId.length>160)return refused('INVALID_HISTORY_FILTER');
+                planId.length>160||typeof equipmentScope!=='string'||equipmentScope.length>1024||equipmentScope&&!exerciseId)return refused('INVALID_HISTORY_FILTER');
             let formatter;
             try{formatter=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'});}
             catch{return refused('INVALID_HISTORY_TIME_ZONE');}
@@ -758,24 +758,34 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             // today's catalog or archived legacy guesses. Like date/program
             // indexes, every returned workout is independently replayed below.
             const performed=s=>(s.rows??[]).filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual);
-            const movementIndex=new Map();
+            const gymRead=readGymRegistry(w),registry=gymRead.status==='gym_registry_ready'?gymRead.registry:null;
+            const movementIndex=new Map(),scopeIndex=new Map();
+            // Exact recorded identity and actual unit; never consult today's
+            // default machine or compare mixed units as a single scope.
+            const scopeKey=r=>JSON.stringify([r.identity.exerciseId,r.identity.gymId,r.identity.equipmentInstanceId,r.identity.attachmentId,r.actual.unit]);
             for(const s of ordered){
                 const names=new Map([...(s.issuance?.exercises??[]),...(s.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]));
                 for(const r of performed(s)){
                     const id=r.identity?.exerciseId;
                     if(typeof id==='string'&&!movementIndex.has(id))movementIndex.set(id,{id,...(names.has(r.identity.slotId)?{recordedName:names.get(r.identity.slotId)}:{})});
+                    if(typeof id==='string'){
+                        const key=scopeKey(r);
+                        if(!scopeIndex.has(key))scopeIndex.set(key,{key,exerciseId:id,gymId:r.identity.gymId,equipmentInstanceId:r.identity.equipmentInstanceId,
+                            attachmentId:r.identity.attachmentId,unit:r.actual.unit,labels:historyEquipmentLabels(registry,r.identity)});
+                    }
                 }
             }
             if(exerciseId&&!movementIndex.has(exerciseId))return refused('HISTORY_EXERCISE_UNAVAILABLE');
+            if(equipmentScope&&scopeIndex.get(equipmentScope)?.exerciseId!==exerciseId)return refused('HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE');
             const filtered=ordered.filter(s=>{
                 if(workoutId&&s.workoutId!==workoutId)return false;
                 if(planId&&s.issuance?.planId!==planId)return false;
-                if(exerciseId&&!performed(s).some(r=>r.identity?.exerciseId===exerciseId))return false;
+                if(exerciseId&&!performed(s).some(r=>r.identity?.exerciseId===exerciseId&&(!equipmentScope||scopeKey(r)===equipmentScope)))return false;
                 if(!from&&!to)return true;
                 const day=civil(s.finishedAt);
                 return day!==null&&(!from||day>=from)&&(!to||day<=to);
             });
-            const workouts=[],gymRead=readGymRegistry(w),registry=gymRead.status==='gym_registry_ready'?gymRead.registry:null;
+            const workouts=[];
             for(const snapshot of filtered.slice(offset,offset+limit)){
                 const r=restoreWorkout(snapshot);
                 if(r.status!=='session_ready'||r.state.status!=='finished'||JSON.stringify(r.state)!==JSON.stringify(snapshot))
@@ -791,7 +801,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(archive.status!=='archived_history_ready')return archive;
             return {status:'training_history_ready',workspaceRevision:w.revision,
                 workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,
-                filter:{from,to,planId,...(exerciseId?{exerciseId}:{}),...(workoutId?{workoutId}:{})},historyPlans,historyExercises:[...movementIndex.values()],timeZone:formatter.resolvedOptions().timeZone,
+                filter:{from,to,planId,...(exerciseId?{exerciseId}:{}),...(workoutId?{workoutId}:{}),...(equipmentScope?{equipmentScope}:{})},historyPlans,historyExercises:[...movementIndex.values()],
+                historyEquipmentScopes:exerciseId?[...scopeIndex.values()].filter(s=>s.exerciseId===exerciseId):[],timeZone:formatter.resolvedOptions().timeZone,
                 archive,activeWorkout:!!w.activeWorkout};
         },
         // Dry-run the same historical correction reducer that owns commit.

@@ -81,6 +81,8 @@ export async function runFreestyleBrowserPilot(){
         form.requestSubmit();await wait(()=>host.querySelector('[data-freestyle-draft]'),'authored draft');
         await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'start review');await idle();
         check(same(baseline,await store.read()),'review immutable');
+        const summary=host.querySelector('[data-freestyle-start-review] li')?.textContent??'';
+        check(summary.includes('3 sets')&&summary.includes('25 lb × 8 @ 2 RIR · 90s rest')&&summary.split('25 lb × 8').length===2,'compact identical targets without lost dose');
         await capture('freestyle-review');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'cancel review')).click();
         await wait(()=>!host.querySelector('[data-freestyle-start-review]')&&host.querySelector('[data-freestyle-draft]'),'retained draft');await idle();
@@ -109,7 +111,9 @@ export async function runFreestyleBrowserPilot(){
         const direct=[...recovery.querySelectorAll('[data-muscle-recovery-row]')];
         check(direct.length>0&&direct.every(r=>r.dataset.recoverySets==='3'&&r.dataset.recoverySessions==='1'&&Number(r.dataset.recoveryLastCompleted)===complete.finishedWorkouts[0].finishedAt),'exact direct recovery exposure');
         check(recovery.textContent.includes('not a recovery score')&&same(complete,await store.read()),'recovery disclosure and immutable actuals');
-        console.log('M3E_MUSCLE_RECOVERY_EVIDENCE',JSON.stringify({actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true}));
+        const firstRecovery=direct.map(r=>({id:r.dataset.muscleRecoveryRow,sets:Number(r.dataset.recoverySets)}));
+        check(firstRecovery.some(r=>r.id==='direct.biceps'&&r.sets===3),'exact first biceps exposure');
+        await capture('freestyle-recovery-single');
         await navigateTrainingPage(document,'Home');await idle();await click('[data-freestyle-open]');await idle();
         const sf=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'save completed routine');
         field(sf.querySelector('[data-freestyle-source]'),id);field(sf.elements.routineName,'Curl day');
@@ -163,6 +167,17 @@ export async function runFreestyleBrowserPilot(){
         const after=await store.read();
         check(same(after.finishedWorkouts,twice.finishedWorkouts)&&same(after.coachingReceipts,twice.coachingReceipts)&&after.plans.length===0,'restored exact history');
         check(same(old,[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')]),'original storage unchanged');
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true};
+        await navigateTrainingPage(document,'Progress');await idle();
+        await wait(()=>host.querySelector('[data-overview-working-sets]'),'restored Progress');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='View logged muscle volume'&&!b.disabled),'open restored volume')).click();
+        const restoredRecovery=await wait(()=>host.querySelector('[data-muscle-recovery-evidence]'),'restored recovery evidence');await idle();
+        const biceps=restoredRecovery.querySelector('[data-muscle-recovery-row="direct.biceps"]');
+        check(biceps&&biceps.dataset.recoverySets==='8'&&biceps.dataset.recoverySessions==='2'&&
+            Number(biceps.dataset.recoveryLastCompleted)===twice.finishedWorkouts[1].finishedAt,'exact two distinct direct exposures and latest completion');
+        check(restoredRecovery.textContent.includes('not a recovery score')&&same(after,await store.read()),'restored recovery read-only and uncertainty');
+        await capture('freestyle-recovery-restored');
+        const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
+            encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

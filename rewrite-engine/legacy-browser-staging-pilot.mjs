@@ -73,6 +73,10 @@ try{
             const result=await page.evaluate(async()=>{const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');return runFreestyleBrowserPilot();});
             for(const field of ['actual','noPlan','reviewCancel','clocked','originalLogger','coldResume','history','progress','recap','routineSave','routineReuse','routineRemove','encryptedRestore','immutableActuals','originalStorageUnchanged','liveAddition','liveAdditionColdReplay','liveAdditionRoutineSource'])assert.equal(result[field],true,field);
             assert.equal(result.completedWorkouts,2);assert.equal(result.workingSets,8);
+            const recovery=result.recoveryEvidence;
+            for(const field of ['actual','exactDirectSets','exactCompletion','distinctWorkouts','uncertainty','readOnly','encryptedColdReplay'])assert.equal(recovery?.[field],true,'recovery '+field);
+            assert.equal(recovery.firstDirectSets,3);assert.equal(recovery.restoredDirectSets,8);assert.equal(recovery.restoredWorkoutCount,2);
+            console.log('M3E_MUSCLE_RECOVERY_EVIDENCE',JSON.stringify(recovery));
             console.log('M3E_FREESTYLE_MOUNTED',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'){

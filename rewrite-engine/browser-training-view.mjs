@@ -116,7 +116,12 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
         setChoices(old=>[...old,{exerciseId,gymId,equipmentInstanceId,attachmentId,targets:Array.from({length:sets},()=>({load,reps,rir,restSeconds,unit}))}]);
         setSelected('');
     };
-    const rowText=q=>exerciseName(q.exerciseId)+' · '+q.targets.length+' sets · '+q.targets.map(t=>t.load+' '+t.unit+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s').join('; ');
+    const rowText=q=>{
+        const describe=t=>t.load+' '+t.unit+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s rest';
+        const descriptions=q.targets.map(describe),same=descriptions.every(v=>v===descriptions[0]);
+        return exerciseName(q.exerciseId)+' · '+q.targets.length+' '+(q.targets.length===1?'set':'sets')+' · '+
+            (same?descriptions[0]:descriptions.map((v,i)=>'Set '+(i+1)+': '+v).join('; '));
+    };
     const sourceEntry=sources.find(s=>s.workoutId===source);
     return h(UiCard,{className:'wpb-rewrite-card wpb-freestyle-panel','data-freestyle-panel':true},
         h(UiSectionTitle,null,'Freestyle'),

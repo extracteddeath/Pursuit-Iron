@@ -7784,12 +7784,30 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             await inspectStrength();(await wait(()=>button('Apply reviewed plan'),'approve strength phase')).click();
             await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','strength phase committed');
             const strengthSaved=await store.read(),ssp=strengthSaved.plans.find(x=>x.id===planId),strengthWeeks=ssp.weeks.slice(pbp.weeks.length);
-            check(strengthWeeks.length===3&&strengthWeeks[0].coachPhaseDecision?.nativeReplay&&
-                strengthWeeks.every((w,i)=>w.phase==='strength_accumulation'&&same(w.sessions,expectedStrength[i].sessions)&&same(w.audit,expectedStrength[i].audit)&&
-                    lifts.every(a=>w.sessions.find(s=>s.dayId===a.dayId)?.exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role)))&&
-                same(ssp.weeks.slice(0,pbp.weeks.length),pbp.weeks)&&same(ssp.constructionRecipe,pbp.constructionRecipe)&&
-                same(ssp.preferences.musclePriorities,pbp.preferences.musclePriorities)&&same(strengthSaved.finishedWorkouts,phaseBefore.finishedWorkouts)&&
-                same(strengthSaved.coachingReceipts,phaseBefore.coachingReceipts),'canonical specialized strength phase and protected actuals');
+            // Bind the independent reference to the actual reviewed block
+            // identity as well as the original immutable source. Strength
+            // prescriptions may contain block-scoped progression identifiers.
+            // Never normalize or discard any saved prescription fields.
+            const exactInputs=await deriveBrowserRenewalInputs(pbp,EXERCISES,strengthWeeks[0]?.blockId);
+            check(exactInputs.status==='renewal_inputs_ready','exact strength block reference inputs');
+            const exactReference=await reviewContinuousRenewal(phaseBefore,{planId,expectedWorkspaceRevision:phaseBefore.revision,
+                expectedPlanRevision:pbp.revision,targetPolicyVersion:pbp.policyVersion,asOf:Date.parse(dateAt(55)+'T12:00Z'),
+                templates:exactInputs.templates,recoveryConstraints:exactInputs.recoveryConstraints,restorationConstraints:exactInputs.restorationConstraints});
+            check(exactReference.status==='renewal_review_ready'&&exactReference.action==='review_next_phase','exact strength block reference '+JSON.stringify(exactReference).slice(0,2500));
+            const exactRound=exactReference.review.proposal.plan.weeks.slice(pbp.weeks.length);
+            const phaseChecks={threeWeeks:strengthWeeks.length===3,nativeReplay:!!strengthWeeks[0]?.coachPhaseDecision?.nativeReplay,
+                sameIndependentDose:same(strengthWeeks.map(w=>w.audit.workingSets),expectedStrength.map(w=>w.audit.workingSets)),
+                exactBlockReference:same(ssp,exactReference.review.proposal.plan),
+                weeks:strengthWeeks.map((w,i)=>({phase:w.phase==='strength_accumulation',sessions:same(w.sessions,exactRound[i]?.sessions),
+                    audit:same(w.audit,exactRound[i]?.audit),independentSessions:same(w.sessions,expectedStrength[i]?.sessions),
+                    anchors:lifts.map(a=>({lift:a.exerciseId,day:a.dayId,ok:w.sessions.find(s=>s.dayId===a.dayId)?.exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role)===true})),
+                    firstDifferentRow:w.sessions.flatMap(s=>s.exercises).find((e,j)=>!same(e,exactRound[i]?.sessions.flatMap(s=>s.exercises)[j]))?.slotId??null})),
+                prefix:same(ssp.weeks.slice(0,pbp.weeks.length),pbp.weeks),recipe:same(ssp.constructionRecipe,pbp.constructionRecipe),
+                priorities:same(ssp.preferences.musclePriorities,pbp.preferences.musclePriorities),actuals:same(strengthSaved.finishedWorkouts,phaseBefore.finishedWorkouts),
+                receipts:same(strengthSaved.coachingReceipts,phaseBefore.coachingReceipts)};
+            check(phaseChecks.threeWeeks&&phaseChecks.nativeReplay&&phaseChecks.sameIndependentDose&&phaseChecks.exactBlockReference&&
+                phaseChecks.weeks.every(w=>w.phase&&w.sessions&&w.audit&&w.anchors.every(a=>a.ok))&&phaseChecks.prefix&&phaseChecks.recipe&&phaseChecks.priorities&&phaseChecks.actuals&&phaseChecks.receipts,
+                'canonical specialized strength phase and protected actuals '+JSON.stringify(phaseChecks));
             await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
             const phaseScope=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'authored strength reconstruction scope');
             const strengthDoses=strengthWeeks.map(w=>w.audit.workingSets);

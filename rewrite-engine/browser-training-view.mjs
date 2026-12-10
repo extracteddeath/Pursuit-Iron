@@ -3028,7 +3028,7 @@ function FutureIntentConsent({review,busy,onApply}){
     const t=review.proposal.transition,consent=t.futureIntentConsent;
     return h('div',{'data-future-intent-consent':true},
         h('h3',null,'Approve future limits and actual training'),
-        h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(consent.draft.proposed).map(([key,n])=>h('div',{key},h('dt',null,futureFieldLabel[key]),h('dd',null,futureValueText(consent.draft.before[key])+' → '+futureValueText(n,k))))),
+        h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(consent.draft.proposed).map(([key,n])=>h('div',{key},h('dt',null,futureFieldLabel[key]),h('dd',null,futureValueText(consent.draft.before[key],key)+' → '+futureValueText(n,key))))),
         h('p',null,consent.workingSets+' audited working sets. Completed weeks are retained.'),
         h('label',null,h(UiField,{type:'checkbox',checked:accepted,disabled:busy,onChange:e=>setAccepted(e.target.checked)}),'I approve these future limits and the reviewed prescriptions.'),
         action('Apply reviewed future training',()=>onApply({futureIntentConsentFingerprint:t.futureIntentConsentFingerprint}),busy||!accepted,'primary'));
@@ -5209,7 +5209,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Save strategy only. No existing or future training is generated or changed by this approval.')):
             visibleSettings.proposal.operation==='configure_future_intent'?h('div',{'data-future-intent-draft-review':true},
                 h('p',null,visibleSettings.proposal.transition.proposed?'Save this draft only. No current prescription or renewal is changed.':'Discard the saved draft. Current training is unchanged.'),
-                ...Object.entries(visibleSettings.proposal.transition.proposed?.proposed??{}).map(([key,n])=>h('p',{key},futureFieldLabel[key]+': '+futureValueText(visibleSettings.proposal.transition.proposed.before[key])+' → '+futureValueText(n,k)))):
+                ...Object.entries(visibleSettings.proposal.transition.proposed?.proposed??{}).map(([key,n])=>h('p',{key},futureFieldLabel[key]+': '+futureValueText(visibleSettings.proposal.transition.proposed.before[key],key)+' → '+futureValueText(n,key)))):
             removalReview?h('ul',null,visibleSettings.proposal.diff.map(d=>h('li',{key:d.weekId},
                 'Week '+d.absoluteWeek+' · '+d.previousSets+' → '+d.proposedSets+' working sets (removed)'))):
             visibleSettings.proposal.operation==='configure_continuous'?

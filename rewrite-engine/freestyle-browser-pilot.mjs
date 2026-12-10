@@ -923,6 +923,86 @@ export async function runFreestyleBrowserPilot(){
         const customRestored=await store.read();
         check(same(customRestored.profileEvents,customLiveDone.profileEvents)&&same(customRestored.finishedWorkouts,customLiveDone.finishedWorkouts)&&same(customRestored.coachingReceipts,customLiveDone.coachingReceipts)&&same(customRestored.freestyleRoutineEvents,customLiveDone.freestyleRoutineEvents)&&same(customRestored.plans,customBase.plans)&&verifyFreestyleProgressionProvenance(customRestored,customProof),'custom encrypted restored lineage and exact historical evidence');
         check((await controller.readFreestyleDashboard()).options.some(o=>o.exerciseId===customId),'restored custom picker');
+        // Deferred stock is explicit per-workout evidence; never promote
+        // a partial list into the saved gym or an automatic progression.
+        const deferredRegistry=await controller.readGyms(),deferredGyms=structuredClone(deferredRegistry.registry.gyms);
+        const deferredGym=deferredGyms.find(g=>g.id==='free-gym');
+        deferredGym.stocks.push({id:'deferred-cable',label:'Unconfirmed cable',inventory:{kind:'deferred',unit:'lb',scope:'freestyle-cable',convention:'cable_stack',minimum:20,maximum:50,increment:5}},
+            {id:'deferred-ceiling',label:'Cable limit',inventory:{kind:'deferred',unit:'lb',scope:'limit:machine',maximum:40}});
+        deferredGym.movements.find(m=>m.exerciseId==='cable_curl').variants.push({id:'free-deferred',label:'Unconfirmed cable',stockId:'deferred-cable',active:true,attachments:['rope'],defaultAttachmentId:'rope'});
+        const deferredGymRequest={operationId:'free-deferred-register',expectedWorkspaceRevision:customRestored.revision,expectedRegistryRevision:deferredRegistry.registry.revision,gyms:deferredGyms,defaultGymId:deferredRegistry.registry.defaultGymId};
+        const deferredGymReview=await controller.reviewGyms(deferredGymRequest);check(deferredGymReview.status==='gym_registry_review','deferred stock registry review');
+        check((await controller.saveGyms({request:deferredGymRequest,review:deferredGymReview,approval:{accepted:true,fingerprint:deferredGymReview.approvalFingerprint}})).status==='gym_registry_update_ready','deferred stock registry persisted');
+        unmount();store.close();await open();mount();await idle();
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const deferredBase=await store.read(),deferredTarget={load:30,unit:'lb',reps:10,rir:2,restSeconds:90},
+            deferredChoice={exerciseId:'cable_curl',slotId:'deferred-probe-slot',gymId:'free-gym',equipmentInstanceId:'free-deferred',attachmentId:'rope',targets:[deferredTarget,deferredTarget]},
+            deferredRequest={workoutId:'deferred-probe',expectedWorkspaceRevision:deferredBase.revision,issuedAt:clock().wallMs,choices:[deferredChoice]};
+        const deferredManual={kind:'exact',unit:'lb',loads:[25,30,35]};
+        const deferredProbe=(choice)=>reviewFreestyleIssuance(deferredBase,{...deferredRequest,choices:[choice]});
+        check(deferredProbe(deferredChoice).status!=='freestyle_issuance_review','missing stock confirmation refused');
+        for(const m of [{...deferredManual,loads:[30,45]},{...deferredManual,loads:[30,32]},{...deferredManual,unit:'kg'},{...deferredManual,loads:[0,30]}])
+            check(deferredProbe({...deferredChoice,manualInventory:m}).status!=='freestyle_issuance_review','wrong stock unit, limits, increment or zero refused '+JSON.stringify(m));
+        check(deferredProbe({...deferredChoice,equipmentInstanceId:'cable',manualInventory:deferredManual}).status!=='freestyle_issuance_review','verified stock override refused');
+        const deferredPicker=await wait(()=>host.querySelector('[data-freestyle-exercise]'),'deferred picker');
+        const deferredIndex=[...deferredPicker.options].find(o=>o.textContent.includes('Unconfirmed cable')&&o.textContent.includes('Confirm loads'))?.value;
+        check(deferredIndex!==undefined,'explicit unconfirmed equipment picker');field(deferredPicker,deferredIndex);
+        const deferredForm=await wait(()=>host.querySelector('[data-freestyle-exercise-form]'),'deferred authored form');
+        const fillDeferredForm=(form)=>{form.elements.sets.value='2';form.elements.manualLoads.value='25, 30, 35';form.elements.load.value='30';form.elements.reps.value='10';form.elements.rir.value='2';form.elements.confirmManualStock.checked=true;
+            (form.elements.rest??form.elements.restSeconds).value='90';form.requestSubmit();};
+        check(deferredForm.querySelector('[data-freestyle-manual-stock]'),'actual manual stock fields');
+        fillDeferredForm(deferredForm);await wait(()=>host.querySelector('[data-freestyle-draft]'),'deferred draft');
+        await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'deferred stock review');await idle();
+        check(host.querySelector('[data-freestyle-start-review]').textContent.includes('This workout only: 25, 30, 35 lb')&&same(deferredBase,await store.read()),'exact stock review read-only');
+        await capture('freestyle-deferred-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'cancel deferred review')).click();
+        await wait(()=>!host.querySelector('[data-freestyle-start-review]'),'deferred review canceled');await idle();
+        check(same(deferredBase,await store.read()),'deferred cancellation immutable');
+        await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'renewed deferred review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'deferred actual logger');await idle();
+        const deferredIssued=await store.read(),deferredBinding=deferredIssued.activeWorkout.issuance.freestyle.inventory[0],deferredSlot=deferredBinding.slotId;
+        check(same(deferredBinding.inventory,deferredManual)&&deferredBinding.manualStock?.accepted===true&&deferredBinding.manualStock.limits.length===1&&
+            same(deferredIssued.gymRegistry,deferredBase.gymRegistry),'durable manual stock, ceiling and unchanged registry');
+        const alteredManual=structuredClone(deferredIssued.activeWorkout.issuance);alteredManual.freestyle.inventory[0].inventory.loads.push(45);
+        check(issueCustomProbe(alteredManual).status!=='session_ready','altered approved inventory refusal');
+        await capture('freestyle-deferred-logger');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'deferred cold active');await idle();
+        check(same(deferredIssued,await store.read()),'exact deferred active replay');
+        await logOne();await logOne();
+        await click('[data-add-live-set="'+CSS.escape(deferredSlot)+'"]');await wait(()=>host.querySelector('[data-live-set-review]'),'deferred supplemental review');await idle();
+        await click('[data-live-set-review] button');await wait(()=>host.querySelectorAll('[data-row-id]').length===3,'deferred supplemental row');await idle();
+        await logOne();const deferredDone=await finish(),deferredId=deferredDone.finishedWorkouts.at(-1).workoutId;
+        check(deferredDone.coachingReceipts.some(r=>r.workoutId===deferredId&&r.sets.length===2&&r.sets.every(t=>t.load===30&&t.reps===11)&&r.supplementalSets?.[0].actual.load===30)&&same(deferredDone.gymRegistry,deferredBase.gymRegistry)&&same(deferredDone.finishedWorkouts.slice(0,-1),deferredBase.finishedWorkouts),'deferred exact receipts and immutable registry');
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const deferredSave=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'deferred routine save');
+        field(deferredSave.querySelector('[data-freestyle-source]'),deferredId);field(deferredSave.elements.routineName,'Unconfirmed cable routine');
+        await click('[data-freestyle-save]');await wait(()=>host.querySelector('[data-freestyle-routine-review="save"]'),'deferred routine review');await idle();
+        await click('[data-freestyle-confirm-routine]');await idle();
+        const deferredSaved=await store.read(),deferredRoutine=(await controller.readFreestyleDashboard()).routines.find(r=>r.name==='Unconfirmed cable routine');
+        check(deferredRoutine?.choices[0].manualInventory===undefined,'routine does not retain workout-local confirmation');
+        for(const progression of [false,true])check(reviewSavedFreestyleIssuance(deferredSaved,{routineId:deferredRoutine.routineId,workoutId:'deferred-routine-'+progression,issuedAt:clock().wallMs,expectedWorkspaceRevision:deferredSaved.revision,progression}).status!=='freestyle_issuance_review','unconfirmed routine refuses silent reuse');
+        await click('[data-freestyle-reuse="'+routine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'deferred live base');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'deferred live base active');await idle();
+        for(let i=0;i<3;i++)await logOne();
+        const deferredLiveBase=await store.read();
+        await click('[data-live-addition-open]');await idle();
+        const deferredLivePicker=await wait(()=>host.querySelector('[data-live-addition-option]'),'deferred live picker');
+        const deferredLiveIndex=[...deferredLivePicker.options].find(o=>o.textContent.includes('Unconfirmed cable')&&o.textContent.includes('Confirm loads'))?.value;
+        check(deferredLiveIndex!==undefined,'deferred live exact option');field(deferredLivePicker,deferredLiveIndex);
+        const deferredLiveForm=await wait(()=>host.querySelector('[data-live-addition-form]'),'deferred live form');fillDeferredForm(deferredLiveForm);
+        await wait(()=>host.querySelector('[data-live-addition-review]'),'deferred live review');await idle();
+        check(host.querySelector('[data-freestyle-manual-confirmation]').textContent.includes('25, 30, 35 lb')&&same(deferredLiveBase,await store.read()),'exact deferred live consent');
+        await visibleAddition();await capture('freestyle-deferred-live-review');
+        await click('[data-live-addition-confirm]');await wait(()=>host.querySelectorAll('[data-row-id]').length===5,'deferred live issued');await idle();
+        const deferredLiveIssued=await store.read(),deferredLiveEx=deferredLiveIssued.activeWorkout.liveAddedExercises[0];
+        check(same(deferredLiveEx.manualStock,deferredBinding.manualStock)&&same(deferredLiveEx.inventory,deferredManual)&&same(deferredLiveIssued.activeWorkout.rows.slice(0,3),deferredLiveBase.activeWorkout.rows),'live confirmation and prior exact rows');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'deferred live cold replay');await idle();
+        check(same(deferredLiveIssued,await store.read()),'exact deferred live cold replay');
+        await logOne();await logOne();const deferredLiveDone=await finish(),deferredLiveId=deferredLiveDone.finishedWorkouts.at(-1).workoutId;
+        check(deferredLiveDone.coachingReceipts.some(r=>r.workoutId===deferredLiveId&&r.liveAddition===true&&r.sets.length===2&&r.sets.every(t=>t.load===30&&t.reps===11))&&same(deferredLiveDone.gymRegistry,deferredBase.gymRegistry)&&same(deferredLiveDone.plans,customBase.plans)&&same(deferredLiveDone.finishedWorkouts.slice(0,-1),deferredSaved.finishedWorkouts),'deferred live actual receipt and preserved plan');
+        const deferredEvidence={actual:true,missingRefused:true,boundsRefused:true,incrementRefused:true,unitRefused:true,loadedZeroRefused:true,verifiedOverrideRefused:true,exactReview:true,cancel:true,issued:true,durableProof:true,tamperRefused:true,coldReplay:true,supplemental:true,exactReceipt:true,routineStockNotPersisted:true,routineReuseRefused:true,progressionRefused:true,liveReview:true,liveIssued:true,liveColdReplay:true,liveReceipt:true,immutableRegistry:true,immutableActuals:true,immutablePlan:true,load:30,confirmedLoads:[25,30,35]};
         const customEvidence={actual:true,canonicalSnapshot:true,namedReview:true,originalLogger:true,tamperRefused:true,coldReplay:true,exactReceipts:true,history:true,routineSave:true,ordinaryReuse:true,reviewedProgression:true,progressionReceipt:true,definitionTamperRefused:true,liveAddition:true,liveCancel:true,liveColdReplay:true,liveReceipt:true,distinctSlotRefused:true,archiveRefused:true,archiveHistory:true,actualEncryptedRestore:true,restoredPicker:true,immutablePriorActuals:true,immutablePlan:true,load:30,initialReps:10,issuedReps:11,actualReps:12};
         const bodyweightLiveEvidence={actual:true,exactStock:true,mixedRefused:true,additionCancel:true,additionCommit:true,baseRowsPreserved:true,extraReview:true,extraCancel:true,pendingRemoval:true,coldReplay:true,duplicateRefused:true,separateReceipts:true,routineSource:true,history:true,immutablePriorActuals:true,immutablePlan:true,baseSets:5,actualSets:6,load:0};
         const bodyweightEvidence={actual:true,exactZeroStock:true,mixedRefused:true,loadedZeroRefused:true,positiveRefused:true,originalLogger:true,coldActiveReplay:true,exactReceipts:true,history:true,routine:true,repOnly:true,approvedProgression:true,durableProof:true,immutablePriorActuals:true,immutablePlan:true,coldReplay:true,actualEncryptedRestore:true,restoredContinuity:true,load:0,initialReps:10,issuedReps:11,actualReps:12};
@@ -941,6 +1021,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

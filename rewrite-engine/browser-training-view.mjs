@@ -102,8 +102,26 @@ function RewriteHomeWeek({view,onOpenPlan}){
 }
 // Authored workout draft and routine picker: no automatic load or plan
 // construction. Only the rewritten controller may review and issue rows.
+function freestyleManualStockFromForm(option,data){
+    if(!option.deferredStock)return null;
+    const unit=option.unit??data.get('manualUnit'),parts=String(data.get('manualLoads')??'').split(',').map(x=>x.trim());
+    if(data.get('confirmManualStock')!=='on'||!['lb','kg'].includes(unit)||!parts.length||parts.length>100||
+        parts.some(x=>!/^\d+(?:\.\d{1,2})?$/.test(x)||Number(x)<=0||Number(x)>5000))return null;
+    const loads=[...new Set(parts.map(Number))].sort((a,b)=>a-b);
+    return loads.includes(Number(data.get('load')))?{kind:'exact',unit,loads}:null;
+}
+function FreestyleManualStockFields({option,busy}){
+    const d=option.deferredStock;
+    return h('div',{'data-freestyle-manual-stock':true},
+        h('p',null,'Saved loads are incomplete. Confirm only the weights available on this exact equipment today. Gym settings stay unchanged.'),
+        h('p',null,'Loading basis: '+d.convention.replaceAll('_',' ')+(d.minimum!==undefined?' · minimum '+d.minimum:'')+(d.maximum!==undefined?' · maximum '+d.maximum:'')+(d.increment!==undefined?' · increment '+d.increment:'')),
+        option.unit===null&&h('label',null,'Load unit',h(UiField,{as:'select',name:'manualUnit',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Choose unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
+        h('label',null,'Available loads'+(option.unit?' ('+option.unit+')':''),h(UiField,{name:'manualLoads',placeholder:'20, 25, 30',required:true,disabled:busy})),
+        h('label',null,'Working load',h(UiField,{name:'load',type:'number',min:0.01,max:5000,step:0.01,required:true,disabled:busy})),
+        h('label',null,h(UiField,{type:'checkbox',name:'confirmManualStock',required:true,disabled:busy}),'These loads are available for this workout only.'));
+}
 function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,onCancel,onRoutineReview,onRoutineAccept,onRoutineCancel,onClose,onGyms}){
-    const [choices,setChoices]=useState([]),[selected,setSelected]=useState(''),[source,setSource]=useState(''),[routineName,setRoutineName]=useState('');
+    const [choices,setChoices]=useState([]),[selected,setSelected]=useState(''),[source,setSource]=useState(''),[routineName,setRoutineName]=useState(''),[stockError,setStockError]=useState('');
     const options=dashboard.options??[],routines=dashboard.routines??[],sources=dashboard.sources??[];
     const displayName=id=>review?.state?.issuance?.exercises?.find(e=>e.identity.exerciseId===id)?.customCatalog?.entry.name??options.find(o=>o.exerciseId===id)?.name??exerciseName(id);
     const gyms=[...new Map(options.map(o=>[o.gymId,o.gymLabel])).entries()];
@@ -113,17 +131,19 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
     const add=e=>{
         e.preventDefault();if(!option||busy||!sameGym(option))return;
         const d=new FormData(e.currentTarget),sets=Number(d.get('sets')),load=Number(d.get('load')),reps=Number(d.get('reps')),rir=Number(d.get('rir')),restSeconds=Number(d.get('rest'));
-        if(!Number.isSafeInteger(sets)||sets<1||sets>20||!option.loads.includes(load)||!Number.isSafeInteger(reps)||reps<1||reps>100||
+        const manualInventory=freestyleManualStockFromForm(option,d);
+        if(option.deferredStock&&!manualInventory){setStockError('Enter the available loads, choose one for your sets, and confirm them.');return;}
+        if(!Number.isSafeInteger(sets)||sets<1||sets>20||!(manualInventory?.loads??option.loads).includes(load)||!Number.isSafeInteger(reps)||reps<1||reps>100||
             !Number.isSafeInteger(rir)||rir<0||rir>10||!Number.isSafeInteger(restSeconds)||restSeconds<0||restSeconds>900||choices.length>=30)return;
-        const {exerciseId,gymId,equipmentInstanceId,attachmentId,unit}=option;
-        setChoices(old=>[...old,{exerciseId,gymId,equipmentInstanceId,attachmentId,targets:Array.from({length:sets},()=>({load,reps,rir,restSeconds,unit}))}]);
-        setSelected('');
+        const {exerciseId,gymId,equipmentInstanceId,attachmentId}=option,unit=manualInventory?.unit??option.unit;
+        setChoices(old=>[...old,{exerciseId,gymId,equipmentInstanceId,attachmentId,...(manualInventory?{manualInventory}:{}),targets:Array.from({length:sets},()=>({load,reps,rir,restSeconds,unit}))}]);
+        setStockError('');setSelected('');
     };
     const rowText=q=>{
         const describe=t=>(t.load===0?'Bodyweight (0 added '+t.unit+')':t.load+' '+t.unit)+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s rest';
         const descriptions=q.targets.map(describe),same=descriptions.every(v=>v===descriptions[0]);
         return displayName(q.exerciseId)+' · '+q.targets.length+' '+(q.targets.length===1?'set':'sets')+' · '+
-            (same?descriptions[0]:descriptions.map((v,i)=>'Set '+(i+1)+': '+v).join('; '));
+            (same?descriptions[0]:descriptions.map((v,i)=>'Set '+(i+1)+': '+v).join('; '))+(q.manualInventory?' · This workout only: '+q.manualInventory.loads.join(', ')+' '+q.manualInventory.unit:'');
     };
     const sourceEntry=sources.find(s=>s.workoutId===source);
     return h(UiCard,{className:'wpb-rewrite-card wpb-freestyle-panel','data-freestyle-panel':true},
@@ -155,11 +175,12 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                 action('Remove exercise',()=>setChoices(old=>old.filter((_,j)=>j!==i)),busy,'text',{'aria-label':'Remove '+displayName(q.exerciseId)+' from draft'})))),
             !options.length?h('div',null,h('p',null,'Register an exercise and available loads in your gym before starting.'),action('Set up gym',onGyms,busy,'tonal')):
             h('div',null,
-                h('label',null,'Exercise and equipment',h(UiField,{as:'select',value:selected,disabled:busy,'data-freestyle-exercise':true,onChange:e=>setSelected(e.target.value)},
-                    h('option',{value:''},'Choose exercise'),options.map((o,i)=>h('option',{key:i,value:String(i),disabled:!sameGym(o)},o.name+' · '+o.gymLabel+' · '+o.equipmentLabel+(o.attachmentId==='none'?'':' · '+o.attachmentId)+' · '+o.unit)))),
+                h('label',null,'Exercise and equipment',h(UiField,{as:'select',value:selected,disabled:busy,'data-freestyle-exercise':true,onChange:e=>{setSelected(e.target.value);setStockError('');}},
+                    h('option',{value:''},'Choose exercise'),options.map((o,i)=>h('option',{key:i,value:String(i),disabled:!sameGym(o)},o.name+' · '+o.gymLabel+' · '+o.equipmentLabel+(o.attachmentId==='none'?'':' · '+o.attachmentId)+' · '+(o.deferredStock?'Confirm loads':o.unit))))),
                 option&&sameGym(option)&&h('form',{key:selected,onSubmit:add,'data-freestyle-exercise-form':true},
                     h('label',null,'Working sets',h(UiField,{name:'sets',type:'number',min:1,max:20,defaultValue:3,required:true,disabled:busy})),
-                    h('label',null,option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Select load'),option.loads.map(n=>h('option',{key:n,value:String(n)},n===0?'Bodyweight · 0 added '+option.unit:n)))),
+                    option.deferredStock?h(FreestyleManualStockFields,{option,busy}):h('label',null,option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Select load'),option.loads.map(n=>h('option',{key:n,value:String(n)},n===0?'Bodyweight · 0 added '+option.unit:n)))),
+                    stockError&&h('p',{role:'alert'},stockError),
                     h('label',null,'Reps',h(UiField,{name:'reps',type:'number',min:1,max:100,defaultValue:10,required:true,disabled:busy})),
                     h('label',null,'RIR',h(UiField,{name:'rir',type:'number',min:0,max:10,defaultValue:2,required:true,disabled:busy})),
                     h('label',null,'Rest seconds',h(UiField,{name:'rest',type:'number',min:0,max:900,defaultValue:90,required:true,disabled:busy})),
@@ -171,6 +192,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             h('h3',null,'Saved routines'),
             !routines.length&&h('p',null,'No saved routines yet. Save a completed Freestyle workout below.'),
             routines.map(r=>h('div',{key:r.routineId,className:'wpb-freestyle-routine','data-freestyle-routine':r.routineId},h('strong',null,r.name),
+                r.choices.some(q=>options.some(o=>o.deferredStock&&['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>q[k]===o[k])))&&h('p',null,'This routine has unconfirmed equipment. Register available loads before reusing it, or author a fresh workout with confirmation.'),
                 h('p',null,r.choices.length+' '+(r.choices.length===1?'exercise':'exercises')+' · '+r.choices.reduce((n,q)=>n+q.targets.length,0)+' sets'),
                 action('Review routine workout',()=>onReview({routineId:r.routineId}),busy,'tonal',{'data-freestyle-reuse':r.routineId}),
                 action('Review progression',()=>onReview({routineId:r.routineId,progression:true}),busy,'tonal',{'data-freestyle-progress-routine':r.routineId}),
@@ -1137,8 +1159,8 @@ function ProgramRestEditor({week,plan,busy,onReview}){
         }))));
 }
 function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onClose}){
-    const [selected,setSelected]=useState('');
-    const option=dashboard.options[Number(selected)],scope=o=>[o.name,o.equipmentLabel,o.attachmentId].join(' · ');
+    const [selected,setSelected]=useState(''),[stockError,setStockError]=useState('');
+    const option=dashboard.options[Number(selected)],scope=o=>[o.name,o.equipmentLabel,o.attachmentId,...(o.deferredStock?['Confirm loads']:[])].join(' · ');
     const reviewRef=useRef(null);
     useEffect(()=>{if(review&&reviewRef.current){reviewRef.current.focus({preventScroll:true});reviewRef.current.scrollIntoView({block:'center',behavior:'instant'});}},[review]);
     return h(UiCard,{'data-live-addition-panel':true,className:'wpb-rewrite-card'},
@@ -1148,14 +1170,17 @@ function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onC
             h('p',null,(review.customCatalog?.entry.name??exerciseName(review.identity.exerciseId))+' · '+review.identity.gymId+' / '+review.identity.equipmentInstanceId+' / '+review.identity.attachmentId),
             h('p',null,review.choice.sets+' × '+review.choice.reps+' at '+(dashboard.freestyle&&review.choice.load===0?'bodyweight (0 added '+review.choice.unit+')':review.choice.load+' '+review.choice.unit)+' · '+review.choice.rir+' RIR'),
             h('p',null,dashboard.freestyle?'Workout working sets '+review.audit.beforeSets+' → '+review.audit.afterSets:'Weekly planned plus added working sets '+review.audit.beforeSets+' → '+review.audit.afterSets+' · estimated session '+Math.ceil(review.audit.beforeSeconds/60)+' → '+Math.ceil(review.audit.afterSeconds/60)+' min.'),
+            review.manualStock&&h('p',{'data-freestyle-manual-confirmation':true},'This workout only: '+review.inventory.loads.join(', ')+' '+review.inventory.unit+'. Gym stock stays unchanged.'),
             h('p',null,'Manual addition. Actual records count; this is not an automatic progression exposure.'),
             action('Add reviewed exercise',onAccept,busy,'primary',{'data-live-addition-confirm':true}),action('Cancel addition review',onCancel,busy,'text')):
         dashboard.options.length?h('div',null,
-            h('label',null,'Exercise and exact equipment',h(UiField,{as:'select','data-live-addition-option':true,value:selected,disabled:busy,onChange:e=>setSelected(e.target.value)},
+            h('label',null,'Exercise and exact equipment',h(UiField,{as:'select','data-live-addition-option':true,value:selected,disabled:busy,onChange:e=>{setSelected(e.target.value);setStockError('');}},
                 h('option',{value:''},'Select exercise'),dashboard.options.map((o,i)=>h('option',{key:JSON.stringify([o.exerciseId,o.equipmentInstanceId,o.attachmentId]),value:String(i)},scope(o))))),
             selected!==''&&option&&h('form',{key:selected,'data-live-addition-form':true,onSubmit:event=>{
                 event.preventDefault();const data=new FormData(event.currentTarget);
-                onReview({...Object.fromEntries(['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].map(k=>[k,option[k]])),
+                const manualInventory=freestyleManualStockFromForm(option,data);
+                if(option.deferredStock&&!manualInventory){setStockError('Enter and confirm the available loads, then choose a working load.');return;}
+                setStockError('');onReview({...Object.fromEntries(['exerciseId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,option[k]])),unit:manualInventory?.unit??option.unit,...(manualInventory?{manualInventory}:{}),
                     sets:Number(data.get('sets')),reps:Number(data.get('reps')),rir:Number(data.get('rir')),restSeconds:Number(data.get('restSeconds')),load:Number(data.get('load'))});
             }},
                 option.priorActual?.status==='reference_ready'&&h('div',{'data-custom-prior-actual':option.priorActual.receiptId},
@@ -1163,7 +1188,8 @@ function LiveAdditionPanel({dashboard,review,busy,onReview,onAccept,onCancel,onC
                     h('p',null,new Date(option.priorActual.completedAt).toLocaleDateString()+' · '+option.priorActual.sets.map(t=>t.load+' '+option.unit+' × '+t.reps+(t.rir===null?'':' @ '+t.rir+' RIR')).join(' · ')),
                     h('p',{className:'wpb-rewrite-support'},'Reference only. Choose an available load; no automatic increase or transfer to another machine.')),
                 option.priorActual?.status==='unavailable'&&h('p',null,'Previous exact equipment history requires review. Choose a load manually.'),
-                h('label',null,dashboard.freestyle&&option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Choose saved load'),option.loads.map(n=>h('option',{key:n,value:String(n)},dashboard.freestyle&&n===0?'Bodyweight · 0 added '+option.unit:String(n))))),
+                option.deferredStock?h(FreestyleManualStockFields,{option,busy}):h('label',null,dashboard.freestyle&&option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Choose saved load'),option.loads.map(n=>h('option',{key:n,value:String(n)},dashboard.freestyle&&n===0?'Bodyweight · 0 added '+option.unit:String(n))))),
+                stockError&&h('p',{role:'alert'},stockError),
                 ...(dashboard.freestyle?[['sets','Working sets',2,1,20],['reps','Reps',10,1,100],['rir','RIR',2,0,10],['restSeconds','Rest seconds',90,0,900]]:[['sets','Working sets',2,2,4],['reps','Reps',option.reps[0],...option.reps],['rir','RIR',option.rir,1,5],
                     ['restSeconds','Rest seconds',option.restSeconds,option.restSeconds,option.role==='hypertrophy_isolation'?180:300]]).map(([name,title,value,min,max])=>
                     h('label',{key:name},title,h(UiField,{name,type:'number',min,max,step:1,defaultValue:value,required:true,disabled:busy}))),

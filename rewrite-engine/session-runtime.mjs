@@ -12,7 +12,7 @@ import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
-import {loadHundredths,resolveLoadInventory} from './load-inventory.mjs';
+import {loadHundredths,resolveLoadInventory,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection,reviewManualAmplifier} from './technique-runtime.mjs';
@@ -48,6 +48,25 @@ export function freestyleStockInventory(exerciseId,inventory){
     const loads=bodyweight?(inventory.kind==='exact'&&inventory.loads.length===1&&stock.loads.length===1&&stock.loads[0]===0?[0]:[]):stock.loads.filter(n=>n>0);
     return loads.length?{...stock,loads}:{status:'inventory_unresolved',reason:'FREESTYLE_EXACT_STOCK_REQUIRED'};
 }
+// An incomplete registered stock is not a load grid. Only an explicit
+// loaded-machine/dumbbell convention and freshly confirmed numeric list
+// can be used here; bodyweight and plate-loading scopes retain their fences.
+export function freestyleDeferredConvention(exerciseId,source){
+    const ex=EXERCISES.find(e=>e.id===exerciseId);
+    if(!validDeferredInventory(source)||source.scope.startsWith('limit:')||
+        !['external_load','dumbbell_per_hand','cable_stack','machine_stack'].includes(source.convention)||
+        ex?.flags?.bodyweight||ex?.flags?.barbell||ex?.equipment?.some(x=>x==='barbell'||x==='smith'))return null;
+    return ex||exerciseId?.startsWith('custom:')?source.convention:null;
+}
+export function validFreestyleManualStock(exerciseId,binding,raw=binding?.inventory){
+    const m=binding?.manualStock,convention=freestyleDeferredConvention(exerciseId,m?.source);
+    if(!m||Object.keys(m).sort().join(',')!=='accepted,limits,registryRevision,source,stockId'||m.accepted!==true||
+        !int(m.registryRevision,1,Number.MAX_SAFE_INTEGER)||!key(m.stockId)||!convention||!Array.isArray(m.limits)||m.limits.length>500||
+        !m.limits.every(i=>validDeferredInventory(i)&&i.scope==='limit:'+({machine_stack:'machine',cable_stack:'machine',dumbbell_per_hand:'dumbbell'}[convention])))return false;
+    const confirmed=confirmDeferredInventory(m.source,raw,convention,m.limits);
+    return confirmed.status==='inventory_ready'&&confirmed.inventory.loads.every(n=>n>0)&&
+        JSON.stringify(confirmed.inventory)===JSON.stringify(binding.inventory);
+}
 export function validFreestyleIssuance(input){
     const f=input?.freestyle;
     const empty=Array.isArray(input?.exercises)&&input.exercises.length===0;
@@ -62,11 +81,12 @@ export function validFreestyleIssuance(input){
         if(!e||Object.keys(e).sort().join(',')!==(e.customCatalog?'customCatalog,identity,role,targets,unit':'identity,role,targets,unit')||!validIdentity(e.identity)||
             Object.keys(e.identity).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,slotId'||
             slots.has(e.identity.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)||
-            !binding||Object.keys(binding).sort().join(',')!=='inventory,slotId'||binding.slotId!==e.identity.slotId||
+            !binding||Object.keys(binding).sort().join(',')!==(binding.manualStock?'inventory,manualStock,slotId':'inventory,slotId')||binding.slotId!==e.identity.slotId||
             !Array.isArray(e.targets)||!int(e.targets.length,1,20))return false;
         const entry=e.identity.exerciseId.startsWith('custom:')?(validFreestyleCustomSnapshot(e.customCatalog,e.identity.exerciseId)?e.customCatalog.entry:null):EXERCISES.find(x=>x.id===e.identity.exerciseId);
         if(!entry||typeof entry.flags?.compound!=='boolean'||(!e.identity.exerciseId.startsWith('custom:')&&e.customCatalog!==undefined)||e.role!==(entry.flags.compound?'hypertrophy_compound':'hypertrophy_isolation') )return false;
         slots.add(e.identity.slotId);gyms.add(e.identity.gymId);
+        if(binding.manualStock&&(progression||!validFreestyleManualStock(e.identity.exerciseId,binding)))return false;
         const stock=freestyleStockInventory(e.identity.exerciseId,binding.inventory);
         if(stock.status!=='inventory_ready'||stock.unit!==e.unit||
             e.targets.some(t=>!t||Object.keys(t).sort().join(',')!=='kind,load,owner,reps,restSeconds,rir,unit'||
@@ -458,7 +478,7 @@ function reviewFreestyleRuntimeAddition(state,r){
     const q=r?.choice,i=r?.identity;
     if(state?.status!=='active'||!validFreestyleIssuance(state.issuance)||r?.status!=='live_exercise_addition_review'||
         r.policyVersion!=='freestyle-live-addition-v1'||r.workoutId!==state.workoutId||r.revision!==state.revision||
-        !q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit'||
+        !q||!['attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit','attachmentId,equipmentInstanceId,exerciseId,gymId,load,manualInventory,reps,restSeconds,rir,sets,slotId,unit'].includes(Object.keys(q).sort().join(','))||
         !validIdentity(i)||!fields.every(k=>i[k]===q[k])||!q.slotId.startsWith('live-add:')||!int(q.sets,1,20)||
         i.gymId!==(state.issuance.freestyle.emptyGymId??state.issuance.exercises[0]?.identity.gymId)||workoutExercises(state).length>=30||
         workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
@@ -466,10 +486,12 @@ function reviewFreestyleRuntimeAddition(state,r){
         return refuse('INVALID_FREESTYLE_LIVE_ADDITION');
     const targets=Array.from({length:q.sets},()=>({load:q.load,reps:q.reps,rir:q.rir,restSeconds:q.restSeconds,unit:q.unit,kind:'working',owner:'manual'}));
     const exercise={identity:structuredClone(i),unit:q.unit,role:r.role,targets,...(r.customCatalog?{customCatalog:structuredClone(r.customCatalog)}:{})};
+    const binding={slotId:i.slotId,inventory:r.inventory,...(r.manualStock?{manualStock:r.manualStock}:{})};
+    if(Object.hasOwn(q,'manualInventory')!==!!r.manualStock||r.manualStock&&!validFreestyleManualStock(i.exerciseId,binding,q.manualInventory))return refuse('INVALID_FREESTYLE_MANUAL_STOCK');
     const probe={workoutId:state.workoutId,planRevision:'freestyle-v1',issuedAt:state.issuedAt,
-        freestyle:{schemaVersion:1,kind:'authored_unscheduled',inventory:[{slotId:i.slotId,inventory:r.inventory}]},exercises:[exercise]};
+        freestyle:{schemaVersion:1,kind:'authored_unscheduled',inventory:[binding]},exercises:[exercise]};
     if(!validFreestyleIssuance(probe))return refuse('INVALID_FREESTYLE_LIVE_ADDITION');
-    return {status:'live_exercise_addition_ready',exercise:{...exercise,inventory:structuredClone(r.inventory),liveAddition:true}};
+    return {status:'live_exercise_addition_ready',exercise:{...exercise,inventory:structuredClone(r.inventory),liveAddition:true,...(r.manualStock?{manualStock:structuredClone(r.manualStock)}:{})}};
 }
 export function reviewLiveExerciseAddition(state,r){
     if(state?.issuance?.freestyle)return reviewFreestyleRuntimeAddition(state,r);

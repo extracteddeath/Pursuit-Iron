@@ -110,6 +110,10 @@ try{
             const custom=result.customEvidence;
             for(const field of ['actual','canonicalSnapshot','namedReview','originalLogger','tamperRefused','coldReplay','exactReceipts','history','routineSave','ordinaryReuse','reviewedProgression','progressionReceipt','definitionTamperRefused','liveAddition','liveCancel','liveColdReplay','liveReceipt','distinctSlotRefused','archiveRefused','archiveHistory','actualEncryptedRestore','restoredPicker','immutablePriorActuals','immutablePlan'])assert.equal(custom?.[field],true,'custom Freestyle '+field);
             assert.equal(custom.load,30);assert.equal(custom.initialReps,10);assert.equal(custom.issuedReps,11);assert.equal(custom.actualReps,12);
+            const deferred=result.deferredEvidence;
+            for(const field of ['actual','missingRefused','boundsRefused','incrementRefused','unitRefused','loadedZeroRefused','verifiedOverrideRefused','exactReview','cancel','issued','durableProof','tamperRefused','coldReplay','supplemental','exactReceipt','routineStockNotPersisted','routineReuseRefused','progressionRefused','liveReview','liveIssued','liveColdReplay','liveReceipt','immutableRegistry','immutableActuals','immutablePlan'])assert.equal(deferred?.[field],true,'deferred Freestyle '+field);
+            assert.equal(deferred.load,30);assert.deepEqual(deferred.confirmedLoads,[25,30,35]);
+            console.log('M3E_FREESTYLE_DEFERRED_STOCK',JSON.stringify(deferred));
             console.log('M3E_FREESTYLE_CUSTOM',JSON.stringify(custom));
             console.log('M3E_FREESTYLE_BODYWEIGHT_LIVE',JSON.stringify(bodyLive));
             console.log('M3E_FREESTYLE_BODYWEIGHT',JSON.stringify(bodyweight));

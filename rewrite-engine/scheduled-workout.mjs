@@ -24,10 +24,10 @@ import {constrainAmplifierProgression,reviewAutomaticAmplifierHold} from './ampl
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
-import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
+import {resolveLoadInventory,loadHundredths,validDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -131,6 +131,25 @@ function knownProgressionEvidence(workspace,asOf){
 // candidate, never writes an active session or invents a calendar entry.
 // Only registered physical stock and explicitly authored ordinary targets
 // are allowed. The later durable lifecycle must use this same issuer.
+function freestyleReviewedBinding(workspace,identity,manualInventory){
+    const source=reviewGymBinding(workspace,identity);
+    if(manualInventory===undefined)return source;
+    if(source.status!=='gym_binding_deferred')return fail('VERIFIED_STOCK_CANNOT_BE_OVERRIDDEN');
+    const convention=freestyleDeferredConvention(identity.exerciseId,source.binding.inventory);
+    if(!convention)return fail('FREESTYLE_DEFERRED_STOCK_SCOPE_REFUSED');
+    const b=reviewGymBinding(workspace,{...identity,manualInventory,loadingConvention:convention});
+    if(b.status!=='gym_binding_ready')return b;
+    const registry=readGymRegistry(workspace),gym=registry.registry?.gyms.find(g=>g.id===identity.gymId);
+    if(!gym)return fail('FREESTYLE_EXACT_STOCK_REQUIRED');
+    const limit=({machine_stack:'machine',cable_stack:'machine',dumbbell_per_hand:'dumbbell'})[convention];
+    const manualStock={accepted:true,registryRevision:b.registryRevision,stockId:b.stockId,source:structuredClone(source.binding.inventory),
+        limits:gym.stocks.map(s=>s.inventory).filter(i=>validDeferredInventory(i)&&i.scope==='limit:'+limit)};
+    if(!validFreestyleManualStock(identity.exerciseId,{inventory:b.binding.inventory,manualStock},manualInventory))return fail('FREESTYLE_MANUAL_STOCK_INVALID');
+    return {...b,manualStock};
+}
+function freestyleStockForSlot(state,slotId){
+    return state.issuance.freestyle.inventory.find(x=>x.slotId===slotId)??workoutExerciseBySlot(state,slotId);
+}
 function compileFreestyleChoices(workspace,choices){
     if(!Array.isArray(choices)||!int(choices.length,1,30))
         return fail('FREESTYLE_EXERCISES_REQUIRED');
@@ -139,7 +158,7 @@ function compileFreestyleChoices(workspace,choices){
         return fail('FREESTYLE_INJURY_REVIEW_REQUIRED');
     const exercises=[],inventory=[],slots=new Set(),gymIds=new Set();
     for(const q of choices){
-        if(!q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,slotId,targets'||
+        if(!q||!['attachmentId,equipmentInstanceId,exerciseId,gymId,slotId,targets','attachmentId,equipmentInstanceId,exerciseId,gymId,manualInventory,slotId,targets'].includes(Object.keys(q).sort().join(','))||
             !['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(q[k]))||
             slots.has(q.slotId)||!Array.isArray(q.targets)||!int(q.targets.length,1,20))
             return fail('EXACT_FREESTYLE_EXERCISE_REQUIRED');
@@ -150,8 +169,8 @@ function compileFreestyleChoices(workspace,choices){
             return fail('FREESTYLE_MOVEMENT_REVIEW_REQUIRED');
         slots.add(q.slotId);gymIds.add(q.gymId);
         const identity=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]]));
-        const b=reviewGymBinding(workspace,identity),stock=b.status==='gym_binding_ready'?freestyleStockInventory(ex.id,b.binding.inventory):null;
-        if(stock?.status!=='inventory_ready')return fail('FREESTYLE_EXACT_STOCK_REQUIRED');
+        const b=freestyleReviewedBinding(workspace,identity,q.manualInventory),stock=b.status==='gym_binding_ready'?freestyleStockInventory(ex.id,b.binding.inventory):null;
+        if(stock?.status!=='inventory_ready')return fail(b.reason??'FREESTYLE_EXACT_STOCK_REQUIRED');
         const targets=[];
         for(const t of q.targets){
             if(!t||Object.keys(t).sort().join(',')!=='load,reps,restSeconds,rir,unit'||
@@ -161,7 +180,7 @@ function compileFreestyleChoices(workspace,choices){
             targets.push({load:t.load,reps:t.reps,rir:t.rir,restSeconds:t.restSeconds,unit:t.unit,kind:'working',owner:'manual'});
         }
         exercises.push({identity,unit:stock.unit,role:ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation',targets,...(mapped.customCatalog?{customCatalog:structuredClone(mapped.customCatalog)}:{})});
-        inventory.push({slotId:q.slotId,inventory:structuredClone(b.binding.inventory)});
+        inventory.push({slotId:q.slotId,inventory:structuredClone(b.binding.inventory),...(b.manualStock?{manualStock:b.manualStock}:{})});
     }
     if(gymIds.size!==1)return fail('FREESTYLE_SINGLE_GYM_REQUIRED');
     return {status:'freestyle_choices_ready',exercises,inventory};
@@ -193,7 +212,7 @@ export function reviewFreestyleIssuance(workspace,request){
             return ex&&typeof ex.flags?.compound==='boolean'&&m.variants.some(v=>v.active&&v.attachments.some(attachmentId=>{
                 const b=reviewGymBinding(workspace,{exerciseId:m.exerciseId,slotId:'freestyle-empty-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId});
                 const stock=b.status==='gym_binding_ready'?freestyleStockInventory(ex.id,b.binding.inventory):null;
-                return stock?.status==='inventory_ready';
+                return stock?.status==='inventory_ready'||b.status==='gym_binding_deferred'&&!!freestyleDeferredConvention(ex.id,b.binding.inventory);
             }));
         }))return fail('FREESTYLE_EXACT_STOCK_REQUIRED');
         compiled={status:'freestyle_choices_ready',exercises:[],inventory:[]};
@@ -432,6 +451,7 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
         if(latest.finishedAt>asOf||recent[1]?.finishedAt===latest.finishedAt)return fail('FREESTYLE_PROGRESSION_TIME_SCOPE_UNRESOLVED');
         const verified=freestyleRoutineSource(workspace,latest.workoutId,latest.revision);
         if(!verified)return fail('FREESTYLE_PROGRESSION_EXACT_RECEIPT_REQUIRED');
+        if(verified.rows.filter(matching).some(r=>freestyleStockForSlot(verified,r.identity.slotId)?.manualStock))return fail('FREESTYLE_PROGRESSION_REQUIRES_REGISTERED_SOURCE');
         if(issued.customCatalog&&JSON.stringify(workoutExerciseBySlot(verified,q.slotId)?.customCatalog)!==JSON.stringify(issued.customCatalog))return fail('FREESTYLE_CUSTOM_DEFINITION_CHANGED');
         d.sourceWorkoutId=verified.workoutId;d.sourceRevision=verified.revision;d.sourceCompletedAt=verified.finishedAt;
         const rows=verified.rows.filter(matching),last=rows[0]?.issuedTarget;
@@ -490,7 +510,7 @@ export function verifyFreestyleProgressionProvenance(workspace,state){
             source.workoutId!==routine.sourceWorkoutId&&source.finishedAt<routine.savedAt)return false;
         const rows=source.rows.filter(r=>r.kind==='working'&&!r.manualSupplementalSet&&
             ['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity[k]===q[k])&&r.target.unit===first.unit);
-        if(!rows.length)return false;
+        if(!rows.length||rows.some(r=>freestyleStockForSlot(source,r.identity.slotId)?.manualStock))return false;
         if(!d.actualSets){if(d.action!=='hold'||!eq(ex.targets.map(tv),q.targets.map(tv)))return false;continue;}
         if(rows.length!==q.targets.length||rows.some((r,j)=>r.identity.slotId!==q.slotId||r.position!==j+1||
             !eq(tv(r.issuedTarget),tv(d.previous))||!eq(tv(r.target),tv(r.issuedTarget)))||
@@ -1193,9 +1213,10 @@ function freestyleLiveContext(workspace,request){
             for(const attachmentId of v.attachments){
                 const binding=reviewGymBinding(workspace,{exerciseId:ex.id,slotId:'freestyle-add-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId});
                 const stock=binding.status==='gym_binding_ready'?freestyleStockInventory(ex.id,binding.binding.inventory):null;
-                if(stock?.status!=='inventory_ready')continue;
+                const deferred=binding.status==='gym_binding_deferred'&&freestyleDeferredConvention(ex.id,binding.binding.inventory)?binding.binding.inventory:null;
+                if(stock?.status!=='inventory_ready'&&!deferred)continue;
                 options.push({exerciseId:ex.id,name:ex.name,gymId:gym.id,gymLabel:gym.label,equipmentInstanceId:v.id,equipmentLabel:v.label,
-                    attachmentId,unit:stock.unit,loads:stock.loads.map(n=>n/100),role:ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation',
+                    attachmentId,unit:deferred?deferred.unit:stock.unit,loads:deferred?[]:stock.loads.map(n=>n/100),...(deferred?{deferredStock:structuredClone(deferred)}:{}),role:ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation',
                     reps:[1,100],rir:2,restSeconds:90});
             }
         }
@@ -1205,19 +1226,19 @@ function freestyleLiveContext(workspace,request){
 function reviewFreestyleLiveAddition(workspace,request){
     const c=freestyleLiveContext(workspace,request),q=request?.choice;
     if(c.status!=='freestyle_live_context_ready')return c;
-    if(!q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit'||
+    if(!q||!['attachmentId,equipmentInstanceId,exerciseId,gymId,load,reps,restSeconds,rir,sets,slotId,unit','attachmentId,equipmentInstanceId,exerciseId,gymId,load,manualInventory,reps,restSeconds,rir,sets,slotId,unit'].includes(Object.keys(q).sort().join(','))||
         !key(q.slotId)||!q.slotId.startsWith('live-add:')||!int(q.sets,1,20)||
         workoutExercises(c.state).some(e=>e.identity.slotId===q.slotId))return fail('EXACT_FREESTYLE_ADDITION_REQUIRED');
-    if(!c.options.some(o=>['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].every(k=>o[k]===q[k])))
+    if(!c.options.some(o=>['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>o[k]===q[k])&&(o.unit===q.unit||o.deferredStock&&o.unit===null)&&!!o.deferredStock===Object.hasOwn(q,'manualInventory')))
         return fail('FREESTYLE_ADDITION_SCOPE_REFUSED');
-    const choice={...Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]])),
+    const choice={...Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]])),...(Object.hasOwn(q,'manualInventory')?{manualInventory:q.manualInventory}:{}),
         targets:Array.from({length:q.sets},()=>Object.fromEntries(['load','reps','rir','restSeconds','unit'].map(k=>[k,q[k]])))};
     const compiled=compileFreestyleChoices(workspace,[choice]);
     if(compiled.status!=='freestyle_choices_ready')return compiled;
-    const ex=compiled.exercises[0],inventory=compiled.inventory[0].inventory;
+    const ex=compiled.exercises[0],{inventory,manualStock}=compiled.inventory[0];
     const beforeSets=c.state.rows.filter(r=>r.kind==='working').length;
     const review={status:'live_exercise_addition_review',policyVersion:'freestyle-live-addition-v1',workoutId:c.state.workoutId,revision:c.state.revision,
-        choice:structuredClone(q),identity:ex.identity,inventory,role:ex.role,...(ex.customCatalog?{customCatalog:structuredClone(ex.customCatalog)}:{}),audit:{beforeSets,afterSets:beforeSets+q.sets}};
+        choice:structuredClone(q),identity:ex.identity,inventory,role:ex.role,...(manualStock?{manualStock}:{}),...(ex.customCatalog?{customCatalog:structuredClone(ex.customCatalog)}:{}),audit:{beforeSets,afterSets:beforeSets+q.sets}};
     const checked=reviewLiveExerciseAddition(c.state,review);
     return checked.status==='live_exercise_addition_ready'?review:fail(checked.reason);
 }
@@ -1282,8 +1303,8 @@ function reviewFreestyleLiveSet(workspace,request){
     const ex=workoutExerciseBySlot(state,q.slotId);
     const base=state.rows.filter(r=>r.identity.slotId===q.slotId&&r.kind==='working').at(-1);
     if(!ex||!base?.actual)return fail('FREESTYLE_SUPPLEMENTAL_REQUIRES_CLEAN_COMPLETED_SLOT');
-    const b=reviewGymBinding(workspace,base.identity);
-    if(b.status!=='gym_binding_ready')return fail('SUPPLEMENTAL_SET_EXACT_STOCK_REQUIRED');
+    const original=freestyleStockForSlot(state,q.slotId),b=freestyleReviewedBinding(workspace,base.identity,original?.manualStock?original.inventory:undefined);
+    if(b.status!=='gym_binding_ready'||original?.manualStock&&JSON.stringify(original.manualStock)!==JSON.stringify(b.manualStock))return fail('SUPPLEMENTAL_SET_EXACT_STOCK_REQUIRED');
     const target={load:base.actual.load,reps:base.issuedTarget.reps,rir:base.issuedTarget.rir,unit:base.actual.unit,restSeconds:base.issuedTarget.restSeconds};
     const count=state.rows.filter(r=>r.kind==='working').length;
     const review={status:'live_set_addition_review',policyVersion:'freestyle-supplemental-set-v1',workspaceRevision:workspace.revision,

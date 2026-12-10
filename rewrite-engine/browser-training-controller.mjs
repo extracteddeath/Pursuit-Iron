@@ -36,7 +36,7 @@ import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperim
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
-import {restoreWorkout,workoutExerciseBySlot,workoutReceipts,freestyleStockInventory} from './session-runtime.mjs';
+import {restoreWorkout,workoutExerciseBySlot,workoutReceipts,freestyleStockInventory,freestyleDeferredConvention} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
@@ -475,9 +475,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     for(const v of m.variants.filter(v=>v.active))for(const attachmentId of v.attachments){
                         const identity={exerciseId:ex.id,slotId:'freestyle-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId};
                         const b=reviewGymBinding(w,identity),stock=b.status==='gym_binding_ready'?freestyleStockInventory(ex.id,b.binding.inventory):null;
-                        if(stock?.status!=='inventory_ready')continue;
-                        options.push({exerciseId:ex.id,gymId:gym.id,equipmentInstanceId:v.id,attachmentId,unit:stock.unit,
-                            loads:stock.loads.map(n=>n/100),name:ex.name,gymLabel:gym.label,equipmentLabel:v.label});
+                        const deferred=b.status==='gym_binding_deferred'&&freestyleDeferredConvention(ex.id,b.binding.inventory)?b.binding.inventory:null;
+                        if(stock?.status!=='inventory_ready'&&!deferred)continue;
+                        options.push({exerciseId:ex.id,gymId:gym.id,equipmentInstanceId:v.id,attachmentId,unit:deferred?deferred.unit:stock.unit,
+                            loads:deferred?[]:stock.loads.map(n=>n/100),...(deferred?{deferredStock:clone(deferred)}:{}),name:ex.name,gymLabel:gym.label,equipmentLabel:v.label});
                     }
                 }
             }

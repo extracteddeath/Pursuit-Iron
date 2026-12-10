@@ -62,7 +62,7 @@ export function validFreestyleIssuance(input){
     return gyms.size===1;
 }
 const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pending','finish','correct_finished_actual',
-    'reorder_live_exercises','edit_live_roster','add_live_exercise','adjust_rest','dismiss_rest','control_rest','recover_clock',
+    'reorder_live_exercises','edit_live_roster','add_live_exercise','add_live_set','remove_live_set','adjust_rest','dismiss_rest','control_rest','recover_clock',
     'pause_workout_duration','resume_workout_duration','reset_workout_duration']);
 function validFreestyleEvent(state,event){
     if(!validFreestyleIssuance(state.issuance)||!FREESTYLE_EVENTS.has(event.type))return false;
@@ -453,7 +453,28 @@ export function reviewLiveExerciseAddition(state,r){
         ...(r.customCatalog?{customCatalog:structuredClone(r.customCatalog)}:{})}};
 }
 // Supplemental work has its own provenance, never a new prescribed set.
+function reviewFreestyleRuntimeSet(state,r){
+    const slot=r?.slotId,ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slot);
+    const rows=state?.rows?.filter(x=>x.identity.slotId===slot&&x.kind==='working')??[],base=rows.at(-1);
+    if(state?.status!=='active'||!validFreestyleIssuance(state.issuance)||r?.status!=='live_set_addition_review'||
+        r.policyVersion!=='freestyle-supplemental-set-v1'||r.workoutId!==state.workoutId||r.workoutRevision!==state.revision||
+        !ex||!base||rows.length!==ex.targets.length||rows.length>=20||state.rows.some(x=>x.manualSupplementalSet||x.kind!=='working')||
+        rows.some(x=>x.status!=='performed'||x.target.owner!=='manual'||!x.actual||x.actual.pain||x.actual.interrupted||
+            x.actual.nonComparable||x.actual.techniqueBreakdown||identityKey(x.identity)!==identityKey(ex.identity))||
+        r.baseRowId!==base.id||!validIdentity(r.identity)||identityKey(r.identity)!==identityKey(base.identity))
+        return refuse('FREESTYLE_SUPPLEMENTAL_REQUIRES_CLEAN_COMPLETED_SLOT');
+    const expected={load:base.actual.load,reps:base.issuedTarget.reps,rir:base.issuedTarget.rir,unit:base.actual.unit,restSeconds:base.issuedTarget.restSeconds};
+    const original=state.issuance.freestyle.inventory.find(x=>x.slotId===slot)?.inventory,stock=resolveLoadInventory(r.inventory);
+    if(JSON.stringify(original)!==JSON.stringify(r.inventory)||JSON.stringify(expected)!==JSON.stringify(r.target)||
+        !validActual(expected)||expected.rir===null||expected.load<=0||stock.status!=='inventory_ready'||stock.unit!==expected.unit||
+        !stock.loads.includes(loadHundredths(expected.load)))return refuse('SUPPLEMENTAL_SET_EXACT_STOCK_REQUIRED');
+    const count=state.rows.filter(x=>x.kind==='working').length;
+    if(r.audit?.beforeSets!==count||r.audit?.afterSets!==count+1||r.mayAutoApply!==false)return refuse('FREESTYLE_SUPPLEMENTAL_EXACT_DOSE_REQUIRED');
+    return {status:'live_set_addition_ready',baseRowId:base.id,position:rows.length+1,identity:structuredClone(base.identity),
+        target:{kind:'working',...expected,owner:'manual'}};
+}
 export function reviewLiveSetAddition(state,r){
+    if(state?.issuance?.freestyle)return reviewFreestyleRuntimeSet(state,r);
     const slot=r?.slotId,ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slot);
     const rows=state?.rows?.filter(x=>x.identity.slotId===slot&&x.kind==='working')??[],base=rows.at(-1);
     if(state?.status!=='active'||r?.status!=='live_set_addition_review'||r.policyVersion!=='manual-supplemental-set-v1'||

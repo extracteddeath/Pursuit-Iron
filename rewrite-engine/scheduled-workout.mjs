@@ -214,6 +214,11 @@ function freestyleCalendarConflict(workspace,workoutId){
 function applyFreestyleEvent(workspace,state,event){
     if(!validFreestyleIssuance(state.issuance)||JSON.stringify(restoreWorkout(workspace.activeWorkout).state)!==JSON.stringify(workspace.activeWorkout)||
         freestyleCalendarConflict(workspace,state.workoutId))return fail('FREESTYLE_AUTHORITY_CONFLICT');
+    if(event.type==='add_live_set'){
+        const fresh=reviewFreestyleLiveSet(workspace,{expectedWorkspaceRevision:workspace.revision,expectedRevision:state.revision,choice:{slotId:event.review?.slotId}});
+        if(fresh.status!=='live_set_addition_review'||event.approved!==true||JSON.stringify(fresh)!==JSON.stringify(event.review))
+            return fail(fresh.reason??'EXACT_SUPPLEMENTAL_SET_APPROVAL_REQUIRED',fresh);
+    }
     if(event.type==='add_live_exercise'){
         const fresh=reviewFreestyleLiveAddition(workspace,{expectedWorkspaceRevision:workspace.revision,expectedRevision:state.revision,choice:event.review?.choice});
         if(fresh.status!=='live_exercise_addition_review'||event.approved!==true||JSON.stringify(fresh)!==JSON.stringify(event.review))
@@ -240,7 +245,7 @@ export function reviewFreestyleRoutine(snapshot,name){
         snapshot.issuance.freestyle?.kind!=='authored_unscheduled'||snapshot.issuance.freestyle.schemaVersion!==1||
         snapshot.issuance.planId!==undefined||snapshot.issuance.weekId!==undefined||snapshot.issuance.dayId!==undefined||
         snapshot.planRevision!=='freestyle-v1'||snapshot.executionGroups?.length||
-        snapshot.rows.some(r=>r.kind!=='working'||r.manualSupplementalSet||r.manualAmplifier))
+        snapshot.rows.some(r=>r.kind!=='working'||r.manualAmplifier))
         return fail('EXACT_FINISHED_FREESTYLE_REQUIRED');
     const choices=[];
     for(const slotId of new Set(snapshot.rows.map(r=>r.identity.slotId))){
@@ -1106,7 +1111,30 @@ export function reviewScheduledLiveExerciseAddition(workspace,request){
 // Scheduled authority for one supplemental ordinary working set. Recompute
 // the complete audit and exact stock at commit; replay independently checks
 // the approved event and preserves the original prescribed exposure.
+function reviewFreestyleLiveSet(workspace,request){
+    if(!validWorkspace(workspace)||request?.expectedWorkspaceRevision!==workspace.revision)return fail('WORKOUT_VIEW_STALE');
+    const replay=restoreWorkout(workspace.activeWorkout),state=replay.state,q=request.choice;
+    if(replay.status!=='session_ready'||state.status!=='active'||state.revision!==request.expectedRevision||
+        !validFreestyleIssuance(state.issuance)||JSON.stringify(state)!==JSON.stringify(workspace.activeWorkout))
+        return fail('WORKOUT_VIEW_STALE');
+    if(!q||Object.keys(q).join(',')!=='slotId'||!key(q.slotId))return fail('EXACT_SUPPLEMENTAL_SLOT_REQUIRED');
+    const journal=readInjuryJournal(workspace);
+    if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('FREESTYLE_INJURY_REVIEW_REQUIRED');
+    const ex=state.issuance.exercises.find(e=>e.identity.slotId===q.slotId);
+    const base=state.rows.filter(r=>r.identity.slotId===q.slotId&&r.kind==='working').at(-1);
+    if(!ex||!base?.actual)return fail('FREESTYLE_SUPPLEMENTAL_REQUIRES_CLEAN_COMPLETED_SLOT');
+    const b=reviewGymBinding(workspace,base.identity);
+    if(b.status!=='gym_binding_ready')return fail('SUPPLEMENTAL_SET_EXACT_STOCK_REQUIRED');
+    const target={load:base.actual.load,reps:base.issuedTarget.reps,rir:base.issuedTarget.rir,unit:base.actual.unit,restSeconds:base.issuedTarget.restSeconds};
+    const count=state.rows.filter(r=>r.kind==='working').length;
+    const review={status:'live_set_addition_review',policyVersion:'freestyle-supplemental-set-v1',workspaceRevision:workspace.revision,
+        workoutRevision:state.revision,workoutId:state.workoutId,slotId:q.slotId,baseRowId:base.id,identity:structuredClone(base.identity),
+        target,inventory:structuredClone(b.binding.inventory),audit:{beforeSets:count,afterSets:count+1},mayAutoApply:false};
+    const valid=reviewLiveSetAddition(state,review);
+    return valid.status==='live_set_addition_ready'?review:fail(valid.reason);
+}
 export function reviewScheduledLiveSetAddition(workspace,request){
+    if(workspace?.activeWorkout?.issuance?.freestyle)return reviewFreestyleLiveSet(workspace,request);
     const c=liveAdditionContext(workspace,request),q=request?.choice;
     if(c.status!=='live_addition_context_ready')return c;
     if(!q||Object.keys(q).sort().join(',')!=='slotId'||!key(q.slotId))return fail('EXACT_SUPPLEMENTAL_SLOT_REQUIRED');

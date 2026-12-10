@@ -176,8 +176,43 @@ export async function runFreestyleBrowserPilot(){
             Number(biceps.dataset.recoveryLastCompleted)===twice.finishedWorkouts[1].finishedAt,'exact two distinct direct exposures and latest completion');
         check(restoredRecovery.textContent.includes('not a recovery score')&&same(after,await store.read()),'restored recovery read-only and uncertainty');
         await capture('freestyle-recovery-restored');
+        // Separate third workout preserves the exact accepted two-workout recovery fixture.
+        await navigateTrainingPage(document,'Home');await idle();await click('[data-freestyle-open]');await idle();
+        await click('[data-freestyle-reuse]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'third routine review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'third routine active');await idle();
+        for(let i=0;i<3;i++)await logOne();
+        const base=await store.read(),slot=base.activeWorkout.rows[0].identity.slotId;
+        await click('[data-add-live-set]');await wait(()=>host.querySelector('[data-live-set-review]'),'Freestyle added set review');await idle();
+        check(host.querySelector('[data-live-set-review]').textContent.includes('Workout working sets 3 → 4')&&same(base,await store.read()),'exact review dose and immutable state');
+        await capture('freestyle-added-set-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel added set'&&!b.disabled),'cancel added set')).click();
+        await wait(()=>!host.querySelector('[data-live-set-review]'),'cancelled set review');check(same(base,await store.read()),'cancel immutable');
+        async function addSet(){
+            await click('[data-add-live-set]');await wait(()=>host.querySelector('[data-live-set-review]'),'renewed set review');await idle();
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Add reviewed set'&&!b.disabled),'approve added set')).click();
+            await wait(()=>host.querySelector('[data-remove-live-set]'),'added set mounted');await idle();
+            return store.read();
+        }
+        const pending=await addSet();
+        check(pending.activeWorkout.rows.length===4&&same(pending.activeWorkout.rows.slice(0,3),base.activeWorkout.rows)&&
+            pending.activeWorkout.rows[3].manualSupplementalSet===true,'exact extra row and original actuals');
+        await click('[data-remove-live-set]');await wait(()=>!host.querySelector('[data-remove-live-set]'),'pending extra removed');await idle();
+        check(same((await store.read()).activeWorkout.rows,base.activeWorkout.rows),'pending removal preserves base rows');
+        const readded=await addSet();
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'extra set cold reopen');await idle();
+        check(same(readded,await store.read()),'extra set exact cold replay');
+        await logOne();const third=await finish(),receipt=third.coachingReceipts.find(r=>r.workoutId===third.finishedWorkouts[2].workoutId);
+        check(receipt?.sets.length===3&&receipt.supplementalSets?.length===1&&receipt.supplementalSets[0].actual.reps===9&&
+            receipt.supplementalSets[0].actual.load===25&&receipt.supplementalSets[0].target.owner==='manual','separate supplemental receipt');
+        check(same(third.finishedWorkouts.slice(0,2),after.finishedWorkouts)&&third.plans.length===0,'prior history immutable');
+        const extraDashboard=await controller.readFreestyleDashboard();
+        check(extraDashboard.sources.some(x=>x.workoutId===third.finishedWorkouts[2].workoutId&&x.workingSets===4),'supplemental routine source');
+        await click('[data-workout-completion-history]');await wait(()=>host.querySelector('[data-history-workout]'),'extra History');await idle();
+        check(host.querySelector('[data-history-workout]').querySelectorAll('[data-history-row]').length===4,'four actual History rows');
+        await capture('freestyle-added-set-history');
+        const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

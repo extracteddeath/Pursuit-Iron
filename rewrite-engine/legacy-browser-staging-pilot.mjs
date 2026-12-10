@@ -76,6 +76,10 @@ try{
             const recovery=result.recoveryEvidence;
             for(const field of ['actual','exactDirectSets','exactCompletion','distinctWorkouts','uncertainty','readOnly','encryptedColdReplay'])assert.equal(recovery?.[field],true,'recovery '+field);
             assert.equal(recovery.firstDirectSets,3);assert.equal(recovery.restoredDirectSets,8);assert.equal(recovery.restoredWorkoutCount,2);
+            const supplemental=result.supplementalEvidence;
+            for(const field of ['actual','reviewCancel','pendingRemoval','coldReplay','exactReceipt','originalActuals','routineSource','history'])assert.equal(supplemental?.[field],true,'Freestyle set '+field);
+            assert.equal(supplemental.baseSets,3);assert.equal(supplemental.actualSets,4);
+            console.log('M3E_FREESTYLE_SUPPLEMENTAL_SET',JSON.stringify(supplemental));
             console.log('M3E_MUSCLE_RECOVERY_EVIDENCE',JSON.stringify(recovery));
             console.log('M3E_FREESTYLE_MOUNTED',JSON.stringify(result));
         }finally{await context.close();}

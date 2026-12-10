@@ -5013,7 +5013,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 });}})),
         showSettingsReview&&visibleSettings&&section(workoutReviewPreferences?'Review workout permissions':prescriptionEditReview?'Review program prescription':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?'Review final deload removal':reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
-                prescriptionEditReview?'Only the reviewed unissued exercise changes. Recorded workouts and unrelated prescriptions are retained.':'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+                prescriptionEditReview?'Only the reviewed unissued exercise changes. Recorded workouts and unrelated prescriptions are retained.':
+                visibleSettings.proposal.transition?.phaseSelection?'Review the new phase, its working sets, lift exposures and session capacity. Completed workouts stay unchanged.':
+                visibleSettings.proposal.transition?.automaticRecovery?'Review the proposed recovery or restoration prescriptions. Completed workouts and the productive baseline stay protected.':
+                visibleSettings.proposal.transition?.futureTopologyConsent?'Review the reconstructed future exercises and muscle volume. Completed workouts stay unchanged.':
+                visibleSettings.proposal.transition?.coachMaintenanceRequest?'Review the proposed productive week, including any effort changes. Completed workouts stay unchanged.':'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
             visibleSettings.proposal.transition?.phaseSelection&&h('div',{'data-coach-phase-transition':true},
                 h('h3',null,phaseTitle(visibleSettings.proposal.transition.phaseSelection.fromPhase)+' → '+phaseTitle(visibleSettings.proposal.transition.phaseSelection.nextPhase)),
                 h('p',null,visibleSettings.proposal.transition.phaseSelection.productiveWeeks+' completed productive weeks · '+visibleSettings.proposal.transition.phaseSelection.weeks+' reviewed future weeks'),
@@ -5038,14 +5042,20 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('summary',null,'Week '+w.absoluteWeek+' · '+w.audit.workingSets+' working sets'),
                         h('details',null,h('summary',null,'Direct muscle volume'),
                             h('ul',null,w.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>h('li',{key:t.id,'data-phase-direct-dose':t.id,
-                                'data-phase-baseline-dose':baseline.audit.ledgers.find(x=>x.id===t.id)?.actual??0,'data-phase-proposed-dose':t.actual},
-                                label(t.id.slice(7).replaceAll('_',' '))+': '+(baseline.audit.ledgers.find(x=>x.id===t.id)?.actual??0)/1000+' → '+t.actual/1000+' direct sets')))),
+                                'data-phase-baseline-dose':baseline.audit.ledgers.find(x=>x.id===t.id)?.actual??0,'data-phase-proposed-dose':t.actual,
+                                'data-phase-dose-min':t.min,'data-phase-dose-max':t.max},
+                                label(t.id.slice(7).replaceAll('_',' '))+': '+(baseline.audit.ledgers.find(x=>x.id===t.id)?.actual??0)/1000+' → '+t.actual/1000+' direct sets · Reviewed phase range: '+t.min/1000+'–'+t.max/1000+' sets')))),
                         w.sessions.map(s=>h('details',{key:s.dayId,'data-phase-day':s.dayId},
                             h('summary',null,label(s.intent??s.dayId)+' · '+s.exercises.reduce((n,e)=>n+e.sets,0)+' sets'),
+                            (()=>{const a=w.audit.days.find(d=>d.dayId===s.dayId),l=w.constructionLimits?.days?.find(d=>d.dayId===s.dayId);
+                                if(!a||!l)return null;
+                                return h('p',{'data-phase-capacity':s.dayId,'data-audited-seconds':a.seconds,'data-maximum-seconds':l.maximumSeconds,
+                                    'data-visits':a.visits,'data-max-visits':l.maxVisits,'data-barbell-visits':a.barbellVisits,'data-max-barbell-visits':l.maxBarbellVisits},
+                                    'Estimated '+Math.ceil(a.seconds/60)+' of '+Math.floor(l.maximumSeconds/60)+' minutes · '+a.visits+' of '+l.maxVisits+' exercises · '+a.barbellVisits+' of '+l.maxBarbellVisits+' barbell exercises');})(),
                             h('ul',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-phase-exercise':e.slotId,'data-phase-exercise-id':e.exerciseId,
                                 'data-phase-exercise-sets':e.sets,'data-phase-exercise-rir':e.prescription.rir,'data-phase-exercise-rest':e.prescription.restSeconds,
-                                'data-phase-exercise-reps':e.prescription.reps.join(':')},
-                                exerciseName(e.exerciseId)+' · '+e.sets+' sets × '+e.prescription.reps.join('–')+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'))))))));
+                                'data-phase-exercise-reps':e.prescription.reps.join(':'),'data-phase-exercise-role':e.prescription.role},
+                                exerciseName(e.exerciseId)+' · '+e.sets+' sets × '+e.prescription.reps.join('–')+' reps · '+e.prescription.rir+' RIR · '+e.prescription.restSeconds+' s rest'+(e.prescription.role==='primary_strength'?' · Required primary lift':e.prescription.role==='secondary_strength'?' · Secondary strength exposure':'')))))))));
             })(),
             visibleSettings.proposal.transition?.automaticRecovery&&(()=>{
                 const plan=visibleSettings.proposal.plan,weeks=planWeekHistory(plan),next=weeks.at(-1),d=next.coachRecoveryDecision;

@@ -228,14 +228,54 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
             const tamperedBridge=structuredClone(bridge);tamperedBridge.plans[0].weeks.at(-1).coachMaintenanceDecision.templateFingerprint='0'.repeat(64);
             check((await reviewRenewedOrdinaryReconstruction(tamperedBridge,bridgeReq,EXERCISES)).status!=='operation_unchanged','bridge tampered template refused');
             unmount();store.close();store=await open();check(same(bridge,await store.read()),'cold bridge approval');
-            w=bridge;for(let i=30;i<35;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist);
+            const earnedSlot=restored.sessions[0].exercises.find(e=>e.exerciseId==='db_curl')?.slotId;
+            check(earnedSlot,'stable productive progression slot');
+            w=bridge;for(let i=30;i<35;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist,{earnSlot:i===30?earnedSlot:null});
             const fresh=assessContinuousCoaching({plan:w.plans[0],receipts:w.coachingReceipts,finishedWorkouts:w.finishedWorkouts,asOf:Date.parse('2027-01-19T12:00Z')});
             check(w.finishedWorkouts.length===35&&fresh.state==='maintain'&&same(fresh.evidence.map(e=>e.weekId),[restored.id,bw.id])&&
                 same(w.finishedWorkouts.slice(0,30),bridgeSource.finishedWorkouts)&&same(w.coachingReceipts.slice(0,bridgeSource.coachingReceipts.length),bridgeSource.coachingReceipts),'fresh comparable productive evidence after actual bridge');
             store.close();store=await open();check(same(w,await store.read()),'cold bridge actuals');
-            return {...recoveryResult,postRecoveryBridge:{actual:true,actualWorkouts:35,workingSets:[120,120,120,120,60,120,120],
+            const postRecoveryBridge={actual:true,actualWorkouts:35,workingSets:[120,120,120,120,60,120,120],
                 exactUnchangedPrescription:true,actualMountedReview:true,operations:['Optimize','Refresh'],missingActualRefused:true,tamperedTemplateRefused:true,
-                freshEvidenceWeekIds:fresh.evidence.map(e=>e.weekId),historyUnchanged:true,coldReplay:true}};
+                freshEvidenceWeekIds:fresh.evidence.map(e=>e.weekId),historyUnchanged:true,coldReplay:true};
+            const resumedSource=await store.read(),rp=resumedSource.plans[0],resumedDate=highVolumeOrdinaryDates[35];
+            const resumedUi=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>resumedDate,
+                clock:()=>({wallMs:Date.parse(resumedDate+'T12:00Z'),timebaseId:'high-volume-resumed',elapsedMs:0}),newId:()=> 'high-resumed-'+(++serial)});
+            host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:resumedUi}));
+            await navigateTrainingPage(host,'Program');await click('Open coaching workspace');
+            await wait(()=>settled()&&host.querySelector('main[data-rewrite-page="Coach"]'),'actual resumed Coach');
+            await click('Review next training block');
+            const resumedPanel=await wait(()=>settled()&&host.querySelector('[data-post-recovery-resumed-evidence]'),'actual resumed maintenance evidence');
+            const evidenceRows=[...resumedPanel.querySelectorAll('[data-resumed-evidence-week]')];
+            check(evidenceRows.length===2&&fresh.evidence.every(e=>evidenceRows.some(n=>n.dataset.resumedEvidenceWeek===e.weekId&&
+                Number(n.dataset.performed)===e.performed&&Number(n.dataset.comparable)===e.comparable&&Number(n.dataset.hardMisses)===e.hardMisses))&&
+                same(resumedSource,await store.read()),'fresh-only exact mounted resumed evidence');
+            if(typeof window.captureHighVolumeReview==='function'){
+                resumedPanel.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                await window.captureHighVolumeReview('fresh-productive-evidence-resumed');
+            }
+            await click('Apply reviewed plan');await wait(()=>settled()&&!host.querySelector('[data-settings-review]'),'actual resumed approval');
+            const renewed=await store.read(),np=renewed.plans[0],nw=np.weeks.at(-1);
+            check(nw.coachMaintenanceDecision?.action==='review_maintain_structure'&&same(nw.coachMaintenanceDecision.evidenceWeekIds,[restored.id,bw.id])&&
+                nw.audit.workingSets===120&&same(roster(nw),roster(bw))&&same(dose(nw),dose(bw))&&nw.constructionLimits.days.every(d=>d.maximumSeconds===6300&&d.maxVisits===7)&&
+                same(np.weeks.slice(0,-1),rp.weeks)&&same(renewed.finishedWorkouts,resumedSource.finishedWorkouts)&&same(renewed.coachingReceipts,resumedSource.coachingReceipts),'exact resumed productive programming');
+            await navigateTrainingPage(host,'Program');
+            const resumedSelect=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'resumed suffix');
+            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(resumedSelect,nw.id);resumedSelect.dispatchEvent(new Event('change',{bubbles:true}));
+            await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact resumed scope');
+            for(const operation of ['Optimize','Refresh']){
+                const result=await resumedUi.reviewReconstruction({workspaceRevision:renewed.revision,operation:operation.toLowerCase(),fromWeekId:nw.id});
+                check(result.status==='operation_unchanged'&&result.evidence?.maintenanceDecisionReplayed&&same(result.evidence.evidenceWeeksVerified,[restored.id,bw.id])&&result.evidence.workingSets===120,'exact resumed reconstruction '+JSON.stringify(result));
+                await click(operation);await wait(()=>settled()&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed 120 working sets')),'mounted resumed '+operation);
+                check(same(renewed,await store.read()),'resumed reconstruction immutable');
+            }
+            unmount();store.close();store=await open();check(same(renewed,await store.read()),'cold resumed approval');
+            w=renewed;for(let i=35;i<40;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,persist,{verifyEarnedSlot:i===35?earnedSlot:null});
+            check(w.finishedWorkouts.length===40&&same(w.finishedWorkouts.slice(0,35),resumedSource.finishedWorkouts)&&
+                same(w.coachingReceipts.slice(0,resumedSource.coachingReceipts.length),resumedSource.coachingReceipts),'actual resumed productive training');
+            store.close();store=await open();check(same(w,await store.read()),'cold resumed actuals');
+            return {...recoveryResult,postRecoveryBridge,resumedProgression:{actual:true,actualWorkouts:40,workingSets:[120,120,120,120,60,120,120,120],
+                freshEvidenceWeekIds:[restored.id,bw.id],earnedSlot,earnedIncrementLb:5,exactMountedEvidence:true,operations:['Optimize','Refresh'],historyUnchanged:true,coldReplay:true}};
         }
         return {actual:true,actualWorkouts:20,actualPredecessors:10,actualRenewedWorkouts:5,actualMaintenanceWorkouts:5,workingSets:[120,120,120,120],ordinaryCarry:true,exactCarriedCapacity:true,mountedMaintenance:true,maintenanceReconstruction:true,limits,exactRoster:true,exactDirectDose:true,disclosedDays:5,disclosedExercises:30,directDoseDisclosures:prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length,severeCapacityRefused:true,mountedCapacityRefusal:true,capacityConflicts:refusal.detail.conflicts,actualConsent:true,cancel:true,operations:['Optimize','Refresh'],missingActualRefused:true,historyUnchanged:true,coldReplay:true};
     }finally{unmount();store?.close();owner.release();}

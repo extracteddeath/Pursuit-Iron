@@ -5100,12 +5100,20 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     newDose=next.audit.ledgers.filter(t=>t.id.startsWith('direct.')),
                     exactDose=priorDose.size===newDose.length&&newDose.every(t=>priorDose.get(t.id)===t.actual);
                 const bridge=decision.action==='review_evidence_maintenance';
+                const assessment=visibleSettings.proposal.transition.adaptation?.assessment;
+                const resumed=!bridge&&prior.coachMaintenanceDecision?.action==='review_evidence_maintenance';
                 return h('div',{'data-native-maintenance-review':true,'data-maintenance-action':decision.action},
                     h('h3',null,bridge?'Collect a second productive training week':'Continue productive training'),
                     h('p',null,prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
                     h('p',null,exactDose?'Direct muscle volume is retained.':'Review the changed direct muscle volume before accepting.'),
                     h('p',null,changed.length?changed.length+' exercise effort targets change for the next week.':'Prescribed effort targets are unchanged.'),
                     h('p',null,bridge?'Evidence: one completed restored productive week. Keep the exact prescriptions while collecting a second comparable week. This is not an adaptive increase or clearance to train harder. Recorded workouts are not changed.':'Evidence: two completed training weeks. Recorded workouts are not changed.'),
+                    resumed&&assessment?.state==='maintain'&&h('div',{'data-post-recovery-resumed-evidence':true},
+                        h('h4',null,'Two fresh productive weeks completed'),
+                        h('p',null,'The restored week and the following evidence week now support ordinary coaching review. Earlier recovery and pre-recovery misses are not counted in this decision. Load progression still depends on each exercise’s verified sets and equipment.'),
+                        h('ul',null,assessment.evidence.map(e=>h('li',{key:e.weekId,'data-resumed-evidence-week':e.weekId,
+                            'data-performed':e.performed,'data-comparable':e.comparable,'data-hard-misses':e.hardMisses},
+                            'Week '+weeks.find(w=>w.id===e.weekId)?.absoluteWeek+' · '+e.performed+' completed sets · '+e.hardMisses+' comparable hard misses')))),
                     decision.sourceActiveFirstWeekId!==undefined&&h('p',{'data-maintenance-rolling-history':true},
                         (proposed.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0)+' archived weeks retained · '+proposed.weeks.length+' active weeks · '+weeks.length+' total weeks.'),
                     h('ul',null,decision.evidenceWeekIds.map(id=>{const w=weeks.find(x=>x.id===id),archived=!proposed.weeks.some(x=>x.id===id);

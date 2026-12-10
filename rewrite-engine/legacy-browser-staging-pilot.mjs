@@ -129,11 +129,14 @@ try{
             if(screenshotDir)await page.exposeFunction('captureHighVolumeReview',name=>capture(page,name).then(()=>true));
             const result=await page.evaluate(async()=>{const {runHighVolumeFutureBrowserPilot}=await import('/rewrite-engine/high-volume-future-browser-pilot.mjs');return runHighVolumeFutureBrowserPilot({recoveryChain:true});});
             assert.equal(result.actual,true);assert.equal(result.actualWorkouts,30);assert.deepEqual(result.workingSets,[120,120,120,120,60,120]);assert.equal(result.actualRecoveryLoads,true);assert.equal(result.actualRestoredIssuance,true);assert.equal(result.exactObservedCoachingEvidence,true);assert.equal(result.coldReplay,true);
-            const {postRecoveryBridge,...recovery}=result;
+            const {postRecoveryBridge,resumedProgression,...recovery}=result;
             console.log('M3E_HIGH_VOLUME_FUTURE_RECOVERY',JSON.stringify(recovery));
             assert.equal(postRecoveryBridge?.actual,true);assert.equal(postRecoveryBridge.actualWorkouts,35);assert.deepEqual(postRecoveryBridge.workingSets,[120,120,120,120,60,120,120]);
             assert.equal(postRecoveryBridge.exactUnchangedPrescription,true);assert.equal(postRecoveryBridge.coldReplay,true);assert.equal(postRecoveryBridge.missingActualRefused,true);assert.equal(postRecoveryBridge.tamperedTemplateRefused,true);
             console.log('M3E_HIGH_VOLUME_POST_RECOVERY_BRIDGE',JSON.stringify(postRecoveryBridge));
+            assert.equal(resumedProgression?.actual,true);assert.equal(resumedProgression.actualWorkouts,40);assert.deepEqual(resumedProgression.workingSets,[120,120,120,120,60,120,120,120]);
+            assert.equal(resumedProgression.earnedIncrementLb,5);assert.equal(resumedProgression.exactMountedEvidence,true);assert.equal(resumedProgression.coldReplay,true);
+            console.log('M3E_HIGH_VOLUME_RESUMED_PROGRESSION',JSON.stringify(resumedProgression));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_PAIRED_FUTURE_ONLY==='1'){
         for(const kind of ['ordered_sequence','superset']){

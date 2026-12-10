@@ -42,7 +42,8 @@ export const highVolumeOrdinaryDates=['2026-12-01','2026-12-02','2026-12-04','20
     '2026-12-22','2026-12-23','2026-12-25','2026-12-26','2026-12-27',
     '2026-12-29','2026-12-30','2027-01-01','2027-01-02','2027-01-03',
     '2027-01-05','2027-01-06','2027-01-08','2027-01-09','2027-01-10',
-    '2027-01-12','2027-01-13','2027-01-15','2027-01-16','2027-01-17'];
+    '2027-01-12','2027-01-13','2027-01-15','2027-01-16','2027-01-17',
+    '2027-01-19','2027-01-20','2027-01-22','2027-01-23','2027-01-24'];
 export async function createHighVolumeOrdinaryPlan(initial,persist){
     const {prefs,input}=highVolumeOrdinaryConstruction();
     const reviewed=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:initial.revision,
@@ -53,7 +54,7 @@ export async function createHighVolumeOrdinaryPlan(initial,persist){
     check(created.status==='operation_applied_for_persistence',JSON.stringify(created).slice(0,3000));
     await persist(initial,created.workspace);return created.workspace;
 }
-export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{hardMiss=false,expectedSets=24,recovery=false,restoration=false}={}){
+export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{hardMiss=false,expectedSets=24,recovery=false,restoration=false,earnSlot=null,verifyEarnedSlot=null}={}){
     let w=workspace;
     const p=w.plans.find(p=>p.id==='high'),today=highVolumeOrdinaryDates[i],next=calendarToday(p,today).next,
         week=p.weeks.find(x=>x.id===next.weekId),session=week.sessions.find(s=>s.dayId===next.dayId),workoutId='high-ordinary-'+i;
@@ -70,14 +71,22 @@ export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{har
             attachmentId:'none',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:100,
             ...(restoration?{restoration:{approved:true,recoveryReceiptId:priorReceipt(e,recoveryWeek.id)?.receiptId,
                 productiveReceiptId:priorReceipt(e,productiveWeek.id)?.receiptId}}:{})}))}));
+    if(verifyEarnedSlot){
+        const receipt=priorReceipt({slotId:verifyEarnedSlot},p.weeks.at(-2).id);
+        const issued=w.activeWorkout.rows.filter(row=>row.kind==='working'&&row.identity.slotId===verifyEarnedSlot);
+        check(receipt&&receipt.sets.length===4&&issued.length===4&&receipt.sets.every(s=>s.status==='performed')&&
+            issued.every((row,j)=>row.target.load===receipt.sets[j].load+5),
+            'actual earned next stock increment from the fresh productive receipt '+JSON.stringify({receipt,issued}).slice(0,2500));
+    }
     const apply=async(type,extra={})=>{
         const a=w.activeWorkout;
         await save(applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
             id:'high-ordinary-event-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}}));
     };
     for(const row of [...w.activeWorkout.rows])await apply('complete',{rowId:row.id,actual:{
-        load:row.target.load,unit:'lb',reps:hardMiss&&row.target.kind==='working'?Math.max(1,row.target.reps-2):row.target.reps,
-        rir:hardMiss&&row.target.kind==='working'?0:row.target.rir}});
+        load:row.target.load,unit:'lb',reps:hardMiss&&row.kind==='working'?Math.max(1,row.target.reps-2):
+            earnSlot&&row.kind==='working'&&row.identity.slotId===earnSlot?session.exercises.find(e=>e.slotId===earnSlot).prescription.reps[1]:row.target.reps,
+        rir:hardMiss&&row.kind==='working'?0:earnSlot&&row.kind==='working'&&row.identity.slotId===earnSlot?Math.min(10,row.target.rir+2):row.target.rir}});
     await apply('finish');
     const receipts=w.coachingReceipts.filter(r=>r.workoutId===workoutId);
     check(receipts.length===6&&receipts.reduce((a,r)=>a+r.sets.length,0)===expectedSets,'exact completed workout dose');

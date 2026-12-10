@@ -36,7 +36,7 @@ import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperim
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
-import {restoreWorkout,workoutExerciseBySlot,workoutReceipts} from './session-runtime.mjs';
+import {restoreWorkout,workoutExerciseBySlot,workoutReceipts,freestyleStockInventory} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
@@ -471,13 +471,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(registry.status==='gym_registry_ready')for(const gym of registry.registry.gyms.filter(g=>g.active)){
                 for(const m of gym.movements){
                     const ex=EXERCISES.find(e=>e.id===m.exerciseId);
-                    if(!ex||ex.flags?.bodyweight===true||typeof ex.flags?.compound!=='boolean')continue;
+                    if(!ex||typeof ex.flags?.compound!=='boolean')continue;
                     for(const v of m.variants.filter(v=>v.active))for(const attachmentId of v.attachments){
                         const identity={exerciseId:ex.id,slotId:'freestyle-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId};
-                        const b=reviewGymBinding(w,identity),stock=b.status==='gym_binding_ready'?resolveLoadInventory(b.binding.inventory):null;
-                        if(stock?.status!=='inventory_ready'||!stock.loads.some(n=>n>0))continue;
+                        const b=reviewGymBinding(w,identity),stock=b.status==='gym_binding_ready'?freestyleStockInventory(ex.id,b.binding.inventory):null;
+                        if(stock?.status!=='inventory_ready')continue;
                         options.push({exerciseId:ex.id,gymId:gym.id,equipmentInstanceId:v.id,attachmentId,unit:stock.unit,
-                            loads:stock.loads.filter(n=>n>0).map(n=>n/100),name:ex.name,gymLabel:gym.label,equipmentLabel:v.label});
+                            loads:stock.loads.map(n=>n/100),name:ex.name,gymLabel:gym.label,equipmentLabel:v.label});
                     }
                 }
             }

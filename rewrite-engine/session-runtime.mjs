@@ -13,6 +13,7 @@ import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
 import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
 import {loadHundredths,resolveLoadInventory} from './load-inventory.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection,reviewManualAmplifier} from './technique-runtime.mjs';
 
@@ -38,6 +39,15 @@ function supplementalActualStock(state,row,actual){
 // Unscheduled issuance has a distinct, strictly bounded schema. This
 // validation also runs during cold replay; arbitrary extra context cannot
 // be used to bypass the scheduled calendar/advanced-prescription guards.
+// Zero is allowed only for a known unweighted bodyweight movement
+// with an explicit zero-only physical inventory, never missing stock.
+export function freestyleStockInventory(exerciseId,inventory){
+    const stock=resolveLoadInventory(inventory);
+    if(stock.status!=='inventory_ready')return stock;
+    const bodyweight=EXERCISES.find(e=>e.id===exerciseId)?.flags?.bodyweight===true;
+    const loads=bodyweight?(inventory.kind==='exact'&&inventory.loads.length===1&&stock.loads.length===1&&stock.loads[0]===0?[0]:[]):stock.loads.filter(n=>n>0);
+    return loads.length?{...stock,loads}:{status:'inventory_unresolved',reason:'FREESTYLE_EXACT_STOCK_REQUIRED'};
+}
 export function validFreestyleIssuance(input){
     const f=input?.freestyle;
     const empty=Array.isArray(input?.exercises)&&input.exercises.length===0;
@@ -55,10 +65,10 @@ export function validFreestyleIssuance(input){
             !binding||Object.keys(binding).sort().join(',')!=='inventory,slotId'||binding.slotId!==e.identity.slotId||
             !Array.isArray(e.targets)||!int(e.targets.length,1,20))return false;
         slots.add(e.identity.slotId);gyms.add(e.identity.gymId);
-        const stock=resolveLoadInventory(binding.inventory);
+        const stock=freestyleStockInventory(e.identity.exerciseId,binding.inventory);
         if(stock.status!=='inventory_ready'||stock.unit!==e.unit||
             e.targets.some(t=>!t||Object.keys(t).sort().join(',')!=='kind,load,owner,reps,restSeconds,rir,unit'||
-                t.kind!=='working'||t.owner!=='manual'||!validActual(t)||t.rir===null||t.unit!==e.unit||t.load<=0||
+                t.kind!=='working'||t.owner!=='manual'||!validActual(t)||t.rir===null||t.unit!==e.unit||
                 !stock.loads.includes(loadHundredths(t.load))||!int(t.restSeconds,0,900)))return false;
     }
     if(progression){
@@ -66,12 +76,12 @@ export function validFreestyleIssuance(input){
             progression.policyVersion!=='freestyle-progression-v1'||progression.accepted!==true||
             !key(progression.routineId)||!key(progression.saveOperationId)||!int(progression.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)||
             !Array.isArray(progression.decisions)||progression.decisions.length!==input.exercises.length)return false;
-        const tv=t=>t&&Object.keys(t).sort().join(',')==='load,reps,restSeconds,rir,unit'&&validActual(t)&&t.rir!==null&&t.load>0&&int(t.restSeconds,0,900);
+        const tv=t=>t&&Object.keys(t).sort().join(',')==='load,reps,restSeconds,rir,unit'&&validActual(t)&&t.rir!==null&&int(t.restSeconds,0,900);
         for(const [i,d] of progression.decisions.entries()){
-            const e=input.exercises[i],stock=resolveLoadInventory(f.inventory[i].inventory);
+            const e=input.exercises[i],stock=freestyleStockInventory(e.identity.exerciseId,f.inventory[i].inventory);
             if(!d||Object.keys(d).some(k=>!['slotId','exerciseId','unit','sets','action','reason','previous','next','sourceWorkoutId','sourceRevision','sourceCompletedAt','actualSets','stockEvidence'].includes(k))||
                 d.slotId!==e.identity.slotId||d.exerciseId!==e.identity.exerciseId||d.unit!==e.unit||d.sets!==e.targets.length||
-                !['hold','load','reps'].includes(d.action)||!key(d.reason)||!tv(d.previous)||!tv(d.next)||d.previous.unit!==e.unit||d.next.unit!==e.unit||
+                !['hold','load','reps'].includes(d.action)||!key(d.reason)||!tv(d.previous)||!tv(d.next)||d.previous.unit!==e.unit||d.next.unit!==e.unit||!stock.loads.includes(loadHundredths(d.previous.load))||!stock.loads.includes(loadHundredths(d.next.load))||
                 (d.sourceWorkoutId===null?(d.sourceRevision!==undefined||d.sourceCompletedAt!==undefined||d.actualSets!==undefined):
                     !key(d.sourceWorkoutId)||d.sourceWorkoutId===input.workoutId||!int(d.sourceRevision,1,Number.MAX_SAFE_INTEGER)||!int(d.sourceCompletedAt,1,input.issuedAt)))return false;
             const targetMatches=(t,v)=>['load','unit','reps','rir','restSeconds'].every(k=>t[k]===v[k]);
@@ -106,8 +116,8 @@ function validFreestyleEvent(state,event){
     const row=state.rows.find(r=>r.id===event.rowId);
     const inventory=state.issuance.freestyle.inventory.find(v=>v.slotId===row?.identity.slotId)?.inventory??
         state.liveAddedExercises?.find(e=>e.identity.slotId===row?.identity.slotId)?.inventory;
-    const stock=resolveLoadInventory(inventory);
-    return validActual(value)&&value.load>0&&stock.status==='inventory_ready'&&stock.unit===value.unit&&stock.loads.includes(loadHundredths(value.load));
+    const stock=freestyleStockInventory(row?.identity.exerciseId,inventory);
+    return validActual(value)&&stock.status==='inventory_ready'&&stock.unit===value.unit&&stock.loads.includes(loadHundredths(value.load));
 }
 export function issueWorkout(input){return issueWorkoutWithPolicy(input,false);}
 function issueWorkoutWithPolicy(input,replaying){
@@ -498,9 +508,9 @@ function reviewFreestyleRuntimeSet(state,r){
         r.baseRowId!==base.id||!validIdentity(r.identity)||identityKey(r.identity)!==identityKey(base.identity))
         return refuse('FREESTYLE_SUPPLEMENTAL_REQUIRES_CLEAN_COMPLETED_SLOT');
     const expected={load:base.actual.load,reps:base.issuedTarget.reps,rir:base.issuedTarget.rir,unit:base.actual.unit,restSeconds:base.issuedTarget.restSeconds};
-    const original=state.issuance.freestyle.inventory.find(x=>x.slotId===slot)?.inventory??(ex.liveAddition===true?ex.inventory:null),stock=resolveLoadInventory(r.inventory);
+    const original=state.issuance.freestyle.inventory.find(x=>x.slotId===slot)?.inventory??(ex.liveAddition===true?ex.inventory:null),stock=freestyleStockInventory(ex.identity.exerciseId,r.inventory);
     if(JSON.stringify(original)!==JSON.stringify(r.inventory)||JSON.stringify(expected)!==JSON.stringify(r.target)||
-        !validActual(expected)||expected.rir===null||expected.load<=0||stock.status!=='inventory_ready'||stock.unit!==expected.unit||
+        !validActual(expected)||expected.rir===null||stock.status!=='inventory_ready'||stock.unit!==expected.unit||
         !stock.loads.includes(loadHundredths(expected.load)))return refuse('SUPPLEMENTAL_SET_EXACT_STOCK_REQUIRED');
     const count=state.rows.filter(x=>x.kind==='working').length;
     if(r.audit?.beforeSets!==count||r.audit?.afterSets!==count+1||r.mayAutoApply!==false)return refuse('FREESTYLE_SUPPLEMENTAL_EXACT_DOSE_REQUIRED');

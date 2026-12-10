@@ -119,7 +119,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
         setSelected('');
     };
     const rowText=q=>{
-        const describe=t=>t.load+' '+t.unit+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s rest';
+        const describe=t=>(t.load===0?'Bodyweight (0 added '+t.unit+')':t.load+' '+t.unit)+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s rest';
         const descriptions=q.targets.map(describe),same=descriptions.every(v=>v===descriptions[0]);
         return exerciseName(q.exerciseId)+' · '+q.targets.length+' '+(q.targets.length===1?'set':'sets')+' · '+
             (same?descriptions[0]:descriptions.map((v,i)=>'Set '+(i+1)+': '+v).join('; '));
@@ -136,7 +136,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                 review.progression.decisions.map(d=>h('div',{key:d.slotId,'data-freestyle-progression-slot':d.slotId,'data-progression-action':d.action},
                     h('strong',null,exerciseName(d.exerciseId)),h('p',null,d.previous.load+' '+d.unit+' × '+d.previous.reps+' → '+d.next.load+' '+d.unit+' × '+d.next.reps+' · '+d.sets+' sets'),
                     h('p',null,d.reason),d.stockEvidence&&h('p',{'data-progression-stock':true},
-                        d.stockEvidence.nextRegisteredLoad===null?'No higher registered load':('Next registered load: '+d.stockEvidence.nextRegisteredLoad+' '+d.unit+(d.stockEvidence.withinTenPercent?' · within 10%':' · exceeds 10%'))),
+                        d.stockEvidence.nextRegisteredLoad===null?(d.previous.load===0?'Bodyweight only · rep progression, no added weight':'No higher registered load'):('Next registered load: '+d.stockEvidence.nextRegisteredLoad+' '+d.unit+(d.stockEvidence.withinTenPercent?' · within 10%':' · exceeds 10%'))),
                     d.sourceCompletedAt&&h('p',null,'Verified session: '+new Date(d.sourceCompletedAt).toLocaleString()),
                     d.actualSets&&h('p',null,'Actual sets: '+d.actualSets.map(s=>s.status??(s.load+' '+d.unit+' × '+s.reps+' @ '+s.rir+' RIR')).join(' · '))))),
             action('Start reviewed Freestyle',onStart,busy,'primary',{'data-freestyle-confirm-start':true}),
@@ -158,7 +158,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                     h('option',{value:''},'Choose exercise'),options.map((o,i)=>h('option',{key:i,value:String(i),disabled:!sameGym(o)},o.name+' · '+o.gymLabel+' · '+o.equipmentLabel+(o.attachmentId==='none'?'':' · '+o.attachmentId)+' · '+o.unit)))),
                 option&&sameGym(option)&&h('form',{key:selected,onSubmit:add,'data-freestyle-exercise-form':true},
                     h('label',null,'Working sets',h(UiField,{name:'sets',type:'number',min:1,max:20,defaultValue:3,required:true,disabled:busy})),
-                    h('label',null,'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Select load'),option.loads.map(n=>h('option',{key:n,value:String(n)},n)))),
+                    h('label',null,option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Select load'),option.loads.map(n=>h('option',{key:n,value:String(n)},n===0?'Bodyweight · 0 added '+option.unit:n)))),
                     h('label',null,'Reps',h(UiField,{name:'reps',type:'number',min:1,max:100,defaultValue:10,required:true,disabled:busy})),
                     h('label',null,'RIR',h(UiField,{name:'rir',type:'number',min:0,max:10,defaultValue:2,required:true,disabled:busy})),
                     h('label',null,'Rest seconds',h(UiField,{name:'rest',type:'number',min:0,max:900,defaultValue:90,required:true,disabled:busy})),

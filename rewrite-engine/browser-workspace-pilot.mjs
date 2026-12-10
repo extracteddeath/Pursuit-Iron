@@ -947,28 +947,36 @@ export async function runBrowserWorkspacePilot(){
                 // History loads asynchronously and may replace its card while
                 // the shell settles. Resolve the current connected panel for
                 // every interaction and assertion, never a detached subtree.
-                const currentPanel=()=>host.querySelector('[data-history-receipt-repair="'+target.workoutId+'"]');
+                const currentPanel=()=>host.querySelector('[data-rewrite-page="History"] [data-history-receipt-repair="'+target.workoutId+'"]');
+                const repairAction={'Check workout records':'check','Cancel record repair':'cancel','Apply reviewed record repair':'apply'};
                 const currentButton=title=>{
                     const p=currentPanel();
-                    if(!p?.isConnected||host.querySelector('main')?.getAttribute('aria-busy')!=='false')return null;
+                    if(!p?.isConnected||host.querySelector('[data-rewrite-page="History"]')?.getAttribute('aria-busy')!=='false')return null;
                     if(!p.open)p.open=true;
-                    const b=button(p,title);
-                    return b?.isConnected&&b.getBoundingClientRect().height>0?b:null;
+                    const b=p.querySelector('[data-receipt-repair-action="'+repairAction[title]+'"]');
+                    return b?.isConnected&&!b.disabled&&b.textContent.trim()===title&&b.getBoundingClientRect().height>0?b:null;
+                };
+                const repairDiagnostics=()=>JSON.stringify({pages:[...host.querySelectorAll('[data-rewrite-page]')].map(e=>({page:e.dataset.rewritePage,busy:e.getAttribute('aria-busy')})),
+                    panels:[...host.querySelectorAll('[data-history-receipt-repair]')].map(e=>({id:e.dataset.historyReceiptRepair,open:e.open,
+                        buttons:[...e.querySelectorAll('button')].map(b=>({text:b.textContent,action:b.dataset.receiptRepairAction,disabled:b.disabled,height:b.getBoundingClientRect().height}))}))});
+                const awaitRepairButton=async(title,message)=>{
+                    try{return await wait(()=>currentButton(title),message);}
+                    catch(error){throw Error(error.message+'; DOM '+repairDiagnostics());}
                 };
                 await wait(currentPanel,'actual history record repair panel');
-                (await wait(()=>currentButton('Check workout records'),'check missing records')).click();
+                (await awaitRepairButton('Check workout records','check missing records')).click();
                 await wait(()=>currentPanel()?.querySelector('[data-receipt-repair-review]')&&currentPanel()?.querySelector('[data-receipt-repair-count="coachingReceipts"]')?.dataset.missingCount==='1','exact missing count reviewed');
                 check(same(damaged,await store.read()),'mounted review read only');
-                (await wait(()=>currentButton('Cancel record repair'),'cancel repair')).click();
+                (await awaitRepairButton('Cancel record repair','cancel repair')).click();
                 await wait(()=>currentPanel()&&!currentPanel().querySelector('[data-receipt-repair-review]')&&currentButton('Check workout records'),'cancelled mounted repair');
                 check(same(damaged,await store.read()),'cancel read only');
-                (await wait(()=>currentButton('Check workout records'),'renewed record review')).click();
-                (await wait(()=>currentButton('Apply reviewed record repair'),'exact repair confirmation')).click();
+                (await awaitRepairButton('Check workout records','renewed record review')).click();
+                (await awaitRepairButton('Apply reviewed record repair','exact repair confirmation')).click();
                 await wait(()=>host.textContent.includes('Derived training records restored.')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','durable repair accepted');
                 const repaired=await store.read(),expected={...intact,revision:damaged.revision+1};
                 check(same(repaired,expected),'restored exact canonical receipt and all other workspace bytes');
                 await wait(currentPanel,'healthy panel after repair');
-                (await wait(()=>currentButton('Check workout records'),'healthy record check')).click();
+                (await awaitRepairButton('Check workout records','healthy record check')).click();
                 await wait(()=>currentPanel()?.querySelector('[data-receipt-repair-not-needed]'),'healthy no-op');
                 check(same(repaired,await store.read()),'healthy check does not write');
                 measurementWorkspace=repaired;

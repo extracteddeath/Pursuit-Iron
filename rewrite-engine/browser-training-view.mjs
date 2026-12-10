@@ -332,7 +332,8 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
 // a muscle group, a custom exercise name, or the old engine's identifiers.
 const CURL_FIGURES=Object.freeze({
     db_curl:{name:'Dumbbell Curl',equipment:'dumbbell'},
-    cable_curl:{name:'Cable Curl',equipment:'cable'}
+    cable_curl:{name:'Cable Curl',equipment:'cable'},
+    db_lateral_raise:{name:'Dumbbell Lateral Raise',equipment:'dumbbell',motion:'lateral_raise'}
 });
 function CurlFigure({reference}){
     const model=CURL_FIGURES[reference.id];
@@ -364,13 +365,27 @@ function CurlFigure({reference}){
     const elbow=[105,95],angle=(82-142*phase)*Math.PI/180;
     const hand=[elbow[0]+31*Math.cos(angle),elbow[1]+31*Math.sin(angle)];
     const limb={fill:'none',stroke:'currentColor',strokeWidth:9,strokeLinecap:'round',strokeLinejoin:'round'};
-    const cable=model.equipment==='cable';
+    const cable=model.equipment==='cable',lateral=model.motion==='lateral_raise';
+    const raiseAngle=(8+75*phase)*Math.PI/180;
+    const raiseArm=side=>{
+        const shoulder=[100+side*15,56],elbow=[shoulder[0]+side*25*Math.sin(raiseAngle),shoulder[1]+25*Math.cos(raiseAngle)],
+            wrist=[elbow[0]+side*24*Math.sin(raiseAngle-.1),elbow[1]+24*Math.cos(raiseAngle-.1)];
+        return h('g',{key:side,'data-figure-raise-arm':side},
+            h('path',{d:'M'+shoulder.join(' ')+' L'+elbow.join(' ')+' L'+wrist.join(' '),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+            h('circle',{cx:elbow[0],cy:elbow[1],r:3,fill:'currentColor'}),
+            h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none',transform:'translate('+wrist.join(' ')+')'},
+                h('path',{d:'M-10 0 H10'}),h('rect',{x:-13,y:-7,width:6,height:14,rx:2}),h('rect',{x:7,y:-7,width:6,height:14,rx:2})));
+    };
     return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
         action(expanded?'Hide movement illustration':'View movement illustration',()=>{setExpanded(v=>!v);setPlaying(false);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
         expanded&&h('div',{'data-figure-panel':true},
-            h('p',{className:'wpb-rewrite-support'},'Schematic standing curl, side view. Illustrative only; equipment, individual range and technique vary.'),
-            h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment},
+            h('p',{className:'wpb-rewrite-support'},(lateral?'Schematic standing lateral raise, front view.':'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
+            h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':lateral?'lateral_raise':'curl'},
                 h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
+                lateral?h('g',{'data-figure-lateral-raise':true},
+                    h('circle',{cx:100,cy:31,r:12,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                    h('path',{d:'M85 56 H115 M100 44 V95 M100 95 L86 126 L86 152 H76 M100 95 L114 126 L114 152 H124',...limb}),
+                    raiseArm(-1),raiseArm(1)):h('g',null,
                 cable&&h('g',{'data-figure-cable':true,fill:'none',stroke:'currentColor',strokeWidth:2.5},
                     h('rect',{x:158,y:29,width:15,height:123,rx:3}),h('circle',{cx:158,cy:149,r:4}),h('path',{d:'M158 149 L'+hand[0]+' '+hand[1],strokeWidth:1.5})),
                 h('circle',{cx:93,cy:31,r:12,fill:'none',stroke:'currentColor',strokeWidth:4}),
@@ -379,7 +394,7 @@ function CurlFigure({reference}){
                 h('circle',{cx:105,cy:95,r:3.5,fill:'currentColor'}),
                 h('circle',{cx:hand[0],cy:hand[1],r:4,fill:'currentColor'}),
                 cable?h('path',{d:'M'+(hand[0]-5)+' '+hand[1]+' h10',stroke:'currentColor',strokeWidth:4,strokeLinecap:'round'}):
-                    h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none'},h('path',{d:'M'+(hand[0]-10)+' '+hand[1]+' h20'}),h('rect',{x:hand[0]-13,y:hand[1]-7,width:6,height:14,rx:2}),h('rect',{x:hand[0]+7,y:hand[1]-7,width:6,height:14,rx:2}))),
+                    h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none'},h('path',{d:'M'+(hand[0]-10)+' '+hand[1]+' h20'}),h('rect',{x:hand[0]-13,y:hand[1]-7,width:6,height:14,rx:2}),h('rect',{x:hand[0]+7,y:hand[1]-7,width:6,height:14,rx:2})))),
             h('div',{className:'wpb-rewrite-figure-controls'},
                 action('Start position',()=>{setPlaying(false);setPhase(0);},false,'tonal',{'data-figure-start':true,'aria-pressed':!playing&&phase===0}),
                 action('End position',()=>{setPlaying(false);setPhase(1);},false,'tonal',{'data-figure-end':true,'aria-pressed':!playing&&phase===1}),
@@ -2954,7 +2969,7 @@ function ReceiptRepairPanel({workoutId,result,busy,locked,onReview,onAccept,onCa
     return h('details',{'data-history-receipt-repair':workoutId},
         h('summary',null,'Check derived training records'),
         h('p',{className:'wpb-rewrite-support'},'Check this saved workout for missing derived progression, technique or warm-up records. Only exact replay from recorded events is supported. Conflicting records and original archive entries cannot be repaired here.'),
-        !pending&&action('Check workout records',onReview,busy||locked,'tonal'),
+        !pending&&action('Check workout records',onReview,busy||locked,'tonal',{'data-receipt-repair-action':'check'}),
         selected?.status==='receipt_repair_not_needed'&&h('p',{role:'status','data-receipt-repair-not-needed':true},'No repair needed.'),
         pending&&h('div',{'data-receipt-repair-review':true},
             h('h4',null,'Review record repair'),
@@ -2962,8 +2977,8 @@ function ReceiptRepairPanel({workoutId,result,busy,locked,onReview,onAccept,onCa
                 h('dt',null,title),h('dd',{'data-receipt-repair-count':key,'data-missing-count':selected.missing[key].length},
                     selected.missing[key].length+' missing'+(selected.orderRepair.includes(key)?' · order correction':'') )))),
             h('p',null,'Only missing or out-of-order derived records will be restored. Actual recorded sets, issued targets, plan and original archive stay unchanged. No new PR notification.'),
-            action('Apply reviewed record repair',onAccept,busy,'primary'),
-            action('Cancel record repair',onCancel,busy,'text')));
+            action('Apply reviewed record repair',onAccept,busy,'primary',{'data-receipt-repair-action':'apply'}),
+            action('Cancel record repair',onCancel,busy,'text',{'data-receipt-repair-action':'cancel'})));
 }
 function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onNotes,receiptRepair,onCheckReceipts,onApplyReceipts,onCancelReceipts}){
     const receiptPending=receiptRepair?.status==='receipt_repair_review';
@@ -4011,7 +4026,8 @@ const BUILDER_GROUP_STAGE={'Training direction':0,'Weekly schedule':1,'Available
 const GALLERY_STARTERS=Object.freeze({
     'PI-6RP4-C60F-ZR00-000F-3Q60-RM':{title:'Push / Pull / Legs — 6 day',split:'ppl',count:6,experience:'advanced',volumeApproach:'high_volume',minutes:90},
     'PI-6RCM-C60F-ZR00-000E-JF50-4M':{title:'Upper / Lower — 4 day',split:'upper_lower',count:4,experience:'intermediate',volumeApproach:'balanced',minutes:90},
-    'PI-6R32-840F-ZR00-000F-WTB0-10':{title:'Full Body — 3 day',split:'full_body',count:3,experience:'novice',volumeApproach:'balanced',minutes:90}
+    'PI-6R32-840F-ZR00-000F-WTB0-10':{title:'Full Body — 3 day',split:'full_body',count:3,experience:'novice',volumeApproach:'balanced',minutes:90},
+    'PI-B8P4-C680-0000-FWJV-04EE-0AP':{title:'PPL — hamstring emphasis',split:'ppl',count:6,experience:'intermediate',volumeApproach:'balanced',minutes:90,musclePriorities:{hamstrings:'high'}}
 });
 function galleryStarter(entry){
     const mapping=GALLERY_STARTERS[entry.code];
@@ -4060,6 +4076,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                 return h('article',{key:e.code,'data-gallery-entry':e.code,'data-gallery-supported':String(!!starter),className:'wpb-rewrite-gallery-entry'},
                     h('h3',null,e.title),h('p',null,e.note),h('p',{className:'wpb-rewrite-support'},'By '+(e.author||'Unknown')+' · '+e.tags.join(' · ')),
                     starter?h('div',null,h('p',null,'New starter: '+starter.count+' days/week · '+starter.minutes+' min/workout · '+label(starter.experience)+' · '+label(starter.volumeApproach)+' · 4 weeks hypertrophy'),
+                        Object.keys(starter.musclePriorities).length>0&&h('p',{'data-gallery-focus':true},'Focus: '+Object.keys(starter.musclePriorities).map(label).join(', ')+'. New starter choices; exercise selection and dose are reviewed separately.'),
                         action('Use starter choices',()=>onSelect(e),busy||protectedDraft,'tonal',{'data-gallery-use':e.code})):
                         h('p',{'data-gallery-legacy-disclosure':true},'Original legacy seed — exact reconstruction not supported. No plan will be generated from this code.'),
                     h('details',null,h('summary',null,'Original seed reference'),h('code',null,e.code)));

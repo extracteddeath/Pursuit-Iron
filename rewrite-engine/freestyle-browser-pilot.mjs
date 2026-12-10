@@ -273,12 +273,12 @@ export async function runFreestyleBrowserPilot(){
         // mounted builder and never execute an original generation seed.
         await navigateTrainingPage(document,'Home');await idle();await click('[data-home-gallery-open]');await idle();
         const gallery=await wait(()=>host.querySelector('[data-program-gallery] [data-gallery-count="12"]')?.closest('[data-program-gallery]'),'original twelve gallery entries');
-        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===3&&
-            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===9&&gallery.querySelectorAll('[data-gallery-use]').length===3,'exact inventory and bounded supported mappings');
+        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===4&&
+            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===8&&gallery.querySelectorAll('[data-gallery-use]').length===4,'exact inventory and bounded supported mappings');
         check(same(fourth,await store.read()),'gallery read-only');
         await capture('program-gallery-inventory');
         field(gallery.querySelector('[data-gallery-filter]'),'legacy');
-        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===9,'unsupported seeds filter');
+        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===8,'unsupported seeds filter');
         check(!gallery.querySelector('[data-gallery-use]'),'legacy entries cannot issue');
         field(gallery.querySelector('[data-gallery-filter]'),'all');
         field(gallery.querySelector('[data-gallery-search]'),'Upper / Lower — 4 day');
@@ -307,6 +307,26 @@ export async function runFreestyleBrowserPilot(){
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel starter review')).click();
         await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'cancel keeps starter draft');await idle();
         check(same(fourth,await store.read()),'cancel preserves exact prior actuals and workspace');
+        const discard=host.querySelector('.wpb-rewrite-draft-discard');
+        check(discard,'explicit original starter draft discard');discard.open=true;
+        (await wait(()=>[...discard.querySelectorAll('button')].find(b=>b.textContent==='Discard plan draft'&&!b.disabled),'discard starter draft')).click();
+        await idle();await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'new gallery inventory');await idle();
+        const focused=host.querySelector('[data-gallery-entry="PI-B8P4-C680-0000-FWJV-04EE-0AP"]');
+        check(focused?.querySelector('[data-gallery-focus]')?.textContent.includes('Hamstrings'),'focused starter disclosure');
+        await click('[data-gallery-use="PI-B8P4-C680-0000-FWJV-04EE-0AP"]');
+        const focusedBuilder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'hamstring focused draft');await idle();
+        const focusedValue=title=>[...focusedBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
+        check(focusedValue('Plan name')==='PPL — hamstring emphasis'&&focusedValue('Weekly split')==='ppl'&&focusedValue('Days per week')==='6'&&focusedValue('Hamstrings')==='high','exact editable focused choices');
+        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'focused choice review');await idle();
+        await capture('program-gallery-hamstring-choices');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct focused starter')).click();
+        const focusedReview=await wait(()=>host.querySelector('[data-settings-review]'),'canonical focused engine review');await idle();
+        check(focusedReview.querySelectorAll('[data-reviewed-week-card]').length===4&&focusedReview.querySelectorAll('[data-reviewed-day]').length===24&&
+            focusedReview.querySelectorAll('[data-reviewed-slot]').length>0&&same(fourth,await store.read()),'actual focused four-week canonical review and unchanged actuals');
+        await capture('program-gallery-hamstring-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel focused review')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'focused draft retained');await idle();
+        check(same(fourth,await store.read()),'focused gallery cancel immutable');
         // Empty active sessions have zero issuance rows and use the same clock
         // and exact live addition authority. No synthetic exercise is issued.
         await navigateTrainingPage(document,'Home');await idle();
@@ -391,6 +411,18 @@ export async function runFreestyleBrowserPilot(){
         check(!host.querySelector('[data-figure-dumbbell]')&&host.querySelector('[data-exercise-form-reference="cable_curl"] [data-exercise-form-link]'),'distinct equipment and form reference');
         await capture('exercise-cable-curl-figure');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back to exercise list')).click();
+        await click('[data-exercise-id="db_lateral_raise"]');
+        const lateral=await wait(()=>host.querySelector('[data-exercise-illustration="db_lateral_raise"]'),'exact lateral raise figure');
+        check(!lateral.querySelector('svg')&&host.querySelector('[data-exercise-form-reference="db_lateral_raise"] [data-exercise-form-link]'),'lateral raise video default');
+        await click('[data-figure-toggle]');const lateralSvg=await wait(()=>lateral.querySelector('[data-figure-motion="lateral_raise"]'),'actual distinct front view');
+        check(lateralSvg.dataset.figurePhase==='0.000'&&lateralSvg.querySelectorAll('[data-figure-raise-arm]').length===2&&lateralSvg.querySelectorAll('[data-figure-dumbbell]').length===2&&!lateralSvg.querySelector('[data-figure-cable]'),'exact two dumbbells and fixed arm motion');
+        lateralSvg.scrollIntoView({block:'center'});await capture('exercise-dumbbell-lateral-raise-start');
+        await click('[data-figure-end]');await wait(()=>lateralSvg.dataset.figurePhase==='1.000','lateral end pose');
+        lateral.querySelector('.wpb-rewrite-figure-controls').scrollIntoView({block:'end'});await capture('exercise-dumbbell-lateral-raise-end');
+        await click('[data-figure-play]');await wait(()=>Number(lateralSvg.dataset.figurePhase)>0&&Number(lateralSvg.dataset.figurePhase)<1,'lateral animation actual frames');
+        await click('[data-figure-play]');const lateralHeld=lateralSvg.dataset.figurePhase;
+        await new Promise(resolve=>setTimeout(resolve,120));check(lateralSvg.dataset.figurePhase===lateralHeld,'lateral pause');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after lateral raise')).click();
         await click('[data-exercise-id="barbell_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]'),'unsupported figure exercise');
         check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="barbell_bench"] [data-exercise-form-link]')&&same(fifth,await store.read()),'unsupported illustration never guessed and history immutable');
         await navigateTrainingPage(document,'Home');await idle();
@@ -533,10 +565,10 @@ export async function runFreestyleBrowserPilot(){
             stockDisclosure:true,smallLoadIssued:true,stockRevisionRefusal:true,loadColdReplay:true,loadCompletion:true,loadContinuity:true,smallLoad:27,resetReps:8,actualAfterLoad:9,
             tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,
             sourceSets:3,previousReps:8,issuedReps:9,nextReps:10,load:25};
-        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,supported:2};
+        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,supported:3};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
-        const galleryEvidence={actual:true,inventory:12,supported:3,unsupported:9,search:true,filter:true,exactMapping:true,draftProtected:true,
+        const galleryEvidence={actual:true,inventory:12,supported:4,unsupported:8,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,search:true,filter:true,exactMapping:true,draftProtected:true,
             canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};

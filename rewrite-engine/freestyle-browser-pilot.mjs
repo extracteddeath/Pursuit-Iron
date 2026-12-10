@@ -393,6 +393,45 @@ export async function runFreestyleBrowserPilot(){
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back to exercise list')).click();
         await click('[data-exercise-id="barbell_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]'),'unsupported figure exercise');
         check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="barbell_bench"] [data-exercise-form-link]')&&same(fifth,await store.read()),'unsupported illustration never guessed and history immutable');
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const routine=(await controller.readFreestyleDashboard()).routines[0];
+        check(routine&&routine.choices[0].targets[0].reps===8,'authored routine intact');
+        const {reviewSavedFreestyleIssuance,acceptFreestyleIssuanceReview}=await import('./scheduled-workout.mjs');
+        const request={routineId:routine.routineId,workoutId:'progression-probe',issuedAt:clock().wallMs,expectedWorkspaceRevision:fifth.revision,progression:true};
+        const probe=reviewSavedFreestyleIssuance(fifth,request);
+        check(probe.status==='freestyle_issuance_review'&&probe.progression.decisions[0].sourceWorkoutId===fourth.finishedWorkouts[3].workoutId&&
+            probe.progression.decisions[0].actualSets.length===3&&probe.progression.decisions[0].action==='reps'&&probe.request.choices[0].targets.every(t=>t.load===25&&t.reps===9),'exact three latest base sets and conservative rep progression '+JSON.stringify(probe));
+        const altered=structuredClone(probe.request);altered.choices[0].targets[0].reps=10;
+        check(acceptFreestyleIssuanceReview(fifth,altered,probe,{accepted:true}).status!=='freestyle_runtime_candidate_ready'&&
+            acceptFreestyleIssuanceReview(fifth,probe.request,probe,{accepted:false}).status!=='freestyle_runtime_candidate_ready','tamper and consent refusal');
+        const damaged=structuredClone(fifth);damaged.coachingReceipts=damaged.coachingReceipts.filter(r=>r.workoutId!==fourth.finishedWorkouts[3].workoutId);
+        check(reviewSavedFreestyleIssuance(damaged,request).status!=='freestyle_issuance_review','missing receipt refusal');
+        await click('[data-freestyle-progress-routine]');await wait(()=>host.querySelector('[data-freestyle-progression-review]'),'mounted progression review');await idle();
+        check(host.querySelector('[data-freestyle-progression-review]').textContent.includes('25 lb × 8 → 25 lb × 9')&&same(fifth,await store.read()),'exact review no writes');
+        await capture('freestyle-progression-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'cancel progression')).click();
+        await wait(()=>!host.querySelector('[data-freestyle-progression-review]'),'progression canceled');await idle();
+        check(same(fifth,await store.read()),'cancel unchanged');
+        await click('[data-freestyle-reuse]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'ordinary reuse review');await idle();
+        check(!host.querySelector('[data-freestyle-progression-review]')&&host.querySelector('[data-freestyle-start-review]').textContent.includes('25 lb × 8'),'ordinary reuse unchanged');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'cancel ordinary review')).click();
+        await wait(()=>!host.querySelector('[data-freestyle-start-review]'),'ordinary review canceled');await idle();
+        await click('[data-freestyle-progress-routine]');await wait(()=>host.querySelector('[data-freestyle-progression-review]'),'renewed progression');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'progressed issuance');await idle();
+        const progressed=await store.read();
+        check(progressed.activeWorkout.rows.length===3&&progressed.activeWorkout.rows.every(r=>r.issuedTarget.load===25&&r.issuedTarget.reps===9)&&
+            same(progressed.freestyleRoutineEvents,fifth.freestyleRoutineEvents),'actual progressed targets and saved intent intact');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'progression cold reopen');await idle();
+        check(same(progressed,await store.read()),'exact progression cold replay');await capture('freestyle-progression-issued');
+        await logOne();await logOne();await logOne();const sixth=await finish();
+        check(sixth.finishedWorkouts.length===6&&same(sixth.finishedWorkouts.slice(0,5),fifth.finishedWorkouts)&&
+            same(sixth.freestyleRoutineEvents,fifth.freestyleRoutineEvents)&&sixth.finishedWorkouts[5].rows.every(r=>r.actual?.load===25&&r.actual?.reps===10),'actual completion and immutable history');
+        const next=reviewSavedFreestyleIssuance(sixth,{...request,workoutId:'progression-next-probe',issuedAt:clock().wallMs,expectedWorkspaceRevision:sixth.revision});
+        check(next.status==='freestyle_issuance_review'&&next.request.choices[0].targets.every(t=>t.load===25&&t.reps===10),'next rep without large stock jump');
+        const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,
+            tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,
+            sourceSets:3,previousReps:8,issuedReps:9,nextReps:10,load:25};
         const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,supported:2};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
@@ -402,6 +441,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

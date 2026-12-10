@@ -94,6 +94,10 @@ try{
             const figure=result.figureEvidence;
             for(const field of ['actual','exactDumbbell','exactCable','defaultVideo','explicitOptIn','staticPoses','animated','pause','unsupportedNotGuessed','readOnly','reducedMotion','visibilityEvent','noAutoplay'])assert.equal(figure?.[field],true,'figure '+field);
             assert.equal(figure.supported,2);
+            const progression=result.progressionEvidence;
+            for(const field of ['actual','exactScope','verifiedReceipts','supplementalExcluded','conservativeReps','largeJumpAvoided','tamperedRefused','missingConsentRefused','cancel','ordinaryReuse','issued','coldReplay','completion','immutableRoutine','immutableActuals'])assert.equal(progression?.[field],true,'progression '+field);
+            assert.equal(progression.sourceSets,3);assert.equal(progression.previousReps,8);assert.equal(progression.issuedReps,9);assert.equal(progression.nextReps,10);assert.equal(progression.load,25);
+            console.log('M3E_FREESTYLE_PROGRESSION',JSON.stringify(progression));
             console.log('M3E_EXERCISE_ILLUSTRATION',JSON.stringify(figure));
             console.log('M3E_EMPTY_FREESTYLE',JSON.stringify(empty));
             console.log('M3E_PROGRAM_GALLERY',JSON.stringify(gallery));

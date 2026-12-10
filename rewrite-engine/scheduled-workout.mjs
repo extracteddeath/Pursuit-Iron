@@ -170,13 +170,19 @@ function compileFreestyleChoices(workspace,choices){
 export function reviewFreestyleIssuance(workspace,request){
     if(!validWorkspace(workspace)||!request||request.expectedWorkspaceRevision!==workspace.revision||
         !key(request.workoutId)||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER)||
-        !['choices,expectedWorkspaceRevision,issuedAt,workoutId','choices,emptyGymId,expectedWorkspaceRevision,issuedAt,workoutId'].includes(Object.keys(request).sort().join(',')))
+        !['choices,expectedWorkspaceRevision,issuedAt,workoutId','choices,emptyGymId,expectedWorkspaceRevision,issuedAt,workoutId','choices,expectedWorkspaceRevision,issuedAt,progressionRoutineId,workoutId'].includes(Object.keys(request).sort().join(',')))
         return fail('INVALID_OR_STALE_FREESTYLE_REQUEST');
     if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_REQUIRES_RESUME');
     if((workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
         (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
         return fail('WORKOUT_ID_ALREADY_USED');
     if(freestyleCalendarConflict(workspace,request.workoutId))return fail('FREESTYLE_AUTHORITY_CONFLICT');
+    let progression;
+    if(Object.hasOwn(request,'progressionRoutineId')){
+        progression=reviewFreestyleProgressionChoices(workspace,request.progressionRoutineId,request.issuedAt);
+        if(progression.status!=='freestyle_progression_ready')return progression;
+        if(JSON.stringify(progression.choices)!==JSON.stringify(request.choices))return fail('EXACT_FREESTYLE_PROGRESSION_REQUIRED');
+    }
     let compiled;
     if(Object.hasOwn(request,'emptyGymId')){
         if(!key(request.emptyGymId)||!Array.isArray(request.choices)||request.choices.length)return fail('EXACT_EMPTY_FREESTYLE_REQUIRED');
@@ -200,7 +206,7 @@ export function reviewFreestyleIssuance(workspace,request){
     const candidate=issueWorkout(issuance);
     if(candidate.status!=='session_ready')return fail(candidate.reason);
     return {status:'freestyle_issuance_review',workspaceRevision:workspace.revision,request:structuredClone(request),
-        state:candidate.state,workingSets:candidate.state.rows.length,mayAutoApply:false};
+        state:candidate.state,workingSets:candidate.state.rows.length,mayAutoApply:false,...(progression?{progression}:{})};
 }
 export function acceptFreestyleIssuanceReview(workspace,request,review,approval){
     const fresh=reviewFreestyleIssuance(workspace,request);
@@ -377,11 +383,76 @@ export function applyFreestyleRoutineChange(workspace,command){
         freestyleRoutineEvents:[...structuredClone(workspace.freestyleRoutineEvents??[]),fresh.event]};
     return ready(next,command.request.action==='save'?'FREESTYLE_ROUTINE_SAVED':'FREESTYLE_ROUTINE_REMOVED');
 }
-export function reviewSavedFreestyleIssuance(workspace,{routineId,workoutId,issuedAt,expectedWorkspaceRevision}={}){
+// Opt-in, exact-scope progression. No changes to saved routine intent.
+export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
+    if(!validWorkspace(workspace)||workspace.activeWorkout||!key(routineId)||!int(asOf,1,Number.MAX_SAFE_INTEGER))
+        return fail('INACTIVE_FREESTYLE_PROGRESSION_REQUIRED');
     const registry=readFreestyleRoutines(workspace);
     if(registry.status!=='freestyle_routines_ready')return registry;
     const routine=registry.routines.find(r=>r.routineId===routineId);
     if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
+    const compiled=compileFreestyleChoices(workspace,routine.choices);
+    if(compiled.status!=='freestyle_choices_ready')return compiled;
+    const scope=(r,q)=>['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r?.identity?.[k]===q[k]);
+    const targetView=t=>Object.fromEntries(['load','unit','reps','rir','restSeconds'].map(k=>[k,t[k]]));
+    const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const choices=[],decisions=[];
+    for(const q of routine.choices){
+        const chosen=structuredClone(q),first=q.targets[0];
+        const d={slotId:q.slotId,exerciseId:q.exerciseId,unit:first.unit,sets:q.targets.length,action:'hold',
+            reason:'No eligible completed session; retain authored targets',previous:targetView(first),next:targetView(first),sourceWorkoutId:null};
+        const add=()=>{choices.push(chosen);decisions.push(d);};
+        if(q.targets.length<2||!q.targets.every(t=>equal(targetView(t),targetView(first)))){
+            d.reason='Nonuniform or single-set routine; retain authored targets';add();continue;
+        }
+        const matching=r=>r.kind==='working'&&!r.manualSupplementalSet&&scope(r,q)&&r.target?.unit===first.unit;
+        const recent=(workspace.finishedWorkouts??[]).filter(w=>w?.issuance?.freestyle&&
+            (w.workoutId===routine.sourceWorkoutId||w.finishedAt>=routine.savedAt)&&Array.isArray(w.rows)&&w.rows.some(matching))
+            .sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId));
+        const latest=recent[0];if(!latest){add();continue;}
+        if(latest.finishedAt>asOf||recent[1]?.finishedAt===latest.finishedAt)return fail('FREESTYLE_PROGRESSION_TIME_SCOPE_UNRESOLVED');
+        const verified=freestyleRoutineSource(workspace,latest.workoutId,latest.revision);
+        if(!verified)return fail('FREESTYLE_PROGRESSION_EXACT_RECEIPT_REQUIRED');
+        d.sourceWorkoutId=verified.workoutId;d.sourceRevision=verified.revision;d.sourceCompletedAt=verified.finishedAt;
+        const rows=verified.rows.filter(matching),last=rows[0]?.issuedTarget;
+        if(!last||rows.length!==q.targets.length||rows.some((r,i)=>r.identity.slotId!==q.slotId||r.position!==i+1||
+            !equal(targetView(r.issuedTarget),targetView(last))||!equal(targetView(r.target),targetView(r.issuedTarget)))||
+            last.load<first.load||last.rir!==first.rir||last.restSeconds!==first.restSeconds||last.reps<first.reps||last.reps>first.reps+4){
+            d.reason='Latest scope differs from routine; retain authored targets';add();continue;
+        }
+        const stock=resolveLoadInventory(compiled.inventory.find(x=>x.slotId===q.slotId)?.inventory);
+        if(stock.status!=='inventory_ready'||stock.unit!==last.unit||!stock.loads.includes(loadHundredths(last.load)))
+            return fail('FREESTYLE_PROGRESSION_EXACT_STOCK_REQUIRED');
+        chosen.targets=chosen.targets.map(()=>targetView(last));d.previous=targetView(last);d.next=targetView(last);
+        d.actualSets=rows.map(r=>r.status==='performed'?{position:r.position,load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir}:{position:r.position,status:r.status});
+        if(!rows.every(r=>r.status==='performed'&&r.actual?.load===last.load&&r.actual.unit===last.unit&&
+            Number.isSafeInteger(r.actual.rir)&&r.actual.rir>=last.rir&&r.actual.reps>=last.reps+1&&
+            !['pain','interrupted','nonComparable','techniqueBreakdown'].some(k=>r.actual[k]===true))){
+            d.reason='Not all prescribed sets exceeded target at requested effort; hold';add();continue;
+        }
+        const catalog=EXERCISES.find(e=>e.id===q.exerciseId),cap=Math.min(first.reps+4,catalog?.practicalReps?.[1]??first.reps);
+        const load=loadHundredths(last.load),nextLoad=stock.loads.filter(n=>n>load).sort((a,b)=>a-b)[0];
+        let next=targetView(last);
+        if(last.reps>=first.reps+2&&nextLoad!==undefined&&nextLoad<=load*1.1){
+            next={...next,load:nextLoad/100,reps:first.reps};d.action='load';d.reason='Next registered load within 10 percent';
+        }else if(last.reps<cap){
+            next={...next,reps:last.reps+1};d.action='reps';d.reason='All prescribed sets exceeded target; add one rep';
+        }else d.reason='Rep cap reached; no small registered load increase';
+        chosen.targets=chosen.targets.map(()=>structuredClone(next));d.next=next;add();
+    }
+    return {status:'freestyle_progression_ready',routineId,choices,decisions,mayAutoApply:false};
+}
+export function reviewSavedFreestyleIssuance(workspace,{routineId,workoutId,issuedAt,expectedWorkspaceRevision,progression=false}={}){
+    const registry=readFreestyleRoutines(workspace);
+    if(registry.status!=='freestyle_routines_ready')return registry;
+    const routine=registry.routines.find(r=>r.routineId===routineId);
+    if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
+    if(typeof progression!=='boolean')return fail('INVALID_FREESTYLE_PROGRESSION_CHOICE');
+    if(progression){
+        const proposed=reviewFreestyleProgressionChoices(workspace,routineId,issuedAt);
+        if(proposed.status!=='freestyle_progression_ready')return proposed;
+        return reviewFreestyleIssuance(workspace,{workoutId,issuedAt,expectedWorkspaceRevision,choices:proposed.choices,progressionRoutineId:routineId});
+    }
     return reviewFreestyleIssuance(workspace,{workoutId,issuedAt,expectedWorkspaceRevision,choices:routine.choices});
 }
 

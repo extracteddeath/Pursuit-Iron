@@ -7428,6 +7428,13 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,
                         attachmentId:'none',inventory:topologyInventory,calibrationLoad:50}))});
                 check(started.status==='training_ready','additional actual issuance '+JSON.stringify(started).slice(0,2500));w=await store.read();
+                const issued=w.activeWorkout.rows.filter(r=>r.kind==='working');
+                check(issued.length===day.exercises.reduce((n,e)=>n+e.sets,0)&&day.exercises.every(e=>issued.filter(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId).length===e.sets),'exact additional issued working rows');
+                for(const operation of ['optimize','refresh']){
+                    const activeRequest={...req,operation,expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans.find(p=>p.id===planId).revision,scopeWeekIds:[applied.id]};
+                    const locked=await reviewRenewedOrdinaryReconstruction(w,activeRequest,EXERCISES);
+                    check(locked.status==='operation_unresolved'&&locked.detail==='INVALID_OR_STALE_RECONSTRUCTION'&&same(w,await store.read()),'active workout reconstruction refused');
+                }
                 const event=async(type,extra={})=>{const a=w.activeWorkout,result=await controller.event({expectedWorkspaceRevision:w.revision,today,event:{
                     id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
                     check(result.status==='training_ready','additional actual event '+JSON.stringify(result).slice(0,2000));w=await store.read();};
@@ -7443,10 +7450,32 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 same(w.finishedWorkouts.slice(0,base.finishedWorkouts.length),base.finishedWorkouts)&&same(w.coachingReceipts.slice(0,base.coachingReceipts.length),base.coachingReceipts)&&
                 w.finishedWorkouts.length===base.finishedWorkouts.length+3&&receipts.reduce((n,r)=>n+r.sets.filter(x=>x.status==='performed').length,0)===applied.audit.workingSets&&
                 all.every(a=>receipts.some(r=>r.dayId===a.dayId&&r.identity.exerciseId===a.exerciseId&&r.sets.length===a.sets)),'exact completed third exposure and protected archive');
+            for(const operation of ['optimize','refresh']){
+                const locked=await reviewRenewedOrdinaryReconstruction(w,{...req,operation,expectedWorkspaceRevision:w.revision,expectedPlanRevision:final.revision,scopeWeekIds:[completed.id]},EXERCISES);
+                check(locked.status==='operation_unresolved'&&locked.detail==='EXACT_UNISSUED_TOPOLOGY_SCOPE_REQUIRED'&&same(w,await store.read()),'completed additional exposure reconstruction locked');
+            }
+            // Verify the real History destination displays the newly issued
+            // movement using completed snapshots, without rewriting them.
+            const historyDate=dateAt(19),historyUi=createTrainingScreenSession(controller,{today:()=>historyDate,
+                clock:()=>({timebaseId:'additional-exposure-history',wallMs:Date.parse(historyDate+'T12:00Z'),elapsedMs:0}),newId:()=>fixtureId+'-extra-history-'+(++serial)});
+            await historyUi.select(planId);const oldPage=host.querySelector('main[data-rewrite-page]');
+            root.render(createElement(RewriteTrainingScreen,{key:'additional-exposure-history',session:historyUi}));
+            await wait(()=>{const page=host.querySelector('main[data-rewrite-page]');return page&&page!==oldPage&&page.dataset.rewritePage==='Home'&&page.getAttribute('aria-busy')==='false';},'fresh additional history Home');
+            await nav(document,'History');
+            const filter=await wait(()=>host.querySelector('[data-history-exercise-filter]:not(:disabled)'),'additional movement history filter');
+            check([...filter.options].some(o=>o.value===extra.exerciseId),'new movement available in history filter');
+            select(filter,extra.exerciseId);(await wait(()=>button('Apply history filters'),'apply additional movement history')).click();
+            const history=await controller.readHistory({filter:{exerciseId:extra.exerciseId}}),expected=w.finishedWorkouts.filter(x=>x.rows.some(r=>r.kind==='working'&&r.status==='performed'&&r.identity.exerciseId===extra.exerciseId));
+            check(history.status==='training_history_ready'&&history.workouts.length===expected.length&&history.workouts.every(x=>expected.some(y=>y.workoutId===x.workoutId)),'exact additional movement verified history');
+            const target=history.workouts.find(x=>x.workoutId===fixtureId+'-extra-1');
+            check(target?.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.identity.exerciseId===extra.exerciseId&&r.actual?.unit==='lb').length===extra.sets,'exact performed incline history');
+            const historyCard=await wait(()=>host.querySelector('[data-history-match-count="'+expected.length+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-history-workout="'+target.workoutId+'"]'),'mounted additional exposure history');
+            check(same([...historyCard.querySelectorAll('[data-history-row]')].map(r=>r.dataset.historyRow),target.rows.map(r=>r.id))&&same(w,await store.read()),'all actual historical rows retained and no writes');
+            if(typeof window.captureRenewedTopology==='function'){historyCard.scrollIntoView({block:'start'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await window.captureRenewedTopology('additional-strength-exposure-history');}
             return {...evidence,additionalStrengthExposure:{actual:true,actualPredecessors:base.finishedWorkouts.length,actualWorkouts:w.finishedWorkouts.length,
                 actualDestinationWorkouts:3,retained:source.preferences.anchors,added:extra,workingSets:[source.weeks.at(-1).audit.workingSets,applied.audit.workingSets],
                 registeredNewMovements:added.length,separateConsent:true,exactCanonicalReview:true,operations:['Optimize','Refresh'],undo:true,
-                missingActualRefused:true,tamperedSourceRefused:true,exactReceipts:true,historyUnchanged:true}};
+                missingActualRefused:true,tamperedSourceRefused:true,exactReceipts:true,historyUnchanged:true,exactIssuedRows:true,activeAndCompletedScopeRefused:true,mountedHistory:true,historyMatches:expected.length}};
         }
         if(!renewed&&!advancedTopology)return evidence;
         // Commit the reviewed topology again after testing undo. New

@@ -39,7 +39,7 @@ import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout,workoutExerciseBySlot,workoutReceipts} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog} from './custom-exercise-catalog.mjs';
-import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
+import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
@@ -70,6 +70,52 @@ function actualEntryStock(w,active){
             ...(['barbell','smith'].includes(stock?.kind)?{plateInventory:clone(stock)}:{})};
     }
     return {bySlotId};
+}
+// Original Progress overview, derived from actual completed workouts only.
+// Civil-day windows follow the supplied reporting zone, not 24-hour offsets.
+// The performance projection already verifies the entire available history;
+// replay recent snapshots for exact rows and timer evidence. Never pool units.
+function progressOverview(w,performance,asOf,timeZone){
+    if(!Number.isSafeInteger(asOf)||asOf<=0)return {status:'unavailable',reason:'INVALID_REPORTING_TIME'};
+    let formatter;
+    try{formatter=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'});}
+    catch{return {status:'unavailable',reason:'INVALID_REPORTING_ZONE'};}
+    const civil=at=>{
+        const p=Object.fromEntries(formatter.formatToParts(at).map(x=>[x.type,x.value]));
+        return dayNumber(p.year+'-'+p.month+'-'+p.day);
+    };
+    const end=civil(asOf);if(end===null)return {status:'unavailable',reason:'INVALID_REPORTING_DATE'};
+    const date=n=>new Date(n*86400000).toISOString().slice(0,10);
+    const days=Array.from({length:28},(_,i)=>({date:date(end-27+i),workouts:0}));
+    const week={workouts:0,workingSets:0,totalReps:0,loadVolumeByUnit:{lb:0,kg:0},durationMs:0,incompleteDurations:0};
+    const visits=new Map();
+    for(const snapshot of w.finishedWorkouts??[]){
+        if(snapshot.finishedAt>asOf)continue;
+        const day=civil(snapshot.finishedAt);if(day===null||day<end-27||day>end)continue;
+        const replay=restoreWorkout(snapshot);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))
+            return {status:'unavailable',reason:'FINISHED_WORKOUT_REPLAY_REQUIRED'};
+        const s=replay.state,rows=s.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual);
+        days[day-(end-27)].workouts++;
+        const scopes=new Set(rows.map(r=>JSON.stringify([r.identity.exerciseId,r.identity.gymId,r.identity.equipmentInstanceId,r.identity.attachmentId,r.actual.unit])));
+        for(const scope of scopes)visits.set(scope,(visits.get(scope)??0)+1);
+        if(day<end-6)continue;
+        week.workouts++;week.workingSets+=rows.length;
+        for(const r of rows){week.totalReps+=r.actual.reps;if(Object.hasOwn(week.loadVolumeByUnit,r.actual.unit))week.loadVolumeByUnit[r.actual.unit]+=r.actual.load*r.actual.reps;}
+        const duration=projectWorkoutDuration(s,s.finishedAt);
+        if(duration)week.durationMs+=duration.durationMs;
+        if(!duration||duration.durationIncomplete)week.incompleteDurations++;
+    }
+    const inWeek=at=>at<=asOf&&civil(at)>=end-6&&civil(at)<=end;
+    const recent=performance.events.filter(e=>inWeek(e.completedAt)).sort((a,b)=>b.completedAt-a.completedAt||a.id.localeCompare(b.id));
+    const eligible=[...visits].map(([scope,workouts])=>({scope,workouts,points:performance.strengthEvidence.filter(p=>p.scope===scope&&p.completedAt<=asOf&&civil(p.completedAt)>=end-27)}))
+        .filter(v=>v.points.length>=2).sort((a,b)=>b.workouts-a.workouts||a.scope.localeCompare(b.scope));
+    const featured=eligible[0];
+    return {status:'ready',asOf,timeZone:formatter.resolvedOptions().timeZone,from:date(end-6),through:date(end),
+        days,week,trainedDays:days.filter(d=>d.workouts>0).length,improvementCount:recent.length,
+        recentImprovements:recent.slice(0,3),featured:featured?{scope:featured.scope,workouts:featured.workouts,
+            first:featured.points[0].estimated1RM,latest:featured.points.at(-1).estimated1RM}:null,
+        partial:performance.historyCoverage.scope==='replay_history_only'};
 }
 // Actual volume is a controller projection of replay-verified working rows,
 // never the current plan or archived reference-only evidence.
@@ -626,7 +672,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // One revision-bound history page from the durable owner. Legacy
         // records remain separately labelled archival evidence, not replayed
         // actuals or invented progression receipts.
-        async readPerformanceDashboard({scope=null,volumeAsOf=null,catalog=null}={}){
+        async readPerformanceDashboard({scope=null,volumeAsOf=null,catalog=null,overviewAsOf=null,timeZone='UTC'}={}){
             const w=await store.read();
             const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true,includeRecency:true});
             if(performance.status!=='performance_review')return performance;
@@ -661,6 +707,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 strengthEvidence:series.slice(-30),strengthEvidenceTotal:series.length,
                 events:events.slice(-30).reverse(),eventTotal:events.length,plateaus,
                 historyCoverage:clone(performance.historyCoverage),
+                ...(overviewAsOf!==null?{overview:progressOverview(w,performance,overviewAsOf,timeZone)}:{}),
                 ...(volumeAsOf!==null?{loggedVolume:loggedProgressVolume(w,catalog,volumeAsOf,performance.historyCoverage)}:{})};
         },
         async readStrengthDashboard({asOf,timeZone,catalog,displayUnit='lb',liftSelections={},standardSelections={},equivalentScopes=[]}={}){

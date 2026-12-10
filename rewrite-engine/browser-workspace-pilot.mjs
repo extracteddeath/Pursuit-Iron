@@ -6339,6 +6339,21 @@ export async function runBrowserAutoCoachPilot(){
                 (await wait(()=>button('Clear history search'),'clear Progress history search')).click();
                 await wait(()=>host.querySelector('[data-performance-search-count]')?.dataset.performanceSearchCount===String(originalOptions.length)&&!host.querySelector('[data-retained-performance-scope]'),'all verified scopes restored');
                 check(same([...host.querySelector('[data-performance-scope]').options].filter(o=>o.value).map(o=>o.value),originalOptions)&&same(after,await store.read()),'clear search restores exact scope list without writing training');
+                const overviewAsOf=Date.parse('2027-01-13T15:00Z'),overviewZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+                const overviewRead=await controller.readPerformanceDashboard({scope:flexScope,overviewAsOf,timeZone:overviewZone}),overview=overviewRead.overview;
+                const actualOverview=await wait(()=>host.querySelector('[data-verified-progress-overview]'),'actual Progress overview');
+                check(overview?.status==='ready'&&overview.days.length===28&&overview.week.workouts>=1&&overview.week.workingSets>0,'actual completed history overview');
+                const dayNodes=[...actualOverview.querySelectorAll('[data-overview-day]')];
+                const zoneDate=at=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:overviewZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
+                const completed=after.finishedWorkouts.filter(s=>s.finishedAt<=overviewAsOf),weekActual=completed.filter(s=>zoneDate(s.finishedAt)>=overview.from&&zoneDate(s.finishedAt)<=overview.through);
+                const actualSets=weekActual.flatMap(s=>s.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual));
+                check(same(dayNodes.map(n=>({date:n.dataset.overviewDay,workouts:Number(n.dataset.workoutCount)})),overview.days)&&overview.days.every(d=>d.workouts===completed.filter(s=>zoneDate(s.finishedAt)===d.date).length),'28 civil days match actual completed workouts');
+                check(overview.week.workouts===weekActual.length&&overview.week.workingSets===actualSets.length&&overview.week.totalReps===actualSets.reduce((a,r)=>a+r.actual.reps,0)&&
+                    Number(actualOverview.querySelector('[data-overview-working-sets]').dataset.overviewWorkingSets)===actualSets.length&&
+                    Number(actualOverview.querySelector('[data-overview-reps]').dataset.overviewReps)===overview.week.totalReps,'weekly actual working sets and reps');
+                check(['lb','kg'].every(unit=>overview.week.loadVolumeByUnit[unit]===actualSets.filter(r=>r.actual.unit===unit).reduce((a,r)=>a+r.actual.load*r.actual.reps,0)&&Number(actualOverview.querySelector('[data-overview-volume-unit="'+unit+'"]').dataset.overviewVolume)===overview.week.loadVolumeByUnit[unit])&&same(after,await store.read()),'separate recorded units and immutable workspace');
+                check(Number(actualOverview.querySelector('[data-overview-duration-ms]').dataset.overviewDurationMs)===overview.week.durationMs&&Number(actualOverview.querySelector('[data-overview-improvement-count]').dataset.overviewImprovementCount)===overview.improvementCount,'exact timer and improvement projection');
+                libraryDoseEvidence.progressOverview={actual:true,civilDays:28,workouts:overview.week.workouts,workingSets:overview.week.workingSets,exactDays:true,exactVolumeUnits:true,exactActuals:true,exactDuration:true,readOnly:true};
                 const recentScopes=await controller.readPerformanceDashboard({scope:flexScope});
                 check(recentScopes.status==='performance_dashboard_ready'&&recentScopes.scopes.every(s=>Number.isSafeInteger(s.lastVerifiedAt)),'verified scope recency projection');
                 const orderedIds=[...recentScopes.scopes].sort((a,b)=>b.lastVerifiedAt-a.lastVerifiedAt||a.id.localeCompare(b.id)).map(s=>s.id);

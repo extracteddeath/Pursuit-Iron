@@ -704,3 +704,8 @@
 .wpb-rewrite-training .wpb-history-full-scope{overflow-wrap:anywhere;white-space:normal;margin-block:4px 8px}
 
 .wpb-rewrite-training [data-performance-equipment-ids]{overflow-wrap:anywhere}
+
+/* Exact civil-day activity grid: no horizontal scrolling on compact screens. */
+.wpb-rewrite-training .wpb-verified-activity-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;list-style:none;padding:0;margin:8px 0}
+.wpb-rewrite-training .wpb-verified-activity-grid li{min-width:0;display:grid;justify-items:center;gap:2px;padding:6px 0;border-radius:8px;background:var(--pi-color-control);font-size:var(--pi-type-support)}
+.wpb-rewrite-training .wpb-verified-activity-grid li:not([data-workout-count="0"]){background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container)}

@@ -487,7 +487,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
                 current.workspaceRevision!==workspaceRevision)return refuse('PERFORMANCE_VIEW_STALE');
-            const result=await controller.readPerformanceDashboard({scope,...(volume?{volumeAsOf:clock().wallMs,catalog:EXERCISES}:{})});
+            const asOf=clock().wallMs;
+            const result=await controller.readPerformanceDashboard({scope,...(volume?{volumeAsOf:asOf,catalog:EXERCISES}:{overviewAsOf:asOf,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone})});
             if(result.status==='performance_dashboard_ready'&&result.workspaceRevision!==workspaceRevision)
                 return refuse('PERFORMANCE_VIEW_STALE');
             return result;

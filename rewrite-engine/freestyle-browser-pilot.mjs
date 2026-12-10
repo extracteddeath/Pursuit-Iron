@@ -220,7 +220,10 @@ export async function runFreestyleBrowserPilot(){
         check(extraDashboard.sources.some(x=>x.workoutId===third.finishedWorkouts[2].workoutId&&x.workingSets===4),'supplemental routine source');
         await click('[data-workout-completion-history]');await wait(()=>host.querySelector('[data-history-workout]'),'extra History');await idle();
         check(host.querySelector('[data-history-workout]').querySelectorAll('[data-history-row]').length===4,'four actual History rows');
-        host.querySelector('[data-history-extra-work="supplemental"]')?.scrollIntoView({block:'center'});
+        const firstExtra=host.querySelector('[data-history-extra-work="supplemental"]');
+        firstExtra.closest('[data-history-recorded-rows]').open=true;
+        firstExtra.scrollIntoView({block:'center',behavior:'instant'});
+        check(firstExtra.getBoundingClientRect().height>0,'supplemental actual visible before capture');
         await new Promise(resolve=>setTimeout(resolve,350));
         await capture('freestyle-added-set-history');
         // Fourth workout: one extra in each of two independent slots,
@@ -267,18 +270,21 @@ export async function runFreestyleBrowserPilot(){
         await click('[data-workout-completion-history]');await wait(()=>host.querySelector('[data-history-workout]'),'two extra slots History');await idle();
         check(host.querySelector('[data-history-workout]').querySelectorAll('[data-history-row]').length===7&&
             host.querySelector('[data-history-workout]').querySelectorAll('[data-history-extra-work="supplemental"]').length===2,'all seven actuals with both supplemental labels');
-        host.querySelectorAll('[data-history-extra-work="supplemental"]')[1]?.scrollIntoView({block:'center'});
+        const secondExtra=host.querySelectorAll('[data-history-extra-work="supplemental"]')[1];
+        secondExtra.closest('[data-history-recorded-rows]').open=true;
+        secondExtra.scrollIntoView({block:'center',behavior:'instant'});
+        check(secondExtra.getBoundingClientRect().height>0,'multi-slot supplemental actual visible before capture');
         await new Promise(resolve=>setTimeout(resolve,350));await capture('freestyle-multi-slot-extra-history');
         // Gallery remains a read-only source; starters enter the exact same
         // mounted builder and never execute an original generation seed.
         await navigateTrainingPage(document,'Home');await idle();await click('[data-home-gallery-open]');await idle();
         const gallery=await wait(()=>host.querySelector('[data-program-gallery] [data-gallery-count="12"]')?.closest('[data-program-gallery]'),'original twelve gallery entries');
-        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===4&&
-            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===8&&gallery.querySelectorAll('[data-gallery-use]').length===4,'exact inventory and bounded supported mappings');
+        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===5&&
+            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===7&&gallery.querySelectorAll('[data-gallery-use]').length===5,'exact inventory and bounded supported mappings');
         check(same(fourth,await store.read()),'gallery read-only');
         await capture('program-gallery-inventory');
         field(gallery.querySelector('[data-gallery-filter]'),'legacy');
-        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===8,'unsupported seeds filter');
+        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===7,'unsupported seeds filter');
         check(!gallery.querySelector('[data-gallery-use]'),'legacy entries cannot issue');
         field(gallery.querySelector('[data-gallery-filter]'),'all');
         field(gallery.querySelector('[data-gallery-search]'),'Upper / Lower — 4 day');
@@ -423,6 +429,20 @@ export async function runFreestyleBrowserPilot(){
         await click('[data-figure-play]');const lateralHeld=lateralSvg.dataset.figurePhase;
         await new Promise(resolve=>setTimeout(resolve,120));check(lateralSvg.dataset.figurePhase===lateralHeld,'lateral pause');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after lateral raise')).click();
+        await click('[data-exercise-id="cable_lateral_raise"]');
+        const cableRaise=await wait(()=>host.querySelector('[data-exercise-illustration="cable_lateral_raise"]'),'exact cable lateral raise');
+        check(!cableRaise.querySelector('svg')&&host.querySelector('[data-exercise-form-reference="cable_lateral_raise"] [data-exercise-form-link]'),'cable lateral raise default video');
+        await click('[data-figure-toggle]');const cableRaiseSvg=await wait(()=>cableRaise.querySelector('[data-figure-motion="lateral_raise"]'),'single-arm cable model');
+        const line=cableRaiseSvg.querySelector('[data-figure-cable-line]'),startLine=line.getAttribute('d'),fixedArm=cableRaiseSvg.querySelector('[data-figure-raise-arm="-1"] path').getAttribute('d');
+        check(cableRaiseSvg.dataset.figurePhase==='0.000'&&cableRaiseSvg.querySelectorAll('[data-figure-cable]').length===1&&!cableRaiseSvg.querySelector('[data-figure-dumbbell]'),'exact one cable and no dumbbells');
+        cableRaiseSvg.scrollIntoView({block:'center'});await capture('exercise-cable-lateral-raise-start');
+        await click('[data-figure-end]');await wait(()=>cableRaiseSvg.dataset.figurePhase==='1.000','cable raise endpoint');
+        check(line.getAttribute('d')!==startLine&&cableRaiseSvg.querySelector('[data-figure-raise-arm="-1"] path').getAttribute('d')===fixedArm,'cable follows working arm only');
+        cableRaise.querySelector('.wpb-rewrite-figure-controls').scrollIntoView({block:'end'});await capture('exercise-cable-lateral-raise-end');
+        await click('[data-figure-play]');await wait(()=>Number(cableRaiseSvg.dataset.figurePhase)>0&&Number(cableRaiseSvg.dataset.figurePhase)<1,'actual cable raise animation');
+        await click('[data-figure-play]');const cableRaiseHeld=cableRaiseSvg.dataset.figurePhase;
+        await new Promise(resolve=>setTimeout(resolve,120));check(cableRaiseSvg.dataset.figurePhase===cableRaiseHeld,'cable raise pause');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after cable lateral raise')).click();
         await click('[data-exercise-id="barbell_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]'),'unsupported figure exercise');
         check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="barbell_bench"] [data-exercise-form-link]')&&same(fifth,await store.read()),'unsupported illustration never guessed and history immutable');
         await navigateTrainingPage(document,'Home');await idle();
@@ -589,16 +609,36 @@ export async function runFreestyleBrowserPilot(){
         await capture('program-gallery-committed');
         unmount();store.close();await open();mount();await idle();
         check(same(galleryCommitted,await store.read()),'gallery-origin exact cold reopen');
+        await navigateTrainingPage(document,'Program');await idle();
+        await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'equipment-limited gallery inventory');await idle();
+        const dumbbellEntry=host.querySelector('[data-gallery-entry="PI-6RK4-C400-1G00-000F-46K0-JG"]');
+        check(dumbbellEntry?.querySelector('[data-gallery-equipment]')?.textContent.includes('Dumbbell, Bench, Inclinebench'),'explicit limited equipment disclosure');
+        await click('[data-gallery-use="PI-6RK4-C400-1G00-000F-46K0-JG"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'dumbbell starter draft');await idle();
+        const dbBuilder=host.querySelector('.wpb-rewrite-builder'),dbValue=title=>[...dbBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
+        check(dbValue('Plan name')==='Dumbbell Push / Pull / Legs'&&dbValue('Weekly split')==='ppl'&&dbValue('Days per week')==='3','exact dumbbell starter intent');
+        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'equipment-limited choices');await idle();
+        await capture('program-gallery-dumbbell-choices');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct equipment-limited plan')).click();
+        await wait(()=>host.querySelector('[data-settings-review]'),'dumbbell canonical review');await idle();
+        const dbReview=host.querySelector('[data-settings-review]'),{EXERCISES}=await import('../modules/next-engine/exercise-db.js'),stock=new Set(['dumbbell','bench','inclinebench']);
+        const dbSlots=[...dbReview.querySelectorAll('[data-reviewed-slot]')];
+        check(dbReview.querySelectorAll('[data-reviewed-week-card]').length===4&&dbReview.querySelectorAll('[data-reviewed-day]').length===12&&dbSlots.length>0&&
+            dbSlots.every(slot=>{const e=EXERCISES.find(x=>x.id===slot.dataset.reviewedExercise);return e&&[e.equipment,...(e.equipmentAlternatives??[])].some(req=>Array.isArray(req)&&req.every(v=>stock.has(v)));})&&
+            same(galleryCommitted,await store.read()),'actual 12-session review restricted to selected physical equipment');
+        await capture('program-gallery-dumbbell-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel dumbbell starter review')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]'),'dumbbell review canceled');await idle();
+        check(same(galleryCommitted,await store.read()),'equipment-limited review immutable');
         const progressionEvidence={actual:true,exactScope:true,verifiedReceipts:true,supplementalExcluded:true,conservativeReps:true,largeJumpAvoided:true,
             removedRoutineProof:true,restoreConsentRefused:true,actualEncryptedProgressionRestore:true,restoredExactReceipts:true,restoredProgressionContinuity:true,
             durableApproval:true,provenanceReceipt:true,provenanceTamperRefused:true,provenanceHistory:true,provenanceBackupReview:true,provenanceColdReplay:true,
             stockDisclosure:true,smallLoadIssued:true,stockRevisionRefusal:true,loadColdReplay:true,loadCompletion:true,loadContinuity:true,smallLoad:27,resetReps:8,actualAfterLoad:9,
             tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,
             sourceSets:3,previousReps:8,issuedReps:9,nextReps:10,load:25};
-        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,supported:3};
+        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,supported:4};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
-        const galleryEvidence={actual:true,inventory:12,supported:4,unsupported:8,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
+        const galleryEvidence={actual:true,inventory:12,supported:5,unsupported:7,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
             canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};

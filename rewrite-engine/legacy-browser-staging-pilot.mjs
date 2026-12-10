@@ -86,14 +86,14 @@ try{
             assert.equal(multi.baseSets,5);assert.equal(multi.actualSets,7);
             const gallery=result.galleryEvidence;
             for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
-            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,4);assert.equal(gallery.unsupported,8);
+            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,5);assert.equal(gallery.unsupported,7);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
             assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);
             const figure=result.figureEvidence;
             for(const field of ['actual','exactDumbbell','exactCable','defaultVideo','explicitOptIn','staticPoses','animated','pause','unsupportedNotGuessed','readOnly','reducedMotion','visibilityEvent','noAutoplay'])assert.equal(figure?.[field],true,'figure '+field);
-            assert.equal(figure.supported,3);assert.equal(figure.exactLateralRaise,true);assert.equal(figure.lateralAnimation,true);
+            assert.equal(figure.supported,4);assert.equal(figure.exactCableLateralRaise,true);assert.equal(figure.cableLateralAnimation,true);assert.equal(figure.exactLateralRaise,true);assert.equal(figure.lateralAnimation,true);
             const progression=result.progressionEvidence;
             for(const field of ['actual','exactScope','verifiedReceipts','supplementalExcluded','conservativeReps','largeJumpAvoided','tamperedRefused','missingConsentRefused','cancel','ordinaryReuse','issued','coldReplay','completion','immutableRoutine','immutableActuals'])assert.equal(progression?.[field],true,'progression '+field);
             assert.equal(progression.sourceSets,3);assert.equal(progression.previousReps,8);assert.equal(progression.issuedReps,9);assert.equal(progression.nextReps,10);assert.equal(progression.load,25);

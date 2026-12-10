@@ -333,7 +333,8 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
 const CURL_FIGURES=Object.freeze({
     db_curl:{name:'Dumbbell Curl',equipment:'dumbbell'},
     cable_curl:{name:'Cable Curl',equipment:'cable'},
-    db_lateral_raise:{name:'Dumbbell Lateral Raise',equipment:'dumbbell',motion:'lateral_raise'}
+    db_lateral_raise:{name:'Dumbbell Lateral Raise',equipment:'dumbbell',motion:'lateral_raise'},
+    cable_lateral_raise:{name:'Cable Lateral Raise',equipment:'cable',motion:'lateral_raise'}
 });
 function CurlFigure({reference}){
     const model=CURL_FIGURES[reference.id];
@@ -368,18 +369,23 @@ function CurlFigure({reference}){
     const cable=model.equipment==='cable',lateral=model.motion==='lateral_raise';
     const raiseAngle=(8+75*phase)*Math.PI/180;
     const raiseArm=side=>{
-        const shoulder=[100+side*15,56],elbow=[shoulder[0]+side*25*Math.sin(raiseAngle),shoulder[1]+25*Math.cos(raiseAngle)],
-            wrist=[elbow[0]+side*24*Math.sin(raiseAngle-.1),elbow[1]+24*Math.cos(raiseAngle-.1)];
+        const shoulder=[100+side*15,56],a=cable&&side===-1?8*Math.PI/180:raiseAngle,
+            elbow=[shoulder[0]+side*25*Math.sin(a),shoulder[1]+25*Math.cos(a)],
+            wrist=[elbow[0]+side*24*Math.sin(a-.1),elbow[1]+24*Math.cos(a-.1)];
         return h('g',{key:side,'data-figure-raise-arm':side},
-            h('path',{d:'M'+shoulder.join(' ')+' L'+elbow.join(' ')+' L'+wrist.join(' '),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+            h('path',{d:'M'+shoulder.join(' ')+' L'+elbow.join(' ')+' L'+wrist.join(' '),...limb,stroke:cable&&side===-1?'currentColor':'var(--pi-color-active, #b6a8ef)'}),
             h('circle',{cx:elbow[0],cy:elbow[1],r:3,fill:'currentColor'}),
-            h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none',transform:'translate('+wrist.join(' ')+')'},
-                h('path',{d:'M-10 0 H10'}),h('rect',{x:-13,y:-7,width:6,height:14,rx:2}),h('rect',{x:7,y:-7,width:6,height:14,rx:2})));
+            cable?(side===1?h('g',{'data-figure-cable':true,fill:'none',stroke:'currentColor',strokeWidth:2},
+                h('rect',{x:20,y:29,width:12,height:123,rx:3}),h('circle',{cx:32,cy:149,r:4}),
+                h('path',{d:'M32 149 L'+wrist.join(' '),'data-figure-cable-line':true,strokeWidth:1.5}),
+                h('path',{d:'M'+(wrist[0]-4)+' '+wrist[1]+' h8',strokeWidth:4,strokeLinecap:'round'})):null):
+                h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none',transform:'translate('+wrist.join(' ')+')'},
+                    h('path',{d:'M-10 0 H10'}),h('rect',{x:-13,y:-7,width:6,height:14,rx:2}),h('rect',{x:7,y:-7,width:6,height:14,rx:2})));
     };
     return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
         action(expanded?'Hide movement illustration':'View movement illustration',()=>{setExpanded(v=>!v);setPlaying(false);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
         expanded&&h('div',{'data-figure-panel':true},
-            h('p',{className:'wpb-rewrite-support'},(lateral?'Schematic standing lateral raise, front view.':'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
+            h('p',{className:'wpb-rewrite-support'},(lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
             h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':lateral?'lateral_raise':'curl'},
                 h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
                 lateral?h('g',{'data-figure-lateral-raise':true},
@@ -4027,7 +4033,8 @@ const GALLERY_STARTERS=Object.freeze({
     'PI-6RP4-C60F-ZR00-000F-3Q60-RM':{title:'Push / Pull / Legs — 6 day',split:'ppl',count:6,experience:'advanced',volumeApproach:'high_volume',minutes:90},
     'PI-6RCM-C60F-ZR00-000E-JF50-4M':{title:'Upper / Lower — 4 day',split:'upper_lower',count:4,experience:'intermediate',volumeApproach:'balanced',minutes:90},
     'PI-6R32-840F-ZR00-000F-WTB0-10':{title:'Full Body — 3 day',split:'full_body',count:3,experience:'novice',volumeApproach:'balanced',minutes:90},
-    'PI-B8P4-C680-0000-FWJV-04EE-0AP':{title:'PPL — hamstring emphasis',split:'ppl',count:6,experience:'intermediate',volumeApproach:'balanced',minutes:90,musclePriorities:{hamstrings:'high'}}
+    'PI-B8P4-C680-0000-FWJV-04EE-0AP':{title:'PPL — hamstring emphasis',split:'ppl',count:6,experience:'intermediate',volumeApproach:'balanced',minutes:90,musclePriorities:{hamstrings:'high'}},
+    'PI-6RK4-C400-1G00-000F-46K0-JG':{title:'Dumbbell Push / Pull / Legs',split:'ppl',count:3,experience:'intermediate',volumeApproach:'balanced',minutes:90,equipment:['dumbbell','bench','inclinebench']}
 });
 function galleryStarter(entry){
     const mapping=GALLERY_STARTERS[entry.code];
@@ -4076,6 +4083,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                 return h('article',{key:e.code,'data-gallery-entry':e.code,'data-gallery-supported':String(!!starter),className:'wpb-rewrite-gallery-entry'},
                     h('h3',null,e.title),h('p',null,e.note),h('p',{className:'wpb-rewrite-support'},'By '+(e.author||'Unknown')+' · '+e.tags.join(' · ')),
                     starter?h('div',null,h('p',null,'New starter: '+starter.count+' days/week · '+starter.minutes+' min/workout · '+label(starter.experience)+' · '+label(starter.volumeApproach)+' · 4 weeks hypertrophy'),
+                        starter.equipment.length<BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
                         Object.keys(starter.musclePriorities).length>0&&h('p',{'data-gallery-focus':true},'Focus: '+Object.keys(starter.musclePriorities).map(label).join(', ')+'. New starter choices; exercise selection and dose are reviewed separately.'),
                         action('Use starter choices',()=>onSelect(e),busy||protectedDraft,'tonal',{'data-gallery-use':e.code})):
                         h('p',{'data-gallery-legacy-disclosure':true},'Original legacy seed — exact reconstruction not supported. No plan will be generated from this code.'),

@@ -676,6 +676,26 @@ try{
                         await page.click('[data-original-settings-key="about"]');
                         await page.waitForSelector('[data-rewrite-about]');
                         assert.ok(await page.$eval('[data-rewrite-about]',el=>el.textContent.includes('Workspace revision')));
+                        const releaseBefore=await snapshot();
+                        const releaseInfo=await page.waitForSelector('[data-rewrite-release-information]');
+                        const links=await releaseInfo.evaluate(el=>['email','link'].map(key=>el.querySelector('[data-rewrite-support-'+key+']')?.getAttribute('href')).concat(el.querySelector('[data-rewrite-privacy-link]')?.getAttribute('href')));
+                        assert.ok(links[0]?.startsWith('mailto:pursuitiron@gmail.com?'));
+                        assert.equal(links[1],'https://ko-fi.com/extracteddeath');
+                        assert.equal(links[2],'./privacy.html');
+                        assert.equal(await page.$('[data-rewrite-changelog]'),null);
+                        await page.click('[data-rewrite-changelog-toggle]');
+                        await page.waitForSelector('[data-rewrite-changelog-items]');
+                        const expectedRelease=await page.evaluate(async()=>{const {CHANGELOG}=await import('/modules/release-notes.js');return {count:CHANGELOG.length,first:CHANGELOG[0].items.length,last:CHANGELOG.at(-1).items.length,lastBuild:CHANGELOG.at(-1).build};});
+                        const releasePicker='[data-rewrite-changelog-release]';
+                        assert.equal(await page.$eval(releasePicker,el=>el.options.length),expectedRelease.count);
+                        assert.equal(await page.$eval('[data-rewrite-changelog-items]',el=>el.children.length),expectedRelease.first);
+                        await page.select(releasePicker,String(expectedRelease.count-1));
+                        await page.waitForFunction(build=>document.querySelector('[data-rewrite-changelog-heading]')?.textContent.includes('build '+build),{},expectedRelease.lastBuild);
+                        assert.equal(await page.$eval('[data-rewrite-changelog-items]',el=>el.children.length),expectedRelease.last);
+                        await page.click('[data-rewrite-changelog-toggle]');
+                        await page.waitForFunction(()=>!document.querySelector('[data-rewrite-changelog]'));
+                        assert.deepEqual(await snapshot(),releaseBefore,'read-only release archive and support links do not change workspace');
+                        console.log('M3E_RELEASE_INFORMATION',JSON.stringify({actual:true,allReleases:expectedRelease.count,firstAndLast:true,closed:true,explicitSupport:true,privacy:true,readOnly:true}));
                         const diagnostics=await page.evaluate(async()=>{
                             const host=document.querySelector('[data-local-diagnostics]');
                             [...host.querySelectorAll('button')].find(b=>b.textContent==='Prepare diagnostic report').click();

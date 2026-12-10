@@ -32,6 +32,7 @@ import {OriginalAppFrame} from '../modules/original-app-frame.js';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
+import {CHANGELOG} from '../modules/release-notes.js';
 import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalProfileMilestones,AchievementDetailSheet,readProfilePrefs,saveProfileCardName,saveProfileShareChoices,PROFILE_SHARE_CHOICES,ProfileShareCard,exportProfileCard,readChartPins,saveChartPins} from '../modules/original-you-settings.js';
 
 // Isolated replacement screen candidate. The controller owns all training
@@ -2090,6 +2091,36 @@ function LocalDiagnostics({screen,busy}){
         current&&h('div',{'data-diagnostic-report-ready':true},
             h(BackupDownload,{bytes:current.bytes,name:'pursuit-iron-diagnostics.json',caption:'Download diagnostic report'}),
             action('Discard report',()=>setPrepared(null),busy,'text')));
+}
+// Read-only original release history and explicit external support links.
+// Historical notes are not a claim that every legacy feature is available here.
+function ReleaseInformation({busy}){
+    const [expanded,setExpanded]=useState(false);
+    const [selected,setSelected]=useState(0);
+    const notes=CHANGELOG[selected]?.items??[];
+    const normalize=item=>typeof item==='string'?[item,'']:Array.isArray(item)?
+        [String(item[1]??''),String(item[2]??'')]:
+        [String(item?.title??item?.text??item?.sub??''),item?.title?String(item.text??item.sub??''):''];
+    const subject=encodeURIComponent('Pursuit Iron rewrite feedback');
+    const body=encodeURIComponent('What happened:\n\nWhat I expected:\n\nHow to reproduce it:\n\nNo training data is attached automatically.');
+    return h('div',{'data-rewrite-release-information':true},
+        h('h3',null,'Help and feedback'),
+        h('p',null,'Report a problem by email. Review any details or attachments before sending; no workout data is added automatically.'),
+        h(UiAction,{as:'a',variant:'tonal',href:'mailto:pursuitiron@gmail.com?subject='+subject+'&body='+body,'data-rewrite-support-email':true},'Email a bug report'),
+        h(UiAction,{as:'a',variant:'tonal',href:'https://ko-fi.com/extracteddeath',target:'_blank',rel:'noopener noreferrer','data-rewrite-support-link':true},'Support development (optional)'),
+        h(UiAction,{as:'a',variant:'tonal',href:'./privacy.html',target:'_blank',rel:'noopener noreferrer','data-rewrite-privacy-link':true},'Privacy policy'),
+        h('h3',null,'Release history'),
+        h('p',null,'These are historical original-app release notes. They do not certify feature availability in this development rewrite.'),
+        action(expanded?'Hide historical changelog':'View historical changelog',()=>{setExpanded(!expanded);setSelected(0);},busy,'tonal',{'data-rewrite-changelog-toggle':true,'aria-expanded':expanded}),
+        expanded&&h('div',{'data-rewrite-changelog':true},
+            h('p',null,CHANGELOG.reduce((n,r)=>n+r.items.length,0)+' changes across '+CHANGELOG.length+' releases'),
+            h('label',null,'Release',h('select',{value:String(selected),onChange:e=>setSelected(Number(e.target.value)),disabled:busy,'data-rewrite-changelog-release':true,style:{width:'100%',minHeight:'48px'}},
+                CHANGELOG.map((r,i)=>h('option',{key:r.build+':'+i,value:String(i)},'v'+r.version+' · build '+r.build)))),
+            h('h4',{'data-rewrite-changelog-heading':true},'v'+CHANGELOG[selected].version+' · build '+CHANGELOG[selected].build),
+            h('ul',{'data-rewrite-changelog-items':true},notes.map((item,i)=>{
+                const [title,detail]=normalize(item);
+                return h('li',{key:i},h('strong',null,title),detail&&h('p',null,detail));
+            }))));
 }
 function BackupSummary({summary}){
     return h('dl',null,Object.entries(summary).map(([key,value])=>h('div',{key},
@@ -5695,7 +5726,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('div',null,h('dt',null,'Workspace revision'),h('dd',null,screen?.workspaceRevision??'Not loaded'))),
             action('Backup and restore',()=>changePage('Data','directory'),busy,'tonal'),
             h(LocalDiagnostics,{screen,busy}),
-            h('p',{className:'wpb-rewrite-support'},'Support and changelog are not yet connected.'))),
+            h(ReleaseInformation,{busy}))),
         ['Profile','Body'].includes(page)&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
             h(ProfileDashboard,{dashboard:profile,busy,bodyOnly:page==='Body',onReview:reviewProfileChange,
                 review:profileChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?profileChange:null,

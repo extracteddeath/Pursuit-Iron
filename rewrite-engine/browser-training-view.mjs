@@ -2639,6 +2639,15 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
     const update=(key,value)=>setDraft(old=>({...old,[key]:value}));
     const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
         new Date(value).toLocaleString(): 'Date unavailable';
+    const isMatchingRow=row=>!!applied.exerciseId&&row.kind==='working'&&row.status==='performed'&&row.identity.exerciseId===applied.exerciseId;
+    const showMatchingRows=event=>{
+        const card=event.currentTarget.closest('[data-history-workout]'),details=card?.querySelector('[data-history-recorded-rows]');
+        const heading=details?.querySelector('[data-history-matching-row] h4');
+        if(!details||!heading)return;
+        details.open=true;
+        heading.focus({preventScroll:true});
+        heading.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    };
     const pager=(offset,more,next,prev)=>h('div',null,
         action('Previous page',prev,busy||locked||offset===0),
         action('Next page',next,busy||locked||!more));
@@ -2669,9 +2678,11 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy||locked),
                 !history.activeWorkout&&!review&&h(ReceiptRepairPanel,{key:w.workoutId+':'+history.workspaceRevision,workoutId:w.workoutId,result:receiptRepair,busy,locked,onReview:()=>onCheckReceipts(w.workoutId),onAccept:onApplyReceipts,onCancel:onCancelReceipts}),
                 !locked&&!history.activeWorkout&&h(WorkoutHistoryExport,{key:w.workoutId+':'+history.workspaceRevision,workout:w,revision:history.workspaceRevision,busy}),
-                h('details',null,h('summary',null,'View '+w.rows.length+' recorded rows'),
-                    w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id},
-                        h('h4',null,(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+(row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind))),
+                applied.exerciseId&&w.rows.some(isMatchingRow)&&action('Show matching sets ('+w.rows.filter(isMatchingRow).length+')',showMatchingRows,busy||locked,'text',{'data-history-show-matches':w.rows.filter(isMatchingRow).length}),
+                h('details',{'data-history-recorded-rows':true},h('summary',null,'View '+w.rows.length+' recorded rows'),
+                    w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id,...(isMatchingRow(row)?{'data-history-matching-row':row.id}:{})},
+                        h('h4',isMatchingRow(row)?{tabIndex:-1}:null,(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+(row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind))),
+                        isMatchingRow(row)&&h('p',{className:'wpb-rewrite-support'},'Matches selected exercise'),
                         row.manualSupplementalSet&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'supplemental'},'Extra working set · not part of prescribed progression.'),
                         row.manualAmplifier&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'amplifier'},'Manual amplifier · separate from ordinary working sets.'),
                         h('p',{className:'wpb-rewrite-support'},row.identity.gymId+' / '+row.identity.equipmentInstanceId+' / '+row.identity.attachmentId),

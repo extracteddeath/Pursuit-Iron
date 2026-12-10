@@ -81,6 +81,16 @@ try{
                 for(const field of ['separateConsent','exactCanonicalReview','undo','missingActualRefused','tamperedSourceRefused','exactReceipts','historyUnchanged','coldReplay'])assert.equal(e[field],true,field);
                 if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-consent.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a','additional exposure screenshot captured');}
                 console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_EXECUTION',JSON.stringify(e));
+                const c=result.additionalStrengthContinuation;
+                assert.equal(c?.actual,true);assert.equal(c.actualPredecessors,9);assert.equal(c.actualWorkouts,12);assert.equal(c.actualDestinationWorkouts,3);
+                assert.equal(c.absoluteWeek,106);assert.equal(c.archivedWeeks,104);assert.equal(c.historyMatches,2);
+                assert.deepEqual(c.anchors,[...e.retained,e.added]);assert.deepEqual(c.workingSets,[53,53]);assert.equal(c.evidenceWeeks.length,2);
+                assert.deepEqual(c.operations,['Optimize','Refresh']);
+                for(const field of ['retainedRoster','canonicalLedgers','cancel','mountedApproval','exactIssuedRows','exactReceipts','historyUnchanged','coldReplay'])assert.equal(c[field],true,field);
+                if(screenshotDir){for(const name of ['additional-strength-exposure-history','additional-strength-exposure-history-matching-sets','additional-strength-exposure-maintenance']){
+                    const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+                }}
+                console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_CONTINUATION',JSON.stringify(c));
             }
             if(advancedTopology){assert.equal(result.advancedHighVolume,true);assert.equal(result.exactCapacityDisclosure,true);assert.equal(result.exactDirectDoseDisclosure,true);assert.ok(result.nextSets>=result.previousSets);}
             if(observedRecovery){assert.equal(result.specializedObservedRecovery.actualWorkouts,95);assert.equal(result.specializedObservedRecovery.actualRecoveryWorkouts,5);assert.equal(result.specializedObservedRecovery.actualRestorationWorkouts,5);assert.equal(result.specializedObservedRecovery.coldReplay,true);}

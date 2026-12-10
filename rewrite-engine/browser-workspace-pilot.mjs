@@ -7051,7 +7051,11 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     let serial=0;
     const ui=createTrainingScreenSession(controller,{today:()=>reviewDate,clock:()=>({timebaseId:'topology-ui'+suffix,wallMs:Date.parse(reviewDate+'T12:00Z'),elapsedMs:0}),newId:()=> 'topology-ui'+suffix+'-'+(++serial)});
     await ui.select(planId);const before=await store.read(),p=before.plans.find(p=>p.id===planId);
-    const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+    // Isolated topology uses the installed shell's root-scoped styles.
+    // Other fixtures never replace the live app root.
+    const host=document.querySelector('[data-topology-pilot-root]')??document.createElement('div');
+    if(!host.isConnected)document.body.append(host);
+    const root=createRoot(host);
     const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
     const wait=async(fn,msg)=>{const end=performance.now()+20000;while(performance.now()<end){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-6000));};
     const previousSets=renewed||rolling||advancedTopology?p.weeks.at(-1).audit.workingSets:anchored?53:51,
@@ -7471,7 +7475,27 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             check(target?.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.identity.exerciseId===extra.exerciseId&&r.actual?.unit==='lb').length===extra.sets,'exact performed incline history');
             const historyCard=await wait(()=>host.querySelector('[data-history-match-count="'+expected.length+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&host.querySelector('[data-history-workout="'+target.workoutId+'"]'),'mounted additional exposure history');
             check(same([...historyCard.querySelectorAll('[data-history-row]')].map(r=>r.dataset.historyRow),target.rows.map(r=>r.id))&&same(w,await store.read()),'all actual historical rows retained and no writes');
-            if(typeof window.captureRenewedTopology==='function'){historyCard.scrollIntoView({block:'start'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await window.captureRenewedTopology('additional-strength-exposure-history');}
+            const primary=host.querySelector('.wpb-rewrite-navigation .wpb-tabbar'),historyMain=host.querySelector('main[data-rewrite-page="History"]');
+            const bounds=element=>element.getBoundingClientRect();
+            const noOverlap=()=>{const a=bounds(primary),b=bounds(historyMain);return a.width>0&&a.height>0&&b.width>0&&b.height>0&&
+                (a.top>=b.bottom-1||a.bottom<=b.top+1||a.right<=b.left+1||a.left>=b.right-1);};
+            check(noOverlap()&&getComputedStyle(historyMain).overflowY==='auto'&&host.id==='root','isolated History uses production scroll boundary and nonoverlapping navigation');
+            const matchingIds=target.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.identity.exerciseId===extra.exerciseId).map(r=>r.id);
+            const jump=historyCard.querySelector('[data-history-show-matches]');
+            check(jump?.dataset.historyShowMatches===String(extra.sets)&&same([...historyCard.querySelectorAll('[data-history-matching-row]')].map(r=>r.dataset.historyMatchingRow),matchingIds),'exact matching row markers and count');
+            jump.click();
+            const matchedHeading=historyCard.querySelector('[data-history-matching-row] h4');
+            await wait(()=>historyCard.querySelector('[data-history-recorded-rows]')?.open&&document.activeElement===matchedHeading,'matching History jump focuses exact recorded set');
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const headingBounds=bounds(matchedHeading),mainBounds=bounds(historyMain),navBounds=bounds(primary);
+            check(noOverlap()&&headingBounds.top>=mainBounds.top-1&&headingBounds.bottom<=mainBounds.bottom+1&&
+                (headingBounds.bottom<=navBounds.top+1||headingBounds.left>=navBounds.right-1||headingBounds.right<=navBounds.left+1)&&
+                same([...historyCard.querySelectorAll('[data-history-row]')].map(r=>r.dataset.historyRow),target.rows.map(r=>r.id))&&same(w,await store.read()),
+                'matching History focus visible and all original rows unchanged');
+            if(typeof window.captureRenewedTopology==='function'){await window.captureRenewedTopology('additional-strength-exposure-history-matching-sets');
+                historyCard.querySelector('[data-history-recorded-rows]').open=false;
+                historyCard.scrollIntoView({block:'start'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await window.captureRenewedTopology('additional-strength-exposure-history');}
+            console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify({actual:true,matchingRows:matchingIds.length,allRows:target.rows.length,exactIds:true,focus:true,nonoverlappingNavigation:true,rootStyles:true,readOnly:true}));
             const exposureExecution={actual:true,actualPredecessors:base.finishedWorkouts.length,actualWorkouts:w.finishedWorkouts.length,
                 actualDestinationWorkouts:3,retained:source.preferences.anchors,added:extra,workingSets:[source.weeks.at(-1).audit.workingSets,applied.audit.workingSets],
                 registeredNewMovements:added.length,separateConsent:true,exactCanonicalReview:true,operations:['Optimize','Refresh'],undo:true,
@@ -8461,9 +8485,13 @@ export async function runRenewedTopologyBrowserPilot({anchored=false,initialRepl
     const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
     const {calendarToday}=await import('./training-calendar.mjs');
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
-    let store;
+    let store,fixtureRoot,disposeMotion;
     const check=(v,m)=>{if(!v)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     try{
+        check(!document.getElementById('root'),'isolated topology must not replace installed app root');
+        fixtureRoot=document.createElement('div');fixtureRoot.id='root';fixtureRoot.dataset.topologyPilotRoot='true';document.body.append(fixtureRoot);
+        const {installAppMotion}=await import('../modules/ui-motion.js');
+        disposeMotion=installAppMotion(fixtureRoot);
         store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(await store.initializeEmpty({accepted:true}),'fresh topology workspace');
         const result=await runFutureTopologyBrowserJourney({store,controller:createBrowserTrainingController(store),check,same,
@@ -8491,5 +8519,5 @@ export async function runRenewedTopologyBrowserPilot({anchored=false,initialRepl
         if(result.authoredContinuation){result.authoredContinuation.coldReplay=true;
             console.log('M3E_RENEWED_AUTHORED_TOPOLOGY_CONTINUATION',JSON.stringify(result.authoredContinuation));}
         return {...result,coldReplay:true};
-    }finally{store?.close();owner.release();}
+    }finally{disposeMotion?.();fixtureRoot?.remove();store?.close();owner.release();}
 }

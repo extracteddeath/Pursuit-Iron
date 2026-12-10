@@ -351,6 +351,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
                 return review;
             }
+            if(['optimize','refresh'].includes(operation)&&p.weeks.at(-1)?.renewedTopologyDecision&&
+                typeof controller.reviewRenewedOrdinaryReconstruction==='function'){
+                const scope=(fromIndex>=0?p.weeks.slice(fromIndex):p.weeks.filter(w=>w.status==='planned')).map(w=>w.id);
+                return controller.reviewRenewedOrdinaryReconstruction({operation,expectedWorkspaceRevision:workspaceRevision,
+                    sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:scope});
+            }
             const saved=await restoreSavedConstruction(p,EXERCISES);
             if(saved.status!=='saved_construction_ready'){
                 if(!copy&&screen.hasArchivedConstructionReference&&migrationChoices!==undefined){

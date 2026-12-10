@@ -51,7 +51,17 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:uiBatchOnly?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_NATIVE_PHASE_ONLY==='1'){
+    if(process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            const result=await page.evaluate(async()=>{const {runRenewedTopologyBrowserPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runRenewedTopologyBrowserPilot();});
+            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,9);assert.equal(result.renewedTopologyDecisionReplayed,true);assert.equal(result.missingActualRefused,true);assert.equal(result.tamperedSourceRefused,true);
+            console.log('M3E_RENEWED_FUTURE_TOPOLOGY',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_NATIVE_PHASE_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});

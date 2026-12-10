@@ -1,0 +1,30 @@
+name: M3E renewed future topology
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/plan-operations.mjs'
+      - 'rewrite-engine/continuous-history.mjs'
+      - 'rewrite-engine/browser-training-screen.mjs'
+      - 'rewrite-engine/browser-workspace-pilot.mjs'
+      - '.github/workflows/m3e-renewed-topology.yml'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-renewed-topology-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  mounted-topology:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_RENEWED_TOPOLOGY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

@@ -1294,6 +1294,42 @@ async function reviewFutureIntentReconstruction(workspace,request,source,catalog
         ...(last.sessions.some(s=>s.executionGroups?.length)?{pairedGroupsVerified:true,groupCount:last.sessions.reduce((n,s)=>n+(s.executionGroups?.length??0),0)}:{}),
         ...(rolling?{rollingHistoryReplayed:true,archivedWeeksVerified:(source.archivedBlocks??[]).reduce((n,b)=>n+b.weeks.length,0),sourceActiveWeeks:prior.weeks.length}:{})}};
 }
+// A renewed topology decision changes the roster deliberately. Rebuild the
+// original boundary and the exact user-selected topology rather than treating
+// it as maintenance or trusting the destination recipe in isolation.
+async function reviewRenewedTopologyReconstruction(workspace,request,source,catalog){
+    const refuse=detail=>fail('EXACT_RENEWED_TOPOLOGY_RECONSTRUCTION_REQUIRED',detail);
+    const last=source.weeks.at(-1),d=last?.renewedTopologyDecision,prefix=source.weeks.slice(0,-1);
+    if(!d||d.policyVersion!=='renewed-topology-decision-v1'||source.revision!==request.expectedPlanRevision||
+        source.revision!==d.sourcePlanRevision+1||request.targetPolicyVersion!==source.policyVersion||
+        source.archivedBlocks?.length||source.customCatalogSnapshots||source.futureBlockIntent||!source.calendar||
+        last.status!=='planned'||!same(request.scopeWeekIds,[last.id])||prefix.length<3||
+        prefix.some(w=>w.status!=='completed')||prefix.at(-1)?.coachMaintenanceDecision?.action!=='review_maintain_structure'||
+        !same(d.evidenceWeekIds,prefix.slice(-2).map(w=>w.id)))
+        return refuse('EXACT_UNISSUED_TOPOLOGY_SCOPE_REQUIRED');
+    const prior={...structuredClone(source),revision:d.sourcePlanRevision,weeks:structuredClone(prefix),
+        preferences:structuredClone(d.sourcePreferences),constructionRecipe:structuredClone(d.sourceRecipe)};
+    prior.calendar.entries=prior.calendar.entries.filter(x=>x.weekId!==last.id);
+    if(await fingerprint(prior)!==d.sourcePlanFingerprint)return refuse('TOPOLOGY_SOURCE_CHANGED');
+    const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,prior,prefix.slice(-2));
+    if(evidenceProblem)return refuse(evidenceProblem);
+    const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+    for(const w of source.weeks){
+        const audit=auditFixedSwapWeek(w,catalog);
+        if(!audit||audit.status!=='pass'||!same(normalized(audit),normalized(w.audit)))return refuse('TOPOLOGY_AUDIT_MISMATCH');
+    }
+    const historical={...workspace,plans:workspace.plans.map(p=>p.id===source.id?prior:p)};
+    const replay=await reviewPlanOperation(historical,{operation:'advance_future_topology',sourcePlanId:prior.id,
+        expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:prior.revision,targetPolicyVersion:prior.policyVersion,
+        blockId:last.blockId,asOf:d.asOf,futureTopology:d.choices});
+    if(replay.status!=='operation_review'||!same(replay.proposal.plan,source))
+        return refuse({reason:'TOPOLOGY_DECISION_REPLAY_MISMATCH',detail:replay.reason??null});
+    return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,evidence:{
+        kind:'renewed_ordinary_round_reconstructed',weekId:last.id,workingSets:last.audit.workingSets,
+        completedPrefix:prefix.length,actualPredecessorVerified:true,sourceWeekId:prefix.at(-1).id,
+        evidenceWeeksVerified:d.evidenceWeekIds,renewedTopologyDecisionReplayed:true,
+        reviewedSplit:source.preferences.split,reviewedDays:source.preferences.days}};
+}
 export async function reviewRenewedOrdinaryReconstruction(workspace,request,catalog){
     const refuse=detail=>fail('EXACT_RENEWED_ORDINARY_RECONSTRUCTION_REQUIRED',detail);
     try{
@@ -1302,6 +1338,8 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
             return refuse('INVALID_OR_STALE_RECONSTRUCTION');
         const source=workspace.plans.find(p=>p.id===request.sourcePlanId),last=source?.weeks.at(-1),
             prefix=source?planWeekHistory(source).slice(0,-1):[];
+        if(source&&last?.renewedTopologyDecision)
+            return await reviewRenewedTopologyReconstruction(workspace,request,source,catalog);
         if(source&&last?.futureIntentDecision)
             return await reviewFutureIntentReconstruction(workspace,request,source,catalog);
         if(source&&last?.coachRecoveryDecision?.nativeReplay)
@@ -1737,6 +1775,17 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
     const diff=summarize(exit,w,catalog);
     if(diff.doseComparison?.status!=='dose_comparison_ready')return fail('FUTURE_TOPOLOGY_DOSE_COMPARISON_REQUIRED');
+    // Exact scheduled actuals and a native ordinary renewal are required
+    // for the new stale-recipe topology route. Keep other scopes fenced.
+    if(saved.futureOnly){
+        if(source.customCatalogSnapshots||exit.coachMaintenanceDecision?.action!=='review_maintain_structure'||
+            await exactOrdinaryMaintenanceEvidence(workspace,source,history.slice(-2)))
+            return fail('FUTURE_TOPOLOGY_RENEWED_ACTUAL_EVIDENCE_REQUIRED');
+        w.renewedTopologyDecision={policyVersion:'renewed-topology-decision-v1',sourcePlanRevision:source.revision,
+            sourcePlanFingerprint:await fingerprint(source),sourcePreferences:structuredClone(source.preferences),
+            sourceRecipe:structuredClone(source.constructionRecipe),choices:structuredClone(q),
+            evidenceWeekIds:history.slice(-2).map(x=>x.id),asOf:request.asOf};
+    }
     const rolling=appendContinuousWeeks(source,[w]);
     if(rolling.status!=='history_ready'||rolling.archivedThisAppend.length)return fail('FUTURE_TOPOLOGY_ARCHIVE_REVIEW_REQUIRED');
     const preferences={...structuredClone(source.preferences),split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities),
@@ -1885,6 +1934,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             request.construction?.input?.allowSupersets!==futureSequentialEligibility))return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
         if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous','edit_exercise_pair','configure_phase_strategy'].includes(op))
             return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
+        if(source?.weeks.at(-1)?.renewedTopologyDecision&&['optimize','refresh'].includes(op)){
+            const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+            return reviewRenewedOrdinaryReconstruction(workspace,request,catalog);
+        }
         if(source?.customCatalogSnapshots&&source.continuous&&['optimize','refresh'].includes(op)){
             const saved=await restoreSavedConstruction(source,request.construction?.input?.catalog);
             const keys=saved.status==='saved_construction_ready'?saved.construction.input.phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1])):[];

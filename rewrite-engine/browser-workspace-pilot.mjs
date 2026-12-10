@@ -6953,9 +6953,9 @@ export async function runBrowserAutoCoachPilot(){
 
 
 // Real persisted review/consent journey using the accepted six-workout topology fixture.
-async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false,phaseStrategy=false}){
+async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false,phaseStrategy=false,renewed=false}){
     const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
-    const suffix=phaseStrategy?'-phase':anchored?'-anchored':'',fixtureId='browser-topology'+suffix,gymId='topology-gym'+suffix;
+    const suffix=renewed?'-renewed':phaseStrategy?'-phase':anchored?'-anchored':'',fixtureId='browser-topology'+suffix,gymId='topology-gym'+suffix;
     const initialAnchors=anchored?[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]:[];
     const n=normalizeBuilderChoices({name:'Topology fixture'+suffix,operation:'create_continuous',experience:'novice',volumeApproach:'minimalist',
         split:'full_body',count:3,minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
@@ -6989,13 +6989,27 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     // This fixture shares the persisted workspace with earlier journeys.
     // Start on the first civil UTC day after the latest actual receipt,
     // rather than replaying a historical date behind existing training.
-    const latest=Math.max(...w.coachingReceipts.filter(r=>r.sets.some(s=>s.status==='performed')).map(r=>r.completedAt));
+    const latest=Math.max(...w.coachingReceipts.filter(r=>r.sets.some(s=>s.status==='performed')).map(r=>r.completedAt),
+        ...(renewed?[Date.parse('2026-12-01T00:00Z')]:[]));
     check(Number.isFinite(latest),'topology previous actual chronology');
     const firstDay=Math.floor(latest/86400000)*86400000+86400000;
     const dateAt=offset=>new Date(firstDay+offset*86400000).toISOString().slice(0,10);
-    const dates=[0,2,4,7,9,11,...(phaseStrategy?[14,16,18,21,23,25]:[])].map(dateAt),reviewDate=dateAt(phaseStrategy?26:12);
+    const dates=[0,2,4,7,9,11,...(phaseStrategy?[14,16,18,21,23,25]:renewed?[14,16,18]:[])].map(dateAt),reviewDate=dateAt(phaseStrategy?26:renewed?19:12);
     check(Date.parse(dates[0]+'T15:00Z')>latest,'topology issuance follows earlier completed history');
     for(const [i,today] of dates.entries()){
+        if(renewed&&i===6){
+            const prior=w.plans.find(p=>p.id===planId);
+            const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+            const inputs=await deriveBrowserRenewalInputs(prior,EXERCISES,fixtureId+'-maintenance');
+            check(inputs.status==='renewal_inputs_ready','topology maintenance inputs');
+            const renewal=await controller.reviewRenewal({planId,expectedWorkspaceRevision:w.revision,expectedPlanRevision:prior.revision,
+                targetPolicyVersion:prior.policyVersion,asOf:Date.parse(today+'T12:00Z'),templates:inputs.templates,
+                recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+            check(renewal.status==='renewal_review_ready'&&renewal.action==='review_maintain_structure','actual topology maintenance '+JSON.stringify(renewal).slice(0,2500));
+            check((await controller.acceptPlan(renewal.review,{accepted:true,fingerprint:renewal.review.approvalFingerprint},fixtureId+'-maintenance')).status==='transaction_committed','actual maintenance approval');
+            w=await store.read();
+            check(w.plans.find(p=>p.id===planId).weeks.at(-1).coachMaintenanceDecision?.action==='review_maintain_structure','native maintenance lineage');
+        }
         const p=w.plans.find(p=>p.id===planId),next=calendarToday(p,today).next,day=p.weeks.find(x=>x.id===next.weekId).sessions.find(x=>x.dayId===next.dayId);
         const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:next.id,
             workoutId:fixtureId+'-workout-'+i,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,attachmentId:'none',
@@ -7013,7 +7027,8 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
     const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
     const wait=async(fn,msg)=>{const end=performance.now()+20000;while(performance.now()<end){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-6000));};
-    const previousSets=anchored?53:51,nextSets=anchored?56:55;
+    const previousSets=renewed?p.weeks.at(-1).audit.workingSets:anchored?53:51;
+    let nextSets=anchored?56:55;
     const select=(el,v)=>{el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));};
     try{
         root.render(createElement(RewriteTrainingScreen,{session:ui}));
@@ -7136,6 +7151,12 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         const review=async()=>{(await wait(()=>button('Review future programming'),'review topology')).click();
             await wait(()=>host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','topology reviewed');};
         await review();check(same(before,await store.read()),'topology review read only');
+        if(renewed){
+            const text=host.querySelector('[data-topology-working-sets]').textContent;
+            const match=text.match(/(\d+)\s*→\s*(\d+)/);
+            check(match&&Number(match[1])===previousSets&&Number(match[2])>=previousSets,'reviewed renewed topology dose');
+            nextSets=Number(match[2]);
+        }
         check(host.querySelector('[data-topology-working-sets]').textContent.includes(previousSets+' → '+nextSets)&&host.querySelector('[data-reviewed-week-card]'),'exact executable topology comparison');
         if(anchored){const mapping=host.querySelector('[data-reviewed-anchor-mapping]');check(mapping&&mapping.textContent.includes('D3 → D2')&&mapping.textContent.includes('3 sets'),'exact reviewed lift mapping');}
         check(!button('Apply reviewed future programming'),'topology separate consent required');
@@ -7150,11 +7171,54 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             same(after.plans.filter(x=>x.id!==planId),before.plans.filter(x=>x.id!==planId)),'topology actual apply and exact history');
         if(anchored){const expected=initialAnchors.map((a,i)=>({...a,dayId:['d1','d2'][i]}));
             check(same(next.preferences.anchors,expected)&&same(next.constructionRecipe.input.phases[0].anchors,expected)&&expected.every(a=>next.weeks.at(-1).sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role)),'exact authored executable exposures and recipe');}
+        if(renewed){
+            const last=next.weeks.at(-1),d=last.renewedTopologyDecision;
+            check(d&&same(d.evidenceWeekIds,p.weeks.slice(-2).map(x=>x.id))&&same(d.sourceRecipe,p.constructionRecipe),'exact renewed topology decision');
+            await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const scope=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'topology scope');
+            select(scope,last.id);await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact topology scope');
+            for(const operation of ['Optimize','Refresh']){
+                const result=await ui.reviewReconstruction({workspaceRevision:after.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
+                check(result.status==='operation_unchanged'&&result.evidence?.renewedTopologyDecisionReplayed&&result.evidence.workingSets===nextSets,'exact topology reconstruction '+JSON.stringify(result));
+                (await wait(()=>button(operation),'mounted '+operation)).click();
+                await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed '+nextSets+' working sets')),'mounted reconstruction result');
+                check(same(after,await store.read()),'topology reconstruction immutable');
+            }
+            const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
+            const req={operation:'optimize',sourcePlanId:planId,expectedWorkspaceRevision:after.revision,expectedPlanRevision:next.revision,targetPolicyVersion:next.policyVersion,scopeWeekIds:[last.id]};
+            const missing=structuredClone(after);missing.finishedWorkouts.pop();
+            check((await reviewRenewedOrdinaryReconstruction(missing,req,EXERCISES)).status!=='operation_unchanged','missing topology actual refusal');
+            const altered=structuredClone(after);altered.plans.find(x=>x.id===planId).weeks.at(-1).renewedTopologyDecision.sourcePlanFingerprint='0'.repeat(64);
+            check((await reviewRenewedOrdinaryReconstruction(altered,req,EXERCISES)).status!=='operation_unchanged','tampered topology source refusal');
+            await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            (await wait(()=>button('Open coaching workspace'),'return to Coach')).click();
+        }
         (await wait(()=>button('Undo last settings change'),'undo topology')).click();
         await wait(()=>!button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','topology undo settled');
         const undone=await store.read(),restored=undone.plans.find(p=>p.id===planId);
         check(same(restored.preferences,p.preferences)&&same(restored.weeks,p.weeks)&&same(restored.constructionRecipe,p.constructionRecipe)&&same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'topology exact undo');
         const evidence={review:true,cancel:true,consent:true,applied:true,undo:true,historyUnchanged:true,previousSets,nextSets,days:4,localReset:true,...(anchored?{anchors:2,benchDay:'d1',squatDay:'d2',explicitMappingRequired:true}:{})};
-        console.log(anchored?'M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS':'M3E_FUTURE_TOPOLOGY',JSON.stringify(evidence));return evidence;
+        if(renewed)Object.assign(evidence,{actual:true,actualWorkouts:9,renewedTopologyDecisionReplayed:true,operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true});
+        console.log(renewed?'M3E_RENEWED_FUTURE_TOPOLOGY':anchored?'M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS':'M3E_FUTURE_TOPOLOGY',JSON.stringify(evidence));return evidence;
     }finally{root.unmount();host.remove();}
+}
+
+export async function runRenewedTopologyBrowserPilot(){
+    const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
+    const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+    const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+    let store;
+    const check=(v,m)=>{if(!v)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    try{
+        store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+        check(await store.initializeEmpty({accepted:true}),'fresh topology workspace');
+        return await runFutureTopologyBrowserJourney({store,controller:createBrowserTrainingController(store),check,same,
+            createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:true});
+    }finally{store?.close();owner.release();}
 }

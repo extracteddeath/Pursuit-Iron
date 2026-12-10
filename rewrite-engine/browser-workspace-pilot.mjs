@@ -7536,13 +7536,17 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 (await controller.readHistory({filter:{exerciseId:extra.exerciseId,equipmentScope:JSON.stringify([identity.exerciseId,identity.gymId,identity.equipmentInstanceId,identity.attachmentId,'kg'])}})).reason==='HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE',
                 'exact scoped history, invalid physical scope and unit refused');
             select(scopeControl,equipmentScope);(await wait(()=>button('Apply history filters'),'apply recorded equipment scope')).click();
-            await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&button('Apply history filters',false)?.disabled,'mounted exact equipment scope applied');
-            check(host.querySelector('[data-history-equipment-filter]').value===equipmentScope&&
-                same([...historyCard.querySelectorAll('[data-history-matching-row]')].map(r=>r.dataset.historyMatchingRow),matchingIds)&&
-                same([...historyCard.querySelectorAll('[data-history-row]')].map(r=>r.dataset.historyRow),target.rows.map(r=>r.id))&&same(w,await store.read()),
+            await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                host.querySelector('[data-training-history]')?.dataset.historyAppliedEquipmentScope===equipmentScope&&
+                [...host.querySelectorAll('button')].some(b=>b.textContent==='Apply history filters'&&b.disabled),
+                'mounted exact equipment scope applied');
+            const scopedCard=[...host.querySelectorAll('[data-history-workout]')].find(el=>el.dataset.historyWorkout===target.workoutId);
+            check(scopedCard&&host.querySelector('[data-history-equipment-filter]').value===equipmentScope&&
+                same([...scopedCard.querySelectorAll('[data-history-matching-row]')].map(r=>r.dataset.historyMatchingRow),matchingIds)&&
+                same([...scopedCard.querySelectorAll('[data-history-row]')].map(r=>r.dataset.historyRow),target.rows.map(r=>r.id))&&same(w,await store.read()),
                 'mounted equipment scope retains full workout and immutable history');
             if(typeof window.captureRenewedTopology==='function'){
-                scopeControl.scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                host.querySelector('[data-history-equipment-filter]').scrollIntoView({block:'center'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                 await window.captureRenewedTopology('additional-strength-exposure-history-equipment-filter');
             }
             const historyEquipmentContext={actual:true,exactCurrentLabels:true,exactRecordedIds:true,exactScope:true,wrongScopeRefused:true,mountedFilter:true,allRowsRetained:true,readOnly:true};

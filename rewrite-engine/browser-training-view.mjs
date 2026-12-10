@@ -2671,7 +2671,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
     const pager=(offset,more,next,prev)=>h('div',null,
         action('Previous page',prev,busy||locked||offset===0),
         action('Next page',next,busy||locked||!more));
-    return h('div',{'data-training-history':true},
+    return h('div',{'data-training-history':true,'data-history-applied-equipment-scope':applied.equipmentScope},
         section('Completed workouts',h('div',null,
             h(HistoryCalendarNavigation,{history,draft,busy:busy||locked,onRange:(from,to)=>{
                 const filter={...draft,from,to};setDraft(filter);onPage(0,history.archive.offset,filter);

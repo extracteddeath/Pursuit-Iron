@@ -118,7 +118,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
     };
     const rowText=q=>exerciseName(q.exerciseId)+' · '+q.targets.length+' sets · '+q.targets.map(t=>t.load+' '+t.unit+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s').join('; ');
     const sourceEntry=sources.find(s=>s.workoutId===source);
-    return h(UiCard,{className:'wpb-rewrite-card','data-freestyle-panel':true},
+    return h(UiCard,{className:'wpb-rewrite-card wpb-freestyle-panel','data-freestyle-panel':true},
         h(UiSectionTitle,null,'Freestyle'),
         h('p',null,'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
         review?h('div',{'data-freestyle-start-review':true},
@@ -151,8 +151,8 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             action('Review Freestyle workout',()=>onReview({choices}),busy||!choices.length,'primary',{'data-freestyle-review-start':true}),
             h('h3',null,'Saved routines'),
             !routines.length&&h('p',null,'No saved routines yet. Save a completed Freestyle workout below.'),
-            routines.map(r=>h('div',{key:r.routineId,'data-freestyle-routine':r.routineId},h('strong',null,r.name),
-                h('p',null,r.choices.length+' exercises · '+r.choices.reduce((n,q)=>n+q.targets.length,0)+' sets'),
+            routines.map(r=>h('div',{key:r.routineId,className:'wpb-freestyle-routine','data-freestyle-routine':r.routineId},h('strong',null,r.name),
+                h('p',null,r.choices.length+' '+(r.choices.length===1?'exercise':'exercises')+' · '+r.choices.reduce((n,q)=>n+q.targets.length,0)+' sets'),
                 action('Review routine workout',()=>onReview({routineId:r.routineId}),busy,'tonal',{'data-freestyle-reuse':r.routineId}),
                 action('Remove routine',()=>onRoutineReview({action:'remove',routineId:r.routineId,saveOperationId:r.saveOperationId}),busy,'text',{'data-freestyle-remove':r.routineId}))),
             sources.length>0&&h('form',{'data-freestyle-save-form':true,onSubmit:e=>{e.preventDefault();if(sourceEntry&&routineName.trim())onRoutineReview({action:'save',sourceWorkoutId:sourceEntry.workoutId,sourceRevision:sourceEntry.revision,name:routineName.trim()});}},

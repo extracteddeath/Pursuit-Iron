@@ -721,3 +721,14 @@
 .wpb-rewrite-training [data-overview-improvement]:last-child{border-block-end:0}
 .wpb-rewrite-training [data-verified-progress-overview] button.wpb-ui-action{min-height:48px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .wpb-rewrite-training .wpb-verified-overview-trend{display:block;width:100%;height:72px;color:var(--pi-m3-primary,var(--wpb-theme-accent));margin-block:8px}
+
+/* Freestyle setup only. The original single-exercise logger remains the owner. */
+.wpb-freestyle-panel{display:grid;gap:12px;min-width:0}
+.wpb-freestyle-panel h3{margin:16px 0 8px}
+.wpb-freestyle-panel p{margin:6px 0;overflow-wrap:anywhere}
+.wpb-freestyle-panel form,.wpb-freestyle-panel [data-freestyle-start-review],.wpb-freestyle-panel [data-freestyle-routine-review]{display:grid;gap:12px;min-width:0}
+.wpb-freestyle-panel label{display:grid;gap:6px;min-width:0}
+.wpb-freestyle-panel select,.wpb-freestyle-panel input,.wpb-freestyle-panel button{min-height:48px;max-width:100%}
+.wpb-freestyle-panel button{margin:4px 4px 4px 0;white-space:normal}
+.wpb-freestyle-panel ul{padding-inline-start:20px;overflow-wrap:anywhere}
+.wpb-freestyle-routine{padding:12px 0;border-top:1px solid var(--wpb-theme-border,rgba(128,128,128,.28))}

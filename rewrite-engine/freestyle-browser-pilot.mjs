@@ -12,13 +12,15 @@ export async function runFreestyleBrowserPilot(){
     const check=(x,m)=>{if(!x)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const old=[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')],owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
-    let store,controller,session,root,host,ids=0,elapsed=0;
+    const {installAppMotion}=await import('../modules/ui-motion.js'),{installNoticeLayout}=await import('../modules/ui-layout.js');
+    let store,controller,session,root,host,disposeMotion,disposeLayout,ids=0,elapsed=0;
     const wall=Date.now()-3600000,clock=()=>({wallMs:wall+elapsed,elapsedMs:elapsed,timebaseId:'freestyle-mounted'});
     const open=async()=>{store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});controller=createBrowserTrainingController(store);
         session=createTrainingScreenSession(controller,{clock,today:()=>new Date(clock().wallMs).toISOString().slice(0,10),newId:()=> 'freestyle-ui-'+(++ids)});};
-    const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
+    const unmount=()=>{root?.unmount();disposeLayout?.();disposeMotion?.();host?.remove();root=null;host=null;};
     const mount=()=>{host=document.createElement('div');host.id='root';document.body.append(host);
-        applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session}));};
+        applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});disposeMotion=installAppMotion(host);disposeLayout=installNoticeLayout(host);
+        root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session}));};
     const wait=async(pred,msg)=>{const end=performance.now()+12000;while(performance.now()<end){
         const r=pred();if(r)return r;await new Promise(resolve=>setTimeout(resolve,20));}
         throw Error(msg+' '+host?.textContent?.slice(-4500));};
@@ -27,7 +29,7 @@ export async function runFreestyleBrowserPilot(){
     const click=async selector=>{(await button(selector)).click();};
     const field=(el,value)=>{const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype;
         Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));};
-    const capture=async name=>{if(typeof window.captureFreestyle==='function')await window.captureFreestyle(name);};
+    const capture=async name=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));if(typeof window.captureFreestyle==='function')await window.captureFreestyle(name);};
     const activeRows=()=>[...host.querySelectorAll('[data-row-id]')];
     async function logOne(){
         await idle();
@@ -122,19 +124,13 @@ export async function runFreestyleBrowserPilot(){
         check(same(repeated,await store.read()),'addition review immutable');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel addition review'&&!b.disabled),'cancel live addition')).click();
         await wait(()=>!host.querySelector('[data-live-addition-review]'),'cancel leaves draft');
-        addForm.requestSubmit();await wait(()=>host.querySelector('[data-live-addition-review]'),'renewed live review');await idle();
+        const renewedForm=await wait(()=>host.querySelector('[data-live-addition-form]'),'remounted live addition draft');
+        check(renewedForm.isConnected&&renewedForm!==addForm,'review remounts the form');
+        renewedForm.elements.load.value='30';renewedForm.elements.sets.value='2';renewedForm.elements.reps.value='10';renewedForm.elements.rir.value='2';renewedForm.elements.restSeconds.value='90';
+        renewedForm.requestSubmit();await wait(()=>host.querySelector('[data-live-addition-review]'),'renewed live review');await idle();
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Add reviewed exercise'&&!b.disabled),'approve live addition')).click();
         await idle();await wait(()=>host.querySelectorAll('[data-row-id]').length===5,'new live rows');
         const added=await store.read();check(same(added.activeWorkout.rows.slice(0,3),initialRows)&&added.activeWorkout.rows.length===5&&added.activeWorkout.liveAddedExercises.length===1,'original rows unchanged');
-        // The added exercise is selected by the actual logger. Complete it
-        // first, then use the existing lineup to return to the first slot.
-        const choose=async slotId=>{
-            const rail=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.getAttribute('data-workout-lineup-trigger')!==null&&!b.disabled),'lineup');
-            rail.click();
-            const name=added.activeWorkout.rows.find(r=>r.identity.slotId===slotId).identity.exerciseId==='db_curl'?'Dumbbell':'Cable';
-            const item=await wait(()=>[...host.querySelectorAll('[role="dialog"] button')].find(b=>b.textContent.includes(name)&&!b.disabled),'select exercise in lineup');
-            item.click();await idle();
-        };
         // Reopen after the addition; the normal executable focus points to
         // the first pending row, then moves to the added slot automatically.
         unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'cold reopen added rows');await idle();

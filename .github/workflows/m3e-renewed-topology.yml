@@ -27,6 +27,7 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs
+          PURSUIT_INITIAL_TOPOLOGY_REPLAY=1 PURSUIT_RENEWED_TOPOLOGY_ANCHORED=1 PURSUIT_RENEWED_TOPOLOGY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
           PURSUIT_UI_PARITY_SCREENSHOTS=artifacts/renewed-topology PURSUIT_RENEWED_TOPOLOGY_ANCHORED=1 PURSUIT_RENEWED_TOPOLOGY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
       - name: Retain actual authored topology reviews
         if: always()

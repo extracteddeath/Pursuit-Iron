@@ -58,12 +58,15 @@ try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
             if(screenshotDir)await page.exposeFunction('captureRenewedTopology',name=>capture(page,name).then(()=>true));
-            const anchored=process.env.PURSUIT_RENEWED_TOPOLOGY_ANCHORED==='1';
-            const result=await page.evaluate(async anchored=>{const {runRenewedTopologyBrowserPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runRenewedTopologyBrowserPilot({anchored});},anchored);
-            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,9);assert.equal(result.renewedTopologyDecisionReplayed,true);assert.equal(result.missingActualRefused,true);assert.equal(result.tamperedSourceRefused,true);
-            assert.equal(result.destination.actualWorkouts,13);assert.equal(result.destination.actualDestinationWorkouts,4);assert.equal(result.destination.exactDestinationDose,true);assert.equal(result.coldReplay,true);
-            if(anchored){assert.equal(result.authoredContinuation.actual,true);assert.equal(result.authoredContinuation.retainedActualAnchors.length,2);assert.equal(result.authoredContinuation.coldReplay,true);}
-            console.log('M3E_RENEWED_FUTURE_TOPOLOGY',JSON.stringify(result));
+            const anchored=process.env.PURSUIT_RENEWED_TOPOLOGY_ANCHORED==='1',initialReplay=process.env.PURSUIT_INITIAL_TOPOLOGY_REPLAY==='1';
+            const result=await page.evaluate(async options=>{const {runRenewedTopologyBrowserPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runRenewedTopologyBrowserPilot(options);},{anchored,initialReplay});
+            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,initialReplay?6:9);assert.equal(result.renewedTopologyDecisionReplayed,true);assert.equal(result.missingActualRefused,true);assert.equal(result.tamperedSourceRefused,true);assert.equal(result.coldReplay,true);
+            if(initialReplay)assert.equal(result.initialTopologyDecisionReplayed,true);
+            else{
+                assert.equal(result.destination.actualWorkouts,13);assert.equal(result.destination.actualDestinationWorkouts,4);assert.equal(result.destination.exactDestinationDose,true);
+                if(anchored){assert.equal(result.authoredContinuation.actual,true);assert.equal(result.authoredContinuation.retainedActualAnchors.length,2);assert.equal(result.authoredContinuation.coldReplay,true);}
+            }
+            console.log(initialReplay?'M3E_INITIAL_TOPOLOGY_RECONSTRUCTION':'M3E_RENEWED_FUTURE_TOPOLOGY',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_NATIVE_PHASE_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();

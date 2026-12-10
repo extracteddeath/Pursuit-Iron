@@ -6953,7 +6953,7 @@ export async function runBrowserAutoCoachPilot(){
 
 
 // Real persisted review/consent journey using the accepted six-workout topology fixture.
-async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false,phaseStrategy=false,renewed=false}){
+async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false,phaseStrategy=false,renewed=false,initialReplay=false}){
     const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
     const suffix=renewed?(anchored?'-renewed-anchored':'-renewed'):phaseStrategy?'-phase':anchored?'-anchored':'',fixtureId='browser-topology'+suffix,gymId='topology-gym'+suffix;
     const initialAnchors=anchored?[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]:[];
@@ -6990,7 +6990,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     // Start on the first civil UTC day after the latest actual receipt,
     // rather than replaying a historical date behind existing training.
     const latest=Math.max(...(w.coachingReceipts??[]).filter(r=>r.sets.some(s=>s.status==='performed')).map(r=>r.completedAt),
-        ...(renewed?[Date.parse('2026-12-01T00:00Z')]:[]));
+        ...(renewed||initialReplay?[Date.parse('2026-12-01T00:00Z')]:[]));
     check(Number.isFinite(latest),'topology previous actual chronology');
     const firstDay=Math.floor(latest/86400000)*86400000+86400000;
     const dateAt=offset=>new Date(firstDay+offset*86400000).toISOString().slice(0,10);
@@ -7175,15 +7175,17 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             same(after.plans.filter(x=>x.id!==planId),before.plans.filter(x=>x.id!==planId)),'topology actual apply and exact history');
         if(anchored){const expected=initialAnchors.map((a,i)=>({...a,dayId:['d1','d2'][i]}));
             check(same(next.preferences.anchors,expected)&&same(next.constructionRecipe.input.phases[0].anchors,expected)&&expected.every(a=>next.weeks.at(-1).sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role)),'exact authored executable exposures and recipe');}
-        if(renewed){
+        if(renewed||initialReplay){
             const last=next.weeks.at(-1),d=last.renewedTopologyDecision;
-            check(d&&same(d.evidenceWeekIds,p.weeks.slice(-2).map(x=>x.id))&&same(d.sourceRecipe,p.constructionRecipe),'exact renewed topology decision');
+            check(d&&same(d.evidenceWeekIds,p.weeks.slice(-2).map(x=>x.id))&&same(d.sourceRecipe,p.constructionRecipe)&&
+                (initialReplay?d.sourceBoundary==='initial_native':d.sourceBoundary===undefined),'exact topology decision');
             await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
             const scope=await wait(()=>host.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'topology scope');
             select(scope,last.id);await wait(()=>host.querySelector('[data-reconstruction-selected-count]')?.textContent==='1','exact topology scope');
             for(const operation of ['Optimize','Refresh']){
                 const result=await ui.reviewReconstruction({workspaceRevision:after.revision,operation:operation.toLowerCase(),fromWeekId:last.id});
-                check(result.status==='operation_unchanged'&&result.evidence?.renewedTopologyDecisionReplayed&&result.evidence.workingSets===nextSets,'exact topology reconstruction '+JSON.stringify(result));
+                check(result.status==='operation_unchanged'&&result.evidence?.renewedTopologyDecisionReplayed&&
+                    (!initialReplay||result.evidence.initialTopologyDecisionReplayed===true)&&result.evidence.workingSets===nextSets,'exact topology reconstruction '+JSON.stringify(result));
                 (await wait(()=>button(operation),'mounted '+operation)).click();
                 await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...host.querySelectorAll('[role="status"]')].some(n=>n.textContent.includes(operation+': already up to date. Reconstructed '+nextSets+' working sets')),'mounted reconstruction result');
                 check(same(after,await store.read()),'topology reconstruction immutable');
@@ -7202,7 +7204,8 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         const undone=await store.read(),restored=undone.plans.find(p=>p.id===planId);
         check(same(restored.preferences,p.preferences)&&same(restored.weeks,p.weeks)&&same(restored.constructionRecipe,p.constructionRecipe)&&same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'topology exact undo');
         const evidence={review:true,cancel:true,consent:true,applied:true,undo:true,historyUnchanged:true,previousSets,nextSets,days:4,localReset:true,...(anchored?{anchors:2,benchDay:'d1',squatDay:'d2',explicitMappingRequired:true}:{})};
-        if(renewed)Object.assign(evidence,{actual:true,actualWorkouts:9,renewedTopologyDecisionReplayed:true,operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true});
+        if(renewed||initialReplay)Object.assign(evidence,{actual:true,actualWorkouts:renewed?9:6,renewedTopologyDecisionReplayed:true,
+            ...(initialReplay?{initialTopologyDecisionReplayed:true}:{}),operations:['Optimize','Refresh'],missingActualRefused:true,tamperedSourceRefused:true});
         console.log(renewed?'M3E_RENEWED_FUTURE_TOPOLOGY':anchored?'M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS':'M3E_FUTURE_TOPOLOGY',JSON.stringify(evidence));
         if(!renewed)return evidence;
         // Commit the reviewed topology again after testing undo. New
@@ -7332,7 +7335,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     }finally{root.unmount();host.remove();}
 }
 
-export async function runRenewedTopologyBrowserPilot({anchored=false}={}){
+export async function runRenewedTopologyBrowserPilot({anchored=false,initialReplay=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -7348,7 +7351,7 @@ export async function runRenewedTopologyBrowserPilot({anchored=false}={}){
         store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(await store.initializeEmpty({accepted:true}),'fresh topology workspace');
         const result=await runFutureTopologyBrowserJourney({store,controller:createBrowserTrainingController(store),check,same,
-            createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:true,anchored});
+            createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,renewed:!initialReplay,initialReplay,anchored});
         const actual=await store.read();store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
         check(same(actual,await store.read()),'exact renewed topology cold replay');
         if(result.authoredContinuation){result.authoredContinuation.coldReplay=true;

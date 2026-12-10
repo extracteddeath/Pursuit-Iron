@@ -45,14 +45,17 @@ export function validatePlanHistory(plan){
     for(const [i,w] of history.entries()){
         const topology=w.renewedTopologyDecision;
         if(topology!==undefined){
-            const prior=history.slice(i-2,i);
-            if(!plan.continuous||i<3||!topology||topology.policyVersion!=='renewed-topology-decision-v1'||w.weekInBlock!==1||
+            const prior=history.slice(i-2,i),initial=topology?.sourceBoundary==='initial_native';
+            if(!plan.continuous||i<(initial?2:3)||!topology||topology.policyVersion!=='renewed-topology-decision-v1'||
+                (topology.sourceBoundary!==undefined&&!initial)||w.weekInBlock!==1||
                 w.phase!=='hypertrophy_accumulation'||w.coachMaintenanceDecision||w.coachRecoveryDecision||w.coachPhaseDecision||w.futureIntentDecision||
                 !int(topology.sourcePlanRevision,1,plan.revision)||!int(topology.asOf,1,Number.MAX_SAFE_INTEGER)||
                 !/^[a-f0-9]{64}$/.test(topology.sourcePlanFingerprint??'')||!topology.sourcePreferences||!topology.sourceRecipe||!topology.choices||
                 !Array.isArray(topology.evidenceWeekIds)||topology.evidenceWeekIds.length!==2||
                 prior.some((p,j)=>p.id!==topology.evidenceWeekIds[j]||p.status!=='completed'||p.phase!==w.phase)||
-                prior.at(-1)?.coachMaintenanceDecision?.action!=='review_maintain_structure')return false;
+                (!initial&&prior.at(-1)?.coachMaintenanceDecision?.action!=='review_maintain_structure')||
+                (initial&&history.slice(0,i).some((old,j)=>old.blockId!==history[0].blockId||old.weekInBlock!==j+1||
+                    old.coachMaintenanceDecision||old.coachRecoveryDecision||old.coachPhaseDecision||old.futureIntentDecision||old.renewedTopologyDecision)))return false;
         }
         const maintenance=w.coachMaintenanceDecision;
         if(maintenance!==undefined){

@@ -1299,18 +1299,27 @@ async function reviewFutureIntentReconstruction(workspace,request,source,catalog
 // it as maintenance or trusting the destination recipe in isolation.
 async function reviewRenewedTopologyReconstruction(workspace,request,source,catalog){
     const refuse=detail=>fail('EXACT_RENEWED_TOPOLOGY_RECONSTRUCTION_REQUIRED',detail);
-    const last=source.weeks.at(-1),d=last?.renewedTopologyDecision,prefix=source.weeks.slice(0,-1);
-    if(!d||d.policyVersion!=='renewed-topology-decision-v1'||source.revision!==request.expectedPlanRevision||
+    const last=source.weeks.at(-1),d=last?.renewedTopologyDecision,prefix=source.weeks.slice(0,-1),
+        initial=d?.sourceBoundary==='initial_native';
+    if(!d||d.policyVersion!=='renewed-topology-decision-v1'||(d.sourceBoundary!==undefined&&!initial)||source.revision!==request.expectedPlanRevision||
         source.revision!==d.sourcePlanRevision+1||request.targetPolicyVersion!==source.policyVersion||
         source.archivedBlocks?.length||source.customCatalogSnapshots||source.futureBlockIntent||!source.calendar||
-        last.status!=='planned'||!same(request.scopeWeekIds,[last.id])||prefix.length<3||
-        prefix.some(w=>w.status!=='completed')||prefix.at(-1)?.coachMaintenanceDecision?.action!=='review_maintain_structure'||
+        last.status!=='planned'||!same(request.scopeWeekIds,[last.id])||prefix.length<(initial?2:3)||
+        prefix.some(w=>w.status!=='completed')||(!initial&&prefix.at(-1)?.coachMaintenanceDecision?.action!=='review_maintain_structure')||
         !same(d.evidenceWeekIds,prefix.slice(-2).map(w=>w.id)))
         return refuse('EXACT_UNISSUED_TOPOLOGY_SCOPE_REQUIRED');
     const prior={...structuredClone(source),revision:d.sourcePlanRevision,weeks:structuredClone(prefix),
         preferences:structuredClone(d.sourcePreferences),constructionRecipe:structuredClone(d.sourceRecipe)};
     prior.calendar.entries=prior.calendar.entries.filter(x=>x.weekId!==last.id);
     if(await fingerprint(prior)!==d.sourcePlanFingerprint)return refuse('TOPOLOGY_SOURCE_CHANGED');
+    if(initial){
+        const saved=await restoreSavedConstruction(prior,catalog),phase=saved.construction?.input?.phases?.[0];
+        if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||
+            saved.construction.input.phases.length!==1||phase.weeks!==prefix.length||
+            prefix.some((w,i)=>w.blockId!==phase.id||w.phase!==phase.phase||w.weekInBlock!==i+1||
+                w.coachMaintenanceDecision||w.coachRecoveryDecision||w.coachPhaseDecision||w.futureIntentDecision||w.renewedTopologyDecision))
+            return refuse('EXACT_INITIAL_TOPOLOGY_RECIPE_REQUIRED');
+    }
     const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,prior,prefix.slice(-2));
     if(evidenceProblem)return refuse(evidenceProblem);
     const normalized=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
@@ -1328,7 +1337,8 @@ async function reviewRenewedTopologyReconstruction(workspace,request,source,cata
         kind:'renewed_ordinary_round_reconstructed',weekId:last.id,workingSets:last.audit.workingSets,
         completedPrefix:prefix.length,actualPredecessorVerified:true,sourceWeekId:prefix.at(-1).id,
         evidenceWeeksVerified:d.evidenceWeekIds,renewedTopologyDecisionReplayed:true,
-        reviewedSplit:source.preferences.split,reviewedDays:source.preferences.days}};
+        reviewedSplit:source.preferences.split,reviewedDays:source.preferences.days,
+        ...(initial?{initialTopologyDecisionReplayed:true}:{})}};
 }
 export async function reviewRenewedOrdinaryReconstruction(workspace,request,catalog){
     const refuse=detail=>fail('EXACT_RENEWED_ORDINARY_RECONSTRUCTION_REQUIRED',detail);
@@ -1777,14 +1787,20 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     if(diff.doseComparison?.status!=='dose_comparison_ready')return fail('FUTURE_TOPOLOGY_DOSE_COMPARISON_REQUIRED');
     // Exact scheduled actuals and a native ordinary renewal are required
     // for the new stale-recipe topology route. Keep other scopes fenced.
-    if(saved.futureOnly){
-        if(source.customCatalogSnapshots||exit.coachMaintenanceDecision?.action!=='review_maintain_structure'||
-            await exactOrdinaryMaintenanceEvidence(workspace,source,history.slice(-2)))
+    const initialNative=!saved.futureOnly&&!source.customCatalogSnapshots&&history.length>=2&&
+        phase.weeks===history.length&&history.every((old,i)=>old.blockId===phase.id&&old.phase===phase.phase&&
+            old.weekInBlock===i+1&&!old.coachMaintenanceDecision&&!old.coachRecoveryDecision&&!old.coachPhaseDecision&&
+            !old.futureIntentDecision&&!old.renewedTopologyDecision)&&
+        !(await exactOrdinaryMaintenanceEvidence(workspace,source,history.slice(-2)));
+    if(saved.futureOnly||initialNative){
+        if(saved.futureOnly&&(source.customCatalogSnapshots||exit.coachMaintenanceDecision?.action!=='review_maintain_structure'||
+            await exactOrdinaryMaintenanceEvidence(workspace,source,history.slice(-2))))
             return fail('FUTURE_TOPOLOGY_RENEWED_ACTUAL_EVIDENCE_REQUIRED');
         w.renewedTopologyDecision={policyVersion:'renewed-topology-decision-v1',sourcePlanRevision:source.revision,
             sourcePlanFingerprint:await fingerprint(source),sourcePreferences:structuredClone(source.preferences),
             sourceRecipe:structuredClone(source.constructionRecipe),choices:structuredClone(q),
-            evidenceWeekIds:history.slice(-2).map(x=>x.id),asOf:request.asOf};
+            evidenceWeekIds:history.slice(-2).map(x=>x.id),asOf:request.asOf,
+            ...(initialNative?{sourceBoundary:'initial_native'}:{})};
     }
     const rolling=appendContinuousWeeks(source,[w]);
     if(rolling.status!=='history_ready'||rolling.archivedThisAppend.length)return fail('FUTURE_TOPOLOGY_ARCHIVE_REVIEW_REQUIRED');

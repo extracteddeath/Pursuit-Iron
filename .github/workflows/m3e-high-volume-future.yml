@@ -26,4 +26,11 @@ jobs:
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs
           PURSUIT_HIGH_VOLUME_FUTURE_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
-          PURSUIT_HIGH_VOLUME_RECOVERY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+          PURSUIT_UI_PARITY_SCREENSHOTS=artifacts/high-volume-recovery PURSUIT_HIGH_VOLUME_RECOVERY_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Retain actual high-volume recovery reviews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-high-volume-recovery-visuals
+          path: artifacts/high-volume-recovery/*.png
+          if-no-files-found: ignore

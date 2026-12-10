@@ -124,8 +124,11 @@ try{
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            assert.equal(await page.evaluate(()=>[...document.querySelectorAll('link[rel="stylesheet"]')].every(e=>e.sheet)),true,'actual recovery styles loaded');
+            if(screenshotDir)await page.exposeFunction('captureHighVolumeReview',name=>capture(page,name).then(()=>true));
             const result=await page.evaluate(async()=>{const {runHighVolumeFutureBrowserPilot}=await import('/rewrite-engine/high-volume-future-browser-pilot.mjs');return runHighVolumeFutureBrowserPilot({recoveryChain:true});});
-            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,30);assert.deepEqual(result.workingSets,[120,120,120,120,60,120]);assert.equal(result.actualRecoveryLoads,true);assert.equal(result.actualRestoredIssuance,true);assert.equal(result.coldReplay,true);
+            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,30);assert.deepEqual(result.workingSets,[120,120,120,120,60,120]);assert.equal(result.actualRecoveryLoads,true);assert.equal(result.actualRestoredIssuance,true);assert.equal(result.exactObservedCoachingEvidence,true);assert.equal(result.coldReplay,true);
             console.log('M3E_HIGH_VOLUME_FUTURE_RECOVERY',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_PAIRED_FUTURE_ONLY==='1'){

@@ -5041,9 +5041,22 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     restoring=d.action==='review_productive_restoration',productive=restoring?evidence[0]:prior;
                 if(!prior||!productive)return null;
                 const bySlot=w=>new Map(w.sessions.flatMap(s=>s.exercises.map(e=>[e.slotId,e]))),a=bySlot(prior),b=bySlot(productive);
+                const assessment=visibleSettings.proposal.transition.adaptation?.assessment;
                 return h('div',{'data-native-recovery-review':d.action},
                     h('h3',null,restoring?'Restore productive training':'Review a recovery week'),
                     h('p',null,restoring?'Return to the productive baseline, not the reduced recovery workload.':'Temporarily reduce training stress. Your productive baseline is retained.'),
+                    assessment?.status==='coach_assessment_ready'&&Array.isArray(assessment.evidence)&&
+                        h('details',{open:true,'data-recovery-observed-evidence':assessment.reason},h('summary',null,'Why Coach recommends this'),
+                            h('p',null,assessment.reason==='REPEATED_BROAD_HARD_MISSES'?
+                                'Across two completed productive weeks, at least a quarter of comparable sets fell below the prescribed rep range despite reaching the effort target, across multiple exercises.':
+                                assessment.reason==='COMPLETED_RECOVERY_WITHOUT_HARD_MISSES'?
+                                'The completed recovery week had no comparable below-target hard misses. This supports reviewing a return to productive training, not proof of physiological recovery.':
+                                'Review the completed training evidence below.'),
+                            h('ul',null,assessment.evidence.map(e=>h('li',{key:e.weekId,'data-recovery-observed-week':e.weekId,
+                                'data-planned':e.planned,'data-performed':e.performed,'data-comparable':e.comparable,'data-hard-misses':e.hardMisses,
+                                'data-affected-exercises':new Set(e.signals.map(s=>s.slotId)).size},
+                                'Week '+(weeks.find(w=>w.id===e.weekId)?.absoluteWeek??'—')+' · '+e.performed+' of '+e.planned+' sets completed · '+e.hardMisses+' of '+e.comparable+' comparable sets below target at prescribed effort · '+new Set(e.signals.map(s=>s.slotId)).size+' affected exercise slots'))),
+                            h('p',{className:'wpb-rewrite-support'},'This is a training review based on logged sets, not a medical assessment.')),
                     h('p',{'data-recovery-working-sets':true},prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
                     h('p',{'data-recovery-productive-baseline':productive.id},'Productive baseline: Week '+productive.absoluteWeek+' · '+productive.audit.workingSets+' working sets'),
                     restoring&&next.sessions.some(s=>s.exercises.some(e=>b.get(e.slotId)?.prescription.rir!==e.prescription.rir))&&

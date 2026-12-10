@@ -2,6 +2,7 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {createHighVolumeOrdinaryPlan,completeHighVolumeOrdinaryWorkout,highVolumeOrdinaryDates} from './high-volume-ordinary-fixture.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint,reviewRenewedOrdinaryReconstruction} from './plan-operations.mjs';
+import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
 import {createAppStorageOwnership} from '../modules/app-storage-ownership.js';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -121,6 +122,11 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
                 const before=await store.read(),sourcePlan=before.plans[0],previous=sourcePlan.weeks.at(-1),
                     expected=restoring?120:60,action=restoring?'review_productive_restoration':'review_recovery_week',
                     date=highVolumeOrdinaryDates[start],evidence=sourcePlan.weeks.slice(-2).map(x=>x.id);
+                const observed=(restoring?reviewRecoveryExit:assessContinuousCoaching)({plan:sourcePlan,receipts:before.coachingReceipts,
+                    finishedWorkouts:before.finishedWorkouts,asOf:Date.parse(date+'T12:00Z')});
+                check(observed.status==='coach_assessment_ready'&&observed.reason===(restoring?'COMPLETED_RECOVERY_WITHOUT_HARD_MISSES':'REPEATED_BROAD_HARD_MISSES')&&
+                    observed.evidence.length===(restoring?1:2)&&observed.evidence.every(e=>restoring?e.hardMisses===0:e.hardMisses*4>=e.comparable&&new Set(e.signals.map(s=>s.slotId)).size>=2),
+                    'actual broad hard-miss/recovery-exit evidence');
                 const recoveryUi=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>date,
                     clock:()=>({wallMs:Date.parse(date+'T12:00Z'),timebaseId:'high-volume-recovery',elapsedMs:0}),newId:()=> 'high-recovery-'+(++serial)});
                 host=document.createElement('div');document.body.append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:recoveryUi}));
@@ -132,6 +138,18 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
                     check(panel.dataset.nativeRecoveryReview===action&&panel.querySelector('[data-recovery-working-sets]').textContent===previous.audit.workingSets+' → '+expected+' working sets'&&
                         panel.querySelector('[data-recovery-productive-baseline]').dataset.recoveryProductiveBaseline===productive.id,'exact productive baseline');
                     check(same([...panel.querySelectorAll('[data-recovery-evidence-week]')].map(n=>n.dataset.recoveryEvidenceWeek),evidence),'exact evidence window');
+                    const observedPanel=panel.querySelector('[data-recovery-observed-evidence]'),observedRows=[...panel.querySelectorAll('[data-recovery-observed-week]')];
+                    check(observedPanel?.dataset.recoveryObservedEvidence===observed.reason&&observedRows.length===observed.evidence.length&&
+                        observed.evidence.every(e=>observedRows.some(n=>n.dataset.recoveryObservedWeek===e.weekId&&Number(n.dataset.planned)===e.planned&&
+                            Number(n.dataset.performed)===e.performed&&Number(n.dataset.comparable)===e.comparable&&Number(n.dataset.hardMisses)===e.hardMisses&&
+                            Number(n.dataset.affectedExercises)===new Set(e.signals.map(s=>s.slotId)).size)),'exact mounted observed coaching evidence');
+                    if(typeof window.captureHighVolumeReview==='function'){
+                        observedPanel.scrollIntoView({block:'center'});
+                        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                        const bounds=observedPanel.getBoundingClientRect();
+                        check(bounds.bottom>0&&bounds.top<innerHeight&&bounds.width>0,'visible actual evidence capture');
+                        await window.captureHighVolumeReview(restoring?'productive-restoration-evidence':'recovery-hard-miss-evidence');
+                    }
                     const capacity=[...panel.querySelectorAll('[data-recovery-capacity]')],rows=[...panel.querySelectorAll('[data-recovery-exercise]')],direct=[...panel.querySelectorAll('[data-recovery-direct-dose]')];
                     check(capacity.length===5&&capacity.every(n=>Number(n.dataset.maximumSeconds)===6300&&Number(n.dataset.maxVisits)===7&&Number(n.dataset.visits)===6&&Number(n.dataset.auditedSeconds)<=6300),'reviewed recovery capacity');
                     check(rows.length===30&&rows.every(n=>Number(n.dataset.productiveSets)===4&&Number(n.dataset.proposedSets)===(restoring?4:2)&&
@@ -167,7 +185,7 @@ export async function runHighVolumeFutureBrowserPilot({recoveryChain=false}={}){
                 same(roster(w.plans[0].weeks.at(-1)),roster(productive))&&same(dose(w.plans[0].weeks.at(-1)),dose(productive))&&
                 same(w.finishedWorkouts.slice(0,20),original.finishedWorkouts),'complete high-volume recovery chain');
             return {actual:true,actualWorkouts:30,workingSets:[120,120,120,120,60,120],limits,actualRecoveryWorkouts:5,actualRestoredWorkouts:5,
-                exactDirectDose:true,exactRetainedCapacityDisclosure:true,actualRecoveryLoads:true,actualRestoredIssuance:true,operations,historyUnchanged:true,coldReplay:true};
+                exactDirectDose:true,exactRetainedCapacityDisclosure:true,exactObservedCoachingEvidence:true,actualRecoveryLoads:true,actualRestoredIssuance:true,operations,historyUnchanged:true,coldReplay:true};
         }
         return {actual:true,actualWorkouts:20,actualPredecessors:10,actualRenewedWorkouts:5,actualMaintenanceWorkouts:5,workingSets:[120,120,120,120],ordinaryCarry:true,exactCarriedCapacity:true,mountedMaintenance:true,maintenanceReconstruction:true,limits,exactRoster:true,exactDirectDose:true,disclosedDays:5,disclosedExercises:30,directDoseDisclosures:prior.audit.ledgers.filter(t=>t.id.startsWith('direct.')).length,severeCapacityRefused:true,mountedCapacityRefusal:true,capacityConflicts:refusal.detail.conflicts,actualConsent:true,cancel:true,operations:['Optimize','Refresh'],missingActualRefused:true,historyUnchanged:true,coldReplay:true};
     }finally{unmount();store?.close();owner.release();}

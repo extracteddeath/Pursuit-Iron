@@ -947,7 +947,11 @@ export async function runBrowserWorkspacePilot(){
                 // History loads asynchronously and may replace its card while
                 // the shell settles. Resolve the current connected panel for
                 // every interaction and assertion, never a detached subtree.
-                const currentPanel=()=>host.querySelector('[data-rewrite-page="History"] [data-history-receipt-repair="'+target.workoutId+'"]');
+                const currentPanel=()=>{
+                    const panels=host.querySelectorAll('[data-rewrite-page="History"] [data-history-receipt-repair="'+target.workoutId+'"]');
+                    if(panels.length>1)throw Error('Duplicate live record repair panels for '+target.workoutId);
+                    return panels[0]??null;
+                };
                 const repairAction={'Check workout records':'check','Cancel record repair':'cancel','Apply reviewed record repair':'apply'};
                 const currentButton=title=>{
                     const p=currentPanel();
@@ -983,7 +987,7 @@ export async function runBrowserWorkspacePilot(){
             }finally{root.unmount();host.remove();}
             store.close();store=await open();controller=createBrowserTrainingController(store);
             check(same(measurementWorkspace,await store.read()),'receipt repair cold replay exact');
-            receiptRepairEvidence={actual:true,exactMissing:true,tamperRefused:true,cancel:true,actualCommit:true,healthyNoOp:true,immutableActualsAndArchive:true,coldReplay:true};
+            receiptRepairEvidence={actual:true,exactMissing:true,tamperRefused:true,cancel:true,actualCommit:true,healthyNoOp:true,immutableActualsAndArchive:true,coldReplay:true,uniquePanel:true};
         }
         const persistedMeasurements=structuredClone(measurementWorkspace);
         store.close();store=await open();controller=createBrowserTrainingController(store);

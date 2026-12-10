@@ -633,10 +633,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const profileIndex=trainingProfileIndex(w.profileEvents);
             if(profileIndex.status!=='training_profile_index_ready')return profileIndex;
             const customNames=new Map(profileIndex.customExercises.map(d=>[d.exerciseId,d]));
+            const gymRead=readGymRegistry(w),registry=gymRead.status==='gym_registry_ready'?gymRead.registry:null;
             const scopes=Object.keys(performance.records).sort().map(id=>{
                 const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(id);
                 const custom=customNames.get(exerciseId);
                 return {id,exerciseId,gymId,equipmentInstanceId,attachmentId,unit,
+                    equipmentLabels:historyEquipmentLabels(registry,{exerciseId,gymId,equipmentInstanceId,attachmentId}),
                     lastVerifiedAt:performance.latestVerifiedByScope[id],
                     ...(custom?{exerciseName:custom.name,customArchived:custom.archived}: {})};
             });

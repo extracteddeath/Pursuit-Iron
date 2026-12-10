@@ -702,3 +702,5 @@
 /* Native selects truncate long gym/station names. The adjacent full label
    wraps instead of shrinking the text or hiding the recorded unit. */
 .wpb-rewrite-training .wpb-history-full-scope{overflow-wrap:anywhere;white-space:normal;margin-block:4px 8px}
+
+.wpb-rewrite-training [data-performance-equipment-ids]{overflow-wrap:anywhere}

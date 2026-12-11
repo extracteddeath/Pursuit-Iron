@@ -367,10 +367,11 @@ export async function runFreestyleBrowserPilot(){
         check(hybridReview,'hybrid construction must succeed, not refuse: '+host.querySelector('[data-builder-review-refusal]')?.textContent);
         const hybridWeeks=[...hybridReview.querySelectorAll('[data-reviewed-week-card]')];
         const hybridCatalog=(await import('../modules/next-engine/exercise-db.js')).EXERCISES;
-        const hybridRows=hybridWeeks.map(w=>[...w.querySelectorAll('[data-reviewed-day]')].map(d=>({
+        const readHybridRows=weeks=>weeks.map(w=>[...w.querySelectorAll('[data-reviewed-day]')].map(d=>({
             dayId:d.dataset.reviewedDay,minutes:Number(d.querySelector('[data-reviewed-session-minutes]')?.textContent.match(/([0-9]+(?:[.,][0-9]+)?) min/)?.[1]?.replace(',','.')),
             slots:[...d.querySelectorAll('[data-reviewed-slot]')].map(s=>({id:s.dataset.reviewedExercise,role:s.dataset.reviewedRole,sets:Number(s.querySelector('[data-reviewed-core]')?.textContent.match(/^([0-9]+) working sets/)?.[1]),reps:s.querySelector('[data-reviewed-core]')?.textContent}))
         })));
+        const hybridRows=readHybridRows(hybridWeeks);
         check(hybridWeeks.length===4&&hybridWeeks.every(w=>w.querySelector('h3')?.textContent.includes('Strength + hypertrophy'))&&hybridRows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4,d5'),'actual audited four mixed weeks and five stable days');
         check(hybridRows.every(days=>days[0].slots.some(s=>s.id==='barbell_bench'&&s.role==='primary_strength'&&s.sets===3)&&days[1].slots.some(s=>s.id==='back_squat'&&s.role==='primary_strength'&&s.sets===3)&&days.slice(2).every(d=>d.slots.length>0&&d.slots.every(s=>['hypertrophy_compound','hypertrophy_isolation'].includes(s.role)))),'early exact anchors, late hypertrophy roles '+JSON.stringify(hybridRows));
         check(hybridRows.every(days=>days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.every(s=>s.sets>=2&&hybridCatalog.some(e=>e.id===s.id&&!e.flags.bodyweight)))),'audited time, canonical IDs and productive dose');
@@ -1945,6 +1946,53 @@ export async function runFreestyleBrowserPilot(){
         check(roundResults.length===3&&roundResults[2].repeatProof&&same(repeatedDone.finishedWorkouts.slice(0,firstWeekSource.finishedWorkouts.length),firstWeekSource.finishedWorkouts)&&same(repeatedDone.gymRegistry,firstWeekSource.gymRegistry)&&same(repeatedDone.freestyleRoutineEvents,firstWeekSource.freestyleRoutineEvents)&&same(repeatedDone.plans.find(p=>p.id===onePairPlan.id).weeks.map(w=>w.sessions),onePairPlan.weeks.map(w=>w.sessions)),'all four actual sessions, no changed prescriptions or previous history');
         unmount();store.close();await open();mount();await idle();check(same(repeatedDone,await store.read()),'fixed-stock progression cold replay');
         const onePairProgressionEvidence={actual:true,threeAdditionalSessions:true,dayIndependent:true,exactStock:true,actualRepeat:true,verifiedReceipt:true,noExtraCalibration:true,positionDisclosure:true,exactRepContinuity:true,actualUpperRange:true,maximumHeld:true,immutableHistory:true,coldReplay:true,roundResults};
+        // Durable Hybrid commit after all existing actual workout tests.
+        // A second mounted construction must reproduce the exact reviewed
+        // roster, roles, effort and timing, not merely the weekly set count.
+        await navigateTrainingPage(document,'Program');await idle();
+        const previousHybridDraft=host.querySelector('.wpb-rewrite-draft-discard');
+        if(previousHybridDraft){previousHybridDraft.open=true;(await wait(()=>[...previousHybridDraft.querySelectorAll('button')].find(b=>b.textContent==='Discard plan draft'&&!b.disabled),'discard explicit prior draft')).click();await idle();}
+        await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'hybrid commit gallery');await idle();
+        await click('[data-gallery-use="PI-6S5M-C60F-ZR00-000F-2GC0-4W"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'hybrid commit draft');await idle();
+        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'hybrid durable choices');await idle();
+        const hybridAnchorDetails=host.querySelector('[data-builder-choice-details] details');
+        check(hybridAnchorDetails,'explicit required lifts at final review');hybridAnchorDetails.open=true;hybridAnchorDetails.scrollIntoView({block:'center',behavior:'instant'});
+        await capture('program-gallery-hybrid-anchor-disclosure');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'review hybrid commit')).click();
+        const hybridCommitReview=await wait(()=>host.querySelector('[data-settings-review]'),'hybrid commit review');await idle();
+        check(same(readHybridRows([...hybridCommitReview.querySelectorAll('[data-reviewed-week-card]')]),hybridRows)&&same(repeatedDone,await store.read()),'independent exact mixed phase review, roles, prescriptions, timing and no writes');
+        const secondHybridRoster=readGalleryRoster(hybridCommitReview);
+        (await wait(()=>[...hybridCommitReview.querySelectorAll('button')].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled),'approve hybrid plan')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]')&&!host.querySelector('.wpb-rewrite-builder'),'hybrid saved');await idle();
+        const hybridCommitted=await store.read(),hybridPlan=hybridCommitted.plans.find(p=>!repeatedDone.plans.some(s=>s.id===p.id));
+        const authoredAnchors=[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d2',exerciseId:'back_squat',sets:3,role:'primary_strength'}];
+        const sameHybridDose=weeks=>weeks.length===4&&weeks.every((w,i)=>w.phase==='mixed_accumulation'&&w.audit.status==='pass'&&w.audit.workingSets===hybridTotals[i]&&w.audit.days.every(d=>d.seconds<=5400));
+        check(hybridCommitted.plans.length===repeatedDone.plans.length+1&&hybridPlan&&same(durableRoster(hybridPlan.weeks),secondHybridRoster)&&sameHybridDose(hybridPlan.weeks)&&same(hybridPlan.preferences.anchors,authoredAnchors)&&hybridPlan.preferences.split==='ulppl'&&hybridPlan.preferences.days===5,'exact committed mixed phase, roster, anchors and audits');
+        check(repeatedDone.plans.every(p=>same(p,hybridCommitted.plans.find(n=>n.id===p.id)))&&same(repeatedDone.finishedWorkouts,hybridCommitted.finishedWorkouts)&&same(repeatedDone.coachingReceipts,hybridCommitted.coachingReceipts)&&same(repeatedDone.freestyleRoutineEvents,hybridCommitted.freestyleRoutineEvents)&&same(repeatedDone.gymRegistry,hybridCommitted.gymRegistry),'hybrid commit only adds reviewed new plan');
+        await capture('program-gallery-hybrid-committed');
+        const hybridRecipe=await restoreSavedConstruction(hybridPlan,EXERCISES);
+        check(hybridRecipe.status==='saved_construction_ready'&&hybridRecipe.construction.kind==='automatic'&&hybridRecipe.construction.input.phases.length===1&&hybridRecipe.construction.input.phases[0].phase==='mixed_accumulation'&&same(hybridRecipe.construction.input.phases[0].anchors,authoredAnchors),'persisted exact mixed phase and anchor recipe');
+        const hybridReplay=planAutomaticCycle(hybridRecipe.construction.input);
+        check(hybridReplay.status==='cycle_constructed_for_review'&&same(durableRoster(hybridReplay.proposal.weeks),secondHybridRoster)&&sameHybridDose(hybridReplay.proposal.weeks),'independent strict hybrid canonical reconstruction');
+        unmount();store.close();await open();await session.select(hybridPlan.id);mount();await idle();check(same(hybridCommitted,await store.read()),'hybrid cold reopen exact');
+        await navigateTrainingPage(document,'Program');await idle();
+        for(const op of ['Optimize','Refresh']){
+            const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'hybrid reconstruction scope');
+            check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','hybrid exact unissued scope');
+            (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'hybrid mounted '+op)).click();
+            const expected=op+': verified reconstruction of 4 weeks, 20 sessions and 349 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual hybrid '+op+' reconstruction evidence');await idle();
+            check(!host.querySelector('[data-settings-review]')&&same(hybridCommitted,await store.read()),'actual hybrid '+op+' no writes');
+            proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-hybrid-'+op.toLowerCase());
+            const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:hybridCommitted.revision,
+                sourcePlanId:hybridPlan.id,expectedPlanRevision:hybridPlan.revision,targetPolicyVersion:hybridPlan.policyVersion,
+                construction:hybridRecipe.construction,recordConstructionRecipe:true,scopeWeekIds:hybridPlan.weeks.map(w=>w.id)});
+            const e=result.evidence;
+            check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&
+                e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===20&&e.workingSets===349&&same(e.weekIds,hybridPlan.weeks.map(w=>w.id))&&
+                same(e.equipment,hybridPlan.preferences.equipment)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(hybridPlan.constructionRecipe)&&same(hybridCommitted,await store.read()),'independent exact hybrid '+op+' evidence '+JSON.stringify(result).slice(0,1000));
+        }
+        const hybridCommitEvidence={actual:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,exactAnchors:true,exactAudits:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:20,workingSets:349,weeklySets:hybridTotals};
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
@@ -1974,6 +2022,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

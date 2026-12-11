@@ -94,6 +94,10 @@ try{
             for(const field of ['actual','exactSeedIdentity','editableChoices','mixedPhase','canonicalReview','earlyAnchors','lateHypertrophy','canonicalIds','productiveSets','timeCap','cancel','readOnly'])assert.equal(hybrid?.[field],true,'hybrid gallery '+field);
             assert.equal(hybrid.weeks,4);assert.equal(hybrid.sessions,20);assert.equal(hybrid.weeklySets.length,4);assert.ok(hybrid.weeklySets.every(n=>Number.isSafeInteger(n)&&n>0));
             console.log('M3E_HYBRID_STRENGTH_SIZE_GALLERY',JSON.stringify(hybrid));
+            const hybridCommit=result.hybridCommitEvidence;
+            for(const field of ['actual','exactRepeatedReview','actualCommit','exactRoster','exactAnchors','exactAudits','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(hybridCommit?.[field],true,'hybrid durable '+field);
+            assert.equal(hybridCommit.weeks,4);assert.equal(hybridCommit.sessions,20);assert.equal(hybridCommit.workingSets,349);assert.deepEqual(hybridCommit.weeklySets,[80,84,92,93]);
+            console.log('M3E_HYBRID_STRENGTH_SIZE_COMMIT',JSON.stringify(hybridCommit));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

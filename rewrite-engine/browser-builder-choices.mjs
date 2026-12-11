@@ -7,7 +7,7 @@ import {dayNumber} from './training-calendar.mjs';
 // Stable day identities and explicit anchors enter the same automatic
 // constructor used by comparison benchmarks, Optimize and Restart.
 export const BUILDER_SPLITS=Object.freeze({
-    full_body:[3,4,5,6],upper_lower:[3,4,5,6],ppl:[3,4,5,6],ulppl:[5],pplul:[5]
+    full_body:[3,4,5,6],upper_lower:[2,3,4,5,6],ppl:[3,4,5,6],ulppl:[5],pplul:[5]
 });
 export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands']);
 // Explicit opt-in only. Old default plans, drafts and recipes retain the prior list.

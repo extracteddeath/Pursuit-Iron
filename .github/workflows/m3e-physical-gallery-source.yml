@@ -36,7 +36,9 @@ jobs:
           grep -E 'M3E_GARAGE_GYM_SCHEDULED_EXECUTION' garage-gym-durable.log
           node --test rewrite-engine/two-day-dumbbell-rehearsal.test.mjs | tee two-day-dumbbell-source.log
           grep -E 'TWO_DAY_DUMBBELL_TOPOLOGY_AUDIT' two-day-dumbbell-source.log
-          grep -E 'TWO_DAY_DUMBBELL_CANONICAL_(CANDIDATE|WITHHELD)' two-day-dumbbell-source.log
+          grep -E 'TWO_DAY_DUMBBELL_CANONICAL_CANDIDATE' two-day-dumbbell-source.log
+          grep -E 'M3E_TWO_DAY_DUMBBELL_DURABLE_CONSTRUCTION' two-day-dumbbell-source.log
+          grep -E 'M3E_TWO_DAY_DUMBBELL_SCHEDULED_EXECUTION' two-day-dumbbell-source.log
           node --test --test-name-pattern='known append-only floor bridge catalog revision' rewrite-engine/plan-operations.test.mjs | tee catalog-revision-source.log
           grep -E 'M3E_EXACT_CATALOG_REVISION_CANDIDATE' catalog-revision-source.log
           git worktree add --detach "$RUNNER_TEMP/custom-baseline" HEAD

@@ -29,6 +29,16 @@ export function benchAngleLabel(value){
     if(!validBenchAngle(value))return 'Bench angle not recorded';
     return value===0?'Flat · 0°':value<0?'Decline · '+Math.abs(value)+'°':'Incline · '+value+'°';
 }
+// A recorded pulley position is an explicit setup attribute, not an
+// inferred cable direction or a measured angle. Precise notch/height cues
+// can remain notes; never retrofit this metadata onto a previous identity.
+export const PULLEY_POSITIONS=Object.freeze(['low','middle','high']);
+export const validPulleyPosition=value=>PULLEY_POSITIONS.includes(value);
+export const pulleyPositionLabel=value=>validPulleyPosition(value)?({low:'Low pulley',middle:'Mid-height pulley',high:'High pulley'})[value]:'Pulley position not recorded';
+export function registeredSetupMetadata(v){
+    return {...(validBenchAngle(v?.benchAngleDegrees)?{benchAngleDegrees:v.benchAngleDegrees}:{}),
+        ...(validPulleyPosition(v?.pulleyPosition)?{pulleyPosition:v.pulleyPosition}:{})};
+}
 // Exact IDs remain the authority. Only explicitly recognized conventional
 // keys receive friendly copy; arbitrary user IDs are not normalized or merged.
 const ATTACHMENT_LABELS=Object.freeze({none:'No attachment',default:'Default attachment (unspecified)',rope:'Rope',straight:'Straight bar',straight_bar:'Straight bar',ez_bar:'EZ bar',v_bar:'V-bar',d_handle:'D-handle',single_handle:'Single handle',ankle_strap:'Ankle strap',lat_bar:'Lat pulldown bar',neutral_grip:'Neutral-grip handle'});
@@ -39,11 +49,13 @@ export function attachmentDisplayLabel(id){
 export function equipmentSetupLabel(v){
     if(!v)return 'Equipment not recorded';
     const name=v.label??v.equipmentLabel??v.id??'Equipment not recorded';
-    return validBenchAngle(v.benchAngleDegrees)?name+' · '+benchAngleLabel(v.benchAngleDegrees):name;
+    return [name,validBenchAngle(v.benchAngleDegrees)?benchAngleLabel(v.benchAngleDegrees):null,
+        validPulleyPosition(v.pulleyPosition)?pulleyPositionLabel(v.pulleyPosition):null].filter(Boolean).join(' · ');
 }
 function validVariant(v,stockIds){
-    return fields(v,['id','label','active','stockId','attachments','defaultAttachmentId','benchAngleDegrees'])&&key(v.id)&&
+    return fields(v,['id','label','active','stockId','attachments','defaultAttachmentId','benchAngleDegrees','pulleyPosition'])&&key(v.id)&&
         (v.benchAngleDegrees===undefined||validBenchAngle(v.benchAngleDegrees))&&
+        (v.pulleyPosition===undefined||validPulleyPosition(v.pulleyPosition))&&
         label(v.label)&&typeof v.active==='boolean'&&stockIds.has(v.stockId)&&
         array(v.attachments,100,key)&&v.attachments.length>0&&unique(v.attachments)&&
         v.attachments.includes(v.defaultAttachmentId);
@@ -78,7 +90,7 @@ export function retainsIdentities(before,after){
             const target=next.movements.find(x=>x.exerciseId===m.exerciseId);
             return target&&m.variants.every(v=>{
                 const nv=target.variants.find(x=>x.id===v.id);
-                return nv&&v.benchAngleDegrees===nv.benchAngleDegrees&&v.attachments.every(a=>nv.attachments.includes(a));
+                return nv&&v.benchAngleDegrees===nv.benchAngleDegrees&&v.pulleyPosition===nv.pulleyPosition&&v.attachments.every(a=>nv.attachments.includes(a));
             });
         });
     });
@@ -111,7 +123,7 @@ export function historyEquipmentLabels(registry,identity){
     const variant=movement?.variants.find(v=>v.id===identity.equipmentInstanceId&&v.attachments.includes(identity.attachmentId));
     if(!gym||!variant)return null;
     return {gymLabel:gym.label,equipmentLabel:variant.label,gymActive:gym.active,equipmentActive:variant.active,
-        ...(validBenchAngle(variant.benchAngleDegrees)?{benchAngleDegrees:variant.benchAngleDegrees}:{})};
+        ...registeredSetupMetadata(variant)};
 }
 export async function reviewGymRegistryUpdate(workspace,request){
     try{

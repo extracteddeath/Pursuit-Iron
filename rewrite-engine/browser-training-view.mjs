@@ -400,8 +400,12 @@ function CurlFigure({reference}){
     const model=CURL_FIGURES[reference.id];
     const [expanded,setExpanded]=useState(false),[playing,setPlaying]=useState(false),[phase,setPhase]=useState(0);
     const [reduced,setReduced]=useState(()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true);
-    const playingNow=useRef(false),frameStop=useRef(null);
-    const pause=()=>{playingNow.current=false;frameStop.current?.();setPlaying(false);};
+    const playingNow=useRef(false),frameStop=useRef(null),committedPhase=useRef(0);
+    useLayoutEffect(()=>{committedPhase.current=phase;},[phase]);
+    // A queued animation render can otherwise commit after the discrete
+    // pause event has already published aria-pressed=false. Freeze at the
+    // last visible pose, superseding any pending frame state as well.
+    const pause=()=>{playingNow.current=false;frameStop.current?.();setPhase(committedPhase.current);setPlaying(false);};
     const togglePlayback=()=>{if(playingNow.current)pause();else{playingNow.current=true;setPlaying(true);}};
     useEffect(()=>{
         const media=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');

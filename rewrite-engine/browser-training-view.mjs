@@ -411,7 +411,9 @@ const CURL_FIGURES=Object.freeze({
     db_rdl:{name:'Dumbbell Romanian Deadlift',equipment:'dumbbell',motion:'hip_hinge'},
     'db-floor-press':{name:'Dumbbell Floor Press',equipment:'dumbbell',motion:'floor_press'},
     pullup:{name:'Pull-Up',equipment:'pullup_bar',motion:'pullup'},
-    db_calf_raise:{name:'Dumbbell Calf Raise',equipment:'dumbbell',motion:'calf_raise'}
+    db_calf_raise:{name:'Dumbbell Calf Raise',equipment:'dumbbell',motion:'calf_raise'},
+    barbell_bench:{name:'Barbell Bench Press',equipment:'barbell_bench',motion:'barbell_bench'},
+    back_squat:{name:'Back Squat',equipment:'barbell_rack',motion:'back_squat'}
 });
 function CurlFigure({reference}){
     const model=CURL_FIGURES[reference.id];
@@ -509,12 +511,44 @@ function CurlFigure({reference}){
         calfKnee=point(calfAnkle,28,-90),calfHip=point(calfKnee,28,-90),
         calfShoulder=point(calfHip,39,-90),calfHead=point(calfShoulder,15,-90),
         calfWrist=point(calfShoulder,43,86);
+    // Exact side projections of the canonical flat bench and back squat.
+    // The bar is seen end-on, so one plate and sleeve are shown. No
+    // paused, Smith, incline or front-squat variants are inferred.
+    const benchPress=model.motion==='barbell_bench',backSquat=model.motion==='back_squat';
+    const benchShoulder=[76,106],benchElbow=point(benchShoulder,26,62-152*phase),benchGrip=point(benchElbow,26,-90);
+    const plateEnd=at=>h('g',{'data-figure-barbell-end':true,transform:'translate('+at.join(' ')+')',fill:'none',stroke:'currentColor'},
+        h('circle',{r:13,strokeWidth:3}),h('circle',{r:3.5,strokeWidth:2}),h('path',{d:'M-2 0 H2',strokeWidth:2}));
+    // Fixed ankle/foot and equal thigh/shin lengths, solved from the
+    // hip position. Knee stays forward of the ankle in this projection.
+    const squatAnkle=[112,150],squatHip=[110-20*phase,83+28*phase],
+        sx=squatHip[0]-squatAnkle[0],sy=squatHip[1]-squatAnkle[1],sd=Math.hypot(sx,sy),
+        so=Math.sqrt(Math.max(0,34*34-sd*sd/4)),
+        squatKnee=[(squatHip[0]+squatAnkle[0])/2-sy/sd*so,(squatHip[1]+squatAnkle[1])/2+sx/sd*so],
+        squatShoulder=point(squatHip,42,-86+29*phase),squatHead=point(squatShoulder,16,-86+29*phase),
+        squatBar=point(squatShoulder,5,180),squatHand=point(squatBar,7,-20);
     return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
         action(expanded?'Hide movement illustration':'View movement illustration',()=>{pause();setExpanded(v=>!v);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
         expanded&&h('div',{'data-figure-panel':true},
-            h('p',{className:'wpb-rewrite-support'},(pullup?'Schematic bodyweight pull-up, front view. Use a secure, suitable pull-up bar; no added weight shown.':calfRaise?'Schematic standing dumbbell calf raise on level ground, side view; near-side weight shown.':hinge?'Schematic dumbbell hip hinge, side view; near-side weight shown.':floorPress?'Schematic dumbbell floor press, side view; near-side weight shown.':pushdown?'Schematic high-pulley cable triceps pushdown, side view.':lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
+            h('p',{className:'wpb-rewrite-support'},(benchPress?'Schematic flat barbell bench press, side view; near-side plate and arm shown. Use suitable safeties or a spotter.':backSquat?'Schematic barbell back squat, side view; near-side plate and leg shown. Use a suitable rack and safety supports.':pullup?'Schematic bodyweight pull-up, front view. Use a secure, suitable pull-up bar; no added weight shown.':calfRaise?'Schematic standing dumbbell calf raise on level ground, side view; near-side weight shown.':hinge?'Schematic dumbbell hip hinge, side view; near-side weight shown.':floorPress?'Schematic dumbbell floor press, side view; near-side weight shown.':pushdown?'Schematic high-pulley cable triceps pushdown, side view.':lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
             h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':model.motion??'curl'},
                 h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
+                benchPress?h('g',{'data-figure-barbell-bench':true},
+                    h('path',{'data-figure-bench-rack':true,d:'M39 44 V152 H52 M39 64 H50',stroke:'currentColor',strokeOpacity:.65,strokeWidth:3,fill:'none'}),
+                    h('path',{'data-figure-flat-bench':true,d:'M46 120 H140 M64 120 V152 M128 120 V152',stroke:'currentColor',strokeWidth:5,strokeLinecap:'round',fill:'none'}),
+                    h('circle',{cx:58,cy:106,r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                    h('path',{'data-figure-bench-body':true,d:path([70,111],benchShoulder,[80,111],[127,111],[145,130],[145,150],[158,150]),...limb}),
+                    h('path',{'data-figure-bench-upper':true,d:path(benchShoulder,benchElbow),...limb}),
+                    h('path',{'data-figure-bench-forearm':true,d:path(benchElbow,benchGrip),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+                    plateEnd(benchGrip)):
+                backSquat?h('g',{'data-figure-back-squat':true},
+                    h('path',{'data-figure-squat-rack':true,d:'M48 23 V154 H65 M48 46 H61',stroke:'currentColor',strokeOpacity:.55,strokeWidth:3,fill:'none'}),
+                    h('path',{'data-figure-squat-foot':true,d:path([104,150],squatAnkle,[130,150]),...limb}),
+                    h('path',{'data-figure-squat-shin':true,d:path(squatAnkle,squatKnee),...limb}),
+                    h('path',{'data-figure-squat-thigh':true,d:path(squatKnee,squatHip),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+                    h('path',{'data-figure-squat-trunk':true,d:path(squatHip,squatShoulder),...limb}),
+                    h('circle',{cx:squatHead[0],cy:squatHead[1],r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                    h('path',{d:path(squatShoulder,point(squatShoulder,20,105),squatHand),...limb}),
+                    plateEnd(squatBar)):
                 pullup?h('g',{'data-figure-pullup':true},
                     h('path',{'data-figure-fixed-bar':true,d:'M25 28 H175',stroke:'currentColor',strokeWidth:6,strokeLinecap:'round'}),
                     h('circle',{cx:100,cy:pullHeadY,r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
@@ -2688,7 +2722,7 @@ function ReleaseInformation({busy}){
             h('li',null,'Train without a selected program using Freestyle, with reusable routines, reviewed progression and exact actual-work history.'),
             h('li',null,'Create and review new gallery starters through the rewritten constructor. Review physical equipment before issuing workouts.'),
             h('li',null,'Inspect recorded performance, actual-versus-issued sets and verified equipment-specific load decisions.'),
-            h('li',null,'Open nine local movement illustrations with static positions, optional animation and reduced-motion support.')),
+            h('li',null,'Open eleven local movement illustrations with static positions, optional animation and reduced-motion support.')),
         h('h3',null,'Release highlights'),
         h('p',{className:'wpb-rewrite-support'},'Major changes from the original app, grouped by what matters when you train. These historical highlights do not certify availability in this development rewrite.'),
         h('ul',{'data-rewrite-changelog-highlights':true},CHANGELOG_HIGHLIGHTS.map(item=>h('li',{key:item.title,'data-release-highlight':true},

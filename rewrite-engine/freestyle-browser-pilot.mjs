@@ -2553,7 +2553,21 @@ export async function runFreestyleBrowserPilot(){
                 await click('[data-workout-completion-history]');await idle();const history=await wait(()=>host.querySelector('[data-history-workout="'+active.workoutId+'"]'),'actual mixed History');
                 check(history.querySelectorAll('[data-history-row]').length===snapshot.rows.length,'all mixed History rows');
                 const detail=history.querySelector('[data-history-recorded-rows]');check(detail,'History detail');detail.open=true;
-                if(index===0){detail.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-bands-history');}
+                for(const recorded of snapshot.rows){
+                    const node=history.querySelector('[data-history-row="'+recorded.id+'"]');
+                    const convention=body(recorded.identity.exerciseId)?'Zero added weight':'Nominal band resistance';
+                    for(const [field,t] of [['issued',recorded.issuedTarget],['actual',recorded.actual]]){
+                        const value=node?.querySelector('[data-history-'+field+']')?.textContent;
+                        check(value?.includes(t.load+' '+t.unit+' · '+t.reps+' reps')&&value.endsWith(' · '+convention),'recorded History preserves exact mixed load and physical meaning '+JSON.stringify({field,expected:t,actual:value}));
+                    }
+                }
+                if(index===0){
+                    for(const mode of [true,false]){
+                        const recorded=snapshot.rows.find(r=>r.kind==='working'&&body(r.identity.exerciseId)===mode);
+                        const node=history.querySelector('[data-history-row="'+recorded.id+'"]');node.scrollIntoView({block:'center',behavior:'instant'});
+                        await capture('program-gallery-bands-history-'+(mode?'bodyweight':'nominal'));
+                    }
+                }
                 bandDays.push({dayId:day.dayId,workingSets:sets,receipts:receipts.length,bodyweightSets:snapshot.rows.filter(r=>r.kind==='working'&&body(r.identity.exerciseId)).length,bandSets:snapshot.rows.filter(r=>r.kind==='working'&&!body(r.identity.exerciseId)).length});
             }
             const bandExecuted=await store.read();

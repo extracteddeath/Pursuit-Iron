@@ -3275,6 +3275,14 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 h('p',{className:'wpb-rewrite-support','data-history-equipment-unresolved':true},'Equipment label unavailable in the current registry.'),
             h('details',{'data-history-equipment-identifiers':true},h('summary',null,'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-history-equipment-ids':true},raw)));
     };
+    // Keep the original recorded numeric load and unit. Only the strict
+    // canonical physical identities qualify for these explanatory suffixes.
+    const historyTarget=(row,t)=>{
+        if(!t)return target(t);
+        const mode=bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===row.identity.exerciseId));
+        const convention=mode==='bodyweight'&&t.load===0?'Zero added weight':mode==='external_load'?'Nominal band resistance':'';
+        return target(t)+(convention?' · '+convention:'');
+    };
     const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind);
     const showMatchingRows=event=>{
         const control=event.currentTarget,card=control.closest('[data-history-workout]'),details=card?.querySelector('[data-history-recorded-rows]');
@@ -3336,10 +3344,10 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                     h('p',{className:'wpb-rewrite-support'},'Recorded sets for the selected exercise. Select a set for its original workout details.'),
                     w.rows.filter(isMatchingRow).map(row=>h(UiAction,{key:row.id,variant:'tonal',className:'wpb-rewrite-history-set-summary',
                         disabled:busy||locked,onClick:showMatchingRows,'data-history-inspect-row':row.id,
-                        'aria-label':'Inspect '+(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+historyPosition(row)+' · '+target(row.actual)},
+                        'aria-label':'Inspect '+(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+historyPosition(row)+' · '+historyTarget(row,row.actual)},
                         h('span',{className:'wpb-rewrite-history-set-position'},typeof historyPosition(row)==='number'?'Set '+historyPosition(row):historyPosition(row)),
-                        h('span',{className:'wpb-rewrite-history-set-values'},h('strong',{'data-history-summary-actual':true},target(row.actual)),
-                            target(row.actual)!==target(row.issuedTarget)&&h('small',{'data-history-summary-issued':true},'Issued: '+target(row.issuedTarget))))),
+                        h('span',{className:'wpb-rewrite-history-set-values'},h('strong',{'data-history-summary-actual':true},historyTarget(row,row.actual)),
+                            target(row.actual)!==target(row.issuedTarget)&&h('small',{'data-history-summary-issued':true},'Issued: '+historyTarget(row,row.issuedTarget))))),
                     action('Show matching sets ('+w.rows.filter(isMatchingRow).length+')',showMatchingRows,busy||locked,'text',{'data-history-show-matches':w.rows.filter(isMatchingRow).length})),
                 h('details',{'data-history-recorded-rows':true},h('summary',null,'View '+w.rows.length+' recorded rows'),
                     w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id,...(isMatchingRow(row)?{'data-history-matching-row':row.id}:{})},
@@ -3348,8 +3356,8 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                         row.manualSupplementalSet&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'supplemental'},'Extra working set · not part of prescribed progression.'),
                         row.manualAmplifier&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'amplifier'},'Manual amplifier · separate from ordinary working sets.'),
                         equipmentContext(w,row),
-                        h('p',null,'Issued: '+target(row.issuedTarget)),
-                        h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+target(row.actual):label(row.status)),
+                        h('p',{'data-history-issued':true},'Issued: '+historyTarget(row,row.issuedTarget)),
+                        h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+historyTarget(row,row.actual):label(row.status)),
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&w.rows.some(r=>r.identity.slotId===row.identity.slotId&&(r.manualSupplementalSet||r.manualAmplifier))&&h('p',{className:'wpb-rewrite-support'},'This exercise contains reviewed extra work; its linked actuals require reconciliation before correction.'),
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&!w.rows.some(r=>r.identity.slotId===row.identity.slotId&&(r.manualSupplementalSet||r.manualAmplifier))&&h('details',null,
                             h('summary',null,'Correct actual performance'),

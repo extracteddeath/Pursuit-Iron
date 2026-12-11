@@ -162,6 +162,19 @@ export async function runBrowserWorkspacePilot(){
                 await waitFor(()=>!backupPanel.querySelector('[data-restore-impact]')&&!backupPanel.querySelector('[data-restore-review]'),'impact cleared after cancellation');
                 check(same(baseline,await store.read()),'cancelled restore remains read only');
                 restoreImpactEvidence={actualBlob:true,exactCollections:true,identicalPlans:true,noInventedDifferences:true,safetyCopyRequired:true,cancel:true,immutable:true};
+                // A cancelled approval must be revoked at the session
+                // boundary even with the exact old encrypted safety copy.
+                const cancelled=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
+                check(cancelled.status==='workspace_restore_review','direct exact restore review');
+                check((await recipeUI.cancelRestore()).status==='workspace_restore_cancelled','session cancellation revokes review');
+                const staleRequest={workspaceRevision:baseline.revision,backup:encryptedBytes,password,safetyBackup:encryptedBytes,safetyPassword:password,
+                    fingerprint:cancelled.approvalFingerprint,accepted:true,safetySaved:true};
+                check((await recipeUI.acceptRestore(staleRequest)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','cancelled exact fingerprint cannot restore even with valid safety bytes');
+                check(same(baseline,await store.read()),'cancelled approval cannot mutate workspace');
+                const renewed=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
+                check(renewed.status==='workspace_restore_review','fresh deliberate review remains possible');
+                await recipeUI.cancelRestore();
+                console.log('M3E_RESTORE_CONSENT_REVOCATION',JSON.stringify({exactReview:true,sessionCancelled:true,oldApprovalRefused:true,validSafetyBytes:true,freshReviewPossible:true,immutable:true}));
 
                 // The original explicit plan is genuinely flexible, not an
                 // invented schedule. Verify the same mounted export surface.

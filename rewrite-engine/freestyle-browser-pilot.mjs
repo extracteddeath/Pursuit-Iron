@@ -1697,6 +1697,61 @@ export async function runFreestyleBrowserPilot(){
                 e.recipeFingerprint===await fingerprint(onePairPlan.constructionRecipe)&&same(onePairCommitted,await store.read()),'independent exact '+op+' evidence '+JSON.stringify(result).slice(0,1000));
         }
         const onePairCommitEvidence={actual:true,finalEquipmentDisclosure:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,scopeAndTime:true,cancel:true,immutablePredecessors:true,weeks:4,sessions:12,workingSets:onePairPlan.weeks.reduce((n,w)=>n+w.audit.workingSets,0)};
+        // Scheduled execution of the accepted gallery program, using a
+        // deliberately synthetic single-weight gym. Never create a stock
+        // from the program's movement family or infer suitable loads.
+        const firstDay=onePairPlan.weeks[0].sessions[0],firstWorkingSets=firstDay.exercises.reduce((n,e)=>n+e.sets,0);
+        const beforeGym=await controller.readGyms();
+        const homeGym={id:'one-pair-test-gym',label:'Fixed dumbbell test gym',active:true,equipment:['dumbbell'],
+            stocks:[{id:'one-pair-stock',label:'One fixed pair',inventory:{kind:'exact',unit:'lb',loads:[20]}}],
+            movements:[...new Set(onePairPlan.weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId))))].map(exerciseId=>({
+                exerciseId,defaultId:'one-pair-'+exerciseId,variants:[{id:'one-pair-'+exerciseId,label:'Fixed dumbbell pair',stockId:'one-pair-stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]}))};
+        const missing=await controller.reviewGymBinding({slotId:firstDay.exercises[0].slotId,exerciseId:firstDay.exercises[0].exerciseId,gymId:homeGym.id});
+        check(missing.status!=='gym_binding_ready'&&same(onePairCommitted,await store.read()),'missing physical gym refused before registration');
+        const gymRequest={operationId:'gallery-one-pair-fixed-gym',expectedWorkspaceRevision:onePairCommitted.revision,expectedRegistryRevision:beforeGym.registry.revision,
+            gyms:[...structuredClone(beforeGym.registry.gyms),homeGym],defaultGymId:homeGym.id};
+        const gymReview=await controller.reviewGyms(gymRequest);
+        check(gymReview.status==='gym_registry_review','exact fixed-weight gym review');
+        check((await controller.saveGyms({request:gymRequest,review:gymReview,approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}})).status==='gym_registry_update_ready','actual fixed-weight gym registered');
+        const registeredOnePair=await store.read();
+        check(same(registeredOnePair.plans,onePairCommitted.plans)&&same(registeredOnePair.finishedWorkouts,onePairCommitted.finishedWorkouts)&&same(registeredOnePair.coachingReceipts,onePairCommitted.coachingReceipts),'gym registration preserves programming and actuals');
+        const wrong=await controller.reviewGymBinding({slotId:firstDay.exercises[0].slotId,exerciseId:firstDay.exercises[0].exerciseId,gymId:homeGym.id,manualInventory:{kind:'exact',unit:'lb',loads:[25]}});
+        check(wrong.reason==='VERIFIED_STOCK_CANNOT_BE_OVERRIDDEN','verified fixed-stock override refused');
+        unmount();store.close();await open();await session.select(onePairPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+        const homeGame=await wait(()=>host.querySelector('[data-game-plan-working-sets]'),'one-pair actual scheduled game plan');
+        check(Number(homeGame.dataset.gamePlanWorkingSets)===firstWorkingSets,'exact first scheduled working dose');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'mounted scheduled review')).click();
+        await wait(()=>host.querySelectorAll('[data-start-fixed-stock]').length===firstDay.exercises.length,'actual fixed-stock disclosures');await idle();
+        const equipmentRows=[...host.querySelectorAll('[data-start-equipment-slot]')];
+        check(equipmentRows.length===firstDay.exercises.length&&equipmentRows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===homeGym.id&&r.querySelector('[data-start-fixed-stock]').textContent.includes('Registered fixed weight: 20 lb. No lighter or heavier weight')),'every slot physically registered and disclosed');
+        equipmentRows[0].scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-one-pair-fixed-stock');
+        const loadForm=equipmentRows[0].closest('form');
+        for(const e of firstDay.exercises)loadForm.elements.namedItem(e.slotId).value='20';
+        loadForm.requestSubmit();
+        const scheduledStart=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'actual scheduled fixed-stock issuance review');await idle();
+        const previewRows=[...host.querySelectorAll('[data-preview-row]')];
+        check(previewRows.length>=firstWorkingSets&&previewRows.every(r=>r.textContent.includes('20 lb'))&&same(registeredOnePair,await store.read()),'exact fixed-weight preview, no invented stock, no writes '+JSON.stringify(previewRows.map(r=>r.textContent)));
+        scheduledStart.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-one-pair-scheduled-review');
+        scheduledStart.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'actual scheduled logger');await idle();
+        const scheduledIssued=await store.read(),scheduledActive=scheduledIssued.activeWorkout,scheduledId=scheduledActive.workoutId;
+        check(scheduledActive.issuance.planId===onePairPlan.id&&scheduledActive.issuance.weekId===onePairPlan.weeks[0].id&&scheduledActive.issuance.dayId===firstDay.dayId&&scheduledIssued.workoutClockAnchor&&
+            same(scheduledActive.rows.map(r=>r.id),previewRows.map(r=>r.dataset.previewRow))&&scheduledActive.rows.every(r=>r.identity.gymId===homeGym.id&&r.target.load===20&&r.target.unit==='lb')&&
+            scheduledActive.rows.filter(r=>r.kind==='working').length===firstWorkingSets,'exact canonical issued working rows and scope');
+        check(host.querySelector('[data-workout-lineup-trigger]')&&host.querySelector('[data-workout-navigation]'),'original scheduled logger retained');
+        await capture('program-gallery-one-pair-scheduled-logger');
+        const afterScheduledFirst=await logOne();unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'actual cold scheduled resume');await idle();
+        check(same(afterScheduledFirst,await store.read()),'exact active cold replay');
+        for(let i=1;i<scheduledActive.rows.length;i++)await logOne();
+        const scheduledDone=await finish(),scheduledSnapshot=scheduledDone.finishedWorkouts.find(w=>w.workoutId===scheduledId);
+        const scheduledReceipts=scheduledDone.coachingReceipts.filter(r=>r.workoutId===scheduledId);
+        check(!scheduledDone.activeWorkout&&scheduledSnapshot&&scheduledSnapshot.issuance.planId===onePairPlan.id&&scheduledSnapshot.rows.filter(r=>r.kind==='working').length===firstWorkingSets&&
+            scheduledSnapshot.rows.every(r=>r.actual?.load===20&&r.actual?.unit==='lb')&&scheduledReceipts.length===firstDay.exercises.length&&scheduledReceipts.reduce((n,r)=>n+r.sets.length,0)===firstWorkingSets&&scheduledReceipts.every(r=>r.sets.every(s=>s.load===20)),'actual scheduled completion and exact receipt rows');
+        check(same(scheduledDone.finishedWorkouts.slice(0,-1),registeredOnePair.finishedWorkouts)&&same(scheduledDone.coachingReceipts.filter(r=>r.workoutId!==scheduledId),registeredOnePair.coachingReceipts)&&same(scheduledDone.freestyleRoutineEvents,registeredOnePair.freestyleRoutineEvents)&&same(scheduledDone.gymRegistry,registeredOnePair.gymRegistry)&&
+            registeredOnePair.plans.filter(p=>p.id!==onePairPlan.id).every(p=>same(p,scheduledDone.plans.find(n=>n.id===p.id)))&&same(scheduledDone.plans.find(p=>p.id===onePairPlan.id).weeks.map(w=>w.sessions),onePairPlan.weeks.map(w=>w.sessions)),'actual completion preserves authored prescriptions and all earlier sources');
+        await click('[data-workout-completion-history]');await idle();
+        const scheduledHistory=await wait(()=>host.querySelector('[data-history-workout="'+scheduledId+'"]'),'actual scheduled history');
+        check(scheduledHistory.querySelectorAll('[data-history-row]').length===scheduledActive.rows.length,'complete actual History rows');await capture('program-gallery-one-pair-scheduled-history');
+        const onePairExecutionEvidence={actual:true,missingGymRefused:true,registeredFixedStock:true,overrideRefused:true,exactHomeDose:true,stockDisclosure:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,workingSets:firstWorkingSets,physicalWeight:20,receiptCount:scheduledReceipts.length};
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
@@ -1726,6 +1781,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

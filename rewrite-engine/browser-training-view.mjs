@@ -6121,6 +6121,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     }),
                     ['gym_binding_ready','gym_binding_deferred'].includes(b.review.status)?
                         h('div',null,
+                            current.inventory.kind==='exact'&&current.inventory.loads.length===1&&current.inventory.loads[0]>0&&h('p',{'data-start-fixed-stock':b.slotId,className:'wpb-rewrite-support'},
+                                'Registered fixed weight: '+current.inventory.loads[0]+' '+current.inventory.unit+'. No lighter or heavier weight is registered for this equipment. Review whether this load is appropriate for this movement.'),
                             b.review.status==='gym_binding_deferred'&&h('div',{'data-deferred-stock-review':b.slotId},
                                 prior&&h('p',{'data-previous-stock-suggestion':b.slotId},'Last logged: '+prior.inventory.loads.join(', ')+' '+prior.inventory.unit+' · confirm still available'),
                                 h('details',null,h('summary',null,'Other available weights / unit'),

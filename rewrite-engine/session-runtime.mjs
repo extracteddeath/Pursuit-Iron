@@ -71,7 +71,7 @@ export function validFreestyleIssuance(input){
     const f=input?.freestyle;
     const empty=Array.isArray(input?.exercises)&&input.exercises.length===0;
     const progression=f?.progression,reconfirmed=f?.reconfirmedRoutine,paired=f?.pairedRoutine;
-    if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':progression&&paired?'inventory,kind,pairedRoutine,progression,schemaVersion':progression?'inventory,kind,progression,schemaVersion':reconfirmed?'inventory,kind,reconfirmedRoutine,schemaVersion':paired?'inventory,kind,pairedRoutine,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
+    if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':progression&&paired?'inventory,kind,pairedRoutine,progression,schemaVersion':progression?'inventory,kind,progression,schemaVersion':reconfirmed&&paired?'inventory,kind,pairedRoutine,reconfirmedRoutine,schemaVersion':reconfirmed?'inventory,kind,reconfirmedRoutine,schemaVersion':paired?'inventory,kind,pairedRoutine,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
         input.planRevision!=='freestyle-v1'||Object.keys(input).some(k=>!['workoutId','planRevision','issuedAt','exercises','freestyle','restTimerPolicy',...(paired?['executionGroups']:[])].includes(k))||
         !Array.isArray(input.exercises)||!int(input.exercises.length,0,30)||!Array.isArray(f.inventory)||f.inventory.length!==input.exercises.length||empty&&!key(f.emptyGymId))
         return false;
@@ -86,14 +86,14 @@ export function validFreestyleIssuance(input){
         const entry=e.identity.exerciseId.startsWith('custom:')?(validFreestyleCustomSnapshot(e.customCatalog,e.identity.exerciseId)?e.customCatalog.entry:null):EXERCISES.find(x=>x.id===e.identity.exerciseId);
         if(!entry||typeof entry.flags?.compound!=='boolean'||(!e.identity.exerciseId.startsWith('custom:')&&e.customCatalog!==undefined)||e.role!==(entry.flags.compound?'hypertrophy_compound':'hypertrophy_isolation') )return false;
         slots.add(e.identity.slotId);gyms.add(e.identity.gymId);
-        if(binding.manualStock&&(progression||paired||!validFreestyleManualStock(e.identity.exerciseId,binding)))return false;
+        if(binding.manualStock&&(progression||paired&&!reconfirmed||!validFreestyleManualStock(e.identity.exerciseId,binding)))return false;
         const stock=freestyleStockInventory(e.identity.exerciseId,binding.inventory);
         if(stock.status!=='inventory_ready'||stock.unit!==e.unit||
             e.targets.some(t=>!t||Object.keys(t).sort().join(',')!=='kind,load,owner,reps,restSeconds,rir,unit'||
                 t.kind!=='working'||t.owner!=='manual'||!validActual(t)||t.rir===null||t.unit!==e.unit||
                 !stock.loads.includes(loadHundredths(t.load))||!int(t.restSeconds,0,900)))return false;
     }
-    if(paired&&(empty||reconfirmed||progression&&(paired.routineId!==progression.routineId||paired.saveOperationId!==progression.saveOperationId||paired.workspaceRevision!==progression.workspaceRevision)||Object.keys(paired).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||
+    if(paired&&(empty||reconfirmed&&(paired.routineId!==reconfirmed.routineId||paired.saveOperationId!==reconfirmed.saveOperationId||paired.workspaceRevision!==reconfirmed.workspaceRevision)||progression&&(paired.routineId!==progression.routineId||paired.saveOperationId!==progression.saveOperationId||paired.workspaceRevision!==progression.workspaceRevision)||Object.keys(paired).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||
         paired.accepted!==true||paired.policyVersion!=='freestyle-paired-routine-v1'||!key(paired.routineId)||!key(paired.saveOperationId)||!int(paired.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)||
         !Array.isArray(input.executionGroups)||!int(input.executionGroups.length,1,15)||input.executionGroups.some(g=>!g||Object.keys(g).sort().join(',')!=='id,kind,optionIds,schedule'||g.kind!=='ordered_sequence'||g.schedule!==null)))return false;
     if(reconfirmed&&(!f.inventory.some(x=>x.manualStock)||empty||progression||Object.keys(reconfirmed).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||

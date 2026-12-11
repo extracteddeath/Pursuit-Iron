@@ -224,7 +224,8 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             h('h3',null,'Saved routines'),
             !routines.length&&h('p',null,'No saved routines yet. Save a completed Freestyle workout below.'),
             routines.map(r=>h('div',{key:r.routineId,className:'wpb-freestyle-routine','data-freestyle-routine':r.routineId},h('strong',null,r.name),
-                r.executionGroups?.length?h('p',null,'Saved sequential pairs · registered stock required. Review progression using the latest exact completed pair.'):h(FreestyleRoutineStock,{routine:r,options,busy,onReview}),
+                r.executionGroups?.length&&h('p',null,'Saved sequential pairs · retain order and rest. Progression requires registered stock and the latest exact completed pair.'),
+                h(FreestyleRoutineStock,{routine:r,options,busy,onReview}),
                 pairSummary(r.executionGroups,r.choices),
                 h('p',null,r.choices.length+' '+(r.choices.length===1?'exercise':'exercises')+' · '+r.choices.reduce((n,q)=>n+q.targets.length,0)+' sets'),
                 !r.choices.some(q=>options.some(o=>o.deferredStock&&['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>q[k]===o[k])))&&h('div',null,
@@ -1253,7 +1254,7 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
     const reviewRef=useRef(null);
     useEffect(()=>{if(review&&reviewRef.current){reviewRef.current.focus({preventScroll:true});reviewRef.current.scrollIntoView({block:'center',behavior:'instant'});}},[draft,active.revision]);
     return h('details',{'data-live-sequence-editor':true,...(scopeSlot?{open:true,'data-scoped-pair-editor':scopeSlot}:{})},h('summary',null,'Edit this workout’s exercise pairs'),
-        h('p',null,active.issuance.freestyle?'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Changes apply to this workout only. Completed sequential pairs can be saved with registered stock; alternating supersets are not supported yet.':'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
+        h('p',null,active.issuance.freestyle?'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Changes apply to this workout only. Completed sequential pairs can be saved; confirmed workout-only weights are never saved as gym stock. Alternating supersets are not supported yet.':'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
         review?.status==='live_sequence_review'?h('div',{'data-live-sequence-review':true,ref:reviewRef,tabIndex:-1},
             h('p',null,(review.action==='add'?'Sequential pair: ':review.action==='add_superset'?'Alternating superset: ':'Unpair: ')+(review.optionIds??review.group.optionIds).map(id=>names.get(id)).join(' → ')),
             !review.schedule&&review.action!=='remove'&&h('p',null,review.optionIds.map(id=>names.get(id)+' · '+active.rows.filter(r=>r.identity.slotId===id&&r.kind==='working').length+' working sets').join(' → ')+' · ordinary rest retained.'),

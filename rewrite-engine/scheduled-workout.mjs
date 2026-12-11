@@ -190,7 +190,6 @@ function recompileFreestyleRoutineStock(workspace,routineId,confirmations){
     if(registry.status!=='freestyle_routines_ready')return registry;
     const routine=registry.routines.find(r=>r.routineId===routineId);
     if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
-    if(routine.executionGroups?.length)return fail('PAIRED_ROUTINE_REQUIRES_REGISTERED_STOCK');
     if(!Array.isArray(confirmations)||!confirmations.length||confirmations.length>30||
         confirmations.some(c=>!c||Object.keys(c).sort().join(',')!=='manualInventory,slotId'||!key(c.slotId)||!routine.choices.some(q=>q.slotId===c.slotId))||
         new Set(confirmations.map(c=>c.slotId)).size!==confirmations.length)return fail('EXACT_ROUTINE_STOCK_CONFIRMATION_REQUIRED');
@@ -240,6 +239,7 @@ export function reviewFreestyleIssuance(workspace,request){
         if(reconfirmed.status!=='freestyle_choices_ready')return reconfirmed;
         if(JSON.stringify(request.choices)!==JSON.stringify(reconfirmed.choices))return fail('EXACT_ROUTINE_STOCK_CONFIRMATION_REQUIRED');
         compiled=reconfirmed;
+        if(reconfirmed.routine.executionGroups?.length)paired=reconfirmed.routine;
     }else if(Object.hasOwn(request,'emptyGymId')){
         if(!key(request.emptyGymId)||!Array.isArray(request.choices)||request.choices.length)return fail('EXACT_EMPTY_FREESTYLE_REQUIRED');
         const journal=readInjuryJournal(workspace),registry=readGymRegistry(workspace);
@@ -355,8 +355,8 @@ export function reviewFreestyleRoutine(snapshot,name){
         const i=choices.findIndex(q=>q.slotId===g.optionIds[0]);
         const rows=snapshot.rows.filter(r=>g.optionIds.includes(r.identity.slotId));
         if(i<0||choices[i+1]?.slotId!==g.optionIds[1]||rows.some(r=>r.kind==='working'&&(r.status!=='performed'||r.manualSupplementalSet))||
-            g.optionIds.some(id=>freestyleStockForSlot(snapshot,id)?.manualStock)||JSON.stringify(g.rowIds)!==JSON.stringify(rows.map(r=>r.id)))
-            return fail('PAIRED_ROUTINE_COMPLETE_REGISTERED_SOURCE_REQUIRED');
+            JSON.stringify(g.rowIds)!==JSON.stringify(rows.map(r=>r.id)))
+            return fail('PAIRED_ROUTINE_COMPLETE_SOURCE_REQUIRED');
         executionGroups.push({id:g.id,kind:'ordered_sequence',optionIds:[...g.optionIds],schedule:null});
     }
     return {status:'freestyle_routine_review',sourceWorkoutId:snapshot.workoutId,sourceRevision:snapshot.revision,
@@ -583,7 +583,7 @@ export function verifyFreestyleProgressionProvenance(workspace,state){
         if(!saved||reconfirmed.workspaceRevision>=workspace.revision||saved.request.expectedWorkspaceRevision>=reconfirmed.workspaceRevision||saved.request.at>state.issuance.issuedAt||
             (workspace.freestyleRoutineEvents??[]).some(e=>e.request?.action==='remove'&&e.request.routineId===reconfirmed.routineId&&e.request.expectedWorkspaceRevision<reconfirmed.workspaceRevision))return false;
         const routine=freestyleSavedRoutine(workspace,saved.request),exercises=state.issuance.exercises;
-        if(!routine||!validFreestyleIssuance(state.issuance)||JSON.stringify(routine)!==JSON.stringify(saved.routine)||routine.choices.length!==exercises.length||!matchingFreestyleCustomRoutine(workspace,routine,exercises)||
+        if(!routine||!validFreestyleIssuance(state.issuance)||JSON.stringify(routine)!==JSON.stringify(saved.routine)||routine.choices.length!==exercises.length||!!routine.executionGroups?.length!==!!paired||!matchingFreestyleCustomRoutine(workspace,routine,exercises)||
             routine.choices.some((q,i)=>{const e=exercises[i];return !['slotId','exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>q[k]===e.identity[k])||
                 JSON.stringify(q.targets)!==JSON.stringify(e.targets.map(t=>Object.fromEntries(['load','unit','reps','rir','restSeconds'].map(k=>[k,t[k]]))));}))return false;
     }

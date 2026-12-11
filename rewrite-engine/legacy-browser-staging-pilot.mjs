@@ -1379,6 +1379,19 @@ try{
                 await page.$eval('[data-backup-verification] [data-backup-summary-field="originalHistoryRecords"]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
                 await capture(page,'migrated-backup-original-coverage');
                 console.log('M3E_MIGRATED_BACKUP_COVERAGE',JSON.stringify({actualBlob:true,wrongPasswordRefused:true,exactOriginalCoverage:true,exactPreparedBytes:true,referenceOnly:true,noRestoreApproval:true,immutable:true,coverage:expectedCoverage}));
+                await click('Review restore');await visible('[data-restore-impact]');
+                const identicalImpact=await page.$eval('[data-restore-impact]',e=>({rows:e.querySelectorAll('[data-restore-impact-row]').length,
+                    plans:Number(e.querySelector('[data-restore-impact-row="plans"] [data-restore-impact-identical]').dataset.restoreImpactIdentical),
+                    differences:e.querySelectorAll('[data-restore-impact-current],[data-restore-impact-replacement]').length}));
+                assert.deepEqual(identicalImpact,{rows:8,plans:cold.workspace.plans.length,differences:0});
+                assert.equal(await page.$eval('[data-restore-review]',e=>[...e.querySelectorAll('button')].find(b=>b.textContent==='Replace workspace with reviewed backup').disabled),true);
+                assert.deepEqual(await snapshot(),cold,'migrated restore impact review cannot write');
+                await page.$eval('[data-restore-impact]',e=>e.scrollIntoView({block:'start',behavior:'instant'}));
+                await capture(page,'migrated-restore-impact');
+                await click('Cancel restore review');
+                await page.waitForFunction(()=>!document.querySelector('[data-restore-impact]'));
+                assert.deepEqual(await snapshot(),cold,'cancelled migration restore impact review cannot write');
+                console.log('M3E_MIGRATED_RESTORE_IMPACT',JSON.stringify({actual:true,exactIdenticalPlans:true,noInventedDifferences:true,safetyCopyRequired:true,cancel:true,immutable:true}));
                 await page.click('[data-encrypted-backup-ready] a[download]');
                 await page.click('[data-original-app-recovery] input[type=checkbox]');
                 await visible('[data-original-app-recovery] a[download]');
@@ -4439,6 +4452,15 @@ try{
                                     check(buttonInPanel('Replace workspace with reviewed backup').disabled,'replacement requires a saved safety copy');
                                     check(JSON.stringify(await probe())===JSON.stringify(feedbackSaved),'offline backup export and restore review preserve workspace');
                                     const reviewPanel=panel.querySelector('[data-restore-review]');
+                                    const impact=reviewPanel.querySelector('[data-restore-impact]');
+                                    const noteImpact=impact?.querySelector('[data-restore-impact-row="trainingNotes"]');
+                                    const workoutImpact=impact?.querySelector('[data-restore-impact-row="finishedWorkouts"]');
+                                    check(!!noteImpact&&Number(noteImpact.querySelector('[data-restore-impact-current]')?.dataset.restoreImpactCurrent)===2&&
+                                        !noteImpact.querySelector('[data-restore-impact-replacement]'),'restore impact warns of two exact newer note records absent from backup');
+                                    check(!!workoutImpact&&Number(workoutImpact.querySelector('[data-restore-impact-identical]')?.dataset.restoreImpactIdentical)===resolved.finishedWorkouts.length&&
+                                        !workoutImpact.querySelector('[data-restore-impact-current]'),'unchanged workouts are not falsely reported lost');
+                                    check(JSON.stringify(await probe())===JSON.stringify(feedbackSaved),'restore impact comparison is read-only before separate approval');
+                                    console.log('M3E_OFFLINE_RESTORE_IMPACT',JSON.stringify({actual:true,newerNotes:2,exactWorkouts:true,readOnly:true,safetyCopyRequired:true}));
                                     changeField(reviewPanel.querySelector('input[type="password"]'),password);
                                     await waitReady(()=>!buttonInPanel('Prepare current safety copy').disabled);
                                     buttonInPanel('Prepare current safety copy').click();

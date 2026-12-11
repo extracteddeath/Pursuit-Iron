@@ -77,7 +77,7 @@ try{
                 return runFreestyleBrowserPilot({kind:'barbell-figures',date:'2026-12-11',weekIndex:0});
             });
             for(const key of ["actual","defaultVideo","explicitOptIn","noAutoplay","exactBarbellBench","benchFixedSupport","benchFixedLengths","benchAnimation","exactBackSquat","squatFixedFoot","squatFixedLengths","squatBarContact","squatAnimation","barbellReducedMotion","barbellImmutable","variantNotGuessed"])assert.equal(evidence[key],true,key);
-            for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn','staticPose','readOnly','originalLogger'])assert.equal(evidence.workoutFormEvidence?.[key],true,key);
+            for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn','staticPose','readOnly','originalLogger','closeStopsPlayback','noReopenAutoplay'])assert.equal(evidence.workoutFormEvidence?.[key],true,key);
             assert.equal(evidence.actualWorkoutCompletion,true);
             console.log('M3E_WORKOUT_FORM_REFERENCE',JSON.stringify(evidence.workoutFormEvidence));
             console.log('M3E_BARBELL_EXERCISE_ILLUSTRATION',JSON.stringify(evidence));
@@ -240,7 +240,7 @@ try{
             const figure=result.figureEvidence;
             for(const field of ['actual','exactDumbbell','exactCable','defaultVideo','explicitOptIn','staticPoses','animated','pause','unsupportedNotGuessed','readOnly','reducedMotion','visibilityEvent','noAutoplay'])assert.equal(figure?.[field],true,'figure '+field);
             assert.equal(figure.hideReopen,true);assert.equal(figure.supported,11);for(const key of ["exactBarbellBench","benchFixedSupport","benchFixedLengths","benchAnimation","exactBackSquat","squatFixedFoot","squatFixedLengths","squatBarContact","squatAnimation","barbellReducedMotion","barbellImmutable","variantNotGuessed"])assert.equal(figure[key],true,'barbell figure '+key);for(const field of ['exactPullup','pullupFixedGrip','pullupAnimation','exactCalfRaise','calfFixedToe','calfAnimation','newReducedMotion','newImmutable'])assert.equal(figure[field],true,'new figure '+field);for(const field of ['exactHipHinge','hipHingeAnimation','exactFloorPress','floorPressAnimation','compoundReducedMotion','compoundImmutable'])assert.equal(figure[field],true,'compound figure '+field);assert.equal(figure.exactCableTriceps,true);assert.equal(figure.pushdownAnimation,true);assert.equal(figure.exactCableLateralRaise,true);assert.equal(figure.cableLateralAnimation,true);assert.equal(figure.exactLateralRaise,true);assert.equal(figure.lateralAnimation,true);
-            for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn','staticPose','readOnly','originalLogger'])assert.equal(figure.workoutFormEvidence?.[key],true,key);
+            for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn','staticPose','readOnly','originalLogger','closeStopsPlayback','noReopenAutoplay'])assert.equal(figure.workoutFormEvidence?.[key],true,key);
             console.log('M3E_WORKOUT_FORM_REFERENCE',JSON.stringify(figure.workoutFormEvidence));
             const progression=result.progressionEvidence;
             for(const field of ['actual','exactScope','verifiedReceipts','supplementalExcluded','conservativeReps','largeJumpAvoided','tamperedRefused','missingConsentRefused','cancel','ordinaryReuse','issued','coldReplay','completion','immutableRoutine','immutableActuals'])assert.equal(progression?.[field],true,'progression '+field);

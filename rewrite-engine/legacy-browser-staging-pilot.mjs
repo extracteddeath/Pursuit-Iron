@@ -2310,6 +2310,9 @@ try{
         const backupVerification=result.M3E_BACKUP_FILE_VERIFICATION;
         for(const key of ['actualBlob','wrongPasswordRefused','correctPasswordVerified','tamperRefused','passwordInvalidation','fileInvalidation','noRestoreApproval','immutable'])assert.equal(backupVerification?.[key],true,'backup file verification '+key);
         console.log('M3E_BACKUP_FILE_VERIFICATION',JSON.stringify(backupVerification));
+        const restoreImpact=result.M3E_RESTORE_REPLACEMENT_COVERAGE;
+        for(const key of ['actualBlob','exactCollections','identicalPlans','noInventedDifferences','safetyCopyRequired','cancel','immutable'])assert.equal(restoreImpact?.[key],true,'restore impact '+key);
+        console.log('M3E_RESTORE_REPLACEMENT_COVERAGE',JSON.stringify(restoreImpact));
         assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,2);assert.equal(result.mixedEquipment,true);
         assert.equal(result.clockedWorkoutJourney,true);assert.equal(result.clockedPreview,true);assert.equal(result.restAlertRecovery,true);
         const interior=result.M3E_INTERIOR_DELOAD_REMOVAL;

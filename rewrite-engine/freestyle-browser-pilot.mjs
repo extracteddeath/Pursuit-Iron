@@ -686,8 +686,11 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const start=await store.read(),activeId=start.activeWorkout.workoutId;
             check(start.activeWorkout.issuance.planId===planReq.newPlanId&&start.activeWorkout.rows.filter(r=>r.kind==='working').length===6,'exact scheduled setup issuance');
             const openSwitch=async()=>{
-                await click('[data-workout-tool="info"]');
-                const info=await wait(()=>host.querySelector('[data-workout-exercise-info]'),'scheduled exercise information');
+                const current=await store.read(),pendingRow=nextWorkoutFocusRow(current.activeWorkout);
+                check(pendingRow?.identity.slotId,'actual pending scheduled exercise');
+                const slot=pendingRow.identity.slotId;
+                await click('[data-workout-exercise-heading="'+slot+'"] [data-workout-tool="info"]');
+                const info=await wait(()=>host.querySelector('[data-workout-exercise-info="'+slot+'"]'),'scheduled exercise information for '+slot);
                 await named('Switch equipment',info);await wait(()=>host.querySelector('[data-workout-equipment]'),'mounted setup switch');await idle();
             };
             const changeSetup=async id=>{
@@ -764,8 +767,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             await named('Apply reviewed equipment change');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'return after attachment switch');await idle();
             const mixed=await store.read(),mixedRows=mixed.activeWorkout.rows.filter(r=>r.identity.slotId==='setup:curl'&&r.kind==='working');
             check(same(mixedRows[0],firstCableRow)&&mixedRows.slice(1).every(r=>r.identity.attachmentId==='straight'&&r.target.load===30)&&same(mixed.activeWorkout.issuance,start.activeWorkout.issuance),'actual attachment switch keeps original logged rope set and exact remaining targets');
-            await click('[data-workout-tool="info"]');
-            const mixedInfo=await wait(()=>host.querySelector('[data-workout-registered-setups]'),'mixed actual setup information');
+            await click('[data-workout-exercise-heading="setup:curl"] [data-workout-tool="info"]');
+            const mixedInfo=await wait(()=>host.querySelector('[data-workout-registered-setups="setup:curl"]'),'mixed actual setup information');
             check(mixedInfo.textContent.includes('Rope')&&mixedInfo.textContent.includes('Straight bar (straight)')&&
                 mixedInfo.textContent.includes('1 logged · 0 pending · 1 working sets')&&mixedInfo.textContent.includes('0 logged · 2 pending · 2 working sets')&&same(mixed,await store.read()),'exact separate mixed setup display and counts');
             const mixedPanel=mixedInfo.closest('[role="dialog"]');

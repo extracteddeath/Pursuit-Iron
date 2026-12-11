@@ -98,6 +98,10 @@ try{
             for(const field of ['actual','exactRepeatedReview','actualCommit','exactRoster','exactAnchors','exactAudits','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(hybridCommit?.[field],true,'hybrid durable '+field);
             assert.equal(hybridCommit.weeks,4);assert.equal(hybridCommit.sessions,20);assert.equal(hybridCommit.workingSets,349);assert.deepEqual(hybridCommit.weeklySets,[80,84,92,93]);
             console.log('M3E_HYBRID_STRENGTH_SIZE_COMMIT',JSON.stringify(hybridCommit));
+            const hybridExecution=result.hybridExecutionEvidence;
+            for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','unregisteredRefused','exactHome','earlyStrength','realWarmups','lateHypertrophy','independentDays','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(hybridExecution?.[field],true,'hybrid execution '+field);
+            assert.equal(hybridExecution.workouts,5);assert.equal(hybridExecution.workingSets,80);assert.equal(hybridExecution.days.length,5);assert.equal(hybridExecution.days[0].anchor,'barbell_bench');assert.equal(hybridExecution.days[1].anchor,'back_squat');
+            console.log('M3E_HYBRID_STRENGTH_SIZE_EXECUTION',JSON.stringify(hybridExecution));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

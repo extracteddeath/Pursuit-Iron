@@ -1993,6 +1993,117 @@ export async function runFreestyleBrowserPilot(){
                 same(e.equipment,hybridPlan.preferences.equipment)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(hybridPlan.constructionRecipe)&&same(hybridCommitted,await store.read()),'independent exact hybrid '+op+' evidence '+JSON.stringify(result).slice(0,1000));
         }
         const hybridCommitEvidence={actual:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,exactAnchors:true,exactAudits:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:20,workingSets:349,weeklySets:hybridTotals};
+        // Full first-week Hybrid execution. These are synthetic physical
+        // stocks deliberately registered for the exact canonical movements.
+        // No load assumption or inventory is added to a real athlete's gym.
+        const hybridWeek=hybridPlan.weeks[0],hybridGymId='hybrid-test-gym';
+        const plates=[{weight:45,pairs:2},{weight:25,pairs:1},{weight:10,pairs:1},{weight:5,pairs:1},{weight:2.5,pairs:1}];
+        const stockSpecs={
+            barbell:{inventory:{kind:'barbell',unit:'lb',barWeight:45,platePairs:plates},load:135,label:'Synthetic bar and plates'},
+            dumbbell:{inventory:{kind:'exact',unit:'lb',loads:[10,15,20,25,30,35,40,45,50]},load:30,label:'Synthetic dumbbell rack'},
+            cable:{inventory:{kind:'grid',unit:'lb',minimum:10,maximum:150,increment:5},load:50,label:'Synthetic cable stack'},
+            machine:{inventory:{kind:'grid',unit:'lb',minimum:10,maximum:200,increment:5},load:50,label:'Synthetic machine stack'},
+            smith:{inventory:{kind:'smith',unit:'lb',barWeight:15,platePairs:plates},load:65,label:'Synthetic Smith and plates'},
+            leg_press:{inventory:{kind:'grid',unit:'lb',minimum:20,maximum:300,increment:10},load:90,label:'Synthetic leg press'},
+            bands:{inventory:{kind:'exact',unit:'lb',loads:[10,20,30]},load:20,label:'Synthetic measured resistance'}
+        };
+        const stockByExercise=new Map();
+        for(const exerciseId of new Set(hybridWeek.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)))){
+            const ex=EXERCISES.find(e=>e.id===exerciseId);
+            check(ex&&!ex.flags.bodyweight,'exact loaded Hybrid movement '+exerciseId);
+            const req=[ex.equipment,...(ex.equipmentAlternatives??[])].find(req=>Array.isArray(req)&&req.every(k=>hybridPlan.preferences.equipment.includes(k))&&req.some(k=>Object.hasOwn(stockSpecs,k)));
+            check(req,'explicit eligible physical fixture '+exerciseId);
+            const kind=['barbell','smith','leg_press','dumbbell','cable','machine','bands'].find(k=>req.includes(k));
+            check(kind&&(!ex.flags.barbell||kind==='barbell'),'matching physical load convention '+exerciseId);
+            stockByExercise.set(exerciseId,{kind,...stockSpecs[kind]});
+        }
+        const hybridGym={id:hybridGymId,label:'Hybrid synthetic full gym',active:true,equipment:[...hybridPlan.preferences.equipment],
+            stocks:[...stockByExercise].map(([id,s])=>({id:'hybrid-stock-'+id,label:s.label,inventory:structuredClone(s.inventory)})),
+            movements:[...stockByExercise].map(([id,s])=>({exerciseId:id,defaultId:'hybrid-'+id,variants:[{id:'hybrid-'+id,label:s.label,stockId:'hybrid-stock-'+id,active:true,attachments:['none'],defaultAttachmentId:'none'}]}))};
+        const firstHybrid=hybridWeek.sessions[0],firstAnchor=firstHybrid.exercises.find(e=>e.exerciseId==='barbell_bench');
+        check(firstAnchor&&stockByExercise.get('barbell_bench').kind==='barbell'&&stockByExercise.get('back_squat').kind==='barbell','two authentic synthetic barbell anchors');
+        const missingHybrid=await controller.reviewGymBinding({slotId:firstAnchor.slotId,exerciseId:firstAnchor.exerciseId,gymId:hybridGymId});
+        check(missingHybrid.status!=='gym_binding_ready'&&same(hybridCommitted,await store.read()),'missing hybrid gym refusal');
+        const priorGyms=await controller.readGyms(),hybridGymRequest={operationId:'gallery-hybrid-physical-gym',expectedWorkspaceRevision:hybridCommitted.revision,expectedRegistryRevision:priorGyms.registry.revision,
+            gyms:[...structuredClone(priorGyms.registry.gyms),hybridGym],defaultGymId:hybridGymId};
+        const hybridGymReview=await controller.reviewGyms(hybridGymRequest);
+        check(hybridGymReview.status==='gym_registry_review','review exact Hybrid physical stock');
+        check((await controller.saveGyms({request:hybridGymRequest,review:hybridGymReview,approval:{accepted:true,fingerprint:hybridGymReview.approvalFingerprint}})).status==='gym_registry_update_ready','durable Hybrid physical registry');
+        const hybridRegistered=await store.read();
+        check(same(hybridRegistered.plans,hybridCommitted.plans)&&same(hybridRegistered.finishedWorkouts,hybridCommitted.finishedWorkouts)&&same(hybridRegistered.coachingReceipts,hybridCommitted.coachingReceipts),'registry change preserves existing plans and actuals');
+        check((await controller.reviewGymBinding({slotId:firstAnchor.slotId,exerciseId:firstAnchor.exerciseId,gymId:hybridGymId,manualInventory:{kind:'exact',unit:'lb',loads:[140]}})).reason==='VERIFIED_STOCK_CANNOT_BE_OVERRIDDEN','registered barbell stock override refusal');
+        const {resolveLoadInventory:resolveHybridInventory}=await import('./load-inventory.mjs');
+        const {restoreWorkout:restoreHybridWorkout,workoutReceipts:deriveHybridReceipts}=await import('./session-runtime.mjs');
+        const hybridResults=[];
+        for(const [index,expectedSession] of hybridWeek.sessions.entries()){
+            elapsed+=86400000;
+            unmount();store.close();await open();await session.select(hybridPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+            const before=await store.read(),sc=await session.read(),workingSets=expectedSession.exercises.reduce((n,e)=>n+e.sets,0);
+            check(sc.status==='training_screen_ready'&&sc.selectedPlanId===hybridPlan.id&&sc.view.nextSession.weekId===hybridWeek.id&&sc.view.nextSession.session.dayId===expectedSession.dayId,'exact next Hybrid scheduled day '+index);
+            const game=await wait(()=>host.querySelector('[data-game-plan-working-sets]'),'Hybrid actual Home dose');
+            check(Number(game.dataset.gamePlanWorkingSets)===workingSets,'exact Home scheduled dose');
+            const bindings=await session.reviewEquipment({selections:[]});
+            check(bindings.status==='screen_equipment_review'&&bindings.bindings.length===expectedSession.exercises.length&&bindings.bindings.every(b=>{
+                const e=expectedSession.exercises.find(e=>e.slotId===b.slotId),s=stockByExercise.get(e?.exerciseId);
+                return s&&b.review.status==='gym_binding_ready'&&b.review.binding.gymId===hybridGymId&&same(b.review.binding.inventory,s.inventory);
+            }),'actual physical scope and inventory per slot');
+            const calibrations=expectedSession.exercises.map(e=>({slotId:e.slotId,load:stockByExercise.get(e.exerciseId).load,...(e.prescription.strengthScheme?{kind:'initial_top_set'}:{})}));
+            if(index===0){
+                const refused=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations:calibrations.map(c=>c.slotId===firstAnchor.slotId?{...c,load:136}:c)});
+                check(refused.status!=='workout_start_review'&&same(before,await store.read()),'unregistered barbell calibration refusal');
+            }
+            const reviewed=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations});
+            check(reviewed.status==='workout_start_review'&&reviewed.reviews.every(r=>r.referenceId===null||r.referenceId===undefined)&&same(before,await store.read()),'new independent day reviewed without borrowed receipts '+index+' '+JSON.stringify(reviewed).slice(0,2500));
+            const inStock=row=>{
+                const s=stockByExercise.get(row.identity.exerciseId),inventory=resolveHybridInventory(s.inventory);
+                return row.identity.gymId===hybridGymId&&row.identity.equipmentInstanceId==='hybrid-'+row.identity.exerciseId&&row.identity.attachmentId==='none'&&row.target.unit==='lb'&&inventory.loads.includes(Math.round(row.target.load*100));
+            };
+            check(reviewed.rows.every(inStock)&&reviewed.rows.filter(r=>r.kind==='working').length===workingSets,'all working and warmup rows use registered stock');
+            const anchorExercise=index<2?expectedSession.exercises.find(e=>e.exerciseId===(index===0?'barbell_bench':'back_squat')):null;
+            if(index<2){
+                const issued=reviewed.issuance.exercises.find(e=>e.identity.slotId===anchorExercise?.slotId);
+                check(anchorExercise?.prescription.role==='primary_strength'&&anchorExercise.sets===3&&issued?.role==='primary_strength'&&issued.targets.filter(t=>t.kind==='working').length===3&&issued.targets.some(t=>t.kind==='warmup')&&issued.targets.filter(t=>t.kind==='warmup').every(t=>t.load<135),'exact early strength anchor and real plate warmup');
+            }else check(reviewed.issuance.exercises.every(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.targets.every(t=>t.kind==='working')),'late days hypertrophy only');
+            // Independently review the same targets via mounted Home for
+            // all five days, then accept the actual mounted button.
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'Hybrid mounted equipment review')).click();
+            await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'Hybrid mounted physical binding');await idle();
+            const equipmentRows=[...host.querySelectorAll('[data-start-equipment-slot]')];
+            check(equipmentRows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===hybridGymId),'mounted exact physical gym');
+            const form=equipmentRows[0].closest('form');
+            for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
+            form.requestSubmit();
+            const start=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'Hybrid actual mounted issuance review');await idle();
+            const preview=[...host.querySelectorAll('[data-preview-row]')];
+            check(preview.length===reviewed.rows.length&&same(preview.map(r=>r.dataset.previewRow),reviewed.rows.map(r=>r.id))&&same(before,await store.read()),'actual mounted identical row identities, no writes');
+            if(index===0||index===2){start.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-hybrid-day-'+(index+1)+'-issuance');}
+            start.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'actual Hybrid logger');await idle();
+            const active=(await store.read()).activeWorkout;
+            check(active.issuance.planId===hybridPlan.id&&active.issuance.weekId===hybridWeek.id&&active.issuance.dayId===expectedSession.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),reviewed.rows.map(r=>({id:r.id,target:r.target,identity:r.identity})))&&active.rows.every(inStock),'exact canonical issued targets and physical identity');
+            check(host.querySelector('[data-workout-lineup-trigger]')&&host.querySelector('[data-workout-navigation]'),'original Hybrid logger');
+            if(index===0||index===2)await capture('program-gallery-hybrid-day-'+(index+1)+'-logger');
+            for(let i=0;i<active.rows.length;i++){
+                const current=await store.read(),row=nextWorkoutFocusRow(current.activeWorkout);
+                check(row,'pending actual Hybrid row');
+                const saved=await logOne(300000,{reps:row.target.reps,rir:row.target.rir});
+                if(index===0&&i===0){unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'Hybrid cold active replay');await idle();check(same(saved,await store.read()),'exact active Hybrid cold replay');}
+            }
+            const done=await finish(),snapshot=done.finishedWorkouts.find(w=>w.workoutId===active.workoutId),receipts=done.coachingReceipts.filter(r=>r.workoutId===active.workoutId);
+            const replay=restoreHybridWorkout(snapshot),derived=deriveHybridReceipts(replay.state);
+            check(snapshot&&snapshot.rows.every(r=>r.status==='performed'&&same(r.actual,{load:r.issuedTarget.load,unit:r.issuedTarget.unit,reps:r.issuedTarget.reps,rir:r.issuedTarget.rir}))&&replay.status==='session_ready'&&same(replay.state,snapshot)&&derived.status==='receipts_ready'&&same(derived.receipts,receipts)&&receipts.length===expectedSession.exercises.length&&receipts.reduce((n,r)=>n+r.sets.length,0)===workingSets,'exact actual completed sets and independently replayed receipts '+index);
+            check(same(derived.warmupReceipts,(done.warmupReceipts??[]).filter(r=>r.workoutId===active.workoutId))&&same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts)&&same(done.coachingReceipts.filter(r=>r.workoutId!==active.workoutId),before.coachingReceipts)&&same(done.gymRegistry,hybridRegistered.gymRegistry)&&same(done.freestyleRoutineEvents,before.freestyleRoutineEvents)&&same(done.plans.find(p=>p.id===hybridPlan.id).weeks.map(w=>w.sessions),hybridPlan.weeks.map(w=>w.sessions)),'exact warmups, preserved prescriptions, gym, routines and predecessor actuals');
+            await click('[data-workout-completion-history]');await idle();
+            const history=await wait(()=>host.querySelector('[data-history-workout="'+active.workoutId+'"]'),'Hybrid actual History');
+            check(history.querySelectorAll('[data-history-row]').length===snapshot.rows.length,'all exact Hybrid recorded rows visible in History');
+            const detail=history.querySelector('[data-history-recorded-rows]');check(detail,'Hybrid History disclosure');detail.open=true;
+            if(index===0||index===2){detail.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-hybrid-day-'+(index+1)+'-history');}
+            hybridResults.push({dayId:expectedSession.dayId,workingSets,warmupSets:snapshot.rows.filter(r=>r.kind==='warmup').length,receiptCount:receipts.length,anchor:anchorExercise?.exerciseId??null,anchorSets:anchorExercise?.sets??0});
+        }
+        const hybridExecuted=await store.read();
+        check(hybridResults.length===5&&hybridResults.reduce((n,r)=>n+r.workingSets,0)===80&&hybridResults[0].anchor==='barbell_bench'&&hybridResults[1].anchor==='back_squat'&&hybridResults.slice(2).every(r=>r.anchor===null&&r.warmupSets===0)&&hybridExecuted.finishedWorkouts.length===hybridRegistered.finishedWorkouts.length+5,'exact actual full first week Hybrid');
+        check(same(hybridExecuted.finishedWorkouts.slice(0,hybridRegistered.finishedWorkouts.length),hybridRegistered.finishedWorkouts)&&hybridRegistered.plans.filter(p=>p.id!==hybridPlan.id).every(p=>same(p,hybridExecuted.plans.find(q=>q.id===p.id))),'all other plans and preceding actuals unchanged');
+        unmount();store.close();await open();mount();await idle();check(same(hybridExecuted,await store.read()),'full Hybrid week cold replay');
+        const hybridExecutionEvidence={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,unregisteredRefused:true,exactHome:true,earlyStrength:true,realWarmups:true,lateHypertrophy:true,independentDays:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,workouts:5,workingSets:80,days:hybridResults};
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
@@ -2022,6 +2133,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

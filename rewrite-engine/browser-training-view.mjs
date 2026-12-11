@@ -394,7 +394,9 @@ const CURL_FIGURES=Object.freeze({
     cable_curl:{name:'Cable Curl',equipment:'cable'},
     db_lateral_raise:{name:'Dumbbell Lateral Raise',equipment:'dumbbell',motion:'lateral_raise'},
     cable_lateral_raise:{name:'Cable Lateral Raise',equipment:'cable',motion:'lateral_raise'},
-    cable_triceps:{name:'Cable Triceps Extension',equipment:'cable',motion:'pushdown'}
+    cable_triceps:{name:'Cable Triceps Extension',equipment:'cable',motion:'pushdown'},
+    db_rdl:{name:'Dumbbell Romanian Deadlift',equipment:'dumbbell',motion:'hip_hinge'},
+    'db-floor-press':{name:'Dumbbell Floor Press',equipment:'dumbbell',motion:'floor_press'}
 });
 function CurlFigure({reference}){
     const model=CURL_FIGURES[reference.id];
@@ -454,12 +456,44 @@ function CurlFigure({reference}){
                 h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none',transform:'translate('+wrist.join(' ')+')'},
                     h('path',{d:'M-10 0 H10'}),h('rect',{x:-13,y:-7,width:6,height:14,rx:2}),h('rect',{x:7,y:-7,width:6,height:14,rx:2})));
     };
+    // Side-view compound figures: explicitly authored joints and apparatus.
+    // The near arm and weight are shown; the far side is occluded in this projection.
+    const hinge=model.motion==='hip_hinge',floorPress=model.motion==='floor_press';
+    const rad=n=>n*Math.PI/180,point=(p,l,a)=>[p[0]+l*Math.cos(rad(a)),p[1]+l*Math.sin(rad(a))];
+    const path=(...points)=>'M'+points.map(p=>p.join(' ')).join(' L');
+    const dumbbell=(at,rotation=0)=>h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none',
+        transform:'translate('+at.join(' ')+') rotate('+rotation+')'},h('path',{d:'M-10 0 H10'}),
+        h('rect',{x:-13,y:-7,width:6,height:14,rx:2}),h('rect',{x:7,y:-7,width:6,height:14,rx:2}));
+    // Feet fixed, knees soften, hips shift posteriorly; trunk and arm
+    // lengths remain fixed. The load hangs beneath the shoulder.
+    const ankle=[104,150],knee=point(ankle,31,-88-5*phase),
+        hip=point(knee,32,-94-31*phase),shoulder=point(hip,42,-86+58*phase),
+        head=point(shoulder,17,-86+58*phase),hingeWrist=point(shoulder,45,90);
+    // Floor-supported torso, fixed shoulder, length-preserving elbow
+    // extension; forearm is vertical at the lower endpoint and aligns
+    // with the upper arm at the top. Do not depict a bench or barbell.
+    const pressShoulder=[75,127],pressAngle=-8-82*phase,
+        pressElbow=point(pressShoulder,26,pressAngle),pressWrist=point(pressElbow,26,-90);
     return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
         action(expanded?'Hide movement illustration':'View movement illustration',()=>{pause();setExpanded(v=>!v);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
         expanded&&h('div',{'data-figure-panel':true},
-            h('p',{className:'wpb-rewrite-support'},(pushdown?'Schematic high-pulley cable triceps pushdown, side view.':lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
-            h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':pushdown?'pushdown':lateral?'lateral_raise':'curl'},
+            h('p',{className:'wpb-rewrite-support'},(hinge?'Schematic dumbbell hip hinge, side view; near-side weight shown.':floorPress?'Schematic dumbbell floor press, side view; near-side weight shown.':pushdown?'Schematic high-pulley cable triceps pushdown, side view.':lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
+            h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':model.motion??'curl'},
                 h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
+                hinge?h('g',{'data-figure-hip-hinge':true},
+                    h('path',{'data-figure-fixed-foot':true,d:path([96,150],ankle,[119,150]),...limb}),
+                    h('path',{'data-figure-hinge-leg':true,d:path(ankle,knee,hip),...limb}),
+                    h('path',{'data-figure-hinge-trunk':true,d:path(hip,shoulder),...limb}),
+                    h('circle',{cx:head[0],cy:head[1],r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                    h('path',{'data-figure-hinge-arm':true,d:path(shoulder,hingeWrist),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+                    h('circle',{cx:hip[0],cy:hip[1],r:3.5,fill:'currentColor'}),dumbbell(hingeWrist)):
+                floorPress?h('g',{'data-figure-floor-press':true},
+                    h('circle',{cx:53,cy:141,r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                    h('path',{'data-figure-floor-supported-body':true,d:path([67,145],[120,145],[144,111],[163,150],[176,150]),...limb}),
+                    h('path',{'data-figure-press-upper-arm':true,d:path(pressShoulder,pressElbow),...limb}),
+                    h('path',{'data-figure-press-forearm':true,d:path(pressElbow,pressWrist),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+                    h('circle',{cx:pressShoulder[0],cy:pressShoulder[1],r:3.5,fill:'currentColor'}),
+                    h('circle',{cx:pressElbow[0],cy:pressElbow[1],r:3.5,fill:'currentColor'}),dumbbell(pressWrist)):
                 pushdown?h('g',{'data-figure-pushdown':true},
                     h('g',{'data-figure-cable':true,fill:'none',stroke:'currentColor',strokeWidth:2.5},
                         h('rect',{x:166,y:25,width:14,height:127,rx:3}),h('circle',{cx:166,cy:35,r:4}),

@@ -118,6 +118,9 @@ try{
             const warmPair=result.warmPairEvidence;
             for(const field of ['actual','encryptedReconfirmRestore','restoredContinuity','removedRoutineHistory','warmupStockRefused','warmupAdd','warmupRemove','warmupColdReplay','warmupReceipt','warmupRoutineExclusion','pairReview','pairCancel','pairUnequal','pairOrder','pairNormalRest','pairColdReplay','pairReceipts','pairedRoutinePreserved','immutablePlan','immutableRegistry','immutablePriorActuals'])assert.equal(warmPair?.[field],true,'Freestyle warmup/pair '+field);
             assert.deepEqual(warmPair.pairSets,[3,2]);assert.equal(warmPair.warmupLoad,20);assert.equal(warmPair.warmupReps,6);
+            const richRecap=result.richRecapEvidence;
+            for(const field of ['actual','exactWorkingRows','exactTimer','exactStrength','estimateDisclosure','identifiersExcluded','weeklyTrainedDays','actualPng','discard','readOnly'])assert.equal(richRecap?.[field],true,'rich recap '+field);
+            assert.equal(richRecap.durationMs,300000);assert.equal(richRecap.estimated1RM,3250);console.log('M3E_RICH_RECAP',JSON.stringify(richRecap));
             const liveSuperDeferred=result.liveSuperDeferredEvidence;
             for(const field of ['actual','encryptedRestore','removedReuseRefused','removedHistoryRetained','restoredExactReceipts','restoredFreshConsent','restoredReview','restoredCancel','initialStockReview','initialUnpaired','exactSchedule','tamperRefused','liveReview','liveCancel','topologyOnly','recovery','coldReplay','actualReceipts','savableSource','immutableHistory','immutableRoutine','immutableGym','immutablePlan'])assert.equal(liveSuperDeferred?.[field],true,'live local alternating '+field);
             assert.deepEqual(liveSuperDeferred.sets,[3,3]);assert.deepEqual(liveSuperDeferred.confirmedLoads,[20,25,30]);console.log('M3E_FREESTYLE_LIVE_SUPERSET_DEFERRED_STOCK',JSON.stringify(liveSuperDeferred));

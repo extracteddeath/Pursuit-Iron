@@ -1556,13 +1556,19 @@ function WorkoutRecapImage({workout,busy}){
         const g=groups.get(k)??{name:workout.customExerciseNames?.[r.identity.slotId]??exerciseName(r.identity.exerciseId),sets:0,reps:0,top:a};
         g.sets++;g.reps+=a.reps;if(a.load>g.top.load||a.load===g.top.load&&a.reps>g.top.reps)g.top=a;groups.set(k,g);
     }
-    const entries=[...groups.values()],display=entries.slice(0,20);
+    const entries=[...groups.entries()],display=entries.slice(0,20),evidence=workout.recapEvidence;
+    const strength=new Map((evidence?.strength??[]).map(e=>[e.scope,e.estimated1RM]));
+    const duration=evidence?.duration,seconds=duration?Math.floor(duration.durationMs/1000):null;
+    const timerLine=seconds===null?'Recorded timer unavailable':Math.floor(seconds/60)+'m '+seconds%60+'s recorded timer'+(duration.incomplete?' · incomplete, unmeasured time excluded':'');
     const number=n=>n.toLocaleString(undefined,{maximumFractionDigits:2});
     const lines=[rows.length+' working sets · '+total+' reps',...Object.entries(volumes).map(([unit,n])=>number(n)+' '+unit+' × reps'),
-        ...display.map(g=>g.name+' · '+g.sets+' sets · '+g.reps+' reps · heaviest recorded set '+g.top.load+' '+g.top.unit+' × '+g.top.reps),
+        timerLine,entries.length+' recorded equipment '+(entries.length===1?'group':'groups'),
+        ...display.map(([scope,g])=>g.name+' · '+g.sets+' sets · '+g.reps+' reps · heaviest recorded set '+g.top.load+' '+g.top.unit+' × '+g.top.reps+
+            (strength.has(scope)?' · estimated 1RM '+number(strength.get(scope)/100)+' '+g.top.unit:'')),
+        ...(!evidence?.strengthAvailable?['Estimated strength evidence unavailable.']:[]),
         ...(entries.length>display.length?[entries.length-display.length+' additional equipment groups not pictured; included in totals.']:[])];
     return h(RecapImage,{kind:'workout-recap',title:'Workout complete',subtitle:new Date(workout.finishedAt).toISOString().slice(0,10)+' UTC',lines,busy,
-        disclosure:'Verified recorded working sets, including added working sets. Separate equipment groups and units; no PR or estimated strength claim. Warm-ups and technique extensions excluded.'});
+        disclosure:'Verified recorded working sets, including added working sets. Separate equipment groups and units. Estimated 1RM uses the performance engine’s eligible actual sets of 1–10 reps (Epley; no RIR inflation); not a tested maximum or personal record. Warm-ups and technique extensions excluded.'});
 }
 function WorkoutCompletionSummary({performance,workoutId,busy,onHistory,onDismiss}){
     const notices=performance?.prNotifications;
@@ -1695,7 +1701,7 @@ function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume,onStrength
             w.incompleteDurations>0&&h('p',{className:'wpb-rewrite-support'},w.incompleteDurations+' workout timers have incomplete elapsed evidence; unmeasured time is excluded.'),
             action('View logged muscle volume',onVolume,busy,'tonal'),
             w.workouts>0&&h(RecapImage,{kind:'weekly-recap',title:'Training recap',subtitle:m.from+' – '+m.through+' · '+m.timeZone,busy,
-                lines:[w.workouts+' completed workouts',w.workingSets+' working sets · '+w.totalReps+' reps',...Object.entries(w.loadVolumeByUnit).map(([unit,value])=>n(value)+' '+unit+' × reps'),Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m recorded timer',m.improvementCount+' improved metrics'],
+                lines:[w.workouts+' completed workouts',w.workingSets+' working sets · '+w.totalReps+' reps',...Object.entries(w.loadVolumeByUnit).map(([unit,value])=>n(value)+' '+unit+' × reps'),Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m recorded timer',m.improvementCount+' improved metrics',m.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained'],
                 disclosure:(m.partial?'Partial verified history; older or unmatched activity excluded. ':'Available verified history. ')+(w.incompleteDurations?'Incomplete timer evidence: unmeasured time excluded. ':'')+'Working sets only; units are not pooled.'}))),
         section('Consistency · last 4 weeks',h('div',null,
             h('p',{'data-overview-trained-days':m.trainedDays},m.trainedDays+' of 28 days with completed workouts'),

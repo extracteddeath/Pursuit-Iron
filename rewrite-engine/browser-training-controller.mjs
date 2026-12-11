@@ -6,7 +6,7 @@ import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCata
 import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
 import {reviewStrengthClub} from './strength-club.mjs';
 import {reviewAchievements} from './achievements.mjs';
-import {referenceOnlyHistoryCoverage} from './performance-records.mjs';
+import {referenceOnlyHistoryCoverage,reviewPerformanceReceipts,performanceComparisonContext} from './performance-records.mjs';
 import {decodeLegacySharedWeek} from './legacy-program-share.mjs';
 import {exportSharedWeek,decodeSharedWeek,exportSharedCycle,decodeSharedCycle} from './program-sharing.mjs';
 import {projectStrengthProfile} from './strength-profile.mjs';
@@ -908,7 +908,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     return refused('FINISHED_WORKOUT_REPLAY_REQUIRED');
                 const state=r.state;
                 if(!verifyFreestyleProgressionProvenance(w,state))return refused('FREESTYLE_PROGRESSION_PROVENANCE_REQUIRED');
-                workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,
+                // Recap-only projection: use the same clock and performance
+                // authority as Progress, scoped to this already replayed workout.
+                // A single visit can establish an estimate, never an all-time PR.
+                const duration=projectWorkoutDuration(state,state.finishedAt);
+                const receiptReview=workoutReceipts(state);
+                const recapPerformance=receiptReview.status==='receipts_ready'?reviewPerformanceReceipts(
+                    receiptReview.receipts.map(receipt=>({...receipt,...performanceComparisonContext(state,receipt)})),
+                    {includeStrengthEvidence:true}):null;
+                const recapEvidence={duration:duration?{durationMs:duration.durationMs,incomplete:duration.durationIncomplete}:null,
+                    strengthAvailable:recapPerformance?.status==='performance_review',
+                    strength:recapPerformance?.status==='performance_review'?recapPerformance.strengthEvidence.map(e=>({scope:e.scope,estimated1RM:e.estimated1RM})):[]};
+                workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,recapEvidence,
                     ...(state.issuance.freestyle?.progression?{freestyleProgression:clone(state.issuance.freestyle.progression)}:{}),
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,...(state.issuance.freestyle?{freestyle:true}:{}),
                     completedDate:civil(state.finishedAt),rows:clone(state.rows),

@@ -58,6 +58,7 @@ export async function runFreestyleBrowserPilot(){
         const a=await wait(()=>el.querySelector('[data-recap-download]'),'actual prepared recap');
         const png=await(await fetch(a.href)).blob(),bitmap=await createImageBitmap(png);
         check(png.type==='image/png'&&bitmap.width===1080&&bitmap.height>=900,'PNG generated');bitmap.close();
+        if(expected.capture){el.querySelector('[data-recap-ready]').scrollIntoView({block:'center',behavior:'instant'});await capture(expected.capture);}
         el.querySelector('[data-recap-discard]').click();await wait(()=>!el.querySelector('[data-recap-ready]'),'recap discarded');
     }
     try{
@@ -101,12 +102,19 @@ export async function runFreestyleBrowserPilot(){
         check(!complete.activeWorkout&&complete.plans.length===0&&complete.finishedWorkouts.length===1&&complete.coachingReceipts.length===1,'completed independent receipts');
         await click('[data-workout-completion-history]');const history=await wait(()=>host.querySelector('[data-history-workout]'),'completed History');await idle();
         check(history.dataset.historyWorkout===id&&history.textContent.includes('Freestyle')&&history.querySelectorAll('[data-history-row]').length===3,'exact History rows');
-        await prepareRecap(history.querySelector('[data-rewrite-recap="workout-recap"]'),{index:0,text:'3 working sets · 27 reps'});
+        const firstRecap=history.querySelector('[data-rewrite-recap="workout-recap"]');firstRecap.open=true;
+        const recapLines=[...firstRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent);
+        check(recapLines.includes('5m 0s recorded timer')&&recapLines.includes('1 recorded equipment group')&&recapLines.some(l=>l.includes('Dumbbell Curl')&&l.includes('25 lb × 9')&&l.includes('estimated 1RM 32.5 lb')),'exact replayed elapsed timer and engine estimate '+JSON.stringify(recapLines));
+        check(firstRecap.querySelector('[data-recap-preview]').textContent.includes('not a tested maximum or personal record')&&!firstRecap.querySelector('[data-recap-preview]').textContent.includes('free-gym'),'recap honest estimate and no identifiers');
+        await prepareRecap(firstRecap,{index:0,text:'3 working sets · 27 reps',capture:'freestyle-rich-workout-recap'});
         check(same(complete,await store.read()),'history and recap immutable');
         await navigateTrainingPage(document,'Progress');await idle();
         const total=await wait(()=>host.querySelector('[data-overview-working-sets]'),'Progress overview');
         check(total.dataset.overviewWorkingSets==='3'&&host.querySelector('[data-overview-reps]').dataset.overviewReps==='27','Progress exact unscheduled actuals');
-        await prepareRecap(host.querySelector('[data-rewrite-recap="weekly-recap"]'),{index:1,text:'3 working sets · 27 reps'});
+        const firstWeeklyRecap=host.querySelector('[data-rewrite-recap="weekly-recap"]');
+        check([...firstWeeklyRecap.querySelectorAll('[data-recap-line]')].some(n=>n.textContent==='1 of 7 days trained'),'weekly recap exact trained day');
+        await prepareRecap(firstWeeklyRecap,{index:1,text:'3 working sets · 27 reps',capture:'freestyle-rich-weekly-recap'});
+        const richRecapEvidence={actual:true,exactWorkingRows:true,exactTimer:true,exactStrength:true,estimateDisclosure:true,identifiersExcluded:true,weeklyTrainedDays:true,actualPng:true,discard:true,readOnly:same(complete,await store.read()),durationMs:300000,estimated1RM:3250};
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='View logged muscle volume'&&!b.disabled),'open verified volume')).click();
         const recovery=await wait(()=>host.querySelector('[data-muscle-recovery-evidence]'),'mounted recovery evidence');await idle();
         const direct=[...recovery.querySelectorAll('[data-muscle-recovery-row]')];
@@ -1567,6 +1575,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

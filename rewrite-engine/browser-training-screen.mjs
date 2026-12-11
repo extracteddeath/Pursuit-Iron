@@ -935,11 +935,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='workout_search_ready'&&result.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_SEARCH_STALE_OR_ACTIVE');
             return result;
         }),
-        readHistory:({workspaceRevision,offset=0,archiveOffset=0,archiveProgramId='',filter={}}={})=>exclusive(async()=>{
+        readHistory:({workspaceRevision,offset=0,archiveOffset=0,archiveProgramId='',limit=20,filter={}}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
                 current.workspaceRevision!==workspaceRevision)return refuse('HISTORY_VIEW_STALE');
-            const result=await controller.readHistory({offset,archiveOffset,archiveProgramId,filter:structuredClone(filter),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
+            const result=await controller.readHistory({offset,archiveOffset,archiveProgramId,limit,filter:structuredClone(filter),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
             if(result.status==='training_history_ready'&&result.workspaceRevision!==workspaceRevision)
                 return refuse('HISTORY_VIEW_STALE');
             return result;

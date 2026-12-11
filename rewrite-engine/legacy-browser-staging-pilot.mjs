@@ -86,7 +86,7 @@ try{
             assert.equal(multi.baseSets,5);assert.equal(multi.actualSets,7);
             const gallery=result.galleryEvidence;
             for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
-            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,7);assert.equal(gallery.unsupported,5);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
+            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,8);assert.equal(gallery.unsupported,4);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
             assert.equal(gallery.calfCoverageRepair,true);assert.equal(gallery.calfWeeks.length,4);assert.ok(gallery.calfWeeks.every(w=>w.after>=w.before&&w.after>=w.minimum));assert.ok(gallery.calfWeeks.some(w=>w.after>w.before));
             console.log('M3E_EQUIPMENT_LIMITED_CALF_COVERAGE',JSON.stringify(gallery.calfWeeks));
             assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
@@ -108,6 +108,10 @@ try{
             assert.deepEqual(hybridProgression.days.map(d=>d.anchor),['barbell_bench','back_squat',null]);
             assert.ok(hybridProgression.days.every(d=>d.references.length>0&&d.workingSets>0));
             console.log('M3E_HYBRID_STRENGTH_SIZE_PROGRESSION',JSON.stringify(hybridProgression));
+            const phul=result.phulEvidence;
+            for(const field of ['actual','exactIdentity','editableChoices','canonicalReview','earlyAnchors','lateHypertrophy','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(phul?.[field],true,'PHUL '+field);
+            assert.equal(phul.weeks,4);assert.equal(phul.sessions,16);assert.equal(phul.workingSets,351);assert.deepEqual(phul.weeklySets,[81,84,92,94]);
+            console.log('M3E_PHUL_GALLERY_COMMIT',JSON.stringify(phul));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);
@@ -856,8 +860,12 @@ try{
                             await capture(page,route+'-offline-local-self-check');
                             await page.$eval('[data-engine-extended-result]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
                             await capture(page,route+'-offline-extended-self-check');
-                            await page.click('[data-engine-self-check-clear]');
-                            await page.click('[data-engine-extended-clear]');
+                            // Clear one mounted control at a time; clearing changes
+                            // layout and can move the other control before a pointer click.
+                            for(const [button,result] of [['[data-engine-self-check-clear]','[data-engine-self-check-result]'],['[data-engine-extended-clear]','[data-engine-extended-result]']]){
+                                await page.$eval(button,el=>{el.scrollIntoView({block:'center',behavior:'instant'});el.click();});
+                                await page.waitForFunction(selector=>!document.querySelector(selector),{},result);
+                            }
                             await page.waitForFunction(()=>!document.querySelector('[data-engine-self-check-result]')&&!document.querySelector('[data-engine-extended-result]'));
                             assert.deepEqual(await snapshot(),releaseBefore,'offline clear leaves workspace unchanged');
                             console.log('M3E_ENGINE_OFFLINE_SELF_CHECK',JSON.stringify({actual:true,chromiumOffline:true,allTwelve:true,identicalResults:true,clear:true,immutableWorkspace:true,checks:12}));

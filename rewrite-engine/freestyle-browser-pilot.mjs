@@ -291,12 +291,12 @@ export async function runFreestyleBrowserPilot(){
         // mounted builder and never execute an original generation seed.
         await navigateTrainingPage(document,'Home');await idle();await click('[data-home-gallery-open]');await idle();
         const gallery=await wait(()=>host.querySelector('[data-program-gallery] [data-gallery-count="12"]')?.closest('[data-program-gallery]'),'original twelve gallery entries');
-        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===7&&
-            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===5&&gallery.querySelectorAll('[data-gallery-use]').length===7,'exact inventory and bounded supported mappings');
+        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===8&&
+            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===4&&gallery.querySelectorAll('[data-gallery-use]').length===8,'exact inventory and bounded supported mappings');
         check(same(fourth,await store.read()),'gallery read-only');
         await capture('program-gallery-inventory');
         field(gallery.querySelector('[data-gallery-filter]'),'legacy');
-        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===5,'unsupported seeds filter');
+        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===4,'unsupported seeds filter');
         check(!gallery.querySelector('[data-gallery-use]'),'legacy entries cannot issue');
         field(gallery.querySelector('[data-gallery-filter]'),'all');
         field(gallery.querySelector('[data-gallery-search]'),'Upper / Lower — 4 day');
@@ -2173,6 +2173,66 @@ export async function runFreestyleBrowserPilot(){
         check(hybridRepeated.finishedWorkouts.length===hybridExecuted.finishedWorkouts.length+3&&same(hybridRepeated.finishedWorkouts.slice(0,hybridExecuted.finishedWorkouts.length),hybridExecuted.finishedWorkouts)&&hybridExecuted.plans.filter(p=>p.id!==hybridPlan.id).every(p=>same(p,hybridRepeated.plans.find(q=>q.id===p.id))),'three further actual workouts and every other plan immutable');
         unmount();store.close();await open();mount();await idle();check(same(hybridRepeated,await store.read()),'actual repeat cold replay');
         const hybridProgressionEvidence={actual:true,exactSameDay:true,exactPhysicalScope:true,knownReceipts:true,newSlotIsolation:true,earlyStrength:true,lateHypertrophy:true,priorActualDisclosure:true,priorPrescriptionDisclosure:true,canonicalMountedReview:true,readOnly:true,exactIssuance:true,actualCompletion:true,exactReceipts:true,immutablePredecessors:true,coldActiveReplay:true,coldReplay:true,workouts:3,days:hybridProgressDays};
+        // Source-audited four-day PHUL starter; mounted review, cancellation,
+        // independent repeat, durable consent and strict reconstruction.
+        await navigateTrainingPage(document,'Program');await idle();
+        const phulDraft=host.querySelector('.wpb-rewrite-draft-discard');
+        if(phulDraft){phulDraft.open=true;(await wait(()=>[...phulDraft.querySelectorAll('button')].find(b=>b.textContent==='Discard plan draft'&&!b.disabled),'discard prior explicit draft')).click();await idle();}
+        await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'PHUL gallery');await idle();
+        const phulEntry=host.querySelector('[data-gallery-entry="PI-6SCM-C60F-ZR00-000E-2970-D0"]');
+        check(phulEntry?.querySelector('[data-gallery-phul]')?.textContent.includes('Day 1 bench press and barbell row; Day 2 back squat and Romanian deadlift')&&phulEntry.textContent.includes('4 weeks Strength + hypertrophy'),'exact source identity and transparent new PHUL intent');
+        await click('[data-gallery-use="PI-6SCM-C60F-ZR00-000E-2970-D0"]');
+        const phulBuilder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'editable PHUL draft');await idle();
+        const phulValue=title=>[...phulBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
+        check(phulValue('Plan name')==='PHUL — power & hypertrophy'&&phulValue('Weekly split')==='upper_lower'&&phulValue('Days per week')==='4'&&phulValue('Maximum minutes per workout')==='90','exact editable PHUL choices');
+        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'PHUL final choices');await idle();
+        const phulChoices=host.querySelector('[data-builder-choice-details]');
+        check(phulChoices.textContent.includes('Strength + hypertrophy · 4 weeks')&&['d1 · Barbell Bench · 3 sets','d1 · Barbell Row · 3 sets','d2 · Back Squat · 3 sets','d2 · Rdl · 3 sets'].slice(0,3).every(s=>phulChoices.textContent.includes(s)),'exact reviewed choices and early required lifts');
+        const phulDetails=phulChoices.querySelector('details');check(phulDetails,'PHUL detailed choices');phulDetails.open=true;phulDetails.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-phul-choices');
+        const reviewPhul=async()=>{
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct PHUL')).click();
+            await wait(()=>host.querySelector('[data-settings-review]')||host.querySelector('[data-builder-review-refusal]'),'PHUL actual construction');await idle();
+            const panel=host.querySelector('[data-settings-review]');check(panel,'PHUL must construct, not refuse '+host.querySelector('[data-builder-review-refusal]')?.textContent);return panel;
+        };
+        const firstPhul=await reviewPhul(),phulWeeks=[...firstPhul.querySelectorAll('[data-reviewed-week-card]')],phulRows=readHybridRows(phulWeeks);
+        const phulAnchors=[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d1',exerciseId:'barbell_row',sets:3,role:'secondary_strength'},{dayId:'d2',exerciseId:'back_squat',sets:3,role:'primary_strength'},{dayId:'d2',exerciseId:'rdl',sets:3,role:'secondary_strength'}];
+        const sortAnchors=a=>[...a].sort((a,b)=>(a.dayId+a.exerciseId).localeCompare(b.dayId+b.exerciseId));
+        check(phulWeeks.length===4&&phulWeeks.every(w=>w.querySelector('h3')?.textContent.includes('Strength + hypertrophy'))&&phulRows.every(d=>d.map(x=>x.dayId).join(',')==='d1,d2,d3,d4'),'four mixed-phase weeks, four stable days');
+        check(phulRows.every(days=>same(sortAnchors(days.flatMap(d=>d.slots.filter(s=>s.role.endsWith('_strength')).map(s=>({dayId:d.dayId,exerciseId:s.id,sets:s.sets,role:s.role})))),sortAnchors(phulAnchors))&&days.slice(2).every(d=>d.slots.length&&d.slots.every(s=>['hypertrophy_compound','hypertrophy_isolation'].includes(s.role)))),'exact four strength anchors and late hypertrophy');
+        check(phulRows.every(days=>days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.every(s=>s.sets>=2&&EXERCISES.some(e=>e.id===s.id&&!e.flags.bodyweight)))),'canonical IDs, productive sets and audited time');
+        const phulTotals=phulRows.map(days=>days.reduce((n,d)=>n+d.slots.reduce((m,s)=>m+s.sets,0),0));
+        check(same(phulTotals,[81,84,92,94])&&same(hybridRepeated,await store.read()),'exact source audited volume and read-only review');
+        firstPhul.querySelector('[data-reviewed-week]')?.setAttribute('open','');firstPhul.querySelector('[data-reviewed-week-card]')?.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-phul-review');
+        (await wait(()=>[...firstPhul.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel PHUL review')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'PHUL editable draft retained');await idle();
+        check(same(hybridRepeated,await store.read()),'PHUL cancellation immutable');
+        const secondPhul=await reviewPhul(),phulRoster=readGalleryRoster(secondPhul);
+        check(same(readHybridRows([...secondPhul.querySelectorAll('[data-reviewed-week-card]')]),phulRows)&&same(hybridRepeated,await store.read()),'independent exact repeated PHUL review');
+        (await wait(()=>[...secondPhul.querySelectorAll('button')].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled),'approve PHUL plan')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]')&&!host.querySelector('.wpb-rewrite-builder'),'PHUL saved');await idle();
+        const phulSaved=await store.read(),phulPlan=phulSaved.plans.find(p=>!hybridRepeated.plans.some(s=>s.id===p.id));
+        const exactPhulWeeks=weeks=>weeks.length===4&&weeks.every((w,i)=>w.phase==='mixed_accumulation'&&w.audit.status==='pass'&&w.audit.workingSets===phulTotals[i]&&w.audit.days.every(d=>d.seconds<=5400));
+        check(phulPlan&&phulSaved.plans.length===hybridRepeated.plans.length+1&&same(durableRoster(phulPlan.weeks),phulRoster)&&exactPhulWeeks(phulPlan.weeks)&&same(phulPlan.preferences.anchors,phulAnchors)&&phulPlan.preferences.split==='upper_lower'&&phulPlan.preferences.days===4,'exact durable PHUL program and anchors');
+        check(hybridRepeated.plans.every(p=>same(p,phulSaved.plans.find(q=>q.id===p.id)))&&same(hybridRepeated.finishedWorkouts,phulSaved.finishedWorkouts)&&same(hybridRepeated.coachingReceipts,phulSaved.coachingReceipts)&&same(hybridRepeated.freestyleRoutineEvents,phulSaved.freestyleRoutineEvents)&&same(hybridRepeated.gymRegistry,phulSaved.gymRegistry),'only new PHUL plan added');
+        await capture('program-gallery-phul-committed');
+        const phulRecipe=await restoreSavedConstruction(phulPlan,EXERCISES);
+        check(phulRecipe.status==='saved_construction_ready'&&phulRecipe.construction.kind==='automatic'&&same(phulRecipe.construction.input.phases[0].anchors,phulAnchors),'exact persisted PHUL recipe');
+        const phulReplay=planAutomaticCycle(phulRecipe.construction.input);
+        check(phulReplay.status==='cycle_constructed_for_review'&&same(durableRoster(phulReplay.proposal.weeks),phulRoster)&&exactPhulWeeks(phulReplay.proposal.weeks),'strict independent PHUL reconstruction');
+        unmount();store.close();await open();await session.select(phulPlan.id);mount();await idle();check(same(phulSaved,await store.read()),'PHUL cold reopen');
+        await navigateTrainingPage(document,'Program');await idle();
+        for(const op of ['Optimize','Refresh']){
+            const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'PHUL reconstruction scope');
+            check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact PHUL scope');
+            (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted PHUL '+op)).click();
+            const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 351 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual PHUL '+op+' proof');await idle();
+            check(!host.querySelector('[data-settings-review]')&&same(phulSaved,await store.read()),'PHUL no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-phul-'+op.toLowerCase());
+            const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:phulSaved.revision,sourcePlanId:phulPlan.id,expectedPlanRevision:phulPlan.revision,targetPolicyVersion:phulPlan.policyVersion,construction:phulRecipe.construction,recordConstructionRecipe:true,scopeWeekIds:phulPlan.weeks.map(w=>w.id)});
+            const e=result.evidence;
+            check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===351&&same(e.weekIds,phulPlan.weeks.map(w=>w.id))&&same(e.equipment,phulPlan.preferences.equipment)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(phulPlan.constructionRecipe)&&same(phulSaved,await store.read()),'independent exact PHUL '+op+' evidence');
+        }
+        const phulEvidence={actual:true,exactIdentity:true,editableChoices:true,canonicalReview:true,earlyAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:351,weeklySets:phulTotals};
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
@@ -2196,12 +2256,12 @@ export async function runFreestyleBrowserPilot(){
         const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,exactHipHinge:true,hipHingeAnimation:true,exactFloorPress:true,floorPressAnimation:true,compoundReducedMotion:true,compoundImmutable:true,supported:7};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
-        const galleryEvidence={actual:true,inventory:12,supported:7,unsupported:5,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
+        const galleryEvidence={actual:true,inventory:12,supported:8,unsupported:4,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
             canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

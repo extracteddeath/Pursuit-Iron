@@ -93,6 +93,11 @@ try{
             });
             assertBarbellFigures(evidence);
             assert.equal(evidence.actualWorkoutCompletion,true);
+            for(const key of ['actual','library','attachmentDisambiguation','exactStartChoices','exactWorkoutInfo','distinctReceipts','originalWorkoutUnchanged','registryUnchanged'])
+                assert.equal(evidence.setupEvidence?.[key],true,'registered setup '+key);
+            assert.equal(evidence.setupEvidence.angleWorkouts,2);
+            assert.equal(evidence.setupEvidence.workingSets,4);
+            console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(evidence.setupEvidence));
             console.log('M3E_WORKOUT_FORM_REFERENCE',JSON.stringify(evidence.workoutFormEvidence));
             console.log('M3E_BARBELL_EXERCISE_ILLUSTRATION',JSON.stringify(evidence));
         }finally{await context.close();}

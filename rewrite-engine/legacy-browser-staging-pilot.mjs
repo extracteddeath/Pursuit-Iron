@@ -1218,17 +1218,16 @@ try{
                     await page.waitForFunction(()=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===15);
                     // The long list can put a row under the fixed navigation
                     // during the tab transition. Check the actual hit target
-                    // before activating each control in the same frame.
-                    const activateVisible=async selector=>{
-                        await visible(selector);
-                        const handle=await page.waitForFunction(s=>{
-                            const el=document.querySelector(s);
+                    // before sending a real browser pointer click.
+                    const activateVisible=async(selector,label=null)=>{
+                        const handle=await page.waitForFunction((s,label)=>{
+                            const el=label===null?document.querySelector(s):[...document.querySelectorAll(s)].find(e=>e.textContent===label);
                             if(!el||el.matches(':disabled'))return false;
                             el.scrollIntoView({block:'center',behavior:'instant'});
                             const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
                             if(!el.contains(document.elementFromPoint(x,y)))return false;
                             return {x,y};
-                        },{polling:'raf',timeout:10000},selector);
+                        },{polling:'raf',timeout:10000},selector,label);
                         const {x,y}=await handle.jsonValue();await handle.dispose();
                         await page.mouse.click(x,y);
                     };
@@ -1242,16 +1241,7 @@ try{
                     await capture(page,route+'-offline-conventional-deadlift');
                     // Return using the actual Back button, retaining the exact
                     // selected list and focus even in the installed offline shell.
-                    const backSelector='[data-library-exercise-detail] button';
-                    const back=await page.$(backSelector);
-                    for(const handle of back){
-                        const isBack=await handle.evaluate(el=>el.textContent==='Back to exercises');
-                        await handle.dispose();
-                        if(isBack)break;
-                    }
-                    await page.waitForFunction(()=>[...document.querySelectorAll('[data-library-exercise-detail] button')].find(el=>el.textContent==='Back to exercises'&&!el.disabled));
-                    await page.evaluate(()=>[...document.querySelectorAll('[data-library-exercise-detail] button')].find(el=>el.textContent==='Back to exercises').setAttribute('data-pilot-offline-back','true'));
-                    await activateVisible('[data-pilot-offline-back]');
+                    await activateVisible('[data-library-exercise-detail] button','Back to exercises');
                     await page.waitForFunction(()=>document.querySelector('[data-library-saved-filters] select')?.value==='illustrated'&&
                         document.activeElement?.dataset.exerciseId==='conventional_deadlift');
                     await activateVisible('.wpb-library [data-exercise-id="incline_db_press"]');

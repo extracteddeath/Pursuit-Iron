@@ -292,28 +292,14 @@ export async function runFreestyleBrowserPilot(){
         // mounted builder and never execute an original generation seed.
         await navigateTrainingPage(document,'Home');await idle();await click('[data-home-gallery-open]');await idle();
         const gallery=await wait(()=>host.querySelector('[data-program-gallery] [data-gallery-count="12"]')?.closest('[data-program-gallery]'),'original twelve gallery entries');
-        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===11&&
-            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===1&&gallery.querySelectorAll('[data-gallery-use]').length===11,'exact inventory and bounded supported mappings');
+        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===12&&
+            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===0&&gallery.querySelectorAll('[data-gallery-use]').length===12,'exact inventory and bounded supported mappings');
         check(same(fourth,await store.read()),'gallery read-only');
         await capture('program-gallery-inventory');
         field(gallery.querySelector('[data-gallery-filter]'),'legacy');
-        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===1,'unsupported seeds filter');
-        check(!gallery.querySelector('[data-gallery-use]'),'legacy entries cannot issue');
-        const withheldReasons={
-            'PI-6T66-C60F-ZR00-000F-VP70-RW':'chest/back, shoulders/arms, legs split'
-        };
-        check(Object.entries(withheldReasons).every(([code,reason])=>{
-            const entry=gallery.querySelector('[data-gallery-entry="'+code+'"]');
-            const disclosure=entry?.querySelector('[data-gallery-legacy-disclosure]')?.textContent??'';
-            return entry?.dataset.gallerySupported==='false'&&!entry.querySelector('[data-gallery-use]')&&disclosure.includes(reason)&&disclosure.includes('No plan will be generated from this code.');
-        })&&same(fourth,await store.read()),'specific plain-language withheld reasons and no plan issuance');
-        for(const code of Object.keys(withheldReasons)){
-            const reason=gallery.querySelector('[data-gallery-entry="'+code+'"] [data-gallery-legacy-disclosure]');
-            reason.scrollIntoView({block:'center',behavior:'instant'});
-            const rect=reason.getBoundingClientRect();
-            check(rect.height>0&&rect.top>=0&&rect.bottom<=window.innerHeight,'withheld reason fully within viewport');
-            await capture('program-gallery-withheld-'+code);
-        }
+        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===0&&gallery.textContent.includes('No matching programs.'),'all twelve original entries have audited starter mappings');
+        check(!gallery.querySelector('[data-gallery-use]')&&same(fourth,await store.read()),'legacy-only empty filter is read-only and cannot issue original seed');
+        await capture('program-gallery-legacy-filter-empty');
         field(gallery.querySelector('[data-gallery-filter]'),'all');
         field(gallery.querySelector('[data-gallery-search]'),'Upper / Lower — 4 day');
         await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===1,'exact search result');
@@ -2889,6 +2875,69 @@ export async function runFreestyleBrowserPilot(){
             }
             return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,exactExclusions:true,physicalEligibility:true,wholeBodyDirectCoverage:true,productiveSets:true,timeCap:true,exactTopology:true,minimalistIntent:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:8,workingSets:184,weeklySets:totals,daySets};
         })();
+        const arnoldEvidence=await (async()=>{
+            const arnoldBefore=await store.read(),{DEFAULT_BUILDER_EQUIPMENT}=await import('./browser-builder-choices.mjs');
+            const intents=['chest_back','shoulders_arms','legs','chest_back','shoulders_arms','legs'];
+            await navigateTrainingPage(document,'Program');await idle();
+            const draft=host.querySelector('.wpb-rewrite-draft-discard');
+            if(draft){draft.open=true;(await wait(()=>[...draft.querySelectorAll('button')].find(b=>b.textContent==='Discard plan draft'&&!b.disabled),'discard previous explicit Arnold draft')).click();await idle();}
+            await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'Arnold gallery');await idle();
+            field(host.querySelector('[data-gallery-search]'),'Arnold Split — 6 day');
+            const entry=await wait(()=>host.querySelector('[data-gallery-entry="PI-6T66-C60F-ZR00-000F-VP70-RW"]'),'exact Arnold identity');await idle();
+            const disclosure=entry.querySelector('[data-gallery-arnold-setup]');
+            check(entry.dataset.gallerySupported==='true'&&entry.querySelector('h3')?.textContent==='Arnold Split — 6 day'&&disclosure?.textContent.includes('Chest + Back / Shoulders + Arms / Legs')&&disclosure.textContent.includes('not a copy of the original seed')&&same(arnoldBefore,await store.read()),'exact Arnold identity, six-day disclosure and read-only gallery');
+            disclosure.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-setup');
+            await click('[data-gallery-use="PI-6T66-C60F-ZR00-000F-VP70-RW"]');
+            const builder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'editable Arnold draft');await idle();
+            const value=title=>[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
+            check(value('Plan name')==='Arnold Split — 6 day'&&value('Weekly split')==='arnold'&&value('Days per week')==='6'&&value('Maximum minutes per workout')==='90'&&value('Experience')==='advanced'&&value('Volume approach')==='high_volume','Arnold editable direction');
+            await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'Arnold final choices');await idle();
+            const equipment=host.querySelector('[data-builder-equipment-list]');
+            check(equipment?.textContent==='Selected equipment: Barbell, Bench, Rack, Dumbbell, Machine, Cable, Smith, Inclinebench, Leg Press, Bands. Bodyweight movements excluded.'&&host.querySelector('[data-builder-arnold-order]')?.textContent.includes('Day 6 Legs')&&host.querySelector('[data-builder-choice-details]').textContent.includes('Excluded exercises: 0'),'exact Arnold equipment and topology '+equipment?.textContent);
+            equipment.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-choices');
+            const reviewArnold=async()=>{
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct Arnold starter')).click();
+                await wait(()=>host.querySelector('[data-settings-review]')||host.querySelector('[data-builder-review-refusal]'),'actual Arnold construction');await idle();
+                const panel=host.querySelector('[data-settings-review]');check(panel,'Arnold must construct '+host.querySelector('[data-builder-review-refusal]')?.textContent);return panel;
+            };
+            const lookup=new Map(EXERCISES.map(e=>[e.id,e])),allowed={chest_back:['chest','back','traps'],shoulders_arms:['side_delts','rear_delts','front_delts','biceps','triceps','forearms','neck'],legs:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back']};
+            const eligible=(id,dayId)=>{const ex=lookup.get(id),intent=intents[Number(dayId.slice(1))-1];return ex&&!ex.flags.bodyweight&&[ex.equipment,...(ex.equipmentAlternatives??[])].some(a=>a.every(k=>DEFAULT_BUILDER_EQUIPMENT.includes(k)))&&Object.entries(ex.muscles).some(([m,c])=>c.credit===1&&allowed[intent].includes(m));};
+            const first=await reviewArnold(),rows=readHybridRows([...first.querySelectorAll('[data-reviewed-week-card]')]),roster=readGalleryRoster(first);
+            const totals=rows.map(days=>days.reduce((n,d)=>n+d.slots.reduce((m,s)=>m+s.sets,0),0));
+            const daySets=rows.map(days=>days.map(d=>d.slots.reduce((n,s)=>n+s.sets,0)));
+            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4,d5,d6'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id,d.dayId))))&&same(totals,[116,121,126,129])&&same(daySets,[[15,21,25,13,19,23],[14,22,26,14,22,23],[15,23,26,14,23,25],[15,25,28,13,24,24]])&&same(arnoldBefore,await store.read()),'exact Arnold reviewed topology, productive volume and exercise placement');
+            first.querySelector('[data-reviewed-week]')?.setAttribute('open','');first.querySelector('[data-reviewed-week-card]')?.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-review');
+            (await wait(()=>[...first.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel Arnold review')).click();
+            await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'Arnold draft retained');await idle();
+            check(same(arnoldBefore,await store.read()),'Arnold cancellation immutable');
+            const second=await reviewArnold();
+            check(same(readHybridRows([...second.querySelectorAll('[data-reviewed-week-card]')]),rows)&&same(readGalleryRoster(second),roster)&&same(arnoldBefore,await store.read()),'repeat exact Arnold review');
+            (await wait(()=>[...second.querySelectorAll('button')].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled),'approve Arnold plan')).click();
+            await wait(()=>!host.querySelector('[data-settings-review]')&&!host.querySelector('.wpb-rewrite-builder'),'Arnold plan saved');await idle();
+            const saved=await store.read(),plan=saved.plans.find(p=>!arnoldBefore.plans.some(q=>q.id===p.id));
+            const exactWeeks=weeks=>weeks.length===4&&weeks.every((w,i)=>w.phase==='hypertrophy_accumulation'&&w.audit.status==='pass'&&w.audit.workingSets===totals[i]&&w.audit.days.every(d=>d.seconds<=5400&&d.barbellVisits<=2)&&w.sessions.length===6&&w.sessions.every(s=>s.exercises.every(e=>eligible(e.exerciseId,s.dayId)&&e.sets>=2&&e.prescription.loadingMode==='external_load'&&e.prescription.role.startsWith('hypertrophy_'))&&((intents[Number(s.dayId.slice(1))-1]==='chest_back'?['chest','back']:intents[Number(s.dayId.slice(1))-1]==='shoulders_arms'?['side_delts','biceps','triceps']:['quads','hamstrings','glutes','calves']).every(m=>s.exercises.some(e=>lookup.get(e.exerciseId).muscles[m]?.credit===1)))));
+            check(plan&&saved.plans.length===arnoldBefore.plans.length+1&&same(durableRoster(plan.weeks),roster)&&exactWeeks(plan.weeks)&&same(plan.preferences.equipment,DEFAULT_BUILDER_EQUIPMENT)&&plan.preferences.allowBodyweight===false,'exact Arnold durable roster, anchors and loading modes');
+            check(arnoldBefore.plans.every(p=>same(p,saved.plans.find(q=>q.id===p.id)))&&same(arnoldBefore.finishedWorkouts,saved.finishedWorkouts)&&same(arnoldBefore.coachingReceipts,saved.coachingReceipts)&&same(arnoldBefore.freestyleRoutineEvents,saved.freestyleRoutineEvents)&&same(arnoldBefore.gymRegistry,saved.gymRegistry),'only Arnold plan added');
+            await capture('program-gallery-arnold-committed');
+            const recipe=await restoreSavedConstruction(plan,EXERCISES);
+            check(recipe.status==='saved_construction_ready'&&recipe.construction.kind==='automatic'&&same(recipe.construction.input.equipment,DEFAULT_BUILDER_EQUIPMENT)&&recipe.construction.input.allowBodyweight===false&&same(recipe.construction.input.excludedExerciseIds,[])&&same(recipe.construction.input.days.map(d=>d.intent),intents),'exact Arnold recipe and distinct day intents');
+            const replay=planAutomaticCycle(recipe.construction.input);
+            check(replay.status==='cycle_constructed_for_review'&&same(durableRoster(replay.proposal.weeks),roster)&&exactWeeks(replay.proposal.weeks),'independent Arnold reconstruction');
+            unmount();store.close();await open();await session.select(plan.id);mount();await idle();check(same(saved,await store.read()),'Arnold cold reopen');
+            await navigateTrainingPage(document,'Program');await idle();
+            for(const op of ['Optimize','Refresh']){
+                const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'Arnold reconstruction scope');
+                check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact Arnold scope');
+                (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted Arnold '+op)).click();
+                const expected=op+': verified reconstruction of 4 weeks, 24 sessions and 492 working sets. Exact saved prescriptions and audits match. No changes saved.';
+                const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual Arnold '+op+' proof');await idle();
+                check(!host.querySelector('[data-settings-review]')&&same(saved,await store.read()),'Arnold reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-'+op.toLowerCase());
+                const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:saved.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,construction:recipe.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(w=>w.id)});
+                const e=result.evidence;
+                check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===24&&e.workingSets===492&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,DEFAULT_BUILDER_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact Arnold '+op+' proof');
+            }
+            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,barbellCap:true,physicalEligibility:true,directDayCoverage:true,productiveSets:true,timeCap:true,exactTopology:true,highVolumeIntent:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:24,workingSets:492,weeklySets:totals,daySets};
+        })();
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
@@ -2912,12 +2961,12 @@ export async function runFreestyleBrowserPilot(){
         const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,exactHipHinge:true,hipHingeAnimation:true,exactFloorPress:true,floorPressAnimation:true,compoundReducedMotion:true,compoundImmutable:true,supported:7};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
-        const galleryEvidence={actual:true,inventory:12,supported:11,unsupported:1,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
+        const galleryEvidence={actual:true,inventory:12,supported:12,unsupported:0,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
             canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,garageEvidence,twoDayEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,garageEvidence,twoDayEvidence,arnoldEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

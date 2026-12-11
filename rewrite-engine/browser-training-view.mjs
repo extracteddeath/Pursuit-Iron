@@ -4300,6 +4300,7 @@ const BUILDER_GROUP_STAGE={'Training direction':0,'Weekly schedule':1,'Available
 
 // The original PI seed is an identifier only, not an executable prescription.
 const GALLERY_STARTERS=Object.freeze({
+    'PI-6T66-C60F-ZR00-000F-VP70-RW':{title:'Arnold Split — 6 day',split:'arnold',count:6,experience:'advanced',volumeApproach:'high_volume',minutes:90},
     'PI-6SCM-C60F-ZR00-000E-2970-D0':{title:'PHUL — power & hypertrophy',split:'upper_lower',count:4,experience:'intermediate',volumeApproach:'balanced',minutes:90,phases:[{phase:'mixed_accumulation',weeks:4}],anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d1',exerciseId:'barbell_row',sets:3,role:'secondary_strength'},{dayId:'d2',exerciseId:'back_squat',sets:3,role:'primary_strength'},{dayId:'d2',exerciseId:'rdl',sets:3,role:'secondary_strength'}]},
     'PI-6S5M-C60F-ZR00-000F-2GC0-4W':{title:'Hybrid Strength + Size',split:'ulppl',count:5,experience:'intermediate',volumeApproach:'balanced',minutes:90,phases:[{phase:'mixed_accumulation',weeks:4}],anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d2',exerciseId:'back_squat',sets:3,role:'primary_strength'}]},
     'PI-6RP4-C60F-ZR00-000F-3Q60-RM':{title:'Push / Pull / Legs — 6 day',split:'ppl',count:6,experience:'advanced',volumeApproach:'high_volume',minutes:90},
@@ -4311,9 +4312,7 @@ const GALLERY_STARTERS=Object.freeze({
 });
 // Explain specific unresolved source intent without offering an
 // approximate replacement under an original program's name.
-const GALLERY_WITHHELD_REASONS=Object.freeze({
-    'PI-6T66-C60F-ZR00-000F-VP70-RW':'The original chest/back, shoulders/arms, legs split is not yet supported by the new plan builder.'
-});
+const GALLERY_WITHHELD_REASONS=Object.freeze({});
 const BANDS_GALLERY_CODE='PI-6R32-C408-0000-000F-AJP0-H4';
 const GARAGE_GYM_GALLERY_CODE='PI-6RCM-G601-1R00-000F-THR0-24';
 const TWO_DAY_DUMBBELL_GALLERY_CODE='PI-6RAJ-C400-1G00-000F-EW90-4M';
@@ -4390,6 +4389,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                         e.code==='PI-6S5M-C60F-ZR00-000F-2GC0-4W'&&h('p',{'data-gallery-hybrid':true},'Upper / Lower / Push / Pull / Legs. Required bench press on Day 1 and back squat on Day 2, three working sets each; later days emphasize hypertrophy. This is a new editable mixed-phase starter, not the original seed.'),
                         e.code==='PI-6SCM-C60F-ZR00-000E-2970-D0'&&h('p',{'data-gallery-phul':true},'Upper / Lower / Upper / Lower. Day 1 bench press and barbell row; Day 2 back squat and Romanian deadlift, three working sets each. Days 3 and 4 emphasize hypertrophy. New editable mixed-phase starter, not the original seed.'),
                         starter.equipment.length<DEFAULT_BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
+                        e.code==='PI-6T66-C60F-ZR00-000F-VP70-RW'&&h('p',{'data-gallery-arnold-setup':true},'New editable advanced, high-volume starter: Chest + Back / Shoulders + Arms / Legs, repeated twice per week. Six distinct sessions, full gym equipment, four hypertrophy weeks. This is not a copy of the original seed.'),
                         e.code===TWO_DAY_DUMBBELL_GALLERY_CODE&&h('p',{'data-gallery-two-day-setup':true},'New editable two-day upper/lower starter with minimalist volume, not the original seed. '+twoDayDumbbellStarterAudit(EXERCISES).setupDisclosure),
                         e.code===GARAGE_GYM_GALLERY_CODE&&h('p',{'data-gallery-garage-setup':true},'New four-day upper/lower starter: barbell row on Day 1, Romanian deadlift on Day 2, later hypertrophy and pull-up work. Not the original seed. '+garageGymStarterAudit(EXERCISES).setupDisclosure),
                         e.code===BANDS_GALLERY_CODE&&h('p',{'data-gallery-bodyweight-bands':true},'New full-body starter using resistance bands and eligible bodyweight movements, not the original seed. '+bodyweightBandsStarterAudit(EXERCISES).setupDisclosure),
@@ -4593,6 +4593,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             h('p',{'data-builder-equipment-list':true},'Selected equipment: '+q.equipment.map(label).join(', ')+(q.allowBodyweight?' · Bodyweight movements allowed.':'. Bodyweight movements excluded.')),
             q.equipment.length===1&&q.equipment[0]==='bands'&&q.allowBodyweight&&h('p',{className:'wpb-rewrite-support','data-builder-band-setup':true},
                 bodyweightBandsStarterAudit(EXERCISES)?.setupDisclosure??'Confirm your actual band resistance and secure support before training.'),
+            q.split==='arnold'&&q.count===6&&h('p',{className:'wpb-rewrite-support','data-builder-arnold-order':true},'Day 1 Chest + Back · Day 2 Shoulders + Arms · Day 3 Legs · Day 4 Chest + Back · Day 5 Shoulders + Arms · Day 6 Legs.'),
             q.split==='upper_lower'&&q.count===2&&!q.allowBodyweight&&q.equipment.length===TWO_DAY_DUMBBELL_EQUIPMENT.length&&TWO_DAY_DUMBBELL_EQUIPMENT.every(id=>q.equipment.includes(id))&&h('p',{className:'wpb-rewrite-support','data-builder-two-day-setup':true},
                 twoDayDumbbellStarterAudit(EXERCISES)?.setupDisclosure??'Confirm actual dumbbells and a stable flat bench before training.'),
             q.allowBodyweight&&q.equipment.length===GARAGE_GYM_EQUIPMENT.length&&GARAGE_GYM_EQUIPMENT.every(id=>q.equipment.includes(id))&&h('p',{className:'wpb-rewrite-support','data-builder-garage-setup':true},

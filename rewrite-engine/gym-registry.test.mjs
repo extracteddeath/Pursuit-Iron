@@ -288,7 +288,7 @@ test('freestyle clocked CAS completion preserves plans, actual receipts and encr
     assert.equal((await createEncryptedWorkspaceBackup(damaged,password)).reason,'BACKUP_HISTORY_REVIEW_REQUIRED');
 });
 
-test('explicit bench angles are new immutable equipment scopes; unknown legacy setups and attachment identities are preserved',async()=>{
+test('historical equipment labels preserve explicit bench angle scopes and unknown legacy setups and attachment identities',async()=>{
     const original={revision:0,plans:[],history:[{id:'original',actual:40}],coachingReceipts:[{id:'existing'}]};
     const g=gym('home'),m=g.movements.find(x=>x.exerciseId==='incline_smith');
     m.variants.push({...variant('incline-30','smith',true,['none','default']),label:'Smith A',benchAngleDegrees:30},
@@ -324,7 +324,7 @@ test('explicit bench angles are new immutable equipment scopes; unknown legacy s
     console.log('M3E_REGISTERED_SETUP_ANGLE',JSON.stringify({actualRegistry:true,independentScopes:true,sameStock:true,legacyUnspecified:true,immutableAngle:true,invalidRefused:true,attachmentIdentity:true,roundTrip:true,historyUnchanged:true}));
 });
 
-test('registered pulley position is explicit and immutable without retrofitting unknown legacy equipment',async()=>{
+test('historical equipment labels preserve explicit immutable pulley positions without retrofitting unknown legacy equipment',async()=>{
     const initial={revision:0,plans:[],history:[{id:'historical',actual:25}],coachingReceipts:[]};
     const g=gym('home'),movement=g.movements[0];
     movement.variants.push({...variant('cable-low','rack',true,['rope','straight']),label:'Cable station',pulleyPosition:'low'},

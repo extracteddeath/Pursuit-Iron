@@ -2645,74 +2645,89 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(same(phulExecuted.finishedWorkouts.slice(0,phulRegistered.finishedWorkouts.length),phulRegistered.finishedWorkouts)&&phulRegistered.plans.filter(p=>p.id!==phulPlan.id).every(p=>same(p,phulExecuted.plans.find(q=>q.id===p.id))),'all other plans and completed predecessors preserved');
         unmount();store.close();await open();mount();await idle();check(same(phulExecuted,await store.read()),'actual PHUL final cold replay');
         const phulExecutionEvidence={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,unregisteredRefused:true,exactHome:true,primaryStrength:true,secondaryStrength:true,realWarmups:true,lateHypertrophy:true,independentDays:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,workouts:4,workingSets:81,warmupSets:10,days:phulExecutionDays};
-        const secondPhulWeek=phulPlan.weeks[1],phulProgressDays=[];
-        for(const [index,expectedSession] of secondPhulWeek.sessions.entries()){
-            elapsed+=86400000;
-            unmount();store.close();await open();await session.select(phulPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
-            const before=await store.read(),sc=await session.read();
-            check(sc.status==='training_screen_ready'&&sc.selectedPlanId===phulPlan.id&&sc.view.nextSession.weekId===secondPhulWeek.id&&sc.view.nextSession.session.dayId===expectedSession.dayId,'exact week-two PHUL scheduled day '+index);
-            const previousBySlot=new Map(phulExecuted.coachingReceipts.filter(r=>r.planId===phulPlan.id&&r.weekId===phulWeek.id&&r.dayId===expectedSession.dayId&&r.identity.gymId===phulGymId).map(r=>[r.identity.slotId,r]));
-            const matching=e=>{const p=previousBySlot.get(e.slotId);return p?.identity.exerciseId===e.exerciseId?p:null;};
-            const calibrations=expectedSession.exercises.filter(e=>!matching(e)).map(e=>({slotId:e.slotId,load:phulStock.get(e.exerciseId).load,...(e.prescription.strengthScheme?{kind:'initial_top_set'}:{})}));
-            const reviewed=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations});
-            check(reviewed.status==='workout_start_review'&&same(before,await store.read()),'actual next-week reviewed continuation '+index+' '+JSON.stringify(reviewed).slice(0,9000));
-            const references=[];
-            for(const e of expectedSession.exercises){
-                const prior=matching(e),decision=reviewed.reviews.find(r=>r.slotId===e.slotId);
-                const issued=reviewed.issuance.exercises.find(r=>r.identity.slotId===e.slotId);
-                check(decision&&issued&&issued.identity.gymId===phulGymId&&issued.identity.equipmentInstanceId==='phul-'+e.exerciseId&&issued.identity.attachmentId==='none','exact continuation physical scope');
-                const working=reviewed.rows.filter(r=>r.identity.slotId===e.slotId&&r.kind==='working');
-                const stock=resolveHybridInventory(phulStock.get(e.exerciseId).inventory);
-                check(working.length===e.sets&&working.every(r=>r.target.unit==='lb'&&stock.loads.includes(Math.round(r.target.load*100))),'exact saved working dose and registered loads');
-                if(prior){
-                    check(decision.referenceId===prior.receiptId&&prior.verified===true&&prior.completed===true&&prior.sets.every(s=>s.status==='performed'),'same-day exact completed predecessor '+JSON.stringify({decision,prior}).slice(0,6000));
-                    const proof=decision.performanceReference;
-                    const actualSets=[...prior.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir,...(s.strengthSetKind?{strengthSetKind:s.strengthSetKind}:{})}));
-                    check(proof&&proof.receiptId===prior.receiptId&&proof.completedAt===prior.completedAt&&proof.unit===prior.unit&&proof.previousKind===(prior.strengthScheme?'top_backoff':'ordinary')&&same(proof.previousPrescription,prior.strengthScheme??prior.progressionContext)&&same(proof.actualSets,actualSets),'exact prior prescription and every actual working set '+JSON.stringify({proof,prior}).slice(0,6000));
-                    references.push({slotId:e.slotId,exerciseId:e.exerciseId,role:issued.role,reason:decision.reason,receiptId:prior.receiptId,previous:actualSets,current:working.map(r=>({position:r.position,load:r.target.load,reps:r.target.reps,rir:r.target.rir,...(r.target.strengthSetKind?{strengthSetKind:r.target.strengthSetKind}:{})}))});
-                }else check(!decision.referenceId&&!decision.performanceReference,'new slot cannot borrow history from another day');
+        async function completePhulWeek(weekIndex){
+            const week=phulPlan.weeks[weekIndex],days=[];
+            for(const [index,expectedSession] of week.sessions.entries()){
+                elapsed+=86400000;
+                unmount();store.close();await open();await session.select(phulPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+                const before=await store.read(),sc=await session.read();
+                check(sc.status==='training_screen_ready'&&sc.selectedPlanId===phulPlan.id&&sc.view.nextSession.weekId===week.id&&sc.view.nextSession.session.dayId===expectedSession.dayId,'exact repeat-week PHUL scheduled day '+index);
+                const previousBySlot=new Map(before.coachingReceipts.filter(r=>r.planId===phulPlan.id&&r.dayId===expectedSession.dayId&&r.identity.gymId===phulGymId&&r.identity.attachmentId==='none'&&r.completed&&r.verified).sort((a,b)=>a.completedAt-b.completedAt).map(r=>[JSON.stringify([r.identity.slotId,r.identity.exerciseId,r.identity.equipmentInstanceId]),r]));
+                const matching=e=>previousBySlot.get(JSON.stringify([e.slotId,e.exerciseId,'phul-'+e.exerciseId]));
+                const calibrations=expectedSession.exercises.filter(e=>!matching(e)).map(e=>({slotId:e.slotId,load:phulStock.get(e.exerciseId).load,...(e.prescription.strengthScheme?{kind:'initial_top_set'}:{})}));
+                const reviewed=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations});
+                check(reviewed.status==='workout_start_review'&&same(before,await store.read()),'actual next-week reviewed continuation '+index+' '+JSON.stringify(reviewed).slice(0,9000));
+                const references=[];
+                for(const e of expectedSession.exercises){
+                    const prior=matching(e),decision=reviewed.reviews.find(r=>r.slotId===e.slotId);
+                    const issued=reviewed.issuance.exercises.find(r=>r.identity.slotId===e.slotId);
+                    check(decision&&issued&&issued.identity.gymId===phulGymId&&issued.identity.equipmentInstanceId==='phul-'+e.exerciseId&&issued.identity.attachmentId==='none','exact continuation physical scope');
+                    const working=reviewed.rows.filter(r=>r.identity.slotId===e.slotId&&r.kind==='working');
+                    const stock=resolveHybridInventory(phulStock.get(e.exerciseId).inventory);
+                    check(working.length===e.sets&&working.every(r=>r.target.unit==='lb'&&stock.loads.includes(Math.round(r.target.load*100))),'exact saved working dose and registered loads');
+                    if(prior){
+                        check(decision.referenceId===prior.receiptId&&prior.verified===true&&prior.completed===true&&prior.sets.every(s=>s.status==='performed'),'same-day exact completed predecessor '+JSON.stringify({decision,prior}).slice(0,6000));
+                        const proof=decision.performanceReference;
+                        const actualSets=[...prior.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir,...(s.strengthSetKind?{strengthSetKind:s.strengthSetKind}:{})}));
+                        check(proof&&proof.receiptId===prior.receiptId&&proof.completedAt===prior.completedAt&&proof.unit===prior.unit&&proof.previousKind===(prior.strengthScheme?'top_backoff':'ordinary')&&same(proof.previousPrescription,prior.strengthScheme??prior.progressionContext)&&same(proof.actualSets,actualSets),'exact prior prescription and every actual working set '+JSON.stringify({proof,prior}).slice(0,6000));
+                        references.push({slotId:e.slotId,exerciseId:e.exerciseId,role:issued.role,reason:decision.reason,receiptId:prior.receiptId,previous:actualSets,current:working.map(r=>({position:r.position,load:r.target.load,reps:r.target.reps,rir:r.target.rir,...(r.target.strengthSetKind?{strengthSetKind:r.target.strengthSetKind}:{})}))});
+                    }else check(!decision.referenceId&&!decision.performanceReference,'new slot cannot borrow history from another day');
+                }
+                const dayAnchors=phulAnchors.filter(a=>a.dayId===expectedSession.dayId);
+                const anchorId=dayAnchors.find(a=>a.role==='primary_strength')?.exerciseId??null;
+                check(dayAnchors.every(a=>references.some(r=>r.exerciseId===a.exerciseId&&r.role===a.role&&r.previous.length===3&&r.current.length===3)),'all repeated primary and secondary anchors have exact prior and current three-set doses');
+                if(!anchorId)check(references.some(r=>['hypertrophy_compound','hypertrophy_isolation'].includes(r.role))&&reviewed.issuance.exercises.every(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)),'actual repeated later hypertrophy source with no strength role');
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'repeat-week mounted review')).click();
+                await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'repeat-week mounted physical scope');await idle();
+                const form=host.querySelector('[data-start-equipment-slot]').closest('form');
+                for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
+                form.requestSubmit();
+                const start=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'repeat-week actual reviewed issuance');await idle();
+                check(same([...host.querySelectorAll('[data-preview-row]')].map(n=>n.dataset.previewRow),reviewed.rows.map(r=>r.id))&&same(before,await store.read()),'independent mounted review exact identities and no writes');
+                const selected=anchorId?references.find(r=>r.exerciseId===anchorId):references.find(r=>r.role==='hypertrophy_isolation')??references[0];
+                for(const source of references){
+                    const details=host.querySelector('[data-prescription-explanation="'+source.slotId+'"]');
+                    check(details,'named actual explanation');details.open=true;
+                    const block=details.querySelector('[data-performance-reference]');
+                    const nodes=[...(block?.querySelectorAll('[data-performance-reference-position]')??[])];
+                    check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+(priorMovementMode(EXERCISES.find(e=>e.id===source.exerciseId))==='external_load'?' lb nominal resistance × ':' lb × ')+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason '+JSON.stringify({exerciseId:source.exerciseId,reason:source.reason,expected:source.previous,actual:nodes.map(n=>n.textContent)}));
+                    if(source.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')check(details.querySelector('[data-issuance-reason]').textContent==='Load decision: The set or rep prescription changed. Keep the verified weight while following the new targets.','plain-language changed prescription retains canonical reason');
+                    if(source.slotId!==selected.slotId)details.open=false;
+                }
+                host.querySelector('[data-prescription-explanation="'+selected.slotId+'"]').scrollIntoView({block:'start',behavior:'instant'});
+                await capture('program-gallery-phul-week'+(weekIndex+1)+'-day-'+(index+1)+'-prior-actuals');
+                start.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'actual repeat-week PHUL logger');await idle();
+                const active=(await store.read()).activeWorkout;
+                check(active.issuance.weekId===week.id&&active.issuance.dayId===expectedSession.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),reviewed.rows.map(r=>({id:r.id,target:r.target,identity:r.identity}))),'actual issued reviewed repeat rows');
+                for(let i=0;i<active.rows.length;i++){
+                    const row=nextWorkoutFocusRow((await store.read()).activeWorkout);
+                    const saved=await logOne(300000,{reps:row.target.reps,rir:row.target.rir});
+                    if(index===1&&i===0){unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'repeat-week active cold replay');await idle();check(same(saved,await store.read()),'exact cold active repeat');}
+                }
+                const done=await finish(),snapshot=done.finishedWorkouts.find(w=>w.workoutId===active.workoutId),receipts=done.coachingReceipts.filter(r=>r.workoutId===active.workoutId);
+                const replay=restoreHybridWorkout(snapshot),derived=deriveHybridReceipts(replay.state);
+                check(snapshot&&snapshot.rows.every(r=>r.status==='performed'&&['load','reps','rir','unit'].every(k=>r.actual[k]===r.issuedTarget[k]))&&replay.status==='session_ready'&&same(replay.state,snapshot)&&derived.status==='receipts_ready'&&same(derived.receipts,receipts)&&same(derived.warmupReceipts,(done.warmupReceipts??[]).filter(r=>r.workoutId===active.workoutId)),'exact completed repeated working and warmup receipts');
+                check(same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts)&&same(done.coachingReceipts.filter(r=>r.workoutId!==active.workoutId),before.coachingReceipts)&&same(done.gymRegistry,phulExecuted.gymRegistry)&&same(done.plans.find(p=>p.id===phulPlan.id).weeks.map(w=>w.sessions),phulPlan.weeks.map(w=>w.sessions)),'immutable prior actuals and saved prescriptions after repeat');
+                days.push({dayId:expectedSession.dayId,workingSets:receipts.reduce((n,r)=>n+r.sets.length,0),receiptCount:receipts.length,calibrations:calibrations.length,references,anchor:anchorId,anchors:dayAnchors.map(a=>({exerciseId:a.exerciseId,role:a.role}))});
             }
-            const dayAnchors=phulAnchors.filter(a=>a.dayId===expectedSession.dayId);
-            const anchorId=dayAnchors.find(a=>a.role==='primary_strength')?.exerciseId??null;
-            check(dayAnchors.every(a=>references.some(r=>r.exerciseId===a.exerciseId&&r.role===a.role&&r.previous.length===3&&r.current.length===3)),'all repeated primary and secondary anchors have exact prior and current three-set doses');
-            if(!anchorId)check(references.some(r=>['hypertrophy_compound','hypertrophy_isolation'].includes(r.role))&&reviewed.issuance.exercises.every(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)),'actual repeated later hypertrophy source with no strength role');
-            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'week-two mounted review')).click();
-            await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'week-two mounted physical scope');await idle();
-            const form=host.querySelector('[data-start-equipment-slot]').closest('form');
-            for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
-            form.requestSubmit();
-            const start=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'week-two actual reviewed issuance');await idle();
-            check(same([...host.querySelectorAll('[data-preview-row]')].map(n=>n.dataset.previewRow),reviewed.rows.map(r=>r.id))&&same(before,await store.read()),'independent mounted review exact identities and no writes');
-            const selected=anchorId?references.find(r=>r.exerciseId===anchorId):references.find(r=>r.role==='hypertrophy_isolation')??references[0];
-            for(const source of references){
-                const details=host.querySelector('[data-prescription-explanation="'+source.slotId+'"]');
-                check(details,'named actual explanation');details.open=true;
-                const block=details.querySelector('[data-performance-reference]');
-                const nodes=[...(block?.querySelectorAll('[data-performance-reference-position]')??[])];
-                check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+(priorMovementMode(EXERCISES.find(e=>e.id===source.exerciseId))==='external_load'?' lb nominal resistance × ':' lb × ')+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason '+JSON.stringify({exerciseId:source.exerciseId,reason:source.reason,expected:source.previous,actual:nodes.map(n=>n.textContent)}));
-                if(source.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')check(details.querySelector('[data-issuance-reason]').textContent==='Load decision: The set or rep prescription changed. Keep the verified weight while following the new targets.','plain-language changed prescription retains canonical reason');
-                if(source.slotId!==selected.slotId)details.open=false;
-            }
-            host.querySelector('[data-prescription-explanation="'+selected.slotId+'"]').scrollIntoView({block:'start',behavior:'instant'});
-            await capture('program-gallery-phul-week2-day-'+(index+1)+'-prior-actuals');
-            start.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'actual week-two PHUL logger');await idle();
-            const active=(await store.read()).activeWorkout;
-            check(active.issuance.weekId===secondPhulWeek.id&&active.issuance.dayId===expectedSession.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),reviewed.rows.map(r=>({id:r.id,target:r.target,identity:r.identity}))),'actual issued reviewed repeat rows');
-            for(let i=0;i<active.rows.length;i++){
-                const row=nextWorkoutFocusRow((await store.read()).activeWorkout);
-                const saved=await logOne(300000,{reps:row.target.reps,rir:row.target.rir});
-                if(index===1&&i===0){unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'week-two active cold replay');await idle();check(same(saved,await store.read()),'exact cold active repeat');}
-            }
-            const done=await finish(),snapshot=done.finishedWorkouts.find(w=>w.workoutId===active.workoutId),receipts=done.coachingReceipts.filter(r=>r.workoutId===active.workoutId);
-            const replay=restoreHybridWorkout(snapshot),derived=deriveHybridReceipts(replay.state);
-            check(snapshot&&snapshot.rows.every(r=>r.status==='performed'&&['load','reps','rir','unit'].every(k=>r.actual[k]===r.issuedTarget[k]))&&replay.status==='session_ready'&&same(replay.state,snapshot)&&derived.status==='receipts_ready'&&same(derived.receipts,receipts)&&same(derived.warmupReceipts,(done.warmupReceipts??[]).filter(r=>r.workoutId===active.workoutId)),'exact completed repeated working and warmup receipts');
-            check(same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts)&&same(done.coachingReceipts.filter(r=>r.workoutId!==active.workoutId),before.coachingReceipts)&&same(done.gymRegistry,phulExecuted.gymRegistry)&&same(done.plans.find(p=>p.id===phulPlan.id).weeks.map(w=>w.sessions),phulPlan.weeks.map(w=>w.sessions)),'immutable prior actuals and saved prescriptions after repeat');
-            phulProgressDays.push({dayId:expectedSession.dayId,workingSets:receipts.reduce((n,r)=>n+r.sets.length,0),receiptCount:receipts.length,calibrations:calibrations.length,references,anchor:anchorId,anchors:dayAnchors.map(a=>({exerciseId:a.exerciseId,role:a.role}))});
+            return days;
         }
+        const phulProgressDays=await completePhulWeek(1);
         const phulRepeated=await store.read();
         check(phulRepeated.finishedWorkouts.length===phulExecuted.finishedWorkouts.length+4&&phulProgressDays.length===4&&phulProgressDays.reduce((n,d)=>n+d.workingSets,0)===84&&same(phulRepeated.finishedWorkouts.slice(0,phulExecuted.finishedWorkouts.length),phulExecuted.finishedWorkouts)&&phulExecuted.plans.filter(p=>p.id!==phulPlan.id).every(p=>same(p,phulRepeated.plans.find(q=>q.id===p.id))),'four further actual workouts, 84 sets and every other plan immutable');
         unmount();store.close();await open();mount();await idle();check(same(phulRepeated,await store.read()),'actual repeat cold replay');
         const phulProgressionEvidence={actual:true,exactSameDay:true,exactPhysicalScope:true,knownReceipts:true,newSlotIsolation:true,earlyStrength:true,lateHypertrophy:true,priorActualDisclosure:true,priorPrescriptionDisclosure:true,canonicalMountedReview:true,readOnly:true,exactIssuance:true,actualCompletion:true,exactReceipts:true,immutablePredecessors:true,coldActiveReplay:true,coldReplay:true,primaryStrength:true,secondaryStrength:true,workouts:4,workingSets:84,days:phulProgressDays};
+        const finalPhulDays=[...await completePhulWeek(2),...await completePhulWeek(3)];
+        const phulFinal=await store.read(),completedPhul=phulFinal.plans.find(p=>p.id===phulPlan.id);
+        const {calendarToday:phulCalendar}=await import('./training-calendar.mjs');
+        const phulReceipts=phulFinal.coachingReceipts.filter(r=>r.planId===phulPlan.id);
+        check(finalPhulDays.length===8&&finalPhulDays.reduce((sum,d)=>sum+d.workingSets,0)===186&&
+            phulFinal.finishedWorkouts.length===phulRegistered.finishedWorkouts.length+16&&
+            phulReceipts.reduce((sum,r)=>sum+r.sets.length,0)===351&&
+            phulCalendar(completedPhul,new Date(clock().wallMs).toISOString().slice(0,10)).next===null,'complete PHUL cycle and terminal calendar');
+        unmount();store.close();await open();mount();await idle();
+        check(same(phulFinal,await store.read()),'complete PHUL cycle survives cold reopen');
+        console.log('M3E_PHUL_GALLERY_FULL_CYCLE',JSON.stringify({mountedWorkouts:16,workingSets:351,totalReceipts:phulReceipts.length,finalWeeksWorkingSets:186,terminalCalendar:true,coldReplay:true}));
         // Exact source-audited bodyweight and bands starter; a new
         // editable recipe, never execution of the original encoded seed.
         await navigateTrainingPage(document,'Program');await idle();

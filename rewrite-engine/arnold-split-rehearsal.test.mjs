@@ -215,8 +215,8 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
     const grReview=await reviewGymRegistryUpdate(w,gr);assert.equal(grReview.status,'gym_registry_review');
     const registered=await applyGymRegistryUpdate(w,{request:gr,review:grReview,approval:{accepted:true,fingerprint:grReview.approvalFingerprint}});
     assert.equal(registered.status,'gym_registry_update_ready');w=registered.workspace;
-    const registry=structuredClone(w.gymRegistry),executed=[],identityFields=['slotId','exerciseId','gymId','equipmentInstanceId','attachmentId'];
-    let boundaryPredecessors=null;
+    let registry=structuredClone(w.gymRegistry);const executed=[],identityFields=['slotId','exerciseId','gymId','equipmentInstanceId','attachmentId'];
+    let boundaryPredecessors=null,peakStockPredecessors=null;
     for(let j=0;j<plan.weeks.length;j++){
         if(j===4)boundaryPredecessors=structuredClone(w);
         const week=plan.weeks[j],days=[];
@@ -236,9 +236,9 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
                     {...b.binding,calibrationLoad:load};
             });
             const start={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:next.id,
-                workoutId:'powerbuilding-'+j+'-'+i,today:date,issuedAt:Date.parse(date+'T15:00:00Z'),equipment:bindings},predecessor=structuredClone(w);
+                workoutId:'powerbuilding-'+j+'-'+i,today:date,issuedAt:Date.parse(date+'T15:00:00Z'),equipment:bindings};let predecessor=structuredClone(w);
             if(j===0&&i===0){const missing=structuredClone(start);missing.equipment.pop();assert.notEqual(startScheduledWorkout(w,missing).status,'training_ready');}
-            const issued=startScheduledWorkout(w,start);
+            let issued=startScheduledWorkout(w,start);
             if(j===8&&i===0){
                 assert.equal(issued.status,'training_unresolved');
                 assert.equal(issued.reason,'LOAD_REVIEW_REQUIRED');
@@ -259,7 +259,41 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
                 assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
                 assert.deepEqual(w.gymRegistry,registry);
                 console.log('M3E_ARNOLD_PEAK_STOCK_REFUSAL',JSON.stringify({slot:issued.detail.slotId,limit,workouts:48,workingSets:1105,receipts:330,workspaceUnchanged:true}));
-                return;
+                // Explicit synthetic inventory expansion: the same adjustable
+                // equipment now supports physically verified intermediate settings.
+                // Do not manufacture stock in the workout request or change identity.
+                peakStockPredecessors=structuredClone(w);
+                const revisedGyms=structuredClone(w.gymRegistry.gyms);
+                const revisedStock=revisedGyms[0].stocks.find(s=>s.id==='external');
+                revisedStock.inventory.increment=2.5;
+                const update={operationId:'powerbuilding-confirm-finer-stock',expectedWorkspaceRevision:w.revision,
+                    expectedRegistryRevision:w.gymRegistry.revision,gyms:revisedGyms,defaultGymId:gym.id};
+                const stockReview=await reviewGymRegistryUpdate(w,update);assert.equal(stockReview.status,'gym_registry_review');
+                assert.notEqual((await applyGymRegistryUpdate(w,{request:update,review:stockReview,approval:{accepted:false,fingerprint:stockReview.approvalFingerprint}})).status,'gym_registry_update_ready');
+                assert.deepEqual(w,peakStockPredecessors);
+                const override=structuredClone(start);override.equipment.find(b=>b.slotId==='d1:bent-db-pullover').inventory=revisedStock.inventory;
+                assert.notEqual(startScheduledWorkout(w,override).status,'training_ready');
+                const approved=await applyGymRegistryUpdate(w,{request:update,review:stockReview,approval:{accepted:true,fingerprint:stockReview.approvalFingerprint}});
+                assert.equal(approved.status,'gym_registry_update_ready');w=approved.workspace;
+                assert.deepEqual(w.finishedWorkouts,peakStockPredecessors.finishedWorkouts);assert.deepEqual(w.coachingReceipts,peakStockPredecessors.coachingReceipts);
+                assert.deepEqual(w.plans,peakStockPredecessors.plans);assert.deepEqual(w.history,peakStockPredecessors.history);
+                assert.equal(w.gymRegistry.revision,peakStockPredecessors.gymRegistry.revision+1);
+                assert.equal(w.gymRegistryJournal.length,2);
+                assert.notEqual(startScheduledWorkout(w,{...start,expectedWorkspaceRevision:w.revision}).status,'training_ready');
+                stocks.find(s=>s.id==='external').inventory=structuredClone(revisedStock.inventory);
+                registry=structuredClone(w.gymRegistry);
+                start.expectedWorkspaceRevision=w.revision;
+                start.equipment=day.exercises.map((e,k)=>{
+                    const b=reviewGymBinding(w,{slotId:e.slotId,exerciseId:e.exerciseId,gymId:gym.id,equipmentInstanceId:'power:'+e.exerciseId,attachmentId:'none'});
+                    assert.equal(b.status,'gym_binding_ready');
+                    const previous=bindings[k];return {...previous,...b.binding};
+                });
+                predecessor=structuredClone(w);issued=startScheduledWorkout(w,start);
+                assert.equal(issued.status,'training_ready',JSON.stringify({reason:issued.reason,detail:issued.detail}).slice(0,12000));
+                const pullover=issued.workspace.activeWorkout.rows.filter(r=>r.identity.slotId==='d1:bent-db-pullover'&&r.kind==='working');
+                assert.equal(pullover.length,3);assert.ok(pullover.every(r=>r.issuedTarget.load===12.5));
+                assert.equal(issued.reviews.find(r=>r.slotId==='d1:bent-db-pullover').referenceId,source.get('d1:bent-db-pullover').receiptId);
+                console.log('M3E_ARNOLD_PEAK_REVIEWED_STOCK_RECOVERY',JSON.stringify({actual:true,oldStockRefused:true,overrideRefused:true,approvalRequired:true,staleBindingRefused:true,exactIdentity:true,priorReceipt:true,registeredLoad:12.5,immutable:true}));
             }
             assert.equal(issued.status,'training_ready',JSON.stringify({week:j+1,day:day.dayId,reason:issued.reason,detail:issued.detail}).slice(0,12000));
             assert.deepEqual(w,predecessor);
@@ -319,5 +353,14 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             console.log('M3E_ARNOLD_POWERBUILDING_HYPERTROPHY_STRENGTH_EXECUTION',JSON.stringify({actual:true,exactSavedDose:true,exactPhysicalStock:true,exactLatestSameDay:true,noCrossDayBorrowing:true,newSlotIsolation:true,priorActualProof:true,allFourAnchorReferences:true,exactReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,nextWeek:true,workouts:30,workingSets:722,totalReceipts:w.coachingReceipts.length,executed}));
         }
     }
-    assert.fail('Expected to reach the registered-stock refusal before starting week nine');
+    assert.deepEqual(executed.map(x=>x.workingSets),[142,145,150,156,129,136,142,105,82]);
+    assert.equal(w.finishedWorkouts.length,54);assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,1187);
+    assert.equal(peakStockPredecessors.finishedWorkouts.length,48);
+    assert.deepEqual(w.finishedWorkouts.slice(0,48),peakStockPredecessors.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,330),peakStockPredecessors.coachingReceipts);
+    for(const week of executed.slice(5))assert.equal(week.days.reduce((sum,day)=>sum+day.anchorReferences,0),4);
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));assert.deepEqual(w.plans[0].constructionRecipe,plan.constructionRecipe);
+    assert.deepEqual(w.gymRegistry,registry);assert.deepEqual(w.history,snapshot.history);assert.equal(await fingerprint(EXERCISES),catalogHash);
+    assert.equal(calendarToday(w.plans[0],'2027-02-02').next,null);
+    console.log('M3E_ARNOLD_POWERBUILDING_FULL_CYCLE_EXECUTION',JSON.stringify({actual:true,exactSavedDose:true,reviewedStockRecovery:true,exactReceipts:true,immutablePredecessors:true,immutablePrescriptions:true,coldReplay:true,terminalCalendar:true,workouts:54,workingSets:1187,totalReceipts:w.coachingReceipts.length,peakWeeks:executed.slice(7)}));
 });

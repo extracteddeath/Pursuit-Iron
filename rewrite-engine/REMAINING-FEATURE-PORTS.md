@@ -131,3 +131,6 @@ Accepted 5b2ac37 48684587603/job 149643904481: all 18 M3E_FREESTYLE_SAVED_SEQUEN
 
 
 7c59959 mounted 48684945724/job 149645139307 failed before execution due to duplicate comma in expanded evidence literal; no artifact, not accepted. Corrected only syntax, all 24 assertions retained. Previous 0f3ba4a and 5b2ac37 seven exact-head workflows each all passed. No cancellation.
+
+
+Accepted da1cb5a 48687247259/job 149653098209 all 24 M3E_FREESTYLE_SAVED_SEQUENCE fields true, actual encrypted restoration after removal, receipt/warmup/routine exact restoration, mounted reuse review and immutable cancellation. Artifact 16475770670 54 PNGs, SHA-256 b5b94156e75756b592080d7cb8e90c0fcea60809a75bc1ea224d5865da1bc065, independently verified CRC/hash/nonblank, three visual contact sheets and full-size restored pair review inspected; exact 3+2, 90/120s rest and approval controls visible. New candidate adds paired opt-in progression only from latest same exact complete sequence, same identities, set counts and rest, verified receipts, registered stock, no manual dose changes, immutable pair provenance; protected topology on progressed workout, ordinary reuse remains editable. Candidate requires 15 new mounted checks and prior acceptance; no claim until CI. Deferred paired stock and alternating supersets remain open.

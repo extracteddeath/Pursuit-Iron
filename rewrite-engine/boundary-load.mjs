@@ -133,10 +133,19 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     const minimums=rows.map((_,i)=>Math.ceil(loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)/100));
     const blocked=selected.findIndex((n,i)=>n===null||n>caps[i]||(loadingMode==='bodyweight'?n!==0:n<=0)||n<minimums[i]);
     if(blocked!==-1){
-        const ceiling=caps[blocked];
+        // A straight prescription requires one load that satisfies every
+        // position, not merely the first failing position's capacity.
+        // Keep the precise positional evidence and disclose the shared
+        // intersection separately; an empty intersection cannot be fixed
+        // by registering an additional weight.
+        const ceiling=caps[blocked],shared=!scheme&&context.method!=='dynamic'?
+            {minimum:Math.max(...minimums),ceiling:Math.min(...caps)}:null;
+        const sharedLimits=shared?{...shared,stockBelow:loadAtOrBelow(stock.loads,shared.ceiling),
+            stockAbove:stock.loads.find(n=>n>shared.ceiling)??null}:null;
         return fail('BOUNDARY_LOAD_REQUIRES_CALIBRATION',{caps,position:blocked+1,unit:stock.unit,
             minimum:minimums[blocked],ceiling,stockBelow:loadAtOrBelow(stock.loads,ceiling),
-            stockAbove:stock.loads.find(n=>n>ceiling)??null});
+            stockAbove:stock.loads.find(n=>n>ceiling)??null,
+            ...(sharedLimits?{sharedLimits}:{}),...(scheme?{linkedTopBackoff:true}:{})});
     }
     if(taper)reason='PEAK_TAPER_REDUCED_DEMAND';
     else if(intensifying)reason=selected[0]>loadHundredths(observed[0].load)?

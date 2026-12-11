@@ -3062,6 +3062,14 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
                 h('h4',null,'Replacement workspace'),h(BackupSummary,{summary:review.proposal.after}),
                 review.proposal.freshDeviceAdoption&&h('p',{'data-fresh-device-adoption':true},'This empty device will adopt the backup’s training data while retaining its own storage authority. The original device is unchanged.'),
                 h('p',null,'Current data and undo history will be replaced. Save an encrypted safety copy before approving.'),
+                review.proposal.replacementCoverage&&h('details',{open:true,'data-restore-impact':true},
+                    h('summary',null,'Records affected by replacement'),
+                    h('p',{className:'wpb-rewrite-support'},'Identical counts alone do not mean identical data. These comparisons count exact records, including changed versions. They are not a merge or a complete inventory of every setting.'),
+                    ...review.proposal.replacementCoverage.map(row=>h('div',{key:row.key,'data-restore-impact-row':row.key},
+                        h('h4',null,({plans:'Saved plans',finishedWorkouts:'Completed workouts',coachingReceipts:'Progression receipts',history:'Other stored history',trainingNotes:'Training note records',freestyleRoutineEvents:'Saved routine changes',profileEvents:'Profile records',injuryEvents:'Injury records'})[row.key]??label(row.key)),
+                        h('p',{'data-restore-impact-identical':row.identical},row.identical+' identical · '+row.current+' current · '+row.replacement+' in backup'),
+                        row.currentNotIdentical>0&&h('p',{role:'status','data-restore-impact-current':row.currentNotIdentical},row.currentNotIdentical+' current record'+(row.currentNotIdentical===1?' is':'s are')+' absent or different in this backup.'),
+                        row.replacementNotIdentical>0&&h('p',{'data-restore-impact-replacement':row.replacementNotIdentical},row.replacementNotIdentical+' backup record'+(row.replacementNotIdentical===1?' is':'s are')+' new or different.')))),
                 pass('Safety-copy passphrase (12 or more characters)',safetyPassword,v=>{setSafetyPassword(v);setSafety(null);setOffered(false);setSaved(false);}),
                 action('Prepare current safety copy',()=>run(()=>session.exportBackup({workspaceRevision:revision,password:safetyPassword}),result=>{
                     if(result.status==='encrypted_backup_ready'){setSafety(result);setOffered(false);setSaved(false);}

@@ -5382,9 +5382,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     const limit=result.detail?.reviewed?.detail;
                     if(reason==='BOUNDARY_LOAD_REQUIRES_CALIBRATION'&&Number.isInteger(limit?.ceiling)){
                         const weight=n=>(n/100)+' '+limit.unit;
-                        const stock=[limit.stockBelow,limit.stockAbove].filter(Number.isInteger).map(weight).join(' and ');
-                        setMessage(name+' · Set '+limit.position+' requires at least '+weight(limit.minimum)+' to retain the verified load and allows at most '+weight(limit.ceiling)+'. '+
-                            (stock?'Nearby registered settings: '+stock+'. ':'')+'Workout not started. Review the available weights for this equipment. Register a setting only if the equipment supports it, then review the workout again.');
+                        const range=limit.sharedLimits??limit;
+                        const stock=[range.stockBelow,range.stockAbove].filter(Number.isInteger).map(weight).join(' and ');
+                        const subject=limit.sharedLimits?'The same weight across sets':'Set '+limit.position;
+                        const conflict=range.minimum>range.ceiling;
+                        setMessage(name+' · '+subject+' requires at least '+weight(range.minimum)+' to retain the verified load and allows at most '+weight(range.ceiling)+'. '+
+                            (limit.linkedTopBackoff?'Top and backoff weights must also work together. ':'')+
+                            (conflict?'These limits do not overlap. Adding another available weight cannot resolve this prescription. Workout not started. Review the prescription and verified training evidence.':
+                            (stock?'Nearby registered settings: '+stock+'. ':'')+'Workout not started. Review the available weights for this equipment. Register a setting only if the equipment supports it, then review the workout again.'));
                     }else setMessage((slot?label(slot)+' · ':'')+label(reason??result.reason));
                 }
                 if(result.reason==='EXACT_SHORT_SESSION_REVIEW_REQUIRED'){

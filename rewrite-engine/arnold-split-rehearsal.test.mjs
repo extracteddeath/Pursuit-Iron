@@ -108,6 +108,10 @@ test('Arnold durable six day builder and actual scheduled execution',async()=>{
     const grReview=await reviewGymRegistryUpdate(w,gr);assert.equal(grReview.status,'gym_registry_review');
     const registered=await applyGymRegistryUpdate(w,{request:gr,review:grReview,approval:{accepted:true,fingerprint:grReview.approvalFingerprint}});
     assert.equal(registered.status,'gym_registry_update_ready');w=registered.workspace;
+    if(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE&&process.env.PURSUIT_ARNOLD_CHAIN_KIND==='ordinary'){
+        const {writeFile}=await import('node:fs/promises');
+        await writeFile(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE,JSON.stringify({workspace:w,planId:saved.id,kind:'ordinary',weekIndex:0,date:'2026-12-01'}));
+    }
     const registeredState=structuredClone(w),actualDays=[];let workingSets=0,receiptCount=0;
     for(let i=0;i<6;i++){
         const p=w.plans[0],day=weeks[0].sessions[i],date='2026-12-0'+(i+1),next=calendarToday(p,date).next;assert.equal(next.dayId,day.dayId);
@@ -278,6 +282,10 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
     const registered=await applyGymRegistryUpdate(w,{request:gr,review:grReview,approval:{accepted:true,fingerprint:grReview.approvalFingerprint}});
     assert.equal(registered.status,'gym_registry_update_ready');w=registered.workspace;
     let registry=structuredClone(w.gymRegistry);const executed=[],identityFields=['slotId','exerciseId','gymId','equipmentInstanceId','attachmentId'];
+    if(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE&&process.env.PURSUIT_ARNOLD_CHAIN_KIND==='advanced'){
+        const {writeFile}=await import('node:fs/promises');
+        await writeFile(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE,JSON.stringify({workspace:w,planId:plan.id,kind:'advanced',weekIndex:0,date:'2026-12-01'}));
+    }
     let boundaryPredecessors=null,peakStockPredecessors=null;
     for(let j=0;j<plan.weeks.length;j++){
         if(j===4)boundaryPredecessors=structuredClone(w);

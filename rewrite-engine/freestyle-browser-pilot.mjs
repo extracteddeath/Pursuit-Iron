@@ -426,7 +426,7 @@ export async function runFreestyleBrowserPilot(){
         await click('[data-figure-end]');await wait(()=>lateralSvg.dataset.figurePhase==='1.000','lateral end pose');
         lateral.querySelector('.wpb-rewrite-figure-controls').scrollIntoView({block:'end'});await capture('exercise-dumbbell-lateral-raise-end');
         await click('[data-figure-play]');await wait(()=>Number(lateralSvg.dataset.figurePhase)>0&&Number(lateralSvg.dataset.figurePhase)<1,'lateral animation actual frames');
-        await click('[data-figure-play]');const lateralHeld=lateralSvg.dataset.figurePhase;
+        await click('[data-figure-play]');await wait(()=>lateral.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','lateral paused control committed');const lateralHeld=lateralSvg.dataset.figurePhase;
         await new Promise(resolve=>setTimeout(resolve,120));check(lateralSvg.dataset.figurePhase===lateralHeld,'lateral pause');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after lateral raise')).click();
         await click('[data-exercise-id="cable_lateral_raise"]');
@@ -440,7 +440,7 @@ export async function runFreestyleBrowserPilot(){
         check(line.getAttribute('d')!==startLine&&cableRaiseSvg.querySelector('[data-figure-raise-arm="-1"] path').getAttribute('d')===fixedArm,'cable follows working arm only');
         cableRaise.querySelector('.wpb-rewrite-figure-controls').scrollIntoView({block:'end'});await capture('exercise-cable-lateral-raise-end');
         await click('[data-figure-play]');await wait(()=>Number(cableRaiseSvg.dataset.figurePhase)>0&&Number(cableRaiseSvg.dataset.figurePhase)<1,'actual cable raise animation');
-        await click('[data-figure-play]');const cableRaiseHeld=cableRaiseSvg.dataset.figurePhase;
+        await click('[data-figure-play]');await wait(()=>cableRaise.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','cable raise paused control committed');const cableRaiseHeld=cableRaiseSvg.dataset.figurePhase;
         await new Promise(resolve=>setTimeout(resolve,120));check(cableRaiseSvg.dataset.figurePhase===cableRaiseHeld,'cable raise pause');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after cable lateral raise')).click();
         await click('[data-exercise-id="barbell_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]'),'unsupported figure exercise');
@@ -1041,12 +1041,13 @@ export async function runFreestyleBrowserPilot(){
         await capture('freestyle-deferred-routine-logger');
         unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'reconfirmed routine cold replay');await idle();
         check(same(reconfirmIssued,await store.read()),'exact cold active reconfirmation');
-        await logOne();await logOne();const reconfirmDone=await finish(),reconfirmProof=reconfirmDone.finishedWorkouts.at(-1);
-        check(verifyFreestyleProgressionProvenance(reconfirmDone,reconfirmProof)&&reconfirmDone.coachingReceipts.some(r=>r.workoutId===reconfirmProof.workoutId&&r.sets.length===2&&r.sets.every(t=>t.load===30&&t.reps===11))&&
+        check(reconfirmedState.rows.length===3&&deferredRoutine.choices[0].targets.length===3,'all three saved sets including prior supplemental set preserved');
+        for(let i=0;i<3;i++)await logOne();const reconfirmDone=await finish(),reconfirmProof=reconfirmDone.finishedWorkouts.at(-1);
+        check(verifyFreestyleProgressionProvenance(reconfirmDone,reconfirmProof)&&reconfirmDone.coachingReceipts.some(r=>r.workoutId===reconfirmProof.workoutId&&r.sets.length===3&&r.sets.every(t=>t.load===30&&t.reps===11))&&
             same(reconfirmDone.gymRegistry,reconfirmBase.gymRegistry)&&same(reconfirmDone.freestyleRoutineEvents,reconfirmBase.freestyleRoutineEvents)&&same(reconfirmDone.finishedWorkouts.slice(0,-1),reconfirmBase.finishedWorkouts)&&same(reconfirmDone.plans,reconfirmBase.plans),'exact actuals and immutable registry, routine, plan and predecessors');
         const alteredRoutineProof=structuredClone(reconfirmProof);alteredRoutineProof.issuance.freestyle.reconfirmedRoutine.saveOperationId='forged-save';
         check(!verifyFreestyleProgressionProvenance(reconfirmDone,alteredRoutineProof),'altered routine lineage refused');
-        const reconfirmEvidence={actual:true,invalidConfirmationRefused:true,progressionRefused:true,targetTamperRefused:true,missingConsentRefused:true,exactReview:true,missingLoadRefused:true,cancel:true,issued:true,durableLineage:true,coldReplay:true,exactReceipt:true,lineageTamperRefused:true,immutableRoutine:true,immutableRegistry:true,immutableActuals:true,immutablePlan:true,confirmedLoads:[20,30,40],workingLoad:30};
+        const reconfirmEvidence={actual:true,invalidConfirmationRefused:true,progressionRefused:true,targetTamperRefused:true,missingConsentRefused:true,exactReview:true,missingLoadRefused:true,cancel:true,issued:true,durableLineage:true,coldReplay:true,exactReceipt:true,lineageTamperRefused:true,immutableRoutine:true,immutableRegistry:true,immutableActuals:true,immutablePlan:true,confirmedLoads:[20,30,40],workingLoad:30,savedSets:3,actualSets:3};
         const deferredEvidence={actual:true,missingRefused:true,boundsRefused:true,incrementRefused:true,unitRefused:true,loadedZeroRefused:true,verifiedOverrideRefused:true,exactReview:true,cancel:true,issued:true,durableProof:true,tamperRefused:true,coldReplay:true,supplemental:true,exactReceipt:true,routineStockNotPersisted:true,routineReuseRefused:true,progressionRefused:true,liveReview:true,liveIssued:true,liveColdReplay:true,liveReceipt:true,immutableRegistry:true,immutableActuals:true,immutablePlan:true,load:30,confirmedLoads:[25,30,35]};
         const customEvidence={actual:true,canonicalSnapshot:true,namedReview:true,originalLogger:true,tamperRefused:true,coldReplay:true,exactReceipts:true,history:true,routineSave:true,ordinaryReuse:true,reviewedProgression:true,progressionReceipt:true,definitionTamperRefused:true,liveAddition:true,liveCancel:true,liveColdReplay:true,liveReceipt:true,distinctSlotRefused:true,archiveRefused:true,archiveHistory:true,actualEncryptedRestore:true,restoredPicker:true,immutablePriorActuals:true,immutablePlan:true,load:30,initialReps:10,issuedReps:11,actualReps:12};
         const bodyweightLiveEvidence={actual:true,exactStock:true,mixedRefused:true,additionCancel:true,additionCommit:true,baseRowsPreserved:true,extraReview:true,extraCancel:true,pendingRemoval:true,coldReplay:true,duplicateRefused:true,separateReceipts:true,routineSource:true,history:true,immutablePriorActuals:true,immutablePlan:true,baseSets:5,actualSets:6,load:0};

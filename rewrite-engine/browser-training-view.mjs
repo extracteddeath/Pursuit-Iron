@@ -393,10 +393,13 @@ function CurlFigure({reference}){
     const model=CURL_FIGURES[reference.id];
     const [expanded,setExpanded]=useState(false),[playing,setPlaying]=useState(false),[phase,setPhase]=useState(0);
     const [reduced,setReduced]=useState(()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true);
+    const playingNow=useRef(false),frameStop=useRef(null);
+    const pause=()=>{playingNow.current=false;frameStop.current?.();setPlaying(false);};
+    const togglePlayback=()=>{if(playingNow.current)pause();else{playingNow.current=true;setPlaying(true);}};
     useEffect(()=>{
         const media=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
         if(!media)return;
-        const update=()=>{setReduced(media.matches);if(media.matches)setPlaying(false);};
+        const update=()=>{setReduced(media.matches);if(media.matches)pause();};
         update();media.addEventListener?.('change',update);
         return ()=>media.removeEventListener?.('change',update);
     },[]);
@@ -404,15 +407,16 @@ function CurlFigure({reference}){
         if(!expanded||!playing||reduced)return;
         let raf=0,start=null,disposed=false;
         const stop=()=>{if(raf)cancelAnimationFrame(raf);raf=0;};
+        frameStop.current=stop;
         const tick=now=>{
-            if(disposed||document.hidden)return;
+            if(disposed||!playingNow.current||document.hidden)return;
             if(start===null)start=now;
             setPhase((1-Math.cos((now-start)/3600*2*Math.PI))/2);
             raf=requestAnimationFrame(tick);
         };
-        const visibility=()=>{stop();if(document.hidden)setPlaying(false);else{start=null;raf=requestAnimationFrame(tick);}};
+        const visibility=()=>{stop();if(document.hidden)pause();else if(playingNow.current){start=null;raf=requestAnimationFrame(tick);}};
         document.addEventListener('visibilitychange',visibility);visibility();
-        return ()=>{disposed=true;stop();document.removeEventListener('visibilitychange',visibility);};
+        return ()=>{disposed=true;stop();if(frameStop.current===stop)frameStop.current=null;document.removeEventListener('visibilitychange',visibility);};
     },[expanded,playing,reduced]);
     if(!model)return null;
     // Fixed shoulder, elbow and forearm length; no generated or prescribed motion.
@@ -455,9 +459,9 @@ function CurlFigure({reference}){
                 cable?h('path',{d:'M'+(hand[0]-5)+' '+hand[1]+' h10',stroke:'currentColor',strokeWidth:4,strokeLinecap:'round'}):
                     h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none'},h('path',{d:'M'+(hand[0]-10)+' '+hand[1]+' h20'}),h('rect',{x:hand[0]-13,y:hand[1]-7,width:6,height:14,rx:2}),h('rect',{x:hand[0]+7,y:hand[1]-7,width:6,height:14,rx:2})))),
             h('div',{className:'wpb-rewrite-figure-controls'},
-                action('Start position',()=>{setPlaying(false);setPhase(0);},false,'tonal',{'data-figure-start':true,'aria-pressed':!playing&&phase===0}),
-                action('End position',()=>{setPlaying(false);setPhase(1);},false,'tonal',{'data-figure-end':true,'aria-pressed':!playing&&phase===1}),
-                !reduced&&action(playing?'Pause animation':'Play animation',()=>setPlaying(v=>!v),false,'tonal',{'data-figure-play':true,'aria-pressed':playing})),
+                action('Start position',()=>{pause();setPhase(0);},false,'tonal',{'data-figure-start':true,'aria-pressed':!playing&&phase===0}),
+                action('End position',()=>{pause();setPhase(1);},false,'tonal',{'data-figure-end':true,'aria-pressed':!playing&&phase===1}),
+                !reduced&&action(playing?'Pause animation':'Play animation',togglePlayback,false,'tonal',{'data-figure-play':true,'aria-pressed':playing})),
             reduced&&h('p',{role:'status','data-figure-reduced-motion':true},'Reduced motion is enabled. Use the start and end positions.')));
 }
 function ExerciseFormReference({exercise,busy}){

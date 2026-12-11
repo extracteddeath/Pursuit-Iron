@@ -70,9 +70,9 @@ export function validFreestyleManualStock(exerciseId,binding,raw=binding?.invent
 export function validFreestyleIssuance(input){
     const f=input?.freestyle;
     const empty=Array.isArray(input?.exercises)&&input.exercises.length===0;
-    const progression=f?.progression,reconfirmed=f?.reconfirmedRoutine;
-    if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':progression?'inventory,kind,progression,schemaVersion':reconfirmed?'inventory,kind,reconfirmedRoutine,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
-        input.planRevision!=='freestyle-v1'||Object.keys(input).some(k=>!['workoutId','planRevision','issuedAt','exercises','freestyle','restTimerPolicy'].includes(k))||
+    const progression=f?.progression,reconfirmed=f?.reconfirmedRoutine,paired=f?.pairedRoutine;
+    if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':progression?'inventory,kind,progression,schemaVersion':reconfirmed?'inventory,kind,reconfirmedRoutine,schemaVersion':paired?'inventory,kind,pairedRoutine,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
+        input.planRevision!=='freestyle-v1'||Object.keys(input).some(k=>!['workoutId','planRevision','issuedAt','exercises','freestyle','restTimerPolicy',...(paired?['executionGroups']:[])].includes(k))||
         !Array.isArray(input.exercises)||!int(input.exercises.length,0,30)||!Array.isArray(f.inventory)||f.inventory.length!==input.exercises.length||empty&&!key(f.emptyGymId))
         return false;
     const slots=new Set(),gyms=new Set();
@@ -86,13 +86,16 @@ export function validFreestyleIssuance(input){
         const entry=e.identity.exerciseId.startsWith('custom:')?(validFreestyleCustomSnapshot(e.customCatalog,e.identity.exerciseId)?e.customCatalog.entry:null):EXERCISES.find(x=>x.id===e.identity.exerciseId);
         if(!entry||typeof entry.flags?.compound!=='boolean'||(!e.identity.exerciseId.startsWith('custom:')&&e.customCatalog!==undefined)||e.role!==(entry.flags.compound?'hypertrophy_compound':'hypertrophy_isolation') )return false;
         slots.add(e.identity.slotId);gyms.add(e.identity.gymId);
-        if(binding.manualStock&&(progression||!validFreestyleManualStock(e.identity.exerciseId,binding)))return false;
+        if(binding.manualStock&&(progression||paired||!validFreestyleManualStock(e.identity.exerciseId,binding)))return false;
         const stock=freestyleStockInventory(e.identity.exerciseId,binding.inventory);
         if(stock.status!=='inventory_ready'||stock.unit!==e.unit||
             e.targets.some(t=>!t||Object.keys(t).sort().join(',')!=='kind,load,owner,reps,restSeconds,rir,unit'||
                 t.kind!=='working'||t.owner!=='manual'||!validActual(t)||t.rir===null||t.unit!==e.unit||
                 !stock.loads.includes(loadHundredths(t.load))||!int(t.restSeconds,0,900)))return false;
     }
+    if(paired&&(empty||progression||reconfirmed||Object.keys(paired).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||
+        paired.accepted!==true||paired.policyVersion!=='freestyle-paired-routine-v1'||!key(paired.routineId)||!key(paired.saveOperationId)||!int(paired.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)||
+        !Array.isArray(input.executionGroups)||!int(input.executionGroups.length,1,15)||input.executionGroups.some(g=>!g||Object.keys(g).sort().join(',')!=='id,kind,optionIds,schedule'||g.kind!=='ordered_sequence'||g.schedule!==null)))return false;
     if(reconfirmed&&(!f.inventory.some(x=>x.manualStock)||empty||progression||Object.keys(reconfirmed).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||
         reconfirmed.accepted!==true||reconfirmed.policyVersion!=='freestyle-reconfirmed-routine-v1'||!key(reconfirmed.routineId)||!key(reconfirmed.saveOperationId)||!int(reconfirmed.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)))return false;
     if(progression){
@@ -443,7 +446,7 @@ export function reviewLiveSequence(state,q,catalog){
         return refuse('LIVE_SEQUENCE_REQUIRES_ORDINARY_SESSION');
     if(q.action==='remove'&&Object.keys(q).sort().join(',')==='action,slotId'){
         const group=state.executionGroups.find(g=>g.optionIds.includes(q.slotId));
-        if(!group||!state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||
+        if(!group||!(state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||state.issuance.freestyle?.pairedRoutine&&state.issuance.executionGroups?.some(g=>g.id===group.id&&g.kind==='ordered_sequence'))||
             group.rowIds.some(id=>state.rows.find(r=>r.id===id)?.status!=='pending')||state.timer?.executionGroupId===group.id)
             return refuse('LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
         return {status:'live_sequence_review',action:'remove',group:structuredClone(group)};

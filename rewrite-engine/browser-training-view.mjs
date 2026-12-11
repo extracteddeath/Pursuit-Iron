@@ -174,6 +174,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             (same?descriptions[0]:descriptions.map((v,i)=>'Set '+(i+1)+': '+v).join('; '))+(q.manualInventory?' · This workout only: '+q.manualInventory.loads.join(', ')+' '+q.manualInventory.unit:'');
     };
     const sourceEntry=sources.find(s=>s.workoutId===source);
+    const pairSummary=(groups,choices)=>groups?.length?h('div',{'data-freestyle-saved-pairs':true},h('strong',null,'Sequential pairs · ordinary rest'),h('ul',null,groups.map(g=>h('li',{key:g.id},g.optionIds.map(id=>{const q=choices.find(x=>x.slotId===id);return q?displayName(q.exerciseId)+' ('+q.targets.length+' sets)':id;}).join(' → '))))):null;
     return h(UiCard,{className:'wpb-rewrite-card wpb-freestyle-panel','data-freestyle-panel':true},
         h(UiSectionTitle,null,'Freestyle'),
         h('p',null,'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
@@ -181,6 +182,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             h('h3',{tabIndex:-1},'Review workout'),h('p',null,review.workingSets+' working sets · no scheduled session'),
             review.state.issuance.freestyle.reconfirmedRoutine&&h('p',{'data-freestyle-reconfirmed-routine':true},'Saved routine · confirmed loads for this workout only. All authored targets stay unchanged.'),
             review.request.emptyGymId?h('p',null,'Start the workout clock with no exercises. Add exercises as you train at '+(gyms.find(([id])=>id===review.request.emptyGymId)?.[1]??'the reviewed gym')+'.'):h('ul',null,review.request.choices.map(q=>h('li',{key:q.slotId},rowText(q)))),
+            pairSummary(review.state.issuance.executionGroups,review.request.choices),
             review.progression&&h('div',{'data-freestyle-progression-review':true},
                 h('h4',null,'Reviewed progression'),h('p',null,'Only this workout changes. Your saved routine remains unchanged. Extra sets are excluded.'),
                 review.progression.decisions.map(d=>h('div',{key:d.slotId,'data-freestyle-progression-slot':d.slotId,'data-progression-action':d.action},
@@ -195,7 +197,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             h('h3',{tabIndex:-1},routineReview.request.action==='save'?'Save routine?':'Remove routine?'),
             h('p',null,'Completed workouts and your training program stay unchanged.'),
             routineReview.event.routine&&h('div',null,h('strong',null,routineReview.event.routine.name),
-                h('ul',null,routineReview.event.routine.choices.map(q=>h('li',{key:q.slotId},rowText(q))))),
+                h('ul',null,routineReview.event.routine.choices.map(q=>h('li',{key:q.slotId},rowText(q)))),pairSummary(routineReview.event.routine.executionGroups,routineReview.event.routine.choices)),
             action('Confirm routine change',onRoutineAccept,busy,'primary',{'data-freestyle-confirm-routine':true}),
             action('Cancel routine change',onRoutineCancel,busy,'text')):
         h('div',null,
@@ -221,11 +223,12 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             h('h3',null,'Saved routines'),
             !routines.length&&h('p',null,'No saved routines yet. Save a completed Freestyle workout below.'),
             routines.map(r=>h('div',{key:r.routineId,className:'wpb-freestyle-routine','data-freestyle-routine':r.routineId},h('strong',null,r.name),
-                h(FreestyleRoutineStock,{routine:r,options,busy,onReview}),
+                r.executionGroups?.length?h('p',null,'Saved sequential pairs · registered stock required. Automatic paired progression is not yet available.'):h(FreestyleRoutineStock,{routine:r,options,busy,onReview}),
+                pairSummary(r.executionGroups,r.choices),
                 h('p',null,r.choices.length+' '+(r.choices.length===1?'exercise':'exercises')+' · '+r.choices.reduce((n,q)=>n+q.targets.length,0)+' sets'),
                 !r.choices.some(q=>options.some(o=>o.deferredStock&&['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>q[k]===o[k])))&&h('div',null,
                     action('Review routine workout',()=>onReview({routineId:r.routineId}),busy,'tonal',{'data-freestyle-reuse':r.routineId}),
-                    action('Review progression',()=>onReview({routineId:r.routineId,progression:true}),busy,'tonal',{'data-freestyle-progress-routine':r.routineId})),
+                    !r.executionGroups?.length&&action('Review progression',()=>onReview({routineId:r.routineId,progression:true}),busy,'tonal',{'data-freestyle-progress-routine':r.routineId})),
                 action('Remove routine',()=>onRoutineReview({action:'remove',routineId:r.routineId,saveOperationId:r.saveOperationId}),busy,'text',{'data-freestyle-remove':r.routineId}))),
             sources.length>0&&h('form',{'data-freestyle-save-form':true,onSubmit:e=>{e.preventDefault();if(sourceEntry&&routineName.trim())onRoutineReview({action:'save',sourceWorkoutId:sourceEntry.workoutId,sourceRevision:sourceEntry.revision,name:routineName.trim()});}},
                 h('h3',null,'Save a completed workout'),
@@ -1246,12 +1249,15 @@ function LiveRosterEditor({active,railRows,busy,onApply}){
 function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
     const [draft,setDraft]=useState(null),names=new Map(railRows.map(r=>[r.id,r.name]));
     const review=draft?.revision===active.revision?reviewLiveSequence(active,draft.choice,EXERCISES):null;
+    const reviewRef=useRef(null);
+    useEffect(()=>{if(review&&reviewRef.current){reviewRef.current.focus({preventScroll:true});reviewRef.current.scrollIntoView({block:'center',behavior:'instant'});}},[draft,active.revision]);
     return h('details',{'data-live-sequence-editor':true,...(scopeSlot?{open:true,'data-scoped-pair-editor':scopeSlot}:{})},h('summary',null,'Edit this workout’s exercise pairs'),
-        h('p',null,active.issuance.freestyle?'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. The pair applies to this workout only. Alternating supersets and saving paired routines are not supported yet.':'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
-        review?.status==='live_sequence_review'?h('div',{'data-live-sequence-review':true},
+        h('p',null,active.issuance.freestyle?'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Changes apply to this workout only. Completed sequential pairs can be saved with registered stock; alternating supersets are not supported yet.':'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
+        review?.status==='live_sequence_review'?h('div',{'data-live-sequence-review':true,ref:reviewRef,tabIndex:-1},
             h('p',null,(review.action==='add'?'Sequential pair: ':review.action==='add_superset'?'Alternating superset: ':'Unpair: ')+(review.optionIds??review.group.optionIds).map(id=>names.get(id)).join(' → ')),
+            !review.schedule&&review.action!=='remove'&&h('p',null,review.optionIds.map(id=>names.get(id)+' · '+active.rows.filter(r=>r.identity.slotId===id&&r.kind==='working').length+' working sets').join(' → ')+' · ordinary rest retained.'),
             review.schedule&&h('p',null,'Transition '+review.schedule.transitionSeconds+' s · recovery A '+review.schedule.recoverySecondsA+' s · recovery B '+review.schedule.recoverySecondsB+' s. Original working targets stay unchanged.'),
-            action('Apply sequential pair change',()=>onApply(draft.choice),busy,'primary'),
+            action('Apply sequential pair change',()=>onApply(draft.choice),busy,'primary',{'data-live-sequence-confirm':true}),
             action('Cancel sequential pair change',()=>setDraft(null),busy,'text')):
             railRows.filter(r=>!scopeSlot||scopeSlot===r.id).map(r=>{
                 const group=active.executionGroups.find(g=>g.optionIds.includes(r.id));

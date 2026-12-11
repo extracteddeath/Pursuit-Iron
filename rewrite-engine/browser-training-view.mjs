@@ -8,6 +8,7 @@ import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,prepareCalendarFile,scheduleMode} from './training-calendar.mjs';
+import {verifyEncryptedWorkspaceBackup} from './workspace-backup.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {bodyweightBandsStarterAudit,bodyweightBandsMovementMode} from './bodyweight-bands-starter.mjs';
@@ -2968,7 +2969,21 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
     const originalExact=original?.summary?.revision===revision,backupExact=exported?.summary?.revision===revision;
     const resetReview=()=>{setReview(null);setSafety(null);setOffered(false);setSaved(false);};
     const exact=review?.proposal.currentRevision===revision;
-    const selectedFileRead=useRef(0);
+    const selectedFileRead=useRef(0),verificationGeneration=useRef(0);
+    const [verification,setVerification]=useState(null),[verifying,setVerifying]=useState(false);
+    const clearVerification=()=>{verificationGeneration.current++;setVerification(null);setVerifying(false);};
+    useEffect(()=>()=>{selectedFileRead.current++;verificationGeneration.current++;},[]);
+    const verifySelected=async()=>{
+        if(locked||verifying||!backup||!validPassword(restorePassword))return;
+        const request=++verificationGeneration.current;
+        setVerification(null);setVerifying(true);
+        try{
+            const result=await verifyEncryptedWorkspaceBackup(backup,restorePassword);
+            if(request===verificationGeneration.current)setVerification(result);
+        }catch{
+            if(request===verificationGeneration.current)setVerification({status:'backup_unresolved'});
+        }finally{if(request===verificationGeneration.current)setVerifying(false);}
+    };
     const safetyExact=safety?.summary.revision===revision;
     const validPassword=s=>s.length>=12&&s.length<=1024;
     const pass=(title,value,set,disabled=locked)=>h('label',null,title,h(UiField,{type:'password',value,disabled,autoComplete:'new-password',maxLength:1024,onChange:e=>set(e.target.value)}));
@@ -3004,7 +3019,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
             h('p',null,'Restore replaces this workspace rather than merging it. A verified replacement-engine backup from another device can be adopted only before this device has saved training or settings. Original migrated archives remain read-only.'),
             h('label',null,'Encrypted backup file',h(UiField,{type:'file',accept:'.json,application/json',disabled:locked,onChange:async e=>{
                 const readId=++selectedFileRead.current;
-                const file=e.target.files?.[0];resetReview();setBackup('');setRestorePassword('');setFileError('');
+                const file=e.target.files?.[0];clearVerification();resetReview();setBackup('');setRestorePassword('');setFileError('');
                 if(!file)return;
                 if(file.size>45*1024*1024){setFileError('Backup exceeds supported file size.');return;}
                 try{
@@ -3016,10 +3031,20 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
             }})),
             fileError&&h('p',{role:'status'},fileError),
             backup&&h('p',null,'Encrypted file loaded locally.'),
-            pass('Passphrase for selected file',restorePassword,v=>{setRestorePassword(v);resetReview();}),
+            pass('Passphrase for selected file',restorePassword,v=>{clearVerification();setRestorePassword(v);resetReview();}),
+            h('p',{className:'wpb-rewrite-support'},'Check that a saved encrypted backup opens and passes integrity checks before relying on it. Verification does not restore data or confirm that this device is eligible to replace its workspace.'),
+            action(verifying?'Verifying backup…':'Verify backup without restoring',verifySelected,locked||verifying||!backup||!validPassword(restorePassword),'tonal'),
+            verification&&h('div',{'data-backup-verification':verification.status,role:'status'},
+                verification.status==='encrypted_backup_verified'?
+                    h('div',null,h('strong',null,'Backup verified. Nothing was restored.'),
+                        h(BackupSummary,{summary:verification.summary}),
+                        verification.unmatchedReceipts>0&&h('p',null,verification.unmatchedReceipts+' reference-only receipts without verified workout replay.'),
+                        h('p',null,'Keep the file and passphrase separately. A restore still requires its own review and safety copy.')):
+                    h('p',null,'Could not verify this backup. Check the file and passphrase. Nothing was restored.')),
+
             action('Review restore',()=>{resetReview();return run(()=>session.reviewRestore({workspaceRevision:revision,backup,password:restorePassword}),result=>{
                 if(result.status==='workspace_restore_review')setReview(result);
-            });},locked||!backup||!validPassword(restorePassword)),
+            });},locked||verifying||!backup||!validPassword(restorePassword)),
             review&&!exact&&h('p',null,'Workspace changed. Review the restore again.'),
             exact&&h('div',{'data-restore-review':true},
                 h('h4',null,'Current workspace'),h(BackupSummary,{summary:review.proposal.before}),
@@ -3037,10 +3062,10 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
                     backup,password:restorePassword,safetyBackup:safety.backup,safetyPassword,fingerprint:review.approvalFingerprint,
                     accepted:true,safetySaved:saved}),result=>{
                     if(result.status==='workspace_restored'){
-                        resetReview();setBackup('');setRestorePassword('');setSafetyPassword('');setExported(null);onRestored();
+                        clearVerification();resetReview();setBackup('');setRestorePassword('');setSafetyPassword('');setExported(null);onRestored();
                     }else if(result.reason!=='RESTORE_PERSISTENCE_RESULT_UNKNOWN')resetReview();
                 }),locked||!safetyExact||!saved,'primary'),
-                action('Cancel restore review',()=>{resetReview();setRestorePassword('');setSafetyPassword('');},busy)))));
+                action('Cancel restore review',()=>{clearVerification();resetReview();setRestorePassword('');setSafetyPassword('');},busy)))));
 }
 function WorkoutAdvicePanel({review,busy,onAccept,onClose}){
     return h('div',{'data-workout-advice':true},

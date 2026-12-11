@@ -227,7 +227,7 @@ test('calendar file export supports explicit local time and optional display ale
     const startAlert=lines(await prepareCalendarFile(p,{...timed,alarmMinutes:0}));
     assert.equal(startAlert.filter(x=>x==='TRIGGER:PT0M').length,3);
     assert.ok(!(await prepareCalendarFile(p,{...timed,alarmMinutes:null})).bytes.includes('VALARM'));
-    for(const overrides of [{time:''},{time:'24:00'},{time:'10:60'},{time:'10:00\r\nATTACH:bad'},{durationMinutes:0},{alarmMinutes:5}]){
+    for(const overrides of [{time:''},{time:'24:00'},{time:'10:60'},{time:'10:00\r\nATTACH:bad'},{time:['10:00']},{time:{toString:()=> '10:00'}},{time:1000},{durationMinutes:0},{alarmMinutes:5}]){
         assert.equal((await prepareCalendarFile(p,{...timed,...overrides})).reason,'INVALID_CALENDAR_EXPORT_TIME');
     }
     assert.equal((await prepareCalendarFile(p,{...options,time:'10:00'})).reason,'ALL_DAY_EXPORT_HAS_TIMED_OPTIONS');
@@ -239,4 +239,30 @@ test('calendar file export supports explicit local time and optional display ale
     assert.ok(!onlyFuture.dates.includes('2026-10-26'));
     assert.deepEqual(p,original);
     console.log('M3E_TIMED_CALENDAR_EXPORT_SOURCE',JSON.stringify({allDay:true,explicitTime:true,floatingLocal:true,optionalAlert:true,privacy:true,stableIdentity:true,strictOnly:true,readOnly:true,invalidRefusal:true,dates:result.dates}));
+});
+
+
+test('calendar export retains event identity after rescheduling and excludes issued, completed and skipped work',async()=>{
+    const p=ready(),before=structuredClone(p),options={today:'2026-10-26',horizon:14,stampMs:Date.parse('2026-10-26T12:00:00Z')};
+    const eventMap=result=>new Map(result.bytes.replace(/\r\n /g,'').split('BEGIN:VEVENT\r\n').slice(1).map(event=>{
+        const lines=event.split('\r\n');return [lines.find(x=>x.startsWith('UID:')),lines.find(x=>x.startsWith('DTSTART'))];
+    }));
+    const initial=eventMap(await prepareCalendarFile(p,options));
+    const shifted=changeCalendar(p,{action:'shift_remaining',sessionId:p.calendar.entries[0].id,today:'2026-10-26',date:'2026-10-27'});
+    assert.equal(shifted.status,'calendar_ready');
+    const moved={...p,calendar:shifted.calendar};
+    const movedEvents=eventMap(await prepareCalendarFile(moved,{...options,mode:'timed',time:'23:45',durationMinutes:90,alarmMinutes:15}));
+    assert.deepEqual([...movedEvents.keys()],[...initial.keys()]);
+    assert.equal([...movedEvents.values()][0],'DTSTART:20261027T234500');
+    const progressed=structuredClone(moved);
+    progressed.weeks[0].status='issued';
+    Object.assign(progressed.calendar.entries[0],{status:'completed',workoutId:'completed-fixture'});
+    Object.assign(progressed.calendar.entries[1],{status:'issued',workoutId:'issued-fixture'});
+    Object.assign(progressed.calendar.entries[2],{status:'skipped',skipReason:'athlete_missed',resolvedOn:progressed.calendar.entries[2].date});
+    assert.equal(validateCalendar(progressed),true);
+    const remaining=await prepareCalendarFile(progressed,options);
+    assert.equal(remaining.status,'calendar_file_ready');
+    assert.deepEqual(remaining.dates,progressed.calendar.entries.slice(3).map(e=>e.date));
+    assert.deepEqual([...eventMap(remaining).keys()],[...initial.keys()].slice(3));
+    assert.deepEqual(p,before);
 });

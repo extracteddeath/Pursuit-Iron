@@ -10,6 +10,7 @@ export async function runFreestyleBrowserPilot(){
     const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
     const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
     const {nextWorkoutFocusRow}=await import('./pair-runtime.mjs');
+    const {bodyweightBandsMovementMode:priorMovementMode}=await import('./bodyweight-bands-starter.mjs');
     const check=(x,m)=>{if(!x)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const old=[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')],owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
@@ -2167,7 +2168,7 @@ export async function runFreestyleBrowserPilot(){
                 check(details,'named actual explanation');details.open=true;
                 const block=details.querySelector('[data-performance-reference]');
                 const nodes=[...(block?.querySelectorAll('[data-performance-reference-position]')??[])];
-                check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+' lb × '+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason');
+                check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+(priorMovementMode(EXERCISES.find(e=>e.id===source.exerciseId))==='external_load'?' lb nominal resistance × ':' lb × ')+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason '+JSON.stringify({exerciseId:source.exerciseId,reason:source.reason,expected:source.previous,actual:nodes.map(n=>n.textContent)}));
                 if(source.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')check(details.querySelector('[data-issuance-reason]').textContent==='Load decision: The set or rep prescription changed. Keep the verified weight while following the new targets.','plain-language changed prescription retains canonical reason');
                 if(source.slotId!==selected.slotId)details.open=false;
             }
@@ -2388,7 +2389,7 @@ export async function runFreestyleBrowserPilot(){
                 check(details,'named actual explanation');details.open=true;
                 const block=details.querySelector('[data-performance-reference]');
                 const nodes=[...(block?.querySelectorAll('[data-performance-reference-position]')??[])];
-                check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+' lb × '+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason');
+                check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+(priorMovementMode(EXERCISES.find(e=>e.id===source.exerciseId))==='external_load'?' lb nominal resistance × ':' lb × ')+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason '+JSON.stringify({exerciseId:source.exerciseId,reason:source.reason,expected:source.previous,actual:nodes.map(n=>n.textContent)}));
                 if(source.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')check(details.querySelector('[data-issuance-reason]').textContent==='Load decision: The set or rep prescription changed. Keep the verified weight while following the new targets.','plain-language changed prescription retains canonical reason');
                 if(source.slotId!==selected.slotId)details.open=false;
             }

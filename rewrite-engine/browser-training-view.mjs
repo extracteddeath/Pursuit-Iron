@@ -1660,9 +1660,15 @@ function recordValue(metric,value,unit){
 }
 // Recap images use only the exact previewed presentation projection. No history
 // lookup, network call, prescription calculation, storage write or inferred PR.
-function RecapImage({kind,title,subtitle,lines,disclosure,busy}){
-    const [prepared,setPrepared]=useState(null),[notice,setNotice]=useState('');
-    const signature=JSON.stringify([kind,title,subtitle,lines,disclosure]);
+function RecapImage({kind,title,subtitle,lines,disclosure,summaryLines,summaryDisclosure,busy}){
+    const [prepared,setPrepared]=useState(null),[notice,setNotice]=useState(''),[summaryOnly,setSummaryOnly]=useState(false),[sharing,setSharing]=useState(false);
+    const shareFlight=useRef(false);
+    // Summary mode is an explicit whitelist of verified totals, not a
+    // string-based redaction of exercise names, dates or load details.
+    const previewSubtitle=summaryOnly?'Activity summary':subtitle;
+    const previewLines=summaryOnly?summaryLines:lines;
+    const previewDisclosure=summaryOnly?summaryDisclosure:disclosure;
+    const signature=JSON.stringify([kind,title,previewSubtitle,previewLines,previewDisclosure]);
     const current=prepared?.signature===signature?prepared:null;
     const prepare=()=>{
         setPrepared(null);setNotice('');
@@ -1688,9 +1694,9 @@ function RecapImage({kind,title,subtitle,lines,disclosure,busy}){
             };
             const blocks=[{value:'PURSUIT IRON',size:30,weight:800,color:C.accentInk??C.accent,gap:30},
                 {value:title,size:62,weight:800,color:C.text,gap:24},
-                {value:subtitle,size:32,weight:500,color:C.muted,gap:45},
-                ...lines.map(value=>({value,size:38,weight:650,color:C.text,gap:22})),
-                {value:disclosure,size:27,weight:500,color:C.muted,gap:16}]
+                {value:previewSubtitle,size:32,weight:500,color:C.muted,gap:45},
+                ...previewLines.map(value=>({value,size:38,weight:650,color:C.text,gap:22})),
+                {value:previewDisclosure,size:27,weight:500,color:C.muted,gap:16}]
                 .map(b=>({...b,wrapped:wrap(b.value,b.size,b.weight)}));
             const H=Math.max(900,200+blocks.reduce((n,b)=>n+b.wrapped.length*Math.ceil(b.size*1.35)+b.gap,0));
             if(H>8192)throw Error('Image too tall');
@@ -1703,23 +1709,31 @@ function RecapImage({kind,title,subtitle,lines,disclosure,busy}){
             setPrepared({signature,url});
         }catch{setNotice('Could not prepare the image. No training data was changed.');}
     };
-    const filename='pursuit-iron-'+kind+'.png';
+    const filename='pursuit-iron-'+kind+(summaryOnly?'-summary':'')+'.png';
     let shareFile=null;
-    if(current&&typeof File==='function'&&typeof navigator.canShare==='function'){
+    if(current&&typeof File==='function'&&typeof navigator.canShare==='function'&&typeof navigator.share==='function'){
         try{const candidate=new File([Uint8Array.from(atob(current.url.split(',')[1]),c=>c.charCodeAt(0))],filename,{type:'image/png'});
             if(navigator.canShare({files:[candidate]}))shareFile=candidate;}catch{/* Download remains available. */}
     }
+    const share=()=>{
+        if(!shareFile||shareFlight.current)return;
+        shareFlight.current=true;setSharing(true);setNotice('');
+        const finish=()=>{shareFlight.current=false;setSharing(false);};
+        try{Promise.resolve(navigator.share({files:[shareFile]})).catch(e=>{if(e?.name!=='AbortError')setNotice('Sharing unavailable. Download the image instead.');}).finally(finish);}
+        catch{setNotice('Sharing unavailable. Download the image instead.');finish();}
+    };
     return h('details',{'data-rewrite-recap':kind},
         h('summary',null,kind==='weekly-recap'?'Share weekly recap':'Share workout recap'),
         h('p',{className:'wpb-rewrite-support'},'Review the exact information below before sharing. No notes, profile, gym identifiers or workout IDs are included. Nothing is uploaded automatically.'),
-        h('div',{'data-recap-preview':true},h('strong',null,title),h('p',null,subtitle),
-            h('ul',null,lines.map((line,i)=>h('li',{key:i,'data-recap-line':true},line))),h('p',null,disclosure)),
-        action('Prepare recap image',prepare,busy,'tonal',{'data-recap-prepare':true}),
+        h('label',null,h(UiField,{type:'checkbox',checked:summaryOnly,disabled:busy||sharing,'data-recap-summary-only':true,onChange:e=>{setSummaryOnly(e.target.checked);setPrepared(null);setNotice('');}}),'Summary only — hide dates, loads and exercise details'),
+        h('div',{'data-recap-preview':true,'data-recap-mode':summaryOnly?'summary':'detailed'},h('strong',null,title),h('p',null,previewSubtitle),
+            h('ul',null,previewLines.map((line,i)=>h('li',{key:i,'data-recap-line':true},line))),h('p',null,previewDisclosure)),
+        action('Prepare recap image',prepare,busy||sharing,'tonal',{'data-recap-prepare':true}),
         current&&h('div',{'data-recap-ready':true},
             h('img',{src:current.url,alt:'Prepared '+title+' image',style:{width:'100%',height:'auto',maxWidth:320}}),
             h(UiAction,{as:'a',variant:'primary',href:current.url,download:filename,'data-recap-download':true},'Download image'),
-            shareFile&&action('Share image',()=>{try{void navigator.share({files:[shareFile]}).catch(e=>{if(e.name!=='AbortError')setNotice('Sharing unavailable. Download the image instead.');});}catch{setNotice('Sharing unavailable. Download the image instead.');}},busy,'tonal'),
-            action('Discard image',()=>{setPrepared(null);setNotice('');},busy,'text',{'data-recap-discard':true})),
+            shareFile&&action(sharing?'Sharing…':'Share image',share,busy||sharing,'tonal',{'data-recap-share':true}),
+            action('Discard image',()=>{setPrepared(null);setNotice('');},busy||sharing,'text',{'data-recap-discard':true})),
         notice&&h('p',{role:'status'},notice));
 }
 function WorkoutRecapImage({workout,busy}){
@@ -1756,6 +1770,8 @@ function WorkoutRecapImage({workout,busy}){
         ...(!evidence?.records?.available?['Personal-record evidence unavailable.']:[]),
         ...(entries.length>display.length?[entries.length-display.length+' additional equipment groups not pictured; included in totals.']:[])];
     return h(RecapImage,{kind:'workout-recap',title:'Workout complete',subtitle:new Date(workout.finishedAt).toISOString().slice(0,10)+' UTC',lines,busy,
+        summaryLines:[rows.length+' working sets · '+total+' reps'],
+        summaryDisclosure:'Verified performed working sets only, including added working sets. Warm-ups and technique extensions excluded. Dates, loads, exercise names and records are hidden.',
         disclosure:'Verified recorded working sets, including added working sets. Separate equipment groups and units. Estimated 1RM uses the performance engine’s eligible actual sets of 1–10 reps (Epley; no RIR inflation); not a tested maximum or personal record by itself. Only separately listed verified record improvements use replayed earlier history. Warm-ups and technique extensions excluded.'});
 }
 function WorkoutCompletionSummary({performance,workoutId,busy,onHistory,onDismiss}){
@@ -1889,6 +1905,8 @@ function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume,onStrength
             w.incompleteDurations>0&&h('p',{className:'wpb-rewrite-support'},w.incompleteDurations+' workout timers have incomplete elapsed evidence; unmeasured time is excluded.'),
             action('View logged muscle volume',onVolume,busy,'tonal'),
             w.workouts>0&&h(RecapImage,{kind:'weekly-recap',title:'Training recap',subtitle:m.from+' – '+m.through+' · '+m.timeZone,busy,
+                summaryLines:[w.workouts+' completed '+(w.workouts===1?'workout':'workouts'),w.workingSets+' working sets · '+w.totalReps+' reps',m.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained'],
+                summaryDisclosure:(m.partial?'Partial verified history; older or unmatched activity excluded. ':'Available verified history. ')+'Working sets only. Dates, loads, exercise names and records are hidden.',
                 lines:[w.workouts+' completed '+(w.workouts===1?'workout':'workouts'),w.workingSets+' working sets · '+w.totalReps+' reps',...Object.entries(w.loadVolumeByUnit).filter(([,value])=>value>0).map(([unit,value])=>n(value)+' '+unit+' × reps'),Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m recorded timer',m.improvementCount+' improved metrics',m.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained',
                     ...(m.verifiedRecordCount>0?[m.verifiedRecordCount+' verified personal-record '+(m.verifiedRecordCount===1?'metric':'metrics')]:[]),
                     ...(m.withheldRecordCount>0?[m.withheldRecordCount+' record '+(m.withheldRecordCount===1?'claim':'claims')+' withheld: earlier history is incomplete.']:[])],

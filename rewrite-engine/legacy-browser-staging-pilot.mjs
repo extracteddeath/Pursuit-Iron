@@ -1098,6 +1098,25 @@ try{
                     await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1);
                     assert.equal(await page.$eval('[data-gallery-entry]',el=>el.dataset.galleryEntry),'PI-6RCM-C60F-ZR00-000E-JF50-4M');
                     await capture(page,route+'-offline-cold-gallery-search');
+                    // The new audited starter must also be independently
+                    // discoverable using actual cold cached modules.
+                    await page.click('[data-gallery-search]');
+                    await page.keyboard.down('Control');await page.keyboard.press('A');await page.keyboard.up('Control');
+                    await page.keyboard.press('Backspace');
+                    await page.type('[data-gallery-search]','Bodyweight & Bands');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1&&
+                        document.querySelector('[data-gallery-entry]')?.dataset.galleryEntry==='PI-6R32-C408-0000-000F-AJP0-H4');
+                    const bands=await page.$eval('[data-gallery-entry]',el=>({supported:el.dataset.gallerySupported==='true',
+                        title:el.querySelector('h3')?.textContent,use:!!el.querySelector('[data-gallery-use]'),
+                        disclosure:el.querySelector('[data-gallery-bodyweight-bands]')?.textContent,equipment:el.querySelector('[data-gallery-equipment]')?.textContent}));
+                    assert.equal(bands.title,'Bodyweight & Bands');assert.equal(bands.supported,true);assert.equal(bands.use,true);
+                    assert.ok(bands.disclosure.includes('secure band anchor')&&bands.disclosure.includes('load-bearing doorway')&&bands.disclosure.includes('nominal resistance'));
+                    assert.ok(bands.equipment.includes('Bands'));assert.equal(actual.filter(e=>e.supported==='true').length,9);
+                    await page.$eval('[data-gallery-bodyweight-bands]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                    await capture(page,route+'-offline-cold-gallery-bands');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline bands search and disclosure are read-only');
+                    console.log('M3E_OFFLINE_COLD_BANDS_STARTER',JSON.stringify({actual:true,chromiumOffline:true,serverBlocked:true,workerControlled:true,
+                        exactIdentity:true,supported:true,editableAffordance:true,physicalDisclosure:true,nominalResistance:true,immutableWorkspace:true,entries:12,supportedEntries:9}));
                     await page.$eval('[data-gallery-close]',el=>el.click());
                     await page.waitForFunction(()=>!document.querySelector('[data-program-gallery]'));
                     await navigate(page,'Home');await visible('[data-next-session]');

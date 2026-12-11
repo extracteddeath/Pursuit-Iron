@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {reviewPlanOperation,applyPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
 import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
@@ -31,6 +32,29 @@ async function created(){
 }
 const edit=(w,extra={})=>request(w,'optimize',{sourcePlanId:'p1',expectedPlanRevision:w.plans[0].revision,
     scopeWeekIds:w.plans[0].weeks.map(x=>x.id),...extra});
+test('canonical fingerprints preserve existing saved plans, key order and JSON escaping',async()=>{
+    // Independent reference for the bytes already used in persisted envelopes.
+    function original(value){
+        if(Array.isArray(value))return '['+value.map(original).join(',')+']';
+        if(value===null||typeof value!=='object')return JSON.stringify(value);
+        return '{'+Object.keys(value).filter(k=>value[k]!==undefined).sort((a,b)=>a<b?-1:a>b?1:0)
+            .map(k=>JSON.stringify(k)+':'+original(value[k])).join(',')+'}';
+    }
+    const controls=Array.from({length:32},(_,i)=>String.fromCharCode(i)).join('');
+    const keys=['2','10','__proto__','é','e\u0301','🏋️','\ud800','\udfff','\u2028\u2029','"\\',controls,''];
+    const record=Object.fromEntries(keys.map(k=>[k,k]));
+    const plan=await created();
+    for(const value of [plan,construction(),record,{v:undefined,n:null,flags:[true,false]},
+        [0,-0,1e-7,1e21,Number.MIN_VALUE,Number.MAX_VALUE],['a',,'b']]){
+        assert.equal(await fingerprint(value),createHash('sha256').update(original(value)).digest('hex'));
+    }
+    assert.equal(await fingerprint(record),await fingerprint(Object.fromEntries(Object.entries(record).reverse())));
+    const prior=await fingerprint(plan);
+    plan.revision++;
+    assert.notEqual(await fingerprint(plan),prior);
+    for(const invalid of [NaN,Infinity,-Infinity,1n,undefined,new Date(),new Map(),()=>0])
+        await assert.rejects(fingerprint([invalid]),/UNSUPPORTED_CANONICAL_VALUE/);
+});
 test('create uses exact reviewed executable bytes and leaves source workspace untouched',async()=>{
     const w=workspace(),before=structuredClone(w),r=await reviewPlanOperation(w,request(w));
     assert.equal(r.status,'operation_review',JSON.stringify(r));

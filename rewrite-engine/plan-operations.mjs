@@ -33,13 +33,25 @@ const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const fail=(reason,detail=null)=>({status:'operation_unresolved',reason,detail,proposal:null});
 const order=(a,b)=>a<b?-1:a>b?1:0;
+// Most keys and identifiers need no JSON escapes. Delegate control characters,
+// quotes, backslashes and UTF-16 surrogate handling to the native encoder.
+const quote=s=>/["\\\u0000-\u001f\ud800-\udfff]/.test(s)?JSON.stringify(s):'"'+s+'"';
 function canonical(v){
-    if(v===null||typeof v==='string'||typeof v==='boolean')return JSON.stringify(v);
-    if(typeof v==='number'&&Number.isFinite(v))return JSON.stringify(v);
+    if(typeof v==='string')return quote(v);
+    if(v===null||typeof v==='boolean'||Number.isFinite(v))return String(v);
     if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';
-    if(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype)
-        return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort(order)
-            .map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
+    if(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype){
+        // Object.keys always returns strings. The default sort uses the same
+        // UTF-16 ordering as order(), including for numeric-looking keys.
+        const keys=Object.keys(v).filter(k=>v[k]!==undefined).sort();
+        let text='{';
+        for(let i=0;i<keys.length;i++){
+            const k=keys[i];
+            if(i)text+=',';
+            text+=quote(k)+':'+canonical(v[k]);
+        }
+        return text+'}';
+    }
     throw new TypeError('UNSUPPORTED_CANONICAL_VALUE');
 }
 const same=(a,b)=>canonical(a)===canonical(b);

@@ -174,7 +174,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             (same?descriptions[0]:descriptions.map((v,i)=>'Set '+(i+1)+': '+v).join('; '))+(q.manualInventory?' · This workout only: '+q.manualInventory.loads.join(', ')+' '+q.manualInventory.unit:'');
     };
     const sourceEntry=sources.find(s=>s.workoutId===source);
-    const pairSummary=(groups,choices)=>groups?.length?h('div',{'data-freestyle-saved-pairs':true},h('strong',null,groups.some(g=>g.kind==='superset')?'Exercise pairs · alternating or sequential':'Sequential pairs · ordinary rest'),h('ul',null,groups.map(g=>h('li',{key:g.id},g.optionIds.map(id=>{const q=choices.find(x=>x.slotId===id);return q?displayName(q.exerciseId)+' ('+q.targets.length+' sets)':id;}).join(g.kind==='superset'?' ↔ ':' → '),g.kind==='superset'?' · alternate sets; '+g.schedule.transitionSeconds+'s transition; confirm both stations are available. Original recovery retained.':'')))):null;
+    const pairSummary=(groups,choices)=>groups?.length?h('div',{'data-freestyle-saved-pairs':true},h('strong',null,groups.every(g=>g.kind==='superset')?'Alternating supersets':groups.some(g=>g.kind==='superset')?'Exercise pairs · alternating and sequential':'Sequential pairs · ordinary rest'),h('ul',null,groups.map(g=>h('li',{key:g.id},g.optionIds.map(id=>{const q=choices.find(x=>x.slotId===id);return q?displayName(q.exerciseId)+' ('+q.targets.length+' sets)':id;}).join(g.kind==='superset'?' ↔ ':' → '),g.kind==='superset'?' · alternate sets; '+g.schedule.transitionSeconds+'s transition; confirm both stations are available. Original recovery retained.':'')))):null;
     return h(UiCard,{className:'wpb-rewrite-card wpb-freestyle-panel','data-freestyle-panel':true},
         h(UiSectionTitle,null,'Freestyle'),
         h('p',null,'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
@@ -1258,9 +1258,10 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
         review?.status==='live_sequence_review'?h('div',{'data-live-sequence-review':true,ref:reviewRef,tabIndex:-1},
             h('p',null,(review.action==='add'?'Sequential pair: ':review.action==='add_superset'?'Alternating superset: ':'Unpair: ')+(review.optionIds??review.group.optionIds).map(id=>names.get(id)).join(' → ')),
             !review.schedule&&review.action!=='remove'&&h('p',null,review.optionIds.map(id=>names.get(id)+' · '+active.rows.filter(r=>r.identity.slotId===id&&r.kind==='working').length+' working sets').join(' → ')+' · ordinary rest retained.'),
+            review.schedule&&h('p',{'data-superset-rounds':review.schedule.rounds},review.schedule.rounds+' rounds · '+review.schedule.rounds+' sets per exercise'),
             review.schedule&&h('p',null,active.issuance.freestyle?'Confirm both stations are available. Recovery uses actual completion times; 30s per set is an estimate only. ':null,'Transition '+review.schedule.transitionSeconds+' s · recovery A '+review.schedule.recoverySecondsA+' s · recovery B '+review.schedule.recoverySecondsB+' s. Original working targets stay unchanged.'),
-            action('Apply sequential pair change',()=>onApply(draft.choice),busy,'primary',{'data-live-sequence-confirm':true}),
-            action('Cancel sequential pair change',()=>setDraft(null),busy,'text')):
+            action(active.issuance.freestyle&&review.action==='add_superset'?'Apply alternating superset':'Apply sequential pair change',()=>onApply(draft.choice),busy,'primary',{'data-live-sequence-confirm':true}),
+            action(active.issuance.freestyle&&review.action==='add_superset'?'Cancel superset review':'Cancel sequential pair change',()=>setDraft(null),busy,'text')):
             railRows.filter(r=>!scopeSlot||scopeSlot===r.id).map(r=>{
                 const group=active.executionGroups.find(g=>g.optionIds.includes(r.id));
                 const add=reviewLiveSequence(active,{slotId:r.id,action:'add'},EXERCISES),remove=reviewLiveSequence(active,{slotId:r.id,action:'remove'},EXERCISES),superset=reviewLiveSequence(active,{slotId:r.id,action:'add_superset'},EXERCISES);

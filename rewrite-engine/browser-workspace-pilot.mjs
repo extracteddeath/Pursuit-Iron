@@ -6542,13 +6542,19 @@ export async function runBrowserAutoCoachPilot(){
                 resetFilter.dispatchEvent(new Event('change',{bubbles:true}));
                 await wait(()=>resetFilter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'restore verified currentFilter');
                 host.querySelector('[data-exercise-id="db_curl"]').click();
-                const scope=await wait(()=>host.querySelector('[data-library-performance-scope] option')&&host.querySelector('[data-library-performance-scope]'),'exercise equipment scopes');
+                const scope=await wait(()=>{
+                    const select=host.querySelector('[data-library-performance-scope]:not(:disabled)');
+                    return select&&[...select.options].some(o=>o.value===flexScope)&&select;
+                },'exercise equipment scopes');
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(scope,flexScope);
                 scope.dispatchEvent(new Event('change',{bubbles:true}));
-                await wait(()=>host.querySelector('[data-library-verified-records]'),'exact equipment records');
+                await wait(()=>host.querySelector('[data-library-performance-scope]:not(:disabled)')?.value===flexScope&&
+                    host.querySelector('[data-exercise-goal]')?.dataset.exerciseGoal===flexScope&&
+                    host.querySelector('[data-library-verified-records]'),'exact equipment records');
                 check(host.querySelector('[data-library-verified-records]').textContent.includes('Heaviest load')&&same(after,await store.read()),'exercise history is exact-scope and read only');
-                const goalForm=await wait(()=>host.querySelector('[data-exercise-goal] form'),'exact scope goal editor');
-                goalForm.elements.goalLoad.value='55';goalForm.requestSubmit();
+                // FormData omits disabled controls while a scope read is pending.
+                const goalLoad=await wait(()=>host.querySelector('[data-exercise-goal] input[name="goalLoad"]:not(:disabled)'),'exact scope goal editor');
+                goalLoad.value='55';goalLoad.form.requestSubmit();
                 await wait(()=>host.querySelector('[data-exercise-goal-review]'),'goal review');
                 check(same(after,await store.read()),'goal review is read only');
                 (await wait(()=>button('Confirm exercise goal'),'confirm exact goal')).click();

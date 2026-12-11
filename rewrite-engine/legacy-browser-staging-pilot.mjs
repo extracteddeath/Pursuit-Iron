@@ -835,6 +835,33 @@ try{
                         await page.click('[data-engine-extended-clear]');await page.waitForFunction(()=>!document.querySelector('[data-engine-extended-result]'));
                         assert.deepEqual(await snapshot(),releaseBefore,'clear extended results read-only');
                         console.log('M3E_ENGINE_EXTENDED_SELF_CHECK',JSON.stringify({actual:true,explicitOptIn:true,plates:true,actualSeparation:true,pendingFinishRefused:true,receiptReplay:true,revisionRefused:true,earnedIncrement:true,clear:true,readOnly:true,checks:6}));
+                        // Exercise both already-accepted local authorities while
+                        // Chromium actually has network disabled. This is
+                        // separate from installed-shell/device cold startup.
+                        await page.setOfflineMode(true);
+                        try{
+                            assert.equal(await page.evaluate(()=>navigator.onLine),false,'actual Chromium offline mode');
+                            await page.click('[data-engine-self-check]');
+                            await page.waitForSelector('[data-engine-self-check-result]');
+                            await page.click('[data-engine-extended-check]');
+                            await page.waitForSelector('[data-engine-extended-result]');
+                            const offlineChecks=await page.evaluate(()=>({
+                                basic:Array.from(document.querySelectorAll('[data-engine-self-check-id]'),el=>({id:el.dataset.engineSelfCheckId,pass:el.dataset.engineSelfCheckPass})),
+                                extended:Array.from(document.querySelectorAll('[data-engine-extended-check-id]'),el=>({id:el.dataset.engineExtendedCheckId,pass:el.dataset.engineExtendedPass}))
+                            }));
+                            assert.deepEqual(offlineChecks.basic,selfCheck);
+                            assert.deepEqual(offlineChecks.extended,extended);
+                            assert.deepEqual(await snapshot(),releaseBefore,'offline synthetic checks cannot change workspace');
+                            await page.$eval('[data-engine-self-check-result]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                            await capture(page,route+'-offline-local-self-check');
+                            await page.$eval('[data-engine-extended-result]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                            await capture(page,route+'-offline-extended-self-check');
+                            await page.click('[data-engine-self-check-clear]');
+                            await page.click('[data-engine-extended-clear]');
+                            await page.waitForFunction(()=>!document.querySelector('[data-engine-self-check-result]')&&!document.querySelector('[data-engine-extended-result]'));
+                            assert.deepEqual(await snapshot(),releaseBefore,'offline clear leaves workspace unchanged');
+                            console.log('M3E_ENGINE_OFFLINE_SELF_CHECK',JSON.stringify({actual:true,chromiumOffline:true,allTwelve:true,identicalResults:true,clear:true,immutableWorkspace:true,checks:12}));
+                        }finally{await page.setOfflineMode(false);}
                         const releaseInfo=await page.waitForSelector('[data-rewrite-release-information]');
                         const currentNotes=await page.$eval('[data-rewrite-current-highlights]',el=>({count:el.children.length,disclaimer:el.previousElementSibling.textContent}));
                         assert.equal(currentNotes.count,4);assert.ok(currentNotes.disclaimer.includes('not a production release announcement'));

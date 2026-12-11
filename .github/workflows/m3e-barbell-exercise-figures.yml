@@ -35,6 +35,13 @@ jobs:
           node scripts/finalize-release.mjs
           node rewrite-engine/legacy-browser-staging-pilot.mjs 2>&1 | tee "$RUNNER_TEMP/barbell-figures.log"
           grep 'M3E_BARBELL_EXERCISE_ILLUSTRATION' "$RUNNER_TEMP/barbell-figures.log"
+      - name: Prepare endpoint image review
+        run: |
+          cd "$RUNNER_TEMP/barbell-figures"
+          montage exercise-barbell_bench-{start,end}.png exercise-back_squat-{start,end}.png -thumbnail 310x670 -tile 2x2 -geometry +2+2 -quality 85 endpoints.jpg
+          echo "BARBELL_ENDPOINT_REVIEW_BEGIN"
+          base64 endpoints.jpg
+          echo "BARBELL_ENDPOINT_REVIEW_END"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

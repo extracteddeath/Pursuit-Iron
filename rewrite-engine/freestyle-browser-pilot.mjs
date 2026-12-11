@@ -369,7 +369,9 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         await wait(()=>Number(workoutFigure.dataset.figurePhase)>0&&Number(workoutFigure.dataset.figurePhase)<1,'actual workout animation');
         formReference.open=false;await wait(()=>!formReference.querySelector('[data-exercise-illustration]'),'closed disclosure unmounts playback');
         formReference.open=true;await wait(()=>formReference.querySelector('[data-figure-toggle]'),'reopen clean figure control');
-        check(!formReference.querySelector('svg')&&same(started,await store.read()),'reopened form does not autoplay or mutate workout');
+        check(formReference.querySelector('[data-figure-toggle]').getAttribute('aria-expanded')==='false'&&
+            !formReference.querySelector('[data-figure-panel],[data-figure-motion],[data-figure-play]')&&
+            formReference.querySelector('[data-exercise-form-link]')&&same(started,await store.read()),'reopened form does not autoplay or mutate workout');
 
         (await wait(()=>[...workoutInfo.querySelectorAll('button')].find(b=>b.textContent==='Close exercise info'&&!b.disabled),'close original info')).click();
         await wait(()=>!host.querySelector('[data-workout-exercise-info]'),'return to original logger');await idle();

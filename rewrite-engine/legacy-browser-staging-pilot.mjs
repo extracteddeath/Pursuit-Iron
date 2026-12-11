@@ -2496,12 +2496,12 @@ try{
         if(screenshotDir)await page.exposeFunction('captureVerifiedOverview',name=>capture(page,name).then(()=>true));
         const featureMarkers=new Map();
         page.on('console',message=>{
-            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE) (.+)$/.exec(line);
+            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE) (.+)$/.exec(line);
             if(match){featureMarkers.set(match[1],JSON.parse(match[2]));console.log(line);}
         });
         const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
         for(const [marker,fields] of Object.entries({M3E_WORKOUT_RECAP_IMAGE:['actual','exactRows','png','discard','readOnly'],
-            M3E_WEEKLY_RECAP_IMAGE:['actual','exactTotals','png','discard','readOnly'],M3E_EXERCISE_FORM_REFERENCE:['actual','exactCatalog','explicitExternal','readOnly']})){
+            M3E_WEEKLY_RECAP_IMAGE:['actual','exactTotals','png','discard','readOnly'],M3E_WORKOUT_RECAP_PRIVACY:['actual','exactSummary','hiddenDetails','actualPng','staleImageInvalidated','defaultRetained','immutable'],M3E_WEEKLY_RECAP_PRIVACY_SHARE:['actual','exactSummary','actualPng','staleImageInvalidated','explicitOnly','exactShareBytes','singleFlight','cancel','failureFallback','unsupportedFallback','defaultRetained','immutable','simulatedShare'],M3E_EXERCISE_FORM_REFERENCE:['actual','exactCatalog','explicitExternal','readOnly']})){
             for(const field of fields)assert.equal(featureMarkers.get(marker)?.[field],true,marker+' '+field);
         }
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);

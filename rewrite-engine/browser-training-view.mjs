@@ -2758,9 +2758,17 @@ function ReleaseInformation({busy}){
                 return h('li',{key:i},h('strong',null,title),detail&&h('p',null,detail));
             }))));
 }
+const backupSummaryLabels={revision:'Workspace revision',plans:'Saved plans',weeks:'Program weeks',finishedWorkouts:'Verified completed workouts',
+    receipts:'Progression receipts',notes:'Saved notes',injuryReports:'Injury reports',activeInjuries:'Active injuries',legacyInjuryImports:'Original injury imports',
+    legacyGymImported:'Original gyms imported',stagedLegacySources:'Original programs and cycles reviewed',savedFreestyleRoutines:'Saved freestyle routines',
+    otherStoredHistoryRecords:'Other stored history records (not verified workouts)',originalArchivePresent:'Original archive included',
+    originalHistoryRecords:'Original history records (reference only)',originalHistorySavedSource:'Original history with saved source',
+    originalHistoryDeletedOrUnknownSource:'Original history with deleted or unknown source',originalHistoryAmbiguousSource:'Original history with ambiguous source',
+    originalArchivedDrafts:'Archived original drafts',originalArchivedCycles:'Archived original cycles',bodyMeasurements:'Body measurements',
+    bodyWeightMeasurements:'Body weight measurements',profileConfigured:'Training profile configured',injuryAdjustments:'Injury adjustments',gyms:'Saved gyms',activeWorkout:'Active workout'};
 function BackupSummary({summary}){
-    return h('dl',null,Object.entries(summary).map(([key,value])=>h('div',{key},
-        h('dt',null,label(key)),h('dd',null,typeof value==='boolean'?(value?'Yes':'No'):String(value)))));
+    return h('dl',null,Object.entries(summary).map(([key,value])=>h('div',{key,'data-backup-summary-field':key},
+        h('dt',null,backupSummaryLabels[key]??label(key)),h('dd',null,typeof value==='boolean'?(value?'Yes':'No'):String(value)))));
 }
 // Each previously unrecorded prescription choice must be supplied explicitly.
 // This draft is not a compiled plan and cannot assign an unsupported ID.
@@ -2985,6 +2993,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
         }finally{if(request===verificationGeneration.current)setVerifying(false);}
     };
     const safetyExact=safety?.summary.revision===revision;
+    const preparedCopyMatches=verification?.status==='encrypted_backup_verified'&&backupExact&&backup===exported.backup;
     const validPassword=s=>s.length>=12&&s.length<=1024;
     const pass=(title,value,set,disabled=locked)=>h('label',null,title,h(UiField,{type:'password',value,disabled,autoComplete:'new-password',maxLength:1024,onChange:e=>set(e.target.value)}));
     return h('div',{'data-workspace-backup':true},
@@ -3038,6 +3047,8 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
                 verification.status==='encrypted_backup_verified'?
                     h('div',null,h('strong',null,'Backup verified. Nothing was restored.'),
                         h(BackupSummary,{summary:verification.summary}),
+                        preparedCopyMatches&&h('p',{'data-backup-copy-match':true},'This file exactly matches the encrypted snapshot prepared here for the current workspace revision.'),
+                        verification.summary.originalArchivePresent&&h('p',null,'Original archived history is preserved for reference; it is not counted as verified completed workouts or used to authorize progression.'),
                         verification.unmatchedReceipts>0&&h('p',null,verification.unmatchedReceipts+' reference-only receipts without verified workout replay.'),
                         h('p',null,'Keep the file and passphrase separately. A restore still requires its own review and safety copy.')):
                     h('p',null,'Could not verify this backup. Check the file and passphrase. Nothing was restored.')),

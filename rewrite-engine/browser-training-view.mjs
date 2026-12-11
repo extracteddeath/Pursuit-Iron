@@ -617,6 +617,16 @@ function ExerciseFormReference({exercise,busy}){
             h(Play,{size:18,'aria-hidden':true}),pinned?'Watch form video':'Find form videos'),
         !exercise.custom&&CURL_FIGURES[reference.id]&&h(CurlFigure,{key:reference.id,reference}));
 }
+// The nested disclosure owns the lifetime of the form illustration.
+// Closing it destroys playback state and stops animation, even if the
+// surrounding workout information dialog stays open.
+function WorkoutFormReference({exercise,busy}){
+    const [open,setOpen]=useState(false);
+    return h('details',{'data-workout-form-reference':exercise.id,onToggle:e=>{
+        if(e.target===e.currentTarget)setOpen(e.currentTarget.open);
+    }},h('summary',null,'Form reference'),
+        open&&h(ExerciseFormReference,{key:exercise.id,exercise,busy}));
+}
 function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy,requestedDetail,noteDashboard,onLoadNotes,onSaveNote,setups,setupReview,onReviewSetup,onAcceptSetup,onCancelSetup}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
@@ -1029,9 +1039,7 @@ function WorkoutExerciseHeading({name,issued,active,slotId,busy,onHistory,onEqui
                 // Keep form help inside the incumbent information dialog,
                 // not the set table or toolbar. Only exact canonical IDs
                 // may use built-in illustrations; no custom variant inference.
-                catalog&&!issued?.customCatalog&&h('details',{'data-workout-form-reference':catalog.id},
-                    h('summary',null,'Form reference'),
-                    h(ExerciseFormReference,{key:catalog.id,exercise:catalog,busy})),
+                catalog&&!issued?.customCatalog&&h(WorkoutFormReference,{key:catalog.id,exercise:catalog,busy}),
                 onEquipment&&action('Switch equipment',()=>{close();onEquipment();},busy,'tonal'),
                 action('Close exercise info',close,busy,'text'))),
         skipReview&&h(SessionChoiceDialog,{title:'Skip this exercise for today?',onClose:close},

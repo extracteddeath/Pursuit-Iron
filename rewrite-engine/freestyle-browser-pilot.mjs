@@ -2342,7 +2342,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             bands:{inventory:{kind:'exact',unit:'lb',loads:[10,20,30]},load:20,label:'Synthetic measured resistance'}
         };
         const stockByExercise=new Map();
-        for(const exerciseId of new Set(hybridPlan.weeks.slice(0,2).flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))){
+        for(const exerciseId of new Set(hybridPlan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))){
             const ex=EXERCISES.find(e=>e.id===exerciseId);
             check(ex&&!ex.flags.bodyweight,'exact loaded Hybrid movement '+exerciseId);
             const req=[ex.equipment,...(ex.equipmentAlternatives??[])].find(req=>Array.isArray(req)&&req.every(k=>hybridPlan.preferences.equipment.includes(k))&&req.some(k=>Object.hasOwn(stockSpecs,k)));
@@ -2441,14 +2441,15 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         // Actual next-week continuity: the two early strength anchors and
         // the first later hypertrophy session must use the completed exact
         // same-day, same-equipment receipts, never another day's similar lift.
-        const secondHybridWeek=hybridPlan.weeks[1],hybridProgressDays=[];
-        for(const [index,expectedSession] of secondHybridWeek.sessions.entries()){
+        async function completeHybridWeek(weekIndex){
+        const week=hybridPlan.weeks[weekIndex],days=[];
+        for(const [index,expectedSession] of week.sessions.entries()){
             elapsed+=86400000;
             unmount();store.close();await open();await session.select(hybridPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
             const before=await store.read(),sc=await session.read();
-            check(sc.status==='training_screen_ready'&&sc.selectedPlanId===hybridPlan.id&&sc.view.nextSession.weekId===secondHybridWeek.id&&sc.view.nextSession.session.dayId===expectedSession.dayId,'exact week-two Hybrid scheduled day '+index);
-            const previousBySlot=new Map(hybridExecuted.coachingReceipts.filter(r=>r.planId===hybridPlan.id&&r.weekId===hybridWeek.id&&r.dayId===expectedSession.dayId&&r.identity.gymId===hybridGymId).map(r=>[r.identity.slotId,r]));
-            const matching=e=>{const p=previousBySlot.get(e.slotId);return p?.identity.exerciseId===e.exerciseId?p:null;};
+            check(sc.status==='training_screen_ready'&&sc.selectedPlanId===hybridPlan.id&&sc.view.nextSession.weekId===week.id&&sc.view.nextSession.session.dayId===expectedSession.dayId,'exact repeat-week Hybrid scheduled day '+index);
+            const previousBySlot=new Map(before.coachingReceipts.filter(r=>r.planId===hybridPlan.id&&r.dayId===expectedSession.dayId&&r.identity.gymId===hybridGymId&&r.identity.attachmentId==='none'&&r.completed&&r.verified).sort((a,b)=>a.completedAt-b.completedAt).map(r=>[JSON.stringify([r.identity.slotId,r.identity.exerciseId,r.identity.equipmentInstanceId]),r]));
+            const matching=e=>previousBySlot.get(JSON.stringify([e.slotId,e.exerciseId,'hybrid-'+e.exerciseId]));
             const calibrations=expectedSession.exercises.filter(e=>!matching(e)).map(e=>({slotId:e.slotId,load:stockByExercise.get(e.exerciseId).load,...(e.prescription.strengthScheme?{kind:'initial_top_set'}:{})}));
             const reviewed=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations});
             check(reviewed.status==='workout_start_review'&&same(before,await store.read()),'actual next-week reviewed continuation '+index+' '+JSON.stringify(reviewed).slice(0,9000));
@@ -2456,7 +2457,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             for(const e of expectedSession.exercises){
                 const prior=matching(e),decision=reviewed.reviews.find(r=>r.slotId===e.slotId);
                 const issued=reviewed.issuance.exercises.find(r=>r.identity.slotId===e.slotId);
-                check(decision&&issued&&issued.identity.gymId===hybridGymId&&issued.identity.equipmentInstanceId==='hybrid-'+e.exerciseId,'exact continuation physical scope');
+                check(decision&&issued&&issued.identity.gymId===hybridGymId&&issued.identity.equipmentInstanceId==='hybrid-'+e.exerciseId&&issued.identity.attachmentId==='none','exact continuation physical scope');
                 const working=reviewed.rows.filter(r=>r.identity.slotId===e.slotId&&r.kind==='working');
                 const stock=resolveHybridInventory(stockByExercise.get(e.exerciseId).inventory);
                 check(working.length===e.sets&&working.every(r=>r.target.unit==='lb'&&stock.loads.includes(Math.round(r.target.load*100))),'exact saved working dose and registered loads');
@@ -2471,12 +2472,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const anchorId=index===0?'barbell_bench':index===1?'back_squat':null;
             if(anchorId)check(references.some(r=>r.exerciseId===anchorId&&r.role==='primary_strength'&&r.previous.length===3&&r.current.length===3),'actual repeated strength anchor with exact three prior/current working sets');
             else check(references.some(r=>['hypertrophy_compound','hypertrophy_isolation'].includes(r.role)),'actual repeated later hypertrophy source');
-            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'week-two mounted review')).click();
-            await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'week-two mounted physical scope');await idle();
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'repeat-week mounted review')).click();
+            await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'repeat-week mounted physical scope');await idle();
             const form=host.querySelector('[data-start-equipment-slot]').closest('form');
             for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
             form.requestSubmit();
-            const start=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'week-two actual reviewed issuance');await idle();
+            const start=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'repeat-week actual reviewed issuance');await idle();
             check(same([...host.querySelectorAll('[data-preview-row]')].map(n=>n.dataset.previewRow),reviewed.rows.map(r=>r.id))&&same(before,await store.read()),'independent mounted review exact identities and no writes');
             const selected=anchorId?references.find(r=>r.exerciseId===anchorId):references.find(r=>r.role==='hypertrophy_isolation')??references[0];
             for(const source of references){
@@ -2484,32 +2485,57 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 check(details,'named actual explanation');details.open=true;
                 const block=details.querySelector('[data-performance-reference]');
                 const nodes=[...(block?.querySelectorAll('[data-performance-reference-position]')??[])];
-                check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+(priorMovementMode(EXERCISES.find(e=>e.id===source.exerciseId))==='external_load'?' lb nominal resistance × ':' lb × ')+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason '+JSON.stringify({exerciseId:source.exerciseId,reason:source.reason,expected:source.previous,actual:nodes.map(n=>n.textContent)}));
+                check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>{
+                    const p=source.previous[i],name=p.strengthSetKind==='top'?'Top set':p.strengthSetKind==='backoff'?'Back-off set '+p.position:'Set '+p.position;
+                    return Number(n.dataset.performanceReferencePosition)===p.position&&n.textContent===name+' · '+p.load+(priorMovementMode(EXERCISES.find(e=>e.id===source.exerciseId))==='external_load'?' lb nominal resistance × ':' lb × ')+p.reps+(p.rir===null?'':' @ '+p.rir+' RIR');
+                })&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason '+JSON.stringify({exerciseId:source.exerciseId,reason:source.reason,expected:source.previous,actual:nodes.map(n=>n.textContent)}));
                 verifyChangedPrescription(details,source);
                 if(source.slotId!==selected.slotId)details.open=false;
             }
             host.querySelector('[data-prescription-explanation="'+selected.slotId+'"]').scrollIntoView({block:'start',behavior:'instant'});
-            await capture('program-gallery-hybrid-week2-day-'+(index+1)+'-prior-actuals');
-            start.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'actual week-two Hybrid logger');await idle();
+            await capture('program-gallery-hybrid-week'+(weekIndex+1)+'-day-'+(index+1)+'-prior-actuals');
+            start.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'actual repeat-week Hybrid logger');await idle();
             const active=(await store.read()).activeWorkout;
-            check(active.issuance.weekId===secondHybridWeek.id&&active.issuance.dayId===expectedSession.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),reviewed.rows.map(r=>({id:r.id,target:r.target,identity:r.identity}))),'actual issued reviewed repeat rows');
+            check(active.issuance.weekId===week.id&&active.issuance.dayId===expectedSession.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),reviewed.rows.map(r=>({id:r.id,target:r.target,identity:r.identity}))),'actual issued reviewed repeat rows');
             for(let i=0;i<active.rows.length;i++){
                 const row=nextWorkoutFocusRow((await store.read()).activeWorkout);
                 const saved=await logOne(300000,{reps:row.target.reps,rir:row.target.rir});
-                if(index===1&&i===0){unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'week-two active cold replay');await idle();check(same(saved,await store.read()),'exact cold active repeat');}
+                if(index===1&&i===0){unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'repeat-week active cold replay');await idle();check(same(saved,await store.read()),'exact cold active repeat');}
             }
             const done=await finish(),snapshot=done.finishedWorkouts.find(w=>w.workoutId===active.workoutId),receipts=done.coachingReceipts.filter(r=>r.workoutId===active.workoutId);
             const replay=restoreHybridWorkout(snapshot),derived=deriveHybridReceipts(replay.state);
             check(snapshot&&snapshot.rows.every(r=>r.status==='performed'&&['load','reps','rir','unit'].every(k=>r.actual[k]===r.issuedTarget[k]))&&replay.status==='session_ready'&&same(replay.state,snapshot)&&derived.status==='receipts_ready'&&same(derived.receipts,receipts)&&same(derived.warmupReceipts,(done.warmupReceipts??[]).filter(r=>r.workoutId===active.workoutId)),'exact completed repeated working and warmup receipts');
             check(same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts)&&same(done.coachingReceipts.filter(r=>r.workoutId!==active.workoutId),before.coachingReceipts)&&same(done.gymRegistry,hybridExecuted.gymRegistry)&&same(done.plans.find(p=>p.id===hybridPlan.id).weeks.map(w=>w.sessions),hybridPlan.weeks.map(w=>w.sessions)),'immutable prior actuals and saved prescriptions after repeat');
-            hybridProgressDays.push({dayId:expectedSession.dayId,workingSets:receipts.reduce((n,r)=>n+r.sets.length,0),receiptCount:receipts.length,calibrations:calibrations.length,references,anchor:anchorId});
+            await click('[data-workout-completion-history]');await idle();
+            const history=await wait(()=>host.querySelector('[data-history-workout="'+active.workoutId+'"]'),'actual Hybrid History');
+            check(history.querySelectorAll('[data-history-row]').length===snapshot.rows.length,'complete original Hybrid History rows');
+            if(index===0){history.querySelector('[data-history-recorded-rows]').open=true;history.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-hybrid-week'+(weekIndex+1)+'-history');}
+            days.push({dayId:expectedSession.dayId,workingSets:receipts.reduce((n,r)=>n+r.sets.length,0),receiptCount:receipts.length,calibrations:calibrations.length,references,anchor:anchorId});
         }
+        return days;
+        }
+        const hybridProgressDays=await completeHybridWeek(1);
         const hybridRepeated=await store.read();
         check(hybridRepeated.finishedWorkouts.length===hybridExecuted.finishedWorkouts.length+5&&same(hybridRepeated.finishedWorkouts.slice(0,hybridExecuted.finishedWorkouts.length),hybridExecuted.finishedWorkouts)&&hybridExecuted.plans.filter(p=>p.id!==hybridPlan.id).every(p=>same(p,hybridRepeated.plans.find(q=>q.id===p.id))),'five further actual workouts and every other plan immutable');
         unmount();store.close();await open();mount();await idle();check(same(hybridRepeated,await store.read()),'actual repeat cold replay');
         const nextHybrid=await session.read();
         check(hybridProgressDays.reduce((sum,day)=>sum+day.workingSets,0)===hybridTotals[1]&&nextHybrid.view.nextSession.weekId===hybridPlan.weeks[2].id&&nextHybrid.view.nextSession.session.dayId==='d1','complete second Hybrid week and exact next scheduled day');
         const hybridProgressionEvidence={actual:true,exactSameDay:true,exactPhysicalScope:true,knownReceipts:true,newSlotIsolation:true,earlyStrength:true,lateHypertrophy:true,priorActualDisclosure:true,priorPrescriptionDisclosure:true,canonicalMountedReview:true,readOnly:true,exactIssuance:true,actualCompletion:true,exactReceipts:true,immutablePredecessors:true,coldActiveReplay:true,coldReplay:true,workouts:5,days:hybridProgressDays};
+        const finalHybridDays=[...await completeHybridWeek(2),...await completeHybridWeek(3)];
+        const hybridFinal=await store.read(),completedHybrid=hybridFinal.plans.find(p=>p.id===hybridPlan.id);
+        const {calendarToday:hybridCalendar}=await import('./training-calendar.mjs');
+        const hybridReceipts=hybridFinal.coachingReceipts.filter(r=>r.planId===hybridPlan.id),hybridActuals=hybridFinal.finishedWorkouts.filter(w=>w.issuance.planId===hybridPlan.id);
+        check(finalHybridDays.length===10&&finalHybridDays.reduce((n,d)=>n+d.workingSets,0)===185&&hybridActuals.length===20&&
+            hybridReceipts.reduce((n,r)=>n+r.sets.length,0)===349&&completedHybrid.weeks.every(w=>w.status==='completed')&&
+            same(completedHybrid.weeks.map(w=>w.sessions),hybridPlan.weeks.map(w=>w.sessions))&&same(completedHybrid.constructionRecipe,hybridPlan.constructionRecipe)&&
+            same(hybridFinal.finishedWorkouts.slice(0,hybridRepeated.finishedWorkouts.length),hybridRepeated.finishedWorkouts)&&
+            same(hybridFinal.coachingReceipts.slice(0,hybridRepeated.coachingReceipts.length),hybridRepeated.coachingReceipts)&&
+            hybridRepeated.plans.filter(p=>p.id!==hybridPlan.id).every(p=>same(p,hybridFinal.plans.find(q=>q.id===p.id)))&&
+            hybridCalendar(completedHybrid,new Date(clock().wallMs).toISOString().slice(0,10)).next===null,'complete actual Hybrid cycle and terminal calendar');
+        unmount();store.close();await open();await session.select(hybridPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+        check(same(hybridFinal,await store.read())&&(await session.read()).view.nextSession===null,'complete Hybrid cold terminal reopen');
+        await capture('program-gallery-hybrid-terminal');
+        const hybridFullCycleEvidence={actual:true,mountedWorkouts:20,workingSets:349,totalReceipts:hybridReceipts.length,finalWeeksWorkingSets:185,terminalCalendar:true,coldReplay:true,exactPrior:true,exactStock:true,immutable:true,weeklySets:hybridTotals};
         // Source-audited four-day PHUL starter; mounted review, cancellation,
         // independent repeat, durable consent and strict reconstruction.
         await navigateTrainingPage(document,'Program');await idle();
@@ -2538,19 +2564,19 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(phulRows.every(days=>same(sortAnchors(days.flatMap(d=>d.slots.filter(s=>s.role.endsWith('_strength')).map(s=>({dayId:d.dayId,exerciseId:s.id,sets:s.sets,role:s.role})))),sortAnchors(phulAnchors))&&days.slice(2).every(d=>d.slots.length&&d.slots.every(s=>['hypertrophy_compound','hypertrophy_isolation'].includes(s.role)))),'exact four strength anchors and late hypertrophy');
         check(phulRows.every(days=>days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.every(s=>s.sets>=2&&EXERCISES.some(e=>e.id===s.id&&!e.flags.bodyweight)))),'canonical IDs, productive sets and audited time');
         const phulTotals=phulRows.map(days=>days.reduce((n,d)=>n+d.slots.reduce((m,s)=>m+s.sets,0),0));
-        check(same(phulTotals,[81,84,92,94])&&same(hybridRepeated,await store.read()),'exact source audited volume and read-only review');
+        check(same(phulTotals,[81,84,92,94])&&same(hybridFinal,await store.read()),'exact source audited volume and read-only review');
         firstPhul.querySelector('[data-reviewed-week]')?.setAttribute('open','');firstPhul.querySelector('[data-reviewed-week-card]')?.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-phul-review');
         (await wait(()=>[...firstPhul.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel PHUL review')).click();
         await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'PHUL editable draft retained');await idle();
-        check(same(hybridRepeated,await store.read()),'PHUL cancellation immutable');
+        check(same(hybridFinal,await store.read()),'PHUL cancellation immutable');
         const secondPhul=await reviewPhul(),phulRoster=readGalleryRoster(secondPhul);
-        check(same(readHybridRows([...secondPhul.querySelectorAll('[data-reviewed-week-card]')]),phulRows)&&same(hybridRepeated,await store.read()),'independent exact repeated PHUL review');
+        check(same(readHybridRows([...secondPhul.querySelectorAll('[data-reviewed-week-card]')]),phulRows)&&same(hybridFinal,await store.read()),'independent exact repeated PHUL review');
         (await wait(()=>[...secondPhul.querySelectorAll('button')].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled),'approve PHUL plan')).click();
         await wait(()=>!host.querySelector('[data-settings-review]')&&!host.querySelector('.wpb-rewrite-builder'),'PHUL saved');await idle();
-        const phulSaved=await store.read(),phulPlan=phulSaved.plans.find(p=>!hybridRepeated.plans.some(s=>s.id===p.id));
+        const phulSaved=await store.read(),phulPlan=phulSaved.plans.find(p=>!hybridFinal.plans.some(s=>s.id===p.id));
         const exactPhulWeeks=weeks=>weeks.length===4&&weeks.every((w,i)=>w.phase==='mixed_accumulation'&&w.audit.status==='pass'&&w.audit.workingSets===phulTotals[i]&&w.audit.days.every(d=>d.seconds<=5400));
-        check(phulPlan&&phulSaved.plans.length===hybridRepeated.plans.length+1&&same(durableRoster(phulPlan.weeks),phulRoster)&&exactPhulWeeks(phulPlan.weeks)&&same(phulPlan.preferences.anchors,phulAnchors)&&phulPlan.preferences.split==='upper_lower'&&phulPlan.preferences.days===4,'exact durable PHUL program and anchors');
-        check(hybridRepeated.plans.every(p=>same(p,phulSaved.plans.find(q=>q.id===p.id)))&&same(hybridRepeated.finishedWorkouts,phulSaved.finishedWorkouts)&&same(hybridRepeated.coachingReceipts,phulSaved.coachingReceipts)&&same(hybridRepeated.freestyleRoutineEvents,phulSaved.freestyleRoutineEvents)&&same(hybridRepeated.gymRegistry,phulSaved.gymRegistry),'only new PHUL plan added');
+        check(phulPlan&&phulSaved.plans.length===hybridFinal.plans.length+1&&same(durableRoster(phulPlan.weeks),phulRoster)&&exactPhulWeeks(phulPlan.weeks)&&same(phulPlan.preferences.anchors,phulAnchors)&&phulPlan.preferences.split==='upper_lower'&&phulPlan.preferences.days===4,'exact durable PHUL program and anchors');
+        check(hybridFinal.plans.every(p=>same(p,phulSaved.plans.find(q=>q.id===p.id)))&&same(hybridFinal.finishedWorkouts,phulSaved.finishedWorkouts)&&same(hybridFinal.coachingReceipts,phulSaved.coachingReceipts)&&same(hybridFinal.freestyleRoutineEvents,phulSaved.freestyleRoutineEvents)&&same(hybridFinal.gymRegistry,phulSaved.gymRegistry),'only new PHUL plan added');
         await capture('program-gallery-phul-committed');
         const phulRecipe=await restoreSavedConstruction(phulPlan,EXERCISES);
         check(phulRecipe.status==='saved_construction_ready'&&phulRecipe.construction.kind==='automatic'&&same(phulRecipe.construction.input.phases[0].anchors,phulAnchors),'exact persisted PHUL recipe');
@@ -3541,6 +3567,6 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,phulFullCycleEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,garageEvidence,twoDayEvidence,arnoldEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,hybridFullCycleEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,phulFullCycleEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,garageEvidence,twoDayEvidence,arnoldEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

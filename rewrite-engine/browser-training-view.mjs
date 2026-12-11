@@ -10,6 +10,7 @@ import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrde
 import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {bodyweightBandsStarterAudit} from './bodyweight-bands-starter.mjs';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
@@ -4299,12 +4300,19 @@ const GALLERY_STARTERS=Object.freeze({
 // Explain specific unresolved source intent without offering an
 // approximate replacement under an original program's name.
 const GALLERY_WITHHELD_REASONS=Object.freeze({
-    'PI-6R32-C408-0000-000F-AJP0-H4':'The bands-only exercise selection and loading options still need verification for the actual home setup.',
     'PI-6T66-C60F-ZR00-000F-VP70-RW':'The original chest/back, shoulders/arms, legs split is not yet supported by the new plan builder.',
     'PI-6RCM-G601-1R00-000F-THR0-24':'The original home equipment setup, including a pull-up bar, still needs exact builder and equipment support.',
     'PI-6RAJ-C400-1G00-000F-EW90-4M':'The new plan builder currently supports three or more training days, not this two-day schedule.'
 });
+const BANDS_GALLERY_CODE='PI-6R32-C408-0000-000F-AJP0-H4';
 function galleryStarter(entry){
+    if(entry.code===BANDS_GALLERY_CODE){
+        const audit=bodyweightBandsStarterAudit(EXERCISES);
+        if(entry.title!=='Bodyweight & Bands'||!audit?.floorBridgeAvailable)return null;
+        return {...structuredClone(DEFAULT_BUILDER_CHOICES),name:entry.title,split:'full_body',count:3,experience:'novice',
+            volumeApproach:'balanced',minutes:90,equipment:['bands'],barbellCap:0,allowBodyweight:true,
+            excludedExerciseIds:[...audit.excludedExerciseIds]};
+    }
     const mapping=GALLERY_STARTERS[entry.code];
     if(!mapping||mapping.title!==entry.title)return null;
     const {title,...choices}=mapping;
@@ -4354,6 +4362,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                         e.code==='PI-6S5M-C60F-ZR00-000F-2GC0-4W'&&h('p',{'data-gallery-hybrid':true},'Upper / Lower / Push / Pull / Legs. Required bench press on Day 1 and back squat on Day 2, three working sets each; later days emphasize hypertrophy. This is a new editable mixed-phase starter, not the original seed.'),
                         e.code==='PI-6SCM-C60F-ZR00-000E-2970-D0'&&h('p',{'data-gallery-phul':true},'Upper / Lower / Upper / Lower. Day 1 bench press and barbell row; Day 2 back squat and Romanian deadlift, three working sets each. Days 3 and 4 emphasize hypertrophy. New editable mixed-phase starter, not the original seed.'),
                         starter.equipment.length<BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
+                        e.code===BANDS_GALLERY_CODE&&h('p',{'data-gallery-bodyweight-bands':true},'New full-body starter using resistance bands and eligible bodyweight movements, not the original seed. '+bodyweightBandsStarterAudit(EXERCISES).setupDisclosure),
                         e.code==='PI-6R32-C400-0G00-000F-4CG0-S0'&&h('p',{'data-gallery-fixed-stock':true},'No bench or rack required. New full-body starter, not the original seed. Confirm your actual dumbbell weight before starting; this does not assume adjustable weights or guarantee one weight suits every exercise.'),
                         Object.keys(starter.musclePriorities).length>0&&h('p',{'data-gallery-focus':true},'Focus: '+Object.keys(starter.musclePriorities).map(label).join(', ')+'. New starter choices; exercise selection and dose are reviewed separately.'),
                         action('Use starter choices',()=>onSelect(e),busy||protectedDraft,'tonal',{'data-gallery-use':e.code})):
@@ -4552,6 +4561,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 h('div',null,h('dt',null,'Equipment types'),h('dd',null,q.equipment.length)),
                 h('div',null,h('dt',null,'Required lift exposures'),h('dd',null,q.anchors.length))),
             h('p',{'data-builder-equipment-list':true},'Selected equipment: '+q.equipment.map(label).join(', ')+(q.allowBodyweight?' · Bodyweight movements allowed.':'. Bodyweight movements excluded.')),
+            q.equipment.length===1&&q.equipment[0]==='bands'&&q.allowBodyweight&&h('p',{className:'wpb-rewrite-support','data-builder-band-setup':true},
+                bodyweightBandsStarterAudit(EXERCISES)?.setupDisclosure??'Confirm your actual band resistance and secure support before training.'),
             q.equipment.length===1&&q.equipment[0]==='dumbbell'&&h('p',{className:'wpb-rewrite-support','data-builder-dumbbell-stock':true},'Dumbbell-only plan. No bench or rack is assumed. Review actual available weights before issuing a workout; a single fixed weight may not suit every movement.'),
             unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},'Required lift assignments need review before construction.'),
             q.anchors.length>0&&h('details',null,h('summary',null,'Required lift placements'),h('ul',null,q.anchors.map(a=>h('li',{key:a.dayId+':'+a.exerciseId},a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(a.percentage?' · '+(builderPercentageOption(a.percentage)?.label??label(a.percentage.scheme)):'')+(a.percentageStages?' · Saved stages '+a.percentageStages.join(' → '):'')+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day'))))),

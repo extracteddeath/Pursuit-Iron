@@ -889,8 +889,18 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
     const working=rows.filter(r=>r.kind==='working'&&r.omissionReason!=='TIME_LIMIT');
     const method=exercise.legacyAdvancedIssuance?.context.method??exercise.progressionContext?.method;
     const exerciseName=EXERCISES.find(e=>e.id===exercise.identity.exerciseId)?.name??label(exercise.identity.exerciseId);
+    // Preserve the engine's reason and compare only replay-verified
+    // prior positions with the exact issued positions. A conservative
+    // boundary can hold or lower load; never describe a reduction as a hold.
+    const boundaryReductions=review?.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD'?working.flatMap(r=>{
+        const prior=review.performanceReference?.actualSets?.find(p=>p.position===r.position),next=r.issuedTarget;
+        return prior&&next&&review.performanceReference.unit===next.unit&&next.load<prior.load?
+            [{position:r.position,from:prior.load,to:next.load,unit:next.unit}]:[];
+    }):[];
     const decisionText={PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD:'Keep the verified weight; follow the new prescription.',
-        CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD:'The set or rep prescription changed. Keep the verified weight while following the new targets.',
+        CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD:boundaryReductions.length?
+            'The prescription changed. A lower registered load fits the reviewed capacity and new set targets.':
+            'The set or rep prescription changed. Follow the reviewed weights and new targets.',
         POSITIONAL_DOUBLE_PROGRESSION:'Review progression for each working set.',
         HOLD_VERIFIED_LOAD:'Keep the verified weight.',
         AVAILABLE_INCREMENT_TOO_LARGE:'The next registered load is too large an increase. Keep the verified load and follow the reviewed rep targets.',
@@ -904,6 +914,9 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         h('summary',null,review?exerciseName+' · Why these targets?':'Why this prescription?'),
         h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
         review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+(decisionText[review.reason]??label(review.reason))),
+        boundaryReductions.length>0&&h('ul',{'data-boundary-reduced-load':true,className:'wpb-rewrite-support'},
+            boundaryReductions.map(d=>h('li',{key:d.position,'data-boundary-reduced-position':d.position},
+                'Set '+d.position+' · '+d.from+' → '+d.to+' '+d.unit))),
         review?.referenceId&&h('p',null,'The review references a recorded performance exposure.'),
         review?.fixedStockReference&&h('section',{'data-fixed-stock-reference':true,className:'wpb-rewrite-support'},
             h('p',null,'Single registered weight: '+review.fixedStockReference.load+' '+review.fixedStockReference.unit+'. No heavier or lighter registered option.'),

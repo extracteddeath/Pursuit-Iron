@@ -144,3 +144,27 @@ test('standalone encrypted backup verification reveals coverage only, never rest
     assert.deepEqual(source,before);assert.deepEqual(destination,local);
     console.log('M3E_BACKUP_FILE_VERIFICATION_SOURCE',JSON.stringify({actual:true,exactSummary:true,privateRecordsWithheld:true,wrongPasswordRefused:true,tamperRefused:true,authorityIndependent:true,immutable:true}));
 });
+
+
+test('restore review discloses exact replacement impact even at equal counts and preserves duplicate reference multiplicity',async()=>{
+    const password='exact replacement impact passphrase';
+    const current={revision:4,plans:[],history:[{id:'private-shared',load:25},{id:'private-shared',load:25},{id:'private-edited',load:30},{id:'private-current',load:40}]};
+    const incoming={revision:5,plans:[],history:[{load:25,id:'private-shared'},{id:'private-edited',load:35},{id:'private-backup',load:40},{id:'private-backup',load:40}]};
+    const original=structuredClone(current),source=structuredClone(incoming);
+    const backup=await createEncryptedWorkspaceBackup(incoming,password);
+    assert.equal(backup.status,'encrypted_backup_ready');
+    const review=await reviewWorkspaceRestore(current,backup.backup,password);
+    assert.equal(review.status,'workspace_restore_review');
+    const impact=review.proposal.replacementCoverage;
+    assert.equal(impact.length,8);
+    assert.deepEqual(impact.find(r=>r.key==='history'),{key:'history',current:4,replacement:4,identical:1,currentNotIdentical:3,replacementNotIdentical:3});
+    assert.ok(impact.filter(r=>r.key!=='history').every(r=>r.current===0&&r.replacement===0&&r.identical===0&&r.currentNotIdentical===0&&r.replacementNotIdentical===0));
+    assert.ok(!JSON.stringify(impact).includes('private-'));
+    const safety=await createEncryptedWorkspaceBackup(current,password);
+    let writes=0;const store={async read(){return structuredClone(current);},async compareAndSwapRestore(){writes++;return false;}};
+    const changed=structuredClone(review);changed.proposal.replacementCoverage.find(r=>r.key==='history').currentNotIdentical=0;
+    const refusal=await restoreWorkspaceBackup(store,{backup:backup.backup,password,review:changed,approval:{accepted:true,fingerprint:review.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+    assert.equal(refusal.reason,'EXACT_RESTORE_APPROVAL_REQUIRED');assert.equal(writes,0);
+    assert.deepEqual(current,original);assert.deepEqual(incoming,source);
+    console.log('M3E_RESTORE_REPLACEMENT_COVERAGE_SOURCE',JSON.stringify({exactCounts:true,equalCountDifferences:true,canonicalOrder:true,duplicateMultiplicity:true,privacy:true,tamperedReviewRefused:true,immutable:true}));
+});

@@ -6277,6 +6277,29 @@ export async function runBrowserAutoCoachPilot(){
                     const image=await wait(()=>recap.querySelector('[data-recap-download]'),'workout recap image');
                     const png=await (await fetch(image.href)).blob();
                     const bitmap=await createImageBitmap(png);check(png.type==='image/png'&&bitmap.width===1080&&bitmap.height>=900,'actual PNG workout image');bitmap.close();
+                    if(i===0){
+                        const original=recap.querySelector('[data-recap-preview]').textContent;
+                        const expected=actualRows.length+' working sets · '+actualRows.reduce((n,r)=>n+r.actual.reps,0)+' reps';
+                        recap.querySelector('[data-recap-summary-only]').click();
+                        await wait(()=>recap.querySelector('[data-recap-mode="summary"]')&&!recap.querySelector('[data-recap-ready]'),'summary choice discards old detailed image');
+                        check(same([...recap.querySelectorAll('[data-recap-line]')].map(e=>e.textContent),[expected]),'exact private workout summary whitelist');
+                        const texts=[],originalFill=CanvasRenderingContext2D.prototype.fillText;
+                        try{
+                            CanvasRenderingContext2D.prototype.fillText=function(text,...args){texts.push(String(text));return originalFill.call(this,text,...args);};
+                            recap.querySelector('[data-recap-prepare]').click();
+                        }finally{CanvasRenderingContext2D.prototype.fillText=originalFill;}
+                        const compact=await wait(()=>recap.querySelector('[data-recap-download]'),'actual summary PNG');
+                        check(compact.download.endsWith('-summary.png')&&compact.href!==image.href&&texts.includes(expected)&&texts.includes('Activity summary')&&!texts.join(' ').includes(new Date(source.finishedAt).toISOString().slice(0,10))&&!texts.join(' ').includes('heaviest recorded set'),'rendered workout summary excludes detailed data');
+                        const compactBlob=await(await fetch(compact.href)).blob(),compactBitmap=await createImageBitmap(compactBlob);
+                        check(compactBlob.type==='image/png'&&compactBitmap.width===1080,'summary is actual PNG');compactBitmap.close();
+                        recap.querySelector('[data-recap-summary-only]').click();
+                        await wait(()=>recap.querySelector('[data-recap-mode="detailed"]')&&!recap.querySelector('[data-recap-ready]'),'return to detailed invalidates summary image');
+                        check(recap.querySelector('[data-recap-preview]').textContent===original,'detailed preview retained exactly');
+                        recap.querySelector('[data-recap-prepare]').click();
+                        await wait(()=>recap.querySelector('[data-recap-ready]'),'detailed image regenerated');
+                        check(same(completed,await store.read()),'private recap selection is presentation-only');
+                        console.log('M3E_WORKOUT_RECAP_PRIVACY',JSON.stringify({actual:true,exactSummary:true,hiddenDetails:true,actualPng:true,staleImageInvalidated:true,defaultRetained:true,immutable:true}));
+                    }
                     recap.querySelector('[data-recap-discard]').click();
                     await wait(()=>!recap.querySelector('[data-recap-ready]'),'discard workout image');
                     recap.open=false;
@@ -6563,6 +6586,44 @@ export async function runBrowserAutoCoachPilot(){
                 const recapDownload=await wait(()=>weeklyRecap.querySelector('[data-recap-download]'),'weekly recap image');
                 const recapPng=await (await fetch(recapDownload.href)).blob(),recapBitmap=await createImageBitmap(recapPng);
                 check(recapPng.type==='image/png'&&recapBitmap.width===1080&&recapBitmap.height>=900,'actual weekly PNG');recapBitmap.close();
+                const shareDescriptor=Object.getOwnPropertyDescriptor(navigator,'share'),canShareDescriptor=Object.getOwnPropertyDescriptor(navigator,'canShare');
+                const shares=[];let supported=true,finishShare,failShare;
+                try{
+                    Object.defineProperty(navigator,'canShare',{configurable:true,value:payload=>supported&&payload.files?.length===1&&payload.files[0] instanceof File&&payload.files[0].type==='image/png'});
+                    Object.defineProperty(navigator,'share',{configurable:true,value:payload=>{shares.push(payload);return new Promise((resolve,reject)=>{finishShare=resolve;failShare=reject;});}});
+                    weeklyRecap.querySelector('[data-recap-summary-only]').click();
+                    await wait(()=>weeklyRecap.querySelector('[data-recap-mode="summary"]')&&!weeklyRecap.querySelector('[data-recap-ready]'),'weekly summary invalidates prior image');
+                    const expected=[recapLines[0],recapLines[1],overview.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained'];
+                    check(same([...weeklyRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent),expected),'weekly summary whitelists verified totals and active days');
+                    weeklyRecap.querySelector('[data-recap-prepare]').click();
+                    const compact=await wait(()=>weeklyRecap.querySelector('[data-recap-download]'),'weekly summary prepared');
+                    const compactBlob=await(await fetch(compact.href)).blob(),compactBitmap=await createImageBitmap(compactBlob);
+                    check(compactBlob.type==='image/png'&&compactBitmap.width===1080&&compact.download.endsWith('-summary.png')&&compact.href!==recapDownload.href,'actual distinct private weekly image');compactBitmap.close();
+                    check(shares.length===0,'no automatic native sharing');
+                    const shareButton=await wait(()=>weeklyRecap.querySelector('[data-recap-share]:not(:disabled)'),'supported share action');
+                    shareButton.click();shareButton.click();
+                    await wait(()=>weeklyRecap.querySelector('[data-recap-share]')?.disabled,'share single flight');
+                    check(shares.length===1&&Object.keys(shares[0]).join(',')==='files'&&shares[0].files[0].name===compact.download,'explicit file only share exactly once');
+                    const hash=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())));
+                    check(same(await hash(shares[0].files[0]),await hash(compactBlob)),'native share payload bytes match downloaded PNG');
+                    failShare(new DOMException('cancelled','AbortError'));
+                    await wait(()=>weeklyRecap.querySelector('[data-recap-share]:not(:disabled)'),'cancelled share released');
+                    check(!weeklyRecap.querySelector('[role=status]'),'cancellation is not a failure');
+                    weeklyRecap.querySelector('[data-recap-share]').click();failShare(new Error('fixture share failure'));
+                    await wait(()=>weeklyRecap.textContent.includes('Sharing unavailable. Download the image instead.')&&weeklyRecap.querySelector('[data-recap-share]:not(:disabled)'),'share failure retains download');
+                    check(weeklyRecap.querySelector('[data-recap-download]').href===compact.href,'fallback retains exact prepared PNG');
+                    weeklyRecap.querySelector('[data-recap-share]').click();finishShare();
+                    await wait(()=>weeklyRecap.querySelector('[data-recap-share]:not(:disabled)'),'successful handoff releases share control');
+                    supported=false;weeklyRecap.querySelector('[data-recap-summary-only]').click();
+                    await wait(()=>weeklyRecap.querySelector('[data-recap-mode="detailed"]')&&!weeklyRecap.querySelector('[data-recap-ready]'),'weekly full preview restored');
+                    check(same([...weeklyRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent),recapLines),'exact original full weekly projection retained');
+                    weeklyRecap.querySelector('[data-recap-prepare]').click();
+                    await wait(()=>weeklyRecap.querySelector('[data-recap-download]'),'unsupported platform still downloads');
+                    check(!weeklyRecap.querySelector('[data-recap-share]')&&same(after,await store.read()),'unsupported share fallback and immutable workspace');
+                    console.log('M3E_WEEKLY_RECAP_PRIVACY_SHARE',JSON.stringify({actual:true,exactSummary:true,actualPng:true,staleImageInvalidated:true,explicitOnly:true,exactShareBytes:true,singleFlight:true,cancel:true,failureFallback:true,unsupportedFallback:true,defaultRetained:true,immutable:true,simulatedShare:true}));
+                }finally{
+                    for(const [key,descriptor] of [['share',shareDescriptor],['canShare',canShareDescriptor]])if(descriptor)Object.defineProperty(navigator,key,descriptor);else delete navigator[key];
+                }
                 weeklyRecap.querySelector('[data-recap-discard]').click();await wait(()=>!weeklyRecap.querySelector('[data-recap-ready]'),'discard weekly recap');weeklyRecap.open=false;
                 check(same(after,await store.read()),'weekly recap leaves workspace immutable');
                 console.log('M3E_WEEKLY_RECAP_IMAGE',JSON.stringify({actual:true,exactTotals:true,png:true,discard:true,readOnly:true}));

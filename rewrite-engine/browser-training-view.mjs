@@ -409,7 +409,9 @@ const CURL_FIGURES=Object.freeze({
     cable_lateral_raise:{name:'Cable Lateral Raise',equipment:'cable',motion:'lateral_raise'},
     cable_triceps:{name:'Cable Triceps Extension',equipment:'cable',motion:'pushdown'},
     db_rdl:{name:'Dumbbell Romanian Deadlift',equipment:'dumbbell',motion:'hip_hinge'},
-    'db-floor-press':{name:'Dumbbell Floor Press',equipment:'dumbbell',motion:'floor_press'}
+    'db-floor-press':{name:'Dumbbell Floor Press',equipment:'dumbbell',motion:'floor_press'},
+    pullup:{name:'Pull-Up',equipment:'pullup_bar',motion:'pullup'},
+    db_calf_raise:{name:'Dumbbell Calf Raise',equipment:'dumbbell',motion:'calf_raise'}
 });
 function CurlFigure({reference}){
     const model=CURL_FIGURES[reference.id];
@@ -471,7 +473,7 @@ function CurlFigure({reference}){
     };
     // Side-view compound figures: explicitly authored joints and apparatus.
     // The near arm and weight are shown; the far side is occluded in this projection.
-    const hinge=model.motion==='hip_hinge',floorPress=model.motion==='floor_press';
+    const hinge=model.motion==='hip_hinge',floorPress=model.motion==='floor_press',pullup=model.motion==='pullup',calfRaise=model.motion==='calf_raise';
     const rad=n=>n*Math.PI/180,point=(p,l,a)=>[p[0]+l*Math.cos(rad(a)),p[1]+l*Math.sin(rad(a))];
     const path=(...points)=>'M'+points.map(p=>p.join(' ')).join(' L');
     const dumbbell=(at,rotation=0)=>h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none',
@@ -487,12 +489,44 @@ function CurlFigure({reference}){
     // with the upper arm at the top. Do not depict a bench or barbell.
     const pressShoulder=[75,127],pressAngle=58-148*phase,
         pressElbow=point(pressShoulder,26,pressAngle),pressWrist=point(pressElbow,26,-90);
+    // Pull-up, front projection. Both hands are fixed to the bar;
+    // equal-length upper/forearm segments meet at an outward elbow.
+    // The trunk rises with the shoulders; there is no added weight.
+    const pullShoulderY=83-49*phase,pullHeadY=pullShoulderY-19;
+    const pullArm=side=>{
+        const wrist=[100+side*32,18],s=[100+side*17,pullShoulderY],dx=wrist[0]-s[0],dy=wrist[1]-s[1],d=Math.hypot(dx,dy),
+            offset=Math.sqrt(Math.max(0,35*35-d*d/4)),mid=[(wrist[0]+s[0])/2,(wrist[1]+s[1])/2],
+            elbow=[mid[0]+side*(-dy/d)*offset,mid[1]+side*(dx/d)*offset];
+        return h('g',{key:side,'data-figure-pull-arm':side},
+            h('path',{'data-figure-pull-upper':side,d:path(s,elbow),...limb}),
+            h('path',{'data-figure-pull-forearm':side,d:path(elbow,wrist),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+            h('circle',{'data-figure-fixed-grip':side,cx:wrist[0],cy:wrist[1],r:5,fill:'currentColor'}));
+    };
+    // Standing calf raise, side projection on level ground. The forefoot
+    // stays planted, heel rises, and the near-side dumbbell stays beside
+    // the body. No step, machine or unstable elevated support is assumed.
+    const toe=[112,151],heel=point(toe,25,-175+40*phase),calfAnkle=point(heel,8,-90),
+        calfKnee=point(calfAnkle,28,-90),calfHip=point(calfKnee,28,-90),
+        calfShoulder=point(calfHip,39,-90),calfHead=point(calfShoulder,15,-90),
+        calfWrist=point(calfShoulder,43,86);
     return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
         action(expanded?'Hide movement illustration':'View movement illustration',()=>{pause();setExpanded(v=>!v);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
         expanded&&h('div',{'data-figure-panel':true},
-            h('p',{className:'wpb-rewrite-support'},(hinge?'Schematic dumbbell hip hinge, side view; near-side weight shown.':floorPress?'Schematic dumbbell floor press, side view; near-side weight shown.':pushdown?'Schematic high-pulley cable triceps pushdown, side view.':lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
+            h('p',{className:'wpb-rewrite-support'},(pullup?'Schematic bodyweight pull-up, front view. Use a secure, suitable pull-up bar; no added weight shown.':calfRaise?'Schematic standing dumbbell calf raise on level ground, side view; near-side weight shown.':hinge?'Schematic dumbbell hip hinge, side view; near-side weight shown.':floorPress?'Schematic dumbbell floor press, side view; near-side weight shown.':pushdown?'Schematic high-pulley cable triceps pushdown, side view.':lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
             h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':model.motion??'curl'},
                 h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
+                pullup?h('g',{'data-figure-pullup':true},
+                    h('path',{'data-figure-fixed-bar':true,d:'M25 18 H175',stroke:'currentColor',strokeWidth:6,strokeLinecap:'round'}),
+                    h('circle',{cx:100,cy:pullHeadY,r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                    h('path',{'data-figure-pull-torso':true,d:path([83,pullShoulderY],[117,pullShoulderY],[100,pullShoulderY],[100,pullShoulderY+31]),...limb}),
+                    h('path',{d:path([100,pullShoulderY+31],[88,pullShoulderY+48],[87,pullShoulderY+63],[93,pullShoulderY+65])+' '+path([100,pullShoulderY+31],[112,pullShoulderY+48],[113,pullShoulderY+63],[119,pullShoulderY+65]),...limb}),
+                    pullArm(-1),pullArm(1)):
+                calfRaise?h('g',{'data-figure-calf-raise':true},
+                    h('circle',{cx:calfHead[0],cy:calfHead[1],r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                    h('path',{'data-figure-calf-body':true,d:path(calfShoulder,calfHip,calfKnee,calfAnkle),...limb}),
+                    h('path',{'data-figure-calf-foot':true,d:path(calfAnkle,heel,toe),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+                    h('circle',{'data-figure-fixed-toe':true,cx:toe[0],cy:toe[1],r:3,fill:'currentColor'}),
+                    h('path',{d:path(calfShoulder,calfWrist),...limb}),dumbbell(calfWrist)):
                 hinge?h('g',{'data-figure-hip-hinge':true},
                     h('path',{'data-figure-fixed-foot':true,d:path([96,150],ankle,[119,150]),...limb}),
                     h('path',{'data-figure-hinge-leg':true,d:path(ankle,knee,hip),...limb}),
@@ -2641,7 +2675,7 @@ function ReleaseInformation({busy}){
             h('li',null,'Train without a selected program using Freestyle, with reusable routines, reviewed progression and exact actual-work history.'),
             h('li',null,'Create and review new gallery starters through the rewritten constructor. Review physical equipment before issuing workouts.'),
             h('li',null,'Inspect recorded performance, actual-versus-issued sets and verified equipment-specific load decisions.'),
-            h('li',null,'Open seven local movement illustrations with static positions, optional animation and reduced-motion support.')),
+            h('li',null,'Open nine local movement illustrations with static positions, optional animation and reduced-motion support.')),
         h('h3',null,'Release highlights'),
         h('p',{className:'wpb-rewrite-support'},'Major changes from the original app, grouped by what matters when you train. These historical highlights do not certify availability in this development rewrite.'),
         h('ul',{'data-rewrite-changelog-highlights':true},CHANGELOG_HIGHLIGHTS.map(item=>h('li',{key:item.title,'data-release-highlight':true},

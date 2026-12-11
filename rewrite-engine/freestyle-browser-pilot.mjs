@@ -109,12 +109,13 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         };
     try{
         await open();check(await store.initializeEmpty({accepted:true}),'fresh workspace');
+        let focusedFigureEvidence=null;
         if(peakFixture?.kind==='barbell-figures'){
             const baseline=await store.read();mount();await idle();await navigateTrainingPage(document,'Exercises');await idle();
-            const evidence=await auditBarbellFigures(baseline);
-            return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...evidence};
+            focusedFigureEvidence=await auditBarbellFigures(baseline);
+            unmount();store.close();await open();
         }
-        if(peakFixture?.kind){
+        if(peakFixture?.kind&&!focusedFigureEvidence){
             const {fingerprint}=await import('./plan-operations.mjs'),{calendarToday}=await import('./training-calendar.mjs'),
                 {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),{resolveLoadInventory}=await import('./load-inventory.mjs');
             const {workspace,planId,kind,weekIndex}=peakFixture,plan=workspace.plans.find(p=>p.id===planId),week=plan.weeks[weekIndex],empty=await store.read();
@@ -241,7 +242,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             await navigateTrainingPage(document,'Home');await idle();await capture(prefix+'-next');
             return {workspace:completed,evidence:{actual:true,exactStock:true,exactPrior:true,independentReview:true,originalLogger:true,history:true,coldReplay:true,immutable:true,datesConsistent:true,kind,week:weekIndex+1,mountedWorkouts:6,workingSets:expected[weekIndex],totalWorkouts:completed.finishedWorkouts.length,totalWorkingSets:totalSets,totalReceipts:completed.coachingReceipts.length,stockReviewed,terminalCalendar:next===null,days}};
         }
-        if(peakFixture){
+        if(peakFixture&&!focusedFigureEvidence){
             const {fingerprint}=await import('./plan-operations.mjs');
             const empty=await store.read(),{workspace,prior,planId,calibrations}=peakFixture;
             check(workspace.finishedWorkouts.length===48&&workspace.coachingReceipts.length===330,'48 verified fixture predecessors');
@@ -353,11 +354,27 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(started.plans.length===0&&!started.activeWorkout.issuance.planId&&started.activeWorkout.rows.length===3&&started.workoutClockAnchor,'real independent clocked issuance');
         check(host.querySelector('[data-workout-lineup-trigger]')&&host.querySelector('[data-workout-navigation]')&&host.querySelector('[data-workout-exercise-heading]'),'original logger hierarchy');
         await capture('freestyle-workout');
+        await click('[data-workout-tool="info"]');
+        const workoutInfo=await wait(()=>host.querySelector('[data-workout-exercise-info]'),'original exercise info');
+        const formReference=workoutInfo.querySelector('[data-workout-form-reference="db_curl"]');
+        check(formReference&&!formReference.open&&!formReference.querySelector('svg')&&formReference.querySelector('[data-exercise-form-link]'),'exact collapsed canonical form reference');
+        formReference.open=true;await capture('workout-form-reference');
+        (await wait(()=>formReference.querySelector('[data-figure-toggle]'),'opt-in workout illustration')).click();
+        const workoutFigure=await wait(()=>formReference.querySelector('[data-figure-motion="curl"]'),'actual inline figure');
+        check(workoutFigure.dataset.figureEquipment==='dumbbell'&&workoutFigure.dataset.figurePhase==='0.000'&&same(started,await store.read()),'exact workout illustration, unchanged active state');
+        (await wait(()=>formReference.querySelector('[data-figure-end]'),'static end pose')).click();
+        await wait(()=>workoutFigure.dataset.figurePhase==='1.000','actual workout end pose');
+        workoutFigure.scrollIntoView({block:'center'});await capture('workout-form-illustration');
+        (await wait(()=>[...workoutInfo.querySelectorAll('button')].find(b=>b.textContent==='Close exercise info'&&!b.disabled),'close original info')).click();
+        await wait(()=>!host.querySelector('[data-workout-exercise-info]'),'return to original logger');await idle();
+        check(same(started,await store.read())&&host.querySelector('[data-workout-lineup-trigger]')&&host.querySelector('[data-workout-navigation]'),'form help leaves active rows and logger untouched');
+        const workoutFormEvidence={actual:true,exactCanonical:true,collapsed:true,externalReference:true,explicitOptIn:true,staticPose:true,readOnly:true,originalLogger:true};
         const first=await logOne();unmount();store.close();await open();mount();
         await wait(()=>host.querySelector('[data-freestyle-active]'),'cold active resume');await idle();
         check(same(first,await store.read())&&activeRows().some(n=>n.dataset.rowStatus==='performed'),'cold active actual preserved');
         await logOne();await logOne();const complete=await finish();
         check(!complete.activeWorkout&&complete.plans.length===0&&complete.finishedWorkouts.length===1&&complete.coachingReceipts.length===1,'completed independent receipts');
+        if(focusedFigureEvidence)return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true};
         await click('[data-workout-completion-history]');const history=await wait(()=>host.querySelector('[data-history-workout]'),'completed History');await idle();
         check(history.dataset.historyWorkout===id&&history.textContent.includes('Freestyle')&&history.querySelectorAll('[data-history-row]').length===3,'exact History rows');
         const firstRecap=history.querySelector('[data-rewrite-recap="workout-recap"]');firstRecap.open=true;
@@ -3474,7 +3491,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             stockDisclosure:true,smallLoadIssued:true,stockRevisionRefusal:true,loadColdReplay:true,loadCompletion:true,loadContinuity:true,smallLoad:27,resetReps:8,actualAfterLoad:9,
             tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,
             sourceSets:3,previousReps:8,issuedReps:9,nextReps:10,load:25};
-        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,exactHipHinge:true,hipHingeAnimation:true,exactFloorPress:true,floorPressAnimation:true,compoundReducedMotion:true,compoundImmutable:true,exactPullup:true,pullupFixedGrip:true,pullupAnimation:true,exactCalfRaise:true,calfFixedToe:true,calfAnimation:true,newReducedMotion:true,newImmutable:true,...barbellFigureEvidence,supported:11};
+        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,exactHipHinge:true,hipHingeAnimation:true,exactFloorPress:true,floorPressAnimation:true,compoundReducedMotion:true,compoundImmutable:true,exactPullup:true,pullupFixedGrip:true,pullupAnimation:true,exactCalfRaise:true,calfFixedToe:true,calfAnimation:true,newReducedMotion:true,newImmutable:true,...barbellFigureEvidence,workoutFormEvidence,supported:11};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
         const galleryEvidence={actual:true,inventory:12,supported:12,unsupported:0,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,

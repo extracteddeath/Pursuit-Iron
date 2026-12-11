@@ -5434,6 +5434,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const recover=choice=>run(()=>session.recoverClock({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,choice,accepted:true}));
     const v=screen?.view,next=v?.nextSession;
+    // The selected plan's calendar is the authority for the Today strip
+    // and its date heading. Keep the local-clock fallback for no-plan Home.
+    const calendarDay=dayNumber(v?.calendar?.today);
+    const todayHeading=calendarDay===null?new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}):
+        new Date(calendarDay*86400000).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'});
+
     const currentEquipment=equipment?.workspaceRevision===screen?.workspaceRevision&&
         equipment?.planId===screen?.selectedPlanId&&equipment?.sessionId===v?.calendar?.next?.id&&
         equipment?.today===v?.calendar?.today&&v?.canStart===true?equipment:null;
@@ -5758,7 +5764,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('p',{role:'status'},active?'App update ready. Finish your workout before restarting.':'App update ready. Restart to install it.'),
             action(updateApplying?'Restarting…':'Restart to update',applyAppUpdate,!screen||!!active||!!screen?.selectionLocked||busy||updateApplying,'primary')),
         page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
-            h('span',{className:'wpb-home-date'},new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})))),
+            h('span',{className:'wpb-home-date','data-home-calendar-date':calendarDay===null?undefined:v.calendar.today},todayHeading)))),
         v&&!freestyleActive&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
         v&&!freestyleActive&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan'),onCoach:()=>changePage('Coach')},
             next&&h(PlannedPairActions,{session:next.session,plan:v.plan,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&!(v.plan.continuous&&v.plan.customCatalogSnapshots&&v.plan.weeks.find(w=>w.id===next.weekId)?.phase==='recovery')&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),

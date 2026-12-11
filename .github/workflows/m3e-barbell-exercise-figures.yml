@@ -1,0 +1,43 @@
+name: Exact barbell exercise figures
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - '.github/workflows/m3e-barbell-exercise-figures.yml'
+      - 'rewrite-engine/browser-training-view.mjs'
+      - 'rewrite-engine/freestyle-browser-pilot.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-barbell-figures-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  exact-figures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Actual mounted exercise library and animation acceptance
+        run: |
+          set -o pipefail
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          export PURSUIT_BARBELL_FIGURES=1
+          export PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/barbell-figures"
+          node scripts/finalize-release.mjs
+          node rewrite-engine/legacy-browser-staging-pilot.mjs | tee "$RUNNER_TEMP/barbell-figures.log"
+          grep 'M3E_BARBELL_EXERCISE_ILLUSTRATION' "$RUNNER_TEMP/barbell-figures.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-barbell-figures
+          path: |
+            ${{ runner.temp }}/barbell-figures/
+            ${{ runner.temp }}/barbell-figures.log
+          if-no-files-found: warn
+          retention-days: 7

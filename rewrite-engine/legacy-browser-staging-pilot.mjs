@@ -75,7 +75,7 @@ try{
                 const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');
                 return runFreestyleBrowserPilot(fixture);
             },fixture);
-            assert.equal(evidence.mountedWorkouts,1);
+            assert.equal(evidence.mountedWorkouts,6);
             console.log('M3E_ARNOLD_MOUNTED_PEAK_STOCK_RECOVERY',JSON.stringify(evidence));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_FREESTYLE_ONLY==='1'){

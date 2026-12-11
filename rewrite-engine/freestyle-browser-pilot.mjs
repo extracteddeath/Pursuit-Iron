@@ -72,11 +72,11 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'initialize isolated peak checkpoint');
             const reopen=async()=>{unmount();store.close();await open();await session.select(planId);mount();await idle();};
             const named=async name=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
-            const reviewWorkout=async()=>{
+            const reviewWorkout=async(startingLoads=calibrations)=>{
                 await navigateTrainingPage(document,'Home');await idle();await named('Review workout');
                 const row=await wait(()=>host.querySelector('[data-start-equipment-slot]'),'equipment bindings');
                 await idle();const form=row.closest('form');
-                for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
+                for(const c of startingLoads)form.elements.namedItem(c.slotId).value=String(c.load);
                 form.requestSubmit();
             };
             await reopen();await reviewWorkout();
@@ -109,7 +109,32 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             }
             const done=await finish();check(done.finishedWorkouts.length===49&&same(done.finishedWorkouts.slice(0,-1),workspace.finishedWorkouts)&&same(done.coachingReceipts.slice(0,330),workspace.coachingReceipts),'mounted peak completion preserves all predecessors');
             await reopen();check(same(done,await store.read()),'peak completion survives cold reopen');
-            return {actual:true,sourcePredecessors:48,mountedWorkouts:1,completedWorkouts:49,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true};
+            let previous=done;
+            const plan=workspace.plans.find(p=>p.id===planId),week=plan.weeks[8];
+            for(const day of week.sessions.slice(1)){
+                elapsed+=86400000;await reopen();
+                const sc=await session.read();
+                check(sc.view.nextSession.weekId===week.id&&sc.view.nextSession.session.dayId===day.dayId,'exact next peak day');
+                await reviewWorkout([]);
+                await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'original peak workout logger');await idle();
+                const issued=(await store.read()).activeWorkout;
+                check(issued.issuance.dayId===day.dayId&&issued.rows.filter(r=>r.kind==='working').length===day.exercises.reduce((sum,e)=>sum+e.sets,0),'exact reviewed peak dose');
+                for(let i=0;i<issued.rows.length;i++){
+                    const row=nextWorkoutFocusRow((await store.read()).activeWorkout);
+                    await logOne(30000,{reps:row.target.reps,rir:row.target.rir});
+                }
+                const finished=await finish();
+                check(same(finished.finishedWorkouts.slice(0,-1),previous.finishedWorkouts)&&same(finished.coachingReceipts.slice(0,previous.coachingReceipts.length),previous.coachingReceipts),'peak day preserves preceding actuals');
+                previous=finished;
+            }
+            await reopen();
+            const final=await store.read(),completedPlan=final.plans.find(p=>p.id===planId);
+            const {calendarToday}=await import('./training-calendar.mjs');
+            check(same(final,previous)&&calendarToday(completedPlan,'2027-02-02').next===null,'cold terminal peak calendar');
+            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===362&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1187,'exact final working sets and receipts');
+            check(same(completedPlan.weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions))&&same(final.history,workspace.history),'unchanged prescriptions and archived history');
+            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:82,completedWorkouts:54,totalWorkingSets:1187,totalReceipts:362,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true};
+
         }
         const before=await store.read();
         const gym={id:'free-gym',label:'Training gym',active:true,equipment:['dumbbell','cable'],

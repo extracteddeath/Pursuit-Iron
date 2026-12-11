@@ -19,6 +19,12 @@ const refused=(reason,detail=null)=>({status:'progression_unresolved',reason,det
 const review=(reason,rows,referenceId)=>({status:'progression_review',reason,
     referenceId,targets:rows,mayAutoApply:false});
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+// An issued below-range bridge is a reviewed target, not an actual rep
+// count. Unknown effort or an uneven exposure must not silently replace it
+// with the higher nominal minimum. Only retain the exact same-load bridge.
+const heldBelowBridge=(row,p)=>row?.status==='performed'&&row.reps<p.reps[0]&&
+    row.issuedBridge?.reps<p.reps[0]&&validIssuedBridge(row.issuedBridge,p,row.load,row.issuedBridge.reps)?
+    structuredClone(row.issuedBridge):null;
 
 export function reviewDoubleProgression(request){
     return reviewProgression(request,'double');
@@ -221,6 +227,24 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         }
         return review('REP_RANGE_BRIDGE_REBUILD',rebuilt,h.receiptId);
     }
+    const heldBridges=performed.map(row=>({position:row.position,bridge:heldBelowBridge(row,flexPolicy)})).filter(x=>x.bridge);
+    if(heldBridges.length){
+        // Ordinary skipped rows lack issued target provenance. Do not
+        // borrow another position's bridge or construct a higher target.
+        if(!allComplete)return refused('INCOMPLETE_REP_BRIDGE_REVIEW_REQUIRED',h.receiptId);
+        const held=Array.from({length:p.sets},(_,i)=>{
+            const observed=positions.get(i+1),bridge=heldBelowBridge(observed,flexPolicy);
+            return {position:i+1,load:baseline/100,unit:inventory.unit,
+                reps:bridge?.reps??clamp(observed.reps,minReps,maxReps),rir:p.rir,
+                ...(bridge?{repBridge:bridge}:{})};
+        });
+        if(p.method==='ladder'){
+            const weakest=held.reduce((a,b)=>a.reps<=b.reps?a:b);
+            held.forEach(t=>{t.reps=weakest.reps;if(weakest.repBridge)t.repBridge=structuredClone(weakest.repBridge);else delete t.repBridge;});
+        }
+        return {...review('HOLD_REVIEWED_REP_BRIDGE',held,h.receiptId),
+            evidence:{heldBridgePositions:held.filter(t=>t.repBridge).map(t=>t.position)}};
+    }
     if(p.method==='ladder'){
         // A ladder advances a common rung only when every required row
         // completes it with sufficient reserve. Incomplete or uneven work
@@ -291,6 +315,8 @@ function reviewPositional(request,h,positions,inventory){
             const step=availableDecrease(inventory.loads,baseline),next=step.load;
             if(next===null)return refused(step.reason,{position:i,receiptId:h.receiptId});
             load=next;reps=minReps;reason='VERIFIED_POSITION_HARD_MISS';
+        }else if(heldBelowBridge(observed,flexPolicy)){
+            repBridge=heldBelowBridge(observed,flexPolicy);reps=repBridge.reps;reason='HOLD_REVIEWED_REP_BRIDGE';
         }else if(observed.rir!==null&&observed.rir>p.rir&&observed.reps>=minReps){
             reps=clamp(observed.reps+1,minReps,maxReps);reason='POSITION_EARNED_REP';
         }

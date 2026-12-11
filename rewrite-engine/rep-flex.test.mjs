@@ -151,3 +151,40 @@ test('time-limited above-range bridge holds its reviewed target rather than rese
     assert.equal(held.reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
     assert.ok(held.targets.every(x=>x.load===40&&x.reps===13&&validIssuedBridge(x.repBridge,r.progressionContext,x.load,x.reps)));
 });
+
+test('uneven or unknown effort retains reviewed below-range bridge instead of silently increasing reps',()=>{
+    for(const method of ['double','dynamic','ladder']){
+        const r=make(25,15,[20,25,30],method),proposal=reviewProgression(r);
+        r.history[0].sets=proposal.targets.map(t=>({position:t.position,status:'performed',load:t.load,reps:t.reps,rir:t.rir,issuedBridge:t.repBridge}));
+        r.history[0].sets[0].rir=null;
+        const before=structuredClone(r),held=reviewProgression(r);
+        assert.equal(held.status,'progression_review');
+        assert.equal(held.targets[0].load,30);assert.equal(held.targets[0].reps,7);
+        assert.ok(validIssuedBridge(held.targets[0].repBridge,r.progressionContext,30,7));
+        if(method==='dynamic'){
+            assert.deepEqual(held.targets.map(t=>t.reps),[7,8,8]);
+            assert.equal(held.evidence[0].reason,'HOLD_REVIEWED_REP_BRIDGE');
+        }else{
+            assert.equal(held.reason,'HOLD_REVIEWED_REP_BRIDGE');
+            assert.ok(held.targets.every(t=>t.reps===7&&validIssuedBridge(t.repBridge,r.progressionContext,t.load,t.reps)));
+        }
+        assert.deepEqual(r,before);
+        const next=issueWorkout({workoutId:'held-'+method,planRevision:'p',issuedAt:2000,
+            exercises:[{identity,unit:'lb',progressionContext:r.progressionContext,
+                targets:held.targets.map(t=>({...t,kind:'working',owner:'prescription',restSeconds:90}))}]});
+        assert.equal(next.status,'session_ready',JSON.stringify(next));
+        assert.deepEqual(restoreWorkout(next.state).state,next.state);
+        r.history[0].sets[0].rir=2;
+        assert.ok(reviewProgression(r).targets.every(t=>t.load===30&&t.reps===8&&!t.repBridge));
+        r.history[0].sets[0].rir=3;r.history[0].sets[0].reps=6;
+        const uneven=reviewProgression(r);assert.equal(uneven.targets[0].reps,7);
+        r.history[0].sets[0].rir=0;
+        const hard=reviewProgression(r);
+        if(method==='dynamic')assert.equal(hard.targets[0].load,25);
+        else assert.equal(hard.targets[0].load,30);
+        r.history[0].sets[1]={position:2,status:'skipped'};
+        const incomplete=reviewProgression(r);
+        assert.equal(incomplete.reason,method==='dynamic'?'POSITION_CALIBRATION_REQUIRED':'INCOMPLETE_REP_BRIDGE_REVIEW_REQUIRED');
+    }
+    console.log('M3E_UNEVEN_REP_BRIDGE_HOLD',JSON.stringify({double:true,dynamic:true,ladder:true,unknownEffort:true,unevenReps:true,hardMissPolicyRetained:true,noPositionBorrowing:true,earnedRebuild:true,validIssuance:true,coldReplay:true,immutable:true}));
+});

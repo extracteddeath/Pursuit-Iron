@@ -175,6 +175,11 @@ try{
             assert.deepEqual(hybridProgression.days.map(d=>d.anchor),['barbell_bench','back_squat',null,null,null]);
             assert.ok(hybridProgression.days.every(d=>d.references.length>0&&d.workingSets>0));
             console.log('M3E_HYBRID_STRENGTH_SIZE_PROGRESSION',JSON.stringify(hybridProgression));
+            const hybridFull=result.hybridFullCycleEvidence;
+            for(const key of ['actual','terminalCalendar','coldReplay','exactPrior','exactStock','immutable'])assert.equal(hybridFull?.[key],true,'Hybrid full cycle '+key);
+            assert.equal(hybridFull.mountedWorkouts,20);assert.equal(hybridFull.workingSets,349);assert.equal(hybridFull.finalWeeksWorkingSets,185);
+            assert.deepEqual(hybridFull.weeklySets,[80,84,92,93]);assert.ok(Number.isSafeInteger(hybridFull.totalReceipts)&&hybridFull.totalReceipts>0);
+            console.log('M3E_HYBRID_STRENGTH_SIZE_FULL_CYCLE',JSON.stringify(hybridFull));
             const phul=result.phulEvidence;
             for(const field of ['actual','exactIdentity','editableChoices','canonicalReview','earlyAnchors','lateHypertrophy','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(phul?.[field],true,'PHUL '+field);
             assert.equal(phul.weeks,4);assert.equal(phul.sessions,16);assert.equal(phul.workingSets,351);assert.deepEqual(phul.weeklySets,[81,84,92,94]);

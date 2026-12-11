@@ -21,8 +21,29 @@ function validStock(s){
         (!s.inventory.platePairs||s.inventory.platePairs.every(p=>fields(p,['weight','pairs'])))&&
         resolveLoadInventory(s.inventory).status==='inventory_ready');
 }
+// A bench angle is an optional, explicitly registered property of a new
+// physical setup. It never changes the existing receipt identity schema.
+// Missing means unrecorded, not flat, default, or inferred from a label.
+export const validBenchAngle=value=>Number.isSafeInteger(value)&&value>=-30&&value<=90;
+export function benchAngleLabel(value){
+    if(!validBenchAngle(value))return 'Bench angle not recorded';
+    return value===0?'Flat · 0°':value<0?'Decline · '+Math.abs(value)+'°':'Incline · '+value+'°';
+}
+// Exact IDs remain the authority. Only explicitly recognized conventional
+// keys receive friendly copy; arbitrary user IDs are not normalized or merged.
+const ATTACHMENT_LABELS=Object.freeze({none:'No attachment',default:'Default attachment (unspecified)',rope:'Rope',straight:'Straight bar',straight_bar:'Straight bar',ez_bar:'EZ bar',v_bar:'V-bar',d_handle:'D-handle',single_handle:'Single handle',ankle_strap:'Ankle strap',lat_bar:'Lat pulldown bar',neutral_grip:'Neutral-grip handle'});
+export function attachmentDisplayLabel(id){
+    if(typeof id!=='string'||!id)return 'Attachment not recorded';
+    return Object.hasOwn(ATTACHMENT_LABELS,id)?ATTACHMENT_LABELS[id]:id;
+}
+export function equipmentSetupLabel(v){
+    if(!v)return 'Equipment not recorded';
+    const name=v.label??v.equipmentLabel??v.id??'Equipment not recorded';
+    return validBenchAngle(v.benchAngleDegrees)?name+' · '+benchAngleLabel(v.benchAngleDegrees):name;
+}
 function validVariant(v,stockIds){
-    return fields(v,['id','label','active','stockId','attachments','defaultAttachmentId'])&&key(v.id)&&
+    return fields(v,['id','label','active','stockId','attachments','defaultAttachmentId','benchAngleDegrees'])&&key(v.id)&&
+        (v.benchAngleDegrees===undefined||validBenchAngle(v.benchAngleDegrees))&&
         label(v.label)&&typeof v.active==='boolean'&&stockIds.has(v.stockId)&&
         array(v.attachments,100,key)&&v.attachments.length>0&&unique(v.attachments)&&
         v.attachments.includes(v.defaultAttachmentId);
@@ -57,7 +78,7 @@ export function retainsIdentities(before,after){
             const target=next.movements.find(x=>x.exerciseId===m.exerciseId);
             return target&&m.variants.every(v=>{
                 const nv=target.variants.find(x=>x.id===v.id);
-                return nv&&v.attachments.every(a=>nv.attachments.includes(a));
+                return nv&&v.benchAngleDegrees===nv.benchAngleDegrees&&v.attachments.every(a=>nv.attachments.includes(a));
             });
         });
     });
@@ -89,7 +110,8 @@ export function historyEquipmentLabels(registry,identity){
     const movement=gym?.movements.find(m=>m.exerciseId===identity.exerciseId);
     const variant=movement?.variants.find(v=>v.id===identity.equipmentInstanceId&&v.attachments.includes(identity.attachmentId));
     if(!gym||!variant)return null;
-    return {gymLabel:gym.label,equipmentLabel:variant.label,gymActive:gym.active,equipmentActive:variant.active};
+    return {gymLabel:gym.label,equipmentLabel:variant.label,gymActive:gym.active,equipmentActive:variant.active,
+        ...(validBenchAngle(variant.benchAngleDegrees)?{benchAngleDegrees:variant.benchAngleDegrees}:{})};
 }
 export async function reviewGymRegistryUpdate(workspace,request){
     try{

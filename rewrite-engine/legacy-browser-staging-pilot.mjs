@@ -93,7 +93,8 @@ try{
             });
             assertBarbellFigures(evidence);
             assert.equal(evidence.actualWorkoutCompletion,true);
-            for(const key of ['actual','library','attachmentDisambiguation','exactStartChoices','exactWorkoutInfo','distinctReceipts','originalWorkoutUnchanged','registryUnchanged'])
+            for(const key of ['actual','library','attachmentDisambiguation','exactStartChoices','exactWorkoutInfo','distinctReceipts','originalWorkoutUnchanged','registryUnchanged',
+                'visualAttachments','unknownAttachmentNotGuessed','actualRegistration','registrationCancel','exactSharedStock','pulleyRegistration','unknownSettingsPreserved','actualEncryptedRestore','coldSetupReplay','restoredReceipts'])
                 assert.equal(evidence.setupEvidence?.[key],true,'registered setup '+key);
             assert.equal(evidence.setupEvidence.angleWorkouts,2);
             assert.equal(evidence.setupEvidence.workingSets,4);

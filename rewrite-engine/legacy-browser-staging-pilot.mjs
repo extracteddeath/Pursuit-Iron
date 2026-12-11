@@ -94,10 +94,13 @@ try{
             assertBarbellFigures(evidence);
             assert.equal(evidence.actualWorkoutCompletion,true);
             for(const key of ['actual','library','attachmentDisambiguation','exactStartChoices','exactWorkoutInfo','distinctReceipts','originalWorkoutUnchanged','registryUnchanged',
-                'visualAttachments','unknownAttachmentNotGuessed','actualRegistration','registrationCancel','exactSharedStock','pulleyRegistration','unknownSettingsPreserved','actualEncryptedRestore','coldSetupReplay','restoredReceipts'])
+                'visualAttachments','unknownAttachmentNotGuessed','actualRegistration','registrationCancel','exactSharedStock','pulleyRegistration','unknownSettingsPreserved','actualEncryptedRestore','coldSetupReplay','restoredReceipts',
+                'scheduledAngleSwitch','scheduledAttachmentSwitch','visualPicker','calibrationReset','exactSelectedHistory','noBorrowedHistory','switchCancel','mixedReceiptPartition','coldSwitchReplay'])
                 assert.equal(evidence.setupEvidence?.[key],true,'registered setup '+key);
             assert.equal(evidence.setupEvidence.angleWorkouts,2);
             assert.equal(evidence.setupEvidence.workingSets,4);
+            assert.equal(evidence.setupEvidence.scheduledWorkingSets,6);
+            assert.equal(evidence.setupEvidence.scheduledReceipts,3);
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(evidence.setupEvidence));
             console.log('M3E_WORKOUT_FORM_REFERENCE',JSON.stringify(evidence.workoutFormEvidence));
             console.log('M3E_BARBELL_EXERCISE_ILLUSTRATION',JSON.stringify(evidence));

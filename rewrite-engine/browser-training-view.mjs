@@ -7,7 +7,7 @@ import {planWeekHistory} from './continuous-history.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './training-calendar.mjs';
+import {addCalendarDays,dayNumber,validateCalendar,prepareCalendarFile,scheduleMode} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {bodyweightBandsStarterAudit,bodyweightBandsMovementMode} from './bodyweight-bands-starter.mjs';
@@ -2566,45 +2566,49 @@ function BackupDownload({bytes,name,onOffered,caption='Download encrypted backup
 // plan. No flexible-date invention, background alarm, or schedule writer.
 function TrainingCalendarExport({view,revision,busy,onSchedule}){
     const [horizon,setHorizon]=useState(14),[prepared,setPrepared]=useState(null),[error,setError]=useState(''),[preparing,setPreparing]=useState(false);
+    const [mode,setMode]=useState('all_day'),[time,setTime]=useState(''),[duration,setDuration]=useState(60),[alarm,setAlarm]=useState('none');
     const generation=useRef(0);
     const plan=view?.plan,today=view?.calendar?.today;
     const strict=!!plan?.calendar&&scheduleMode(plan.calendar)==='strict'&&dayNumber(today)!==null&&validateCalendar(plan);
-    // Invalidate any in-flight digest when this revision-bound screen unmounts.
     useEffect(()=>()=>{generation.current++;},[]);
     const end=strict?addCalendarDays(today,horizon-1):null;
     const rows=strict&&end?plan.calendar.entries.filter(e=>e.status==='planned'&&e.date>=today&&e.date<=end&&addCalendarDays(e.date,1)!==null):[];
-    const current=strict&&rows.length>0&&prepared?.revision===revision&&prepared?.planId===plan?.id&&prepared?.horizon===horizon&&prepared?.today===today;
+    const validTime=mode==='all_day'||/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time);
+    const optionsKey=JSON.stringify([horizon,mode,time,duration,alarm]);
+    const current=strict&&rows.length>0&&prepared?.revision===revision&&prepared?.planId===plan?.id&&prepared?.optionsKey===optionsKey&&prepared?.today===today;
+    const changeOption=(setter,value)=>{generation.current++;setter(value);setPrepared(null);setError('');setPreparing(false);};
     const prepare=async()=>{
-        if(!strict||busy||preparing||!rows.length)return;
+        if(!strict||busy||preparing||!rows.length||!validTime)return;
         const request=++generation.current;setPreparing(true);setError('');setPrepared(null);
         try{
-            const dateText=date=>date.replaceAll('-','');
-            const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
-            const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Pursuit Iron//Training Calendar//EN','CALSCALE:GREGORIAN'];
-            for(const row of rows){
-                const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(row.id)));
-                const uid=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')+'@pursuit-iron.local';
-                // RFC 5545 line folding, ASCII-only content.
-                const uidLine='UID:'+uid;
-                lines.push('BEGIN:VEVENT',uidLine.slice(0,75),' '+uidLine.slice(75),'DTSTAMP:'+stamp,
-                    'DTSTART;VALUE=DATE:'+dateText(row.date),'DTEND;VALUE=DATE:'+dateText(addCalendarDays(row.date,1)),
-                    'SUMMARY:Pursuit Iron workout','TRANSP:TRANSPARENT','END:VEVENT');
+            const result=await prepareCalendarFile(plan,{today,horizon,stampMs:Date.now(),mode,
+                ...(mode==='timed'?{time,durationMinutes:duration,alarmMinutes:alarm==='none'?null:Number(alarm)}:{})});
+            if(request===generation.current){
+                if(result.status==='calendar_file_ready')setPrepared({revision,planId:plan.id,optionsKey,today,bytes:result.bytes});
+                else setError('Could not prepare the calendar file. No schedule changes were made.');
             }
-            lines.push('END:VCALENDAR');
-            if(request===generation.current)setPrepared({revision,planId:plan.id,horizon,today,bytes:lines.join('\r\n')+'\r\n'});
         }catch{if(request===generation.current)setError('Could not prepare the calendar file. No schedule changes were made.');}
         finally{if(request===generation.current)setPreparing(false);}
     };
     return h('div',{'data-training-calendar-export':true},
-        h('p',null,'Export upcoming dated workouts as all-day calendar events. Import the file into your calendar app and choose its notification settings.'),
-        h('p',{className:'wpb-rewrite-support'},'This is a local snapshot, not a live calendar sync or background reminder. Re-export after changing your schedule; remove outdated imported events in your calendar. Only generic workout titles and dates are included.'),
+        h('p',null,'Export upcoming dated workouts as all-day calendar events, or choose a start time and optional calendar alert.'),
+        h('p',{className:'wpb-rewrite-support'},'This is a local snapshot, not a live calendar sync or background reminder. Re-export after changing your schedule; remove outdated imported events in your calendar. Only generic workout titles, dates and your selected time settings are included.'),
         !strict?h('p',{'data-calendar-export-unavailable':true},'A verified strict schedule is required. Flexible training has no assigned dates.'):
             h('div',null,
-                h('label',null,'Calendar range',h(UiField,{as:'select',value:horizon,disabled:busy||preparing,onChange:e=>{generation.current++;setHorizon(Number(e.target.value));setPrepared(null);setError('');}},
+                h('label',null,'Calendar range',h(UiField,{as:'select',value:horizon,disabled:busy||preparing,onChange:e=>changeOption(setHorizon,Number(e.target.value))},
                     [7,14,30].map(n=>h('option',{key:n,value:n},n+' days')))),
+                h('label',null,'Calendar event type',h(UiField,{as:'select',value:mode,disabled:busy||preparing,'data-calendar-export-mode':true,onChange:e=>changeOption(setMode,e.target.value)},
+                    h('option',{value:'all_day'},'All day'),h('option',{value:'timed'},'Choose a workout time'))),
+                mode==='timed'&&h('div',{'data-calendar-timed-options':true},
+                    h('label',null,'Local start time',h(UiField,{type:'time',value:time,disabled:busy||preparing,'data-calendar-export-time':true,onChange:e=>changeOption(setTime,e.target.value)})),
+                    h('label',null,'Calendar event length',h(UiField,{as:'select',value:duration,disabled:busy||preparing,'data-calendar-export-duration':true,onChange:e=>changeOption(setDuration,Number(e.target.value))},
+                        [30,60,90,120].map(n=>h('option',{key:n,value:n},n+' minutes')))),
+                    h('label',null,'Calendar alert',h(UiField,{as:'select',value:alarm,disabled:busy||preparing,'data-calendar-export-alarm':true,onChange:e=>changeOption(setAlarm,e.target.value)},
+                        h('option',{value:'none'},'No alert'),h('option',{value:'0'},'At start time'),[15,30,60].map(n=>h('option',{key:n,value:String(n)},n+' minutes before')))),
+                    h('p',{className:'wpb-rewrite-support'},'Uses the same local clock time for each exported date. Your importing calendar chooses the time zone and whether to deliver alerts. Event length is only for your calendar; it does not change the workout.')),
                 h('p',{'data-calendar-export-count':rows.length,role:'status'},rows.length+' upcoming planned workouts'),
                 rows.length>0&&h('details',null,h('summary',null,'View export dates'),h('ul',null,rows.map(e=>h('li',{key:e.id,'data-calendar-export-date':e.date},e.date)))),
-                action('Prepare calendar file',prepare,busy||preparing||rows.length===0,'tonal'),
+                action('Prepare calendar file',prepare,busy||preparing||rows.length===0||!validTime,'tonal'),
                 error&&h('p',{role:'status'},error),
                 current&&h('div',{'data-calendar-export-ready':true},
                     h('p',{role:'status'},'Calendar file prepared. Download and import it into your calendar app.'),
@@ -2612,6 +2616,7 @@ function TrainingCalendarExport({view,revision,busy,onSchedule}){
                     action('Discard calendar file',()=>setPrepared(null),busy,'text'))),
         action('Manage training schedule',onSchedule,busy,'text'));
 }
+
 // Explicitly allowlisted local support metadata. No names, exercise
 // prescriptions, workout IDs, receipts, loads, backup bytes or device IDs.
 // Reuse the existing download lifecycle; no network or training write.

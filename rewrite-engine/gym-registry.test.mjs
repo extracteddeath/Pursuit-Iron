@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels,validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels,validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,validPulleyPosition,pulleyPositionLabel,registeredSetupMetadata} from './gym-registry.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {issueWorkout,reduceWorkout,workoutReceipts} from './session-runtime.mjs';
 const stock=(id,inventory)=>({id,label:id,inventory});
@@ -322,4 +322,36 @@ test('explicit bench angles are new immutable equipment scopes; unknown legacy s
     assert.equal(readGymRegistry(JSON.parse(JSON.stringify(next))).registry.gyms[0].movements[1].variants.at(-1).benchAngleDegrees,60);
     assert.deepEqual(next.history,original.history);assert.deepEqual(next.coachingReceipts,original.coachingReceipts);assert.deepEqual(w,baseline);
     console.log('M3E_REGISTERED_SETUP_ANGLE',JSON.stringify({actualRegistry:true,independentScopes:true,sameStock:true,legacyUnspecified:true,immutableAngle:true,invalidRefused:true,attachmentIdentity:true,roundTrip:true,historyUnchanged:true}));
+});
+
+test('registered pulley position is explicit and immutable without retrofitting unknown legacy equipment',async()=>{
+    const initial={revision:0,plans:[],history:[{id:'historical',actual:25}],coachingReceipts:[]};
+    const g=gym('home'),movement=g.movements[0];
+    movement.variants.push({...variant('cable-low','rack',true,['rope','straight']),label:'Cable station',pulleyPosition:'low'},
+        {...variant('cable-high','rack',true,['rope','straight']),label:'Cable station',pulleyPosition:'high'});
+    const w=(await applyGymRegistryUpdate(initial,await args(initial,[g],'home','pulley-create'))).workspace;
+    const baseline=structuredClone(w),q={exerciseId:'cable_curl',slotId:'curl',gymId:'home',attachmentId:'rope'};
+    const low=reviewGymBinding(w,{...q,equipmentInstanceId:'cable-low'}),high=reviewGymBinding(w,{...q,equipmentInstanceId:'cable-high'});
+    assert.equal(low.status,'gym_binding_ready');assert.equal(high.status,'gym_binding_ready');
+    assert.deepEqual(low.binding.inventory,high.binding.inventory);assert.notEqual(low.binding.equipmentInstanceId,high.binding.equipmentInstanceId);
+    const read=id=>historyEquipmentLabels(w.gymRegistry,{...q,equipmentInstanceId:id});
+    assert.equal(read('A').pulleyPosition,undefined);
+    assert.equal(equipmentSetupLabel(read('cable-low')),'Cable station · Low pulley');
+    assert.equal(equipmentSetupLabel(read('cable-high')),'Cable station · High pulley');
+    assert.equal(pulleyPositionLabel(undefined),'Pulley position not recorded');
+    assert.deepEqual(registeredSetupMetadata({benchAngleDegrees:0,pulleyPosition:'middle'}),{benchAngleDegrees:0,pulleyPosition:'middle'});
+    for(const bad of ['LOW','mid','unknown',0,null,{},undefined])assert.equal(validPulleyPosition(bad),false);
+    const edit={operationId:'pulley-change',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,defaultGymId:'home'};
+    for(const [id,pos] of [['A','low'],['cable-low','high'],['cable-high',undefined]]){
+        const gyms=structuredClone(w.gymRegistry.gyms),v=gyms[0].movements[0].variants.find(x=>x.id===id);
+        if(pos===undefined)delete v.pulleyPosition;else v.pulleyPosition=pos;
+        assert.equal((await reviewGymRegistryUpdate(w,{...edit,gyms})).reason,'HISTORICAL_EQUIPMENT_IDENTITY_REQUIRED');
+    }
+    const invalid=structuredClone(w.gymRegistry.gyms);invalid[0].movements[0].variants.push({...variant('invalid-pulley','rack'),pulleyPosition:'unknown'});
+    assert.equal((await reviewGymRegistryUpdate(w,{...edit,gyms:invalid})).reason,'INVALID_GYM_CONFIGURATION');
+    const gyms=structuredClone(w.gymRegistry.gyms);gyms[0].movements[0].variants.push({...variant('cable-middle','rack'),label:'Cable station',pulleyPosition:'middle'});
+    const next=(await applyGymRegistryUpdate(w,await args(w,gyms,'home','pulley-add'))).workspace;
+    assert.equal(readGymRegistry(JSON.parse(JSON.stringify(next))).registry.gyms[0].movements[0].variants.at(-1).pulleyPosition,'middle');
+    assert.deepEqual(next.history,initial.history);assert.deepEqual(w,baseline);
+    console.log('M3E_REGISTERED_PULLEY_SETUP',JSON.stringify({actualRegistry:true,independentScopes:true,sameStock:true,legacyUnspecified:true,immutablePosition:true,invalidRefused:true,roundTrip:true,historyUnchanged:true}));
 });

@@ -168,3 +168,29 @@ test('restore review discloses exact replacement impact even at equal counts and
     assert.deepEqual(current,original);assert.deepEqual(incoming,source);
     console.log('M3E_RESTORE_REPLACEMENT_COVERAGE_SOURCE',JSON.stringify({exactCounts:true,equalCountDifferences:true,canonicalOrder:true,duplicateMultiplicity:true,privacy:true,tamperedReviewRefused:true,immutable:true}));
 });
+
+
+test('backup integrity requires valid saved note state and structured athlete feedback lineage',async()=>{
+    const password='verified workout metadata passphrase';
+    const {applyTrainingNote}=await import('./training-notes.mjs');
+    const original={revision:0,plans:[]};
+    const note=await applyTrainingNote(original,{operationId:'note-op',noteId:'note',action:'save',expectedWorkspaceRevision:0,expectedNoteRevision:0,scope:{kind:'exercise',exerciseId:'barbell_bench'},text:'Private technique reminder',pinned:true,at:100});
+    assert.equal(note.status,'training_note_ready');
+    const valid=note.workspace,copy=structuredClone(valid);
+    const backup=await createEncryptedWorkspaceBackup(valid,password);
+    assert.equal(backup.status,'encrypted_backup_ready');
+    assert.equal(backup.summary.notes,1);assert.equal(backup.summary.exerciseFeedbackRecords,0);
+    assert.ok(!backup.backup.includes('Private technique reminder'));
+    const malformed=structuredClone(valid);malformed.trainingNotes[0].scope={kind:'session',workoutId:'unknown'};
+    assert.equal((await createEncryptedWorkspaceBackup(malformed,password)).reason,'INVALID_BACKUP_TRAINING_NOTES');
+    assert.equal((await reviewWorkspaceRestore(malformed,backup.backup,password)).reason,'INVALID_CURRENT_TRAINING_NOTES');
+    const brokenJournal={...valid,trainingNoteJournal:[...valid.trainingNoteJournal,...valid.trainingNoteJournal]};
+    assert.equal((await createEncryptedWorkspaceBackup(brokenJournal,password)).reason,'INVALID_BACKUP_TRAINING_NOTES');
+    const brokenFeedback={...valid,exerciseFeedbackEvents:[{id:'feedback',workoutId:'fixture-workout',slotId:'fixture-slot',at:200,previousEventId:'missing',feedback:{stimulus:'high'}}]};
+    assert.equal((await createEncryptedWorkspaceBackup(brokenFeedback,password)).reason,'INVALID_BACKUP_EXERCISE_FEEDBACK');
+    assert.equal((await reviewWorkspaceRestore(brokenFeedback,backup.backup,password)).reason,'INVALID_CURRENT_EXERCISE_FEEDBACK');
+    const invalidValues={...brokenFeedback,exerciseFeedbackEvents:[{...brokenFeedback.exerciseFeedbackEvents[0],previousEventId:null,feedback:{stimulus:'invented'}}]};
+    assert.equal((await createEncryptedWorkspaceBackup(invalidValues,password)).reason,'INVALID_BACKUP_EXERCISE_FEEDBACK');
+    assert.deepEqual(valid,copy);assert.deepEqual(original,{revision:0,plans:[]});
+    console.log('M3E_BACKUP_METADATA_INTEGRITY',JSON.stringify({validNote:true,privateTextWithheld:true,invalidNoteRefused:true,duplicateJournalRefused:true,brokenFeedbackRefused:true,invalidFeedbackRefused:true,currentRefused:true,immutable:true}));
+});

@@ -1215,11 +1215,26 @@ try{
                     await visible(listFilter);
                     await page.select(listFilter,'illustrated');
                     await page.waitForFunction(()=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===14);
-                    await page.click('[data-exercise-id="conventional_deadlift"]');
+                    // The long list can put a row under the fixed navigation
+                    // during the tab transition. Check the actual hit target
+                    // before activating each control in the same frame.
+                    const activateVisible=async selector=>{
+                        await visible(selector);
+                        await page.waitForFunction(s=>{
+                            const el=document.querySelector(s);
+                            if(!el||el.matches(':disabled'))return false;
+                            el.scrollIntoView({block:'center',behavior:'instant'});
+                            const r=el.getBoundingClientRect();
+                            if(!el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))return false;
+                            el.click();
+                            return true;
+                        },{polling:'raf',timeout:10000},selector);
+                    };
+                    await activateVisible('.wpb-library [data-exercise-id="conventional_deadlift"]');
                     await visible('[data-exercise-illustration="conventional_deadlift"]');
-                    await page.click('[data-figure-toggle]');
+                    await activateVisible('[data-figure-toggle]');
                     await visible('[data-figure-motion="conventional_deadlift"][data-figure-phase="0.000"]');
-                    await page.click('[data-figure-end]');
+                    await activateVisible('[data-figure-end]');
                     await visible('[data-figure-motion="conventional_deadlift"][data-figure-phase="1.000"]');
                     await page.$eval('[data-figure-motion]',svg=>svg.scrollIntoView({block:'center',behavior:'instant'}));
                     await capture(page,route+'-offline-conventional-deadlift');

@@ -115,6 +115,10 @@ try{
             const deferred=result.deferredEvidence;
             for(const field of ['actual','missingRefused','boundsRefused','incrementRefused','unitRefused','loadedZeroRefused','verifiedOverrideRefused','exactReview','cancel','issued','durableProof','tamperRefused','coldReplay','supplemental','exactReceipt','routineStockNotPersisted','routineReuseRefused','progressionRefused','liveReview','liveIssued','liveColdReplay','liveReceipt','immutableRegistry','immutableActuals','immutablePlan'])assert.equal(deferred?.[field],true,'deferred Freestyle '+field);
             assert.equal(deferred.load,30);assert.deepEqual(deferred.confirmedLoads,[25,30,35]);
+            const reconfirm=result.reconfirmEvidence;
+            for(const field of ['actual','invalidConfirmationRefused','progressionRefused','targetTamperRefused','missingConsentRefused','exactReview','missingLoadRefused','cancel','issued','durableLineage','coldReplay','exactReceipt','lineageTamperRefused','immutableRoutine','immutableRegistry','immutableActuals','immutablePlan'])assert.equal(reconfirm?.[field],true,'routine stock '+field);
+            assert.deepEqual(reconfirm.confirmedLoads,[20,30,40]);assert.equal(reconfirm.workingLoad,30);
+            console.log('M3E_FREESTYLE_ROUTINE_RECONFIRMATION',JSON.stringify(reconfirm));
             console.log('M3E_FREESTYLE_DEFERRED_STOCK',JSON.stringify(deferred));
             console.log('M3E_FREESTYLE_CUSTOM',JSON.stringify(custom));
             console.log('M3E_FREESTYLE_BODYWEIGHT_LIVE',JSON.stringify(bodyLive));

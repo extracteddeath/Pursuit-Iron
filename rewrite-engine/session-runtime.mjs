@@ -70,8 +70,8 @@ export function validFreestyleManualStock(exerciseId,binding,raw=binding?.invent
 export function validFreestyleIssuance(input){
     const f=input?.freestyle;
     const empty=Array.isArray(input?.exercises)&&input.exercises.length===0;
-    const progression=f?.progression;
-    if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':progression?'inventory,kind,progression,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
+    const progression=f?.progression,reconfirmed=f?.reconfirmedRoutine;
+    if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':progression?'inventory,kind,progression,schemaVersion':reconfirmed?'inventory,kind,reconfirmedRoutine,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
         input.planRevision!=='freestyle-v1'||Object.keys(input).some(k=>!['workoutId','planRevision','issuedAt','exercises','freestyle','restTimerPolicy'].includes(k))||
         !Array.isArray(input.exercises)||!int(input.exercises.length,0,30)||!Array.isArray(f.inventory)||f.inventory.length!==input.exercises.length||empty&&!key(f.emptyGymId))
         return false;
@@ -93,6 +93,8 @@ export function validFreestyleIssuance(input){
                 t.kind!=='working'||t.owner!=='manual'||!validActual(t)||t.rir===null||t.unit!==e.unit||
                 !stock.loads.includes(loadHundredths(t.load))||!int(t.restSeconds,0,900)))return false;
     }
+    if(reconfirmed&&(!f.inventory.some(x=>x.manualStock)||empty||progression||Object.keys(reconfirmed).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||
+        reconfirmed.accepted!==true||reconfirmed.policyVersion!=='freestyle-reconfirmed-routine-v1'||!key(reconfirmed.routineId)||!key(reconfirmed.saveOperationId)||!int(reconfirmed.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)))return false;
     if(progression){
         if(empty||Object.keys(progression).sort().join(',')!=='accepted,decisions,policyVersion,routineId,saveOperationId,workspaceRevision'||
             progression.policyVersion!=='freestyle-progression-v1'||progression.accepted!==true||

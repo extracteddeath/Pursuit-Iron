@@ -120,6 +120,34 @@ function FreestyleManualStockFields({option,busy}){
         h('label',null,'Working load',h(UiField,{name:'load',type:'number',min:0.01,max:5000,step:0.01,required:true,disabled:busy})),
         h('label',null,h(UiField,{type:'checkbox',name:'confirmManualStock',required:true,disabled:busy}),'These loads are available for this workout only.'));
 }
+function FreestyleRoutineStock({routine,options,busy,onReview}){
+    const [error,setError]=useState('');
+    const exact=q=>options.find(o=>['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>q[k]===o[k]));
+    const needed=routine.choices.filter(q=>exact(q)?.deferredStock);
+    const available=routine.choices.every(q=>exact(q)&&q.targets.every(t=>exact(q).deferredStock?(exact(q).unit===null||exact(q).unit===t.unit):exact(q).unit===t.unit&&exact(q).loads.includes(t.load)));
+    if(!needed.length)return null;
+    return h('form',{'data-freestyle-routine-stock':routine.routineId,onSubmit:e=>{
+        e.preventDefault();const data=new FormData(e.currentTarget),stockConfirmations=[];
+        for(const [i,q] of needed.entries()){
+            const raw=String(data.get('stock-'+i)??'').split(',').map(v=>v.trim());
+            if(data.get('confirm-'+i)!=='on'||!raw.length||raw.length>100||raw.some(v=>!/^\d+(?:\.\d{1,2})?$/.test(v)||Number(v)<=0||Number(v)>5000)){
+                setError('Enter and confirm today’s available loads for each exercise.');return;
+            }
+            const loads=[...new Set(raw.map(Number))].sort((a,b)=>a-b),unit=q.targets[0].unit;
+            if(q.targets.some(t=>t.unit!==unit||!loads.includes(t.load))){setError('Every saved working weight must be available. No targets have been changed.');return;}
+            stockConfirmations.push({slotId:q.slotId,manualInventory:{kind:'exact',unit,loads}});
+        }
+        setError('');onReview({routineId:routine.routineId,stockConfirmations});
+    }},h('p',null,'Confirm equipment for this workout. Saved sets, weights, reps and rest stay unchanged. Automatic progression requires verified registered stock.'),
+    needed.map((q,i)=>h('fieldset',{key:q.slotId,disabled:busy||!available,'data-routine-stock-slot':q.slotId},
+        h('legend',null,exact(q).name+' · '+exact(q).equipmentLabel+' · '+q.attachmentId),
+        h('p',null,'Saved working loads: '+[...new Set(q.targets.map(t=>t.load))].join(', ')+' '+q.targets[0].unit),
+        h('label',null,'Available loads ('+q.targets[0].unit+')',h(UiField,{name:'stock-'+i,required:true,placeholder:'25, 30, 35'})),
+        h('label',null,h(UiField,{type:'checkbox',name:'confirm-'+i,required:true}),'Available for this workout only.'))),
+    !available&&h('p',{role:'alert'},'Some saved equipment or target weights are unavailable. Review your gym or author a new workout.'),
+    error&&h('p',{role:'alert'},error),
+    h(UiAction,{type:'submit',variant:'tonal',disabled:busy||!available,'data-freestyle-reconfirm-routine':routine.routineId},'Review routine with confirmed loads'));
+}
 function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,onCancel,onRoutineReview,onRoutineAccept,onRoutineCancel,onClose,onGyms}){
     const [choices,setChoices]=useState([]),[selected,setSelected]=useState(''),[source,setSource]=useState(''),[routineName,setRoutineName]=useState(''),[stockError,setStockError]=useState('');
     const options=dashboard.options??[],routines=dashboard.routines??[],sources=dashboard.sources??[];
@@ -151,6 +179,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
         h('p',null,'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
         review?h('div',{'data-freestyle-start-review':true},
             h('h3',{tabIndex:-1},'Review workout'),h('p',null,review.workingSets+' working sets · no scheduled session'),
+            review.state.issuance.freestyle.reconfirmedRoutine&&h('p',{'data-freestyle-reconfirmed-routine':true},'Saved routine · confirmed loads for this workout only. All authored targets stay unchanged.'),
             review.request.emptyGymId?h('p',null,'Start the workout clock with no exercises. Add exercises as you train at '+(gyms.find(([id])=>id===review.request.emptyGymId)?.[1]??'the reviewed gym')+'.'):h('ul',null,review.request.choices.map(q=>h('li',{key:q.slotId},rowText(q)))),
             review.progression&&h('div',{'data-freestyle-progression-review':true},
                 h('h4',null,'Reviewed progression'),h('p',null,'Only this workout changes. Your saved routine remains unchanged. Extra sets are excluded.'),
@@ -192,10 +221,11 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             h('h3',null,'Saved routines'),
             !routines.length&&h('p',null,'No saved routines yet. Save a completed Freestyle workout below.'),
             routines.map(r=>h('div',{key:r.routineId,className:'wpb-freestyle-routine','data-freestyle-routine':r.routineId},h('strong',null,r.name),
-                r.choices.some(q=>options.some(o=>o.deferredStock&&['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>q[k]===o[k])))&&h('p',null,'This routine has unconfirmed equipment. Register available loads before reusing it, or author a fresh workout with confirmation.'),
+                h(FreestyleRoutineStock,{routine:r,options,busy,onReview}),
                 h('p',null,r.choices.length+' '+(r.choices.length===1?'exercise':'exercises')+' · '+r.choices.reduce((n,q)=>n+q.targets.length,0)+' sets'),
-                action('Review routine workout',()=>onReview({routineId:r.routineId}),busy,'tonal',{'data-freestyle-reuse':r.routineId}),
-                action('Review progression',()=>onReview({routineId:r.routineId,progression:true}),busy,'tonal',{'data-freestyle-progress-routine':r.routineId}),
+                !r.choices.some(q=>options.some(o=>o.deferredStock&&['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>q[k]===o[k])))&&h('div',null,
+                    action('Review routine workout',()=>onReview({routineId:r.routineId}),busy,'tonal',{'data-freestyle-reuse':r.routineId}),
+                    action('Review progression',()=>onReview({routineId:r.routineId,progression:true}),busy,'tonal',{'data-freestyle-progress-routine':r.routineId})),
                 action('Remove routine',()=>onRoutineReview({action:'remove',routineId:r.routineId,saveOperationId:r.saveOperationId}),busy,'text',{'data-freestyle-remove':r.routineId}))),
             sources.length>0&&h('form',{'data-freestyle-save-form':true,onSubmit:e=>{e.preventDefault();if(sourceEntry&&routineName.trim())onRoutineReview({action:'save',sourceWorkoutId:sourceEntry.workoutId,sourceRevision:sourceEntry.revision,name:routineName.trim()});}},
                 h('h3',null,'Save a completed workout'),

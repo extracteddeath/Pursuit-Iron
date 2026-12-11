@@ -53,12 +53,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const result=await controller.readFreestyleDashboard();
             return result.workspaceRevision===workspaceRevision?result:refuse('FREESTYLE_VIEW_STALE');
         }),
-        reviewFreestyleStart:({workspaceRevision,choices,routineId,emptyGymId,progression=false}={})=>exclusive(async()=>{
+        reviewFreestyleStart:({workspaceRevision,choices,routineId,emptyGymId,progression=false,stockConfirmations}={})=>exclusive(async()=>{
             freestyleReview=null;const current=await read();
             if(current?.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('FREESTYLE_VIEW_STALE_OR_ACTIVE');
             const sample=clock(),common={expectedWorkspaceRevision:workspaceRevision,workoutId:newId(),issuedAt:sample.wallMs};
-            if(typeof progression!=='boolean'||progression&&(!routineId||choices!==undefined||emptyGymId!==undefined))return refuse('EXACT_ROUTINE_PROGRESSION_CHOICE_REQUIRED');
-            const result=routineId?await controller.reviewSavedFreestyleStart({...common,routineId,...(progression?{progression:true}:{})}):
+            if(typeof progression!=='boolean'||progression&&(!routineId||choices!==undefined||emptyGymId!==undefined||stockConfirmations!==undefined)||stockConfirmations!==undefined&&(!routineId||choices!==undefined||emptyGymId!==undefined))return refuse('EXACT_ROUTINE_PROGRESSION_CHOICE_REQUIRED');
+            const result=routineId?await controller.reviewSavedFreestyleStart({...common,routineId,...(progression?{progression:true}:{}),...(stockConfirmations!==undefined?{stockConfirmations:structuredClone(stockConfirmations)}:{})}):
                 await controller.reviewFreestyleStart({...common,choices:Array.isArray(choices)?choices.map(q=>({...structuredClone(q),slotId:'freestyle:'+newId()})):choices,
                     ...(emptyGymId!==undefined?{emptyGymId}:{})});
             if(result.status==='freestyle_issuance_review')freestyleReview={review:structuredClone(result),clockSample:sample};

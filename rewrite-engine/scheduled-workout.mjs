@@ -185,10 +185,28 @@ function compileFreestyleChoices(workspace,choices){
     if(gymIds.size!==1)return fail('FREESTYLE_SINGLE_GYM_REQUIRED');
     return {status:'freestyle_choices_ready',exercises,inventory};
 }
+function recompileFreestyleRoutineStock(workspace,routineId,confirmations){
+    const registry=readFreestyleRoutines(workspace);
+    if(registry.status!=='freestyle_routines_ready')return registry;
+    const routine=registry.routines.find(r=>r.routineId===routineId);
+    if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
+    if(!Array.isArray(confirmations)||!confirmations.length||confirmations.length>30||
+        confirmations.some(c=>!c||Object.keys(c).sort().join(',')!=='manualInventory,slotId'||!key(c.slotId)||!routine.choices.some(q=>q.slotId===c.slotId))||
+        new Set(confirmations.map(c=>c.slotId)).size!==confirmations.length)return fail('EXACT_ROUTINE_STOCK_CONFIRMATION_REQUIRED');
+    const choices=routine.choices.map(q=>{
+        const c=confirmations.find(x=>x.slotId===q.slotId);
+        return {...structuredClone(q),...(c?{manualInventory:structuredClone(c.manualInventory)}:{})};
+    });
+    const compiled=compileFreestyleChoices(workspace,choices);
+    if(compiled.status!=='freestyle_choices_ready')return compiled;
+    if(!matchingFreestyleCustomRoutine(workspace,routine,compiled.exercises))return fail('FREESTYLE_CUSTOM_DEFINITION_CHANGED');
+    if(compiled.inventory.filter(x=>x.manualStock).length!==confirmations.length)return fail('EXACT_ROUTINE_STOCK_CONFIRMATION_REQUIRED');
+    return {...compiled,routine,choices};
+}
 export function reviewFreestyleIssuance(workspace,request){
     if(!validWorkspace(workspace)||!request||request.expectedWorkspaceRevision!==workspace.revision||
         !key(request.workoutId)||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER)||
-        !['choices,expectedWorkspaceRevision,issuedAt,workoutId','choices,emptyGymId,expectedWorkspaceRevision,issuedAt,workoutId','choices,expectedWorkspaceRevision,issuedAt,progressionRoutineId,workoutId'].includes(Object.keys(request).sort().join(',')))
+        !['choices,expectedWorkspaceRevision,issuedAt,workoutId','choices,emptyGymId,expectedWorkspaceRevision,issuedAt,workoutId','choices,expectedWorkspaceRevision,issuedAt,progressionRoutineId,workoutId','choices,expectedWorkspaceRevision,issuedAt,reconfirmedRoutineId,workoutId'].includes(Object.keys(request).sort().join(',')))
         return fail('INVALID_OR_STALE_FREESTYLE_REQUEST');
     if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_REQUIRES_RESUME');
     if((workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
@@ -201,8 +219,14 @@ export function reviewFreestyleIssuance(workspace,request){
         if(progression.status!=='freestyle_progression_ready')return progression;
         if(JSON.stringify(progression.choices)!==JSON.stringify(request.choices))return fail('EXACT_FREESTYLE_PROGRESSION_REQUIRED');
     }
-    let compiled;
-    if(Object.hasOwn(request,'emptyGymId')){
+    let compiled,reconfirmed;
+    if(Object.hasOwn(request,'reconfirmedRoutineId')){
+        if(!Array.isArray(request.choices))return fail('EXACT_ROUTINE_STOCK_CONFIRMATION_REQUIRED');
+        reconfirmed=recompileFreestyleRoutineStock(workspace,request.reconfirmedRoutineId,request.choices.filter(q=>q?.manualInventory!==undefined).map(q=>({slotId:q.slotId,manualInventory:q.manualInventory})));
+        if(reconfirmed.status!=='freestyle_choices_ready')return reconfirmed;
+        if(JSON.stringify(request.choices)!==JSON.stringify(reconfirmed.choices))return fail('EXACT_ROUTINE_STOCK_CONFIRMATION_REQUIRED');
+        compiled=reconfirmed;
+    }else if(Object.hasOwn(request,'emptyGymId')){
         if(!key(request.emptyGymId)||!Array.isArray(request.choices)||request.choices.length)return fail('EXACT_EMPTY_FREESTYLE_REQUIRED');
         const journal=readInjuryJournal(workspace),registry=readGymRegistry(workspace);
         if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('FREESTYLE_INJURY_REVIEW_REQUIRED');
@@ -221,6 +245,7 @@ export function reviewFreestyleIssuance(workspace,request){
     const {exercises,inventory}=compiled;
     const issuance={workoutId:request.workoutId,planRevision:'freestyle-v1',issuedAt:request.issuedAt,
         freestyle:{schemaVersion:1,kind:'authored_unscheduled',inventory,...(Object.hasOwn(request,'emptyGymId')?{emptyGymId:request.emptyGymId}:{}),
+            ...(reconfirmed?{reconfirmedRoutine:{policyVersion:'freestyle-reconfirmed-routine-v1',accepted:true,routineId:reconfirmed.routine.routineId,saveOperationId:reconfirmed.routine.saveOperationId,workspaceRevision:workspace.revision}}:{}),
             ...(progression?{progression:{policyVersion:'freestyle-progression-v1',accepted:true,workspaceRevision:workspace.revision,
                 routineId:progression.routineId,saveOperationId:progression.saveOperationId,decisions:structuredClone(progression.decisions)}}:{})},exercises};
     const candidate=issueWorkout(issuance);
@@ -489,6 +514,16 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
 // the exact historical source revision, not today's equipment defaults.
 export function verifyFreestyleProgressionProvenance(workspace,state){
     if(state?.issuance?.freestyle&&!verifyFreestyleCustomLineage(workspace,state))return false;
+    const reconfirmed=state?.issuance?.freestyle?.reconfirmedRoutine;
+    if(reconfirmed){
+        const saved=(workspace.freestyleRoutineEvents??[]).find(e=>e.request?.action==='save'&&e.request.routineId===reconfirmed.routineId&&e.request.operationId===reconfirmed.saveOperationId);
+        if(!saved||reconfirmed.workspaceRevision>=workspace.revision||saved.request.expectedWorkspaceRevision>=reconfirmed.workspaceRevision||saved.request.at>state.issuance.issuedAt||
+            (workspace.freestyleRoutineEvents??[]).some(e=>e.request?.action==='remove'&&e.request.routineId===reconfirmed.routineId&&e.request.expectedWorkspaceRevision<reconfirmed.workspaceRevision))return false;
+        const routine=freestyleSavedRoutine(workspace,saved.request),exercises=state.issuance.exercises;
+        if(!routine||!validFreestyleIssuance(state.issuance)||JSON.stringify(routine)!==JSON.stringify(saved.routine)||routine.choices.length!==exercises.length||!matchingFreestyleCustomRoutine(workspace,routine,exercises)||
+            routine.choices.some((q,i)=>{const e=exercises[i];return !['slotId','exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>q[k]===e.identity[k])||
+                JSON.stringify(q.targets)!==JSON.stringify(e.targets.map(t=>Object.fromEntries(['load','unit','reps','rir','restSeconds'].map(k=>[k,t[k]]))));}))return false;
+    }
     const p=state?.issuance?.freestyle?.progression;
     if(!p)return true;
     if(!validFreestyleIssuance(state.issuance)||p.workspaceRevision>=workspace.revision)return false;
@@ -521,12 +556,17 @@ export function verifyFreestyleProgressionProvenance(workspace,state){
     }
     return true;
 }
-export function reviewSavedFreestyleIssuance(workspace,{routineId,workoutId,issuedAt,expectedWorkspaceRevision,progression=false}={}){
+export function reviewSavedFreestyleIssuance(workspace,{routineId,workoutId,issuedAt,expectedWorkspaceRevision,progression=false,stockConfirmations}={}){
     const registry=readFreestyleRoutines(workspace);
     if(registry.status!=='freestyle_routines_ready')return registry;
     const routine=registry.routines.find(r=>r.routineId===routineId);
     if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
-    if(typeof progression!=='boolean')return fail('INVALID_FREESTYLE_PROGRESSION_CHOICE');
+    if(typeof progression!=='boolean'||progression&&stockConfirmations!==undefined)return fail('INVALID_FREESTYLE_PROGRESSION_CHOICE');
+    if(stockConfirmations!==undefined){
+        const compiled=recompileFreestyleRoutineStock(workspace,routineId,stockConfirmations);
+        if(compiled.status!=='freestyle_choices_ready')return compiled;
+        return reviewFreestyleIssuance(workspace,{workoutId,issuedAt,expectedWorkspaceRevision,choices:compiled.choices,reconfirmedRoutineId:routineId});
+    }
     if(progression){
         const proposed=reviewFreestyleProgressionChoices(workspace,routineId,issuedAt);
         if(proposed.status!=='freestyle_progression_ready')return proposed;

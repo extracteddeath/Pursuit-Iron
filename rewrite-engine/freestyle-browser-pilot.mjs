@@ -629,6 +629,7 @@ export async function runFreestyleBrowserPilot(){
         const calfWeeks=[...(calfReview?.querySelectorAll('[data-calf-week]')??[])].map(e=>({before:Number(e.dataset.calfBefore),after:Number(e.dataset.calfAfter),minimum:Number(e.dataset.calfMinimum)}));
         check(calfWeeks.length===4&&calfWeeks.every(w=>w.after>=w.before&&w.after>=w.minimum)&&calfWeeks.some(w=>w.after>w.before),'equipment-limited calf reference repair mounted: '+JSON.stringify(calfWeeks));
         await capture('program-gallery-dumbbell-review');
+        calfReview.scrollIntoView({block:'center',behavior:'instant'});await idle();await capture('program-gallery-calf-coverage');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel dumbbell starter review')).click();
         await wait(()=>!host.querySelector('[data-settings-review]'),'dumbbell review canceled');await idle();
         check(same(galleryCommitted,await store.read()),'equipment-limited review immutable');
@@ -1005,6 +1006,47 @@ export async function runFreestyleBrowserPilot(){
         check(same(deferredLiveIssued,await store.read()),'exact deferred live cold replay');
         await logOne();await logOne();const deferredLiveDone=await finish(),deferredLiveId=deferredLiveDone.finishedWorkouts.at(-1).workoutId;
         check(deferredLiveDone.coachingReceipts.some(r=>r.workoutId===deferredLiveId&&r.liveAddition===true&&r.sets.length===2&&r.sets.every(t=>t.load===30&&t.reps===11))&&same(deferredLiveDone.gymRegistry,deferredBase.gymRegistry)&&same(deferredLiveDone.plans,customBase.plans)&&same(deferredLiveDone.finishedWorkouts.slice(0,-1),deferredSaved.finishedWorkouts),'deferred live actual receipt and preserved plan');
+        await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const reconfirmBase=await store.read(),reconfirmSlot=deferredRoutine.choices[0].slotId,
+            reconfirmRequest={routineId:deferredRoutine.routineId,workoutId:'routine-stock-probe',issuedAt:clock().wallMs,expectedWorkspaceRevision:reconfirmBase.revision};
+        const confirmation={slotId:reconfirmSlot,manualInventory:{kind:'exact',unit:'lb',loads:[20,30,40]}};
+        for(const stockConfirmations of [[],[{...confirmation,slotId:'wrong-slot'}],[confirmation,confirmation],[{...confirmation,manualInventory:{...confirmation.manualInventory,loads:[20,40]}}]]){
+            check(reviewSavedFreestyleIssuance(reconfirmBase,{...reconfirmRequest,stockConfirmations}).status!=='freestyle_issuance_review','invalid reconfirmation refused');
+        }
+        check(reviewSavedFreestyleIssuance(reconfirmBase,{...reconfirmRequest,stockConfirmations:[confirmation],progression:true}).status!=='freestyle_issuance_review','no automatic progression on local stock');
+        const reconfirmProbe=reviewSavedFreestyleIssuance(reconfirmBase,{...reconfirmRequest,stockConfirmations:[confirmation]});
+        check(reconfirmProbe.status==='freestyle_issuance_review'&&reconfirmProbe.state.issuance.freestyle.reconfirmedRoutine.routineId===deferredRoutine.routineId,'fresh exact routine provenance');
+        const tamperedRoutine=structuredClone(reconfirmProbe.request);tamperedRoutine.choices[0].targets[0].reps++;
+        check(reviewFreestyleIssuance(reconfirmBase,tamperedRoutine).status!=='freestyle_issuance_review','authored target tamper refused');
+        check(acceptFreestyleIssuanceReview(reconfirmBase,reconfirmProbe.request,reconfirmProbe,{accepted:false}).status!=='freestyle_runtime_candidate_ready','missing consent refused');
+        const reconfirmForm=await wait(()=>host.querySelector('[data-freestyle-routine-stock="'+deferredRoutine.routineId+'"]'),'mounted reconfirm routine form');
+        check(!host.querySelector('[data-freestyle-progress-routine="'+deferredRoutine.routineId+'"]')&&!host.querySelector('[data-freestyle-reuse="'+deferredRoutine.routineId+'"]'),'no silent reuse or progression control');
+        reconfirmForm.elements['stock-0'].value='20, 40';reconfirmForm.elements['confirm-0'].checked=true;reconfirmForm.requestSubmit();await idle();
+        check(reconfirmForm.querySelector('[role="alert"]')?.textContent.includes('Every saved working weight')&&same(reconfirmBase,await store.read()),'missing authored weight mounted refusal');
+        reconfirmForm.elements['stock-0'].value='20, 30, 40';reconfirmForm.requestSubmit();
+        await wait(()=>host.querySelector('[data-freestyle-reconfirmed-routine]'),'mounted reconfirmed review');await idle();
+        check(host.querySelector('[data-freestyle-start-review]').textContent.includes('This workout only: 20, 30, 40 lb')&&same(reconfirmBase,await store.read()),'exact fresh stock and immutable review');
+        await capture('freestyle-deferred-routine-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'cancel routine confirmation')).click();
+        await wait(()=>!host.querySelector('[data-freestyle-start-review]'),'routine confirmation canceled');await idle();
+        check(same(reconfirmBase,await store.read()),'reconfirmation cancel immutable');
+        const renewedStockForm=await wait(()=>host.querySelector('[data-freestyle-routine-stock="'+deferredRoutine.routineId+'"]'),'fresh reconfirm form');
+        renewedStockForm.elements['stock-0'].value='20, 30, 40';renewedStockForm.elements['confirm-0'].checked=true;renewedStockForm.requestSubmit();
+        await wait(()=>host.querySelector('[data-freestyle-reconfirmed-routine]'),'renewed routine confirmation');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'reconfirmed routine actual logger');await idle();
+        const reconfirmIssued=await store.read(),reconfirmedState=reconfirmIssued.activeWorkout;
+        check(same(reconfirmedState.issuance.freestyle.inventory[0].inventory,confirmation.manualInventory)&&reconfirmedState.issuance.freestyle.reconfirmedRoutine.accepted===true&&
+            reconfirmedState.rows.every(r=>r.identity.slotId===reconfirmSlot&&r.issuedTarget.load===30&&r.issuedTarget.reps===10)&&verifyFreestyleProgressionProvenance(reconfirmIssued,reconfirmedState),'exact routine issuance and durable source');
+        await capture('freestyle-deferred-routine-logger');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'reconfirmed routine cold replay');await idle();
+        check(same(reconfirmIssued,await store.read()),'exact cold active reconfirmation');
+        await logOne();await logOne();const reconfirmDone=await finish(),reconfirmProof=reconfirmDone.finishedWorkouts.at(-1);
+        check(verifyFreestyleProgressionProvenance(reconfirmDone,reconfirmProof)&&reconfirmDone.coachingReceipts.some(r=>r.workoutId===reconfirmProof.workoutId&&r.sets.length===2&&r.sets.every(t=>t.load===30&&t.reps===11))&&
+            same(reconfirmDone.gymRegistry,reconfirmBase.gymRegistry)&&same(reconfirmDone.freestyleRoutineEvents,reconfirmBase.freestyleRoutineEvents)&&same(reconfirmDone.finishedWorkouts.slice(0,-1),reconfirmBase.finishedWorkouts)&&same(reconfirmDone.plans,reconfirmBase.plans),'exact actuals and immutable registry, routine, plan and predecessors');
+        const alteredRoutineProof=structuredClone(reconfirmProof);alteredRoutineProof.issuance.freestyle.reconfirmedRoutine.saveOperationId='forged-save';
+        check(!verifyFreestyleProgressionProvenance(reconfirmDone,alteredRoutineProof),'altered routine lineage refused');
+        const reconfirmEvidence={actual:true,invalidConfirmationRefused:true,progressionRefused:true,targetTamperRefused:true,missingConsentRefused:true,exactReview:true,missingLoadRefused:true,cancel:true,issued:true,durableLineage:true,coldReplay:true,exactReceipt:true,lineageTamperRefused:true,immutableRoutine:true,immutableRegistry:true,immutableActuals:true,immutablePlan:true,confirmedLoads:[20,30,40],workingLoad:30};
         const deferredEvidence={actual:true,missingRefused:true,boundsRefused:true,incrementRefused:true,unitRefused:true,loadedZeroRefused:true,verifiedOverrideRefused:true,exactReview:true,cancel:true,issued:true,durableProof:true,tamperRefused:true,coldReplay:true,supplemental:true,exactReceipt:true,routineStockNotPersisted:true,routineReuseRefused:true,progressionRefused:true,liveReview:true,liveIssued:true,liveColdReplay:true,liveReceipt:true,immutableRegistry:true,immutableActuals:true,immutablePlan:true,load:30,confirmedLoads:[25,30,35]};
         const customEvidence={actual:true,canonicalSnapshot:true,namedReview:true,originalLogger:true,tamperRefused:true,coldReplay:true,exactReceipts:true,history:true,routineSave:true,ordinaryReuse:true,reviewedProgression:true,progressionReceipt:true,definitionTamperRefused:true,liveAddition:true,liveCancel:true,liveColdReplay:true,liveReceipt:true,distinctSlotRefused:true,archiveRefused:true,archiveHistory:true,actualEncryptedRestore:true,restoredPicker:true,immutablePriorActuals:true,immutablePlan:true,load:30,initialReps:10,issuedReps:11,actualReps:12};
         const bodyweightLiveEvidence={actual:true,exactStock:true,mixedRefused:true,additionCancel:true,additionCommit:true,baseRowsPreserved:true,extraReview:true,extraCancel:true,pendingRemoval:true,coldReplay:true,duplicateRefused:true,separateReceipts:true,routineSource:true,history:true,immutablePriorActuals:true,immutablePlan:true,baseSets:5,actualSets:6,load:0};
@@ -1024,6 +1066,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

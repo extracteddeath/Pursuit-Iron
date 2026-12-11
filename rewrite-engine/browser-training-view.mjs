@@ -11,7 +11,7 @@ import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './trainin
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {bodyweightBandsStarterAudit,bodyweightBandsMovementMode} from './bodyweight-bands-starter.mjs';
-import {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit} from './garage-gym-starter.mjs';
+import {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit,TWO_DAY_DUMBBELL_EQUIPMENT,twoDayDumbbellStarterAudit} from './garage-gym-starter.mjs';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
@@ -4312,12 +4312,19 @@ const GALLERY_STARTERS=Object.freeze({
 // Explain specific unresolved source intent without offering an
 // approximate replacement under an original program's name.
 const GALLERY_WITHHELD_REASONS=Object.freeze({
-    'PI-6T66-C60F-ZR00-000F-VP70-RW':'The original chest/back, shoulders/arms, legs split is not yet supported by the new plan builder.',
-    'PI-6RAJ-C400-1G00-000F-EW90-4M':'The new plan builder currently supports three or more training days, not this two-day schedule.'
+    'PI-6T66-C60F-ZR00-000F-VP70-RW':'The original chest/back, shoulders/arms, legs split is not yet supported by the new plan builder.'
 });
 const BANDS_GALLERY_CODE='PI-6R32-C408-0000-000F-AJP0-H4';
 const GARAGE_GYM_GALLERY_CODE='PI-6RCM-G601-1R00-000F-THR0-24';
+const TWO_DAY_DUMBBELL_GALLERY_CODE='PI-6RAJ-C400-1G00-000F-EW90-4M';
 function galleryStarter(entry){
+    if(entry.code===TWO_DAY_DUMBBELL_GALLERY_CODE){
+        const audit=twoDayDumbbellStarterAudit(EXERCISES);
+        if(entry.title!=='Dumbbell Upper / Lower — 2 day'||!audit)return null;
+        return {...structuredClone(DEFAULT_BUILDER_CHOICES),name:entry.title,split:'upper_lower',count:2,experience:'novice',
+            volumeApproach:'minimalist',minutes:90,equipment:[...TWO_DAY_DUMBBELL_EQUIPMENT],barbellCap:0,allowBodyweight:false,
+            excludedExerciseIds:[...audit.excludedExerciseIds]};
+    }
     if(entry.code===GARAGE_GYM_GALLERY_CODE){
         const audit=garageGymStarterAudit(EXERCISES);
         if(entry.title!=='Garage Gym'||!audit)return null;
@@ -4383,6 +4390,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                         e.code==='PI-6S5M-C60F-ZR00-000F-2GC0-4W'&&h('p',{'data-gallery-hybrid':true},'Upper / Lower / Push / Pull / Legs. Required bench press on Day 1 and back squat on Day 2, three working sets each; later days emphasize hypertrophy. This is a new editable mixed-phase starter, not the original seed.'),
                         e.code==='PI-6SCM-C60F-ZR00-000E-2970-D0'&&h('p',{'data-gallery-phul':true},'Upper / Lower / Upper / Lower. Day 1 bench press and barbell row; Day 2 back squat and Romanian deadlift, three working sets each. Days 3 and 4 emphasize hypertrophy. New editable mixed-phase starter, not the original seed.'),
                         starter.equipment.length<DEFAULT_BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
+                        e.code===TWO_DAY_DUMBBELL_GALLERY_CODE&&h('p',{'data-gallery-two-day-setup':true},'New editable two-day upper/lower starter with minimalist volume, not the original seed. '+twoDayDumbbellStarterAudit(EXERCISES).setupDisclosure),
                         e.code===GARAGE_GYM_GALLERY_CODE&&h('p',{'data-gallery-garage-setup':true},'New four-day upper/lower starter: barbell row on Day 1, Romanian deadlift on Day 2, later hypertrophy and pull-up work. Not the original seed. '+garageGymStarterAudit(EXERCISES).setupDisclosure),
                         e.code===BANDS_GALLERY_CODE&&h('p',{'data-gallery-bodyweight-bands':true},'New full-body starter using resistance bands and eligible bodyweight movements, not the original seed. '+bodyweightBandsStarterAudit(EXERCISES).setupDisclosure),
                         e.code==='PI-6R32-C400-0G00-000F-4CG0-S0'&&h('p',{'data-gallery-fixed-stock':true},'No bench or rack required. New full-body starter, not the original seed. Confirm your actual dumbbell weight before starting; this does not assume adjustable weights or guarantee one weight suits every exercise.'),
@@ -4585,6 +4593,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             h('p',{'data-builder-equipment-list':true},'Selected equipment: '+q.equipment.map(label).join(', ')+(q.allowBodyweight?' · Bodyweight movements allowed.':'. Bodyweight movements excluded.')),
             q.equipment.length===1&&q.equipment[0]==='bands'&&q.allowBodyweight&&h('p',{className:'wpb-rewrite-support','data-builder-band-setup':true},
                 bodyweightBandsStarterAudit(EXERCISES)?.setupDisclosure??'Confirm your actual band resistance and secure support before training.'),
+            q.split==='upper_lower'&&q.count===2&&!q.allowBodyweight&&q.equipment.length===TWO_DAY_DUMBBELL_EQUIPMENT.length&&TWO_DAY_DUMBBELL_EQUIPMENT.every(id=>q.equipment.includes(id))&&h('p',{className:'wpb-rewrite-support','data-builder-two-day-setup':true},
+                twoDayDumbbellStarterAudit(EXERCISES)?.setupDisclosure??'Confirm actual dumbbells and a stable flat bench before training.'),
             q.allowBodyweight&&q.equipment.length===GARAGE_GYM_EQUIPMENT.length&&GARAGE_GYM_EQUIPMENT.every(id=>q.equipment.includes(id))&&h('p',{className:'wpb-rewrite-support','data-builder-garage-setup':true},
                 garageGymStarterAudit(EXERCISES)?.setupDisclosure??'Confirm your actual load-rated pull-up bar and equipment before training.'),
             q.equipment.length===1&&q.equipment[0]==='dumbbell'&&h('p',{className:'wpb-rewrite-support','data-builder-dumbbell-stock':true},'Dumbbell-only plan. No bench or rack is assumed. Review actual available weights before issuing a workout; a single fixed weight may not suit every movement.'),

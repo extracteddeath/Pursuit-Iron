@@ -38,3 +38,16 @@ export function garageGymStarterAudit(catalog){
     return {excludedExerciseIds,eligibleIds:eligible.map(e=>e.id).sort(),
         setupDisclosure:'Requires a barbell with suitable plates and collars, dumbbells, a stable flat bench, and a securely installed load-rated pull-up bar. No rack or incline bench is assumed. Confirm the actual setup and available loads before training.'};
 }
+
+export const TWO_DAY_DUMBBELL_EQUIPMENT=Object.freeze(['dumbbell','bench']);
+export function twoDayDumbbellMovementEligible(ex){
+    return garageGymMovementEligible(ex)&&!ex.flags.bodyweight&&!ex.flags.barbell&&ex.equipment.every(e=>TWO_DAY_DUMBBELL_EQUIPMENT.includes(e));
+}
+export function twoDayDumbbellStarterAudit(catalog){
+    if(!Array.isArray(catalog)||new Set(catalog.map(e=>e?.id)).size!==catalog.length)return null;
+    const allowed=new Set(TWO_DAY_DUMBBELL_EQUIPMENT),eligible=catalog.filter(twoDayDumbbellMovementEligible);
+    if(!['db-bench','one_arm_db_row','db_rdl','db_split_squat','db_calf_raise','dumbbell_crunch'].every(id=>eligible.some(e=>e.id===id)))return null;
+    return {eligibleIds:eligible.map(e=>e.id).sort(),
+        excludedExerciseIds:catalog.filter(ex=>catalogExerciseEligible(ex,allowed,false,new Set())&&!twoDayDumbbellMovementEligible(ex)).map(e=>e.id).sort(),
+        setupDisclosure:'Requires dumbbells with suitable available weights and a stable flat bench. No barbell, rack, incline bench or pull-up bar is assumed. Two weekly sessions cover upper and lower body; allow recovery between them and confirm your actual weight stock.'};
+}

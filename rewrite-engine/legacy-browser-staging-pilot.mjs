@@ -22,7 +22,7 @@ function assertBarbellFigures(figure){
         'exactBarbellBench','benchFixedSupport','benchFixedLengths','benchAnimation',
         'exactBackSquat','squatFixedFoot','squatFixedLengths','squatBarContact','squatAnimation',
         'exactConventionalDeadlift','exactRomanianDeadlift','exactOverheadPress',
-        'barbellReducedMotion','barbellImmutable','variantNotGuessed','barbellResume'])
+        'barbellReducedMotion','barbellImmutable','variantNotGuessed','barbellResume','libraryReturnFocus'])
         assert.equal(figure[key],true,'barbell figure '+key);
     for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn',
         'staticPose','readOnly','originalLogger','closeStopsPlayback','noReopenAutoplay'])

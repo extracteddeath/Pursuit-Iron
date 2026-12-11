@@ -2882,7 +2882,111 @@ export async function runFreestyleBrowserPilot(){
                 const e=result.evidence;
                 check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===8&&e.workingSets===184&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,TWO_DAY_DUMBBELL_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact two-day '+op+' proof');
             }
-            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,exactExclusions:true,physicalEligibility:true,wholeBodyDirectCoverage:true,productiveSets:true,timeCap:true,exactTopology:true,minimalistIntent:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:8,workingSets:184,weeklySets:totals,daySets};
+            // Mounted actual first and second weeks on the exact newly saved plan.
+            const gymId='gallery-two-day-home',body=id=>false;
+            const stocks=[{id:'dumbbell',label:'Synthetic registered dumbbell stock',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}}],stockId=id=>'dumbbell',inventory=id=>stocks[0].inventory;
+            const ids=[...new Set(plan.weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId))))];
+            const gym={id:gymId,label:'Synthetic two-day setup',active:true,equipment:[...TWO_DAY_DUMBBELL_EQUIPMENT],stocks,
+                movements:ids.map(id=>({exerciseId:id,defaultId:'two-day-'+id,variants:[{id:'two-day-'+id,label:'Registered '+lookup.get(id).name,stockId:stockId(id),active:true,attachments:['none'],defaultAttachmentId:'none'}]}))};
+            const firstSlot=plan.weeks[0].sessions[0].exercises[0];
+            check((await controller.reviewGymBinding({slotId:firstSlot.slotId,exerciseId:firstSlot.exerciseId,gymId})).status!=='gym_binding_ready'&&same(saved,await store.read()),'two-day missing gym refused');
+            const oldGyms=await controller.readGyms(),request={operationId:'gallery-two-day-register',expectedWorkspaceRevision:saved.revision,
+                expectedRegistryRevision:oldGyms.registry.revision,gyms:[...structuredClone(oldGyms.registry.gyms),gym],defaultGymId:gymId};
+            const gymReview=await controller.reviewGyms(request);
+            check(gymReview.status==='gym_registry_review'&&(await controller.saveGyms({request,review:gymReview,approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}})).status==='gym_registry_update_ready','two-day exact registered stock');
+            const registered=await store.read();
+            check(same(registered.plans,saved.plans)&&same(registered.finishedWorkouts,saved.finishedWorkouts)&&same(registered.coachingReceipts,saved.coachingReceipts),'registration preserves original data');
+            check((await controller.reviewGymBinding({slotId:firstSlot.slotId,exerciseId:firstSlot.exerciseId,gymId,manualInventory:{kind:'exact',unit:'lb',loads:[99]}})).reason==='VERIFIED_STOCK_CANNOT_BE_OVERRIDDEN','two-day verified stock override refused');
+            const completedWeeks=[];
+            for(let weekIndex=0;weekIndex<4;weekIndex++){
+                const week=plan.weeks[weekIndex],weekStart=await store.read(),days=[];
+                for(const [index,day] of week.sessions.entries()){
+                    elapsed+=86400000;
+                    unmount();store.close();await open();await session.select(plan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+                    const before=await store.read(),sc=await session.read(),sets=day.exercises.reduce((n,e)=>n+e.sets,0);
+                    check(sc.status==='training_screen_ready'&&sc.selectedPlanId===plan.id&&sc.view.nextSession.weekId===week.id&&sc.view.nextSession.session.dayId===day.dayId,'exact two-day scheduled day');
+                    check(Number((await wait(()=>host.querySelector('[data-game-plan-working-sets]'),'two-day Home dose')).dataset.gamePlanWorkingSets)===sets,'two-day Home exact dose');
+                    const bindings=await session.reviewEquipment({selections:[]});
+                    check(bindings.status==='screen_equipment_review'&&bindings.bindings.length===day.exercises.length&&bindings.bindings.every(b=>{
+                        const e=day.exercises.find(e=>e.slotId===b.slotId);return e&&b.review.status==='gym_binding_ready'&&b.review.binding.gymId===gymId&&same(b.review.binding.inventory,inventory(e.exerciseId));
+                    }),'two-day exact physical bindings');
+                    const previous=new Map(weekStart.coachingReceipts.filter(r=>r.planId===plan.id&&r.dayId===day.dayId&&r.identity.gymId===gymId&&r.identity.attachmentId==='none'&&r.verified===true&&r.completed===true).sort((a,b)=>a.completedAt-b.completedAt).map(r=>[r.identity.slotId,r]));
+                    const matching=e=>{const p=previous.get(e.slotId);return p?.identity.exerciseId===e.exerciseId&&p.identity.equipmentInstanceId==='two-day-'+e.exerciseId?p:null;};
+                    const calibrations=day.exercises.filter(e=>!matching(e)).map(e=>({slotId:e.slotId,load:25}));
+                    if(weekIndex===0){
+                        const bad=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations:calibrations.map((c,i)=>i===0?{...c,load:27}:c)});
+                        check(bad.status!=='workout_start_review'&&same(before,await store.read()),'unregistered dumbbell load refused');
+                    }
+                    const review=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations});
+                    check(review.status==='workout_start_review'&&same(before,await store.read()),'two-day read-only exact issuance '+JSON.stringify(review).slice(0,4000));
+                    const inStock=r=>r.identity.gymId===gymId&&r.identity.equipmentInstanceId==='two-day-'+r.identity.exerciseId&&r.identity.attachmentId==='none'&&r.target.unit==='lb'&&resolveHybridInventory(inventory(r.identity.exerciseId)).loads.includes(Math.round(r.target.load*100));
+                    check(review.rows.every(inStock)&&review.rows.filter(r=>r.kind==='working').length===sets,'two-day exact target stock and working dose');
+                    const references=[];
+                    for(const e of day.exercises){
+                        const p=matching(e),decision=review.reviews.find(r=>r.slotId===e.slotId),issued=review.issuance.exercises.find(r=>r.identity.slotId===e.slotId);
+                        check(decision&&issued&&issued.identity.exerciseId===e.exerciseId&&issued.targets.filter(t=>t.kind==='working').length===e.sets,'exact two-day exercise scope');
+                        if(p){
+                            const proof=decision.performanceReference,actualSets=[...p.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir,...(s.strengthSetKind?{strengthSetKind:s.strengthSetKind}:{})}));
+                            check(decision.referenceId===p.receiptId&&p.sets.every(s=>s.status==='performed')&&proof&&proof.receiptId===p.receiptId&&proof.completedAt===p.completedAt&&proof.unit===p.unit&&proof.previousKind===(p.strengthScheme?'top_backoff':'ordinary')&&same(proof.previousPrescription,p.strengthScheme??p.progressionContext)&&same(proof.actualSets,actualSets),'two-day exact same-day and physical previous actuals '+JSON.stringify({decision,p}).slice(0,6000));
+                            if(body(e.exerciseId))check(proof.loadingMode==='bodyweight'&&actualSets.every(s=>s.load===0),'two-day bodyweight receipt proof');
+                            references.push({slotId:e.slotId,exerciseId:e.exerciseId,reason:decision.reason,receiptId:p.receiptId,previous:actualSets});
+                        }else check(!decision.referenceId&&!decision.performanceReference,'new two-day slot never borrows another day');
+                    }
+                    check(review.issuance.exercises.every(e=>e.role.startsWith('hypertrophy_')&&e.targets.every(t=>t.kind==='working')),'two-day productive hypertrophy only');
+                    (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'two-day mounted equipment review')).click();
+                    await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===day.exercises.length,'two-day mounted exact stock');await idle();
+                    const rows=[...host.querySelectorAll('[data-start-equipment-slot]')];
+                    check(rows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===gymId),'two-day mounted registered gym');
+                    for(const e of day.exercises.filter(e=>body(e.exerciseId)))check(rows.find(r=>r.dataset.startEquipmentSlot===e.slotId)?.querySelector('[data-start-bodyweight-stock]')?.textContent.includes('0 added lb'),'zero-added-weight stock visible');
+                    const form=rows[0].closest('form');for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
+                    form.requestSubmit();const begin=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'two-day mounted issuance');await idle();
+                    const previews=[...host.querySelectorAll('[data-preview-row]')];
+                    check(same(previews.map(n=>n.dataset.previewRow),review.rows.map(r=>r.id))&&same(before,await store.read()),'two-day exact independent mounted review');
+                    check(previews.every((n,i)=>!body(review.rows[i].identity.exerciseId)||n.hasAttribute('data-preview-bodyweight')&&n.textContent.includes('Bodyweight (0 added lb)')),'two-day exact bodyweight preview');
+                    if(!weekIndex&&index===0){begin.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-two-day-first-issuance');}
+                    for(const source of references){
+                        const details=host.querySelector('[data-prescription-explanation="'+source.slotId+'"]');check(details,'two-day named prior explanation');details.open=true;
+                        const nodes=[...(details.querySelector('[data-performance-reference]')?.querySelectorAll('[data-performance-reference-position]')??[])];
+                        check(nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+' '+(body(source.exerciseId)?'added lb':'lb')+' × '+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'two-day mounted exact previous actual rows and reason');
+                        if(references[0]===source&&(weekIndex===1||weekIndex===3)){details.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-two-day-week'+(weekIndex+1)+'-day-'+(index+1)+'-'+source.exerciseId+'-prior');}
+                        details.open=false;
+                    }
+                    begin.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'two-day original logger');await idle();
+                    const active=(await store.read()).activeWorkout;
+                    check(active.issuance.planId===plan.id&&active.issuance.weekId===week.id&&active.issuance.dayId===day.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),review.rows.map(r=>({id:r.id,target:r.target,identity:r.identity})))&&host.querySelector('[data-workout-lineup-trigger]')&&host.querySelector('[data-workout-navigation]'),'two-day exact issued rows and original logger');
+                    if(!weekIndex&&index===0)await capture('program-gallery-two-day-logger');
+                    for(let i=0;i<active.rows.length;i++){
+                        const row=nextWorkoutFocusRow((await store.read()).activeWorkout),recorded=await logOne(300000,{reps:row.target.reps,rir:row.target.rir});
+                        if(index===0&&i===0){unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'two-day active cold replay');await idle();check(same(recorded,await store.read()),'two-day exact active replay');}
+                    }
+                    const done=await finish(),snapshot=done.finishedWorkouts.find(w=>w.workoutId===active.workoutId),receipts=done.coachingReceipts.filter(r=>r.workoutId===active.workoutId),replayed=restoreHybridWorkout(snapshot),derived=deriveHybridReceipts(replayed.state);
+                    check(snapshot.rows.every(r=>r.status==='performed'&&['load','reps','rir','unit'].every(k=>r.actual[k]===r.issuedTarget[k]))&&replayed.status==='session_ready'&&same(replayed.state,snapshot)&&derived.status==='receipts_ready'&&same(derived.receipts,receipts)&&same(derived.warmupReceipts,(done.warmupReceipts??[]).filter(r=>r.workoutId===active.workoutId))&&receipts.length===day.exercises.length&&receipts.reduce((n,r)=>n+r.sets.length,0)===sets,'two-day exact completed and warmup receipts');
+                    check(same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts)&&same(done.coachingReceipts.filter(r=>r.workoutId!==active.workoutId),before.coachingReceipts)&&same(done.gymRegistry,registered.gymRegistry)&&same(done.plans.find(p=>p.id===plan.id).weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions)),'two-day immutable preceding actuals and prescriptions');
+                    await click('[data-workout-completion-history]');await idle();const history=await wait(()=>host.querySelector('[data-history-workout="'+active.workoutId+'"]'),'two-day actual History');
+                    check(history.querySelectorAll('[data-history-row]').length===snapshot.rows.length,'all two-day original history rows');
+                    const detail=history.querySelector('[data-history-recorded-rows]');check(detail,'two-day History disclosure');detail.open=true;
+                    for(const recorded of snapshot.rows){
+                        const node=[...history.querySelectorAll('[data-history-row]')].find(n=>n.dataset.historyRow===recorded.id);
+                        check(node?.querySelector('[data-history-actual]')?.textContent.includes(recorded.actual.load+' lb · '+recorded.actual.reps+' reps'),'exact two-day actual History');
+                    }
+                    if(index===0&&(weekIndex===0||weekIndex===3)){detail.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-two-day-week'+(weekIndex+1)+'-history');}
+                    days.push({dayId:day.dayId,workingSets:sets,receiptCount:receipts.length,warmupSets:snapshot.rows.filter(r=>r.kind==='warmup').length,pullupSets:snapshot.rows.filter(r=>r.kind==='working'&&r.identity.exerciseId==='pullup').length,references:references.length,calibrations:calibrations.length});
+                }
+                const completed=await store.read();
+                check(completed.plans.find(p=>p.id===plan.id).weeks[weekIndex].status==='completed'&&same(completed.finishedWorkouts.slice(0,weekStart.finishedWorkouts.length),weekStart.finishedWorkouts)&&same(completed.coachingReceipts.slice(0,weekStart.coachingReceipts.length),weekStart.coachingReceipts),'two-day completed week immutable');
+                completedWeeks.push({week:weekIndex+1,days,workingSets:days.reduce((n,d)=>n+d.workingSets,0),receiptCount:days.reduce((n,d)=>n+d.receiptCount,0),pullupSets:days.reduce((n,d)=>n+d.pullupSets,0),warmupSets:days.reduce((n,d)=>n+d.warmupSets,0),references:days.reduce((n,d)=>n+d.references,0),calibrations:days.reduce((n,d)=>n+d.calibrations,0)});
+            }
+            const executed=await store.read(),[firstWeek,...remaining]=completedWeeks,sum=(rows,k)=>rows.reduce((n,d)=>n+d[k],0);
+            check(firstWeek.workingSets===44&&firstWeek.receiptCount===13&&firstWeek.references===0&&firstWeek.calibrations===13&&same(firstWeek.days.map(d=>d.workingSets),[26,18]),'exact source first-week two-day actuals');
+            check(same(completedWeeks.map(w=>w.workingSets),[44,46,47,47])&&same(completedWeeks.map(w=>w.days.map(d=>d.workingSets)),daySets)&&sum(remaining,'references')===42&&sum(remaining,'calibrations')===2&&sum(completedWeeks,'receiptCount')===57&&completedWeeks.every(w=>w.warmupSets===0&&w.pullupSets===0),'exact complete two-day source progression and productive dose');
+            check(same(executed.finishedWorkouts.slice(0,registered.finishedWorkouts.length),registered.finishedWorkouts)&&registered.plans.filter(p=>p.id!==plan.id).every(p=>same(p,executed.plans.find(q=>q.id===p.id)))&&same(executed.plans.find(p=>p.id===plan.id).constructionRecipe,plan.constructionRecipe),'two-day unrelated plans and original recipe preserved');
+            const finalPlan=executed.plans.find(p=>p.id===plan.id),allWorkouts=executed.finishedWorkouts.filter(w=>w.issuance.planId===plan.id),allReceipts=executed.coachingReceipts.filter(r=>r.planId===plan.id);
+            check(finalPlan.weeks.every(w=>w.status==='completed')&&allWorkouts.length===8&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===184&&allReceipts.length===57&&!executed.activeWorkout,'complete mounted two-day actual cycle');
+            unmount();store.close();await open();await session.select(plan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+            const terminal=await session.read();check(terminal.status==='training_screen_ready'&&!terminal.view.nextSession&&host.textContent.includes('No remaining workouts')&&same(executed,await store.read()),'terminal two-day Home and cold replay');
+            await capture('program-gallery-two-day-complete');
+            const fullCycle={actual:true,allWeeksCompleted:true,missingGymRefused:true,overrideRefused:true,unregisteredLoadRefused:true,exactHome:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,priorPrescription:true,priorActuals:true,exactStock:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,exactReceipts:true,history:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,terminalCalendar:true,workouts:8,workingSets:184,totalReceipts:57,exactReferences:42,newCalibrations:2,completedWeeks};
+            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,exactExclusions:true,physicalEligibility:true,wholeBodyDirectCoverage:true,productiveSets:true,timeCap:true,exactTopology:true,minimalistIntent:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:8,workingSets:184,weeklySets:totals,daySets,fullCycle};
         })();
         const arnoldEvidence=await (async()=>{
             const arnoldBefore=await store.read(),{DEFAULT_BUILDER_EQUIPMENT}=await import('./browser-builder-choices.mjs');

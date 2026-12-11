@@ -2554,7 +2554,7 @@ export async function runFreestyleBrowserPilot(){
                 check(history.querySelectorAll('[data-history-row]').length===snapshot.rows.length,'all mixed History rows');
                 const detail=history.querySelector('[data-history-recorded-rows]');check(detail,'History detail');detail.open=true;
                 for(const recorded of snapshot.rows){
-                    const node=history.querySelector('[data-history-row="'+recorded.id+'"]');
+                    const node=[...history.querySelectorAll('[data-history-row]')].find(n=>n.dataset.historyRow===recorded.id);
                     const convention=body(recorded.identity.exerciseId)?'Zero added weight':'Nominal band resistance';
                     for(const [field,t] of [['issued',recorded.issuedTarget],['actual',recorded.actual]]){
                         const value=node?.querySelector('[data-history-'+field+']')?.textContent;
@@ -2564,7 +2564,7 @@ export async function runFreestyleBrowserPilot(){
                 if(index===0){
                     for(const mode of [true,false]){
                         const recorded=snapshot.rows.find(r=>r.kind==='working'&&body(r.identity.exerciseId)===mode);
-                        const node=history.querySelector('[data-history-row="'+recorded.id+'"]');node.scrollIntoView({block:'center',behavior:'instant'});
+                        const node=[...history.querySelectorAll('[data-history-row]')].find(n=>n.dataset.historyRow===recorded.id);node.scrollIntoView({block:'center',behavior:'instant'});
                         await capture('program-gallery-bands-history-'+(mode?'bodyweight':'nominal'));
                     }
                 }

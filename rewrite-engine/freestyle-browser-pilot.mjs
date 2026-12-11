@@ -459,13 +459,25 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const workoutInfo=await wait(()=>host.querySelector('[data-workout-exercise-info]'),'original exercise info');
         const formReference=workoutInfo.querySelector('[data-workout-form-reference="db_curl"]');
         check(formReference&&!formReference.open&&!formReference.querySelector('svg,[data-exercise-form-link]'),'exact collapsed canonical form reference');
-        formReference.open=true;await wait(()=>formReference.querySelector('[data-exercise-form-link]'),'explicitly open external reference');await capture('workout-form-reference');
+        const infoDialog=workoutInfo.closest('[role="dialog"]');
+        check(infoDialog?.matches('.wpb-session-dialog'),'original accessible information dialog');
+        const settledInfo=()=>wait(()=>{
+            const style=getComputedStyle(infoDialog);
+            const opacity=Number(style.getPropertyValue('--pi-surface-opacity').trim());
+            const y=parseFloat(style.getPropertyValue('--pi-surface-y'));
+            return infoDialog.isConnected&&infoDialog.dataset.piSurface==='1'&&opacity>=.999&&Math.abs(y)<.5&&Number(style.opacity)>=.999;
+        },'information sheet settled at its visible final position');
+        formReference.querySelector('summary').click();
+        await wait(()=>formReference.open&&formReference.querySelector('[data-exercise-form-link]'),'explicitly open external reference');
+        await settledInfo();
+        formReference.querySelector('[data-exercise-form-link]').scrollIntoView({block:'nearest',behavior:'instant'});
+        await capture('workout-form-reference');
         (await wait(()=>formReference.querySelector('[data-figure-toggle]'),'opt-in workout illustration')).click();
         const workoutFigure=await wait(()=>formReference.querySelector('[data-figure-motion="curl"]'),'actual inline figure');
         check(workoutFigure.dataset.figureEquipment==='dumbbell'&&workoutFigure.dataset.figurePhase==='0.000'&&same(started,await store.read()),'exact workout illustration, unchanged active state');
         (await wait(()=>formReference.querySelector('[data-figure-end]'),'static end pose')).click();
         await wait(()=>workoutFigure.dataset.figurePhase==='1.000','actual workout end pose');
-        workoutFigure.scrollIntoView({block:'center'});await capture('workout-form-illustration');
+        await settledInfo();workoutFigure.scrollIntoView({block:'center',behavior:'instant'});await capture('workout-form-illustration');
         (await wait(()=>formReference.querySelector('[data-figure-play]'),'play workout illustration')).click();
         await wait(()=>Number(workoutFigure.dataset.figurePhase)>0&&Number(workoutFigure.dataset.figurePhase)<1,'actual workout animation');
         formReference.open=false;await wait(()=>!formReference.querySelector('[data-exercise-illustration]'),'closed disclosure unmounts playback');

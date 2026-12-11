@@ -66,6 +66,8 @@ try{
     if(process.env.PURSUIT_BARBELL_FIGURES==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
+            page.on('pageerror',error=>console.error('M3E_BARBELL_PAGE_ERROR',error.stack??String(error)));
+            page.on('console',msg=>{if(msg.type()==='error')console.error('M3E_BARBELL_CONSOLE_ERROR',msg.text());});
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/');
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});

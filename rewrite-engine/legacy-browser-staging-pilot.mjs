@@ -1338,6 +1338,47 @@ try{
                     field.dispatchEvent(new Event('input',{bubbles:true}));
                 },recoveryPassword);
                 await click('Prepare encrypted backup');await visible('[data-encrypted-backup-ready] a[download]');
+                // Use the exact actual encrypted Blob from the migrated
+                // workspace, not a reconstructed or synthetic summary.
+                const migratedBackupBytes=await page.$eval('[data-encrypted-backup-ready] a[download]',async e=>(await fetch(e.href)).text());
+                await page.evaluate(bytes=>{
+                    const input=document.querySelector('[data-workspace-backup] input[type=file]'),transfer=new DataTransfer();
+                    transfer.items.add(new File([bytes],'migrated-local-copy.json',{type:'application/json'}));
+                    input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                },migratedBackupBytes);
+                await page.waitForFunction(()=>document.querySelector('[data-workspace-backup]')?.textContent.includes('Encrypted file loaded locally.'));
+                const setBackupPass=async password=>page.evaluate(value=>{
+                    const field=[...document.querySelectorAll('[data-workspace-backup] label')].find(l=>l.firstChild?.textContent==='Passphrase for selected file').querySelector('input');
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
+                    field.dispatchEvent(new Event('input',{bubbles:true}));
+                },password);
+                await setBackupPass('incorrect migrated passphrase');
+                await click('Verify backup without restoring');
+                await visible('[data-backup-verification="backup_unresolved"]');
+                assert.equal(await page.$('[data-restore-review]'),null);
+                assert.deepEqual(await snapshot(),cold,'wrong migrated backup passphrase leaves source workspace and archive unchanged');
+                await page.$eval('[data-backup-verification]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+                await capture(page,'migrated-backup-verification-refused');
+                await setBackupPass(recoveryPassword);
+                await click('Verify backup without restoring');
+                await visible('[data-backup-verification="encrypted_backup_verified"]');
+                const verifiedCoverage=await page.$eval('[data-backup-verification]',e=>Object.fromEntries([...e.querySelectorAll('[data-backup-summary-field]')].map(row=>[row.dataset.backupSummaryField,row.querySelector('dd').textContent])));
+                const originalHistory=inventoryStage.inventory.history;
+                const expectedCoverage={originalArchivePresent:'Yes',originalHistoryRecords:String(originalHistory.total),
+                    originalHistorySavedSource:String(originalHistory.savedSource),originalHistoryDeletedOrUnknownSource:String(originalHistory.deletedOrUnknownSource),
+                    originalHistoryAmbiguousSource:String(originalHistory.ambiguousSource),originalArchivedDrafts:String((inventoryStage.batch.archivedDraftIds??[]).length),
+                    originalArchivedCycles:String(inventoryStage.batch.results.filter(r=>['completed_cycle_archived','inactive_cycle_archived'].includes(r.status)).length),
+                    finishedWorkouts:String((cold.workspace.finishedWorkouts??[]).length),stagedLegacySources:String(inventoryStage.batch.results.length)};
+                for(const [key,value] of Object.entries(expectedCoverage))assert.equal(verifiedCoverage[key],value,'verified migrated backup '+key);
+                assert.ok(await page.$('[data-backup-copy-match]'),'reselected bytes match exact current prepared snapshot');
+                assert.equal(await page.$('[data-restore-review]'),null,'verification never opens restore approval');
+                assert.ok(await page.$eval('[data-backup-verification]',e=>e.textContent.includes('Original archived history is preserved for reference')));
+                assert.deepEqual(await snapshot(),cold,'migrated encrypted copy verification preserves source and engine authority');
+                await page.$eval('[data-backup-verification]',e=>e.scrollIntoView({block:'start',behavior:'instant'}));
+                await capture(page,'migrated-backup-verification-success');
+                await page.$eval('[data-backup-verification] [data-backup-summary-field="originalHistoryRecords"]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+                await capture(page,'migrated-backup-original-coverage');
+                console.log('M3E_MIGRATED_BACKUP_COVERAGE',JSON.stringify({actualBlob:true,wrongPasswordRefused:true,exactOriginalCoverage:true,exactPreparedBytes:true,referenceOnly:true,noRestoreApproval:true,immutable:true,coverage:expectedCoverage}));
                 await page.click('[data-encrypted-backup-ready] a[download]');
                 await page.click('[data-original-app-recovery] input[type=checkbox]');
                 await visible('[data-original-app-recovery] a[download]');

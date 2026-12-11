@@ -70,7 +70,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),{resolveLoadInventory}=await import('./load-inventory.mjs');
             const {workspace,planId,kind,weekIndex}=peakFixture,plan=workspace.plans.find(p=>p.id===planId),week=plan.weeks[weekIndex],empty=await store.read();
             const expected=kind==='advanced'?[142,145,150,156,129,136,142,105,82]:[116,121,126,129];
-            check(week&&plan.weeks.length===expected.length&&workspace.finishedWorkouts?.length===weekIndex*6||weekIndex===0&&week&&!(workspace.finishedWorkouts?.length),'exact chain predecessor count');
+            check(week&&plan.weeks.length===expected.length&&(workspace.finishedWorkouts?.length??0)===weekIndex*6,'exact chain predecessor count');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'restore isolated chain checkpoint');
             const reopen=async()=>{unmount();store.close();await open();await session.select(planId);mount();await idle();};
             const named=async name=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
@@ -87,6 +88,9 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 if(index)elapsed+=86400000;await reopen();await navigateTrainingPage(document,'Home');await idle();
                 let before=await store.read(),sc=await session.read();
                 check(sc.view.nextSession.weekId===week.id&&sc.view.nextSession.session.dayId===day.dayId,'exact next chain day');
+                const today=sc.view.calendar.today,heading=host.querySelector('[data-home-calendar-date]');
+                check(heading?.dataset.homeCalendarDate===today&&heading.textContent===new Date(today+'T00:00:00Z').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'}),'Today heading matches canonical calendar');
+
                 const sets=day.exercises.reduce((n,e)=>n+e.sets,0);
                 check(Number((await wait(()=>host.querySelector('[data-game-plan-working-sets]'),'exact Home working dose')).dataset.gamePlanWorkingSets)===sets,'Home exact chain dose');
                 const bindings=await session.reviewEquipment({selections:[]});
@@ -118,7 +122,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                     const increment=[...editor.querySelectorAll('label')].find(n=>n.textContent==='Increment').querySelector('input');
                     check(increment.value==='5','original stock');field(increment,2.5);
                     await named('Review gym changes');await wait(()=>host.querySelector('[data-gym-review]'),'separate gym consent');await idle();
-                    check(same(before,await store.read()),'review immutable');await capture(prefix+'-stock-review');
+                    check(same(before,await store.read()),'review immutable');host.querySelector('[data-gym-review]').scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-stock-review');
                     await named('Apply reviewed gym changes');await idle();
                     const revised=await store.read();
                     check(revised.gymRegistry.revision===before.gymRegistry.revision+1&&same(revised.plans,before.plans)&&same(revised.finishedWorkouts,before.finishedWorkouts)&&same(revised.coachingReceipts,before.coachingReceipts),'stock update exact predecessor continuity');
@@ -145,7 +149,13 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 for(const [slot,prior] of refs){
                     const details=host.querySelector('[data-prescription-explanation="'+slot+'"]');check(details,'mounted explanation');details.open=true;
                     const rows=[...details.querySelectorAll('[data-performance-reference-position]')];
-                    check(rows.length===prior.sets.length&&rows.every((n,i)=>Number(n.dataset.performanceReferencePosition)===prior.sets[i].position&&n.textContent.includes(String(prior.sets[i].load))&&n.textContent.includes('× '+prior.sets[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===proposal.reviews.find(r=>r.slotId===slot).reason,'mounted exact prior rows');
+                    const decision=proposal.reviews.find(r=>r.slotId===slot),proof=decision.performanceReference;
+                    const movement=EXERCISES.find(e=>e.id===prior.identity.exerciseId);
+                    check(rows.length===proof.actualSets.length&&rows.every((n,i)=>{
+                        const p=proof.actualSets[i],name=p.strengthSetKind==='top'?'Top set':p.strengthSetKind==='backoff'?'Back-off set '+p.position:'Set '+p.position;
+                        const expected=name+' · '+p.load+' '+(proof.loadingMode==='bodyweight'?'added ':'')+proof.unit+(priorMovementMode(movement)==='external_load'?' nominal resistance':'')+' × '+p.reps+(p.rir===null?'':' @ '+p.rir+' RIR');
+                        return Number(n.dataset.performanceReferencePosition)===p.position&&n.textContent===expected;
+                    })&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===decision.reason,'mounted exact prior rows');
                     if(stockReviewed&&index===0&&slot==='d1:bent-db-pullover'){
                         check(details.querySelector('[data-issuance-reason]')?.textContent.includes('lower registered load')&&[...details.querySelectorAll('[data-boundary-reduced-position]')].length===3&&[...details.querySelectorAll('[data-boundary-reduced-position]')].every((n,i)=>Number(n.dataset.boundaryReducedPosition)===i+1&&n.textContent.includes('15 → 12.5 lb')),'exact three reduced loads and accurate explanation');
                         details.scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-reduced-pullover');
@@ -180,7 +190,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(same(completed.history,workspace.history)&&same(current.constructionRecipe,plan.constructionRecipe)&&same(current.weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions)),'unchanged archive and construction');
             check(weekIndex===expected.length-1?next===null:next?.weekId===plan.weeks[weekIndex+1].id&&next.dayId==='d1','exact next or terminal calendar');
             await navigateTrainingPage(document,'Home');await idle();await capture(prefix+'-next');
-            return {workspace:completed,evidence:{actual:true,exactStock:true,exactPrior:true,independentReview:true,originalLogger:true,history:true,coldReplay:true,immutable:true,kind,week:weekIndex+1,mountedWorkouts:6,workingSets:expected[weekIndex],totalWorkouts:completed.finishedWorkouts.length,totalWorkingSets:totalSets,totalReceipts:completed.coachingReceipts.length,stockReviewed,terminalCalendar:next===null,days}};
+            return {workspace:completed,evidence:{actual:true,exactStock:true,exactPrior:true,independentReview:true,originalLogger:true,history:true,coldReplay:true,immutable:true,datesConsistent:true,kind,week:weekIndex+1,mountedWorkouts:6,workingSets:expected[weekIndex],totalWorkouts:completed.finishedWorkouts.length,totalWorkingSets:totalSets,totalReceipts:completed.coachingReceipts.length,stockReviewed,terminalCalendar:next===null,days}};
         }
         if(peakFixture){
             const {fingerprint}=await import('./plan-operations.mjs');

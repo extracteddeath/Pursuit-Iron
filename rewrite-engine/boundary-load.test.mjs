@@ -152,3 +152,22 @@ test('capacity matching does not force an increase when no safe increment exists
     assert.equal(accessory.targets[0].load,235);
     assert.equal(accessory.evidence.intensificationEligible,false);
 });
+
+test('blocked straight boundary discloses the common interval instead of a misleading positional cap',()=>{
+    const priorContext=context('hypertrophy_accumulation',3,[5,8],2);
+    const history=[receipt(priorContext,[100,50,50],8,2)];
+    const target=context('hypertrophy_accumulation',3,[6,8],2);
+    const request={...req(target,history),inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}};
+    const snapshot=structuredClone(request),blocked=reviewBoundaryLoads(request);
+    assert.equal(blocked.reason,'BOUNDARY_LOAD_REQUIRES_CALIBRATION');
+    assert.deepEqual(blocked.detail.sharedLimits,{minimum:7000,ceiling:5000,stockBelow:5000,stockAbove:5500});
+    assert.equal(blocked.detail.position,1);assert.equal(blocked.detail.ceiling,10000);
+    assert.deepEqual(request,snapshot);
+    const finer=reviewBoundaryLoads({...request,inventory:{...request.inventory,increment:2.5}});
+    assert.equal(finer.reason,'BOUNDARY_LOAD_REQUIRES_CALIBRATION');
+    assert.equal(finer.detail.sharedLimits.minimum,7000);assert.equal(finer.detail.sharedLimits.ceiling,5000);
+    const positional=reviewBoundaryLoads({...request,context:{...target,method:'dynamic'}});
+    assert.equal(positional.status,'progression_review');assert.deepEqual(positional.targets.map(t=>t.load),[100,50,50]);
+    assert.deepEqual(request,snapshot);
+    console.log('M3E_BOUNDARY_SHARED_STOCK_DIAGNOSTIC',JSON.stringify({actual:true,exactIntersection:true,impossibleEvenWithFinerStock:true,positionalPreserved:true,immutable:true}));
+});

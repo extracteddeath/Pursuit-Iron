@@ -1751,7 +1751,10 @@ export async function runFreestyleBrowserPilot(){
             registeredOnePair.plans.filter(p=>p.id!==onePairPlan.id).every(p=>same(p,scheduledDone.plans.find(n=>n.id===p.id)))&&same(scheduledDone.plans.find(p=>p.id===onePairPlan.id).weeks.map(w=>w.sessions),onePairPlan.weeks.map(w=>w.sessions)),'actual completion preserves authored prescriptions and all earlier sources');
         await click('[data-workout-completion-history]');await idle();
         const scheduledHistory=await wait(()=>host.querySelector('[data-history-workout="'+scheduledId+'"]'),'actual scheduled history');
-        check(scheduledHistory.querySelectorAll('[data-history-row]').length===scheduledActive.rows.length,'complete actual History rows');scheduledHistory.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-one-pair-scheduled-history');
+        check(scheduledHistory.querySelectorAll('[data-history-row]').length===scheduledActive.rows.length,'complete actual History rows');
+        const historyDetails=scheduledHistory.querySelector('[data-history-recorded-rows]');check(historyDetails,'actual History row disclosure');historyDetails.open=true;
+        await idle();check(historyDetails.open&&[...historyDetails.querySelectorAll('[data-history-row]')].every(n=>n.getClientRects().length>0),'actual expanded History working rows');
+        historyDetails.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-one-pair-scheduled-history');
         const onePairExecutionEvidence={actual:true,missingGymRefused:true,registeredFixedStock:true,overrideRefused:true,exactHomeDose:true,stockDisclosure:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,workingSets:firstWorkingSets,physicalWeight:20,receiptCount:scheduledReceipts.length};
         // Actual next two flexible sessions then repeat the first day of
         // week two. Every new slot receives a separately entered calibration;
@@ -1816,6 +1819,9 @@ export async function runFreestyleBrowserPilot(){
                 const actualStart=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'second week actual mounted issuance');await idle();
                 const explanation=host.querySelector('[data-prescription-explanation="'+repeatedSlot+'"]');explanation.open=true;
                 check(explanation.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===decision.reason&&explanation.textContent.includes('recorded performance exposure'),'actual mounted canonical decision and recorded source visible');
+                check(explanation.querySelector('summary')?.textContent.includes('Dumbbell Floor Press')&&
+                    explanation.querySelector('[data-issuance-reason]')?.textContent.includes('Keep the verified weight; follow the new prescription.'),
+                    'specific exercise explanation and readable weekly effort decision');
                 const fixedReference=explanation.querySelector('[data-fixed-stock-reference]');
                 const actualNodes=[...(fixedReference?.querySelectorAll('[data-fixed-stock-actual-position]')??[])];
                 check(fixedReference?.textContent.includes('Single registered weight: 20 lb')&&

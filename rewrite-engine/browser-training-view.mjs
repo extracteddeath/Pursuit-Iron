@@ -3455,7 +3455,7 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
         if(locked||id===variant)return;
         const next=d.variants.find(x=>x.id===id);
         if(!next)return;
-        setVariant(id);setAttachment(old=>next.attachments.includes(old)?old:next.defaultAttachmentId??'');setCalibration('');setSetupHistory(null);
+        setVariant(id);setAttachment(old=>next.attachments.includes(old)?old:next.defaultAttachmentId??'');setCalibration('');setSetupHistory(null);setPermissions({});
     };
     return h('div',{'data-workout-equipment':true},
         action('Back to workout',onBack,busy),
@@ -3466,7 +3466,7 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
             h(RegisteredAngleChoices,{variants:d.variants,value:variant,disabled:locked,onChange:chooseVariant}),
             h('label',null,'Equipment / angle setup',h(UiField,{as:'select',value:variant,disabled:locked,'data-switch-variant':true,onChange:e=>chooseVariant(e.target.value)},
                 groupedSetupOptions(d.variants,d.identity.equipmentInstanceId))),
-            h(AttachmentChoices,{ids:v?.attachments??[],value:attachment,disabled:locked,onChange:id=>{if(id!==attachment){setAttachment(id);setCalibration('');setSetupHistory(null);}}}),
+            h(AttachmentChoices,{ids:v?.attachments??[],value:attachment,disabled:locked,onChange:id=>{if(!locked&&id!==attachment&&v?.attachments.includes(id)){setAttachment(id);setCalibration('');setSetupHistory(null);setPermissions({});}}}),
             (v?.attachments.length??0)>1&&h('p',{className:'wpb-rewrite-support'},'Available attachments for this registered setup. Default: '+attachmentChoiceLabel(v.defaultAttachmentId,v.attachments)+'.'),
             v&&h('p',{'data-switch-selected-setup':true},'Selected: '+equipmentSetupLabel(v)+' · '+attachmentChoiceLabel(attachment,v.attachments)),
             v&&['lb','kg'].includes(v.unit)&&v.attachments.includes(attachment)&&h('div',{'data-switch-setup-history':true},
@@ -3477,7 +3477,7 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
                     h('p',{className:'wpb-rewrite-support'},'Reference only. The reviewed engine targets may differ.')):
                     h('p',{'data-switch-setup-history-result':true,role:'status'},['HISTORY_EXERCISE_UNAVAILABLE','HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE'].includes(history.reason)?
                         'No verified completed sets for this exact setup and unit.':'Exact setup history could not be verified.'))),
-            distinct&&h('p',{className:'wpb-rewrite-support'},'Calibration is cleared when changing setup or attachment. Prior performance is only used for the exact selected setup.'),
+            distinct&&h('p',{className:'wpb-rewrite-support'},'Changing the setup clears the entered load, previous history preview and advanced permissions. Review permissions again for the selected setup. Prior performance is only used for this exact setup.'),
             h('label',null,'Calibration load for new equipment ('+(v?.unit??'unit')+')',h(UiField,{type:'number',min:.01,step:'.01',value:calibration,
                 disabled:locked,'data-switch-calibration':true,onChange:e=>setCalibration(e.target.value)})),
             h('p',null,'Leave calibration blank when using verified prior performance. New equipment requires a reviewed available load.'),

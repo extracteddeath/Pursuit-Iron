@@ -711,10 +711,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(angleChoices.querySelector('[data-switch-angle-choice="incline-30"]')&&angleChoices.querySelector('[data-switch-angle-choice="incline-45"]')&&
                 angleChoices.querySelector('[data-switch-angle-choice="'+sixty.id+'"]')?.getAttribute('aria-pressed')==='true','exact registered angle choices and current selection');
             field(await button('[data-switch-calibration]'),30);
+            await selectPermission('allowWarmups');await selectPermission('allowRampResize');
+            check(host.querySelector('[data-switch-permission="allowWarmups"]').checked&&host.querySelector('[data-switch-permission="allowRampResize"]').checked,'draft permissions explicitly selected');
             await click('[data-switch-angle-choice="incline-45"]');
             await wait(()=>host.querySelector('[data-switch-variant]')?.value==='incline-45'&&host.querySelector('[data-switch-calibration]')?.value===''&&
                 host.querySelector('[data-switch-angle-choice="incline-45"]')?.getAttribute('aria-pressed')==='true','compact angle choice shares selector and clears calibration');
-            check(!host.querySelector('[data-switch-setup-history-result]')&&same(start,await store.read()),'changed selection clears old history without changing workout');
+            check(!host.querySelector('[data-switch-setup-history-result]')&&[...host.querySelectorAll('[data-switch-permission]')].every(el=>!el.checked)&&same(start,await store.read()),'changed selection clears old history and permissions without changing workout');
             angleChoices.scrollIntoView({block:'center',behavior:'instant'});await capture('scheduled-compact-angle-picker');
             await named('View last sets on this setup');
             const prior=await wait(()=>host.querySelector('[data-switch-setup-history-result]'),'exact prior angle history');
@@ -734,8 +736,11 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const visual=await wait(()=>host.querySelector('[data-attachment-choices]'),'actual visual attachment picker');
             check(visual.querySelector('[data-attachment-choice="rope"]').getAttribute('aria-pressed')==='true'&&visual.querySelector('[data-attachment-choice="straight"] [data-attachment-figure="straight"]')&&
                 visual.querySelector('[data-attachment-choice="straight_bar"]').textContent.includes('(straight_bar)')&&!visual.querySelector('[data-attachment-choice="personal-cuff"] svg'),'exact visual choices and custom fallback');
+            await selectPermission('allowPartial');
+            check(host.querySelector('[data-switch-permission="allowPartial"]').checked,'explicit draft partial permission');
             field(await button('[data-switch-calibration]'),35);await click('[data-attachment-choice="straight"]');
             await wait(()=>host.querySelector('[data-switch-calibration]')?.value===''&&host.querySelector('[data-attachment-choice="straight"]')?.getAttribute('aria-pressed')==='true','attachment change clears calibration');
+            check([...host.querySelectorAll('[data-switch-permission]')].every(el=>!el.checked)&&same(firstCable,await store.read()),'attachment change clears previous permissions and leaves completed work unchanged');
             await named('View last sets on this setup');await wait(()=>host.querySelector('[data-switch-setup-history-result]')?.textContent.includes('No verified completed sets'),'no borrowed attachment history');
             field(await button('[data-switch-calibration]'),30);await selectPermission('allowPartial');
             visual.scrollIntoView({block:'center',behavior:'instant'});await capture('scheduled-visual-attachment-picker');
@@ -763,7 +768,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(scheduledReceipts.length===3&&performed(angleReceipt).length===3&&performed(angleReceipt).every(r=>r.load===25)&&performed(ropeReceipt).length===1&&performed(ropeReceipt)[0].load===25&&performed(straightReceipt).length===2&&performed(straightReceipt).every(r=>r.load===30)&&
                 same(scheduledDone.finishedWorkouts.slice(0,-1),restored.finishedWorkouts)&&same(scheduledDone.coachingReceipts.filter(r=>r.workoutId!==activeId),restored.coachingReceipts)&&same(scheduledDone.gymRegistry,restored.gymRegistry),'six actual scheduled working sets and three separate exact receipts');
             const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true,
-                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,preWorkoutAnglePicker:true,preWorkoutAttachmentPicker:true,sharedAttachmentReferences:true,mixedSetupDisclosure:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
+                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,preWorkoutAnglePicker:true,preWorkoutAttachmentPicker:true,sharedAttachmentReferences:true,mixedSetupDisclosure:true,selectionPermissionReset:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
                 visualAttachments:true,unknownAttachmentNotGuessed:true,actualRegistration:true,registrationCancel:true,exactSharedStock:true,pulleyRegistration:true,unknownSettingsPreserved:true,actualEncryptedRestore:true,coldSetupReplay:true,restoredReceipts:true};
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
             return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};

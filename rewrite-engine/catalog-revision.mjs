@@ -34,3 +34,17 @@ export async function resolveExactCatalogRevision(catalog,expectedFingerprint,fi
     const previous=[...catalog.slice(0,index),...catalog.slice(index+1)];
     return await fingerprint(previous)===expectedFingerprint?previous:null;
 }
+
+// Incumbent migration is a replay of an archived source, not a new
+// program authoring operation. The reviewed new-only movement was never
+// in that source catalog. Keep original full map/order and reject a
+// conflicting definition instead of silently rewriting it.
+export function legacyMigrationExerciseMap(current){
+    const result=new Map(current),known=floorGluteBridgeDefinition();
+    if(result.has(known.id)){
+        const existing=result.get(known.id);
+        if(JSON.stringify(existing)!==JSON.stringify(known))throw Error('LEGACY_CATALOG_REVISION_CONFLICT');
+        result.delete(known.id);
+    }
+    return result;
+}

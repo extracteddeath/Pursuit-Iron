@@ -1055,9 +1055,13 @@ async function restoreFutureIntentRecipe(plan,catalog,{allowRecoveryTail=false}=
         return exact;
     const r=plan.constructionRecipe;
     if(!r||r.schemaVersion!==1||!['automatic','explicit'].includes(r.kind)||!r.input||
-        r.policyVersion!==plan.policyVersion||r.catalogFingerprint!==await fingerprint(catalog)||
+        r.policyVersion!==plan.policyVersion||
         r.preferencesFingerprint!==await fingerprint(plan.preferences)||r.inputFingerprint!==await fingerprint(r.input))
         return exact;
+    catalog=plan.customCatalogSnapshots!==undefined?
+        await resolveSavedCustomCatalogRevision(plan,catalog,r.catalogFingerprint,fingerprint):
+        await resolveExactCatalogRevision(catalog,r.catalogFingerprint,fingerprint);
+    if(!catalog)return exact;
     const history=planWeekHistory(plan),phases=r.input.phases;
     if(!Array.isArray(phases)||!phases.length||phases.some(p=>!int(p.weeks,1,104)))return exact;
     const keys=phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1]));

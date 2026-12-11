@@ -1083,6 +1083,7 @@ try{
                     assert.deepEqual(actual.map(({code,title})=>({code,title})),gallerySource.programs.map(({code,title})=>({code,title})));
                     assert.ok(actual.every(e=>e.supported==='true'?e.use&&!e.legacy:!e.use&&e.legacy),'exact supported and withheld affordances offline');
                     assert.ok(actual.some(e=>e.supported==='true')&&actual.some(e=>e.supported==='false'));
+                    await page.$eval('[data-program-gallery]',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
                     await capture(page,route+'-offline-cold-gallery');
                     await page.type('[data-gallery-search]','Upper / Lower — 4 day');
                     await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1);

@@ -1,0 +1,61 @@
+name: M3E catalog revision archive rehearsal
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/catalog-revision.mjs'
+      - 'rewrite-engine/legacy-migration-*.mjs'
+      - 'rewrite-engine/legacy-queued-renewal.mjs'
+      - 'rewrite-engine/legacy-continuous-transfer.mjs'
+      - 'rewrite-engine/browser-renewal-inputs.mjs'
+      - 'rewrite-engine/plan-operations.mjs'
+      - '.github/workflows/m3e-catalog-revision-rehearsal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  detached-catalog-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Baseline archived source and actual queued round
+        shell: bash
+        run: |
+          set -o pipefail
+          PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-baseline.log"
+      - name: Expand candidate catalog in disposable checkout only
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/catalog-expanded" HEAD
+          cd "$RUNNER_TEMP/catalog-expanded"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {floorGluteBridgeDefinition} from './rewrite-engine/catalog-revision.mjs';
+          const path='modules/next-engine/exercise-db.js';
+          const old=fs.readFileSync(path,'utf8'),needle='export const EXERCISES = [...builtinById.values()];';
+          if(old.split(needle).length!==2)throw Error('unexpected canonical catalog export');
+          const addition=JSON.stringify(floorGluteBridgeDefinition());
+          fs.writeFileSync(path,old.replace(needle,'export const EXERCISES = [...builtinById.values(), '+addition+'];'));
+          NODE
+      - name: Exact old archive replay and actual queued execution using expanded runtime fixture
+        shell: bash
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/catalog-expanded"
+          PURSUIT_CATALOG_REVISION_ARCHIVE_IMPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-expanded.log"
+          grep -E 'M3E_CATALOG_REVISION_ARCHIVE_REPLAY' "$RUNNER_TEMP/catalog-expanded.log"
+          grep -E 'M3E_CATALOG_REVISION_QUEUED_EXECUTION' "$RUNNER_TEMP/catalog-expanded.log"
+      - name: Retain synthetic audit logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-catalog-revision-rehearsal
+          path: |
+            ${{ runner.temp }}/catalog-baseline.log
+            ${{ runner.temp }}/catalog-expanded.log
+          if-no-files-found: error

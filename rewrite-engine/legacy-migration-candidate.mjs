@@ -12,6 +12,7 @@ import {reviewLegacyTechnique} from './legacy-technique-bridge.mjs';
 import {reviewLegacyAdvancedProgression} from './legacy-advanced-progression.mjs';
 import {reviewLegacyPercentageSuffix} from './legacy-percentage-inventory.mjs';
 import {createExerciseMap,EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
+import {legacyMigrationExerciseMap} from './catalog-revision.mjs';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {legacyBlockEligibility,legacyPairAuthorized,savedBlockSupersets} from './legacy-migration-contract.mjs';
 
@@ -71,7 +72,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
         for(const [i,w] of requestedWeeks.entries()){
             const original=p.weeks[w.absoluteWeek-1],contract=request.weekContracts[i];
             const program=cycle?source.programs.find(x=>x.id===w.programId):source.program;
-            const oldCatalog=createExerciseMap(program.nextEngine.request.customExercises);
+            const oldCatalog=legacyMigrationExerciseMap(createExerciseMap(program.nextEngine.request.customExercises));
             const localEligibility=legacyBlockEligibility(program.nextEngine.request);
             if(mixedEligibility?!equal(contract.eligibility,localEligibility):contract.eligibility!==undefined)
                 return fail('EXACT_BLOCK_ELIGIBILITY_CONTRACT_REQUIRED',w.absoluteWeek);

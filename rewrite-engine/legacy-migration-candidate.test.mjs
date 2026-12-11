@@ -1892,6 +1892,42 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     const saved=await commitReviewedLibraryMaterialization(db,storage,{...cutoverOptions,review:cutover,
         approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'queue-source-materialization'});
     assert.equal(saved.status,'library_materialized',JSON.stringify({reason:saved.reason,detail:saved.detail}));
+    // Development-only dual-checkout rehearsal: baseline writes only
+    // disposable generated test data, expanded checkout must independently
+    // verify the exact archived source and materialized plan from that file.
+    const archiveExport=process.env.PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT;
+    const archiveImport=process.env.PURSUIT_CATALOG_REVISION_ARCHIVE_IMPORT;
+    if(archiveExport||archiveImport){
+        const {readFile,writeFile}=await import('node:fs/promises');
+        const {verifyLibraryStageArchive}=await import('./legacy-library-stage.mjs');
+        const {EXERCISES:actualCanonical}=await import('../modules/next-engine/exercise-db.js');
+        const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
+        const known=floorGluteBridgeDefinition(),definition=actualCanonical.find(e=>e.id===known.id);
+        if(archiveExport){
+            assert.equal(definition,undefined,'baseline catalog must not contain the candidate');
+            await writeFile(archiveExport,JSON.stringify({workspace:materialized,source:raw,translation:translated.proposal,
+                catalogFingerprint:await fingerprint(actualCanonical)}));
+        }
+        if(archiveImport){
+            assert.deepEqual(definition,known,'expanded checkout uses the exact new canonical definition');
+            const previous=JSON.parse(await readFile(archiveImport,'utf8')),immutable=await fingerprint(previous.workspace);
+            assert.equal(await fingerprint(actualCanonical.slice(0,-1)),previous.catalogFingerprint);
+            assert.equal(previous.source,raw);
+            assert.deepEqual(translated.proposal,previous.translation);
+            assert.deepEqual(materialized.legacyLibraryStage,previous.workspace.legacyLibraryStage);
+            assert.deepEqual(materialized.legacyLibraryMaterialization,previous.workspace.legacyLibraryMaterialization);
+            assert.equal(await verifyLibraryStageArchive(previous.workspace),true);
+            assert.equal(await verifyLibraryMaterialization(previous.workspace),true);
+            assert.equal(await fingerprint(previous.workspace),immutable);
+            console.log('M3E_CATALOG_REVISION_ARCHIVE_REPLAY',JSON.stringify({actualOldArchive:true,expandedRuntimeFixture:true,
+                exactCatalogPrefix:true,sourceBytes:true,exactTranslation:true,exactStage:true,exactMaterialization:true,
+                verifiedArchive:true,verifiedMaterialization:true,immutableWorkspace:true}));
+            // Subsequent actual completion and consented queued renewal
+            // operate on the baseline's materialized workspace, not a copy
+            // freshly constructed by the expanded catalog.
+            materialized=structuredClone(previous.workspace);
+        }
+    }
     const actual=await completeDetachedSourceRound(materialized,startDate,'auto-coach-queue',db),completed=actual.workspace;
     assert.deepEqual(completed,materialized);
     const beforeBoundary=await fingerprint(completed);
@@ -1959,6 +1995,17 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     console.log('LEGACY_QUEUED_ROUND_TRANSACTION',JSON.stringify({sessions:actual.sessionCount,receipts:reopened.coachingReceipts.length,
         appendedWeeks:q.preview.weeks.length,sets:plan.weeks.slice(-q.preview.weeks.length).map(w=>w.audit.workingSets),
         explicitPreferenceConsent:true,explicitDoseConsent:true,immutableArchive:true,idempotent:true,authorityBlocked:true}));
+    if(archiveImport){
+        const {restoreSavedConstruction}=await import('./plan-operations.mjs');
+        const {EXERCISES:actualCanonical}=await import('../modules/next-engine/exercise-db.js');
+        const restored=await restoreSavedConstruction(plan,actualCanonical);
+        assert.equal(restored.status,'saved_construction_ready',JSON.stringify(restored));
+        assert.equal(await fingerprint(restored.construction.input.catalog),q.catalogFingerprint);
+        assert.ok(!restored.construction.input.catalog.some(e=>e.id==='bodyweight-floor-glute-bridge'));
+        console.log('M3E_CATALOG_REVISION_QUEUED_EXECUTION',JSON.stringify({actualCompletedSource:true,exactHistoricalRecipe:true,
+            exactQueuedConsent:true,immutableArchive:true,immutableActuals:true,authorityBlocked:true,
+            workouts:actual.sessionCount,receipts:reopened.coachingReceipts.length,appendedWeeks:q.preview.weeks.length}));
+    }
     // Reuse the exact consented queue transaction to exercise the subsequent
     // ordinary phase rotation. No second source construction, fabricated
     // completed weeks, or second browser copy of these 36 workouts.

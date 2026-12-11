@@ -139,7 +139,7 @@ function RegisteredSetupLibrary({variants,exercise}){
                 v.benchAngleDegrees===undefined&&(exercise.equipment??[]).includes('bench')&&h('p',null,benchAngleLabel(undefined)),
                 v.pulleyPosition===undefined&&(exercise.equipment??[]).includes('cable')&&h('p',null,pulleyPositionLabel(undefined)),
                 h('p',null,'Default attachment: '+attachmentChoiceLabel(v.defaultAttachmentId,v.attachments)))),
-            group.ids.length>1&&h('div',{'data-shared-registered-attachments':true},
+            (group.ids.length>1||group.ids.some(id=>id!=='none'&&id!=='default'))&&h('div',{'data-shared-registered-attachments':true},
                 h('p',{className:'wpb-rewrite-support'},group.variants.length>1?'Available attachments for each setup above':'Available attachments'),
                 h(RegisteredAttachmentReferences,{ids:group.ids}),
                 group.ids.filter(id=>id==='none'||id==='default').map(id=>h('p',{key:id},attachmentChoiceLabel(id,group.ids)))))));

@@ -3048,8 +3048,25 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         }
         if(!validateCalendar(plan)||!validPeakEvent(plan))return fail('PLAN_CALENDAR_OR_EVENT_CONFLICT');
         if(isEdit&&source.policyVersion===plan.policyVersion&&
-            proposed.every((w,i)=>same(executable(w),executable(source.weeks[i]))))
+            proposed.every((w,i)=>same(executable(w),executable(source.weeks[i])))){
+            // Distinguish an independently rebuilt, audited saved recipe
+            // from a generic unchanged response. Never manufacture a write
+            // or an approval envelope when all executable rows are identical.
+            if(['optimize','refresh'].includes(op)&&request.recordConstructionRecipe===true&&request.construction.kind==='automatic'&&!coverage){
+                const saved=await restoreSavedConstruction(source,constructionInput.catalog);
+                const reviewed=proposed.filter(w=>scope.has(w.id));
+                if(saved.status==='saved_construction_ready'&&same(saved.construction,request.construction)&&reviewed.length===scope.size&&
+                    reviewed.every(w=>w.audit?.status==='pass'&&same(w.audit,source.weeks.find(old=>old.id===w.id)?.audit))){
+                    return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,evidence:{
+                        kind:'saved_automatic_recipe_reconstructed',operation:op,weekIds:reviewed.map(w=>w.id),
+                        weeks:reviewed.length,sessions:reviewed.reduce((n,w)=>n+w.sessions.length,0),
+                        workingSets:reviewed.reduce((n,w)=>n+w.audit.workingSets,0),
+                        recipeFingerprint:await fingerprint(source.constructionRecipe),exactExecutable:true,exactAudit:true,
+                        equipment:[...constructionInput.equipment],maximumSessionSeconds:Math.max(...reviewed.flatMap(w=>w.audit.days.map(d=>d.seconds)))}};
+                }
+            }
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null};
+        }
         if(request.recordConstructionRecipe===true&&op==='swap_exercise'){
             // A new recipe must describe the entire original block.
             // A partial swap must not claim the original block-wide

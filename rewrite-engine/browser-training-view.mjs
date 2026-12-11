@@ -5269,6 +5269,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 setMessage(label(operation)+': already up to date. Reconstructed '+result.evidence.workingSets+' working sets from the verified completed predecessor. No changes saved.');
             else if(result.status==='operation_unchanged'&&result.evidence?.kind==='renewed_native_phase_reconstructed')
                 setMessage(label(operation)+': already up to date. Reconstructed the reviewed '+phaseTitle(result.evidence.phase)+' block ('+result.evidence.workingSets.join(' / ')+' weekly working sets) from the verified completed evidence. No changes saved.');
+            else if(result.status==='operation_unchanged'&&result.evidence?.kind==='saved_automatic_recipe_reconstructed')
+                setMessage(label(operation)+': verified reconstruction of '+result.evidence.weeks+' weeks, '+result.evidence.sessions+' sessions and '+result.evidence.workingSets+' working sets. Exact saved prescriptions and audits match. No changes saved.');
             else if(result.status==='operation_unchanged')setMessage(label(operation)+': already up to date. No programming changes were needed or saved.');
             else if(result.reason==='SAVED_CONSTRUCTION_STALE')setMessage('The saved construction no longer matches the current program. Your training is unchanged; a verified reconstruction mapping is required before '+label(operation)+'.');
         });

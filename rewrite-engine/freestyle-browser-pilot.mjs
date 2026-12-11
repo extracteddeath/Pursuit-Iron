@@ -1656,7 +1656,7 @@ export async function runFreestyleBrowserPilot(){
         await click('[data-gallery-use="PI-6R32-C400-0G00-000F-4CG0-S0"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'one pair commit draft');await idle();
         await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'one pair durable choices');await idle();
         check(host.querySelector('[data-builder-equipment-list]')?.textContent==='Selected equipment: Dumbbell. Bodyweight movements excluded.'&&host.querySelector('[data-builder-dumbbell-stock]')?.textContent.includes('single fixed weight may not suit every movement'),'equipment and fixed stock still explicit at final choices');
-        await capture('program-gallery-one-pair-equipment-disclosure');
+        host.querySelector('[data-builder-dumbbell-stock]').scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-one-pair-equipment-disclosure');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'review one pair commit')).click();
         const onePairCommitReview=await wait(()=>host.querySelector('[data-settings-review]'),'one pair commit review');await idle();
         check(same(readGalleryRoster(onePairCommitReview),onePairRoster)&&same(liveLocalDone,await store.read()),'independent exact repeated gallery review before commit');
@@ -1678,13 +1678,23 @@ export async function runFreestyleBrowserPilot(){
             const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'one pair reconstruction scope');
             check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact four-week unissued reconstruction scope');
             (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted '+op)).click();
-            const reviewed=await wait(()=>host.querySelector('[data-settings-review]'),'actual '+op+' one pair review');await idle();
-            const proposed=readGalleryRoster(reviewed);
-            check(proposed.length===4&&proposed.every(w=>w.length===3)&&proposed.flat(2).every(d=>d.slots.length>0&&d.slots.every(s=>{const e=EXERCISES.find(x=>x.id===s.exerciseId);return s.sets>=2&&e&&!e.flags.bodyweight&&!e.flags.barbell&&[e.equipment,...(e.equipmentAlternatives??[])].some(req=>req.length>0&&req.every(v=>v==='dumbbell'));}))&&same(onePairCommitted,await store.read()),'actual successful equipment-limited '+op+' review, not refusal');
-            check([...reviewed.querySelectorAll('[data-reviewed-session-minutes]')].length===12&&[...reviewed.querySelectorAll('[data-reviewed-session-minutes]')].every(n=>Number(n.textContent.match(/([0-9]+(?:[.,][0-9]+)?) min/)?.[1]?.replace(',','.'))<=90),'reconstruction audited time');
-            await capture('program-gallery-one-pair-'+op.toLowerCase());
-            (await wait(()=>[...reviewed.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel '+op)).click();
-            await wait(()=>!host.querySelector('[data-settings-review]'),'canceled '+op);await idle();check(same(onePairCommitted,await store.read()),'cancel '+op+' immutable');
+            // Identical successful reconstruction is not an edit. Require
+            // the exact canonical replay evidence from the actual mounted
+            // command, not generic "already up to date" or refusal.
+            const expected=op+': verified reconstruction of 4 weeks, 12 sessions and 238 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual '+op+' canonical reconstruction evidence');
+            await idle();check(!host.querySelector('[data-settings-review]')&&same(onePairCommitted,await store.read()),'verified no-change reconstruction writes nothing');
+            proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-one-pair-'+op.toLowerCase());
+            // Independently invoke the controller's ordinary review
+            // boundary to confirm exact scope, counts and audited limits.
+            const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:onePairCommitted.revision,
+                sourcePlanId:onePairPlan.id,expectedPlanRevision:onePairPlan.revision,targetPolicyVersion:onePairPlan.policyVersion,
+                construction:onePairRecipe.construction,recordConstructionRecipe:true,scopeWeekIds:onePairPlan.weeks.map(w=>w.id)});
+            const e=result.evidence;
+            check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&
+                e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===12&&e.workingSets===238&&
+                same(e.weekIds,onePairPlan.weeks.map(w=>w.id))&&same(e.equipment,['dumbbell'])&&e.maximumSessionSeconds<=5400&&
+                e.recipeFingerprint===await fingerprint(onePairPlan.constructionRecipe)&&same(onePairCommitted,await store.read()),'independent exact '+op+' evidence '+JSON.stringify(result).slice(0,1000));
         }
         const onePairCommitEvidence={actual:true,finalEquipmentDisclosure:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,scopeAndTime:true,cancel:true,immutablePredecessors:true,weeks:4,sessions:12,workingSets:onePairPlan.weeks.reduce((n,w)=>n+w.audit.workingSets,0)};
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};

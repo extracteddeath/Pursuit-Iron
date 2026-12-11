@@ -429,14 +429,46 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 {id:'cable-stock',label:'Cable stack',inventory:{kind:'exact',unit:'lb',loads:[25,30,35]}}],
             movements:[{exerciseId:'db_curl',defaultId:'db',variants:[{id:'db',label:'Dumbbells',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]},
                 {exerciseId:'cable_curl',defaultId:'cable',variants:[{id:'cable',label:'Cable',stockId:'cable-stock',active:true,attachments:['rope'],defaultAttachmentId:'rope'}]}]};
+        if(focusedFigureEvidence){
+            gym.movements.push({exerciseId:'incline_db_press',defaultId:'incline-30',variants:[
+                {id:'incline-30',label:'Adjustable bench',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none',benchAngleDegrees:30},
+                {id:'incline-45',label:'Adjustable bench',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none',benchAngleDegrees:45},
+                {id:'incline-unrecorded',label:'Original bench',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]});
+            gym.movements.find(m=>m.exerciseId==='cable_curl').variants[0].attachments=['rope','straight','straight_bar','default'];
+        }
         const q={operationId:'free-gym-create',expectedWorkspaceRevision:before.revision,expectedRegistryRevision:0,gyms:[gym],defaultGymId:gym.id};
         const gr=await controller.reviewGyms(q);check(gr.status==='gym_registry_review',JSON.stringify(gr));
         check((await controller.saveGyms({request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','gym persisted');
         const baseline=await store.read();check(baseline.plans.length===0,'no selected plan');
-        mount();await idle();await click('[data-freestyle-open]');
+        mount();await idle();
+        if(focusedFigureEvidence){
+            await navigateTrainingPage(document,'Exercises');await idle();
+            await click('[data-exercise-id="incline_db_press"]');
+            const setup=await wait(()=>host.querySelector('[data-library-registered-setups="incline_db_press"]'),'registered incline setups');
+            const setupText=id=>setup.querySelector('[data-registered-equipment="'+id+'"]')?.textContent??'';
+            check(setupText('incline-30').includes('Adjustable bench · Incline · 30°')&&setupText('incline-30').includes('Default')&&
+                setupText('incline-45').includes('Adjustable bench · Incline · 45°')&&setupText('incline-unrecorded').includes('Original bench')&&
+                !setupText('incline-unrecorded').includes('30°')&&!setupText('incline-unrecorded').includes('45°'),'distinct registered angles, no inferred angle');
+            setup.scrollIntoView({block:'center'});await capture('registered-incline-angle-setups');
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back to library')).click();
+            await click('[data-exercise-id="cable_curl"]');
+            const cable=await wait(()=>host.querySelector('[data-library-registered-setups="cable_curl"]'),'registered cable attachments');
+            check(cable.textContent.includes('Rope')&&cable.textContent.includes('Straight bar (straight)')&&cable.textContent.includes('Straight bar (straight_bar)')&&
+                cable.textContent.includes('Default attachment (unspecified)'),'friendly attachment labels and disambiguated exact IDs');
+            cable.scrollIntoView({block:'center'});await capture('registered-cable-attachment-setups');
+            check(same(baseline,await store.read()),'registered exercise setup discovery is read only');
+            await navigateTrainingPage(document,'Home');await idle();
+        }
+        await click('[data-freestyle-open]');
         await wait(()=>host.querySelector('[data-freestyle-panel]'),'Freestyle panel');await idle();
         const select=host.querySelector('[data-freestyle-exercise]');
-        const idx=[...select.options].find(o=>o.textContent.includes('Dumbbell')&&o.value!=='')?.value;
+        if(focusedFigureEvidence){
+            const options=[...select.options].map(o=>o.textContent);
+            check(options.some(t=>t.includes('Incline · 30°'))&&options.some(t=>t.includes('Incline · 45°'))&&
+                options.some(t=>t.includes('Original bench')&&!t.includes('30°')&&!t.includes('45°'))&&
+                options.some(t=>t.includes('Rope'))&&options.some(t=>t.includes('Straight bar')),'exact separate angle and attachment options are presented at start');
+        }
+        const idx=[...select.options].find(o=>o.textContent.startsWith('Dumbbell Curl')&&o.value!=='')?.value;
         check(idx!==undefined,'exact catalog option');field(select,idx);
         const form=await wait(()=>host.querySelector('[data-freestyle-exercise-form]'),'draft exercise form');
         form.elements.sets.value='3';form.elements.load.value='25';form.elements.reps.value='8';form.elements.rir.value='2';form.elements.rest.value='90';
@@ -458,6 +490,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         await click('[data-workout-tool="info"]');
         const workoutInfo=await wait(()=>host.querySelector('[data-workout-exercise-info]'),'original exercise info');
         const formReference=workoutInfo.querySelector('[data-workout-form-reference="db_curl"]');
+        const issuedSetup=workoutInfo.querySelector('[data-workout-registered-setups]');
+        check(issuedSetup?.textContent.includes('Training gym · Dumbbells · No attachment')&&issuedSetup.textContent.includes('0 logged · 3 pending · 3 working sets · lb'),'actual workout info shows exact issued scope, not a guessed catalog setup');
         check(formReference&&!formReference.open&&!formReference.querySelector('svg,[data-exercise-form-link]'),'exact collapsed canonical form reference');
         const infoDialog=workoutInfo.closest('[role="dialog"]');
         check(infoDialog?.matches('.wpb-session-dialog'),'original accessible information dialog');
@@ -495,7 +529,44 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(same(first,await store.read())&&activeRows().some(n=>n.dataset.rowStatus==='performed'),'cold active actual preserved');
         await logOne();await logOne();const complete=await finish();
         check(!complete.activeWorkout&&complete.plans.length===0&&complete.finishedWorkouts.length===1&&complete.coachingReceipts.length===1,'completed independent receipts');
-        if(focusedFigureEvidence)return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true};
+        if(focusedFigureEvidence){
+            await navigateTrainingPage(document,'Home');await idle();
+            const angleWorkouts=[];
+            for(const [degrees,instance] of [[30,'incline-30'],[45,'incline-45']]){
+                await click('[data-freestyle-open]');
+                const choices=await wait(()=>host.querySelector('[data-freestyle-exercise]'),'angle workout options');
+                const choice=[...choices.options].find(o=>o.textContent.includes('Incline · '+degrees+'°'));
+                check(choice,'exact registered angle choice '+degrees);field(choices,choice.value);
+                const entry=await wait(()=>host.querySelector('[data-freestyle-exercise-form]'),'angle workout form');
+                entry.elements.sets.value='2';entry.elements.load.value='25';entry.elements.reps.value='8';entry.elements.rir.value='2';entry.elements.rest.value='90';
+                entry.requestSubmit();await wait(()=>host.querySelector('[data-freestyle-draft]'),'angle draft');
+                const predecessor=await store.read();
+                await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'angle review');await idle();
+                check(same(predecessor,await store.read()),'angle review remains read only');
+                await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'angle issued');await idle();
+                const issued=await store.read();
+                check(issued.activeWorkout.rows.length===2&&issued.activeWorkout.rows.every(row=>row.identity.equipmentInstanceId===instance&&row.identity.attachmentId==='none'),'exact angle issuance');
+                await click('[data-workout-tool="info"]');
+                const info=await wait(()=>host.querySelector('[data-workout-registered-setups]'),'issued angle info');
+                check(info.textContent.includes('Training gym · Adjustable bench · Incline · '+degrees+'° · No attachment')&&
+                    !info.textContent.includes('Incline · '+(degrees===30?45:30)+'°'),'only actual selected setup is shown in workout info');
+                info.scrollIntoView({block:'center'});await capture('workout-registered-angle-'+degrees);
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Close exercise info'&&!b.disabled),'close angle info')).click();
+                await wait(()=>!host.querySelector('[data-workout-exercise-info]'),'close angle info');
+                await logOne();await logOne();const done=await finish();
+                const receipts=done.coachingReceipts.filter(x=>x.workoutId===issued.activeWorkout.workoutId);
+                check(receipts.length===1&&receipts[0].identity.equipmentInstanceId===instance&&receipts[0].sets.length===2&&
+                    same(done.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts)&&same(done.gymRegistry,baseline.gymRegistry),'exact angle receipt, prior workouts and registry unchanged');
+                angleWorkouts.push({degrees,instance,workoutId:issued.activeWorkout.workoutId,receiptId:receipts[0].receiptId});
+                await navigateTrainingPage(document,'Home');await idle();
+            }
+            const saved=await store.read();
+            const setupReceipts=saved.coachingReceipts.filter(x=>angleWorkouts.some(y=>y.workoutId===x.workoutId));
+            check(setupReceipts.length===2&&new Set(setupReceipts.map(x=>x.identity.equipmentInstanceId)).size===2&&same(saved.finishedWorkouts[0],complete.finishedWorkouts[0]),'separate recorded angle scopes');
+            const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true};
+            console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
+            return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};
+        }
         await click('[data-workout-completion-history]');const history=await wait(()=>host.querySelector('[data-history-workout]'),'completed History');await idle();
         check(history.dataset.historyWorkout===id&&history.textContent.includes('Freestyle')&&history.querySelectorAll('[data-history-row]').length===3,'exact History rows');
         const firstRecap=history.querySelector('[data-rewrite-recap="workout-recap"]');firstRecap.open=true;

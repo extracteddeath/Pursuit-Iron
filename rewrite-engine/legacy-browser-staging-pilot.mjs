@@ -93,6 +93,7 @@ try{
             });
             assertBarbellFigures(evidence);
             assert.equal(evidence.actualWorkoutCompletion,true);
+            assert.equal(evidence.freestyleCloseConsentRevoked,true);assert.equal(evidence.freestyleCancelConsentRevoked,true);
             for(const key of ['actual','library','attachmentDisambiguation','exactStartChoices','exactWorkoutInfo','distinctReceipts','originalWorkoutUnchanged','registryUnchanged',
                 'visualAttachments','unknownAttachmentNotGuessed','actualRegistration','registrationCancel','exactSharedStock','pulleyRegistration','unknownSettingsPreserved','actualEncryptedRestore','coldSetupReplay','restoredReceipts',
                 'scheduledAngleSwitch','scheduledAttachmentSwitch','visualPicker','compactAnglePicker','groupedSetupChoices','angleRegistrationPreset','preWorkoutAnglePicker','preWorkoutAttachmentPicker','sharedAttachmentReferences','freestyleExactSetupDraft','mixedSetupDisclosure','selectionPermissionReset','switchConsentRevoked','switchNavigationRevoked','calibrationReset','exactSelectedHistory','noBorrowedHistory','switchCancel','mixedReceiptPartition','coldSwitchReplay'])
@@ -166,7 +167,7 @@ try{
             console.log('M3E_FREESTYLE_FULL_EVALUATION_BEGIN');
             const result=await page.evaluate(async()=>{const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');return runFreestyleBrowserPilot();});
             console.log('M3E_FREESTYLE_FULL_EVALUATION_END',JSON.stringify({elapsedMs:Date.now()-startedAt}));
-            for(const field of ['actual','noPlan','reviewCancel','clocked','originalLogger','coldResume','history','progress','recap','routineSave','routineReuse','routineRemove','encryptedRestore','immutableActuals','originalStorageUnchanged','liveAddition','liveAdditionColdReplay','liveAdditionRoutineSource'])assert.equal(result[field],true,field);
+            for(const field of ['actual','noPlan','reviewCancel','freestyleCloseConsentRevoked','freestyleCancelConsentRevoked','freestyleRoutineNavigationRevoked','clocked','originalLogger','coldResume','history','progress','recap','routineSave','routineReuse','routineRemove','encryptedRestore','immutableActuals','originalStorageUnchanged','liveAddition','liveAdditionColdReplay','liveAdditionRoutineSource'])assert.equal(result[field],true,field);
             assert.equal(result.completedWorkouts,2);assert.equal(result.workingSets,8);
             const recovery=result.recoveryEvidence;
             for(const field of ['actual','exactDirectSets','exactCompletion','distinctWorkouts','uncertainty','readOnly','encryptedColdReplay'])assert.equal(recovery?.[field],true,'recovery '+field);

@@ -31,14 +31,17 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
     const old=[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')],owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
     const {installAppMotion}=await import('../modules/ui-motion.js'),{installNoticeLayout}=await import('../modules/ui-layout.js');
-    let store,controller,session,root,host,disposeMotion,disposeLayout,ids=0,elapsed=0;
+    let store,controller,session,root,host,disposeMotion,disposeLayout,ids=0,elapsed=0,lastStartReview,lastRoutineReview;
     const wall=peakFixture?Date.parse(peakFixture.date+'T15:00:00Z'):Date.now()-3600000,clock=()=>({wallMs:wall+elapsed,elapsedMs:elapsed,timebaseId:'freestyle-mounted'});
     const open=async()=>{store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});controller=createBrowserTrainingController(store);
         session=createTrainingScreenSession(controller,{clock,today:()=>new Date(clock().wallMs).toISOString().slice(0,10),newId:()=> 'freestyle-ui-'+(peakFixture?.kind?'chain-'+peakFixture.weekIndex+'-':'')+(++ids)});};
     const unmount=()=>{root?.unmount();disposeLayout?.();disposeMotion?.();host?.remove();root=null;host=null;};
     const mount=()=>{host=document.createElement('div');host.id='root';document.body.append(host);
         applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});disposeMotion=installAppMotion(host);disposeLayout=installNoticeLayout(host);
-        root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session}));};
+        const mountedSession={...session,
+            reviewFreestyleStart:async q=>{const r=await session.reviewFreestyleStart(q);if(r.status==='freestyle_issuance_review')lastStartReview=structuredClone(r);return r;},
+            reviewFreestyleRoutineChange:async q=>{const r=await session.reviewFreestyleRoutineChange(q);if(r.status==='freestyle_routine_change_review')lastRoutineReview=structuredClone(r);return r;}};
+        root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:mountedSession}));};
     const wait=async(pred,msg)=>{const end=performance.now()+12000;while(performance.now()<end){
         const r=pred();if(r)return r;await new Promise(resolve=>setTimeout(resolve,20));}
         throw Error(msg+' '+host?.textContent?.slice(-4500));};
@@ -463,6 +466,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         }
         await click('[data-freestyle-open]');
         await wait(()=>host.querySelector('[data-freestyle-panel]'),'Freestyle panel');await idle();
+        await click('[data-freestyle-empty-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'empty start review to close');await idle();
+        const closedStartReview=lastStartReview;check(closedStartReview?.status==='freestyle_issuance_review','actual mounted approval captured');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Close Freestyle'&&!b.disabled),'close Freestyle review')).click();
+        await wait(()=>!host.querySelector('[data-freestyle-panel]'),'Freestyle review closed');await idle();
+        check((await session.acceptFreestyleStart({review:closedStartReview,accepted:true})).reason==='EXACT_FREESTYLE_APPROVAL_REQUIRED'&&same(baseline,await store.read()),'closed mounted review cannot issue or change workspace');
+        await click('[data-freestyle-open]');await wait(()=>host.querySelector('[data-freestyle-panel]'),'reopened Freestyle');await idle();
         const select=host.querySelector('[data-freestyle-exercise]');
         if(focusedFigureEvidence){
             const options=[...select.options].map(o=>o.textContent);
@@ -480,9 +489,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const summary=host.querySelector('[data-freestyle-start-review] li')?.textContent??'';
         check(summary.includes('3 sets')&&summary.includes('25 lb × 8 @ 2 RIR · 90s rest')&&summary.split('25 lb × 8').length===2,'compact identical targets without lost dose');
         await capture('freestyle-review');
+        const cancelledStartReview=lastStartReview;
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'cancel review')).click();
         await wait(()=>!host.querySelector('[data-freestyle-start-review]')&&host.querySelector('[data-freestyle-draft]'),'retained draft');await idle();
-        check(same(baseline,await store.read()),'cancel immutable');
+        check(cancelledStartReview?.status==='freestyle_issuance_review'&&(await session.acceptFreestyleStart({review:cancelledStartReview,accepted:true})).reason==='EXACT_FREESTYLE_APPROVAL_REQUIRED'&&same(baseline,await store.read()),'cancel revokes actual approval, immutable');
         await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'renewed review');await idle();
         await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'mounted logger');await idle();
         const started=await store.read(),id=started.activeWorkout.workoutId;
@@ -794,7 +804,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,preWorkoutAnglePicker:true,preWorkoutAttachmentPicker:true,sharedAttachmentReferences:true,freestyleExactSetupDraft:true,mixedSetupDisclosure:true,selectionPermissionReset:true,switchConsentRevoked:true,switchNavigationRevoked:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
                 visualAttachments:true,unknownAttachmentNotGuessed:true,actualRegistration:true,registrationCancel:true,exactSharedStock:true,pulleyRegistration:true,unknownSettingsPreserved:true,actualEncryptedRestore:true,coldSetupReplay:true,restoredReceipts:true};
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
-            return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};
+            return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,freestyleCloseConsentRevoked:true,freestyleCancelConsentRevoked:true,setupEvidence};
         }
         await click('[data-workout-completion-history]');const history=await wait(()=>host.querySelector('[data-history-workout]'),'completed History');await idle();
         check(history.dataset.historyWorkout===id&&history.textContent.includes('Freestyle')&&history.querySelectorAll('[data-history-row]').length===3,'exact History rows');
@@ -825,6 +835,13 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const sf=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'save completed routine');
         field(sf.querySelector('[data-freestyle-source]'),id);field(sf.elements.routineName,'Curl day');
         await click('[data-freestyle-save]');await wait(()=>host.querySelector('[data-freestyle-routine-review="save"]'),'routine review');await idle();
+        const abandonedRoutineReview=lastRoutineReview;check(abandonedRoutineReview?.status==='freestyle_routine_change_review','actual mounted routine approval captured');
+        await navigateTrainingPage(document,'Progress');await idle();
+        check(!host.querySelector('[data-freestyle-panel]')&&(await session.acceptFreestyleRoutineChange({review:abandonedRoutineReview,accepted:true})).reason==='EXACT_FREESTYLE_ROUTINE_APPROVAL_REQUIRED'&&same(complete,await store.read()),'navigation revokes routine consent and preserves workout');
+        await navigateTrainingPage(document,'Home');await idle();await click('[data-freestyle-open]');await idle();
+        const reopenedSave=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'fresh routine form');
+        field(reopenedSave.querySelector('[data-freestyle-source]'),id);field(reopenedSave.elements.routineName,'Curl day');
+        await click('[data-freestyle-save]');await wait(()=>host.querySelector('[data-freestyle-routine-review="save"]'),'renewed routine review');await idle();
         await click('[data-freestyle-confirm-routine]');await wait(()=>host.querySelector('[data-freestyle-routine]'),'saved routine');await idle();
         const withRoutine=await store.read();check(same(withRoutine.finishedWorkouts,complete.finishedWorkouts),'routine source immutable');
         await capture('freestyle-routines');
@@ -3964,6 +3981,6 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,hybridFullCycleEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,phulFullCycleEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,garageEvidence,twoDayEvidence,arnoldEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,freestyleCloseConsentRevoked:true,freestyleCancelConsentRevoked:true,freestyleRoutineNavigationRevoked:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,hybridFullCycleEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,phulFullCycleEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,garageEvidence,twoDayEvidence,arnoldEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

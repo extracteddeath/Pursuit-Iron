@@ -149,6 +149,10 @@ try{
             assert.equal(garageExecution.firstWeek.workingSets,86);assert.equal(garageExecution.firstWeek.receiptCount,27);assert.equal(garageExecution.firstWeek.warmupSets,6);assert.equal(garageExecution.firstWeek.pullupSets,4);
             assert.equal(garageExecution.secondWeek.workingSets,90);assert.equal(garageExecution.secondWeek.pullupSets,3);assert.ok(garageExecution.secondWeek.references>0);
             console.log('M3E_GARAGE_GYM_GALLERY_EXECUTION_PROGRESSION',JSON.stringify(garageExecution));
+            const garageFull=garage.fullCycle;
+            for(const field of ['actual','allWeeksCompleted','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','zeroBodyweight','registeredStock','exactReceipts','exactWarmupReceipts','coldReplay','immutablePredecessors','immutablePrescriptions','terminalCalendar'])assert.equal(garageFull?.[field],true,'Garage full cycle '+field);
+            assert.equal(garageFull.workouts,16);assert.equal(garageFull.workingSets,358);assert.equal(garageFull.warmupSets,24);assert.equal(garageFull.pullupSets,15);assert.equal(garageFull.additionalWorkouts,8);assert.equal(garageFull.additionalSets,182);assert.deepEqual(garageFull.finalWeeks.map(w=>w.workingSets),[90,92]);assert.ok(garageFull.exactReferences>0);
+            console.log('M3E_GARAGE_GYM_GALLERY_FULL_CYCLE',JSON.stringify(garageFull));
             const twoDay=result.twoDayEvidence;
             for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','exactExclusions','physicalEligibility','wholeBodyDirectCoverage','productiveSets','timeCap','exactTopology','minimalistIntent','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(twoDay?.[field],true,'Two-day gallery '+field);
             assert.equal(twoDay.weeks,4);assert.equal(twoDay.sessions,8);assert.equal(twoDay.workingSets,184);assert.deepEqual(twoDay.weeklySets,[44,46,47,47]);assert.deepEqual(twoDay.daySets,[[26,18],[26,20],[27,20],[27,20]]);

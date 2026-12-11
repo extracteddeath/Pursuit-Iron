@@ -105,7 +105,9 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 if(kind==='advanced'&&weekIndex===8&&index===0){
                     await startForm(calibrations);
                     await wait(()=>host.textContent.includes('at least 10.5 lb')&&host.textContent.includes('at most 14.34 lb')&&host.textContent.includes('10 lb and 15 lb')&&host.textContent.includes('Workout not started'),'chain stock refusal');await idle();
-                    check(same(before,await store.read()),'refusal immutable');await capture(prefix+'-stock-refusal');
+                    check(same(before,await store.read()),'refusal immutable');
+                    const refusal=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent.includes('at least 10.5 lb')&&n.textContent.includes('Workout not started')),'visible refusal status');
+                    refusal.scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-stock-refusal');
                     await navigateTrainingPage(document,'Gyms');await idle();
                     const select=await wait(()=>host.querySelector('[data-gym-select]'),'gym selector');field(select,before.gymRegistry.defaultGymId);
                     await click('[data-gym-section="loads"]');
@@ -189,7 +191,9 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             };
             await reopen();await reviewWorkout();
             await wait(()=>host.textContent.includes('at least 10.5 lb')&&host.textContent.includes('at most 14.34 lb')&&host.textContent.includes('10 lb and 15 lb')&&host.textContent.includes('Workout not started'),'original-stock refusal');await idle();
-            check(same(await store.read(),workspace),'refused review leaves workspace intact');await capture('advanced-arnold-stock-refusal');
+            check(same(await store.read(),workspace),'refused review leaves workspace intact');
+            const refusal=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent.includes('at least 10.5 lb')&&n.textContent.includes('Workout not started')),'visible refusal status');
+            refusal.scrollIntoView({block:'center',behavior:'instant'});await capture('advanced-arnold-stock-refusal');
             await navigateTrainingPage(document,'Gyms');await idle();
             const select=await wait(()=>host.querySelector('[data-gym-select]'),'gym selector');field(select,prior.identity.gymId);
             await click('[data-gym-section="loads"]');
@@ -208,7 +212,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const details=host.querySelector('[data-prescription-explanation="'+prior.identity.slotId+'"]');details.open=true;
             const proofRows=[...details.querySelectorAll('[data-performance-reference-position]')];
             check(proofRows.length===prior.sets.length&&proofRows.every((n,i)=>Number(n.dataset.performanceReferencePosition)===prior.sets[i].position&&n.textContent.includes(prior.sets[i].load+' lb × '+prior.sets[i].reps)),'mounted exact previous set rows');
-            await capture('advanced-arnold-reviewed-peak');await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'original peak logger');await idle();
+            details.scrollIntoView({block:'center',behavior:'instant'});await capture('advanced-arnold-reviewed-peak');await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'original peak logger');await idle();
             const active=(await store.read()).activeWorkout,rows=active.rows.filter(r=>r.kind==='working'&&r.identity.slotId===prior.identity.slotId);
             check(rows.length===3&&rows.every(r=>r.issuedTarget.load===12.5&&r.issuedTarget.unit==='lb'&&r.identity.equipmentInstanceId===prior.identity.equipmentInstanceId),'three exact registered pullover sets');
             for(let i=0;i<active.rows.length;i++){

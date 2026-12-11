@@ -2340,6 +2340,80 @@ try{
                 console.log('M3E_HISTORY_ROUTE_CONTINUITY',JSON.stringify({notesReturn:true,rootReturn:true,verifiedFilter:true,archiveFilter:true,readOnly:true}));
                 await capture(page,route+'-reference-archive-filter');
                 console.log('M3E_ORIGINAL_ARCHIVE_FILTER',JSON.stringify({deletedReferences:true,missingReference:true,originalOrdinals:true,independentFilters:true,reviewCancel:true,correctionRetained:true,immutableArchive:true,readOnlyFilters:true}));
+                // Bounded actual offline restoration on this already completed,
+                // migrated workout. Unlike a source-only check, exercise the
+                // finalized worker, actual older Blob, mounted notes and
+                // separate safety-copy approval, then cold replay the result.
+                await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
+                startupNetworkBlocked=true;
+                try{
+                    await page.setOfflineMode(true);
+                    await page.reload({waitUntil:'load',timeout:30000});
+                    await visible('[data-rewrite-app-shell]');
+                    await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                    assert.equal(await page.evaluate(()=>!navigator.onLine&&!!navigator.serviceWorker.controller),true);
+                    assert.deepEqual(await snapshot(),after,'offline cold boot retains exact corrected workout and archive');
+                    await navigate(page,'Data');await visible('[data-workspace-backup]');
+                    const passphrase='offline migrated replacement fixture passphrase';
+                    const setPass=async (title,value)=>page.evaluate(({title,value})=>{
+                        const input=[...document.querySelectorAll('[data-workspace-backup] label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input');
+                        if(!input)throw Error('Missing backup input '+title);
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+                        input.dispatchEvent(new Event('input',{bubbles:true}));
+                    },{title,value});
+                    await setPass('Backup passphrase (12 or more characters)',passphrase);
+                    await click('Prepare encrypted backup');await visible('[data-encrypted-backup-ready] a[download]');
+                    const bytes=await page.$eval('[data-encrypted-backup-ready] a[download]',async e=>(await fetch(e.href)).text());
+                    await navigate(page,'History');await visible('[data-training-history]');
+                    await click('Notes and feedback');await visible('[data-workout-notes]');
+                    const texts=['Offline newer session note A','Offline newer session note B'];
+                    for(const value of texts){
+                        await page.waitForSelector('[data-note-form="new"] textarea:not(:disabled)');
+                        await page.type('[data-note-form="new"] textarea',value);
+                        await page.$eval('[data-note-form="new"]',form=>form.requestSubmit());
+                        await page.waitForFunction(value=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...document.querySelectorAll('[data-saved-note]')].some(e=>e.textContent.includes(value)),{timeout:30000},value);
+                    }
+                    const newer=await snapshot();
+                    assert.equal(newer.workspace.revision,after.workspace.revision+2);
+                    assert.equal(newer.workspace.trainingNotes.length,(after.workspace.trainingNotes??[]).length+2);
+                    assert.deepEqual(newer.workspace.finishedWorkouts,after.workspace.finishedWorkouts);
+                    await navigate(page,'Data');await visible('[data-workspace-backup]');
+                    await page.evaluate(bytes=>{
+                        const input=document.querySelector('[data-workspace-backup] input[type=file]'),transfer=new DataTransfer();
+                        transfer.items.add(new File([bytes],'older-offline-copy.json',{type:'application/json'}));
+                        input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                    },bytes);
+                    await page.waitForFunction(()=>document.querySelector('[data-workspace-backup]')?.textContent.includes('Encrypted file loaded locally.'));
+                    await setPass('Passphrase for selected file',passphrase);
+                    await click('Review restore');await visible('[data-restore-impact]');
+                    const impact=await page.$eval('[data-restore-impact]',e=>{
+                        const notes=e.querySelector('[data-restore-impact-row="trainingNotes"]'),workouts=e.querySelector('[data-restore-impact-row="finishedWorkouts"]');
+                        return {newerNotes:Number(notes.querySelector('[data-restore-impact-current]')?.dataset.restoreImpactCurrent),
+                            backupNotes:notes.querySelector('[data-restore-impact-replacement]')?.dataset.restoreImpactReplacement??null,
+                            identicalWorkouts:Number(workouts.querySelector('[data-restore-impact-identical]')?.dataset.restoreImpactIdentical),
+                            lostWorkouts:workouts.querySelector('[data-restore-impact-current]')?.dataset.restoreImpactCurrent??null};
+                    });
+                    assert.deepEqual(impact,{newerNotes:2,backupNotes:null,identicalWorkouts:after.workspace.finishedWorkouts.length,lostWorkouts:null});
+                    assert.equal(await page.$eval('[data-restore-review]',e=>[...e.querySelectorAll('button')].find(b=>b.textContent==='Replace workspace with reviewed backup').disabled),true);
+                    assert.deepEqual(await snapshot(),newer,'offline impact review cannot write');
+                    await page.$eval('[data-restore-impact-row="trainingNotes"]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+                    await capture(page,'offline-migrated-newer-notes-impact');
+                    await setPass('Safety-copy passphrase (12 or more characters)',passphrase);
+                    await click('Prepare current safety copy');await visible('[data-restore-review] a[download]');
+                    assert.ok((await page.$eval('[data-restore-review] a[download]',async e=>(await fetch(e.href)).text())).length>0);
+                    await page.click('[data-restore-review] a[download]');
+                    await page.waitForSelector('[data-restore-review] input[type=checkbox]:not(:disabled)');
+                    await page.click('[data-restore-review] input[type=checkbox]');
+                    await click('Replace workspace with reviewed backup');
+                    await page.waitForFunction(()=>!document.querySelector('[data-workspace-backup]')&&document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                    const restored=await snapshot(),expected=structuredClone(after);
+                    expected.workspace.revision=newer.workspace.revision+1;delete expected.workspace.operationUndo;
+                    assert.deepEqual(restored,expected,'actual offline reviewed restore recovers exact earlier records and unchanged original archive');
+                    await page.reload({waitUntil:'load',timeout:30000});await visible('[data-rewrite-app-shell]');
+                    await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                    assert.deepEqual(await snapshot(),restored,'cold offline replay retains exact restored workspace');
+                    console.log('M3E_OFFLINE_RESTORE_IMPACT',JSON.stringify({actual:true,newerNotes:2,exactWorkouts:true,readOnly:true,safetyCopyRequired:true,chromiumOffline:true,workerControlled:true,actualRestore:true,coldReplay:true,immutableArchive:true}));
+                }finally{await page.setOfflineMode(false);startupNetworkBlocked=false;}
             }
         }catch(e){
             const diagnostic=await page.evaluate(()=>({url:location.href,text:document.body.innerText.slice(-8000)})).catch(()=>null);

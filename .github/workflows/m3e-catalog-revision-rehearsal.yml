@@ -107,6 +107,7 @@ jobs:
         run: |
           set -o pipefail
           PURSUIT_EXPANDED_CATALOG_REHEARSAL=1 node --test rewrite-engine/bodyweight-bands-rehearsal.test.mjs | tee "$RUNNER_TEMP/catalog-bands-execution.log"
+          grep -E 'M3E_SCHEDULED_MIXED_CALIBRATION_BOUNDARY' "$RUNNER_TEMP/catalog-bands-execution.log"
           grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_EXECUTION' "$RUNNER_TEMP/catalog-bands-execution.log"
           grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_PROGRESSION' "$RUNNER_TEMP/catalog-bands-execution.log"
           grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_FULL_CYCLE' "$RUNNER_TEMP/catalog-bands-execution.log"

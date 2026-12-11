@@ -339,6 +339,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             return result;
         }),
+        // Cancellation revokes the session-owned review, not just the
+        // rendered panel. A stale approval must never survive cancellation.
+        cancelRestore:()=>exclusive(async()=>{
+            restoreReview=null;
+            return {status:'workspace_restore_cancelled'};
+        }),
         acceptRestore:({workspaceRevision,backup,password,safetyBackup,safetyPassword,fingerprint,accepted,safetySaved}={})=>exclusive(async()=>{
             if(accepted!==true||safetySaved!==true||!restoreReview||
                 fingerprint!==restoreReview.approvalFingerprint||workspaceRevision!==restoreReview.proposal.currentRevision)

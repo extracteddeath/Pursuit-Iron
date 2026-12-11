@@ -1007,6 +1007,8 @@ function startWorkout(workspace,request,shadow){
                 loadingMode:p.loadingMode??'external_load',role:p.role});
             if(transition.status==='progression_review'&&transition.evidence.intensificationEligible)
                 reviewed=transition;
+            else if(transition.status==='progression_review'&&transition.evidence.intensityHold)
+                reviewed={...reviewed,evidence:{...reviewed.evidence,intensityHold:transition.evidence.intensityHold}};
         }
         // Ordinary primary-strength phase boundaries also need exact clock
         // evidence before awarding intensity. Specialized schemes already

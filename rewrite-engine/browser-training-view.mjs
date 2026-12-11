@@ -1186,6 +1186,11 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
             boundaryReductions.map(d=>h('li',{key:d.position,'data-boundary-reduced-position':d.position},
                 'Set '+d.position+' · '+d.from+' → '+d.to+' '+d.unit))),
         review?.referenceId&&h('p',null,'The review references a recorded performance exposure.'),
+        review?.intensityHold&&h('p',{'data-phase-intensity-hold':review.intensityHold,className:'wpb-rewrite-support'},
+            ({CLOCK_INTERRUPTED_EXPOSURE:'The previous lift included a timer recovery between sets.',
+                TIME_LIMITED_SESSION:'The previous workout was shortened.',
+                TEMPORARY_EXPOSURE:'The previous workout used a temporary adjustment.'}[review.intensityHold]??'The previous exposure was not comparable.')+
+            ' Keep the reviewed conservative weight for the new phase; no intensity increase was earned.'),
         review?.shortBridgeReference&&h('section',{'data-short-bridge-reference':true,className:'wpb-rewrite-support'},
             h('p',null,'Previous shortened workout: '+review.shortBridgeReference.observedPositions.length+' completed working sets · '+review.shortBridgeReference.omittedPositions.length+' omitted.'),
             h('p',null,'Keep the reviewed flexible rep targets for sets '+review.shortBridgeReference.heldBridgePositions.join(', ')+'. Omitted sets are not counted as completed work.')),

@@ -240,3 +240,41 @@ test('ordinary phase boundary uses actual replay-derived interrupted clock evide
     console.log('M3E_ORDINARY_PHASE_CLOCK_HOLD',JSON.stringify({actual:true,clockRecovery:true,verifiedActuals:true,uninterruptedIncrease:normal.targets[0].load,
         interruptedHold:225,exactReview:true,immutableReceipts:true,immutableHistory:true}));
 });
+
+test('protected strength work completed in a shortened workout cannot earn a phase intensity increase',()=>{
+    const next=context('strength_accumulation',3,[3,5],2);
+    const plan={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
+        weeks:[hyper,next].map((c,i)=>({id:'p:week:'+(i+1),absoluteWeek:i+1,weekInBlock:1,blockId:'block-'+i,
+            phase:c.phase,status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
+                slotId:identity.slotId,exerciseId:identity.exerciseId,sets:c.sets,activeSeconds:35,setupSeconds:405,
+                prescription:{role:'primary_strength',reps:c.reps,rir:c.rir,restSeconds:240,progressionMethod:'double'}},
+                ...(i===0?[{slotId:'upper:curl',exerciseId:'db_curl',sets:3,activeSeconds:35,setupSeconds:45,
+                    prescription:{role:'hypertrophy_isolation',reps:[8,12],rir:2,restSeconds:90,progressionMethod:'double'}}]:[])]}]}))};
+    plan.calendar=initializeCalendar(plan).calendar;
+    const initial={revision:0,plans:[plan]},catalog=[{id:'barbell_bench',muscles:{chest:{credit:1}}},{id:'db_curl',muscles:{biceps:{credit:1}}}];
+    const review=reviewShortSession({session:plan.weeks[0].sessions[0],catalog,maximumMinutes:25});
+    assert.equal(review.status,'short_session_review');
+    assert.deepEqual(review.selections.map(x=>x.selectedSets),[3,0]);
+    const equipment=[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory,calibrationLoad:225}];
+    const issue=(state,day,id,extra={})=>startScheduledWorkout(state,{expectedWorkspaceRevision:state.revision,
+        expectedPlanRevision:state.plans[0].revision,planId:plan.id,sessionId:calendarToday(state.plans[0],day).next.id,
+        workoutId:id,today:day,issuedAt:Date.parse(day+'T15:00:00Z'),equipment,...extra});
+    let started=issue(initial,'2026-12-01','short',{equipment:[...equipment,{slotId:'upper:curl',gymId:'g',
+        equipmentInstanceId:'db',attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,25]},calibrationLoad:20}],
+        shortSession:{catalog,maximumMinutes:25,accepted:true,review}});
+    assert.equal(started.status,'training_ready',JSON.stringify(started));let state=started.workspace;
+    const apply=(type,extra={})=>{const a=state.activeWorkout,r=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,
+        today:'2026-12-01',event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));state=r.workspace;};
+    for(const row of state.activeWorkout.rows.filter(r=>r.status==='pending'))apply('complete',{rowId:row.id,actual:{load:225,reps:8,rir:2,unit:'lb'}});
+    apply('finish');
+    const source=state.coachingReceipts.find(r=>r.identity.slotId===identity.slotId);
+    assert.equal(source.timeLimitedSession,true);assert.equal(source.shortened,undefined);
+    assert.ok(source.sets.every(s=>s.status==='performed'&&s.load===225&&s.reps===8));
+    const before=structuredClone(state),held=issue(state,'2026-12-08','full');
+    assert.equal(held.status,'training_ready',JSON.stringify(held));
+    assert.equal(held.reviews[0].intensityHold,'TIME_LIMITED_SESSION');
+    assert.ok(held.workspace.activeWorkout.rows.every(r=>r.target.load===225&&r.target.reps===3));
+    assert.deepEqual(state,before);assert.deepEqual(held.workspace.coachingReceipts,before.coachingReceipts);
+    console.log('M3E_SHORT_PHASE_INTENSITY_HOLD',JSON.stringify({actual:true,protectedSets:3,omittedAccessorySets:3,priorLoad:225,nextLoad:225,exactReason:true,immutable:true}));
+});

@@ -10,6 +10,8 @@ import {verifyInjuryAdjustmentHistory} from './injury-adjustment.mjs';
 import {validGymWorkspace} from './gym-registry.mjs';
 import {verifyLegacyInjuryImports} from './legacy-injury-import.mjs';
 import {verifyLegacyGymArchive} from './captured-gym-import.mjs';
+import {readPinnedWorkoutNotes} from './training-notes.mjs';
+import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
 
 const VERSION='pursuit-iron-encrypted-workspace-v1',ITERATIONS=600000,MAX=32*1024*1024;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -30,6 +32,7 @@ const summary=w=>({revision:w.revision,plans:w.plans.length,
     weeks:w.plans.reduce((n,p)=>n+planWeekHistory(p).length,0),
     finishedWorkouts:(w.finishedWorkouts??[]).length,receipts:(w.coachingReceipts??[]).length,
     notes:(w.trainingNotes??[]).filter(n=>!n.deleted).length,
+    exerciseFeedbackRecords:(w.exerciseFeedbackEvents??[]).length,
     injuryReports:(w.injuryEvents??[]).filter(e=>e.action==='report').length,
     activeInjuries:[...injuryJournalIndex(w.injuryEvents).latest.values()].filter(e=>e.action==='report').length,
     legacyInjuryImports:(w.legacyInjuryImports??[]).length,legacyGymImported:!!w.legacyGymImport,
@@ -48,11 +51,20 @@ const summary=w=>({revision:w.revision,plans:w.plans.length,
     bodyMeasurements:trainingProfileIndex(w.profileEvents).bodyMeasurements.length,
     bodyWeightMeasurements:trainingProfileIndex(w.profileEvents).weights.length,profileConfigured:trainingProfileIndex(w.profileEvents).profileEventId!==null,
     injuryAdjustments:(w.injuryAdjustmentJournal??[]).length,gyms:w.gymRegistry?.gyms.length??0,activeWorkout:!!w.activeWorkout});
+// Reuse the existing owners' metadata contracts. Notes and athlete
+// feedback are not progression receipts; corrupt metadata must not be
+// certified as a healthy encrypted backup or silently discarded on restore.
+function metadataFailure(w){
+    if(readPinnedWorkoutNotes(w,[]).status!=='pinned_workout_notes_ready')return 'INVALID_BACKUP_TRAINING_NOTES';
+    if(exerciseFeedbackIndex(w.exerciseFeedbackEvents).status!=='feedback_index_ready')return 'INVALID_BACKUP_EXERCISE_FEEDBACK';
+    return null;
+}
 async function inspect(w){
     if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
     if(w.activeWorkout)return fail('ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
+    const metadata=metadataFailure(w);if(metadata)return fail(metadata);
     if(trainingProfileIndex(w.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_TRAINING_PROFILE_HISTORY');
     if(!await verifyLegacyProfileArchive(w))return fail('INVALID_LEGACY_PROFILE_ARCHIVE');
     if(!await verifyLibraryStageArchive(w))return fail('INVALID_LEGACY_LIBRARY_STAGE');
@@ -154,6 +166,7 @@ async function replacementCoverage(before,after){
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
     if(!await verifyBrowserEngineAuthority(current))return fail('INVALID_CURRENT_ENGINE_AUTHORITY');
+    const metadata=metadataFailure(current);if(metadata)return fail(metadata.replace('INVALID_BACKUP_','INVALID_CURRENT_'));
     if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');
     if(!await verifyLegacyProfileArchive(current))return fail('INVALID_CURRENT_LEGACY_PROFILE_ARCHIVE');
     if(!await verifyLibraryStageArchive(current))return fail('INVALID_CURRENT_LEGACY_LIBRARY_STAGE');

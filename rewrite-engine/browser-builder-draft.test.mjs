@@ -447,3 +447,49 @@ test('PHUL gallery candidate requires four audited mixed-phase weeks and exact e
     assert.deepEqual(q,before);
     console.log('PHUL_GALLERY_CANONICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:16,weeklySets:weeks.map(w=>w.audit.workingSets),maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
 });
+
+// Evaluate the original no-gym description without guessing an old seed
+// or assuming a bench, pull-up bar, weights, or additional resistance.
+test('Bodyweight and Bands candidate is either exactly audited or explicitly withheld',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {catalogExerciseEligible}=await import('./catalog-contract.mjs');
+    const q={...choices,name:'Bodyweight & Bands',operation:'create_program',goal:'manual',
+        experience:'novice',volumeApproach:'balanced',split:'full_body',count:3,minutes:90,barbellCap:0,
+        automaticPairing:'none',strengthStyle:'top_backoff',equipment:['bands'],musclePriorities:{},allowBodyweight:true,
+        allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,excludedExerciseIds:[],
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
+    const before=structuredClone(q),n=normalizeBuilderChoices(q);
+    assert.equal(n.status,'builder_ready');
+    assert.deepEqual(n.input.equipment,['bands']);
+    assert.equal(n.input.allowBodyweight,true);
+    const r=planAutomaticCycle({...n.input,catalog:EXERCISES});
+    assert.deepEqual(q,before);
+    if(r.status!=='cycle_constructed_for_review'){
+        // This is a valid withheld candidate, not a successful construction.
+        assert.equal(typeof r.reason,'string');
+        assert.ok(!r.proposal);
+        console.log('BODYWEIGHT_BANDS_GALLERY_WITHHELD',JSON.stringify({actualConstruction:false,reason:r.reason,detail:r.detail,immutableChoices:true}));
+        return;
+    }
+    const weeks=r.proposal.weeks,lookup=new Map(EXERCISES.map(e=>[e.id,e]));
+    assert.equal(weeks.length,4);
+    for(const w of weeks){
+        assert.equal(w.audit.status,'pass');
+        assert.equal(w.sessions.length,3);
+        assert.deepEqual(w.sessions.map(d=>d.dayId),['d1','d2','d3']);
+        const roster=w.sessions.flatMap(d=>d.exercises);
+        assert.ok(roster.every(e=>e.sets>=2&&catalogExerciseEligible(lookup.get(e.exerciseId),new Set(['bands']),true,new Set())));
+        assert.ok(roster.every(e=>e.prescription.loadingMode===(lookup.get(e.exerciseId).flags.bodyweight?'bodyweight':'external_load')));
+        assert.ok(w.audit.days.every(d=>d.seconds<=5400));
+        assert.equal(w.audit.workingSets,roster.reduce((n,e)=>n+e.sets,0));
+    }
+    const exerciseIds=[...new Set(weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId))))];
+    const usesBodyweight=exerciseIds.some(id=>lookup.get(id).flags.bodyweight);
+    const usesBands=exerciseIds.some(id=>!lookup.get(id).flags.bodyweight&&lookup.get(id).equipment.includes('bands'));
+    if(!usesBodyweight||!usesBands){
+        console.log('BODYWEIGHT_BANDS_GALLERY_WITHHELD',JSON.stringify({actualConstruction:true,reason:'MIXED_BODYWEIGHT_BAND_INTENT_NOT_REALIZED',usesBodyweight,usesBands,immutableChoices:true}));
+        return;
+    }
+    console.log('BODYWEIGHT_BANDS_GALLERY_CANONICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactEquipment:true,usesBodyweight,usesBands,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:12,weeklySets:weeks.map(w=>w.audit.workingSets),exerciseIds,maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
+});

@@ -1026,6 +1026,12 @@ function WorkoutExerciseHeading({name,issued,active,slotId,busy,onHistory,onEqui
                 Array.isArray(catalog?.equipment)&&h('p',null,'Equipment: '+catalog.equipment.map(label).join(', ')),
                 h('p',null,rows.length+' issued working sets'),
                 h('ul',null,rows.map(r=>h('li',{key:r.id},'Set '+r.position+' · '+target(r.target)))),
+                // Keep form help inside the incumbent information dialog,
+                // not the set table or toolbar. Only exact canonical IDs
+                // may use built-in illustrations; no custom variant inference.
+                catalog&&!issued?.customCatalog&&h('details',{'data-workout-form-reference':catalog.id},
+                    h('summary',null,'Form reference'),
+                    h(ExerciseFormReference,{key:catalog.id,exercise:catalog,busy})),
                 onEquipment&&action('Switch equipment',()=>{close();onEquipment();},busy,'tonal'),
                 action('Close exercise info',close,busy,'text'))),
         skipReview&&h(SessionChoiceDialog,{title:'Skip this exercise for today?',onClose:close},

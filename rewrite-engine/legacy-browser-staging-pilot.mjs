@@ -1330,6 +1330,39 @@ try{
             }
             assert.deepEqual(await snapshot(),cold,'original recovery review is read only');
             assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'original download needs current encrypted safety copy');
+            if(route==='reviewed-programming'){
+                // The recommended fixture intentionally has no original
+                // history. Prove nonzero archived/deleted-source coverage
+                // independently on the reviewed-programming migration.
+                const password='reviewed migration archive verification passphrase';
+                const setPass=async (label,value)=>page.evaluate(({label,value})=>{
+                    const input=[...document.querySelectorAll('[data-workspace-backup] label')].find(e=>e.firstChild?.textContent===label)?.querySelector('input');
+                    if(!input)throw Error('Missing backup field '+label);
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+                    input.dispatchEvent(new Event('input',{bubbles:true}));
+                },{label,value});
+                await setPass('Backup passphrase (12 or more characters)',password);
+                await click('Prepare encrypted backup');await visible('[data-encrypted-backup-ready] a[download]');
+                const bytes=await page.$eval('[data-encrypted-backup-ready] a[download]',async e=>(await fetch(e.href)).text());
+                await page.evaluate(bytes=>{
+                    const input=document.querySelector('[data-workspace-backup] input[type=file]'),transfer=new DataTransfer();
+                    transfer.items.add(new File([bytes],'reviewed-migration-archive.json',{type:'application/json'}));
+                    input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                },bytes);
+                await page.waitForFunction(()=>document.querySelector('[data-workspace-backup]')?.textContent.includes('Encrypted file loaded locally.'));
+                await setPass('Passphrase for selected file',password);
+                await click('Verify backup without restoring');await visible('[data-backup-verification="encrypted_backup_verified"]');
+                const actual=await page.$eval('[data-backup-verification]',e=>Object.fromEntries([...e.querySelectorAll('[data-backup-summary-field]')].map(row=>[row.dataset.backupSummaryField,row.querySelector('dd').textContent])));
+                assert.deepEqual([actual.originalHistoryRecords,actual.originalHistorySavedSource,actual.originalHistoryDeletedOrUnknownSource,actual.originalHistoryAmbiguousSource,actual.originalArchivedDrafts],['4','0','4','0','1']);
+                assert.equal(actual.finishedWorkouts,String((cold.workspace.finishedWorkouts??[]).length));
+                assert.equal(actual.originalArchivePresent,'Yes');assert.ok(await page.$('[data-backup-copy-match]'));
+                assert.equal(await page.$('[data-restore-review]'),null);
+                assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation fence remains intact');
+                assert.deepEqual(await snapshot(),cold,'nonempty archive verification retains original bytes and post-activation receipts');
+                await page.$eval('[data-backup-verification] [data-backup-summary-field="originalHistoryRecords"]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+                await capture(page,'reviewed-programming-backup-nonempty-archive');
+                console.log('M3E_MIGRATED_BACKUP_NONEMPTY_ARCHIVE',JSON.stringify({actualBlob:true,originalRecords:4,deletedOrUnknown:4,archivedDrafts:1,referenceOnly:true,exactPreparedBytes:true,noRestoreApproval:true,postActivationFence:true,immutable:true}));
+            }
             if(route==='recommended'){
                 const recoveryPassword='original restore fixture safety copy';
                 await page.evaluate(password=>{

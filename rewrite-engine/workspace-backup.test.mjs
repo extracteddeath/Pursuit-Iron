@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
+import {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {fingerprint} from './plan-operations.mjs';
 test('encrypted backup preview and restore bind exact source and safety bytes without exposing plaintext or reviving undo',async()=>{
     const password='local test passphrase 123';
@@ -117,4 +117,25 @@ test('fresh-device adoption preserves destination authority and source actuals; 
     damaged.freshBackupAdoption.sourceFingerprint='0'.repeat(64);
     assert.equal(await verifyBrowserEngineAuthority(damaged),false);
     assert.equal((await createEncryptedWorkspaceBackup(damaged,password)).reason,'INVALID_ENGINE_AUTHORITY_RECEIPT');
+});
+
+
+test('standalone encrypted backup verification reveals coverage only, never restore authorization or raw records',async()=>{
+    const password='standalone local backup passphrase';
+    const {createFreshAuthorityGenesis}=await import('./browser-engine-authority.mjs');
+    const source={...await createFreshAuthorityGenesis('source-standalone'),revision:3,history:[{id:'private-source-actual'}]};
+    const destination={...await createFreshAuthorityGenesis('destination-standalone'),revision:2,history:[{id:'private-destination-actual'}]};
+    const before=structuredClone(source),local=structuredClone(destination);
+    const exported=await createEncryptedWorkspaceBackup(source,password);
+    assert.equal(exported.status,'encrypted_backup_ready');
+    const result=await verifyEncryptedWorkspaceBackup(exported.backup,password);
+    assert.deepEqual(result,{status:'encrypted_backup_verified',summary:exported.summary,unmatchedReceipts:exported.unmatchedReceipts});
+    assert.ok(!JSON.stringify(result).includes('private-source-actual')&&!JSON.stringify(result).includes('source-standalone'));
+    assert.equal((await reviewWorkspaceRestore(destination,exported.backup,password)).reason,'RESTORE_ENGINE_AUTHORITY_MISMATCH');
+    assert.deepEqual(await verifyEncryptedWorkspaceBackup(exported.backup,'incorrect passphrase'),{status:'backup_unresolved',reason:'BACKUP_DECRYPTION_OR_INTEGRITY_FAILED'});
+    const tampered=JSON.parse(exported.backup);tampered.ciphertext=(tampered.ciphertext[0]==='A'?'B':'A')+tampered.ciphertext.slice(1);
+    assert.deepEqual(await verifyEncryptedWorkspaceBackup(JSON.stringify(tampered),password),{status:'backup_unresolved',reason:'BACKUP_DECRYPTION_OR_INTEGRITY_FAILED'});
+    assert.equal((await verifyEncryptedWorkspaceBackup('not an encrypted file',password)).status,'backup_unresolved');
+    assert.deepEqual(source,before);assert.deepEqual(destination,local);
+    console.log('M3E_BACKUP_FILE_VERIFICATION_SOURCE',JSON.stringify({actual:true,exactSummary:true,privateRecordsWithheld:true,wrongPasswordRefused:true,tamperRefused:true,authorityIndependent:true,immutable:true}));
 });

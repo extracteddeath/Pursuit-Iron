@@ -109,7 +109,15 @@ export async function runBrowserWorkspacePilot(){
             };
             const baseline=structuredClone(w);
             try{
-                root.render(createElement(RewriteTrainingScreen,{session:recipeUI}));
+                // Observe the real mounted command. Issuing a second review here
+                // would replace the very approval whose revocation we need to prove.
+                let mountedFingerprint;
+                const observedSession={...recipeUI,async reviewRestore(request){
+                    const result=await recipeUI.reviewRestore(request);
+                    mountedFingerprint=result.approvalFingerprint;
+                    return result;
+                }};
+                root.render(createElement(RewriteTrainingScreen,{session:observedSession}));
                 const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
                 const creationBack=()=>host.querySelector('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
                 // Independently verify the actual downloadable encrypted bytes.
@@ -159,48 +167,44 @@ export async function runBrowserWorkspacePilot(){
                 check(backupPanel.querySelector('[data-restore-review]')&&[...backupPanel.querySelectorAll('button')].find(b=>b.textContent==='Replace workspace with reviewed backup')?.disabled,'impact review cannot replace workspace without safety copy');
                 check(same(baseline,await store.read()),'impact review is read only');
                 (await waitFor(()=>button('Cancel restore review'),'cancel impact review')).click();
-                await waitFor(()=>!backupPanel.querySelector('[data-restore-impact]')&&!backupPanel.querySelector('[data-restore-review]'),'impact cleared after cancellation');
+                const settled=()=>host.querySelector('main')?.getAttribute('aria-busy')==='false';
+                await waitFor(()=>settled()&&!backupPanel.querySelector('[data-restore-impact]')&&!backupPanel.querySelector('[data-restore-review]'),'impact cleared after cancellation');
                 check(same(baseline,await store.read()),'cancelled restore remains read only');
                 restoreImpactEvidence={actualBlob:true,exactCollections:true,identicalPlans:true,noInventedDifferences:true,safetyCopyRequired:true,cancel:true,immutable:true};
                 // A cancelled approval must be revoked at the session
                 // boundary even with the exact old encrypted safety copy.
-                const cancelled=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
-                check(cancelled.status==='workspace_restore_review','direct exact restore review');
-                check((await recipeUI.cancelRestore()).status==='workspace_restore_cancelled','session cancellation revokes review');
+                check(!!mountedFingerprint,'mounted restore supplied an approval fingerprint');
                 const staleRequest={workspaceRevision:baseline.revision,backup:encryptedBytes,password,safetyBackup:encryptedBytes,safetyPassword:password,
-                    fingerprint:cancelled.approvalFingerprint,accepted:true,safetySaved:true};
+                    fingerprint:mountedFingerprint,accepted:true,safetySaved:true};
+                check((await recipeUI.acceptRestore(staleRequest)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','mounted cancellation revokes the exact approval');
+                const cancelled=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
+                check(cancelled.status==='workspace_restore_review'&&cancelled.approvalFingerprint===staleRequest.fingerprint,'direct exact restore review');
+                check((await recipeUI.cancelRestore()).status==='workspace_restore_cancelled','session cancellation revokes review');
                 check((await recipeUI.acceptRestore(staleRequest)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','cancelled exact fingerprint cannot restore even with valid safety bytes');
                 check(same(baseline,await store.read()),'cancelled approval cannot mutate workspace');
                 const renewed=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
                 check(renewed.status==='workspace_restore_review','fresh deliberate review remains possible');
                 await recipeUI.cancelRestore();
-                // Input editing and leaving Data also revoke the exact
-                // cached review. Obtain the old fingerprint through the
-                // public session command, then invalidate through real UI.
-                change(restorePass(),password);
-                (await waitFor(()=>button('Review restore'),'review before editing passphrase')).click();
-                await waitFor(()=>backupPanel.querySelector('[data-restore-impact]'),'review before passphrase edit');
-                const beforeEdit=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
-                check(beforeEdit.status==='workspace_restore_review','capture exact passphrase edit review');
+                const reviewBefore=async action=>{
+                    mountedFingerprint=null;
+                    change(restorePass(),password);
+                    (await waitFor(()=>button('Review restore'),'review before '+action)).click();
+                    await waitFor(()=>settled()&&backupPanel.querySelector('[data-restore-impact]'),'review before '+action);
+                    check(mountedFingerprint===staleRequest.fingerprint,'exact mounted approval before '+action);
+                };
+                await reviewBefore('passphrase edit');
                 change(restorePass(),'different valid passphrase');
                 await waitFor(()=>!backupPanel.querySelector('[data-restore-review]'),'passphrase edit removes restore review');
-                const attempt=review=>recipeUI.acceptRestore({...staleRequest,fingerprint:review.approvalFingerprint});
-                check((await attempt(beforeEdit)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','passphrase edit revokes cached review');
-                change(restorePass(),password);
-                (await waitFor(()=>button('Review restore'),'review before file edit')).click();
-                await waitFor(()=>backupPanel.querySelector('[data-restore-impact]'),'review before file edit');
-                const beforeFile=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
+                check((await recipeUI.acceptRestore(staleRequest)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','passphrase edit revokes cached review');
+                await reviewBefore('file edit');
                 chooseBackup(encryptedBytes);
                 await waitFor(()=>!backupPanel.querySelector('[data-restore-review]')&&restorePass().value==='','file edit removes restore review');
-                check((await attempt(beforeFile)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','file edit revokes cached review even when bytes unchanged');
+                check((await recipeUI.acceptRestore(staleRequest)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','file edit revokes cached review even when bytes unchanged');
                 await waitFor(()=>backupPanel.textContent.includes('Encrypted file loaded locally.'),'reselected file loaded');
-                change(restorePass(),password);
-                (await waitFor(()=>button('Review restore'),'review before leaving Data')).click();
-                await waitFor(()=>backupPanel.querySelector('[data-restore-impact]'),'review before leaving Data');
-                const beforeLeave=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
+                await reviewBefore('leaving Data');
                 await navigateTrainingPage(document,'Profile');
                 await waitFor(()=>!host.querySelector('[data-workspace-backup]'),'Data unmounted');
-                check((await attempt(beforeLeave)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','leaving Data revokes cached review');
+                check((await recipeUI.acceptRestore(staleRequest)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','leaving Data revokes cached review');
                 check(same(baseline,await store.read()),'all consent lifecycle checks preserve exact workspace');
                 restoreConsentEvidence={exactReview:true,sessionCancelled:true,oldApprovalRefused:true,validSafetyBytes:true,freshReviewPossible:true,immutable:true,passphraseEditRevoked:true,fileEditRevoked:true,unmountRevoked:true};
 
@@ -5610,6 +5614,20 @@ export async function runBrowserAutoCoachPilot(){
     const {calendarToday}=await import('./training-calendar.mjs');
     const check=(v,m)=>{if(!v)throw Error(m);};
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    // Check what actually gets drawn, including the subtitle and disclosure.
+    // Wrapping may vary by font, but every word must be part of the allowlist.
+    const prepareSummary=(recap,title,lines,disclosure)=>{
+        const drawn=[],originalFill=CanvasRenderingContext2D.prototype.fillText;
+        try{
+            CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+                drawn.push(String(text));
+                return originalFill.call(this,text,...args);
+            };
+            recap.querySelector('[data-recap-prepare]').click();
+        }finally{CanvasRenderingContext2D.prototype.fillText=originalFill;}
+        const allowed=['PURSUIT IRON',title,'Activity summary',...lines,disclosure];
+        check(drawn.join(' ')===allowed.join(' '),title+' PNG contains only the approved summary text');
+    };
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     let store,controller;
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
@@ -5853,7 +5871,8 @@ export async function runBrowserAutoCoachPilot(){
                 same(rescheduled.plans[0].weeks,strict.plans[0].weeks)&&same(rescheduled.coachingReceipts,strict.coachingReceipts),
                 'availability changes dates only');
             (await waitFor(()=>button('Undo last settings change'),'undo availability')).click();
-            await waitFor(()=>!button('Undo last settings change'),'availability undo');
+            // The button lookup skips disabled controls while the undo is still writing.
+            await waitFor(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false'&&!button('Undo last settings change'),'availability undo settled');
             check(same((await store.read()).plans[0].calendar,strict.plans[0].calendar),'availability undo restores strict schedule');
             (await waitFor(()=>button('Flexible'),'restore flexible mode')).click();
             (await waitFor(()=>button('Review schedule mode'),'review flexible mode')).click();
@@ -6283,13 +6302,10 @@ export async function runBrowserAutoCoachPilot(){
                         recap.querySelector('[data-recap-summary-only]').click();
                         await wait(()=>recap.querySelector('[data-recap-mode="summary"]')&&!recap.querySelector('[data-recap-ready]'),'summary choice discards old detailed image');
                         check(same([...recap.querySelectorAll('[data-recap-line]')].map(e=>e.textContent),[expected]),'exact private workout summary whitelist');
-                        const texts=[],originalFill=CanvasRenderingContext2D.prototype.fillText;
-                        try{
-                            CanvasRenderingContext2D.prototype.fillText=function(text,...args){texts.push(String(text));return originalFill.call(this,text,...args);};
-                            recap.querySelector('[data-recap-prepare]').click();
-                        }finally{CanvasRenderingContext2D.prototype.fillText=originalFill;}
+                        prepareSummary(recap,'Workout complete',[expected],
+                            'Verified performed working sets only, including added working sets. Warm-ups and technique extensions excluded. Dates, loads, exercise names and records are hidden.');
                         const compact=await wait(()=>recap.querySelector('[data-recap-download]'),'actual summary PNG');
-                        check(compact.download.endsWith('-summary.png')&&compact.href!==image.href&&texts.includes(expected)&&texts.includes('Activity summary')&&!texts.join(' ').includes(new Date(source.finishedAt).toISOString().slice(0,10))&&!texts.join(' ').includes('heaviest recorded set'),'rendered workout summary excludes detailed data');
+                        check(compact.download==='pursuit-iron-workout-recap-summary.png'&&compact.href!==image.href,'distinct workout summary download');
                         const compactBlob=await(await fetch(compact.href)).blob(),compactBitmap=await createImageBitmap(compactBlob);
                         check(compactBlob.type==='image/png'&&compactBitmap.width===1080,'summary is actual PNG');compactBitmap.close();
                         recap.querySelector('[data-recap-summary-only]').click();
@@ -6595,10 +6611,12 @@ export async function runBrowserAutoCoachPilot(){
                     await wait(()=>weeklyRecap.querySelector('[data-recap-mode="summary"]')&&!weeklyRecap.querySelector('[data-recap-ready]'),'weekly summary invalidates prior image');
                     const expected=[recapLines[0],recapLines[1],overview.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained'];
                     check(same([...weeklyRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent),expected),'weekly summary whitelists verified totals and active days');
-                    weeklyRecap.querySelector('[data-recap-prepare]').click();
+                    prepareSummary(weeklyRecap,'Training recap',expected,
+                        (overview.partial?'Partial verified history; older or unmatched activity excluded. ':'Available verified history. ')+
+                        'Working sets only. Dates, loads, exercise names and records are hidden.');
                     const compact=await wait(()=>weeklyRecap.querySelector('[data-recap-download]'),'weekly summary prepared');
                     const compactBlob=await(await fetch(compact.href)).blob(),compactBitmap=await createImageBitmap(compactBlob);
-                    check(compactBlob.type==='image/png'&&compactBitmap.width===1080&&compact.download.endsWith('-summary.png')&&compact.href!==recapDownload.href,'actual distinct private weekly image');compactBitmap.close();
+                    check(compactBlob.type==='image/png'&&compactBitmap.width===1080&&compact.download==='pursuit-iron-weekly-recap-summary.png'&&compact.href!==recapDownload.href,'actual distinct private weekly image');compactBitmap.close();
                     check(shares.length===0,'no automatic native sharing');
                     const shareButton=await wait(()=>weeklyRecap.querySelector('[data-recap-share]:not(:disabled)'),'supported share action');
                     shareButton.click();shareButton.click();
@@ -6609,11 +6627,20 @@ export async function runBrowserAutoCoachPilot(){
                     failShare(new DOMException('cancelled','AbortError'));
                     await wait(()=>weeklyRecap.querySelector('[data-recap-share]:not(:disabled)'),'cancelled share released');
                     check(!weeklyRecap.querySelector('[role=status]'),'cancellation is not a failure');
-                    weeklyRecap.querySelector('[data-recap-share]').click();failShare(new Error('fixture share failure'));
+                    weeklyRecap.querySelector('[data-recap-share]').click();
+                    await wait(()=>shares.length===2&&shareButton.disabled,'second share pending');
+                    failShare(new Error('fixture share failure'));
                     await wait(()=>weeklyRecap.textContent.includes('Sharing unavailable. Download the image instead.')&&weeklyRecap.querySelector('[data-recap-share]:not(:disabled)'),'share failure retains download');
                     check(weeklyRecap.querySelector('[data-recap-download]').href===compact.href,'fallback retains exact prepared PNG');
-                    weeklyRecap.querySelector('[data-recap-share]').click();finishShare();
-                    await wait(()=>weeklyRecap.querySelector('[data-recap-share]:not(:disabled)'),'successful handoff releases share control');
+                    weeklyRecap.querySelector('[data-recap-share]').click();
+                    await wait(()=>shares.length===3&&shareButton.disabled&&!weeklyRecap.querySelector('[role=status]'),'retry clears previous share failure');
+                    finishShare();
+                    await wait(()=>!shareButton.disabled&&!weeklyRecap.querySelector('[data-recap-summary-only]').disabled,'successful handoff releases share controls');
+                    check(!weeklyRecap.querySelector('[role=status]')&&shares.length===3,'successful handoff leaves no error or automatic retry');
+                    for(const payload of shares.slice(1)){
+                        check(same(Object.keys(payload),['files'])&&payload.files.length===1&&payload.files[0].name===compact.download&&
+                            same(await hash(payload.files[0]),await hash(compactBlob)),'each retry shares only the same private PNG');
+                    }
                     supported=false;weeklyRecap.querySelector('[data-recap-summary-only]').click();
                     await wait(()=>weeklyRecap.querySelector('[data-recap-mode="detailed"]')&&!weeklyRecap.querySelector('[data-recap-ready]'),'weekly full preview restored');
                     check(same([...weeklyRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent),recapLines),'exact original full weekly projection retained');

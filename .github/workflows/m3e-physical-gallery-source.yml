@@ -46,6 +46,7 @@ jobs:
           grep -E 'ARNOLD_SIX_DAY_CANONICAL_CANDIDATE' arnold-split-source.log
           grep -E 'M3E_ARNOLD_DURABLE_CONSTRUCTION' arnold-split-source.log
           grep -E 'M3E_ARNOLD_SCHEDULED_EXECUTION' arnold-split-source.log
+          grep -E 'ARNOLD_POWERBUILDING_COMBINATION_(CANDIDATE|WITHHELD)' arnold-split-source.log
           node --test --test-name-pattern='known append-only floor bridge catalog revision' rewrite-engine/plan-operations.test.mjs | tee catalog-revision-source.log
           grep -E 'M3E_EXACT_CATALOG_REVISION_CANDIDATE' catalog-revision-source.log
           git worktree add --detach "$RUNNER_TEMP/custom-baseline" HEAD

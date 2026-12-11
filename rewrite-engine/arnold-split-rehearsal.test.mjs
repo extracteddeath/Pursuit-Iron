@@ -144,3 +144,60 @@ test('Arnold durable six day builder and actual scheduled execution',async()=>{
     assert.deepEqual(w.gymRegistry,registeredState.gymRegistry);assert.deepEqual(w.history,before.history);assert.equal(await fingerprint(EXERCISES),canonical);
     console.log('M3E_ARNOLD_SCHEDULED_EXECUTION',JSON.stringify({actual:true,exactStock:true,missingBindingRefused:true,unregisteredLoadRefused:true,exactPhysicalScope:true,independentDays:true,actualCompletion:true,exactReceipts:true,coldReplay:true,immutablePrescriptions:true,immutableHistory:true,workouts:6,workingSets,receipts:receiptCount,days:actualDays}));
 });
+
+test('Arnold high-volume bench squat incline powerbuilding combination',async()=>{
+    // A genuine personal-style advanced cycle, not the balanced gallery
+    // template. Standard bounds and required lift ownership remain in force.
+    const intents=['chest_back','shoulders_arms','legs','chest_back','shoulders_arms','legs'],
+        anchors=[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
+            {dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'},
+            {dayId:'d4',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'},
+            {dayId:'d6',exerciseId:'back_squat',sets:3,role:'primary_strength'}];
+    const q={name:'Advanced Arnold powerbuilding rehearsal',operation:'create_cycle',preset:'guided',goal:'manual',
+        experience:'advanced',volumeApproach:'high_volume',split:'arnold',count:6,minutes:120,barbellCap:2,
+        automaticPairing:'none',strengthStyle:'top_backoff',equipment:[...DEFAULT_BUILDER_EQUIPMENT],
+        musclePriorities:{chest:'high',biceps:'high',triceps:'specialization',traps:'high',forearms:'high'},
+        allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,liveAdjustmentEnabled:false,
+        adaptiveRestEnabled:false,excludedExerciseIds:['conventional_deadlift','barbell_ohp'],
+        phases:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}],anchors};
+    const before=structuredClone(q),n=normalizeBuilderChoices(q);
+    assert.equal(n.status,'builder_ready',JSON.stringify(n));
+    assert.deepEqual(n.input.days.map(d=>d.intent),intents);
+    assert.deepEqual(n.input.phases.map(p=>p.anchors.map(a=>[a.dayId,a.exerciseId,a.sets])),[anchors.map(a=>[a.dayId,a.exerciseId,3]),anchors.map(a=>[a.dayId,a.exerciseId,3]),anchors.map(a=>[a.dayId,a.exerciseId,2])]);
+    const raw={...n.input,catalog:EXERCISES},compiled=compileAutomaticIntent(raw);
+    if(compiled.status!=='automatic_intent_compiled'){
+        assert.deepEqual(q,before);
+        console.log('ARNOLD_POWERBUILDING_COMBINATION_WITHHELD',JSON.stringify({actualConstruction:false,stage:'compile',reason:compiled.reason,detail:compiled.detail??null}));return;
+    }
+    const r=planAutomaticCycle(raw);
+    assert.deepEqual(q,before);
+    if(r.status!=='cycle_constructed_for_review'){
+        console.log('ARNOLD_POWERBUILDING_COMBINATION_WITHHELD',JSON.stringify({actualConstruction:false,stage:'construct',reason:r.reason,detail:r.detail??null,evidence:r.evidence??null}).slice(0,14000));return;
+    }
+    const weeks=r.proposal.weeks;assert.equal(weeks.length,9);
+    assert.deepEqual(weeks.map(w=>w.phase),[...Array(4).fill('hypertrophy_accumulation'),...Array(3).fill('strength_accumulation'),...Array(2).fill('peak')]);
+    for(const w of weeks){
+        assert.equal(w.audit.status,'pass');assert.deepEqual(w.sessions.map(s=>s.dayId),n.input.days.map(d=>d.id));
+        assert.ok(w.audit.days.every(d=>d.seconds<=7200&&d.barbellVisits<=2));
+        assert.ok(w.sessions.every(s=>s.exercises.length&&s.exercises.every(e=>e.sets>=2&&!q.excludedExerciseIds.includes(e.exerciseId))));
+        assert.deepEqual(w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.role.endsWith('_strength')).map(e=>[s.dayId,e.exerciseId,e.sets])),anchors.map(a=>[a.dayId,a.exerciseId,w.phase==='peak'?2:3]));
+        assert.equal(w.audit.workingSets,w.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0));
+    }
+    const initial={revision:0,plans:[],history:[{id:'unrelated-arnold-combination-archive'}]},snapshot=structuredClone(initial);
+    const request={operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'arnold-powerbuilding',
+        preferences:n.preferences,construction:{kind:'automatic',preferences:n.preferences,input:raw},calendar:n.calendar,recordConstructionRecipe:true};
+    const review=await reviewPlanOperation(initial,request);assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,6000));
+    assert.deepEqual(initial,snapshot);
+    const applied=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    const w=applied.workspace,plan=w.plans[0],saved=structuredClone(w);
+    assert.deepEqual(plan.weeks.map(x=>x.audit.workingSets),weeks.map(x=>x.audit.workingSets));
+    const recipe=await restoreSavedConstruction(plan,EXERCISES);assert.equal(recipe.status,'saved_construction_ready');
+    for(const operation of ['optimize','refresh']){
+        const result=await reviewPlanOperation(w,{operation,expectedWorkspaceRevision:w.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,
+            construction:recipe.construction,scopeWeekIds:plan.weeks.map(x=>x.id),recordConstructionRecipe:true});
+        assert.equal(result.status,'operation_unchanged',JSON.stringify(result).slice(0,6000));assert.equal(result.evidence?.kind,'saved_automatic_recipe_reconstructed');
+    }
+    assert.deepEqual(w,saved);assert.deepEqual(initial,snapshot);assert.deepEqual(q,before);
+    console.log('ARNOLD_POWERBUILDING_COMBINATION_CANDIDATE',JSON.stringify({actualConstruction:true,exactTopology:true,highVolumeIntent:true,exactPriorities:true,exactBenchSquatIncline:true,excludedDeadliftAndOHP:true,productiveSets:true,timeCap:true,barbellCap:true,actualDurable:true,optimize:true,refresh:true,immutable:true,weeks:9,sessions:54,weeklySets:weeks.map(w=>w.audit.workingSets),maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
+});

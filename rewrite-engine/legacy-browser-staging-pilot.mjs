@@ -799,7 +799,7 @@ try{
                         assert.equal(await page.$('[data-engine-self-check-result]'),null);
                         await page.click('[data-engine-self-check]');
                         await page.waitForSelector('[data-engine-self-check-result]');
-                        const selfCheck=await page.$eval('[data-engine-self-check-id]',els=>els.map(el=>({id:el.dataset.engineSelfCheckId,pass:el.dataset.engineSelfCheckPass})));
+                        const selfCheck=await page.evaluate(()=>Array.from(document.querySelectorAll('[data-engine-self-check-id]'),el=>({id:el.dataset.engineSelfCheckId,pass:el.dataset.engineSelfCheckPass})));
                         assert.deepEqual(selfCheck,['exact-stock','unregistered-stock','calibration','maximum','scope','calendar'].map(id=>({id,pass:'true'})));
                         assert.ok(await page.$eval('[data-engine-self-check-result]',el=>el.textContent.includes('6 of 6 checks passed')));
                         assert.deepEqual(await snapshot(),releaseBefore,'local synthetic self-check leaves workspace untouched');

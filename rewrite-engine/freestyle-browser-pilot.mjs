@@ -146,6 +146,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                     const details=host.querySelector('[data-prescription-explanation="'+slot+'"]');check(details,'mounted explanation');details.open=true;
                     const rows=[...details.querySelectorAll('[data-performance-reference-position]')];
                     check(rows.length===prior.sets.length&&rows.every((n,i)=>Number(n.dataset.performanceReferencePosition)===prior.sets[i].position&&n.textContent.includes(String(prior.sets[i].load))&&n.textContent.includes('× '+prior.sets[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===proposal.reviews.find(r=>r.slotId===slot).reason,'mounted exact prior rows');
+                    if(stockReviewed&&index===0&&slot==='d1:bent-db-pullover'){
+                        check(details.querySelector('[data-issuance-reason]')?.textContent.includes('lower registered load')&&[...details.querySelectorAll('[data-boundary-reduced-position]')].length===3&&[...details.querySelectorAll('[data-boundary-reduced-position]')].every((n,i)=>Number(n.dataset.boundaryReducedPosition)===i+1&&n.textContent.includes('15 → 12.5 lb')),'exact three reduced loads and accurate explanation');
+                        details.scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-reduced-pullover');
+                    }
                     if(index===0&&slot===[...refs.keys()][0]){details.scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-prior');}details.open=false;
                 }
                 if(stockReviewed&&index===0){
@@ -219,6 +223,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const details=host.querySelector('[data-prescription-explanation="'+prior.identity.slotId+'"]');details.open=true;
             const proofRows=[...details.querySelectorAll('[data-performance-reference-position]')];
             check(proofRows.length===prior.sets.length&&proofRows.every((n,i)=>Number(n.dataset.performanceReferencePosition)===prior.sets[i].position&&n.textContent.includes(prior.sets[i].load+' lb × '+prior.sets[i].reps)),'mounted exact previous set rows');
+            check(details.querySelector('[data-issuance-reason]')?.textContent.includes('lower registered load')&&[...details.querySelectorAll('[data-boundary-reduced-position]')].length===3&&[...details.querySelectorAll('[data-boundary-reduced-position]')].every((n,i)=>Number(n.dataset.boundaryReducedPosition)===i+1&&n.textContent.includes('15 → 12.5 lb')),'exact three reduced loads and accurate explanation');
             details.scrollIntoView({block:'center',behavior:'instant'});await capture('advanced-arnold-reviewed-peak');await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'original peak logger');await idle();
             const active=(await store.read()).activeWorkout,rows=active.rows.filter(r=>r.kind==='working'&&r.identity.slotId===prior.identity.slotId);
             await capture('advanced-arnold-peak-logger');
@@ -254,7 +259,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===362&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1187,'exact final working sets and receipts');
             check(same(completedPlan.weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions))&&same(final.history,workspace.history),'unchanged prescriptions and archived history');
             await navigateTrainingPage(document,'Home');await idle();await capture('advanced-arnold-terminal');
-            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:82,completedWorkouts:54,totalWorkingSets:1187,totalReceipts:362,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true};
+            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:82,completedWorkouts:54,totalWorkingSets:1187,totalReceipts:362,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
 
         }
         const before=await store.read();

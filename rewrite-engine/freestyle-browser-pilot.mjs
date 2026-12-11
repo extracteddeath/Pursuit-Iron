@@ -91,6 +91,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 'db_rdl','db-floor-press','pullup','db_calf_raise',...cases.map(([id])=>id)].sort();
             const ids=()=>[...host.querySelectorAll('.wpb-library [data-exercise-id]')].map(e=>e.dataset.exerciseId).sort();
             const filter='[data-library-saved-filters] select';
+            const restoredRow=async id=>wait(()=>{
+                const row=host.querySelector('.wpb-library [data-exercise-id="'+id+'"]');
+                if(!row||document.activeElement!==row)return false;
+                const r=row.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+                return r.width>0&&r.height>0&&x>=0&&x<innerWidth&&y>=0&&y<innerHeight&&row.contains(document.elementFromPoint(x,y));
+            },'return to visible focused exercise '+id);
             const list=await button(filter),before=ids();
             field(list,'illustrated');
             await wait(()=>same(ids(),illustrated),'only exact illustrated movements');
@@ -155,6 +161,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 check(same(baseline,await store.read()),'barbell figure is read-only '+id);
                 (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after barbell '+id)).click();
                 await wait(()=>host.querySelector(filter)?.value==='illustrated'&&same(ids(),illustrated),'illustration filter retained after '+id);
+                await restoredRow(id);
             }
             await click('[data-library-clear-filters]');
             await wait(()=>host.querySelector(filter)?.value==='all'&&same(ids(),before),'restore original exercise list');
@@ -163,8 +170,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 await wait(()=>host.querySelector('[data-library-exercise-detail="'+id+'"]'),'unsupported figure variant '+id);
                 check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="'+id+'"] [data-exercise-form-link]')&&same(baseline,await store.read()),'unsupported variant never guessed and history immutable');
                 (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after '+id)).click();
+                await restoredRow(id);
             }
-            return {exactBarbellBench:true,benchFixedSupport:true,benchFixedLengths:true,benchAnimation:true,exactBackSquat:true,squatFixedFoot:true,squatFixedLengths:true,squatBarContact:true,squatAnimation:true,barbellReducedMotion:true,barbellImmutable:true,variantNotGuessed:true,exactConventionalDeadlift:true,exactRomanianDeadlift:true,exactOverheadPress:true,barbellResume:true,illustrationFilter:true,supported:illustrated.length};
+            check(same(baseline,await store.read()),'library return focus preserves exact workspace');
+            return {libraryReturnFocus:true,exactBarbellBench:true,benchFixedSupport:true,benchFixedLengths:true,benchAnimation:true,exactBackSquat:true,squatFixedFoot:true,squatFixedLengths:true,squatBarContact:true,squatAnimation:true,barbellReducedMotion:true,barbellImmutable:true,variantNotGuessed:true,exactConventionalDeadlift:true,exactRomanianDeadlift:true,exactOverheadPress:true,barbellResume:true,illustrationFilter:true,supported:illustrated.length};
         };
     try{
         await open();check(await store.initializeEmpty({accepted:true}),'fresh workspace');

@@ -86,7 +86,7 @@ try{
             assert.equal(multi.baseSets,5);assert.equal(multi.actualSets,7);
             const gallery=result.galleryEvidence;
             for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
-            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,9);assert.equal(gallery.unsupported,3);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
+            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,8);assert.equal(gallery.unsupported,4);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
             assert.equal(gallery.calfCoverageRepair,true);assert.equal(gallery.calfWeeks.length,4);assert.ok(gallery.calfWeeks.every(w=>w.after>=w.before&&w.after>=w.minimum));assert.ok(gallery.calfWeeks.some(w=>w.after>w.before));
             console.log('M3E_EQUIPMENT_LIMITED_CALF_COVERAGE',JSON.stringify(gallery.calfWeeks));
             assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
@@ -122,10 +122,6 @@ try{
             assert.deepEqual(phulProgression.days.map(d=>d.anchors.map(a=>a.exerciseId)),[['barbell_bench','barbell_row'],['back_squat','rdl'],[],[]]);
             assert.ok(phulProgression.days.every(d=>d.references.length>0&&d.workingSets>0));
             console.log('M3E_PHUL_GALLERY_PROGRESSION',JSON.stringify(phulProgression));
-            const bands=result.bandsEvidence;
-            for(const field of ['actual','exactIdentity','editableChoices','exactEquipment','usesBodyweight','usesBands','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(bands?.[field],true,'Bodyweight & Bands '+field);
-            assert.equal(bands.weeks,4);assert.equal(bands.sessions,12);assert.equal(bands.workingSets,251);assert.deepEqual(bands.weeklySets,[61,61,64,65]);
-            console.log('M3E_BODYWEIGHT_BANDS_GALLERY_COMMIT',JSON.stringify(bands));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

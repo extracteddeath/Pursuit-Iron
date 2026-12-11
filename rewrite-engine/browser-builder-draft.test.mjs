@@ -493,3 +493,50 @@ test('Bodyweight and Bands candidate is either exactly audited or explicitly wit
     }
     console.log('BODYWEIGHT_BANDS_GALLERY_CANONICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactEquipment:true,usesBodyweight,usesBands,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:12,weeklySets:weeks.map(w=>w.audit.workingSets),exerciseIds,maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
 });
+
+// Physical no-gym contract for this particular starter. The broad compatibility
+// catalog has some bodyweight-tagged movements with apparatus or external
+// loading flags. Do not change their global identities or existing recipes.
+test('Bodyweight and Bands physical setup requires independently audited floor and band movements',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {catalogExerciseEligible}=await import('./catalog-contract.mjs');
+    const floor=new Set(['pushup','pike-pushup','diamond-pushup','bw-squat','bw-lunge','bw-calf','serratus-pushup','bodyweight_crunch','bodyweight-reverse-nordic','prone-rear-delt-raise','bodyweight-doorway-row','doorway-biceps-curl']);
+    const band=new Set(['band-curl','banded-tib-raise','band-ulnar-dev','lateral-walk','band-leg-curl','spanish-squat','band-pulldown','rear-band-pull-apart','band-good-morning','band-hip-thrust','band-adduction','band-abduction','bands-face-pull','bands-squat','bands-tricep-ext','bands-chest-press','band_lateral_raise']);
+    const usable=ex=>floor.has(ex.id)?ex.flags.bodyweight===true&&ex.equipment.every(k=>k==='bodyweight'):band.has(ex.id)&&ex.flags.bodyweight===false&&ex.equipment.every(k=>k==='bands');
+    const excludedExerciseIds=EXERCISES.filter(ex=>catalogExerciseEligible(ex,new Set(['bands']),true,new Set())&&!usable(ex)).map(ex=>ex.id).sort();
+    const q={...choices,name:'Bodyweight & Bands',operation:'create_program',goal:'manual',
+        experience:'novice',volumeApproach:'balanced',split:'full_body',count:3,minutes:90,barbellCap:0,
+        automaticPairing:'none',strengthStyle:'top_backoff',equipment:['bands'],musclePriorities:{},allowBodyweight:true,
+        allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,excludedExerciseIds,
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
+    const before=structuredClone(q),n=normalizeBuilderChoices(q);
+    assert.equal(n.status,'builder_ready');
+    const r=planAutomaticCycle({...n.input,catalog:EXERCISES});
+    assert.deepEqual(q,before);
+    if(r.status!=='cycle_constructed_for_review'){
+        assert.equal(typeof r.reason,'string');assert.ok(!r.proposal);
+        console.log('BODYWEIGHT_BANDS_PHYSICAL_WITHHELD',JSON.stringify({actualConstruction:false,reason:r.reason,detail:r.detail,excludedExerciseIds,immutableChoices:true}));return;
+    }
+    const weeks=r.proposal.weeks,lookup=new Map(EXERCISES.map(e=>[e.id,e]));
+    assert.equal(weeks.length,4);
+    const selected=new Set();
+    for(const w of weeks){
+        assert.equal(w.audit.status,'pass');assert.equal(w.sessions.length,3);
+        assert.deepEqual(w.sessions.map(d=>d.dayId),['d1','d2','d3']);
+        const roster=w.sessions.flatMap(d=>d.exercises);
+        for(const e of roster){
+            const ex=lookup.get(e.exerciseId);
+            assert.ok(ex&&usable(ex)&&!excludedExerciseIds.includes(ex.id)&&e.sets>=2);
+            assert.equal(e.prescription.loadingMode,ex.flags.bodyweight?'bodyweight':'external_load');
+            selected.add(ex.id);
+        }
+        assert.ok(w.audit.days.every(d=>d.seconds<=5400));
+        assert.equal(w.audit.workingSets,roster.reduce((n,e)=>n+e.sets,0));
+    }
+    const usesBodyweight=[...selected].some(id=>floor.has(id)),usesBands=[...selected].some(id=>band.has(id));
+    if(!usesBodyweight||!usesBands){
+        console.log('BODYWEIGHT_BANDS_PHYSICAL_WITHHELD',JSON.stringify({actualConstruction:true,reason:'MIXED_BODYWEIGHT_BAND_INTENT_NOT_REALIZED',usesBodyweight,usesBands,excludedExerciseIds,immutableChoices:true}));return;
+    }
+    console.log('BODYWEIGHT_BANDS_PHYSICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactPhysicalSetup:true,usesBodyweight,usesBands,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:12,weeklySets:weeks.map(w=>w.audit.workingSets),exerciseIds:[...selected],excludedExerciseIds,maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
+});

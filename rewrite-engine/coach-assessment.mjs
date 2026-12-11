@@ -2,6 +2,7 @@ import {validEquipmentReceiptPartition,outsideEquipmentPosition} from './mixed-e
 import {acceptedBelowRange} from './rep-flex.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {loadHundredths} from './load-inventory.mjs';
+import {clockInterruptedExposure} from './workout-clock.mjs';
 // Evidence-backed coaching assessment, separate from earned load/rep
 // progression. Only completed, identity-linked planned work is evaluated.
 // These versioned conservative thresholds are policy defaults, not measured
@@ -16,7 +17,7 @@ const result=(plan,state,reason,evidence,recommendations=[])=>({status:'coach_as
     policyVersion:'coach-response-v1',planId:plan.id,planRevision:plan.revision,
     configuration:structuredClone(plan.continuous),state,reason,evidence,recommendations,mayAutoApply:false});
 const identity=(weekId,dayId,slotId)=>JSON.stringify([weekId,dayId,slotId]);
-function inspectWeek(plan,week,receipts){
+function inspectWeek(plan,week,receipts,clockInterrupted=new Set()){
     const expected=new Map(),seen=new Set(),signals=[];
     for(const session of week.sessions??[])for(const e of session.exercises??[]){
         const id=identity(week.id,session.dayId,e.slotId),p=e.prescription;
@@ -47,6 +48,7 @@ function inspectWeek(plan,week,receipts){
         if(r.timeLimitedSession===true||r.shortened===true)timeLimited=true;
         if(r.temporarySession===true||r.temporaryLoad!==undefined||r.percentageProtocol!==undefined)temporarySession=true;
         const positions=new Set();let slotMisses=0;
+        const interruptedClock=group.some(x=>clockInterrupted.has(x.receiptId));
         for(const s of r.sets){
             if(!int(s?.position,1,ex.sets)||positions.has(s.position)||
                 !['performed','skipped'].includes(s.status))return null;
@@ -55,7 +57,7 @@ function inspectWeek(plan,week,receipts){
             if(loadHundredths(s.load)===null||!int(s.reps,1,100)||!(s.rir===null||int(s.rir,0,10)))return null;
             performed++;
             if(s.pain===true)pain++;
-            if(s.interrupted===true||s.nonComparable===true||s.techniqueBreakdown===true){
+            if(interruptedClock||s.interrupted===true||s.nonComparable===true||s.techniqueBreakdown===true){
                 interrupted++;continue;
             }
             if(r.mixedEquipment||s.pain===true||s.rir===null||ex.prescription.owner==='manual'||
@@ -79,7 +81,7 @@ function inspectWeek(plan,week,receipts){
 // Validate known event-stream sources in the exact evidence window. Legacy
 // receipt-only histories retain their existing structural review path;
 // never substitute a stale projection for an available replay.
-function verifyKnownCoachEvidence(plan,weeks,receipts,finishedWorkouts){
+function verifyKnownCoachEvidence(plan,weeks,receipts,finishedWorkouts,clockInterrupted){
     if(finishedWorkouts===undefined)return null;
     if(!Array.isArray(finishedWorkouts))return 'INVALID_COACH_REPLAY_HISTORY';
     const weekIds=new Set(weeks.map(w=>w.id)),byWorkout=new Map(),known=new Set();
@@ -104,6 +106,10 @@ function verifyKnownCoachEvidence(plan,weeks,receipts,finishedWorkouts){
             new Set(stored.map(r=>r.receiptId)).size!==stored.length||
             projected.receipts.some(r=>!stored.some(s=>JSON.stringify(s)===JSON.stringify(r))))
             return 'COACH_WORKOUT_RECEIPT_REPAIR_REQUIRED';
+        // Actual work remains counted, but rest continuity is unknown for
+        // precisely the slots straddling a replayed recovery event.
+        for(const r of projected.receipts)if(clockInterruptedExposure(replay.state,r.identity.slotId))
+            clockInterrupted.add(r.receiptId);
     }
     return null;
 }
@@ -118,14 +124,15 @@ export function assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts}={
     if(history.indexOf(b)!==history.indexOf(a)+1||a.phase!==b.phase||
         history.slice(history.indexOf(b)+1).some(w=>w.status==='completed'))
         return result(plan,'collecting_evidence','FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED',[]);
-    const replayProblem=verifyKnownCoachEvidence(plan,recent,receipts,finishedWorkouts);
+    const clockInterrupted=new Set();
+    const replayProblem=verifyKnownCoachEvidence(plan,recent,receipts,finishedWorkouts,clockInterrupted);
     if(replayProblem)return fail(replayProblem);
     const evidence=[],ids=new Set();let previousEnd=0;
     for(const w of recent){
         const rows=receipts.filter(r=>r?.planId===plan.id&&r.weekId===w.id);
         if(rows.some(r=>!int(r.completedAt,1,asOf)||ids.has(r.receiptId)))return fail('AMBIGUOUS_OR_FUTURE_RECEIPT');
         for(const r of rows){if(ids.has(r.receiptId))return fail('DUPLICATE_RECEIPT');ids.add(r.receiptId);}
-        const inspected=inspectWeek(plan,w,rows);
+        const inspected=inspectWeek(plan,w,rows,clockInterrupted);
         if(!inspected)return result(plan,'collecting_evidence','COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED',evidence);
         // Compare actual completion timestamps across productive weeks.
         // Flexible scheduling may stretch the calendar, but a later week
@@ -172,14 +179,15 @@ export function reviewRecoveryExit({plan,receipts,asOf,finishedWorkouts}={}){
     if(exit?.phase!=='recovery'||exit.status!=='completed'||!baseline||
         baseline.phase==='recovery'||baseline.status!=='completed')
         return result(plan,'collecting_evidence','COMPLETED_SINGLE_RECOVERY_BOUNDARY_REQUIRED',[]);
-    const replayProblem=verifyKnownCoachEvidence(plan,[baseline,exit],receipts,finishedWorkouts);
+    const clockInterrupted=new Set();
+    const replayProblem=verifyKnownCoachEvidence(plan,[baseline,exit],receipts,finishedWorkouts,clockInterrupted);
     if(replayProblem)return fail(replayProblem);
     const prior=receipts.filter(r=>r?.planId===plan.id&&r.weekId===baseline.id);
     const recovery=receipts.filter(r=>r?.planId===plan.id&&r.weekId===exit.id);
     const all=[...prior,...recovery];
     if(all.some(r=>!int(r.completedAt,1,asOf))||new Set(all.map(r=>r.receiptId)).size!==all.length)
         return fail('AMBIGUOUS_OR_FUTURE_RECEIPT');
-    const before=inspectWeek(plan,baseline,prior),after=inspectWeek(plan,exit,recovery);
+    const before=inspectWeek(plan,baseline,prior,clockInterrupted),after=inspectWeek(plan,exit,recovery,clockInterrupted);
     if(!before||!after)return result(plan,'collecting_evidence','COMPLETE_RECOVERY_AND_BASELINE_RECEIPTS_REQUIRED',[]);
     if(Math.max(...prior.map(r=>r.completedAt))>=Math.min(...recovery.map(r=>r.completedAt)))
         return fail('RECOVERY_RECEIPT_CHRONOLOGY_CONFLICT');
@@ -225,9 +233,10 @@ export function reviewPostRecoveryEvidenceWeek({plan,receipts,asOf,finishedWorko
         rows.some(r=>!ids.has(r.workoutId))||
         snapshots.some(w=>!rows.some(r=>r.workoutId===w.workoutId)))
         return fail('POST_RECOVERY_EXACT_WORKOUT_COVERAGE_REQUIRED');
-    const replayProblem=verifyKnownCoachEvidence(plan,[exit],receipts,finishedWorkouts);
+    const clockInterrupted=new Set();
+    const replayProblem=verifyKnownCoachEvidence(plan,[exit],receipts,finishedWorkouts,clockInterrupted);
     if(replayProblem)return fail(replayProblem);
-    const evidence=inspectWeek(plan,exit,rows);
+    const evidence=inspectWeek(plan,exit,rows,clockInterrupted);
     if(!evidence||evidence.pain||evidence.hardMisses||evidence.interrupted||evidence.mixedEquipment||
         evidence.temporarySession||evidence.timeLimited||evidence.planned!==evidence.performed||
         evidence.comparable!==evidence.performed)

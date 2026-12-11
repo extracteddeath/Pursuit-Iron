@@ -2360,7 +2360,7 @@ try{
         for(const key of ['actualBlob','exactCollections','identicalPlans','noInventedDifferences','safetyCopyRequired','cancel','immutable'])assert.equal(restoreImpact?.[key],true,'restore impact '+key);
         console.log('M3E_RESTORE_REPLACEMENT_COVERAGE',JSON.stringify(restoreImpact));
         const revokedConsent=result.M3E_RESTORE_CONSENT_REVOCATION;
-        for(const key of ['exactReview','sessionCancelled','oldApprovalRefused','validSafetyBytes','freshReviewPossible','immutable'])assert.equal(revokedConsent?.[key],true,'restore consent revocation '+key);
+        for(const key of ['exactReview','sessionCancelled','oldApprovalRefused','validSafetyBytes','freshReviewPossible','immutable','passphraseEditRevoked','fileEditRevoked','unmountRevoked'])assert.equal(revokedConsent?.[key],true,'restore consent revocation '+key);
         console.log('M3E_RESTORE_CONSENT_REVOCATION',JSON.stringify(revokedConsent));
         assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,2);assert.equal(result.mixedEquipment,true);
         assert.equal(result.clockedWorkoutJourney,true);assert.equal(result.clockedPreview,true);assert.equal(result.restAlertRecovery,true);

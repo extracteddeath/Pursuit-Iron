@@ -25,7 +25,8 @@ import {PlateCalcSheet} from '../modules/loading-calculator.js';
 import {SessionChoiceDialog} from '../modules/session-choice-dialog.js';
 import {GlobalSearchSheet} from '../modules/global-search.js';
 import {validExerciseSetupFields} from './training-profile.mjs';
-import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
+import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove,resolveLoadInventory} from './load-inventory.mjs';
+import {reviewProgression} from './double-progression.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {holdWorkoutScreenAwake,readKeepAwakePreference,writeKeepAwakePreference,screenWakeLockSupported,readRestVibrationPreference,writeRestVibrationPreference} from '../modules/mobile-lifecycle.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
@@ -2517,6 +2518,43 @@ function LocalDiagnostics({screen,busy}){
         current&&h('div',{'data-diagnostic-report-ready':true},
             h(BackupDownload,{bytes:current.bytes,name:'pursuit-iron-diagnostics.json',caption:'Download diagnostic report'}),
             action('Discard report',()=>setPrepared(null),busy,'text')));
+}
+// Small offline smoke test of the actual rewritten pure authorities.
+// All inputs are deliberately synthetic; no store, controller or network
+// is passed to this component. A passing result is not release certification.
+function EngineMethodology({busy}){
+    const [result,setResult]=useState(null);
+    const run=()=>{
+        const inventory={kind:'exact',unit:'lb',loads:[20]};
+        const identity={exerciseId:'self-test-exercise',slotId:'self-test-slot',gymId:'self-test-gym',equipmentInstanceId:'self-test-equipment',attachmentId:'none'};
+        const ctx={phase:'hypertrophy_accumulation',method:'dynamic',sets:2,reps:[8,12],rir:2};
+        const base={identity,prescription:ctx,progressionContext:ctx,loadingMode:'external_load',asOf:2000,inventory,history:[]};
+        const receipt={receiptId:'synthetic-self-test-receipt',identity,unit:'lb',verified:true,completed:true,completedAt:1000,
+            plannedWorkingSets:2,progressionContext:ctx,sets:[1,2].map(position=>({position,status:'performed',load:20,reps:12,rir:2}))};
+        const checks=[
+            ['exact-stock','Exact physical stock',()=>{const r=resolveLoadInventory(inventory);return r.status==='inventory_ready'&&r.unit==='lb'&&r.loads.length===1&&r.loads[0]===2000&&nextLoadAbove(r.loads,2000)===null;}],
+            ['unregistered-stock','Unregistered weight refusal',()=>{const r=reviewProgression({...base,calibrationLoad:25});return r.status==='progression_unresolved'&&r.reason==='CALIBRATION_REQUIRED';}],
+            ['calibration','Explicit starting load',()=>{const r=reviewProgression({...base,calibrationLoad:20});return r.status==='progression_review'&&r.referenceId===null&&r.targets.length===2&&r.targets.every(t=>t.load===20&&t.reps===8&&t.rir===2)&&r.mayAutoApply===false;}],
+            ['maximum','Fixed-weight progression ceiling',()=>{const r=reviewProgression({...base,history:[receipt]});return r.status==='progression_review'&&r.referenceId===receipt.receiptId&&r.targets.length===2&&r.targets.every(t=>t.load===20&&t.reps===12)&&r.evidence?.length===2&&r.evidence.every(e=>e.reason==='EQUIPMENT_MAXIMUM_REACHED');}],
+            ['scope','Different equipment history excluded',()=>{const r=reviewProgression({...base,history:[{...receipt,identity:{...identity,gymId:'different-synthetic-gym'}}]});return r.status==='progression_unresolved'&&r.reason==='CALIBRATION_REQUIRED';}],
+            ['calendar','Calendar date arithmetic',()=>addCalendarDays('2028-02-28',1)==='2028-02-29'&&addCalendarDays('2028-02-29',1)==='2028-03-01']
+        ];
+        setResult(checks.map(([id,title,check])=>{let pass=false;try{pass=check()===true;}catch{}return {id,title,pass};}));
+    };
+    return h('div',{'data-rewrite-methodology':true},
+        h('h3',null,'How training decisions are made'),
+        h('p',null,'Programs are built and audited against your selected equipment, training days, time limit and muscle priorities. Saved prescriptions are separate from the actual work you record.'),
+        h('ul',null,
+            h('li',null,'Progression uses verified completed sets on the same physical equipment. A different gym, unverified history or unavailable weight may require a new review.'),
+            h('li',null,'Rep targets, effort (reps in reserve) and available weight determine progression. A fixed-weight machine or dumbbell does not gain invented weight options.'),
+            h('li',null,'Recovery guidance reflects recorded exposure, not a measured physiological recovery score. Proposed changes require the applicable review and approval.')),
+        h('h3',null,'Local engine self-check'),
+        h('p',{className:'wpb-rewrite-support'},'Run six small checks using synthetic inputs. No personal workouts are read or changed, no data is sent, and this is not a full release or device certification.'),
+        action('Run local self-check',run,busy,'tonal',{'data-engine-self-check':true}),
+        result&&h('div',{'data-engine-self-check-result':true,role:'status'},
+            h('strong',null,result.filter(x=>x.pass).length+' of '+result.length+' checks passed'),
+            h('ul',null,result.map(x=>h('li',{key:x.id,'data-engine-self-check-id':x.id,'data-engine-self-check-pass':String(x.pass)},x.title+' — '+(x.pass?'Passed':'Failed')))),
+            action('Clear self-check results',()=>setResult(null),busy,'text',{'data-engine-self-check-clear':true})));
 }
 // Read-only original release history and explicit external support links.
 // Historical notes are not a claim that every legacy feature is available here.
@@ -6276,6 +6314,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('div',null,h('dt',null,'Workspace revision'),h('dd',null,screen?.workspaceRevision??'Not loaded'))),
             action('Backup and restore',()=>changePage('Data','directory'),busy,'tonal'),
             h(LocalDiagnostics,{screen,busy}),
+            h(EngineMethodology,{busy}),
             h(ReleaseInformation,{busy}))),
         ['Profile','Body'].includes(page)&&(profile&&profile.workspaceRevision===screen?.workspaceRevision?
             h(ProfileDashboard,{dashboard:profile,busy,bodyOnly:page==='Body',onReview:reviewProfileChange,

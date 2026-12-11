@@ -7,7 +7,7 @@ import {dayNumber} from './training-calendar.mjs';
 // Stable day identities and explicit anchors enter the same automatic
 // constructor used by comparison benchmarks, Optimize and Restart.
 export const BUILDER_SPLITS=Object.freeze({
-    full_body:[3,4,5,6],upper_lower:[2,3,4,5,6],ppl:[3,4,5,6],ulppl:[5],pplul:[5]
+    full_body:[3,4,5,6],upper_lower:[2,3,4,5,6],ppl:[3,4,5,6],ulppl:[5],pplul:[5],arnold:[6]
 });
 export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands']);
 // Explicit opt-in only. Old default plans, drafts and recipes retain the prior list.
@@ -60,7 +60,7 @@ const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 export function builderDays(split,count){
     if(!BUILDER_SPLITS[split]?.includes(count))return [];
     const sequence={full_body:['full'],upper_lower:['upper','lower'],ppl:['push','pull','legs'],
-        ulppl:['upper','lower','push','pull','legs'],pplul:['push','pull','legs','upper','lower']}[split];
+        ulppl:['upper','lower','push','pull','legs'],pplul:['push','pull','legs','upper','lower'],arnold:['chest_back','shoulders_arms','legs']}[split];
     return Array.from({length:count},(_,i)=>({id:'d'+(i+1),intent:sequence[i%sequence.length]}));
 }
 // Schedule edits retain every authored exposure. A removed day remains an

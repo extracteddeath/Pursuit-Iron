@@ -52,6 +52,20 @@ export function equipmentSetupLabel(v){
     return [name,validBenchAngle(v.benchAngleDegrees)?benchAngleLabel(v.benchAngleDegrees):null,
         validPulleyPosition(v.pulleyPosition)?pulleyPositionLabel(v.pulleyPosition):null].filter(Boolean).join(' · ');
 }
+// Historical displays must distinguish conventional IDs with identical friendly
+// names. This is presentation only; exact receipt and filter keys are untouched.
+export function setupScopeDisplayLabel(identity,labels,peers=[]){
+    const attachment=attachmentDisplayLabel(identity.attachmentId);
+    const knownAlias=Object.keys(ATTACHMENT_LABELS).some(id=>id!==identity.attachmentId&&ATTACHMENT_LABELS[id]===attachment);
+    const gym=labels?.gymLabel??identity.gymId;
+    const equipment=equipmentSetupLabel(labels??{id:identity.equipmentInstanceId});
+    const comparable=peers.filter(p=>p.identity.exerciseId===identity.exerciseId);
+    const gymCollision=comparable.some(p=>p.identity.gymId!==identity.gymId&&(p.labels?.gymLabel??p.identity.gymId)===gym);
+    const equipmentCollision=comparable.some(p=>p.identity.gymId===identity.gymId&&p.identity.equipmentInstanceId!==identity.equipmentInstanceId&&
+        equipmentSetupLabel(p.labels??{id:p.identity.equipmentInstanceId})===equipment);
+    return [gym+(gymCollision?' ('+identity.gymId+')':''),equipment+(equipmentCollision?' ('+identity.equipmentInstanceId+')':''),
+        attachment+(knownAlias?' ('+identity.attachmentId+')':'')].join(' · ');
+}
 function validVariant(v,stockIds){
     return fields(v,['id','label','active','stockId','attachments','defaultAttachmentId','benchAngleDegrees','pulleyPosition'])&&key(v.id)&&
         (v.benchAngleDegrees===undefined||validBenchAngle(v.benchAngleDegrees))&&

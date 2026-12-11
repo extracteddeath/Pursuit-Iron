@@ -28,7 +28,7 @@ import {PlateCalcSheet} from '../modules/loading-calculator.js';
 import {SessionChoiceDialog} from '../modules/session-choice-dialog.js';
 import {GlobalSearchSheet} from '../modules/global-search.js';
 import {validExerciseSetupFields} from './training-profile.mjs';
-import {validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,PULLEY_POSITIONS,validPulleyPosition,pulleyPositionLabel} from './gym-registry.mjs';
+import {validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,PULLEY_POSITIONS,validPulleyPosition,pulleyPositionLabel,setupScopeDisplayLabel} from './gym-registry.mjs';
 import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove,resolveLoadInventory} from './load-inventory.mjs';
 import {reviewProgression} from './double-progression.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
@@ -48,8 +48,8 @@ const attachmentChoiceLabel=(id,ids=[])=>{
     const name=attachmentDisplayLabel(id);
     return ids.some(other=>other!==id&&attachmentDisplayLabel(other)===name)?name+' ('+id+')':name;
 };
-const setupScopeText=(identity,labels)=>[labels?.gymLabel??identity.gymId,
-    equipmentSetupLabel(labels??{id:identity.equipmentInstanceId}),attachmentDisplayLabel(identity.attachmentId)].join(' · ');
+const setupScopeText=(identity,labels,peers=[])=>setupScopeDisplayLabel(identity,labels,peers);
+const setupScopePeers=(scopes,field)=>scopes.map(identity=>({identity,labels:identity[field]}));
 const attachmentPresets=['none','default','rope','straight_bar','ez_bar','v_bar','d_handle','single_handle','ankle_strap','lat_bar','neutral_grip'];
 // Small schematic references for known registered attachment IDs. Unknown
 // equipment receives text, never a guessed illustration.
@@ -71,7 +71,7 @@ function AttachmentFigure({id}){
 }
 // Quick choices are a presentation of existing registered IDs, not new setup
 // identities. The full selector remains available for all variants.
-function RegisteredAngleChoices({variants,value,disabled,onChange}){
+function RegisteredAngleChoices({variants,value,disabled,onChange,context='switch'}){
     const angles=variants.filter(x=>validBenchAngle(x.benchAngleDegrees)).sort((a,b)=>a.benchAngleDegrees-b.benchAngleDegrees);
     if(angles.length<2||angles.length>6)return null;
     const baseName=x=>x.label??x.equipmentLabel??x.id;
@@ -83,11 +83,11 @@ function RegisteredAngleChoices({variants,value,disabled,onChange}){
             const title=(sameName&&!duplicate?benchAngleLabel(x.benchAngleDegrees):equipmentSetupLabel(x))+
                 (duplicate?' ('+x.id+')':'');
             return h(UiChoice,{key:x.id,type:'button',kind:'filter',selected:value===x.id,disabled,
-                'data-switch-angle-choice':x.id,onClick:()=>onChange(x.id)},title);
+                [context==='start'?'data-start-angle-choice':'data-switch-angle-choice']:x.id,onClick:()=>onChange(x.id)},title);
         })));
 }
 // Group presentation only. Each option retains its exact registered ID.
-function groupedSetupOptions(variants,currentId){
+function groupedSetupOptions(variants,currentId,currentLabel='Current'){
     const buckets=[
         ['Bench angles',variants.filter(x=>validBenchAngle(x.benchAngleDegrees))],
         ['Pulley positions',variants.filter(x=>!validBenchAngle(x.benchAngleDegrees)&&validPulleyPosition(x.pulleyPosition))],
@@ -95,7 +95,7 @@ function groupedSetupOptions(variants,currentId){
     ].filter(([,items])=>items.length);
     const option=x=>h('option',{key:x.id,value:x.id},equipmentSetupLabel(x)+
         (variants.some(other=>other.id!==x.id&&equipmentSetupLabel(other)===equipmentSetupLabel(x))?' ('+x.id+')':'')+
-        (x.id===currentId?' · Current':''));
+        (x.id===currentId?' · '+currentLabel:''));
     return buckets.length===1?buckets[0][1].map(option):
         buckets.map(([title,items])=>h('optgroup',{key:title,label:title},items.map(option)));
 }
@@ -919,7 +919,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                     h('label',null,'Exact equipment history',h(UiField,{as:'select',value:selected?.id??'',disabled:busy,
                         'data-library-performance-scope':true,onChange:event=>onReadPerformance(event.target.value||null)},
                         h('option',{value:''},'Choose gym, machine and attachment'),
-                        scopes.map(s=>h('option',{key:s.id,value:s.id},setupScopeText(s,s.equipmentLabels)+' · '+s.unit)))),
+                        scopes.map(s=>h('option',{key:s.id,value:s.id},setupScopeText(s,s.equipmentLabels,setupScopePeers(scopes,'equipmentLabels'))+' · '+s.unit)))),
                 selected?.lastVerifiedAt&&h('p',{'data-library-scope-latest-exposure':selected.lastVerifiedAt},'Latest on this equipment: '+(dateLabel(selected.lastVerifiedAt)??'Date unavailable')),
                 selected&&h('div',{'data-library-verified-records':true},
                     h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(performance.records).filter(([key])=>['heaviestLoad','estimated1RM','totalReps','workingSets'].includes(key)).map(([key,r])=>
@@ -1234,7 +1234,7 @@ function WorkoutExerciseHeading({name,issued,active,slotId,busy,onHistory,onEqui
                 h('div',{'data-workout-registered-setups':slotId},
                     h('h3',null,'Workout equipment and setup'),
                     setupRows.map(([key,entry])=>h('div',{key,'data-workout-setup-scope':entry.identity.equipmentInstanceId},
-                        h('strong',null,setupScopeText(entry.identity,entry.labels)),
+                        h('strong',null,setupScopeText(entry.identity,entry.labels,setupRows.map(([,value])=>value))),
                         entry.labels?.benchAngleDegrees===undefined&&(catalog?.equipment??[]).includes('bench')&&h('p',null,benchAngleLabel(undefined)),
                         entry.labels?.pulleyPosition===undefined&&(catalog?.equipment??[]).includes('cable')&&h('p',null,pulleyPositionLabel(undefined)),
                         h('p',null,entry.performed+' logged · '+entry.pending+' pending · '+entry.total+' working sets · '+entry.unit))),
@@ -2132,7 +2132,7 @@ function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume,onStrength
     if(!model)return null;
     if(model.status!=='ready')return section('Training overview',h('p',null,'Recent activity is unavailable. Verified individual records remain accessible below.'));
     const m=model,w=m.week,n=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:1});
-    const scopeName=id=>{const s=scopes.find(v=>v.id===id);return s?[(s.exerciseName??exerciseName(s.exerciseId)),setupScopeText(s,s.equipmentLabels),s.unit].join(' · '):id;};
+    const scopeName=id=>{const s=scopes.find(v=>v.id===id);return s?[(s.exerciseName??exerciseName(s.exerciseId)),setupScopeText(s,s.equipmentLabels,setupScopePeers(scopes,'equipmentLabels')),s.unit].join(' · '):id;};
     const durationMinutes=Math.floor(w.durationMs/60000);
     return h('div',{'data-verified-progress-overview':true},
         section('Last 7 days',h('div',null,
@@ -2178,7 +2178,7 @@ function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory
     const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name'),[onlyFavorites,setOnlyFavorites]=useState(false),[chartPins,setChartPins]=useState(readChartPins);
     const terms=scopeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const scopeText=v=>(v.exerciseName??exerciseName(v.exerciseId))+(v.customArchived?' (archived)':'')+' · '+
-        setupScopeText(v,v.equipmentLabels)+' · '+v.unit+
+        setupScopeText(v,v.equipmentLabels,setupScopePeers(d.scopes,'equipmentLabels'))+' · '+v.unit+
         (v.equipmentLabels&&!v.equipmentLabels.gymActive?' · inactive gym':'')+(v.equipmentLabels&&!v.equipmentLabels.equipmentActive?' · retired equipment':'');
     const searchableScope=v=>scopeText(v)+' '+v.gymId+' '+v.equipmentInstanceId+' '+v.attachmentId;
     const favoriteIds=new Set(favorites.filter(f=>f.favorite).map(f=>f.exerciseId));
@@ -3716,7 +3716,8 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
     const movements=[...(history.historyExercises??[])].sort((a,b)=>(a.recordedName??exerciseName(a.id)).localeCompare(b.recordedName??exerciseName(b.id))||a.id.localeCompare(b.id));
     const update=(key,value)=>setDraft(old=>({...old,[key]:value,...(key==='exerciseId'?{equipmentScope:''}:{})}));
     const scopeOptions=(history.historyEquipmentScopeIndex??history.historyEquipmentScopes??[]).filter(s=>s.exerciseId===draft.exerciseId);
-    const scopeLabel=s=>setupScopeText(s,s.labels)+' · '+s.unit+
+    const historyPeers=setupScopePeers(history.historyEquipmentScopeIndex??history.historyEquipmentScopes??[],'labels');
+    const scopeLabel=s=>setupScopeText(s,s.labels,historyPeers)+' · '+s.unit+
         (s.labels&&!s.labels.gymActive?' · inactive gym':'')+(s.labels&&!s.labels.equipmentActive?' · retired':'');
     const date=value=>Number.isFinite(value)&&!Number.isNaN(new Date(value).valueOf())?
         new Date(value).toLocaleString(): 'Date unavailable';
@@ -3727,7 +3728,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
         const identity=row.identity,raw=identity.gymId+' / '+identity.equipmentInstanceId+' / '+identity.attachmentId;
         return h('div',{className:'wpb-history-equipment-context','data-history-equipment-context':row.id},
             resolved?h('p',{className:'wpb-rewrite-support','data-history-equipment-label':true},
-                'Current registry: '+setupScopeText(identity,resolved)+
+                'Current registry: '+setupScopeText(identity,resolved,historyPeers)+
                 (!resolved.gymActive?' · inactive gym':'')+(!resolved.equipmentActive?' · retired equipment':'')):
                 h('p',{className:'wpb-rewrite-support','data-history-equipment-unresolved':true},'Equipment label unavailable in the current registry.'),
             h('details',{'data-history-equipment-identifiers':true},h('summary',null,'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-history-equipment-ids':true},raw)));
@@ -6778,6 +6779,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('option',{value:'',disabled:true},'Choose '+title.toLowerCase()),
                         choices.map(v=>h('option',{key:v.id,value:v.id},v.label))));
                 const deferred=b.review.status==='gym_binding_deferred',prior=b.review.previousStock;
+                const chooseStartVariant=equipmentInstanceId=>{
+                    if(!gym||equipmentInstanceId===variant?.id)return;
+                    const next=gym.variants.find(x=>x.id===equipmentInstanceId);
+                    if(!next)return;
+                    changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId,attachmentId:next.attachments.includes(current?.attachmentId)?current.attachmentId:undefined});
+                };
                 return h('div',{key:JSON.stringify([b.slotId,current?.gymId,current?.equipmentInstanceId,current?.attachmentId,prior?.workoutId]),
                     'data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status,
                     'data-start-equipment-gym':current?.gymId,'data-start-equipment-instance':current?.equipmentInstanceId,'data-start-equipment-attachment':current?.attachmentId},
@@ -6789,10 +6796,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     deferred&&b.gyms.length===1?h('p',null,gym?.label):selectField('Gym',gym?.id,b.gyms,gymId=>{
                         changeEquipment(b.slotId,{gymId,equipmentInstanceId:undefined,attachmentId:undefined});
                     }),
-                    gym&&(deferred&&gym.variants.length===1?h('p',null,equipmentSetupLabel(variant)):selectField('Machine or equipment',variant?.id,gym.variants.map(v=>({...v,label:equipmentSetupLabel(v)})),equipmentInstanceId=>{
-                        const next=gym.variants.find(x=>x.id===equipmentInstanceId);
-                        changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId,attachmentId:next?.attachments.includes(current?.attachmentId)?current.attachmentId:undefined});
-                    })),
+                    gym&&h(RegisteredAngleChoices,{variants:gym.variants,value:variant?.id,disabled:busy,onChange:chooseStartVariant,context:'start'}),
+                    gym&&(deferred&&gym.variants.length===1?h('p',null,equipmentSetupLabel(variant)):h('label',null,'Machine or equipment',
+                        h(UiField,{as:'select',value:variant?.id??'',disabled:busy,'data-start-equipment-field':'Machine or equipment',onChange:e=>chooseStartVariant(e.target.value)},
+                            h('option',{value:'',disabled:true},'Choose machine or equipment'),groupedSetupOptions(gym.variants,variant?.id,'Selected')))),
                     variant&&(!deferred||variant.attachments.length>1)&&selectField('Attachment',current?.attachmentId,variant.attachments.map(id=>({id,label:attachmentChoiceLabel(id,variant.attachments)})),attachmentId=>{
                         changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId:variant.id,attachmentId});
                     }),

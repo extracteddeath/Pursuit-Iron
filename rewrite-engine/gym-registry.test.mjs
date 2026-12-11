@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels,validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,validPulleyPosition,pulleyPositionLabel,registeredSetupMetadata} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels,validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,validPulleyPosition,pulleyPositionLabel,registeredSetupMetadata,setupScopeDisplayLabel} from './gym-registry.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {issueWorkout,reduceWorkout,workoutReceipts} from './session-runtime.mjs';
 const stock=(id,inventory)=>({id,label:id,inventory});
@@ -354,4 +354,24 @@ test('historical equipment labels preserve explicit immutable pulley positions w
     assert.equal(readGymRegistry(JSON.parse(JSON.stringify(next))).registry.gyms[0].movements[0].variants.at(-1).pulleyPosition,'middle');
     assert.deepEqual(next.history,initial.history);assert.deepEqual(w,baseline);
     console.log('M3E_REGISTERED_PULLEY_SETUP',JSON.stringify({actualRegistry:true,independentScopes:true,sameStock:true,legacyUnspecified:true,immutablePosition:true,invalidRefused:true,roundTrip:true,historyUnchanged:true}));
+});
+
+
+test('historical equipment labels distinguish display collisions without changing exact identities',()=>{
+    const identity={exerciseId:'cable_curl',gymId:'home',equipmentInstanceId:'cable-a',attachmentId:'straight'};
+    const labels={gymLabel:'Training gym',equipmentLabel:'Cable station'};
+    const straightBar={...identity,attachmentId:'straight_bar'};
+    const otherMachine={...identity,equipmentInstanceId:'cable-b'};
+    const otherGym={...identity,gymId:'travel'};
+    const peers=[identity,straightBar,otherMachine,otherGym].map(identity=>({identity,labels}));
+    const before=structuredClone(peers);
+    assert.equal(setupScopeDisplayLabel(identity,labels,peers),'Training gym (home) · Cable station (cable-a) · Straight bar (straight)');
+    assert.equal(setupScopeDisplayLabel(straightBar,labels,peers),'Training gym (home) · Cable station (cable-a) · Straight bar (straight_bar)');
+    assert.equal(setupScopeDisplayLabel(otherMachine,labels,peers),'Training gym (home) · Cable station (cable-b) · Straight bar (straight)');
+    assert.equal(setupScopeDisplayLabel(otherGym,labels,peers),'Training gym (travel) · Cable station · Straight bar (straight)');
+    assert.equal(setupScopeDisplayLabel({...identity,attachmentId:'personal-cuff'},labels),'Training gym · Cable station · personal-cuff');
+    assert.equal(setupScopeDisplayLabel({...identity,attachmentId:'none'},{...labels,benchAngleDegrees:0}),'Training gym · Cable station · Flat · 0° · No attachment');
+    assert.equal(setupScopeDisplayLabel({...identity,attachmentId:'rope'},{...labels,pulleyPosition:'low'}),'Training gym · Cable station · Low pulley · Rope');
+    assert.deepEqual(peers,before);
+    console.log('M3E_SETUP_SCOPE_DISPLAY',JSON.stringify({exactAttachmentLabels:true,duplicateMachines:true,duplicateGyms:true,customUnchanged:true,recordedSettings:true,immutable:true}));
 });

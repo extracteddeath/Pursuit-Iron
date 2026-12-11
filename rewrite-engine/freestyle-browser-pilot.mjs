@@ -696,6 +696,8 @@ export async function runFreestyleBrowserPilot(){
         check(onePairWeeks.length===4&&onePairReview.querySelectorAll('[data-reviewed-day]').length===12&&onePairSlots.length>0&&onePairSlots.every(slot=>{
             const e=onePairMovement(slot);return e&&!e.flags.barbell&&!e.flags.bodyweight&&[e.equipment,...(e.equipmentAlternatives??[])].some(req=>Array.isArray(req)&&req.length>0&&req.every(v=>v==='dumbbell'))&&
                 Number(slot.querySelector('[data-reviewed-core]')?.textContent.match(/^([0-9]+) working sets/)?.[1])>=2;}),'actual 12-session canonical bench-free equipment and productive dose');
+        const readGalleryRoster=review=>[...review.querySelectorAll('[data-reviewed-week-card]')].map(w=>[...w.querySelectorAll('[data-reviewed-day]')].map(d=>({dayId:d.dataset.reviewedDay,slots:[...d.querySelectorAll('[data-reviewed-slot]')].map(s=>({slotId:s.dataset.reviewedSlot,exerciseId:s.dataset.reviewedExercise,sets:Number(s.querySelector('[data-reviewed-core]').textContent.match(/^(\d+) working sets/)[1])}))})));
+        const onePairRoster=readGalleryRoster(onePairReview);
         const onePairFamilies=onePairWeeks.map(w=>[...new Set([...w.querySelectorAll('[data-reviewed-slot]')].map(slot=>onePairMovement(slot).movementFamily))].sort());
         check(onePairFamilies.every(fs=>['horizontal_press','horizontal_pull','squat','hip_hinge','calf'].every(f=>fs.includes(f))),'exact weekly productive movement coverage '+JSON.stringify(onePairFamilies));
         check([...onePairReview.querySelectorAll('[data-reviewed-session-minutes]')].every(n=>Number(n.textContent.match(/([0-9]+(?:[.,][0-9]+)?) min/)?.[1]?.replace(',','.'))<=90),'canonical audited time cap');
@@ -1644,6 +1646,47 @@ export async function runFreestyleBrowserPilot(){
         await prepareRecap(archivedWeekly,{index:1,text:archivedOverview.week.workingSets+' working sets · '+archivedOverview.week.totalReps+' reps',capture:'freestyle-archive-withheld-weekly-recap'});
         check(archiveWrites===0&&same(archiveFixture,archiveFixtureBefore)&&same(liveLocalDone,await store.read())&&localStorage.getItem('wpb:v1')===old[0]&&localStorage.getItem('wpb:live')===old[1],'both source and actual workspace immutable');
         unmount();session=primarySession;
+        // Commit only after every earlier exercise/recap fixture has
+        // finished. The actual independent workout history and original
+        // hamstring plan remain byte-for-byte untouched.
+        mount();await idle();await navigateTrainingPage(document,'Program');await idle();
+        const existingDraft=host.querySelector('.wpb-rewrite-draft-discard');
+        if(existingDraft){existingDraft.open=true;(await wait(()=>[...existingDraft.querySelectorAll('button')].find(b=>b.textContent==='Discard plan draft'&&!b.disabled),'explicit prior draft discard')).click();await idle();}
+        await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'one pair commit gallery');await idle();
+        await click('[data-gallery-use="PI-6R32-C400-0G00-000F-4CG0-S0"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'one pair commit draft');await idle();
+        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'one pair durable choices');await idle();
+        check(host.querySelector('[data-builder-equipment-list]')?.textContent==='Selected equipment: Dumbbell. Bodyweight movements excluded.'&&host.querySelector('[data-builder-dumbbell-stock]')?.textContent.includes('single fixed weight may not suit every movement'),'equipment and fixed stock still explicit at final choices');
+        await capture('program-gallery-one-pair-equipment-disclosure');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'review one pair commit')).click();
+        const onePairCommitReview=await wait(()=>host.querySelector('[data-settings-review]'),'one pair commit review');await idle();
+        check(same(readGalleryRoster(onePairCommitReview),onePairRoster)&&same(liveLocalDone,await store.read()),'independent exact repeated gallery review before commit');
+        (await wait(()=>[...onePairCommitReview.querySelectorAll('button')].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled),'approve one pair plan')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]')&&!host.querySelector('.wpb-rewrite-builder'),'one pair saved');await idle();
+        const onePairCommitted=await store.read(),onePairPlan=onePairCommitted.plans.find(p=>!liveLocalDone.plans.some(s=>s.id===p.id));
+        const durableRoster=weeks=>weeks.map(w=>w.sessions.map(s=>({dayId:s.dayId,slots:s.exercises.map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets}))})));
+        check(onePairCommitted.plans.length===liveLocalDone.plans.length+1&&onePairPlan&&same(durableRoster(onePairPlan.weeks),onePairRoster)&&same(onePairPlan.preferences.equipment,['dumbbell'])&&onePairPlan.preferences.barbellCap===0&&onePairPlan.preferences.allowBodyweight===false,'exact committed roster and equipment');
+        check(liveLocalDone.plans.every(p=>same(p,onePairCommitted.plans.find(n=>n.id===p.id)))&&same(liveLocalDone.finishedWorkouts,onePairCommitted.finishedWorkouts)&&same(liveLocalDone.coachingReceipts,onePairCommitted.coachingReceipts)&&same(liveLocalDone.freestyleRoutineEvents,onePairCommitted.freestyleRoutineEvents)&&same(liveLocalDone.gymRegistry,onePairCommitted.gymRegistry),'commit only adds new reviewed plan');
+        await capture('program-gallery-one-pair-committed');
+        const {restoreSavedConstruction}=await import('./plan-operations.mjs'),{planAutomaticCycle}=await import('./automatic-intent.mjs');
+        const onePairRecipe=await restoreSavedConstruction(onePairPlan,EXERCISES);
+        check(onePairRecipe.status==='saved_construction_ready'&&onePairRecipe.construction.kind==='automatic'&&same(onePairRecipe.construction.input.equipment,['dumbbell'])&&onePairRecipe.construction.input.allowBodyweight===false,'exact persisted canonical recipe');
+        const onePairReplay=planAutomaticCycle(onePairRecipe.construction.input);
+        check(onePairReplay.status==='cycle_constructed_for_review'&&same(durableRoster(onePairReplay.proposal.weeks),onePairRoster)&&onePairReplay.proposal.weeks.every(w=>w.audit.status==='pass'&&w.audit.days.every(d=>d.seconds<=5400)),'independent strict canonical reconstruction '+JSON.stringify(onePairReplay).slice(0,500));
+        unmount();store.close();await open();mount();await idle();check(same(onePairCommitted,await store.read()),'durable gallery cold reopen');
+        await navigateTrainingPage(document,'Program');await idle();
+        for(const op of ['Optimize','Refresh']){
+            const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'one pair reconstruction scope');
+            check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact four-week unissued reconstruction scope');
+            (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted '+op)).click();
+            const reviewed=await wait(()=>host.querySelector('[data-settings-review]'),'actual '+op+' one pair review');await idle();
+            const proposed=readGalleryRoster(reviewed);
+            check(proposed.length===4&&proposed.every(w=>w.length===3)&&proposed.flat(2).every(d=>d.slots.length>0&&d.slots.every(s=>{const e=EXERCISES.find(x=>x.id===s.exerciseId);return s.sets>=2&&e&&!e.flags.bodyweight&&!e.flags.barbell&&[e.equipment,...(e.equipmentAlternatives??[])].some(req=>req.length>0&&req.every(v=>v==='dumbbell'));}))&&same(onePairCommitted,await store.read()),'actual successful equipment-limited '+op+' review, not refusal');
+            check([...reviewed.querySelectorAll('[data-reviewed-session-minutes]')].length===12&&[...reviewed.querySelectorAll('[data-reviewed-session-minutes]')].every(n=>Number(n.textContent.match(/([0-9]+(?:[.,][0-9]+)?) min/)?.[1]?.replace(',','.'))<=90),'reconstruction audited time');
+            await capture('program-gallery-one-pair-'+op.toLowerCase());
+            (await wait(()=>[...reviewed.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel '+op)).click();
+            await wait(()=>!host.querySelector('[data-settings-review]'),'canceled '+op);await idle();check(same(onePairCommitted,await store.read()),'cancel '+op+' immutable');
+        }
+        const onePairCommitEvidence={actual:true,finalEquipmentDisclosure:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,scopeAndTime:true,cancel:true,immutablePredecessors:true,weeks:4,sessions:12,workingSets:onePairPlan.weeks.reduce((n,w)=>n+w.audit.workingSets,0)};
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
@@ -1673,6 +1716,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

@@ -28,6 +28,9 @@ jobs:
           node --test --test-name-pattern='Bodyweight and Bands physical setup' rewrite-engine/browser-builder-draft.test.mjs | tee physical-gallery-source.log
           grep -E 'BODYWEIGHT_BANDS_PHYSICAL_CANDIDATE' physical-gallery-source.log
           grep -E 'BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_(CANDIDATE|WITHHELD)' physical-gallery-source.log
+          node --test --test-name-pattern='Garage Gym physical source candidate' rewrite-engine/browser-builder-draft.test.mjs | tee garage-gym-source.log
+          grep -E 'GARAGE_GYM_PHYSICAL_AUDIT' garage-gym-source.log
+          grep -E 'GARAGE_GYM_CANONICAL_(CANDIDATE|WITHHELD)' garage-gym-source.log
           node --test --test-name-pattern='known append-only floor bridge catalog revision' rewrite-engine/plan-operations.test.mjs | tee catalog-revision-source.log
           grep -E 'M3E_EXACT_CATALOG_REVISION_CANDIDATE' catalog-revision-source.log
           git worktree add --detach "$RUNNER_TEMP/custom-baseline" HEAD
@@ -51,6 +54,7 @@ jobs:
           name: m3e-physical-gallery-source
           path: |
             physical-gallery-source.log
+            garage-gym-source.log
             bodyweight-calibration-source.log
             catalog-revision-source.log
             custom-catalog-revision-source.log

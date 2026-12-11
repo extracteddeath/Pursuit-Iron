@@ -596,3 +596,54 @@ test('Bodyweight and Bands physical setup candidate with isolated floor glute br
     }
     console.log('BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_CANDIDATE',JSON.stringify({actualConstruction:true,isolatedCatalog:true,originalCatalogUnchanged:true,exactPhysicalSetup:true,usesBodyweight,usesBands,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:12,weeklySets:weeks.map(w=>w.audit.workingSets),exerciseIds:[...selected],excludedExerciseIds,maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
 });
+
+ 
+test('Garage Gym physical source candidate preserves exact equipment and upper lower strength intent',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit,garageGymMovementEligible}=await import('./garage-gym-starter.mjs');
+    const catalogBefore=structuredClone(EXERCISES),audit=garageGymStarterAudit(EXERCISES);
+    assert.ok(audit);
+    const lookup=new Map(EXERCISES.map(e=>[e.id,e]));
+    for(const id of ['barbell_bench','back_squat','barbell_ohp','incline_db_press','chest_supported_row','inv-row','nordic','ab-wheel','tbar-row']){
+        const ex=lookup.get(id);if(ex)assert.equal(garageGymMovementEligible(ex),false,id);
+    }
+    assert.equal(garageGymMovementEligible({...lookup.get('pullup'),equipment:['bodyweight']}),false);
+    assert.equal(garageGymMovementEligible({...lookup.get('pullup'),flags:{...lookup.get('pullup').flags,bodyweight:false}}),false);
+    assert.equal(garageGymStarterAudit(EXERCISES.filter(e=>e.id!=='pullup')),null);
+    const q={...choices,name:'Garage Gym',operation:'create_program',goal:'manual',experience:'intermediate',volumeApproach:'balanced',
+        split:'upper_lower',count:4,minutes:90,barbellCap:2,automaticPairing:'none',strengthStyle:'top_backoff',
+        equipment:['barbell','bench','dumbbell'],musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
+        excludedExerciseIds:audit.excludedExerciseIds,phases:[{phase:'mixed_accumulation',weeks:4}],
+        anchors:[{dayId:'d1',exerciseId:'barbell_row',sets:3,role:'primary_strength'},{dayId:'d2',exerciseId:'rdl',sets:3,role:'primary_strength'}]};
+    const before=structuredClone(q),n=normalizeBuilderChoices(q);
+    assert.equal(n.status,'builder_ready');
+    // Source-only trial: pullup_bar is not yet enabled as an editable
+    // builder choice. Do not broaden existing default equipment.
+    const input={...n.input,equipment:[...GARAGE_GYM_EQUIPMENT],catalog:EXERCISES};
+    const r=planAutomaticCycle(input);
+    assert.deepEqual(q,before);assert.deepEqual(EXERCISES,catalogBefore);
+    const physical={actualCatalog:true,strictEquipment:true,hiddenApparatusExcluded:true,missingPullupRefused:true,tamperedPullupRefused:true,immutable:true,eligible:audit.eligibleIds.length};
+    console.log('GARAGE_GYM_PHYSICAL_AUDIT',JSON.stringify(physical));
+    if(r.status!=='cycle_constructed_for_review'){
+        console.log('GARAGE_GYM_CANONICAL_WITHHELD',JSON.stringify({actualConstruction:false,reason:r.reason,detail:r.detail?.reason??null,unmet:r.detail?.result?.evidence?.unmet??null}));
+        return;
+    }
+    const weeks=r.proposal.weeks,slots=weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises));
+    assert.equal(weeks.length,4);
+    for(const w of weeks){
+        assert.equal(w.audit.status,'pass');assert.deepEqual(w.sessions.map(d=>d.dayId),['d1','d2','d3','d4']);
+        assert.ok(w.audit.days.every(d=>d.seconds<=5400));
+        assert.ok(w.sessions.every(d=>d.exercises.length&&d.exercises.every(e=>garageGymMovementEligible(lookup.get(e.exerciseId))&&e.sets>=2)));
+        assert.deepEqual(w.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.role.endsWith('_strength')).map(e=>[d.dayId,e.exerciseId,e.sets,e.prescription.role])),
+            [['d1','barbell_row',3,'primary_strength'],['d2','rdl',3,'primary_strength']]);
+        assert.ok(w.sessions.slice(2).every(d=>d.exercises.every(e=>e.prescription.role.startsWith('hypertrophy_'))));
+    }
+    const pullupWeeks=weeks.map(w=>w.sessions.flatMap(d=>d.exercises).filter(e=>e.exerciseId==='pullup').reduce((n,e)=>n+e.sets,0));
+    const usesDumbbells=slots.some(e=>lookup.get(e.exerciseId).equipment.includes('dumbbell'));
+    const usesBench=slots.some(e=>lookup.get(e.exerciseId).equipment.includes('bench'));
+    if(!pullupWeeks.every(n=>n>=2)||!usesDumbbells||!usesBench){
+        console.log('GARAGE_GYM_CANONICAL_WITHHELD',JSON.stringify({actualConstruction:true,reason:'HOME_EQUIPMENT_INTENT_NOT_REALIZED',pullupWeeks,usesDumbbells,usesBench}));return;
+    }
+    console.log('GARAGE_GYM_CANONICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactPhysicalEquipment:true,exactAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,immutable:true,weeks:4,sessions:16,pullupWeeks,weeklySets:weeks.map(w=>w.audit.workingSets),maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
+});

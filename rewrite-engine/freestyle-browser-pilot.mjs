@@ -2442,7 +2442,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         // the first later hypertrophy session must use the completed exact
         // same-day, same-equipment receipts, never another day's similar lift.
         const secondHybridWeek=hybridPlan.weeks[1],hybridProgressDays=[];
-        for(const [index,expectedSession] of secondHybridWeek.sessions.slice(0,3).entries()){
+        for(const [index,expectedSession] of secondHybridWeek.sessions.entries()){
             elapsed+=86400000;
             unmount();store.close();await open();await session.select(hybridPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
             const before=await store.read(),sc=await session.read();
@@ -2505,9 +2505,11 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             hybridProgressDays.push({dayId:expectedSession.dayId,workingSets:receipts.reduce((n,r)=>n+r.sets.length,0),receiptCount:receipts.length,calibrations:calibrations.length,references,anchor:anchorId});
         }
         const hybridRepeated=await store.read();
-        check(hybridRepeated.finishedWorkouts.length===hybridExecuted.finishedWorkouts.length+3&&same(hybridRepeated.finishedWorkouts.slice(0,hybridExecuted.finishedWorkouts.length),hybridExecuted.finishedWorkouts)&&hybridExecuted.plans.filter(p=>p.id!==hybridPlan.id).every(p=>same(p,hybridRepeated.plans.find(q=>q.id===p.id))),'three further actual workouts and every other plan immutable');
+        check(hybridRepeated.finishedWorkouts.length===hybridExecuted.finishedWorkouts.length+5&&same(hybridRepeated.finishedWorkouts.slice(0,hybridExecuted.finishedWorkouts.length),hybridExecuted.finishedWorkouts)&&hybridExecuted.plans.filter(p=>p.id!==hybridPlan.id).every(p=>same(p,hybridRepeated.plans.find(q=>q.id===p.id))),'five further actual workouts and every other plan immutable');
         unmount();store.close();await open();mount();await idle();check(same(hybridRepeated,await store.read()),'actual repeat cold replay');
-        const hybridProgressionEvidence={actual:true,exactSameDay:true,exactPhysicalScope:true,knownReceipts:true,newSlotIsolation:true,earlyStrength:true,lateHypertrophy:true,priorActualDisclosure:true,priorPrescriptionDisclosure:true,canonicalMountedReview:true,readOnly:true,exactIssuance:true,actualCompletion:true,exactReceipts:true,immutablePredecessors:true,coldActiveReplay:true,coldReplay:true,workouts:3,days:hybridProgressDays};
+        const nextHybrid=await session.read();
+        check(hybridProgressDays.reduce((sum,day)=>sum+day.workingSets,0)===hybridTotals[1]&&nextHybrid.view.nextSession.weekId===hybridPlan.weeks[2].id&&nextHybrid.view.nextSession.session.dayId==='d1','complete second Hybrid week and exact next scheduled day');
+        const hybridProgressionEvidence={actual:true,exactSameDay:true,exactPhysicalScope:true,knownReceipts:true,newSlotIsolation:true,earlyStrength:true,lateHypertrophy:true,priorActualDisclosure:true,priorPrescriptionDisclosure:true,canonicalMountedReview:true,readOnly:true,exactIssuance:true,actualCompletion:true,exactReceipts:true,immutablePredecessors:true,coldActiveReplay:true,coldReplay:true,workouts:5,days:hybridProgressDays};
         // Source-audited four-day PHUL starter; mounted review, cancellation,
         // independent repeat, durable consent and strict reconstruction.
         await navigateTrainingPage(document,'Program');await idle();

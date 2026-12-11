@@ -171,8 +171,8 @@ try{
             console.log('M3E_HYBRID_STRENGTH_SIZE_EXECUTION',JSON.stringify(hybridExecution));
             const hybridProgression=result.hybridProgressionEvidence;
             for(const field of ['actual','exactSameDay','exactPhysicalScope','knownReceipts','newSlotIsolation','earlyStrength','lateHypertrophy','priorActualDisclosure','priorPrescriptionDisclosure','canonicalMountedReview','readOnly','exactIssuance','actualCompletion','exactReceipts','immutablePredecessors','coldActiveReplay','coldReplay'])assert.equal(hybridProgression?.[field],true,'hybrid progression '+field);
-            assert.equal(hybridProgression.workouts,3);assert.equal(hybridProgression.days.length,3);
-            assert.deepEqual(hybridProgression.days.map(d=>d.anchor),['barbell_bench','back_squat',null]);
+            assert.equal(hybridProgression.workouts,5);assert.equal(hybridProgression.days.length,5);
+            assert.deepEqual(hybridProgression.days.map(d=>d.anchor),['barbell_bench','back_squat',null,null,null]);
             assert.ok(hybridProgression.days.every(d=>d.references.length>0&&d.workingSets>0));
             console.log('M3E_HYBRID_STRENGTH_SIZE_PROGRESSION',JSON.stringify(hybridProgression));
             const phul=result.phulEvidence;

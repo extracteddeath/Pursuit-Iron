@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels,validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel} from './gym-registry.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {issueWorkout,reduceWorkout,workoutReceipts} from './session-runtime.mjs';
 const stock=(id,inventory)=>({id,label:id,inventory});
@@ -286,4 +286,40 @@ test('freestyle clocked CAS completion preserves plans, actual receipts and encr
     assert.equal(restore.proposal.after.finishedWorkouts,1);
     const damaged=structuredClone(w);damaged.finishedWorkouts[0].issuance.freestyle.inventory[0].inventory.increment=7;
     assert.equal((await createEncryptedWorkspaceBackup(damaged,password)).reason,'BACKUP_HISTORY_REVIEW_REQUIRED');
+});
+
+test('explicit bench angles are new immutable equipment scopes; unknown legacy setups and attachment identities are preserved',async()=>{
+    const original={revision:0,plans:[],history:[{id:'original',actual:40}],coachingReceipts:[{id:'existing'}]};
+    const g=gym('home'),m=g.movements.find(x=>x.exerciseId==='incline_smith');
+    m.variants.push({...variant('incline-30','smith',true,['none','default']),label:'Smith A',benchAngleDegrees:30},
+        {...variant('incline-45','smith'),label:'Smith A',benchAngleDegrees:45});
+    const request=await args(original,[g],'home','angle-create');
+    const w=(await applyGymRegistryUpdate(original,request)).workspace;
+    const baseline=structuredClone(w);
+    const q={exerciseId:'incline_smith',slotId:'press',gymId:'home'};
+    const a=reviewGymBinding(w,{...q,equipmentInstanceId:'incline-30'}),b=reviewGymBinding(w,{...q,equipmentInstanceId:'incline-45'});
+    assert.equal(a.status,'gym_binding_ready');assert.equal(b.status,'gym_binding_ready');
+    assert.deepEqual(a.binding.inventory,b.binding.inventory);assert.notEqual(a.binding.equipmentInstanceId,b.binding.equipmentInstanceId);
+    assert.notEqual(reviewGymBinding(w,{...q,equipmentInstanceId:'incline-30',attachmentId:'default'}).binding.attachmentId,a.binding.attachmentId);
+    const labels=id=>historyEquipmentLabels(w.gymRegistry,{...q,equipmentInstanceId:id,attachmentId:'none'});
+    assert.equal(labels('S').benchAngleDegrees,undefined);assert.equal(labels('incline-30').benchAngleDegrees,30);assert.equal(labels('incline-45').benchAngleDegrees,45);
+    assert.equal(equipmentSetupLabel(labels('incline-30')),'Smith A · Incline · 30°');
+    assert.equal(benchAngleLabel(0),'Flat · 0°');assert.equal(benchAngleLabel(-15),'Decline · 15°');
+    assert.equal(benchAngleLabel(undefined),'Bench angle not recorded');
+    assert.equal(attachmentDisplayLabel('none'),'No attachment');assert.notEqual(attachmentDisplayLabel('none'),attachmentDisplayLabel('default'));
+    assert.equal(attachmentDisplayLabel('my-cable:2026'),'my-cable:2026');
+    for(const angle of [-31,91,30.5,'30',null,NaN])assert.equal(validBenchAngle(angle),false);
+    const edit={operationId:'angle-edit',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,defaultGymId:'home'};
+    for(const [id,angle] of [['incline-30',45],['incline-30',undefined],['S',30]]){
+        const gyms=structuredClone(w.gymRegistry.gyms),v=gyms[0].movements.find(x=>x.exerciseId==='incline_smith').variants.find(x=>x.id===id);
+        if(angle===undefined)delete v.benchAngleDegrees;else v.benchAngleDegrees=angle;
+        assert.equal((await reviewGymRegistryUpdate(w,{...edit,gyms})).reason,'HISTORICAL_EQUIPMENT_IDENTITY_REQUIRED');
+    }
+    const invalid=structuredClone(w.gymRegistry.gyms);invalid[0].movements[1].variants.push({...variant('invalid','smith'),benchAngleDegrees:91});
+    assert.equal((await reviewGymRegistryUpdate(w,{...edit,gyms:invalid})).reason,'INVALID_GYM_CONFIGURATION');
+    const gyms=structuredClone(w.gymRegistry.gyms);gyms[0].movements[1].variants.push({...variant('incline-60','smith'),label:'Smith A',benchAngleDegrees:60});
+    const next=(await applyGymRegistryUpdate(w,await args(w,gyms,'home','angle-add'))).workspace;
+    assert.equal(readGymRegistry(JSON.parse(JSON.stringify(next))).registry.gyms[0].movements[1].variants.at(-1).benchAngleDegrees,60);
+    assert.deepEqual(next.history,original.history);assert.deepEqual(next.coachingReceipts,original.coachingReceipts);assert.deepEqual(w,baseline);
+    console.log('M3E_REGISTERED_SETUP_ANGLE',JSON.stringify({actualRegistry:true,independentScopes:true,sameStock:true,legacyUnspecified:true,immutableAngle:true,invalidRefused:true,attachmentIdentity:true,roundTrip:true,historyUnchanged:true}));
 });

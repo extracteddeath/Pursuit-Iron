@@ -1924,8 +1924,14 @@ test('read-only continuous source rehearsal preserves round, queued settings and
         const known=floorGluteBridgeDefinition(),definition=actualCanonical.find(e=>e.id===known.id);
         if(archiveExport){
             assert.equal(definition,undefined,'baseline catalog must not contain the candidate');
+            assert.equal(await verifyLibraryStageArchive(materialized),true);
+            assert.equal(await verifyLibraryMaterialization(materialized),true);
             await writeFile(archiveExport,JSON.stringify({workspace:materialized,source:raw,translation:translated.proposal,
                 catalogFingerprint:await fingerprint(actualCanonical)}));
+            if(process.env.PURSUIT_CATALOG_REVISION_EXPORT_ONLY==='1'){
+                console.log('M3E_CATALOG_REVISION_BASELINE_EXPORTED',JSON.stringify({actualArchive:true,actualMaterialization:true,sourceBytes:true}));
+                return;
+            }
         }
         if(archiveImport){
             assert.deepEqual(definition,known,'expanded checkout uses the exact new canonical definition');
@@ -1945,6 +1951,7 @@ test('read-only continuous source rehearsal preserves round, queued settings and
             // operate on the baseline's materialized workspace, not a copy
             // freshly constructed by the expanded catalog.
             materialized=structuredClone(previous.workspace);
+            if(process.env.PURSUIT_CATALOG_REVISION_REPLAY_ONLY==='1')return;
         }
     }
     const actual=await completeDetachedSourceRound(materialized,startDate,'auto-coach-queue',db),completed=actual.workspace;

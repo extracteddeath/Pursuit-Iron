@@ -24,11 +24,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Baseline archived source and actual queued round
+      - name: Export verified baseline archived source and materialized workspace
         shell: bash
         run: |
           set -o pipefail
-          PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-baseline.log"
+          PURSUIT_CATALOG_REVISION_EXPORT_ONLY=1 PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-baseline.log"
+          grep -E 'M3E_CATALOG_REVISION_BASELINE_EXPORTED' "$RUNNER_TEMP/catalog-baseline.log"
       - name: Expand candidate catalog in disposable checkout only
         shell: bash
         run: |
@@ -56,6 +57,50 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: m3e-catalog-revision-rehearsal
+          path: |
+            ${{ runner.temp }}/catalog-baseline.log
+            ${{ runner.temp }}/catalog-expanded.log
+          if-no-files-found: error
+  detached-cold-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Export verified baseline archived source and materialized workspace
+        shell: bash
+        run: |
+          set -o pipefail
+          PURSUIT_CATALOG_REVISION_EXPORT_ONLY=1 PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-baseline.log"
+          grep -E 'M3E_CATALOG_REVISION_BASELINE_EXPORTED' "$RUNNER_TEMP/catalog-baseline.log"
+      - name: Expand candidate catalog in disposable checkout only
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/catalog-expanded" HEAD
+          cd "$RUNNER_TEMP/catalog-expanded"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {floorGluteBridgeDefinition} from './rewrite-engine/catalog-revision.mjs';
+          const path='modules/next-engine/exercise-db.js';
+          const old=fs.readFileSync(path,'utf8'),needle='export const EXERCISES = [...builtinById.values()];';
+          if(old.split(needle).length!==2)throw Error('unexpected canonical catalog export');
+          const addition=JSON.stringify(floorGluteBridgeDefinition());
+          fs.writeFileSync(path,old.replace(needle,'export const EXERCISES = [...builtinById.values(), '+addition+'];'));
+          NODE
+      - name: Cold verification of exact baseline archive using expanded runtime fixture
+        shell: bash
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/catalog-expanded"
+          PURSUIT_CATALOG_REVISION_REPLAY_ONLY=1 PURSUIT_CATALOG_REVISION_ARCHIVE_IMPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-expanded.log"
+          grep -E 'M3E_CATALOG_REVISION_ARCHIVE_REPLAY' "$RUNNER_TEMP/catalog-expanded.log"
+      - name: Retain synthetic audit logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-catalog-revision-cold-archive
           path: |
             ${{ runner.temp }}/catalog-baseline.log
             ${{ runner.temp }}/catalog-expanded.log
@@ -89,6 +134,8 @@ jobs:
           cd "$RUNNER_TEMP/catalog-expanded"
           PURSUIT_EXPANDED_CATALOG_REHEARSAL=1 node --test rewrite-engine/bodyweight-bands-rehearsal.test.mjs | tee "$RUNNER_TEMP/catalog-bands-execution.log"
           grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_EXECUTION' "$RUNNER_TEMP/catalog-bands-execution.log"
+          grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_PROGRESSION' "$RUNNER_TEMP/catalog-bands-execution.log"
+          grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_FULL_CYCLE' "$RUNNER_TEMP/catalog-bands-execution.log"
       - name: Retain mixed execution audit log
         if: always()
         uses: actions/upload-artifact@v4

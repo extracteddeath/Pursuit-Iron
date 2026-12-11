@@ -844,6 +844,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
     const method=exercise.legacyAdvancedIssuance?.context.method??exercise.progressionContext?.method;
     const exerciseName=EXERCISES.find(e=>e.id===exercise.identity.exerciseId)?.name??label(exercise.identity.exerciseId);
     const decisionText={PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD:'Keep the verified weight; follow the new prescription.',
+        CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD:'The set or rep prescription changed. Keep the verified weight while following the new targets.',
         POSITIONAL_DOUBLE_PROGRESSION:'Review progression for each working set.',
         HOLD_VERIFIED_LOAD:'Keep the verified weight.',
         EQUIPMENT_MAXIMUM_REACHED:'No heavier registered weight; keep the verified weight.',

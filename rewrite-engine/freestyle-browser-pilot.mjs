@@ -2151,6 +2151,7 @@ export async function runFreestyleBrowserPilot(){
                 const block=details.querySelector('[data-performance-reference]');
                 const nodes=[...(block?.querySelectorAll('[data-performance-reference-position]')??[])];
                 check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+' lb × '+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason');
+                if(source.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')check(details.querySelector('[data-issuance-reason]').textContent==='Load decision: The set or rep prescription changed. Keep the verified weight while following the new targets.','plain-language changed prescription retains canonical reason');
                 if(source.slotId!==selected.slotId)details.open=false;
             }
             host.querySelector('[data-prescription-explanation="'+selected.slotId+'"]').scrollIntoView({block:'start',behavior:'instant'});
@@ -2371,6 +2372,7 @@ export async function runFreestyleBrowserPilot(){
                 const block=details.querySelector('[data-performance-reference]');
                 const nodes=[...(block?.querySelectorAll('[data-performance-reference-position]')??[])];
                 check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+' lb × '+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason');
+                if(source.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')check(details.querySelector('[data-issuance-reason]').textContent==='Load decision: The set or rep prescription changed. Keep the verified weight while following the new targets.','plain-language changed prescription retains canonical reason');
                 if(source.slotId!==selected.slotId)details.open=false;
             }
             host.querySelector('[data-prescription-explanation="'+selected.slotId+'"]').scrollIntoView({block:'start',behavior:'instant'});

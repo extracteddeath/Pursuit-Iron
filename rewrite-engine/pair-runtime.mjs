@@ -8,13 +8,14 @@ const bad=reason=>({status:'groups_unresolved',reason});
 // Freestyle has no measured active duration. A fixed 30s planning
 // estimate is used ONLY to review feasibility; groupRestTimer uses actual
 // completion times and each original rest requirement. No time credit is
-// granted to a scheduled program. Only canonical registered-stock slots.
+// granted to a scheduled program. Canonical initial slots only; local stock
+// must already be validated by the Freestyle issuance/replay authority.
 export function freestyleSupersetSchedule(exercises,rows,inventory,optionIds){
     if(!Array.isArray(optionIds)||optionIds.length!==2||optionIds[0]===optionIds[1])return null;
     const members=optionIds.map(id=>exercises.find(e=>e.identity.slotId===id));
     if(members.some(e=>!e||e.customCatalog||e.role!=='hypertrophy_isolation')||
         members[0].identity.equipmentInstanceId===members[1].identity.equipmentInstanceId||
-        optionIds.some(id=>{const i=inventory.find(x=>x.slotId===id);return !i||i.manualStock;}))return null;
+        optionIds.some(id=>{const i=inventory.find(x=>x.slotId===id);return !i||i.manualStock&&(i.inventory?.kind!=='exact'||!Array.isArray(i.inventory.loads)||!i.inventory.loads.length);}))return null;
     const [ar,br]=optionIds.map(id=>rows.filter(r=>r.identity.slotId===id));
     if(ar.length<2||ar.length!==br.length||[ar,br].some(rs=>rs.some(r=>r.kind!=='working'||r.manualSupplementalSet||
         r.target.owner!=='manual'||r.target.restSeconds!==rs[0].issuedTarget.restSeconds||

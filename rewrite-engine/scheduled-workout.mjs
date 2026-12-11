@@ -190,7 +190,6 @@ function recompileFreestyleRoutineStock(workspace,routineId,confirmations){
     if(registry.status!=='freestyle_routines_ready')return registry;
     const routine=registry.routines.find(r=>r.routineId===routineId);
     if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
-    if(routine.executionGroups?.some(g=>g.kind==='superset'))return fail('SUPERSET_RECONFIRMATION_REQUIRES_REGISTERED_STOCK');
     if(!Array.isArray(confirmations)||!confirmations.length||confirmations.length>30||
         confirmations.some(c=>!c||Object.keys(c).sort().join(',')!=='manualInventory,slotId'||!key(c.slotId)||!routine.choices.some(q=>q.slotId===c.slotId))||
         new Set(confirmations.map(c=>c.slotId)).size!==confirmations.length)return fail('EXACT_ROUTINE_STOCK_CONFIRMATION_REQUIRED');
@@ -358,7 +357,7 @@ export function reviewFreestyleRoutine(snapshot,name){
         const [ar,br]=g.optionIds.map(id=>rows.filter(r=>r.identity.slotId===id));
         const expected=g.kind==='superset'?ar.flatMap((r,j)=>[r.id,br[j]?.id]):rows.map(r=>r.id);
         if(i<0||choices[i+1]?.slotId!==g.optionIds[1]||rows.some(r=>r.kind==='working'&&(r.status!=='performed'||r.manualSupplementalSet))||
-            (g.kind==='superset'&&(ar.length!==br.length||rows.some(r=>r.kind!=='working')||g.optionIds.some(id=>freestyleStockForSlot(snapshot,id)?.manualStock)))||
+            (g.kind==='superset'&&(ar.length!==br.length||rows.some(r=>r.kind!=='working')))||
             JSON.stringify(g.rowIds)!==JSON.stringify(expected))
             return fail('PAIRED_ROUTINE_COMPLETE_SOURCE_REQUIRED');
         executionGroups.push({id:g.id,kind:g.kind,optionIds:[...g.optionIds],schedule:structuredClone(g.schedule)});

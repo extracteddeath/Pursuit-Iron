@@ -95,7 +95,7 @@ export function validFreestyleIssuance(input){
     }
     if(paired&&(empty||reconfirmed&&(paired.routineId!==reconfirmed.routineId||paired.saveOperationId!==reconfirmed.saveOperationId||paired.workspaceRevision!==reconfirmed.workspaceRevision)||progression&&(paired.routineId!==progression.routineId||paired.saveOperationId!==progression.saveOperationId||paired.workspaceRevision!==progression.workspaceRevision)||Object.keys(paired).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||
         paired.accepted!==true||paired.policyVersion!=='freestyle-paired-routine-v1'||!key(paired.routineId)||!key(paired.saveOperationId)||!int(paired.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)||
-        !Array.isArray(input.executionGroups)||!int(input.executionGroups.length,1,15)||input.executionGroups.some(g=>!g||Object.keys(g).sort().join(',')!=='id,kind,optionIds,schedule'||!['ordered_sequence','superset'].includes(g.kind)||(g.kind==='ordered_sequence'?g.schedule!==null:!g.schedule||!!reconfirmed))))return false;
+        !Array.isArray(input.executionGroups)||!int(input.executionGroups.length,1,15)||input.executionGroups.some(g=>!g||Object.keys(g).sort().join(',')!=='id,kind,optionIds,schedule'||!['ordered_sequence','superset'].includes(g.kind)||(g.kind==='ordered_sequence'?g.schedule!==null:!g.schedule))))return false;
     if(reconfirmed&&(!f.inventory.some(x=>x.manualStock)||empty||progression||Object.keys(reconfirmed).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||
         reconfirmed.accepted!==true||reconfirmed.policyVersion!=='freestyle-reconfirmed-routine-v1'||!key(reconfirmed.routineId)||!key(reconfirmed.saveOperationId)||!int(reconfirmed.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)))return false;
     if(progression){
@@ -460,8 +460,9 @@ export function reviewLiveSequence(state,q,catalog){
     const i=order.before.indexOf(q.slotId),optionIds=order.before.slice(i,i+2);
     if(q.action==='add_superset'){
         if(state.issuance.freestyle){
+            if(!validFreestyleIssuance(state.issuance))return refuse('INVALID_FREESTYLE_ISSUANCE');
             const schedule=freestyleSupersetSchedule(state.issuance.exercises,state.rows,state.issuance.freestyle.inventory,optionIds);
-            if(!schedule)return refuse('FREESTYLE_SUPERSET_REQUIRES_COMPATIBLE_EQUAL_REGISTERED_SETS');
+            if(!schedule)return refuse('FREESTYLE_SUPERSET_REQUIRES_COMPATIBLE_EQUAL_VERIFIED_SETS');
             const [ar,br]=optionIds.map(id=>state.rows.filter(r=>r.identity.slotId===id));
             return {status:'live_sequence_review',action:'add_superset',kind:'superset',optionIds,rowIds:ar.flatMap((r,i)=>[r.id,br[i].id]),schedule};
         }

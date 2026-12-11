@@ -1185,6 +1185,12 @@ function startWorkout(workspace,request,shadow){
                 actualSets:[...fixedSource.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))}:null;
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
             ...(fixedStockReference?{fixedStockReference}:performanceReference?{performanceReference}:{}),
+            // Replay-checked receipt from the same exact physical scope. The
+            // progression authority distinguishes actuals from issued omissions.
+            ...(reviewed.reason==='HOLD_AFTER_TIME_LIMITED_EXPOSURE'&&reviewed.evidence?.heldBridgePositions?.length?
+                {shortBridgeReference:{receiptId:reviewed.referenceId,
+                    observedPositions:[...reviewed.evidence.observedPositions],omittedPositions:[...reviewed.evidence.omittedPositions],
+                    heldBridgePositions:[...reviewed.evidence.heldBridgePositions]}}:{}),
             // The positional authority already evaluated each exact set.
             // Expose its decisions without reinterpreting or transferring load.
             ...(reviewed.reason==='POSITIONAL_DOUBLE_PROGRESSION'&&Array.isArray(reviewed.evidence)&&reviewed.evidence.length===e.sets?

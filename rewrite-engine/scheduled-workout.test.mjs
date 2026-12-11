@@ -204,6 +204,69 @@ test('shortened issuance preserves full plan, records explicit omissions and res
     assert.equal(next.reviews.find(r=>r.slotId==='upper:pushdown').reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
 });
 
+
+test('scheduled short-session flexible bridge retains exact reviewed dose through a third full week',()=>{
+    const {w,catalog}=busyPlan(),plan=w.plans[0];
+    plan.preferences.includeWarmups=false;
+    const third=structuredClone(plan.weeks[1]);third.id='p:week:3';third.absoluteWeek=3;third.weekInBlock=3;
+    plan.weeks.push(third);plan.calendar=initializeCalendar(plan,{}).calendar;
+    const slot='upper:pushdown';
+    for(const wk of plan.weeks)wk.sessions[0].exercises.find(e=>e.slotId===slot).prescription.repFlex=
+        {policyVersion:'coarse-load-bridge-v1',min:6,max:15};
+    const issue=(state,date,id,short=false)=>{
+        const req=startReq(state,date,id);
+        const b=req.equipment.find(e=>e.slotId===slot);
+        if(b){b.inventory={kind:'exact',unit:'lb',loads:[20,25,30]};b.calibrationLoad=25;}
+        if(short){const p=state.plans[0],next=calendarToday(p,date).next,week=p.weeks.find(x=>x.id===next.weekId);
+            const session=week.sessions.find(x=>x.dayId===next.dayId);
+            const review=reviewShortSession({session,catalog,focus:p.preferences.focus,maximumMinutes:30});
+            assert.deepEqual(review.selections.map(x=>x.selectedSets),[3,4,2]);
+            req.shortSession={catalog,maximumMinutes:30,accepted:true,review};
+        }
+        const result=startScheduledWorkout(state,req);
+        assert.equal(result.status,'training_ready',JSON.stringify(result));return result;
+    };
+    const finish=(state,initial=false)=>{
+        for(const row of state.activeWorkout.rows.filter(r=>r.status==='pending')){
+            const target=row.issuedTarget,reps=initial&&row.identity.slotId===slot?15:target.reps;
+            const result=applyScheduledWorkoutEvent(state,event(state,'complete',{rowId:row.id,
+                actual:{load:target.load,reps,rir:target.rir,unit:target.unit}}));
+            assert.equal(result.status,'training_ready',JSON.stringify(result));state=result.workspace;
+        }
+        const result=applyScheduledWorkoutEvent(state,event(state,'finish'));
+        assert.equal(result.status,'training_ready',JSON.stringify(result));return result.workspace;
+    };
+    const initial=structuredClone(w);
+    let state=finish(issue(w,'2026-12-01','bridge-first').workspace,true);
+    state=finish(issue(state,'2026-12-03','bridge-first-lower').workspace);
+    const prior=structuredClone(state),short=issue(state,'2026-12-08','bridge-short',true);
+    const shortRows=short.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working');
+    assert.equal(shortRows.length,4);
+    assert.ok(shortRows.every(r=>r.issuedTarget.load===30&&r.issuedTarget.reps===7&&r.issuedTarget.repBridge.kind==='enter_below_range'));
+    assert.deepEqual(shortRows.map(r=>r.status),['pending','pending','skipped','skipped']);
+    state=finish(short.workspace);
+    const receipt=state.coachingReceipts.find(r=>r.workoutId==='bridge-short'&&r.identity.slotId===slot);
+    assert.equal(receipt.shortened,true);assert.deepEqual(receipt.sets.slice(2),[3,4].map(position=>({
+        position,status:'skipped',omissionReason:'TIME_LIMIT',issuedLoad:30,issuedReps:7})));
+    assert.deepEqual(state.finishedWorkouts.slice(0,2),prior.finishedWorkouts);
+    state=finish(issue(state,'2026-12-10','bridge-second-lower').workspace);
+    const saved=structuredClone(state),full=issue(state,'2026-12-15','bridge-full');
+    const rows=full.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working');
+    assert.equal(rows.length,4);assert.ok(rows.every(r=>r.status==='pending'&&r.issuedTarget.load===30&&r.issuedTarget.reps===7&&r.issuedTarget.repBridge));
+    const decision=full.reviews.find(r=>r.slotId===slot);
+    assert.equal(decision.reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
+    assert.deepEqual(decision.shortBridgeReference,{receiptId:receipt.receiptId,observedPositions:[1,2],omittedPositions:[3,4],heldBridgePositions:[1,2,3,4]});
+    assert.equal(decision.performanceReference,undefined);
+    assert.deepEqual(restoreWorkout(full.workspace.activeWorkout).state,full.workspace.activeWorkout);
+    const final=finish(full.workspace);
+    assert.deepEqual(final.finishedWorkouts.slice(0,4),saved.finishedWorkouts);
+    assert.deepEqual(final.coachingReceipts.slice(0,saved.coachingReceipts.length),saved.coachingReceipts);
+    assert.deepEqual(state,saved);assert.deepEqual(w,initial);
+    assert.deepEqual(final.plans[0].weeks.map(w=>w.sessions),initial.plans[0].weeks.map(w=>w.sessions));
+    console.log('M3E_SCHEDULED_SHORT_REP_BRIDGE',JSON.stringify({actual:true,earnedBridge:true,shortenedActualSets:2,omittedSets:2,fullWorkingSets:4,load:30,reps:7,
+        exactReview:true,noFabricatedPerformance:true,coldReplay:true,immutableReceipts:true,immutablePrescriptions:true,completedWorkouts:5}));
+});
+
 test('equipment-rounded warmup ramp never reaches work weight, duplicates a stock step, or uses a later heavier target',()=>{
     const stock={kind:'barbell',unit:'lb',barWeight:45,platePairs:[{weight:2.5,pairs:1},
         {weight:5,pairs:1},{weight:10,pairs:2},{weight:25,pairs:1},{weight:45,pairs:2}]};

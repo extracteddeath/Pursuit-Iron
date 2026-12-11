@@ -1775,15 +1775,34 @@ export async function runFreestyleBrowserPilot(){
             check(repeatReviews.every(r=>priorBySlot.get(r.slotId)?.receiptId===r.referenceId),'each reference points to actual same-slot fixed-stock receipt');
             let repeatedSlot=null,repeatProof=null;
             if(step===3){
-                const selected=reviewed.issuance.exercises.find(e=>e.progressionContext?.method==='dynamic'&&
-                    repeatReviews.some(r=>r.slotId===e.identity.slotId&&r.positionDecisions?.length===e.progressionContext.sets)&&
-                    same(priorBySlot.get(e.identity.slotId)?.progressionContext,e.progressionContext));
-                check(selected,'actual repeated positional source in second week');
+                // A fixed-weight starter may use ordinary double progression rather
+                // than dynamic positional loading, and the canonical weekly effort
+                // prescription may change. Test the actual saved method and context;
+                // never force a different method just to obtain positional evidence.
+                const selected=reviewed.issuance.exercises.find(e=>{
+                    const c=e.progressionContext,prior=priorBySlot.get(e.identity.slotId);
+                    return c&&['double','dynamic','linear'].includes(c.method)&&prior?.workoutId===scheduledId&&
+                        prior.progressionContext?.method===c.method&&prior.sets.length===c.sets&&
+                        repeatReviews.some(r=>r.slotId===e.identity.slotId&&r.referenceId===prior.receiptId);
+                });
+                check(selected,'actual repeated fixed-stock source in second week '+JSON.stringify(reviewed.issuance.exercises.map(e=>({slot:e.identity.slotId,context:e.progressionContext,prior:priorBySlot.get(e.identity.slotId)?.progressionContext,review:repeatReviews.find(r=>r.slotId===e.identity.slotId)}))).slice(0,9000));
                 repeatedSlot=selected.identity.slotId;
-                const prior=priorBySlot.get(repeatedSlot),decision=repeatReviews.find(r=>r.slotId===repeatedSlot);
+                const prior=priorBySlot.get(repeatedSlot),decision=repeatReviews.find(r=>r.slotId===repeatedSlot),ctx=selected.progressionContext;
                 const priorRows=prior.sets,issued=reviewed.rows.filter(r=>r.identity.slotId===repeatedSlot&&r.kind==='working');
-                check(prior.workoutId===scheduledId&&priorRows.every((r,i)=>issued[i].target.load===r.load&&issued[i].target.reps===r.reps&&decision.positionDecisions[i].observedReps===r.reps&&decision.positionDecisions[i].observedLoad===20),'actual rep progression on same scope, without extra calibration');
-                repeatProof={slotId:repeatedSlot,priorReps:priorRows.map(r=>r.reps),issuedReps:issued.map(r=>r.target.reps),priorReceiptId:prior.receiptId};
+                const {reviewProgression}=await import('./double-progression.mjs');
+                const canonical=reviewProgression({identity:selected.identity,prescription:ctx,progressionContext:ctx,loadingMode:'external_load',
+                    asOf:reviewed.issuance.issuedAt,inventory:{kind:'exact',unit:'lb',loads:[20]},history:beforeRound.coachingReceipts});
+                check(canonical.status==='progression_review'&&canonical.referenceId===prior.receiptId&&canonical.reason===decision.reason&&
+                    canonical.targets.length===issued.length&&issued.every((r,i)=>r.target.load===20&&r.target.load===canonical.targets[i].load&&
+                        r.target.reps===canonical.targets[i].reps&&r.target.rir===canonical.targets[i].rir)&&
+                    priorRows.every(r=>r.status==='performed'&&r.load===20),'actual same-scope canonical rep continuity without recalibration '+JSON.stringify({decision,canonical,priorContext:prior.progressionContext,ctx}));
+                if(same(prior.progressionContext,ctx)){
+                    check(issued.every((r,i)=>r.target.reps===Math.max(ctx.reps[0],Math.min(ctx.reps[1],priorRows[i].reps+(priorRows[i].rir>ctx.rir?1:0)))),'exact unchanged-context rep continuity');
+                    if(ctx.method==='dynamic')check(decision.positionDecisions?.length===issued.length&&decision.positionDecisions.every((d,i)=>d.observedLoad===20&&d.observedReps===priorRows[i].reps),'exact positional observations');
+                }else{
+                    check(decision.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&issued.every(r=>r.target.reps===ctx.reps[0]&&r.target.rir===ctx.rir),'changed weekly prescription conservatively holds fixed load and exact new effort');
+                }
+                repeatProof={slotId:repeatedSlot,method:ctx.method,decision:decision.reason,previousContext:prior.progressionContext,currentContext:ctx,priorReps:priorRows.map(r=>r.reps),issuedReps:issued.map(r=>r.target.reps),priorReceiptId:prior.receiptId};
                 // Re-enter exact mounted Home path independently. No direct
                 // preview is used as a substitute for the actual UI review.
                 (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'second week mounted review')).click();
@@ -1793,8 +1812,11 @@ export async function runFreestyleBrowserPilot(){
                 form.requestSubmit();
                 const actualStart=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'second week actual mounted issuance');await idle();
                 const explanation=host.querySelector('[data-prescription-explanation="'+repeatedSlot+'"]');explanation.open=true;
-                const positionNodes=[...explanation.querySelectorAll('[data-position-decision]')];
-                check(positionNodes.length===issued.length&&positionNodes.every((n,i)=>n.dataset.positionReason===decision.positionDecisions[i].reason&&n.textContent.includes('Previous: 20 lb × '+priorRows[i].reps)),'actual positional decisions and prior evidence visible');
+                check(explanation.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===decision.reason&&explanation.textContent.includes('recorded performance exposure'),'actual mounted canonical decision and recorded source visible');
+                if(decision.positionDecisions?.length){
+                    const positionNodes=[...explanation.querySelectorAll('[data-position-decision]')];
+                    check(positionNodes.length===issued.length&&positionNodes.every((n,i)=>n.dataset.positionReason===decision.positionDecisions[i].reason&&n.textContent.includes('Previous: 20 lb × '+priorRows[i].reps)),'actual positional decisions and prior evidence visible');
+                }
                 explanation.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-one-pair-repeat-progression');
                 check(same(beforeRound,await store.read()),'second week mounted read-only review');actualStart.click();
             }else{
@@ -1821,7 +1843,7 @@ export async function runFreestyleBrowserPilot(){
                 const {reviewProgression}=await import('./double-progression.mjs');
                 const ceiling=reviewProgression({identity:receipt.identity,prescription:ctx,progressionContext:ctx,loadingMode:'external_load',asOf:receipt.completedAt+1,
                     inventory:{kind:'exact',unit:'lb',loads:[20]},history:round.coachingReceipts});
-                check(ceiling.status==='progression_review'&&ceiling.referenceId===receipt.receiptId&&ceiling.targets.every(r=>r.load===20&&r.reps===ctx.reps[1])&&ceiling.evidence.every(d=>d.reason==='EQUIPMENT_MAXIMUM_REACHED'),'actual upper-range receipt holds fixed maximum without inventing stock '+JSON.stringify(ceiling));
+                check(ceiling.status==='progression_review'&&ceiling.referenceId===receipt.receiptId&&ceiling.targets.every(r=>r.load===20&&r.reps===ctx.reps[1])&&(ctx.method==='dynamic'?ceiling.evidence?.length===ctx.sets&&ceiling.evidence.every(d=>d.reason==='EQUIPMENT_MAXIMUM_REACHED'):ceiling.reason==='EQUIPMENT_MAXIMUM_REACHED'),'actual upper-range receipt holds fixed maximum without inventing stock '+JSON.stringify(ceiling));
                 repeatProof={...repeatProof,maximumReps:ctx.reps[1],maximumRows:ceiling.targets.length,latestReceiptId:receipt.receiptId};
             }
             roundResults.push({week:expectedWeek,day:expectedDay,sets:receipts.reduce((n,r)=>n+r.sets.length,0),receiptCount:receipts.length,repeatProof});

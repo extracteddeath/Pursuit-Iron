@@ -1,5 +1,5 @@
 import {validEquipmentReceiptPartition,outsideEquipmentPosition} from './mixed-equipment-receipts.mjs';
-import {validRepFlex,bridgeLoad,acceptedBelowRange,rebuildBridge} from './rep-flex.mjs';
+import {validRepFlex,bridgeLoad,acceptedBelowRange,rebuildBridge,validIssuedBridge} from './rep-flex.mjs';
 import {reviewPhaseLoadContinuity} from './phase-load-continuity.mjs';
 import {availableIncrease,availableDecrease,nonComparable} from './load-transition.mjs';
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
@@ -144,16 +144,37 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
             if(!actual&&row?.omissionReason!=='TIME_LIMIT')return refused('SHORT_EXPOSURE_REVIEW_REQUIRED',h.receiptId);
             const load=loadHundredths(actual?row.load:row.issuedLoad);
             if(load===null||!inventory.loads.includes(load))return refused('SHORT_EXPOSURE_LOAD_UNAVAILABLE',h.receiptId);
+            // Preserve reviewed out-of-range intent during a shortened visit.
+            // Omitted rows carry issuedLoad/issuedReps, not actual performance.
+            // Reconstitute only the bounded target under the exact typed policy;
+            // do not add fields to historical receipts or grant a new increment.
+            let reps=actual?clamp(row.reps,minReps,maxReps):minReps,repBridge;
+            const issued=actual?row.issuedBridge?.reps:row.issuedReps;
+            if(issued!==undefined&&(issued<minReps||issued>maxReps)){
+                if(!h.progressionContext||!request.progressionContext)
+                    return refused('SHORT_EXPOSURE_BRIDGE_REVIEW_REQUIRED',{position:i,receiptId:h.receiptId});
+                const bridge=actual?row.issuedBridge:{
+                    load,reps:issued,kind:issued<minReps?'rebuild_into_range':'build_above_range',
+                    nominalReps:[...p.reps],min:p.repFlex?.min,max:p.repFlex?.max,policyVersion:p.repFlex?.policyVersion};
+                if(!validIssuedBridge(bridge,flexPolicy,load/100,issued)||
+                    (actual&&(row.reps<issued||row.rir===null||row.rir<p.rir)))
+                    return refused('SHORT_EXPOSURE_BRIDGE_REVIEW_REQUIRED',{position:i,receiptId:h.receiptId});
+                reps=issued;repBridge=structuredClone(bridge);
+            }
             held.push({position:i,load:load/100,unit:inventory.unit,
-                reps:actual?clamp(row.reps,minReps,maxReps):minReps,rir:p.rir});
+                reps,rir:p.rir,...(repBridge?{repBridge}:{})});
         }
         if(p.method!=='dynamic'&&new Set(held.map(t=>t.load)).size!==1)
             return refused('SHORT_EXPOSURE_MIXED_LOAD_REVIEW_REQUIRED',h.receiptId);
         if(p.method==='e1rm')return refused('SHORT_EXPOSURE_STRENGTH_REVIEW_REQUIRED',h.receiptId);
-        if(p.method==='ladder'){const rung=Math.min(...held.map(t=>t.reps));held.forEach(t=>t.reps=rung);}
+        if(p.method==='ladder'){
+            const weakest=held.reduce((a,b)=>a.reps<=b.reps?a:b);
+            held.forEach(t=>{t.reps=weakest.reps;if(weakest.repBridge)t.repBridge=structuredClone(weakest.repBridge);else delete t.repBridge;});
+        }
         return {...review('HOLD_AFTER_TIME_LIMITED_EXPOSURE',held,h.receiptId),
             evidence:{observedPositions:performed.map(r=>r.position),
-                omittedPositions:[...positions.values()].filter(r=>r.status==='skipped').map(r=>r.position)}};
+                omittedPositions:[...positions.values()].filter(r=>r.status==='skipped').map(r=>r.position),
+                ...(held.some(t=>t.repBridge)?{heldBridgePositions:held.filter(t=>t.repBridge).map(t=>t.position)}:{})}};
     }
     if(!performed.length)return refused('NO_PERFORMED_WORK');
     if(p.method==='dynamic')return reviewPositional(request,h,positions,inventory);

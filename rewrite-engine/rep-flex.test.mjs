@@ -105,3 +105,49 @@ test('coach recognizes an authorized below-range bridge as planned work rather t
     receipts.forEach(r=>r.sets.forEach(s=>delete s.issuedBridge));
     assert.equal(assessContinuousCoaching({plan,receipts,asOf:3000}).state,'recovery_review');
 });
+
+test('shortened exposure preserves exact reviewed flexible targets without inventing performed work',()=>{
+    for(const method of ['double','dynamic','ladder']){
+        const r=make(25,15,[20,25,30],method),proposal=reviewProgression(r);
+        assert.ok(proposal.targets.every(t=>t.load===30&&t.reps===7&&t.repBridge));
+        const input={workoutId:'short-bridge-'+method,planRevision:'p1',issuedAt:1000,
+            exercises:[{identity,unit:'lb',progressionContext:r.progressionContext,
+                targets:proposal.targets.map(t=>({...t,kind:'working',owner:'prescription',restSeconds:90}))}],
+            shortSession:{status:'short_session_review',policyVersion:'short-session-v1',
+                selections:[{slotId:identity.slotId,plannedSets:3,selectedSets:2,reason:'ordinary'}],omittedSets:1}};
+        let issued=issueWorkout(input);assert.equal(issued.status,'session_ready',JSON.stringify(issued));let state=issued.state;
+        for(const row of state.rows.filter(x=>x.status==='pending')){
+            const target=row.issuedTarget;
+            const result=reduceWorkout(state,{id:'e'+state.revision,type:'complete',workoutId:state.workoutId,expectedRevision:state.revision,
+                at:state.lastEventAt+100,rowId:row.id,actual:{load:target.load,reps:target.reps,rir:target.rir,unit:'lb'}});
+            assert.equal(result.status,'session_ready',JSON.stringify(result));state=result.state;
+        }
+        state=reduceWorkout(state,{id:'finish',type:'finish',workoutId:state.workoutId,expectedRevision:state.revision,at:state.lastEventAt+100}).state;
+        assert.deepEqual(restoreWorkout(state).state,state);
+        const receipt=workoutReceipts(state).receipts[0];assert.equal(receipt.shortened,true);
+        assert.deepEqual(receipt.sets[2],{position:3,status:'skipped',omissionReason:'TIME_LIMIT',issuedLoad:30,issuedReps:7});
+        r.history=[receipt];const before=structuredClone(r),held=reviewProgression(r);
+        assert.equal(held.reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
+        assert.deepEqual(held.evidence.observedPositions,[1,2]);assert.deepEqual(held.evidence.omittedPositions,[3]);
+        assert.deepEqual(held.evidence.heldBridgePositions,[1,2,3]);
+        assert.ok(held.targets.every(x=>x.load===30&&x.reps===7&&validIssuedBridge(x.repBridge,r.progressionContext,x.load,x.reps)));
+        assert.deepEqual(r,before);
+        const next=issueWorkout({...input,workoutId:'full-bridge-'+method,issuedAt:2000,shortSession:undefined,
+            exercises:[{...input.exercises[0],targets:held.targets.map(x=>({...x,kind:'working',owner:'prescription',restSeconds:90}))}]});
+        assert.equal(next.status,'session_ready',JSON.stringify(next));
+        const miss=structuredClone(r);miss.history[0].sets[0].reps=6;
+        assert.equal(reviewProgression(miss).reason,'SHORT_EXPOSURE_BRIDGE_REVIEW_REQUIRED');
+        const bad=structuredClone(r);bad.history[0].sets[2].issuedReps=4;
+        assert.equal(reviewProgression(bad).reason,'SHORT_EXPOSURE_BRIDGE_REVIEW_REQUIRED');
+    }
+    console.log('M3E_SHORT_SESSION_REP_BRIDGE',JSON.stringify({double:true,dynamic:true,ladder:true,actualReceipt:true,omittedNotActual:true,exactHeldTargets:true,validReissuance:true,coldReplay:true,hardMissRefused:true,invalidOmissionRefused:true,immutable:true}));
+});
+test('time-limited above-range bridge holds its reviewed target rather than resetting or awarding a new rep',()=>{
+    const r=make(40,12,[35,40,45]),proposal=reviewProgression(r);
+    const h=r.history[0];h.shortened=true;
+    h.sets=proposal.targets.map((x,i)=>i===2?{position:3,status:'skipped',omissionReason:'TIME_LIMIT',issuedLoad:x.load,issuedReps:x.reps}:
+        {position:x.position,status:'performed',load:x.load,reps:x.reps,rir:x.rir,issuedBridge:x.repBridge});
+    const held=reviewProgression(r);
+    assert.equal(held.reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
+    assert.ok(held.targets.every(x=>x.load===40&&x.reps===13&&validIssuedBridge(x.repBridge,r.progressionContext,x.load,x.reps)));
+});

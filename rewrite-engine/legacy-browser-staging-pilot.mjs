@@ -1050,6 +1050,51 @@ try{
             },w),true);
             console.log('REWRITE_AUTOMATIC_UPGRADE',JSON.stringify({route,oneConfirmation:true,sourceUnchanged:true,archiveVerified:true,
                 machineIdentity:curl.defaultId,deferredStocks:gym.stocks.filter(s=>s.inventory.kind==='deferred').length}));
+            // The actual migrated installed shell must be able to open
+            // the gallery after a cold reload from its finalized worker.
+            // Verify the exact cached source, and disable both network
+            // access at the server and Chromium before opening the UI.
+            if(route==='recommended'){
+                const offlineBefore=await snapshot();
+                const gallerySource=JSON.parse(await readFile(resolve(root,'gallery.json'),'utf8'));
+                await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
+                const cachedGallery=await page.evaluate(async()=>{
+                    const registration=await navigator.serviceWorker.getRegistration();
+                    if(!registration?.active||!navigator.serviceWorker.controller)return null;
+                    const response=await caches.match(new URL('./gallery.json',registration.scope).href);
+                    return response?.ok?await response.json():null;
+                });
+                assert.deepEqual(cachedGallery,gallerySource,'exact finalized gallery cached before going offline');
+                startupNetworkBlocked=true;
+                try{
+                    await page.setOfflineMode(true);
+                    await page.reload({waitUntil:'load',timeout:30000});
+                    await visible('[data-next-session]');
+                    const boot=await page.evaluate(()=>({offline:!navigator.onLine,controlled:!!navigator.serviceWorker.controller,
+                        modules:performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname)}));
+                    assert.equal(boot.offline,true);assert.equal(boot.controlled,true);
+                    assert.ok(boot.modules.some(p=>p.endsWith('/rewrite-engine/browser-training-entry.mjs'))&&!boot.modules.some(p=>p.endsWith('/modules/App.js')),'cold cached shell uses exclusive rewritten authority');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline cold startup preserves exact migrated workspace');
+                    await navigate(page,'Program');
+                    await visible('[data-gallery-open]');
+                    await page.$eval('[data-gallery-open]',el=>el.click());
+                    await visible('[data-program-gallery] [data-gallery-count="12"]');
+                    const actual=await page.evaluate(()=>[...document.querySelectorAll('[data-gallery-entry]')].map(e=>({code:e.dataset.galleryEntry,title:e.querySelector('h3')?.textContent,supported:e.dataset.gallerySupported,use:!!e.querySelector('[data-gallery-use]'),legacy:!!e.querySelector('[data-gallery-legacy-disclosure]')})));
+                    assert.deepEqual(actual.map(({code,title})=>({code,title})),gallerySource.programs.map(({code,title})=>({code,title})));
+                    assert.ok(actual.every(e=>e.supported==='true'?e.use&&!e.legacy:!e.use&&e.legacy),'exact supported and withheld affordances offline');
+                    assert.ok(actual.some(e=>e.supported==='true')&&actual.some(e=>e.supported==='false'));
+                    await capture(page,route+'-offline-cold-gallery');
+                    await page.type('[data-gallery-search]','Upper / Lower — 4 day');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1);
+                    assert.equal(await page.$eval('[data-gallery-entry]',el=>el.dataset.galleryEntry),'PI-6RCM-C60F-ZR00-000E-JF50-4M');
+                    await capture(page,route+'-offline-cold-gallery-search');
+                    await page.$eval('[data-gallery-close]',el=>el.click());
+                    await page.waitForFunction(()=>!document.querySelector('[data-program-gallery]'));
+                    await navigate(page,'Home');await visible('[data-next-session]');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline gallery and search leave workspace and source unchanged');
+                    console.log('M3E_OFFLINE_COLD_GALLERY',JSON.stringify({actual:true,chromiumOffline:true,serverBlocked:true,workerControlled:true,exactCachedSource:true,exclusiveAuthority:true,actualGallery:true,exactSearch:true,immutableWorkspace:true,entries:actual.length,supported:actual.filter(e=>e.supported==='true').length}));
+                }finally{startupNetworkBlocked=false;await page.setOfflineMode(false);}
+            }
             await page.reload({waitUntil:'load'});await visible('[data-next-session]');
             const cold=await snapshot();assert.equal(cold.raw,raw);assert.equal(cold.fence,saved.fence);
             assert.deepEqual(cold.workspace.gymRegistry,w.gymRegistry);

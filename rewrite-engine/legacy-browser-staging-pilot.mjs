@@ -118,6 +118,9 @@ try{
             const warmPair=result.warmPairEvidence;
             for(const field of ['actual','encryptedReconfirmRestore','restoredContinuity','removedRoutineHistory','warmupStockRefused','warmupAdd','warmupRemove','warmupColdReplay','warmupReceipt','warmupRoutineExclusion','pairReview','pairCancel','pairUnequal','pairOrder','pairNormalRest','pairColdReplay','pairReceipts','pairedRoutinePreserved','immutablePlan','immutableRegistry','immutablePriorActuals'])assert.equal(warmPair?.[field],true,'Freestyle warmup/pair '+field);
             assert.deepEqual(warmPair.pairSets,[3,2]);assert.equal(warmPair.warmupLoad,20);assert.equal(warmPair.warmupReps,6);
+            const prRecap=result.prRecapEvidence;
+            for(const field of ['actual','firstExposureNoRecord','exactHeaviestLoad','fullHistory','filteredPageInvariant','unknownCoverageRefused','identifiersExcluded','unusedUnitOmitted','singularGrammar','actualPng','discard','readOnly'])assert.equal(prRecap?.[field],true,'verified PR recap '+field);
+            assert.equal(prRecap.previousLoad,2500);assert.equal(prRecap.newLoad,2700);console.log('M3E_VERIFIED_PR_RECAP',JSON.stringify(prRecap));
             const richRecap=result.richRecapEvidence;
             for(const field of ['actual','exactWorkingRows','exactTimer','exactStrength','estimateDisclosure','identifiersExcluded','weeklyTrainedDays','actualPng','discard','readOnly'])assert.equal(richRecap?.[field],true,'rich recap '+field);
             assert.equal(richRecap.durationMs,300000);assert.equal(richRecap.estimated1RM,3250);console.log('M3E_RICH_RECAP',JSON.stringify(richRecap));

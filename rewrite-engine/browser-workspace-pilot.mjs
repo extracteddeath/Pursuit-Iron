@@ -6440,7 +6440,7 @@ export async function runBrowserAutoCoachPilot(){
                 check(weeklyRecap,'actual weekly recap');
                 weeklyRecap.open=true;
                 const recapLines=[...weeklyRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent);
-                check(recapLines[0]===overview.week.workouts+' completed workouts'&&recapLines[1]===actualSets.length+' working sets · '+overview.week.totalReps+' reps','weekly recap uses verified totals');
+                check(recapLines[0]===overview.week.workouts+' completed '+(overview.week.workouts===1?'workout':'workouts')&&recapLines[1]===actualSets.length+' working sets · '+overview.week.totalReps+' reps','weekly recap uses verified totals');
                 weeklyRecap.querySelector('[data-recap-prepare]').click();
                 const recapDownload=await wait(()=>weeklyRecap.querySelector('[data-recap-download]'),'weekly recap image');
                 const recapPng=await (await fetch(recapDownload.href)).blob(),recapBitmap=await createImageBitmap(recapPng);

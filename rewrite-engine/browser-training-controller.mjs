@@ -6,7 +6,7 @@ import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCata
 import {reviewInjuryAdjustment,commitInjuryAdjustment} from './injury-adjustment.mjs';
 import {reviewStrengthClub} from './strength-club.mjs';
 import {reviewAchievements} from './achievements.mjs';
-import {referenceOnlyHistoryCoverage,reviewPerformanceReceipts,performanceComparisonContext} from './performance-records.mjs';
+import {referenceOnlyHistoryCoverage,reviewPerformanceReceipts,performanceComparisonContext,reviewPRNotifications} from './performance-records.mjs';
 import {decodeLegacySharedWeek} from './legacy-program-share.mjs';
 import {exportSharedWeek,decodeSharedWeek,exportSharedCycle,decodeSharedCycle} from './program-sharing.mjs';
 import {projectStrengthProfile} from './strength-profile.mjs';
@@ -902,6 +902,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 return day!==null&&(!from||day>=from)&&(!to||day<=to);
             });
             const workouts=[];
+            // Historical PRs must use the complete replayed record, never
+            // the filtered page or the current workout alone. Keep History
+            // usable when record authority is unavailable.
+            const recapHistory=filtered.length?reviewScheduledPerformance(w):null;
+            const recapUnmatched=(w.coachingReceipts??[]).filter(r=>!ids.has(r.workoutId));
+            const recapUnknown=referenceOnlyHistoryCoverage(w).unknown;
             for(const snapshot of filtered.slice(offset,offset+limit)){
                 const r=restoreWorkout(snapshot);
                 if(r.status!=='session_ready'||r.state.status!=='finished'||JSON.stringify(r.state)!==JSON.stringify(snapshot))
@@ -916,7 +922,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const recapPerformance=receiptReview.status==='receipts_ready'?reviewPerformanceReceipts(
                     receiptReview.receipts.map(receipt=>({...receipt,...performanceComparisonContext(state,receipt)})),
                     {includeStrengthEvidence:true}):null;
+                const recapPR=recapHistory?.status==='performance_review'?reviewPRNotifications({events:recapHistory.events,workoutId:state.workoutId,
+                    unmatchedReceipts:recapUnmatched,unknownHistoricalCoverage:recapUnknown}):null;
                 const recapEvidence={duration:duration?{durationMs:duration.durationMs,incomplete:duration.durationIncomplete}:null,
+                    records:recapPR?.status==='pr_notifications_ready'?{available:true,withheld:recapPR.withheldEventIds.length,
+                        groups:recapPR.notifications.map(g=>({scope:g.scope,metrics:g.metrics.map(m=>({metric:m.metric,previous:m.previous,value:m.value}))}))}:{available:false,withheld:0,groups:[]},
                     strengthAvailable:recapPerformance?.status==='performance_review',
                     strength:recapPerformance?.status==='performance_review'?recapPerformance.strengthEvidence.map(e=>({scope:e.scope,estimated1RM:e.estimated1RM})):[]};
                 workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,recapEvidence,

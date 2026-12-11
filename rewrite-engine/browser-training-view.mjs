@@ -1558,17 +1558,29 @@ function WorkoutRecapImage({workout,busy}){
     }
     const entries=[...groups.entries()],display=entries.slice(0,20),evidence=workout.recapEvidence;
     const strength=new Map((evidence?.strength??[]).map(e=>[e.scope,e.estimated1RM]));
+    const records=new Map((evidence?.records?.groups??[]).map(g=>[g.scope,g.metrics]));
+    const recordCount=[...records.values()].reduce((n,ms)=>n+ms.length,0);
+    // Keep the image bounded and avoid revealing physical scope identifiers.
+    // Priority records first; omitted metrics are explicitly counted.
+    const recordPriority=['heaviestLoad','estimated1RM','totalLoadVolume','totalReps','highestSetVolume','workingSets'];
+    const recordLines=display.flatMap(([scope,g])=>(records.get(scope)??[]).slice().sort((a,b)=>
+        (recordPriority.indexOf(a.metric)+1||100)-(recordPriority.indexOf(b.metric)+1||100))
+        .map(m=>g.name+' · '+recordMetric(m.metric,g.top.unit)+': '+recordValue(m.metric,m.previous,g.top.unit)+' → '+recordValue(m.metric,m.value,g.top.unit))).slice(0,6);
     const duration=evidence?.duration,seconds=duration?Math.floor(duration.durationMs/1000):null;
     const timerLine=seconds===null?'Recorded timer unavailable':Math.floor(seconds/60)+'m '+seconds%60+'s recorded timer'+(duration.incomplete?' · incomplete, unmeasured time excluded':'');
     const number=n=>n.toLocaleString(undefined,{maximumFractionDigits:2});
-    const lines=[rows.length+' working sets · '+total+' reps',...Object.entries(volumes).map(([unit,n])=>number(n)+' '+unit+' × reps'),
+    const lines=[rows.length+' working sets · '+total+' reps',...Object.entries(volumes).filter(([unit])=>rows.some(r=>r.actual.unit===unit)).map(([unit,n])=>number(n)+' '+unit+' × reps'),
         timerLine,entries.length+' recorded equipment '+(entries.length===1?'group':'groups'),
         ...display.map(([scope,g])=>g.name+' · '+g.sets+' sets · '+g.reps+' reps · heaviest recorded set '+g.top.load+' '+g.top.unit+' × '+g.top.reps+
             (strength.has(scope)?' · estimated 1RM '+number(strength.get(scope)/100)+' '+g.top.unit:'')),
         ...(!evidence?.strengthAvailable?['Estimated strength evidence unavailable.']:[]),
+        ...(recordCount?[recordCount+' verified personal-record '+(recordCount===1?'metric':'metrics')+' (same recorded equipment and unit)',...recordLines,
+            ...(recordCount>recordLines.length?[recordCount-recordLines.length+' additional verified record metrics not pictured.']:[])]:[]),
+        ...(evidence?.records?.withheld?['Some record claims withheld: earlier history is incomplete.']:[]),
+        ...(!evidence?.records?.available?['Personal-record evidence unavailable.']:[]),
         ...(entries.length>display.length?[entries.length-display.length+' additional equipment groups not pictured; included in totals.']:[])];
     return h(RecapImage,{kind:'workout-recap',title:'Workout complete',subtitle:new Date(workout.finishedAt).toISOString().slice(0,10)+' UTC',lines,busy,
-        disclosure:'Verified recorded working sets, including added working sets. Separate equipment groups and units. Estimated 1RM uses the performance engine’s eligible actual sets of 1–10 reps (Epley; no RIR inflation); not a tested maximum or personal record. Warm-ups and technique extensions excluded.'});
+        disclosure:'Verified recorded working sets, including added working sets. Separate equipment groups and units. Estimated 1RM uses the performance engine’s eligible actual sets of 1–10 reps (Epley; no RIR inflation); not a tested maximum or personal record by itself. Only separately listed verified record improvements use replayed earlier history. Warm-ups and technique extensions excluded.'});
 }
 function WorkoutCompletionSummary({performance,workoutId,busy,onHistory,onDismiss}){
     const notices=performance?.prNotifications;
@@ -1701,7 +1713,7 @@ function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume,onStrength
             w.incompleteDurations>0&&h('p',{className:'wpb-rewrite-support'},w.incompleteDurations+' workout timers have incomplete elapsed evidence; unmeasured time is excluded.'),
             action('View logged muscle volume',onVolume,busy,'tonal'),
             w.workouts>0&&h(RecapImage,{kind:'weekly-recap',title:'Training recap',subtitle:m.from+' – '+m.through+' · '+m.timeZone,busy,
-                lines:[w.workouts+' completed workouts',w.workingSets+' working sets · '+w.totalReps+' reps',...Object.entries(w.loadVolumeByUnit).map(([unit,value])=>n(value)+' '+unit+' × reps'),Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m recorded timer',m.improvementCount+' improved metrics',m.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained'],
+                lines:[w.workouts+' completed '+(w.workouts===1?'workout':'workouts'),w.workingSets+' working sets · '+w.totalReps+' reps',...Object.entries(w.loadVolumeByUnit).filter(([,value])=>value>0).map(([unit,value])=>n(value)+' '+unit+' × reps'),Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m recorded timer',m.improvementCount+' improved metrics',m.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained'],
                 disclosure:(m.partial?'Partial verified history; older or unmatched activity excluded. ':'Available verified history. ')+(w.incompleteDurations?'Incomplete timer evidence: unmeasured time excluded. ':'')+'Working sets only; units are not pooled.'}))),
         section('Consistency · last 4 weeks',h('div',null,
             h('p',{'data-overview-trained-days':m.trainedDays},m.trainedDays+' of 28 days with completed workouts'),

@@ -1008,6 +1008,20 @@ function startWorkout(workspace,request,shadow){
             if(transition.status==='progression_review'&&transition.evidence.intensificationEligible)
                 reviewed=transition;
         }
+        // Ordinary primary-strength phase boundaries also need exact clock
+        // evidence before awarding intensity. Specialized schemes already
+        // have their own clock/strength guards below. Recompute the ordinary
+        // boundary with annotated receipts; never alter persisted evidence.
+        if(reviewed.reason==='PHASE_INTENSITY_INCREASE'&&!curve&&!p.strengthScheme&&p.progressionMethod!=='e1rm'){
+            const clock=strengthHistory();
+            if(clock.status!=='clock_evidence_ready')return fail('STRENGTH_CLOCK_EVIDENCE_REQUIRED',clock);
+            const annotated=new Map(clock.history.map(r=>[r.receiptId,r]));
+            if(annotated.get(reviewed.referenceId)?.clockInterruptedExposure===true){
+                reviewed=reviewBoundaryLoads({identity,context:progressionContext,inventory:b.inventory,
+                    history:history.map(r=>annotated.get(r.receiptId)??r),asOf:request.issuedAt,
+                    loadingMode:p.loadingMode??'external_load',role:p.role});
+            }
+        }
         if(reviewed.status==='progression_review'&&reviewed.referenceId&&
             (curve||p.strengthScheme||p.progressionMethod==='e1rm')&&b.strengthBasis===undefined&&
             b.restoration?.approved!==true&&progressionContext.phase!=='recovery'&&curve?.stage!=='taper'){
@@ -1195,6 +1209,7 @@ function startWorkout(workspace,request,shadow){
             // Expose its decisions without reinterpreting or transferring load.
             ...(reviewed.reason==='POSITIONAL_DOUBLE_PROGRESSION'&&Array.isArray(reviewed.evidence)&&reviewed.evidence.length===e.sets?
                 {positionDecisions:reviewed.evidence.map(d=>({position:d.position,reason:d.reason,...(d.observedLoad!==undefined?{observedLoad:d.observedLoad,observedReps:d.observedReps,observedRir:d.observedRir}:{})}))}:{}),
+            ...(reviewed.evidence?.intensityHold?{intensityHold:reviewed.evidence.intensityHold}:{}),
             ...(reviewed.evidence?.clockStrengthGuard?{clockStrengthGuard:structuredClone(reviewed.evidence.clockStrengthGuard)}:{}),
             ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{}),
             ...(reviewed.evidence?.amplifierGuard?{amplifierGuard:structuredClone(reviewed.evidence.amplifierGuard)}:{}),

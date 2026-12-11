@@ -81,7 +81,14 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     const observed=[...source.sets].sort((a,b)=>a.position-b.position);
     const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
     const rows=scheme?scheme.rows:Array.from({length:context.sets},(_,i)=>({position:i+1,reps:context.reps,rir:context.rir}));
-    const intensifying=source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode,scheme,context);
+    const eligible=source===latest&&eligibleIntensification(source,destination,rows,role,loadingMode,scheme,context);
+    // A complete lift within a shortened or interrupted session is still
+    // real performance, but not comparable evidence for increasing phase
+    // intensity. Use the ordinary conservative capacity bounds instead.
+    const intensityHold=eligible?(source.clockInterruptedExposure===true?'CLOCK_INTERRUPTED_EXPOSURE':
+        source.timeLimitedSession===true?'TIME_LIMITED_SESSION':
+        source.temporarySession===true||source.interruptionReturn?'TEMPORARY_EXPOSURE':null):null;
+    const intensifying=eligible&&!intensityHold;
     const taper=(scheme?.curve??context?.straightCurve)?.stage==='taper';
     // For a forward phase, prescribe an explicit lower-rep top target,
     // not merely a wider band whose upper endpoint is assumed achieved.
@@ -154,7 +161,7 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         reason='STRENGTH_CURVE_CAPACITY_REDUCTION';
     return {status:'progression_review',reason,referenceId:source.receiptId,mayAutoApply:false,
         evidence:{policyVersion:'boundary-load-v3',sourcePhase:phase(source),destination,
-            intensificationEligible:intensifying,taper:!!taper,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
+            intensificationEligible:intensifying,...(intensityHold?{intensityHold}:{}),taper:!!taper,priorFirstLoad:observed[0].load,selectedFirstLoad:selected[0]/100,
             priorEstimated1RM:capacity(observed[0])/3000,
             targetEstimatedDemand:selected[0]*(30+targetReps[0]+rows[0].rir)/3000,
             targetReps:targetReps[0],

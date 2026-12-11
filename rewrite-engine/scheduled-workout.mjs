@@ -1145,11 +1145,15 @@ function startWorkout(workspace,request,shadow){
         // method. Expose the exact replay-checked receipt behind this review
         // for both straight and positional methods, including changed
         // weekly prescriptions. Never infer a previous actual from a target.
-        const exactSource=(p.loadingMode??'external_load')==='external_load'&&!temporaryLoad&&
+        const zeroBodyweight=p.loadingMode==='bodyweight'&&p.progressionMethod==='ladder'&&
+            b.inventory?.kind==='exact'&&b.inventory.loads?.length===1&&b.inventory.loads[0]===0&&
+            targets.every(t=>t.load===0);
+        const exactSource=((p.loadingMode??'external_load')==='external_load'||zeroBodyweight)&&!temporaryLoad&&
             returnHistory.status==='ordinary_history'&&!accessoryBoundary&&reviewed.referenceId?
             history.find(r=>r.receiptId===reviewed.referenceId&&r.planId===plan.id&&r.unit===inventory.unit&&
-                Object.keys(identity).every(k=>r.identity?.[k]===identity[k])):null;
-        const fixedSource=b.inventory?.kind==='exact'&&b.inventory.loads?.length===1?exactSource:null;
+                Object.keys(identity).every(k=>r.identity?.[k]===identity[k])&&
+                (!zeroBodyweight||r.progressionContext?.method==='ladder'&&r.sets?.every(s=>s.load===0))):null;
+        const fixedSource=!zeroBodyweight&&b.inventory?.kind==='exact'&&b.inventory.loads?.length===1?exactSource:null;
         // Presentation-only evidence for ordinary same-plan, same-slot
         // progression on multi-weight equipment. The canonical review and
         // known-workout replay above already verified the selected receipt.
@@ -1168,6 +1172,7 @@ function startWorkout(workspace,request,shadow){
             {receiptId:exactSource.receiptId,completedAt:exactSource.completedAt,unit:exactSource.unit,
                 previousPrescription:structuredClone(exactSource.strengthScheme??exactSource.progressionContext),
                 previousKind:exactSource.strengthScheme?'top_backoff':'ordinary',
+                ...(zeroBodyweight?{loadingMode:'bodyweight'}:{}),
                 actualSets:[...exactSource.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir,
                     ...(s.strengthSetKind?{strengthSetKind:s.strengthSetKind}:{})}))}:null;
         const fixedStockReference=fixedSource?.verified===true&&fixedSource.completed===true&&

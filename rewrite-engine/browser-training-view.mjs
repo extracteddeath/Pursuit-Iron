@@ -850,6 +850,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         HOLD_VERIFIED_LOAD:'Keep the verified weight.',
         EQUIPMENT_MAXIMUM_REACHED:'No heavier registered weight; keep the verified weight.',
         EXPLICIT_CALIBRATION:'Use the explicitly reviewed starting weight.',
+        BODYWEIGHT_LADDER_COMPLETE:'The verified bodyweight rep ladder is complete. Review the next rep target; no added weight is assumed.',
         ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
         LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};
     return h('details',{'data-prescription-explanation':exercise.identity.slotId,className},
@@ -870,7 +871,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
                 h('p',{'data-performance-reference-prescription':true},'Previous prescription: top set and back-off work.'):
                 h('p',{'data-performance-reference-prescription':true},'Previous prescription: '+review.performanceReference.previousPrescription.reps.join('–')+' reps · '+review.performanceReference.previousPrescription.rir+' RIR.'),
             h('ul',null,review.performanceReference.actualSets.map(s=>h('li',{key:s.position,'data-performance-reference-position':s.position},
-                (s.strengthSetKind==='top'?'Top set':s.strengthSetKind==='backoff'?'Back-off set '+s.position:'Set '+s.position)+' · '+s.load+' '+review.performanceReference.unit+' × '+s.reps+(s.rir===null?'':' @ '+s.rir+' RIR'))))),
+                (s.strengthSetKind==='top'?'Top set':s.strengthSetKind==='backoff'?'Back-off set '+s.position:'Set '+s.position)+' · '+s.load+' '+(review.performanceReference.loadingMode==='bodyweight'?'added ':'')+review.performanceReference.unit+(bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===exercise.identity.exerciseId))==='external_load'?' nominal resistance':'')+' × '+s.reps+(s.rir===null?'':' @ '+s.rir+' RIR'))))),
         review?.positionDecisions?.length>0&&h('ul',{'data-position-decisions':true},review.positionDecisions.map(d=>h('li',{key:d.position,'data-position-decision':d.position,'data-position-reason':d.reason},
             'Set '+d.position+' · '+({EQUIPMENT_MAXIMUM_REACHED:'No heavier weight registered; hold the verified load.',POSITION_EARNED_REP:'Earned another rep at the verified load.',HOLD_VERIFIED_POSITION:'Hold the verified position.',POSITION_EARNED_INCREMENT:'Earned an available weight increase.',EXPLICIT_POSITION_CALIBRATION:'Explicit starting load for this set.',VERIFIED_POSITION_HARD_MISS:'Verified hard miss; review the lower available weight.'}[d.reason]??label(d.reason)),
             d.observedLoad!==undefined&&h('span',null,' Previous: '+d.observedLoad+' '+exercise.unit+' × '+d.observedReps+(d.observedRir===null?'':' @ '+d.observedRir+' RIR'))))),
@@ -6336,7 +6337,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const bodyweight=row.target.load===0&&v.nextSession.session.exercises.some(e=>e.slotId===row.identity.slotId&&e.prescription.loadingMode==='bodyweight');
                 return h('p',{key:row.id,'data-preview-row':row.id,...(bodyweight?{'data-preview-bodyweight':true}:mode==='external_load'?{'data-preview-band-nominal':true}:{})},
                     exerciseName(row.identity.exerciseId)+' · '+(bodyweight?'Bodyweight (0 added '+row.target.unit+') · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):
-                        target(row.target)+(mode==='external_load'?' nominal resistance':''))+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''));
+                        (mode==='external_load'?row.target.load+' '+row.target.unit+' nominal resistance · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):target(row.target)))+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''));
             }),
             preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}

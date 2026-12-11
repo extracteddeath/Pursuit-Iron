@@ -131,6 +131,10 @@ try{
             assert.equal(bandsExecution.workouts,3);assert.equal(bandsExecution.workingSets,62);assert.equal(bandsExecution.bodyweightSets,26);assert.equal(bandsExecution.bandSets,36);assert.equal(bandsExecution.receipts,24);
             assert.deepEqual(bandsExecution.days.map(d=>d.workingSets),[23,20,19]);
             console.log('M3E_BODYWEIGHT_BANDS_GALLERY_EXECUTION',JSON.stringify(bandsExecution));
+            const bandsProgression=result.bandsProgressionEvidence;
+            for(const field of ['actual','exactSameDay','exactPhysicalScope','knownReceipts','newSlotIsolation','zeroBodyweight','registeredBandStock','priorActualDisclosure','priorPrescriptionDisclosure','canonicalMountedReview','readOnly','exactIssuance','actualCompletion','exactReceipts','immutablePredecessors','coldActiveReplay','coldReplay'])assert.equal(bandsProgression?.[field],true,'mixed progression '+field);
+            assert.equal(bandsProgression.workouts,3);assert.equal(bandsProgression.workingSets,62);assert.equal(bandsProgression.bodyweightSets,25);assert.equal(bandsProgression.bandSets,37);assert.equal(bandsProgression.receipts,26);assert.equal(bandsProgression.exactReferences,20);assert.equal(bandsProgression.newCalibrations,6);
+            console.log('M3E_BODYWEIGHT_BANDS_GALLERY_PROGRESSION',JSON.stringify(bandsProgression));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

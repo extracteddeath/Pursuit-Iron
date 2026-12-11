@@ -322,7 +322,7 @@ export async function prepareCalendarFile(plan,options){
         return fail('STRICT_CALENDAR_EXPORT_REQUIRED');
     if(![7,14,30].includes(horizon)||!Number.isSafeInteger(stampMs)||!Number.isFinite(new Date(stampMs).getTime())||
         !['all_day','timed'].includes(mode))return fail('INVALID_CALENDAR_EXPORT_OPTIONS');
-    if(mode==='timed'&&(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time??'')||
+    if(mode==='timed'&&(typeof time!=='string'||!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)||
         ![30,60,90,120].includes(durationMinutes)||!(alarmMinutes===null||[0,15,30,60].includes(alarmMinutes))))
         return fail('INVALID_CALENDAR_EXPORT_TIME');
     if(mode==='all_day'&&(time!==undefined||durationMinutes!==undefined||alarmMinutes!==undefined))

@@ -85,6 +85,18 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
         const invalid=structuredClone(start);invalid.equipment[0].inventory.loads=[99];invalid.equipment[0].calibrationLoad=99;
         assert.notEqual(startScheduledWorkout(w,invalid).status,'training_ready');
         assert.deepEqual(w,before);
+        if(i===0){
+            const bw=day.exercises.find(e=>floor.has(e.exerciseId)),bd=day.exercises.find(e=>!floor.has(e.exerciseId));
+            assert.ok(bw&&bd);
+            for(const [slotId,load] of [[bw.slotId,10],[bd.slotId,0],[bd.slotId,25]]){
+                const altered=structuredClone(start);altered.equipment.find(b=>b.slotId===slotId).calibrationLoad=load;
+                const refused=startScheduledWorkout(w,altered);
+                assert.notEqual(refused.status,'training_ready',JSON.stringify(refused));
+                if(slotId===bw.slotId)assert.equal(refused.reason,'BODYWEIGHT_ZERO_ADDED_LOAD_REQUIRED');
+            }
+            assert.deepEqual(w,before);
+            console.log('M3E_SCHEDULED_MIXED_CALIBRATION_BOUNDARY',JSON.stringify({actualPlan:true,positiveBodyweightRefused:true,zeroBandRefused:true,unregisteredBandRefused:true,immutable:true}));
+        }
         const issued=startScheduledWorkout(w,start);
         assert.equal(issued.status,'training_ready',JSON.stringify({reason:issued.reason,detail:issued.detail}).slice(0,6000));
         w=issued.workspace;

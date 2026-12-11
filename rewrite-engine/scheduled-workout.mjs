@@ -771,6 +771,10 @@ function startWorkout(workspace,request,shadow){
         const legacyAdvanced=p?.legacyRepRangeException!==undefined||p?.legacyAdvancedProgression!==undefined;
         if(!b||!p||!Array.isArray(p.reps)||p.progressionMethod==='wave'&&!legacyAdvanced||(p.progressionMethod==='percentage')!==!!p.percentageProtocol)
             return fail('PRESCRIPTION_REQUIRES_DEDICATED_ISSUER',e.slotId);
+        // An explicit incompatible starting load must never disappear
+        // during bodyweight normalization or a prescription-boundary review.
+        if(p.loadingMode==='bodyweight'&&b.calibrationLoad!==undefined&&b.calibrationLoad!==0)
+            return fail('BODYWEIGHT_ZERO_ADDED_LOAD_REQUIRED',e.slotId);
         const inventory=resolveLoadInventory(b.inventory);
         if(inventory.status!=='inventory_ready'||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))
             return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);

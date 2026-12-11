@@ -41,6 +41,8 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     // Bodyweight-only ladders represent no external load, not zero total
     // resistance. Weighted/assisted variants require their own policy.
     const bodyweight=request.loadingMode==='bodyweight';
+    if(bodyweight&&request.calibrationLoad!==undefined&&request.calibrationLoad!==0)
+        return refused('BODYWEIGHT_ZERO_ADDED_LOAD_REQUIRED');
     if(bodyweight&&(!request.inventory||request.inventory.kind!=='exact'||
         !Array.isArray(request.inventory.loads)||request.inventory.loads.length!==1||
         request.inventory.loads[0]!==0))return refused('BODYWEIGHT_ONLY_INVENTORY_REQUIRED');

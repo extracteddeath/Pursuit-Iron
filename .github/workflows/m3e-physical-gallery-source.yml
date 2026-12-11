@@ -46,7 +46,12 @@ jobs:
           grep -E 'ARNOLD_SIX_DAY_CANONICAL_CANDIDATE' arnold-split-source.log
           grep -E 'M3E_ARNOLD_DURABLE_CONSTRUCTION' arnold-split-source.log
           grep -E 'M3E_ARNOLD_SCHEDULED_EXECUTION' arnold-split-source.log
-          grep -E 'ARNOLD_POWERBUILDING_COMBINATION_(CANDIDATE|WITHHELD)' arnold-split-source.log
+          grep -E 'ARNOLD_POWERBUILDING_COMBINATION_CANDIDATE' arnold-split-source.log
+          grep -E 'M3E_ARNOLD_PEAK_STOCK_REFUSAL' arnold-split-source.log
+          grep -E 'M3E_ARNOLD_PEAK_REVIEWED_STOCK_RECOVERY' arnold-split-source.log
+          grep -E 'M3E_ARNOLD_POWERBUILDING_FULL_CYCLE_EXECUTION' arnold-split-source.log
+          node --test rewrite-engine/boundary-load.test.mjs | tee boundary-stock-source.log
+          grep -E 'M3E_BOUNDARY_SHARED_STOCK_DIAGNOSTIC' boundary-stock-source.log
           node --test --test-name-pattern='known append-only floor bridge catalog revision' rewrite-engine/plan-operations.test.mjs | tee catalog-revision-source.log
           grep -E 'M3E_EXACT_CATALOG_REVISION_CANDIDATE' catalog-revision-source.log
           git worktree add --detach "$RUNNER_TEMP/custom-baseline" HEAD
@@ -74,6 +79,7 @@ jobs:
             garage-gym-durable.log
             two-day-dumbbell-source.log
             arnold-split-source.log
+            boundary-stock-source.log
             bodyweight-calibration-source.log
             catalog-revision-source.log
             custom-catalog-revision-source.log

@@ -79,7 +79,7 @@ try{
                     return runFreestyleBrowserPilot(fixture);
                 },fixture);
                 const evidence=result.evidence;
-                for(const key of ['actual','exactStock','exactPrior','independentReview','originalLogger','history','coldReplay','immutable'])assert.equal(evidence[key],true,key);
+                for(const key of ['actual','exactStock','exactPrior','independentReview','originalLogger','history','coldReplay','immutable','datesConsistent'])assert.equal(evidence[key],true,key);
                 assert.equal(evidence.week,i+1);assert.equal(evidence.mountedWorkouts,6);assert.equal(evidence.workingSets,totals[i]);
                 assert.equal(evidence.stockReviewed,fixture.kind==='advanced'&&i===8);
                 assert.equal(evidence.terminalCalendar,i===totals.length-1);
@@ -106,6 +106,7 @@ try{
                 return runFreestyleBrowserPilot(fixture);
             },fixture);
             assert.equal(evidence.mountedWorkouts,6);
+            assert.equal(evidence.inlineRefusalFocused,true);assert.equal(evidence.exactReducedLoadExplanation,true);
             console.log('M3E_ARNOLD_MOUNTED_PEAK_STOCK_RECOVERY',JSON.stringify(evidence));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_FREESTYLE_ONLY==='1'){

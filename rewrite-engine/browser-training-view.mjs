@@ -4144,7 +4144,8 @@ const GALLERY_STARTERS=Object.freeze({
     'PI-6RCM-C60F-ZR00-000E-JF50-4M':{title:'Upper / Lower — 4 day',split:'upper_lower',count:4,experience:'intermediate',volumeApproach:'balanced',minutes:90},
     'PI-6R32-840F-ZR00-000F-WTB0-10':{title:'Full Body — 3 day',split:'full_body',count:3,experience:'novice',volumeApproach:'balanced',minutes:90},
     'PI-B8P4-C680-0000-FWJV-04EE-0AP':{title:'PPL — hamstring emphasis',split:'ppl',count:6,experience:'intermediate',volumeApproach:'balanced',minutes:90,musclePriorities:{hamstrings:'high'}},
-    'PI-6RK4-C400-1G00-000F-46K0-JG':{title:'Dumbbell Push / Pull / Legs',split:'ppl',count:3,experience:'intermediate',volumeApproach:'balanced',minutes:90,equipment:['dumbbell','bench','inclinebench']}
+    'PI-6RK4-C400-1G00-000F-46K0-JG':{title:'Dumbbell Push / Pull / Legs',split:'ppl',count:3,experience:'intermediate',volumeApproach:'balanced',minutes:90,equipment:['dumbbell','bench','inclinebench']},
+    'PI-6R32-C400-0G00-000F-4CG0-S0':{title:'One Pair of Dumbbells',split:'full_body',count:3,experience:'novice',volumeApproach:'balanced',minutes:90,equipment:['dumbbell'],barbellCap:0}
 });
 function galleryStarter(entry){
     const mapping=GALLERY_STARTERS[entry.code];
@@ -4194,6 +4195,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                     h('h3',null,e.title),h('p',null,e.note),h('p',{className:'wpb-rewrite-support'},'By '+(e.author||'Unknown')+' · '+e.tags.join(' · ')),
                     starter?h('div',null,h('p',null,'New starter: '+starter.count+' days/week · '+starter.minutes+' min/workout · '+label(starter.experience)+' · '+label(starter.volumeApproach)+' · 4 weeks hypertrophy'),
                         starter.equipment.length<BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
+                        e.code==='PI-6R32-C400-0G00-000F-4CG0-S0'&&h('p',{'data-gallery-fixed-stock':true},'No bench or rack required. New full-body starter, not the original seed. Confirm your actual dumbbell weight before starting; this does not assume adjustable weights or guarantee one weight suits every exercise.'),
                         Object.keys(starter.musclePriorities).length>0&&h('p',{'data-gallery-focus':true},'Focus: '+Object.keys(starter.musclePriorities).map(label).join(', ')+'. New starter choices; exercise selection and dose are reviewed separately.'),
                         action('Use starter choices',()=>onSelect(e),busy||protectedDraft,'tonal',{'data-gallery-use':e.code})):
                         h('p',{'data-gallery-legacy-disclosure':true},'Original legacy seed — exact reconstruction not supported. No plan will be generated from this code.'),

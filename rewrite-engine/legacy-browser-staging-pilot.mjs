@@ -86,7 +86,7 @@ try{
             assert.equal(multi.baseSets,5);assert.equal(multi.actualSets,7);
             const gallery=result.galleryEvidence;
             for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
-            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,5);assert.equal(gallery.unsupported,7);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
+            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,6);assert.equal(gallery.unsupported,6);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
             assert.equal(gallery.calfCoverageRepair,true);assert.equal(gallery.calfWeeks.length,4);assert.ok(gallery.calfWeeks.every(w=>w.after>=w.before&&w.after>=w.minimum));assert.ok(gallery.calfWeeks.some(w=>w.after>w.before));
             console.log('M3E_EQUIPMENT_LIMITED_CALF_COVERAGE',JSON.stringify(gallery.calfWeeks));
             assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
@@ -118,6 +118,9 @@ try{
             const warmPair=result.warmPairEvidence;
             for(const field of ['actual','encryptedReconfirmRestore','restoredContinuity','removedRoutineHistory','warmupStockRefused','warmupAdd','warmupRemove','warmupColdReplay','warmupReceipt','warmupRoutineExclusion','pairReview','pairCancel','pairUnequal','pairOrder','pairNormalRest','pairColdReplay','pairReceipts','pairedRoutinePreserved','immutablePlan','immutableRegistry','immutablePriorActuals'])assert.equal(warmPair?.[field],true,'Freestyle warmup/pair '+field);
             assert.deepEqual(warmPair.pairSets,[3,2]);assert.equal(warmPair.warmupLoad,20);assert.equal(warmPair.warmupReps,6);
+            const onePairGallery=result.onePairGalleryEvidence;
+            for(const field of ['actual','exactCanonicalIds','fixedStockDisclosure','exactChoices','canonicalReview','noBenchOrRack','productiveSets','weeklyMovementCoverage','timeCap','cancel','readOnly'])assert.equal(onePairGallery?.[field],true,'one pair gallery '+field);
+            assert.equal(onePairGallery.weeks,4);assert.equal(onePairGallery.sessions,12);console.log('M3E_ONE_PAIR_DUMBBELL_GALLERY',JSON.stringify(onePairGallery));
             const archiveRecap=result.archiveRecapEvidence;
             for(const field of ['actual','verifiedArchive','referenceOnly','exactEarlierActuals','workoutWithheld','estimateRetained','weeklyTotalsRetained','weeklyClaimsWithheld','completeCoverageVerified','identifiersExcluded','actualWorkoutPng','actualWeeklyPng','discard','readOnly'])assert.equal(archiveRecap?.[field],true,'archive recap '+field);
             assert.equal(archiveRecap.archiveRows,1);assert.ok(archiveRecap.withheldWorkout>0);assert.ok(archiveRecap.withheldWeekly>=archiveRecap.withheldWorkout);console.log('M3E_ARCHIVE_PR_RECAP',JSON.stringify(archiveRecap));

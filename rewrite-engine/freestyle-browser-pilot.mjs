@@ -290,12 +290,12 @@ export async function runFreestyleBrowserPilot(){
         // mounted builder and never execute an original generation seed.
         await navigateTrainingPage(document,'Home');await idle();await click('[data-home-gallery-open]');await idle();
         const gallery=await wait(()=>host.querySelector('[data-program-gallery] [data-gallery-count="12"]')?.closest('[data-program-gallery]'),'original twelve gallery entries');
-        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===5&&
-            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===7&&gallery.querySelectorAll('[data-gallery-use]').length===5,'exact inventory and bounded supported mappings');
+        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===6&&
+            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===6&&gallery.querySelectorAll('[data-gallery-use]').length===6,'exact inventory and bounded supported mappings');
         check(same(fourth,await store.read()),'gallery read-only');
         await capture('program-gallery-inventory');
         field(gallery.querySelector('[data-gallery-filter]'),'legacy');
-        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===7,'unsupported seeds filter');
+        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===6,'unsupported seeds filter');
         check(!gallery.querySelector('[data-gallery-use]'),'legacy entries cannot issue');
         field(gallery.querySelector('[data-gallery-filter]'),'all');
         field(gallery.querySelector('[data-gallery-search]'),'Upper / Lower — 4 day');
@@ -674,6 +674,37 @@ export async function runFreestyleBrowserPilot(){
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel dumbbell starter review')).click();
         await wait(()=>!host.querySelector('[data-settings-review]'),'dumbbell review canceled');await idle();
         check(same(galleryCommitted,await store.read()),'equipment-limited review immutable');
+        // One-pair gallery uses existing canonical stable identities.
+        // No bench/rack/bodyweight allowance, no new volume floor or cap.
+        const dbDiscard=host.querySelector('.wpb-rewrite-draft-discard');check(dbDiscard,'explicit dumbbell draft discard');dbDiscard.open=true;
+        (await wait(()=>[...dbDiscard.querySelectorAll('button')].find(b=>b.textContent==='Discard plan draft'&&!b.disabled),'discard prior dumbbell draft')).click();
+        await idle();await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'one-pair gallery inventory');await idle();
+        const onePairEntry=host.querySelector('[data-gallery-entry="PI-6R32-C400-0G00-000F-4CG0-S0"]');
+        check(onePairEntry?.querySelector('[data-gallery-equipment]')?.textContent.includes('Equipment: Dumbbell.')&&onePairEntry.querySelector('[data-gallery-fixed-stock]').textContent.includes('does not assume adjustable weights'),'exact equipment and fixed stock disclosure');
+        const canonicalFloorPress=EXERCISES.find(e=>e.id==='db-floor-press'),canonicalGoblet=EXERCISES.find(e=>e.id==='goblet'),canonicalRow=EXERCISES.find(e=>e.id==='kroc-row');
+        check([canonicalFloorPress,canonicalGoblet,canonicalRow].every(e=>e&&same(e.equipment,['dumbbell'])&&!e.flags.barbell&&!e.flags.bodyweight)&&canonicalFloorPress.movementFamily==='horizontal_press'&&canonicalGoblet.movementFamily==='squat'&&canonicalRow.movementFamily==='horizontal_pull','existing canonical bench-free identities');
+        await click('[data-gallery-use="PI-6R32-C400-0G00-000F-4CG0-S0"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'one pair starter draft');await idle();
+        const onePairBuilder=host.querySelector('.wpb-rewrite-builder'),onePairValue=title=>[...onePairBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
+        check(onePairValue('Plan name')==='One Pair of Dumbbells'&&onePairValue('Weekly split')==='full_body'&&onePairValue('Days per week')==='3'&&onePairValue('Experience')==='novice','exact one pair builder intent');
+        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'one pair choices');await idle();
+        await capture('program-gallery-one-pair-choices');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct one pair plan')).click();
+        await wait(()=>host.querySelector('[data-settings-review]'),'canonical one pair review');await idle();
+        const onePairReview=host.querySelector('[data-settings-review]'),onePairWeeks=[...onePairReview.querySelectorAll('[data-reviewed-week-card]')];
+        const onePairSlots=[...onePairReview.querySelectorAll('[data-reviewed-slot]')];
+        const onePairMovement=slot=>EXERCISES.find(e=>e.id===slot.dataset.reviewedExercise);
+        check(onePairWeeks.length===4&&onePairReview.querySelectorAll('[data-reviewed-day]').length===12&&onePairSlots.length>0&&onePairSlots.every(slot=>{
+            const e=onePairMovement(slot);return e&&!e.flags.barbell&&!e.flags.bodyweight&&[e.equipment,...(e.equipmentAlternatives??[])].some(req=>Array.isArray(req)&&req.length>0&&req.every(v=>v==='dumbbell'))&&
+                Number(slot.querySelector('[data-reviewed-core]')?.textContent.match(/^([0-9]+) working sets/)?.[1])>=2;}),'actual 12-session canonical bench-free equipment and productive dose');
+        const onePairFamilies=onePairWeeks.map(w=>[...new Set([...w.querySelectorAll('[data-reviewed-slot]')].map(slot=>onePairMovement(slot).movementFamily))].sort());
+        check(onePairFamilies.every(fs=>['horizontal_press','horizontal_pull','squat','hip_hinge','calf'].every(f=>fs.includes(f))),'exact weekly productive movement coverage '+JSON.stringify(onePairFamilies));
+        check([...onePairReview.querySelectorAll('[data-reviewed-session-minutes]')].every(n=>Number(n.textContent.match(/([0-9]+(?:[.,][0-9]+)?) min/)?.[1]?.replace(',','.'))<=90),'canonical audited time cap');
+        check(same(galleryCommitted,await store.read()),'one pair review immutable');
+        await capture('program-gallery-one-pair-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel one pair review')).click();
+        await wait(()=>!host.querySelector('[data-settings-review]'),'one pair review canceled');await idle();
+        check(same(galleryCommitted,await store.read()),'one pair cancel immutable');
+        const onePairGalleryEvidence={actual:true,exactCanonicalIds:true,fixedStockDisclosure:true,exactChoices:true,canonicalReview:true,noBenchOrRack:true,productiveSets:true,weeklyMovementCoverage:true,timeCap:true,cancel:true,readOnly:true,weeks:4,sessions:12,families:onePairFamilies};
         // Bodyweight remains an explicitly registered external-load-zero
         // scope, independent of any measured athlete mass.
         const bodyRegistry=await controller.readGyms(),bodyGyms=structuredClone(bodyRegistry.registry.gyms);
@@ -1636,12 +1667,12 @@ export async function runFreestyleBrowserPilot(){
         const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,supported:5};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
-        const galleryEvidence={actual:true,inventory:12,supported:5,unsupported:7,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
+        const galleryEvidence={actual:true,inventory:12,supported:6,unsupported:6,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
             canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

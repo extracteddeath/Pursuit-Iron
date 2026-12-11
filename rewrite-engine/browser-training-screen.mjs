@@ -7,6 +7,7 @@ import {restoreSavedConstruction} from './plan-operations.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
+import {registeredSetupMetadata} from './gym-registry.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {timerIdentity} from './workout-clock.mjs';
 import {reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
@@ -676,7 +677,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const movement=gym?.movements.find(m=>m.exerciseId===row.identity.exerciseId);
             const variants=(movement?.variants??[]).filter(v=>v.active).map(v=>({
                 id:v.id,label:v.label,attachments:v.attachments,defaultAttachmentId:v.defaultAttachmentId,
-                ...(v.benchAngleDegrees!==undefined?{benchAngleDegrees:v.benchAngleDegrees}:{}),
+                ...registeredSetupMetadata(v),
                 unit:gym.stocks.find(s=>s.id===v.stockId)?.inventory.unit}));
             return {status:'workout_equipment_ready',workspaceRevision,workoutRevision:active.revision,
                 slotId,identity:row.identity,gymLabel:gym?.label??row.identity.gymId,variants,sourceEventId:effectiveEquipmentSwitches(active.events,slotId)?.at(-1)?.id??null};
@@ -1032,7 +1033,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                         const movement=g.movements.find(m=>m.exerciseId===e.exerciseId);
                         const variants=(movement?.variants??[]).filter(v=>v.active).map(v=>({
                             id:v.id,label:v.label,attachments:[...v.attachments],
-                            defaultAttachmentId:v.defaultAttachmentId,...(v.benchAngleDegrees!==undefined?{benchAngleDegrees:v.benchAngleDegrees}:{})}));
+                            defaultAttachmentId:v.defaultAttachmentId,...registeredSetupMetadata(v)}));
                         return variants.length?[{id:g.id,label:g.label,defaultId:movement.defaultId,variants}]:[];
                     });
                     const request=bindingRequest(e,selections);

@@ -472,7 +472,7 @@ function CurlFigure({reference}){
     // Floor-supported torso, fixed shoulder, length-preserving elbow
     // extension; forearm is vertical at the lower endpoint and aligns
     // with the upper arm at the top. Do not depict a bench or barbell.
-    const pressShoulder=[75,127],pressAngle=-8-82*phase,
+    const pressShoulder=[75,127],pressAngle=58-148*phase,
         pressElbow=point(pressShoulder,26,pressAngle),pressWrist=point(pressElbow,26,-90);
     return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
         action(expanded?'Hide movement illustration':'View movement illustration',()=>{pause();setExpanded(v=>!v);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),

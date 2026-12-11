@@ -17,7 +17,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
     let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
-    let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0;
+    let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0;
+    function invalidateWorkoutEquipmentReview(){switchGeneration++;switchReview=null;}
     // Invalidate transient consent synchronously when the selected file,
     // passphrase, or presentation changes. This does not abort a writer
     // already in flight; that writer retains its CAS and approval fences.
@@ -666,7 +667,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,at:projection.logicalNow,type:'remove_live_set',rowId,approved:true}});
             if(result.status==='training_ready')await read();return result;
         }),
+        invalidateWorkoutEquipmentReview,
         readWorkoutEquipment:({workspaceRevision,slotId}={})=>exclusive(async()=>{
+            invalidateWorkoutEquipmentReview();
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_VIEW_STALE');
             const row=active.rows.find(r=>r.identity.slotId===slotId&&r.kind==='working'&&r.status==='pending');
@@ -683,13 +686,14 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 slotId,identity:row.identity,gymLabel:gym?.label??row.identity.gymId,variants,sourceEventId:effectiveEquipmentSwitches(active.events,slotId)?.at(-1)?.id??null};
         }),
         reviewWorkoutEquipment:({workspaceRevision,workoutRevision,slotId,equipmentInstanceId,attachmentId,calibrationLoad,sourceEventId,allowPartial=false,allowWarmups=false,allowRampResize=false,allowWarmupRestart=false,allowTechnique=false,allowLiveCoaching=false,allowTopBackoff=false}={})=>exclusive(async()=>{
-            switchReview=null;
+            invalidateWorkoutEquipmentReview();const generation=switchGeneration;
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
             const request={expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,slotId,
                 ...(sourceEventId?{sourceEventId}:{equipmentInstanceId,attachmentId,calibrationLoad,allowPartial,
                     allowWarmups,allowRampResize,allowWarmupRestart,allowTechnique,allowLiveCoaching,allowTopBackoff})};
             const review=sourceEventId?await controller.reviewEquipmentSwitchUndo(request):await controller.reviewEquipmentSwitch(request);
+            if(generation!==switchGeneration)return refuse('EQUIPMENT_SWITCH_REVIEW_REVOKED');
             if(['equipment_switch_review','equipment_switch_undo_review'].includes(review.status))
                 switchReview={workspaceRevision,review:structuredClone(review),request:null};
             return review;
@@ -697,19 +701,22 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         acceptWorkoutEquipment:({workspaceRevision,review,accepted}={})=>exclusive(async()=>{
             if(accepted!==true||!switchReview||switchReview.workspaceRevision!==workspaceRevision||
                 JSON.stringify(review)!==JSON.stringify(switchReview.review))return refuse('EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED');
-            if(!switchReview.request){
+            const approved=switchReview,generation=switchGeneration;
+            if(!approved.request){
                 const current=await read(),active=workoutView(current)?.activeWorkout;
                 if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==review.revision)
                     return refuse('WORKOUT_VIEW_STALE');
                 const sample=clock(),projection=await controller.reviewClock(sample);
                 if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
-                switchReview.request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                if(generation!==switchGeneration||switchReview!==approved)return refuse('EQUIPMENT_SWITCH_REVIEW_REVOKED');
+                approved.request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
                     event:{id:newId(),workoutId:active.workoutId,expectedRevision:active.revision,at:projection.logicalNow,
                         type:review.status==='equipment_switch_undo_review'?'undo_equipment_switch':'switch_equipment',
-                        review:structuredClone(switchReview.review),approved:true}};
+                        review:structuredClone(approved.review),approved:true}};
             }
-            const result=await controller.event(switchReview.request);
-            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')switchReview=null;
+            if(generation!==switchGeneration||switchReview!==approved)return refuse('EQUIPMENT_SWITCH_REVIEW_REVOKED');
+            const result=await controller.event(approved.request);
+            if(switchReview===approved&&result.reason!=='PERSISTENCE_RESULT_UNKNOWN')invalidateWorkoutEquipmentReview();
             if(result.status==='training_ready')await read();
             return result;
         }),

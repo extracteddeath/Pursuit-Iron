@@ -3435,7 +3435,8 @@ function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,revie
                 h('p',null,'All other rows and recorded workouts remain unchanged. The selected exercise becomes protected.'),
                 action('Apply reviewed replacement',onAccept,busy,'primary'),action('Cancel replacement',onCancel,busy)))));
 }
-function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCancel,onBack,onReadHistory}){
+function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCancel,onBack,onReadHistory,onInvalidate}){
+    useEffect(()=>()=>onInvalidate(),[onInvalidate]);
     const [variant,setVariant]=useState(d.identity.equipmentInstanceId),[attachment,setAttachment]=useState(d.identity.attachmentId);
     const [calibration,setCalibration]=useState(''),[permissions,setPermissions]=useState({}),[setupHistory,setSetupHistory]=useState(null);
     const v=d.variants.find(x=>x.id===variant),locked=busy||!!review;
@@ -6995,9 +6996,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('div',null,h('p',null,'Alternative review unavailable.'),action('Back to plan',()=>changePage('Plan'),busy))),
         page==='Workout equipment'&&(workoutEquipment&&workoutEquipment.workspaceRevision===screen?.workspaceRevision?
             h(WorkoutEquipmentPanel,{dashboard:workoutEquipment,busy,review:workoutEquipmentReview,
-                onReview:reviewWorkoutEquipment,onAccept:acceptWorkoutEquipment,onCancel:()=>setWorkoutEquipmentReview(null),
+                onReview:reviewWorkoutEquipment,onAccept:acceptWorkoutEquipment,onInvalidate:session.invalidateWorkoutEquipmentReview,
+                onCancel:()=>{session.invalidateWorkoutEquipmentReview();setWorkoutEquipmentReview(null);},
                 onReadHistory:(filter,after)=>run(async()=>({history:await session.readHistory({workspaceRevision:screen.workspaceRevision,limit:1,filter})}),result=>after(result.history)),
-                onBack:()=>changePage('Workout')}):h('p',null,'Equipment review unavailable. Return to workout to reopen.')),
+                onBack:()=>{session.invalidateWorkoutEquipmentReview();setWorkoutEquipmentReview(null);changePage('Workout');}}):h('p',null,'Equipment review unavailable. Return to workout to reopen.')),
         page==='Notes'&&(workoutNotes&&workoutNotes.workspaceRevision===screen?.workspaceRevision?
             h(WorkoutNotesPanel,{dashboard:workoutNotes,busy,feedbackLocked:!!active,
                 onScope:exerciseId=>loadWorkoutNotes(workoutNotes.workoutId,exerciseId),

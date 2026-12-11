@@ -112,6 +112,10 @@ try{
             for(const field of ['actual','exactIdentity','editableChoices','canonicalReview','earlyAnchors','lateHypertrophy','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(phul?.[field],true,'PHUL '+field);
             assert.equal(phul.weeks,4);assert.equal(phul.sessions,16);assert.equal(phul.workingSets,351);assert.deepEqual(phul.weeklySets,[81,84,92,94]);
             console.log('M3E_PHUL_GALLERY_COMMIT',JSON.stringify(phul));
+            const phulExecution=result.phulExecutionEvidence;
+            for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','unregisteredRefused','exactHome','primaryStrength','secondaryStrength','realWarmups','lateHypertrophy','independentDays','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(phulExecution?.[field],true,'PHUL actual execution '+field);
+            assert.equal(phulExecution.workouts,4);assert.equal(phulExecution.workingSets,81);assert.equal(phulExecution.warmupSets,10);assert.deepEqual(phulExecution.days.map(d=>d.anchors.length),[2,2,0,0]);
+            console.log('M3E_PHUL_GALLERY_EXECUTION',JSON.stringify(phulExecution));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

@@ -2187,7 +2187,7 @@ export async function runFreestyleBrowserPilot(){
         check(phulValue('Plan name')==='PHUL — power & hypertrophy'&&phulValue('Weekly split')==='upper_lower'&&phulValue('Days per week')==='4'&&phulValue('Maximum minutes per workout')==='90','exact editable PHUL choices');
         await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'PHUL final choices');await idle();
         const phulChoices=host.querySelector('[data-builder-choice-details]');
-        check(phulChoices.textContent.includes('Strength + hypertrophy · 4 weeks')&&['d1 · Barbell Bench · 3 sets','d1 · Barbell Row · 3 sets','d2 · Back Squat · 3 sets','d2 · Rdl · 3 sets'].slice(0,3).every(s=>phulChoices.textContent.includes(s)),'exact reviewed choices and early required lifts');
+        check(phulChoices.textContent.includes('Strength + hypertrophy · 4 weeks')&&['d1 · Barbell Bench · 3 sets','d1 · Barbell Row · 3 sets','d2 · Back Squat · 3 sets','d2 · Rdl · 3 sets'].every(s=>phulChoices.textContent.includes(s)),'exact reviewed choices and early required lifts');
         const phulDetails=phulChoices.querySelector('details');check(phulDetails,'PHUL detailed choices');phulDetails.open=true;phulDetails.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-phul-choices');
         const reviewPhul=async()=>{
             (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct PHUL')).click();
@@ -2233,6 +2233,99 @@ export async function runFreestyleBrowserPilot(){
             check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===351&&same(e.weekIds,phulPlan.weeks.map(w=>w.id))&&same(e.equipment,phulPlan.preferences.equipment)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(phulPlan.constructionRecipe)&&same(phulSaved,await store.read()),'independent exact PHUL '+op+' evidence');
         }
         const phulEvidence={actual:true,exactIdentity:true,editableChoices:true,canonicalReview:true,earlyAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:351,weeklySets:phulTotals};
+        // Complete the actual first PHUL week using a separate registered
+        // synthetic gym. Both primary and secondary strength anchors use
+        // the real plate inventory. Never infer a real athlete's load.
+        const phulWeek=phulPlan.weeks[0],phulGymId='phul-test-gym',phulStock=new Map();
+        for(const exerciseId of new Set(phulWeek.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId)))){
+            const ex=EXERCISES.find(e=>e.id===exerciseId);
+            check(ex&&!ex.flags.bodyweight,'exact PHUL loaded movement');
+            const req=[ex.equipment,...(ex.equipmentAlternatives??[])].find(req=>Array.isArray(req)&&req.every(k=>phulPlan.preferences.equipment.includes(k))&&req.some(k=>Object.hasOwn(stockSpecs,k)));
+            check(req,'PHUL physical fixture exists '+exerciseId);
+            const kind=['barbell','smith','leg_press','dumbbell','cable','machine','bands'].find(k=>req.includes(k));
+            check(kind&&(!ex.flags.barbell||kind==='barbell'),'exact PHUL loading convention');
+            phulStock.set(exerciseId,{kind,...stockSpecs[kind]});
+        }
+        const phulGym={id:phulGymId,label:'PHUL synthetic full gym',active:true,equipment:[...phulPlan.preferences.equipment],
+            stocks:[...phulStock].map(([id,s])=>({id:'phul-stock-'+id,label:s.label,inventory:structuredClone(s.inventory)})),
+            movements:[...phulStock].map(([id,s])=>({exerciseId:id,defaultId:'phul-'+id,variants:[{id:'phul-'+id,label:s.label,stockId:'phul-stock-'+id,active:true,attachments:['none'],defaultAttachmentId:'none'}]}))};
+        check(phulAnchors.every(a=>phulStock.get(a.exerciseId)?.kind==='barbell'),'all four strength anchors have actual bar and plates');
+        const firstPhulAnchor=phulWeek.sessions[0].exercises.find(e=>e.exerciseId==='barbell_bench');
+        check((await controller.reviewGymBinding({slotId:firstPhulAnchor.slotId,exerciseId:firstPhulAnchor.exerciseId,gymId:phulGymId})).status!=='gym_binding_ready'&&same(phulSaved,await store.read()),'missing PHUL gym refusal');
+        const phulPriorGyms=await controller.readGyms(),phulGymRequest={operationId:'gallery-phul-physical-gym',expectedWorkspaceRevision:phulSaved.revision,expectedRegistryRevision:phulPriorGyms.registry.revision,
+            gyms:[...structuredClone(phulPriorGyms.registry.gyms),phulGym],defaultGymId:phulGymId};
+        const phulGymReview=await controller.reviewGyms(phulGymRequest);
+        check(phulGymReview.status==='gym_registry_review'&&(await controller.saveGyms({request:phulGymRequest,review:phulGymReview,approval:{accepted:true,fingerprint:phulGymReview.approvalFingerprint}})).status==='gym_registry_update_ready','durable PHUL registry');
+        const phulRegistered=await store.read();
+        check(same(phulRegistered.plans,phulSaved.plans)&&same(phulRegistered.finishedWorkouts,phulSaved.finishedWorkouts)&&same(phulRegistered.coachingReceipts,phulSaved.coachingReceipts),'PHUL registry preserves previous plans and actuals');
+        check((await controller.reviewGymBinding({slotId:firstPhulAnchor.slotId,exerciseId:firstPhulAnchor.exerciseId,gymId:phulGymId,manualInventory:{kind:'exact',unit:'lb',loads:[136]}})).reason==='VERIFIED_STOCK_CANNOT_BE_OVERRIDDEN','verified plate stock cannot be overridden');
+        const phulExecutionDays=[];
+        for(const [index,expectedSession] of phulWeek.sessions.entries()){
+            elapsed+=86400000;
+            unmount();store.close();await open();await session.select(phulPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+            const before=await store.read(),sc=await session.read(),workingSets=expectedSession.exercises.reduce((n,e)=>n+e.sets,0);
+            check(sc.status==='training_screen_ready'&&sc.selectedPlanId===phulPlan.id&&sc.view.nextSession.weekId===phulWeek.id&&sc.view.nextSession.session.dayId===expectedSession.dayId,'exact next PHUL day');
+            const game=await wait(()=>host.querySelector('[data-game-plan-working-sets]'),'PHUL Home dose');
+            check(Number(game.dataset.gamePlanWorkingSets)===workingSets,'exact PHUL Home sets');
+            const bindings=await session.reviewEquipment({selections:[]});
+            check(bindings.status==='screen_equipment_review'&&bindings.bindings.length===expectedSession.exercises.length&&bindings.bindings.every(b=>{
+                const e=expectedSession.exercises.find(e=>e.slotId===b.slotId),s=phulStock.get(e?.exerciseId);
+                return s&&b.review.status==='gym_binding_ready'&&b.review.binding.gymId===phulGymId&&same(b.review.binding.inventory,s.inventory);
+            }),'exact PHUL physical bindings');
+            const calibrations=expectedSession.exercises.map(e=>({slotId:e.slotId,load:phulStock.get(e.exerciseId).load,...(e.prescription.strengthScheme?{kind:'initial_top_set'}:{})}));
+            if(index===0){
+                const bad=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations:calibrations.map(c=>c.slotId===firstPhulAnchor.slotId?{...c,load:136}:c)});
+                check(bad.status!=='workout_start_review'&&same(before,await store.read()),'unregistered PHUL barbell load refusal');
+            }
+            const reviewed=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations});
+            check(reviewed.status==='workout_start_review'&&reviewed.reviews.every(r=>r.referenceId===null||r.referenceId===undefined)&&same(before,await store.read()),'new PHUL day cannot borrow previous plan or day receipts '+JSON.stringify(reviewed).slice(0,4000));
+            const inStock=row=>{
+                const s=phulStock.get(row.identity.exerciseId),inventory=resolveHybridInventory(s.inventory);
+                return row.identity.gymId===phulGymId&&row.identity.equipmentInstanceId==='phul-'+row.identity.exerciseId&&row.identity.attachmentId==='none'&&row.target.unit==='lb'&&inventory.loads.includes(Math.round(row.target.load*100));
+            };
+            check(reviewed.rows.every(inStock)&&reviewed.rows.filter(r=>r.kind==='working').length===workingSets,'all PHUL targets use actual registered stock');
+            const dayAnchors=phulAnchors.filter(a=>a.dayId===expectedSession.dayId),issuedAnchors=reviewed.issuance.exercises.filter(e=>e.role.endsWith('_strength'));
+            check(issuedAnchors.length===dayAnchors.length,'exact strength exposure count');
+            const anchorEvidence=[];
+            for(const a of dayAnchors){
+                const issued=issuedAnchors.find(e=>e.identity.exerciseId===a.exerciseId&&e.role===a.role);
+                const work=issued?.targets.filter(t=>t.kind==='working')??[],warm=issued?.targets.filter(t=>t.kind==='warmup')??[];
+                check(work.length===3&&work.every(t=>t.load===135)&&warm.length===(a.role==='primary_strength'?3:2)&&warm.every(t=>t.load<135),'exact primary/secondary working and warmup targets '+JSON.stringify({a,work,warm}));
+                anchorEvidence.push({exerciseId:a.exerciseId,role:a.role,workingSets:work.length,warmups:warm.map(t=>t.load)});
+            }
+            if(index>=2)check(reviewed.issuance.exercises.every(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.targets.every(t=>t.kind==='working')),'two later PHUL hypertrophy days');
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'PHUL mounted review')).click();
+            await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'PHUL mounted stock');await idle();
+            const rows=[...host.querySelectorAll('[data-start-equipment-slot]')];
+            check(rows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===phulGymId),'mounted exact PHUL gym');
+            const form=rows[0].closest('form');for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
+            form.requestSubmit();const start=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'PHUL mounted issuance');await idle();
+            check(same([...host.querySelectorAll('[data-preview-row]')].map(n=>n.dataset.previewRow),reviewed.rows.map(r=>r.id))&&same(before,await store.read()),'identical mounted review and no writes');
+            if(index===0||index===2){start.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-phul-day-'+(index+1)+'-issuance');}
+            start.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'actual PHUL logger');await idle();
+            const active=(await store.read()).activeWorkout;
+            check(active.issuance.planId===phulPlan.id&&active.issuance.weekId===phulWeek.id&&active.issuance.dayId===expectedSession.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),reviewed.rows.map(r=>({id:r.id,target:r.target,identity:r.identity})))&&active.rows.every(inStock),'exact actual PHUL issued rows');
+            check(host.querySelector('[data-workout-lineup-trigger]')&&host.querySelector('[data-workout-navigation]'),'original logger retained');
+            if(index===0||index===2)await capture('program-gallery-phul-day-'+(index+1)+'-logger');
+            for(let i=0;i<active.rows.length;i++){
+                const row=nextWorkoutFocusRow((await store.read()).activeWorkout),saved=await logOne(300000,{reps:row.target.reps,rir:row.target.rir});
+                if(index===0&&i===0){unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'PHUL active cold replay');await idle();check(same(saved,await store.read()),'PHUL active exact replay');}
+            }
+            const done=await finish(),snapshot=done.finishedWorkouts.find(w=>w.workoutId===active.workoutId),receipts=done.coachingReceipts.filter(r=>r.workoutId===active.workoutId);
+            const replay=restoreHybridWorkout(snapshot),derived=deriveHybridReceipts(replay.state);
+            check(snapshot&&snapshot.rows.every(r=>r.status==='performed'&&['load','reps','rir','unit'].every(k=>r.actual[k]===r.issuedTarget[k]))&&replay.status==='session_ready'&&same(replay.state,snapshot)&&derived.status==='receipts_ready'&&same(derived.receipts,receipts)&&same(derived.warmupReceipts,(done.warmupReceipts??[]).filter(r=>r.workoutId===active.workoutId))&&receipts.length===expectedSession.exercises.length&&receipts.reduce((n,r)=>n+r.sets.length,0)===workingSets,'exact PHUL completed and independently regenerated receipts');
+            check(same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts)&&same(done.coachingReceipts.filter(r=>r.workoutId!==active.workoutId),before.coachingReceipts)&&same(done.gymRegistry,phulRegistered.gymRegistry)&&same(done.freestyleRoutineEvents,before.freestyleRoutineEvents)&&same(done.plans.find(p=>p.id===phulPlan.id).weeks.map(w=>w.sessions),phulPlan.weeks.map(w=>w.sessions)),'immutable PHUL predecessors, routines, stock and saved prescriptions');
+            await click('[data-workout-completion-history]');await idle();const history=await wait(()=>host.querySelector('[data-history-workout="'+active.workoutId+'"]'),'actual PHUL History');
+            check(history.querySelectorAll('[data-history-row]').length===snapshot.rows.length,'every actual PHUL History row');
+            const detail=history.querySelector('[data-history-recorded-rows]');check(detail,'PHUL History detail');detail.open=true;
+            if(index===0||index===2){detail.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-phul-day-'+(index+1)+'-history');}
+            phulExecutionDays.push({dayId:expectedSession.dayId,workingSets,warmupSets:snapshot.rows.filter(r=>r.kind==='warmup').length,receiptCount:receipts.length,anchors:anchorEvidence});
+        }
+        const phulExecuted=await store.read();
+        check(phulExecutionDays.length===4&&phulExecutionDays.reduce((n,d)=>n+d.workingSets,0)===81&&phulExecutionDays.reduce((n,d)=>n+d.warmupSets,0)===10&&phulExecuted.finishedWorkouts.length===phulRegistered.finishedWorkouts.length+4,'actual complete PHUL first week and ten warmups');
+        check(same(phulExecuted.finishedWorkouts.slice(0,phulRegistered.finishedWorkouts.length),phulRegistered.finishedWorkouts)&&phulRegistered.plans.filter(p=>p.id!==phulPlan.id).every(p=>same(p,phulExecuted.plans.find(q=>q.id===p.id))),'all other plans and completed predecessors preserved');
+        unmount();store.close();await open();mount();await idle();check(same(phulExecuted,await store.read()),'actual PHUL final cold replay');
+        const phulExecutionEvidence={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,unregisteredRefused:true,exactHome:true,primaryStrength:true,secondaryStrength:true,realWarmups:true,lateHypertrophy:true,independentDays:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,workouts:4,workingSets:81,warmupSets:10,days:phulExecutionDays};
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
@@ -2262,6 +2355,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

@@ -3376,10 +3376,14 @@ function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,revie
                 h('p',null,'All other rows and recorded workouts remain unchanged. The selected exercise becomes protected.'),
                 action('Apply reviewed replacement',onAccept,busy,'primary'),action('Cancel replacement',onCancel,busy)))));
 }
-function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCancel,onBack}){
+function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCancel,onBack,onReadHistory}){
     const [variant,setVariant]=useState(d.identity.equipmentInstanceId),[attachment,setAttachment]=useState(d.identity.attachmentId);
-    const [calibration,setCalibration]=useState(''),[permissions,setPermissions]=useState({});
+    const [calibration,setCalibration]=useState(''),[permissions,setPermissions]=useState({}),[setupHistory,setSetupHistory]=useState(null);
     const v=d.variants.find(x=>x.id===variant),locked=busy||!!review;
+    const historyKey=JSON.stringify([d.identity.exerciseId,d.identity.gymId,variant,attachment,v?.unit]);
+    const history=setupHistory?.key===historyKey?setupHistory.result:null;
+    const previous=history?.workouts?.[0];
+    const previousRows=(previous?.rows??[]).filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual&&JSON.stringify([r.identity.exerciseId,r.identity.gymId,r.identity.equipmentInstanceId,r.identity.attachmentId,r.actual.unit])===historyKey);
     const options=[['allowPartial','Preserve completed sets and switch remaining work'],
         ['allowWarmups','Review warmups for the replacement equipment'],
         ['allowRampResize','Allow warmup row count to change'],
@@ -3395,10 +3399,18 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
             h('p',{'data-switch-current-setup':true},'Current: '+d.gymLabel+' · '+equipmentSetupLabel(d.variants.find(x=>x.id===d.identity.equipmentInstanceId)??{id:d.identity.equipmentInstanceId})+' · '+attachmentChoiceLabel(d.identity.attachmentId,d.variants.find(x=>x.id===d.identity.equipmentInstanceId)?.attachments)),
             h('p',null,'Only equipment for the same movement in the current gym is eligible. Completed work and history stay separate.'),
             h('label',null,'Equipment / angle setup',h(UiField,{as:'select',value:variant,disabled:locked,onChange:e=>{
-                const next=d.variants.find(x=>x.id===e.target.value);setVariant(e.target.value);setAttachment(next?.defaultAttachmentId??'');setCalibration('');
+                const next=d.variants.find(x=>x.id===e.target.value);setVariant(e.target.value);setAttachment(old=>next?.attachments.includes(old)?old:next?.defaultAttachmentId??'');setCalibration('');setSetupHistory(null);
             }},d.variants.map(x=>h('option',{key:x.id,value:x.id},equipmentSetupLabel(x))))),
-            h(AttachmentChoices,{ids:v?.attachments??[],value:attachment,disabled:locked,onChange:id=>{if(id!==attachment){setAttachment(id);setCalibration('');}}}),
+            h(AttachmentChoices,{ids:v?.attachments??[],value:attachment,disabled:locked,onChange:id=>{if(id!==attachment){setAttachment(id);setCalibration('');setSetupHistory(null);}}}),
             v&&h('p',{'data-switch-selected-setup':true},'Selected: '+equipmentSetupLabel(v)+' · '+attachmentChoiceLabel(attachment,v.attachments)),
+            v&&['lb','kg'].includes(v.unit)&&v.attachments.includes(attachment)&&h('div',{'data-switch-setup-history':true},
+                action('View last sets on this setup',()=>onReadHistory({exerciseId:d.identity.exerciseId,equipmentScope:historyKey},result=>setSetupHistory({key:historyKey,result})),locked,'text'),
+                history&&(history.status==='training_history_ready'&&previousRows.length?h('div',{'data-switch-setup-history-result':true},
+                    h('strong',null,'Last recorded sets · '+(previous.completedDate??new Date(previous.finishedAt).toLocaleDateString())),
+                    h('p',null,previousRows.map(r=>r.actual.load+' '+r.actual.unit+' × '+r.actual.reps+(r.actual.rir===null||r.actual.rir===undefined?'':' @ '+r.actual.rir+' RIR')).join(' · ')),
+                    h('p',{className:'wpb-rewrite-support'},'Reference only. The reviewed engine targets may differ.')):
+                    h('p',{'data-switch-setup-history-result':true,role:'status'},['HISTORY_EXERCISE_UNAVAILABLE','HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE'].includes(history.reason)?
+                        'No verified completed sets for this exact setup and unit.':'Exact setup history could not be verified.'))),
             distinct&&h('p',{className:'wpb-rewrite-support'},'Calibration is cleared when changing setup or attachment. Prior performance is only used for the exact selected setup.'),
             h('label',null,'Calibration load for new equipment ('+(v?.unit??'unit')+')',h(UiField,{type:'number',min:.01,step:'.01',value:calibration,
                 disabled:locked,onChange:e=>setCalibration(e.target.value)})),
@@ -6732,7 +6744,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         changeEquipment(b.slotId,{gymId,equipmentInstanceId:undefined,attachmentId:undefined});
                     }),
                     gym&&(deferred&&gym.variants.length===1?h('p',null,equipmentSetupLabel(variant)):selectField('Machine or equipment',variant?.id,gym.variants.map(v=>({...v,label:equipmentSetupLabel(v)})),equipmentInstanceId=>{
-                        changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId,attachmentId:undefined});
+                        const next=gym.variants.find(x=>x.id===equipmentInstanceId);
+                        changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId,attachmentId:next?.attachments.includes(current?.attachmentId)?current.attachmentId:undefined});
                     })),
                     variant&&(!deferred||variant.attachments.length>1)&&selectField('Attachment',current?.attachmentId,variant.attachments.map(id=>({id,label:attachmentChoiceLabel(id,variant.attachments)})),attachmentId=>{
                         changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId:variant.id,attachmentId});
@@ -6906,6 +6919,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         page==='Workout equipment'&&(workoutEquipment&&workoutEquipment.workspaceRevision===screen?.workspaceRevision?
             h(WorkoutEquipmentPanel,{dashboard:workoutEquipment,busy,review:workoutEquipmentReview,
                 onReview:reviewWorkoutEquipment,onAccept:acceptWorkoutEquipment,onCancel:()=>setWorkoutEquipmentReview(null),
+                onReadHistory:(filter,after)=>run(async()=>({history:await session.readHistory({workspaceRevision:screen.workspaceRevision,limit:1,filter})}),result=>after(result.history)),
                 onBack:()=>changePage('Workout')}):h('p',null,'Equipment review unavailable. Return to workout to reopen.')),
         page==='Notes'&&(workoutNotes&&workoutNotes.workspaceRevision===screen?.workspaceRevision?
             h(WorkoutNotesPanel,{dashboard:workoutNotes,busy,feedbackLocked:!!active,

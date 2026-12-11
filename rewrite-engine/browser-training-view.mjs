@@ -10,7 +10,7 @@ import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrde
 import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {bodyweightBandsStarterAudit} from './bodyweight-bands-starter.mjs';
+import {bodyweightBandsStarterAudit,bodyweightBandsMovementMode} from './bodyweight-bands-starter.mjs';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
@@ -6287,6 +6287,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     }),
                     ['gym_binding_ready','gym_binding_deferred'].includes(b.review.status)?
                         h('div',null,
+                            exercise?.prescription?.loadingMode==='bodyweight'&&h('p',{'data-start-bodyweight-stock':b.slotId,className:'wpb-rewrite-support'},
+                                'Bodyweight only · 0 added '+(current.inventory.unit??'weight')+'. This is not your body mass.'),
+                            bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===b.exerciseId))==='external_load'&&
+                                h('p',{'data-start-band-stock':b.slotId,className:'wpb-rewrite-support'},'Band load is nominal resistance, not constant force. Use the same secure anchor, band and setup when comparing progress.'),
                             current.inventory.kind==='exact'&&current.inventory.loads.length===1&&current.inventory.loads[0]>0&&h('p',{'data-start-fixed-stock':b.slotId,className:'wpb-rewrite-support'},
                                 'Registered fixed weight: '+current.inventory.loads[0]+' '+current.inventory.unit+'. No lighter or heavier weight is registered for this equipment. Review whether this load is appropriate for this movement.'),
                             b.review.status==='gym_binding_deferred'&&h('div',{'data-deferred-stock-review':b.slotId},
@@ -6327,8 +6331,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             preview.issuance.exercises.filter(e=>e.legacyAdvancedIssuance).map(e=>h(LegacyAdvancedReviewNotice,{key:'advanced:'+e.identity.slotId,exercise:e})),
             preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,
                 review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)})),
-            preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},
-                exerciseName(row.identity.exerciseId)+' · '+target(row.target)+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''))),
+            preview.rows.map(row=>{
+                const mode=bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===row.identity.exerciseId));
+                const bodyweight=row.target.load===0&&v.nextSession.session.exercises.some(e=>e.slotId===row.identity.slotId&&e.prescription.loadingMode==='bodyweight');
+                return h('p',{key:row.id,'data-preview-row':row.id,...(bodyweight?{'data-preview-bodyweight':true}:mode==='external_load'?{'data-preview-band-nominal':true}:{})},
+                    exerciseName(row.identity.exerciseId)+' · '+(bodyweight?'Bodyweight (0 added '+row.target.unit+') · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):
+                        target(row.target)+(mode==='external_load'?' nominal resistance':''))+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''));
+            }),
             preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
             })}):preview.request.peakEvent?h(PeakStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{

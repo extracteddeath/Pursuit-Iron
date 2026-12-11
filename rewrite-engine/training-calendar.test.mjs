@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dayNumber,addCalendarDays,initializeCalendar,changeCalendar,calendarToday,extendCalendar,validateCalendar} from './training-calendar.mjs';
+import {dayNumber,addCalendarDays,initializeCalendar,changeCalendar,calendarToday,extendCalendar,validateCalendar,prepareCalendarFile} from './training-calendar.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 const week=(n,status='planned',blockId='h',weekInBlock=n)=>({id:'p:week:'+n,absoluteWeek:n,blockId,
     phase:'hypertrophy_accumulation',weekInBlock,status,protectedSlotIds:[],
@@ -200,4 +200,43 @@ test('redistribution respects actual completion date rather than earlier nominal
     assert.equal(result.calendar.entries[1].date,'2026-10-29');
     assert.equal(result.calendar.entries[2].date,'2026-11-01');
     assert.equal(result.redistribution.confirmedSessions,2);
+});
+
+test('calendar file export supports explicit local time and optional display alerts without changing training dates or private records',async()=>{
+    const p=ready(),original=structuredClone(p),options={today:'2026-10-27',horizon:7,stampMs:Date.parse('2026-10-27T12:00:00Z')};
+    const all=await prepareCalendarFile(p,options);
+    assert.equal(all.status,'calendar_file_ready',JSON.stringify(all));
+    assert.deepEqual(all.dates,['2026-10-28','2026-10-30','2026-11-02']);
+    const lines=result=>result.bytes.replace(/\r\n /g,'').split('\r\n');
+    const a=lines(all),uids=a.filter(x=>x.startsWith('UID:'));
+    assert.deepEqual(a.filter(x=>x.startsWith('DTSTART;VALUE=DATE:')),all.dates.map(d=>'DTSTART;VALUE=DATE:'+d.replaceAll('-','')));
+    assert.ok(!all.bytes.includes('VALARM')&&a.includes('DTSTAMP:20261027T120000Z'));
+    const timed={...options,mode:'timed',time:'23:45',durationMinutes:90,alarmMinutes:30};
+    const result=await prepareCalendarFile(p,timed),t=lines(result);
+    assert.equal(result.status,'calendar_file_ready');
+    assert.deepEqual(result.dates,all.dates);
+    assert.deepEqual(t.filter(x=>x.startsWith('UID:')),uids);
+    assert.deepEqual(t.filter(x=>x.startsWith('DTSTART:')),all.dates.map(d=>'DTSTART:'+d.replaceAll('-','')+'T234500'));
+    assert.equal(t.filter(x=>x==='DURATION:PT90M').length,3);
+    assert.equal(t.filter(x=>x==='TRIGGER:-PT30M').length,3);
+    assert.equal(t.filter(x=>x==='ACTION:DISPLAY').length,3);
+    assert.equal(t.filter(x=>x==='SUMMARY:Pursuit Iron workout').length,3);
+    assert.equal(t.filter(x=>x==='DESCRIPTION:Pursuit Iron workout').length,3);
+    assert.ok(!result.bytes.includes('p:week:')&&!result.bytes.includes('upper')&&!result.bytes.includes('TZID='));
+    assert.ok(result.bytes.endsWith('END:VCALENDAR\r\n')&&result.bytes.split('\r\n').every(x=>x.length<=75));
+    const startAlert=lines(await prepareCalendarFile(p,{...timed,alarmMinutes:0}));
+    assert.equal(startAlert.filter(x=>x==='TRIGGER:PT0M').length,3);
+    assert.ok(!(await prepareCalendarFile(p,{...timed,alarmMinutes:null})).bytes.includes('VALARM'));
+    for(const overrides of [{time:''},{time:'24:00'},{time:'10:60'},{time:'10:00\r\nATTACH:bad'},{durationMinutes:0},{alarmMinutes:5}]){
+        assert.equal((await prepareCalendarFile(p,{...timed,...overrides})).reason,'INVALID_CALENDAR_EXPORT_TIME');
+    }
+    assert.equal((await prepareCalendarFile(p,{...options,time:'10:00'})).reason,'ALL_DAY_EXPORT_HAS_TIMED_OPTIONS');
+    assert.equal((await prepareCalendarFile(plan(),timed)).reason,'STRICT_CALENDAR_EXPORT_REQUIRED');
+    assert.equal((await prepareCalendarFile(p,{...timed,today:'2026-12-01'})).reason,'NO_UPCOMING_DATED_WORKOUTS');
+    const skipped=changeCalendar(p,{action:'skip',sessionId:p.calendar.entries[0].id,today:'2026-10-28',reason:'missed'});
+    assert.equal(skipped.status,'calendar_ready');
+    const onlyFuture=await prepareCalendarFile({...p,calendar:skipped.calendar},{...timed,today:'2026-10-26'});
+    assert.ok(!onlyFuture.dates.includes('2026-10-26'));
+    assert.deepEqual(p,original);
+    console.log('M3E_TIMED_CALENDAR_EXPORT_SOURCE',JSON.stringify({allDay:true,explicitTime:true,floatingLocal:true,optionalAlert:true,privacy:true,stableIdentity:true,strictOnly:true,readOnly:true,invalidRefusal:true,dates:result.dates}));
 });

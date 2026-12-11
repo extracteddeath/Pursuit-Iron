@@ -448,6 +448,20 @@ export async function runFreestyleBrowserPilot(){
         await click('[data-figure-play]');await wait(()=>cableRaise.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','cable raise paused control committed');const cableRaiseHeld=cableRaiseSvg.dataset.figurePhase;
         await new Promise(resolve=>setTimeout(resolve,120));check(cableRaiseSvg.dataset.figurePhase===cableRaiseHeld,'cable raise pause');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after cable lateral raise')).click();
+        await click('[data-exercise-id="cable_triceps"]');
+        const pushdown=await wait(()=>host.querySelector('[data-exercise-illustration="cable_triceps"]'),'exact cable triceps figure');
+        check(!pushdown.querySelector('svg')&&host.querySelector('[data-exercise-form-reference="cable_triceps"] [data-exercise-form-link]'),'pushdown defaults to form resource');
+        await click('[data-figure-toggle]');const pushSvg=await wait(()=>pushdown.querySelector('[data-figure-motion="pushdown"]'),'high pulley pushdown');
+        const pushCable=pushSvg.querySelector('[data-figure-cable-line]'),pushStart=pushCable.getAttribute('d'),pushArm=pushSvg.querySelector('[data-figure-fixed-upper-arm]'),pushFixed=pushArm.getAttribute('d'),pushForearm=pushSvg.querySelector('[data-figure-moving-forearm]'),pushForearmStart=pushForearm.getAttribute('d');
+        check(pushSvg.dataset.figurePhase==='0.000'&&pushSvg.querySelectorAll('[data-figure-cable]').length===1&&!pushSvg.querySelector('[data-figure-dumbbell]')&&pushStart.startsWith('M166 35 L'),'exact high pulley and no dumbbell');
+        pushSvg.scrollIntoView({block:'center'});await capture('exercise-cable-triceps-start');
+        await click('[data-figure-end]');await wait(()=>pushSvg.dataset.figurePhase==='1.000','pushdown endpoint');
+        check(pushCable.getAttribute('d')!==pushStart&&pushArm.getAttribute('d')===pushFixed&&pushForearm.getAttribute('d')!==pushForearmStart,'stationary upper arm and moving cable and forearm');
+        pushdown.querySelector('.wpb-rewrite-figure-controls').scrollIntoView({block:'end'});await capture('exercise-cable-triceps-end');
+        await click('[data-figure-play]');await wait(()=>Number(pushSvg.dataset.figurePhase)>0&&Number(pushSvg.dataset.figurePhase)<1,'actual pushdown animation');
+        await click('[data-figure-play]');await wait(()=>pushdown.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','pushdown paused control committed');const pushHeld=pushSvg.dataset.figurePhase;
+        await new Promise(resolve=>setTimeout(resolve,120));check(pushSvg.dataset.figurePhase===pushHeld,'pushdown pause');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after cable pushdown')).click();
         await click('[data-exercise-id="barbell_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]'),'unsupported figure exercise');
         check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="barbell_bench"] [data-exercise-form-link]')&&same(fifth,await store.read()),'unsupported illustration never guessed and history immutable');
         await navigateTrainingPage(document,'Home');await idle();
@@ -1395,6 +1409,8 @@ export async function runFreestyleBrowserPilot(){
         await click('[data-freestyle-progress-routine="'+superRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-superset-progression]'),'mounted alternating progression');await idle();
         check(same(superRestoredDone,await store.read())&&host.querySelector('[data-freestyle-superset-progression]').textContent.includes('do not prove time spent resting'),'actual immutable alternating review and honest time disclosure');
         await capture('freestyle-superset-progression-review');
+        const superApprove=await wait(()=>host.querySelector('[data-freestyle-confirm-start]:not([disabled])'),'alternating progression approval');
+        superApprove.scrollIntoView({block:'center'});await capture('freestyle-superset-progression-approval');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'superset progression cancel')).click();await wait(()=>!host.querySelector('[data-freestyle-start-review]'),'superset progression canceled');await idle();
         check(same(superRestoredDone,await store.read()),'alternating progression cancellation immutable');
         await click('[data-freestyle-progress-routine="'+superRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-superset-progression]'),'renewed alternating progression');await idle();
@@ -1435,7 +1451,7 @@ export async function runFreestyleBrowserPilot(){
             stockDisclosure:true,smallLoadIssued:true,stockRevisionRefusal:true,loadColdReplay:true,loadCompletion:true,loadContinuity:true,smallLoad:27,resetReps:8,actualAfterLoad:9,
             tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,
             sourceSets:3,previousReps:8,issuedReps:9,nextReps:10,load:25};
-        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,supported:4};
+        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,supported:5};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
         const galleryEvidence={actual:true,inventory:12,supported:5,unsupported:7,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,

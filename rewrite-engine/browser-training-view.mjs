@@ -393,7 +393,8 @@ const CURL_FIGURES=Object.freeze({
     db_curl:{name:'Dumbbell Curl',equipment:'dumbbell'},
     cable_curl:{name:'Cable Curl',equipment:'cable'},
     db_lateral_raise:{name:'Dumbbell Lateral Raise',equipment:'dumbbell',motion:'lateral_raise'},
-    cable_lateral_raise:{name:'Cable Lateral Raise',equipment:'cable',motion:'lateral_raise'}
+    cable_lateral_raise:{name:'Cable Lateral Raise',equipment:'cable',motion:'lateral_raise'},
+    cable_triceps:{name:'Cable Triceps Extension',equipment:'cable',motion:'pushdown'}
 });
 function CurlFigure({reference}){
     const model=CURL_FIGURES[reference.id];
@@ -429,7 +430,11 @@ function CurlFigure({reference}){
     const elbow=[105,95],angle=(82-142*phase)*Math.PI/180;
     const hand=[elbow[0]+31*Math.cos(angle),elbow[1]+31*Math.sin(angle)];
     const limb={fill:'none',stroke:'currentColor',strokeWidth:9,strokeLinecap:'round',strokeLinejoin:'round'};
-    const cable=model.equipment==='cable',lateral=model.motion==='lateral_raise';
+    const cable=model.equipment==='cable',lateral=model.motion==='lateral_raise',pushdown=model.motion==='pushdown';
+    // High-pulley pushdown: stationary upper arm and fixed-length forearm.
+    // This is one illustrative setup, not an inferred attachment prescription.
+    const pushElbow=[111,85],pushAngle=(-20+105*phase)*Math.PI/180,
+        pushHand=[pushElbow[0]+34*Math.cos(pushAngle),pushElbow[1]+34*Math.sin(pushAngle)];
     const raiseAngle=(8+75*phase)*Math.PI/180;
     const raiseArm=side=>{
         const shoulder=[100+side*15,56],a=cable&&side===-1?8*Math.PI/180:raiseAngle,
@@ -448,9 +453,20 @@ function CurlFigure({reference}){
     return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
         action(expanded?'Hide movement illustration':'View movement illustration',()=>{pause();setExpanded(v=>!v);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
         expanded&&h('div',{'data-figure-panel':true},
-            h('p',{className:'wpb-rewrite-support'},(lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
-            h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':lateral?'lateral_raise':'curl'},
+            h('p',{className:'wpb-rewrite-support'},(pushdown?'Schematic high-pulley cable triceps pushdown, side view.':lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
+            h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':pushdown?'pushdown':lateral?'lateral_raise':'curl'},
                 h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
+                pushdown?h('g',{'data-figure-pushdown':true},
+                    h('g',{'data-figure-cable':true,fill:'none',stroke:'currentColor',strokeWidth:2.5},
+                        h('rect',{x:166,y:25,width:14,height:127,rx:3}),h('circle',{cx:166,cy:35,r:4}),
+                        h('path',{'data-figure-cable-line':true,d:'M166 35 L'+pushHand.join(' '),strokeWidth:1.5})),
+                    h('circle',{cx:95,cy:31,r:12,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                    h('path',{d:'M95 44 L92 95 L82 127 L82 152 H92 M92 95 L105 126 L105 152 H117',...limb}),
+                    h('path',{'data-figure-fixed-upper-arm':true,d:'M98 55 L111 85',...limb}),
+                    h('path',{'data-figure-moving-forearm':true,d:'M111 85 L'+pushHand.join(' '),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+                    h('circle',{cx:111,cy:85,r:3.5,fill:'currentColor'}),
+                    h('circle',{cx:pushHand[0],cy:pushHand[1],r:4,fill:'currentColor'}),
+                    h('path',{d:'M'+(pushHand[0]-5)+' '+pushHand[1]+' h10',stroke:'currentColor',strokeWidth:4,strokeLinecap:'round'})):
                 lateral?h('g',{'data-figure-lateral-raise':true},
                     h('circle',{cx:100,cy:31,r:12,fill:'none',stroke:'currentColor',strokeWidth:4}),
                     h('path',{d:'M85 56 H115 M100 44 V95 M100 95 L86 126 L86 152 H76 M100 95 L114 126 L114 152 H124',...limb}),

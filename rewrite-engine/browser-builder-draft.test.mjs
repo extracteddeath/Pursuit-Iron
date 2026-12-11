@@ -613,14 +613,13 @@ test('Garage Gym physical source candidate preserves exact equipment and upper l
     assert.equal(garageGymStarterAudit(EXERCISES.filter(e=>e.id!=='pullup')),null);
     const q={...choices,name:'Garage Gym',operation:'create_program',goal:'manual',experience:'intermediate',volumeApproach:'balanced',
         split:'upper_lower',count:4,minutes:90,barbellCap:2,automaticPairing:'none',strengthStyle:'top_backoff',
-        equipment:['barbell','bench','dumbbell'],musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
+        equipment:[...GARAGE_GYM_EQUIPMENT],musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
         excludedExerciseIds:audit.excludedExerciseIds,phases:[{phase:'mixed_accumulation',weeks:4}],
         anchors:[{dayId:'d1',exerciseId:'barbell_row',sets:3,role:'primary_strength'},{dayId:'d2',exerciseId:'rdl',sets:3,role:'primary_strength'}]};
     const before=structuredClone(q),n=normalizeBuilderChoices(q);
     assert.equal(n.status,'builder_ready');
-    // Source-only trial: pullup_bar is not yet enabled as an editable
-    // builder choice. Do not broaden existing default equipment.
-    const input={...n.input,equipment:[...GARAGE_GYM_EQUIPMENT],catalog:EXERCISES};
+    assert.deepEqual(n.input.equipment,GARAGE_GYM_EQUIPMENT);
+    const input={...n.input,catalog:EXERCISES};
     const r=planAutomaticCycle(input);
     assert.deepEqual(q,before);assert.deepEqual(EXERCISES,catalogBefore);
     const physical={actualCatalog:true,strictEquipment:true,hiddenApparatusExcluded:true,missingPullupRefused:true,tamperedPullupRefused:true,immutable:true,eligible:audit.eligibleIds.length};

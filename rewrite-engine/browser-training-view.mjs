@@ -8,7 +8,7 @@ import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
 import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './training-calendar.mjs';
-import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {bodyweightBandsStarterAudit,bodyweightBandsMovementMode} from './bodyweight-bands-starter.mjs';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
@@ -4286,7 +4286,7 @@ function MigratedPlanReview({plan,busy,onReview}){
             volumeApproach,allowTricepsOnLower:triceps==='yes'},from||undefined),busy||!count||!volumeApproach||!triceps,'tonal',{key:operation})));
 }
 const DEFAULT_BUILDER_CHOICES={name:'',operation:'create_program',preset:'auto_coach',goal:'manual',experience:'intermediate',
-    volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...BUILDER_EQUIPMENT],
+    volumeApproach:'balanced',split:'upper_lower',count:4,minutes:90,barbellCap:2,equipment:[...DEFAULT_BUILDER_EQUIPMENT],
     musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,automaticPairing:'none',
     liveAdjustmentEnabled:false,adaptiveRestEnabled:false,scheduleMode:'flexible',scheduleAnchor:'',scheduleOffsets:{},
     strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[],personalExerciseIds:[]};
@@ -4370,7 +4370,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                     starter?h('div',null,h('p',null,'New starter: '+starter.count+' days/week · '+starter.minutes+' min/workout · '+label(starter.experience)+' · '+label(starter.volumeApproach)+' · '+starter.phases.map(p=>p.weeks+' weeks '+phaseTitle(p.phase)).join(' / ')),
                         e.code==='PI-6S5M-C60F-ZR00-000F-2GC0-4W'&&h('p',{'data-gallery-hybrid':true},'Upper / Lower / Push / Pull / Legs. Required bench press on Day 1 and back squat on Day 2, three working sets each; later days emphasize hypertrophy. This is a new editable mixed-phase starter, not the original seed.'),
                         e.code==='PI-6SCM-C60F-ZR00-000E-2970-D0'&&h('p',{'data-gallery-phul':true},'Upper / Lower / Upper / Lower. Day 1 bench press and barbell row; Day 2 back squat and Romanian deadlift, three working sets each. Days 3 and 4 emphasize hypertrophy. New editable mixed-phase starter, not the original seed.'),
-                        starter.equipment.length<BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
+                        starter.equipment.length<DEFAULT_BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
                         e.code===BANDS_GALLERY_CODE&&h('p',{'data-gallery-bodyweight-bands':true},'New full-body starter using resistance bands and eligible bodyweight movements, not the original seed. '+bodyweightBandsStarterAudit(EXERCISES).setupDisclosure),
                         e.code==='PI-6R32-C400-0G00-000F-4CG0-S0'&&h('p',{'data-gallery-fixed-stock':true},'No bench or rack required. New full-body starter, not the original seed. Confirm your actual dumbbell weight before starting; this does not assume adjustable weights or guarantee one weight suits every exercise.'),
                         Object.keys(starter.musclePriorities).length>0&&h('p',{'data-gallery-focus':true},'Focus: '+Object.keys(starter.musclePriorities).map(label).join(', ')+'. New starter choices; exercise selection and dose are reviewed separately.'),

@@ -667,8 +667,15 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             await named('View last sets on this setup');
             const absent=await wait(()=>host.querySelector('[data-switch-setup-history-result]'),'exact absent angle history');
             check(absent.textContent.includes('No verified completed sets'),'new sixty-degree setup does not borrow thirty or forty-five history');
-            await changeSetup('incline-45');
-            check(!host.querySelector('[data-switch-setup-history-result]'),'changed selection clears old history');
+            const angleChoices=await wait(()=>host.querySelector('[data-registered-angle-choices]'),'compact registered angle choices');
+            check(angleChoices.querySelector('[data-switch-angle-choice="incline-30"]')&&angleChoices.querySelector('[data-switch-angle-choice="incline-45"]')&&
+                angleChoices.querySelector('[data-switch-angle-choice="'+sixty.id+'"]')?.getAttribute('aria-pressed')==='true','exact registered angle choices and current selection');
+            field(await button('[data-switch-calibration]'),30);
+            await click('[data-switch-angle-choice="incline-45"]');
+            await wait(()=>host.querySelector('[data-switch-variant]')?.value==='incline-45'&&host.querySelector('[data-switch-calibration]')?.value===''&&
+                host.querySelector('[data-switch-angle-choice="incline-45"]')?.getAttribute('aria-pressed')==='true','compact angle choice shares selector and clears calibration');
+            check(!host.querySelector('[data-switch-setup-history-result]')&&same(start,await store.read()),'changed selection clears old history without changing workout');
+            angleChoices.scrollIntoView({block:'center',behavior:'instant'});await capture('scheduled-compact-angle-picker');
             await named('View last sets on this setup');
             const prior=await wait(()=>host.querySelector('[data-switch-setup-history-result]'),'exact prior angle history');
             check(prior.textContent.includes('25 lb × 9')&&prior.textContent.includes('Reference only'),'exact earlier forty-five-degree performance displayed without automatic load transfer');
@@ -707,7 +714,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(scheduledReceipts.length===3&&performed(angleReceipt).length===3&&performed(angleReceipt).every(r=>r.load===25)&&performed(ropeReceipt).length===1&&performed(ropeReceipt)[0].load===25&&performed(straightReceipt).length===2&&performed(straightReceipt).every(r=>r.load===30)&&
                 same(scheduledDone.finishedWorkouts.slice(0,-1),restored.finishedWorkouts)&&same(scheduledDone.coachingReceipts.filter(r=>r.workoutId!==activeId),restored.coachingReceipts)&&same(scheduledDone.gymRegistry,restored.gymRegistry),'six actual scheduled working sets and three separate exact receipts');
             const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true,
-                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
+                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
                 visualAttachments:true,unknownAttachmentNotGuessed:true,actualRegistration:true,registrationCancel:true,exactSharedStock:true,pulleyRegistration:true,unknownSettingsPreserved:true,actualEncryptedRestore:true,coldSetupReplay:true,restoredReceipts:true};
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
             return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};

@@ -69,6 +69,27 @@ function AttachmentFigure({id}){
     if(!Object.hasOwn(shapes,id))return null;
     return h('svg',{viewBox:'0 0 64 48',width:64,height:48,fill:'none',stroke:'currentColor',strokeWidth:3,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,'data-attachment-figure':id},h('path',{d:shapes[id]}));
 }
+// Quick choices are a presentation of existing registered IDs, not new setup
+// identities. The full selector remains available for all variants.
+function RegisteredAngleChoices({variants,value,disabled,onChange}){
+    const angles=variants.filter(x=>validBenchAngle(x.benchAngleDegrees)).sort((a,b)=>a.benchAngleDegrees-b.benchAngleDegrees);
+    if(angles.length<2||angles.length>6)return null;
+    const sameName=angles.every(x=>x.label===angles[0].label);
+    return h('div',{role:'group','aria-label':'Registered bench angles','data-registered-angle-choices':true},
+        h('p',{className:'wpb-rewrite-support'},'Registered bench angles'),
+        h('div',{className:'wpb-attachment-choices'},angles.map(x=>{
+            const duplicate=angles.some(other=>other.id!==x.id&&other.benchAngleDegrees===x.benchAngleDegrees);
+            const title=(sameName&&!duplicate?benchAngleLabel(x.benchAngleDegrees):equipmentSetupLabel(x))+
+                (duplicate?' ('+x.id+')':'');
+            return h(UiChoice,{key:x.id,type:'button',kind:'filter',selected:value===x.id,disabled,
+                'data-switch-angle-choice':x.id,onClick:()=>onChange(x.id)},title);
+        })));
+}
+function BenchAnglePresets({value,disabled,onChange}){
+    return h('div',{role:'group','aria-label':'Common bench angles',className:'wpb-attachment-choices'},
+        [0,15,30,45,60,90].map(degrees=>h(UiChoice,{key:degrees,type:'button',kind:'filter',selected:value!==''&&Number(value)===degrees,
+            disabled,'data-bench-angle-preset':degrees,onClick:()=>onChange(String(degrees))},degrees+'°')));
+}
 function AttachmentChoices({ids,value,disabled,onChange}){
     if(!ids.length)return null;
     if(ids.length===1)return h('p',{'data-single-attachment':ids[0]},'Attachment: '+attachmentChoiceLabel(ids[0],ids));
@@ -2585,6 +2606,7 @@ function AddMachineForm({gym,disabled,onAdd,customMovements=[]}){
     const catalog=[...EXERCISES,...customMovements];
     const choices=catalog.filter(e=>!query||String(e.name??e.id).toLowerCase().includes(query.toLowerCase())).slice(0,50);
     const movement=catalog.find(e=>e.id===exercise),cable=movement?.equipment?.includes('cable')||exercise.startsWith('custom:');
+    const bench=movement?.equipment?.includes('bench')||exercise.startsWith('custom:');
     return h('form',{onSubmit:e=>{
         e.preventDefault();if(!exercise||!name.trim()||!stock||!attachment.trim()||!angleValid)return;
         const a=attachment.trim();
@@ -2599,6 +2621,7 @@ function AddMachineForm({gym,disabled,onAdd,customMovements=[]}){
         h(UiField,{as:'select',value:stock,disabled,onChange:e=>setStock(e.target.value)},h('option',{value:''},'Choose inventory'),
             gym.stocks.map(s=>h('option',{key:s.id,value:s.id},s.label))),
         h(AttachmentIdInput,{title:'Attachment ID',value:attachment,required:true,disabled,onChange:setAttachment}),
+        bench&&h(BenchAnglePresets,{value:angle,disabled,onChange:setAngle}),
         h('label',null,'Bench angle (optional, degrees)',h(UiField,{type:'number',min:-30,max:90,step:1,value:angle,disabled,onChange:e=>setAngle(e.target.value),'data-new-setup-angle':true})),
         h('p',{className:'wpb-rewrite-support'},'Enter an actual bench setting only if known. Use 0 for flat, negative for decline, or leave blank if not recorded.'),
         cable&&h(PulleyPositionInput,{title:'Pulley position (optional)',value:pulley,disabled,onChange:setPulley,fieldId:'new'}),
@@ -2620,6 +2643,7 @@ function EquipmentVariant({variant:v,movement:m,gym,disabled,onChange,onDefault,
             disabled||!attachment.trim()||v.attachments.includes(attachment.trim())),
         h('details',null,h('summary',null,'Register another bench angle'),
             h('p',{className:'wpb-rewrite-support'},'Creates a new equipment setup using the same inventory and attachments. Existing history and saved angle are never relabeled.'),
+            h(BenchAnglePresets,{value:angle,disabled:disabled||!v.active,onChange:setAngle}),
             h('label',null,'New bench angle (degrees)',h(UiField,{type:'number',min:-30,max:90,step:1,value:angle,disabled,onChange:e=>setAngle(e.target.value),'data-duplicate-setup-angle':v.id})),
             action('Add separate angle setup',()=>{onAddAngle({...v,id:gymId(),active:true,benchAngleDegrees:Number(angle)});setAngle('');},disabled||!v.active||angle===''||!validBenchAngle(Number(angle))||Number(angle)===v.benchAngleDegrees,'tonal')),
         cable&&h('details',null,h('summary',null,'Register another pulley position'),
@@ -3392,15 +3416,21 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
         ['allowLiveCoaching','Review live coaching inventory'],
         ['allowTopBackoff','Review existing top-set and back-off history']];
     const distinct=variant!==d.identity.equipmentInstanceId||attachment!==d.identity.attachmentId;
+    const chooseVariant=id=>{
+        if(locked||id===variant)return;
+        const next=d.variants.find(x=>x.id===id);
+        if(!next)return;
+        setVariant(id);setAttachment(old=>next.attachments.includes(old)?old:next.defaultAttachmentId??'');setCalibration('');setSetupHistory(null);
+    };
     return h('div',{'data-workout-equipment':true},
         action('Back to workout',onBack,busy),
         section('Switch equipment',h('div',null,
             h('h3',null,exerciseName(d.identity.exerciseId)),
             h('p',{'data-switch-current-setup':true},'Current: '+d.gymLabel+' · '+equipmentSetupLabel(d.variants.find(x=>x.id===d.identity.equipmentInstanceId)??{id:d.identity.equipmentInstanceId})+' · '+attachmentChoiceLabel(d.identity.attachmentId,d.variants.find(x=>x.id===d.identity.equipmentInstanceId)?.attachments)),
             h('p',null,'Only equipment for the same movement in the current gym is eligible. Completed work and history stay separate.'),
-            h('label',null,'Equipment / angle setup',h(UiField,{as:'select',value:variant,disabled:locked,'data-switch-variant':true,onChange:e=>{
-                const next=d.variants.find(x=>x.id===e.target.value);setVariant(e.target.value);setAttachment(old=>next?.attachments.includes(old)?old:next?.defaultAttachmentId??'');setCalibration('');setSetupHistory(null);
-            }},d.variants.map(x=>h('option',{key:x.id,value:x.id},equipmentSetupLabel(x))))),
+            h(RegisteredAngleChoices,{variants:d.variants,value:variant,disabled:locked,onChange:chooseVariant}),
+            h('label',null,'Equipment / angle setup',h(UiField,{as:'select',value:variant,disabled:locked,'data-switch-variant':true,onChange:e=>chooseVariant(e.target.value)},
+                d.variants.map(x=>h('option',{key:x.id,value:x.id},equipmentSetupLabel(x)+(d.variants.some(other=>other.id!==x.id&&equipmentSetupLabel(other)===equipmentSetupLabel(x))?' ('+x.id+')':''))))),
             h(AttachmentChoices,{ids:v?.attachments??[],value:attachment,disabled:locked,onChange:id=>{if(id!==attachment){setAttachment(id);setCalibration('');setSetupHistory(null);}}}),
             v&&h('p',{'data-switch-selected-setup':true},'Selected: '+equipmentSetupLabel(v)+' · '+attachmentChoiceLabel(attachment,v.attachments)),
             v&&['lb','kg'].includes(v.unit)&&v.attachments.includes(attachment)&&h('div',{'data-switch-setup-history':true},
@@ -3500,6 +3530,7 @@ function ExerciseSetupEditor({exerciseId,saved,archived,busy,locked,review,onRev
     const reviewDraft=()=>{if(changed&&validExerciseSetupFields(draft))onReview({exerciseId,fields:draft},saved?.eventId??null);};
     return section('Exercise setup cues',h('div',{'data-exercise-setup':exerciseId},
         h('p',{className:'wpb-rewrite-support'},'Saved setup reminders follow this exercise across workouts. Verify them against the actual machine. They never assign equipment or change weights.'),
+        h('p',{className:'wpb-rewrite-support'},'Examples: seat height, back pad, cable notch, handle orientation or foot position. Leave unknown settings blank; register a separate physical setup only when you deliberately want separate progression.'),
         h('dl',{'data-saved-exercise-setup':true},current.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value)))),
         !current.length&&h('p',null,'No saved setup cues.'),
         !editing&&!review&&action('Edit setup cues',()=>setDraft(current.map(f=>({...f}))),blocked,'tonal'),

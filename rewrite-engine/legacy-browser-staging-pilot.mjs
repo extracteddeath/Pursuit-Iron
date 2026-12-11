@@ -126,6 +126,11 @@ try{
             for(const field of ['actual','setupDisclosure','exactPhysicalEligibility','exactExclusions','floorBridge','exactIdentity','editableChoices','exactEquipment','usesBodyweight','usesBands','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(bands?.[field],true,'Bodyweight & Bands gallery '+field);
             assert.equal(bands.weeks,4);assert.equal(bands.sessions,12);assert.equal(bands.workingSets,253);assert.deepEqual(bands.weeklySets,[62,62,64,65]);
             console.log('M3E_BODYWEIGHT_BANDS_GALLERY_COMMIT',JSON.stringify(bands));
+            const bandsExecution=result.bandsExecutionEvidence;
+            for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','positiveBodyweightRefused','zeroBandRefused','unregisteredBandRefused','exactHome','independentDays','visibleLoadConvention','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(bandsExecution?.[field],true,'mixed execution '+field);
+            assert.equal(bandsExecution.workouts,3);assert.equal(bandsExecution.workingSets,62);assert.equal(bandsExecution.bodyweightSets,26);assert.equal(bandsExecution.bandSets,36);assert.equal(bandsExecution.receipts,24);
+            assert.deepEqual(bandsExecution.days.map(d=>d.workingSets),[23,20,19]);
+            console.log('M3E_BODYWEIGHT_BANDS_GALLERY_EXECUTION',JSON.stringify(bandsExecution));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

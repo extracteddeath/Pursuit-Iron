@@ -28,7 +28,7 @@ import {PlateCalcSheet} from '../modules/loading-calculator.js';
 import {SessionChoiceDialog} from '../modules/session-choice-dialog.js';
 import {GlobalSearchSheet} from '../modules/global-search.js';
 import {validExerciseSetupFields} from './training-profile.mjs';
-import {validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,PULLEY_POSITIONS,validPulleyPosition,pulleyPositionLabel,setupScopeDisplayLabel} from './gym-registry.mjs';
+import {validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,PULLEY_POSITIONS,validPulleyPosition,pulleyPositionLabel,setupScopeDisplayLabel,indexSetupScopeLabels} from './gym-registry.mjs';
 import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove,resolveLoadInventory} from './load-inventory.mjs';
 import {reviewProgression} from './double-progression.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
@@ -49,7 +49,7 @@ const attachmentChoiceLabel=(id,ids=[])=>{
     return ids.some(other=>other!==id&&attachmentDisplayLabel(other)===name)?name+' ('+id+')':name;
 };
 const setupScopeText=(identity,labels,peers=[])=>setupScopeDisplayLabel(identity,labels,peers);
-const setupScopePeers=(scopes,field)=>scopes.map(identity=>({identity,labels:identity[field]}));
+const setupScopePeers=(scopes,field)=>indexSetupScopeLabels(scopes.map(identity=>({identity,labels:identity[field]})));
 const attachmentPresets=['none','default','rope','straight_bar','ez_bar','v_bar','d_handle','single_handle','ankle_strap','lat_bar','neutral_grip'];
 // Small schematic references for known registered attachment IDs. Unknown
 // equipment receives text, never a guessed illustration.
@@ -104,13 +104,14 @@ function BenchAnglePresets({value,disabled,onChange}){
         [0,15,30,45,60,90].map(degrees=>h(UiChoice,{key:degrees,type:'button',kind:'filter',selected:value!==''&&Number(value)===degrees,
             disabled,'data-bench-angle-preset':degrees,onClick:()=>onChange(String(degrees))},degrees+'°')));
 }
-function AttachmentChoices({ids,value,disabled,onChange}){
+function AttachmentChoices({ids,value,disabled,onChange,context='switch'}){
     if(!ids.length)return null;
-    if(ids.length===1)return h('p',{'data-single-attachment':ids[0]},'Attachment: '+attachmentChoiceLabel(ids[0],ids));
+    if(ids.length===1)return context==='start'?null:h('p',{'data-single-attachment':ids[0]},'Attachment: '+attachmentChoiceLabel(ids[0],ids));
+    if(ids.length>8&&context==='start')return null; // full start selector already present
     if(ids.length>8)return h('label',null,'Attachment',h(UiField,{as:'select',value,disabled,onChange:e=>onChange(e.target.value)},ids.map(id=>h('option',{key:id,value:id},attachmentChoiceLabel(id,ids)))));
     return h('div',{role:'group','aria-label':'Attachment','data-attachment-choices':true},
         h('p',null,'Attachment'),
-        h('div',{className:'wpb-attachment-choices'},ids.map(id=>h(UiChoice,{key:id,kind:'filter',selected:value===id,disabled,'data-attachment-choice':id,onClick:()=>onChange(id),className:'wpb-attachment-choice'},
+        h('div',{className:'wpb-attachment-choices'},ids.map(id=>h(UiChoice,{key:id,kind:'filter',selected:value===id,disabled,[context==='start'?'data-start-attachment-choice':'data-attachment-choice']:id,onClick:()=>onChange(id),className:'wpb-attachment-choice'},
             h('span',{className:'wpb-attachment-choice-body'},h(AttachmentFigure,{id}),h('span',null,attachmentChoiceLabel(id,ids)))))));
 }
 function RegisteredAttachmentReferences({ids}){
@@ -852,6 +853,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
         const favorite=(favorites??[]).find(x=>x.exerciseId===detail),isFavorite=favorite?.favorite===true;
         const pendingFavorite=favoriteReview?.proposal.request.event.value.exerciseId===detail?favoriteReview:null;
         const scopes=performance?.scopes.filter(s=>s.exerciseId===detail)??[];
+        const scopePeers=setupScopePeers(scopes,'equipmentLabels');
         const selected=performance?.selected?.exerciseId===detail?performance.selected:null;
         const plannedWeeks=(plan?.weeks??[]).filter(w=>w.status==='planned').map(w=>{
             const sessions=w.sessions.map(s=>({session:s,rows:s.exercises.filter(x=>x.exerciseId===detail)})).filter(s=>s.rows.length);
@@ -919,7 +921,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                     h('label',null,'Exact equipment history',h(UiField,{as:'select',value:selected?.id??'',disabled:busy,
                         'data-library-performance-scope':true,onChange:event=>onReadPerformance(event.target.value||null)},
                         h('option',{value:''},'Choose gym, machine and attachment'),
-                        scopes.map(s=>h('option',{key:s.id,value:s.id},setupScopeText(s,s.equipmentLabels,setupScopePeers(scopes,'equipmentLabels'))+' · '+s.unit)))),
+                        scopes.map(s=>h('option',{key:s.id,value:s.id},setupScopeText(s,s.equipmentLabels,scopePeers)+' · '+s.unit)))),
                 selected?.lastVerifiedAt&&h('p',{'data-library-scope-latest-exposure':selected.lastVerifiedAt},'Latest on this equipment: '+(dateLabel(selected.lastVerifiedAt)??'Date unavailable')),
                 selected&&h('div',{'data-library-verified-records':true},
                     h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(performance.records).filter(([key])=>['heaviestLoad','estimated1RM','totalReps','workingSets'].includes(key)).map(([key,r])=>
@@ -2132,7 +2134,8 @@ function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume,onStrength
     if(!model)return null;
     if(model.status!=='ready')return section('Training overview',h('p',null,'Recent activity is unavailable. Verified individual records remain accessible below.'));
     const m=model,w=m.week,n=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:1});
-    const scopeName=id=>{const s=scopes.find(v=>v.id===id);return s?[(s.exerciseName??exerciseName(s.exerciseId)),setupScopeText(s,s.equipmentLabels,setupScopePeers(scopes,'equipmentLabels')),s.unit].join(' · '):id;};
+    const scopePeers=setupScopePeers(scopes,'equipmentLabels');
+    const scopeName=id=>{const s=scopes.find(v=>v.id===id);return s?[(s.exerciseName??exerciseName(s.exerciseId)),setupScopeText(s,s.equipmentLabels,scopePeers),s.unit].join(' · '):id;};
     const durationMinutes=Math.floor(w.durationMs/60000);
     return h('div',{'data-verified-progress-overview':true},
         section('Last 7 days',h('div',null,
@@ -2177,8 +2180,9 @@ function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
     const [scopeSearch,setScopeSearch]=useState(''),[scopeOrder,setScopeOrder]=useState('name'),[onlyFavorites,setOnlyFavorites]=useState(false),[chartPins,setChartPins]=useState(readChartPins);
     const terms=scopeSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const scopePeers=useMemo(()=>setupScopePeers(d.scopes,'equipmentLabels'),[d.scopes]);
     const scopeText=v=>(v.exerciseName??exerciseName(v.exerciseId))+(v.customArchived?' (archived)':'')+' · '+
-        setupScopeText(v,v.equipmentLabels,setupScopePeers(d.scopes,'equipmentLabels'))+' · '+v.unit+
+        setupScopeText(v,v.equipmentLabels,scopePeers)+' · '+v.unit+
         (v.equipmentLabels&&!v.equipmentLabels.gymActive?' · inactive gym':'')+(v.equipmentLabels&&!v.equipmentLabels.equipmentActive?' · retired equipment':'');
     const searchableScope=v=>scopeText(v)+' '+v.gymId+' '+v.equipmentInstanceId+' '+v.attachmentId;
     const favoriteIds=new Set(favorites.filter(f=>f.favorite).map(f=>f.exerciseId));
@@ -6779,6 +6783,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('option',{value:'',disabled:true},'Choose '+title.toLowerCase()),
                         choices.map(v=>h('option',{key:v.id,value:v.id},v.label))));
                 const deferred=b.review.status==='gym_binding_deferred',prior=b.review.previousStock;
+                const chooseStartAttachment=attachmentId=>{
+                    if(!variant||!gym||attachmentId===current?.attachmentId||!variant.attachments.includes(attachmentId))return;
+                    changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId:variant.id,attachmentId});
+                };
                 const chooseStartVariant=equipmentInstanceId=>{
                     if(!gym||equipmentInstanceId===variant?.id)return;
                     const next=gym.variants.find(x=>x.id===equipmentInstanceId);
@@ -6800,9 +6808,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     gym&&(deferred&&gym.variants.length===1?h('p',null,equipmentSetupLabel(variant)):h('label',null,'Machine or equipment',
                         h(UiField,{as:'select',value:variant?.id??'',disabled:busy,'data-start-equipment-field':'Machine or equipment',onChange:e=>chooseStartVariant(e.target.value)},
                             h('option',{value:'',disabled:true},'Choose machine or equipment'),groupedSetupOptions(gym.variants,variant?.id,'Selected')))),
-                    variant&&(!deferred||variant.attachments.length>1)&&selectField('Attachment',current?.attachmentId,variant.attachments.map(id=>({id,label:attachmentChoiceLabel(id,variant.attachments)})),attachmentId=>{
-                        changeEquipment(b.slotId,{gymId:gym.id,equipmentInstanceId:variant.id,attachmentId});
-                    }),
+                    variant&&h(AttachmentChoices,{ids:variant.attachments,value:current?.attachmentId,disabled:busy,onChange:chooseStartAttachment,context:'start'}),
+                    variant&&(!deferred||variant.attachments.length>1)&&selectField('Attachment',current?.attachmentId,variant.attachments.map(id=>({id,label:attachmentChoiceLabel(id,variant.attachments)})),chooseStartAttachment),
                     variant&&h('p',{'data-start-setup-summary':b.slotId,className:'wpb-rewrite-support'},equipmentSetupLabel(variant)+' · '+attachmentChoiceLabel(current?.attachmentId,variant.attachments)),
                     ['gym_binding_ready','gym_binding_deferred'].includes(b.review.status)?
                         h('div',null,

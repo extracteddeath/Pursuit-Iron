@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels,validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,validPulleyPosition,pulleyPositionLabel,registeredSetupMetadata,setupScopeDisplayLabel} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels,validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,validPulleyPosition,pulleyPositionLabel,registeredSetupMetadata,setupScopeDisplayLabel,indexSetupScopeLabels} from './gym-registry.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {issueWorkout,reduceWorkout,workoutReceipts} from './session-runtime.mjs';
 const stock=(id,inventory)=>({id,label:id,inventory});
@@ -374,4 +374,20 @@ test('historical equipment labels distinguish display collisions without changin
     assert.equal(setupScopeDisplayLabel({...identity,attachmentId:'rope'},{...labels,pulleyPosition:'low'}),'Training gym · Cable station · Low pulley · Rope');
     assert.deepEqual(peers,before);
     console.log('M3E_SETUP_SCOPE_DISPLAY',JSON.stringify({exactAttachmentLabels:true,duplicateMachines:true,duplicateGyms:true,customUnchanged:true,recordedSettings:true,immutable:true}));
+});
+
+
+test('historical equipment labels indexed once retain collision semantics across large histories',()=>{
+    const identity={exerciseId:'cable_curl',gymId:'home',equipmentInstanceId:'cable-a',attachmentId:'straight'};
+    const labels={gymLabel:'Training gym',equipmentLabel:'Cable station'};
+    const peers=[{identity,labels},{identity:{...identity,equipmentInstanceId:'cable-b'},labels},
+        {identity:{...identity,gymId:'travel'},labels},...Array.from({length:2000},(_,i)=>({identity:{...identity,exerciseId:'movement-'+i},labels}))];
+    const index=indexSetupScopeLabels(peers),before=JSON.stringify(peers);
+    for(const p of peers)assert.equal(setupScopeDisplayLabel(p.identity,p.labels,index),setupScopeDisplayLabel(p.identity,p.labels,peers));
+    const unseen={...identity,equipmentInstanceId:'new-station'};
+    assert.equal(setupScopeDisplayLabel(unseen,labels,index),'Training gym (home) · Cable station (new-station) · Straight bar (straight)');
+    const duplicates=indexSetupScopeLabels(Array.from({length:100},()=>({identity,labels})));
+    assert.equal(setupScopeDisplayLabel(identity,labels,duplicates),'Training gym · Cable station · Straight bar (straight)');
+    assert.equal(JSON.stringify(peers),before);
+    console.log('M3E_SETUP_SCOPE_INDEX',JSON.stringify({exactEquivalence:true,scopes:peers.length,unseenCollision:true,repeatedIdentityNotCollision:true,immutable:true}));
 });

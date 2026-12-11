@@ -660,6 +660,21 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             await wait(()=>currentPress()?.dataset.startEquipmentInstance==='incline-30'&&currentPress().querySelector('[data-start-equipment-field="Machine or equipment"]')?.value==='incline-30','pre-workout exact original angle reselected');
             await idle();check(same(beforeStart,await store.read()),'pre-workout setup reselection read only');
             currentPress().scrollIntoView({block:'center',behavior:'instant'});await capture('scheduled-start-angle-picker');
+            const currentCurl=()=>host.querySelector('[data-start-equipment-slot="setup:curl"]');
+            const curlLoad=()=>currentCurl()?.closest('form')?.elements.namedItem('setup:curl');
+            const startVisual=currentCurl().querySelector('[data-attachment-choices]');
+            check(startVisual?.querySelector('[data-start-attachment-choice="rope"]')?.getAttribute('aria-pressed')==='true'&&
+                startVisual.querySelector('[data-start-attachment-choice="straight"] [data-attachment-figure="straight"]')&&
+                !startVisual.querySelector('[data-start-attachment-choice="personal-cuff"] svg'),'pre-workout exact visual and custom attachment choices');
+            field(curlLoad(),35);
+            await click('[data-start-attachment-choice="straight"]');
+            await wait(()=>currentCurl()?.dataset.startEquipmentAttachment==='straight'&&curlLoad()?.value===''&&
+                currentCurl().querySelector('[data-start-equipment-field="Attachment"]')?.value==='straight','pre-workout attachment clears calibration and syncs selector');
+            await idle();check(same(beforeStart,await store.read()),'pre-workout attachment review immutable');
+            currentCurl().querySelector('[data-attachment-choices]').scrollIntoView({block:'center',behavior:'instant'});await capture('scheduled-start-attachment-picker');
+            await click('[data-start-attachment-choice="rope"]');
+            await wait(()=>currentCurl()?.dataset.startEquipmentAttachment==='rope','pre-workout original attachment reselected');
+            await idle();check(same(beforeStart,await store.read()),'pre-workout exact attachment reselection immutable');
             const startForm=currentPress().closest('form');startForm.elements.namedItem('setup:press').value='20';startForm.elements.namedItem('setup:curl').value='25';startForm.requestSubmit();
             await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'actual scheduled setup logger');await idle();
             const start=await store.read(),activeId=start.activeWorkout.workoutId;
@@ -742,7 +757,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(scheduledReceipts.length===3&&performed(angleReceipt).length===3&&performed(angleReceipt).every(r=>r.load===25)&&performed(ropeReceipt).length===1&&performed(ropeReceipt)[0].load===25&&performed(straightReceipt).length===2&&performed(straightReceipt).every(r=>r.load===30)&&
                 same(scheduledDone.finishedWorkouts.slice(0,-1),restored.finishedWorkouts)&&same(scheduledDone.coachingReceipts.filter(r=>r.workoutId!==activeId),restored.coachingReceipts)&&same(scheduledDone.gymRegistry,restored.gymRegistry),'six actual scheduled working sets and three separate exact receipts');
             const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true,
-                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,preWorkoutAnglePicker:true,mixedSetupDisclosure:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
+                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,preWorkoutAnglePicker:true,preWorkoutAttachmentPicker:true,mixedSetupDisclosure:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
                 visualAttachments:true,unknownAttachmentNotGuessed:true,actualRegistration:true,registrationCancel:true,exactSharedStock:true,pulleyRegistration:true,unknownSettingsPreserved:true,actualEncryptedRestore:true,coldSetupReplay:true,restoredReceipts:true};
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
             return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};

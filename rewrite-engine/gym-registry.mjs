@@ -54,15 +54,29 @@ export function equipmentSetupLabel(v){
 }
 // Historical displays must distinguish conventional IDs with identical friendly
 // names. This is presentation only; exact receipt and filter keys are untouched.
+const setupGymName=(identity,labels)=>labels?.gymLabel??identity.gymId;
+const setupEquipmentName=(identity,labels)=>equipmentSetupLabel(labels??{id:identity.equipmentInstanceId});
+const setupGymKey=(identity,labels)=>JSON.stringify([identity.exerciseId,setupGymName(identity,labels)]);
+const setupEquipmentKey=(identity,labels)=>JSON.stringify([identity.exerciseId,identity.gymId,setupEquipmentName(identity,labels)]);
+// Build once per view; distinct physical IDs, not the number of rows or
+// attachments, determine whether a friendly name needs disambiguation.
+export function indexSetupScopeLabels(peers=[]){
+    const gyms=new Map(),equipment=new Map();
+    const add=(map,key,id)=>{const ids=map.get(key)??new Set();ids.add(id);map.set(key,ids);};
+    for(const {identity,labels} of peers){
+        add(gyms,setupGymKey(identity,labels),identity.gymId);
+        add(equipment,setupEquipmentKey(identity,labels),identity.equipmentInstanceId);
+    }
+    return {gyms,equipment};
+}
 export function setupScopeDisplayLabel(identity,labels,peers=[]){
     const attachment=attachmentDisplayLabel(identity.attachmentId);
     const knownAlias=Object.keys(ATTACHMENT_LABELS).some(id=>id!==identity.attachmentId&&ATTACHMENT_LABELS[id]===attachment);
-    const gym=labels?.gymLabel??identity.gymId;
-    const equipment=equipmentSetupLabel(labels??{id:identity.equipmentInstanceId});
-    const comparable=peers.filter(p=>p.identity.exerciseId===identity.exerciseId);
-    const gymCollision=comparable.some(p=>p.identity.gymId!==identity.gymId&&(p.labels?.gymLabel??p.identity.gymId)===gym);
-    const equipmentCollision=comparable.some(p=>p.identity.gymId===identity.gymId&&p.identity.equipmentInstanceId!==identity.equipmentInstanceId&&
-        equipmentSetupLabel(p.labels??{id:p.identity.equipmentInstanceId})===equipment);
+    const gym=setupGymName(identity,labels),equipment=setupEquipmentName(identity,labels);
+    const index=Array.isArray(peers)?indexSetupScopeLabels(peers):peers;
+    const collision=(ids,id)=>!!ids&&(ids.size>1||!ids.has(id));
+    const gymCollision=collision(index.gyms.get(setupGymKey(identity,labels)),identity.gymId);
+    const equipmentCollision=collision(index.equipment.get(setupEquipmentKey(identity,labels)),identity.equipmentInstanceId);
     return [gym+(gymCollision?' ('+identity.gymId+')':''),equipment+(equipmentCollision?' ('+identity.equipmentInstanceId+')':''),
         attachment+(knownAlias?' ('+identity.attachmentId+')':'')].join(' · ');
 }

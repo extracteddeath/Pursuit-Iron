@@ -24,11 +24,22 @@ jobs:
         run: |
           set -o pipefail
           node --test --test-name-pattern='Bodyweight and Bands physical setup' rewrite-engine/browser-builder-draft.test.mjs | tee physical-gallery-source.log
-          grep -E 'BODYWEIGHT_BANDS_PHYSICAL_(CANDIDATE|WITHHELD)' physical-gallery-source.log
+          grep -E 'BODYWEIGHT_BANDS_PHYSICAL_CANDIDATE' physical-gallery-source.log
           grep -E 'BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_(CANDIDATE|WITHHELD)' physical-gallery-source.log
           node --test --test-name-pattern='known append-only floor bridge catalog revision' rewrite-engine/plan-operations.test.mjs | tee catalog-revision-source.log
           grep -E 'M3E_EXACT_CATALOG_REVISION_CANDIDATE' catalog-revision-source.log
-          node --test --test-name-pattern='planned custom exercise scoped catalog' rewrite-engine/scheduled-workout.test.mjs | tee custom-catalog-revision-source.log
+          git worktree add --detach "$RUNNER_TEMP/custom-baseline" HEAD
+          cd "$RUNNER_TEMP/custom-baseline"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path='modules/next-engine/exercise-db.js',needle='export const EXERCISES = [...builtinById.values(), floorGluteBridgeDefinition()];';
+          const old=fs.readFileSync(path,'utf8');
+          if(old.split(needle).length!==2)throw Error('unexpected canonical catalog export');
+          fs.writeFileSync(path,old.replace(needle,'export const EXERCISES = [...builtinById.values()];'));
+          NODE
+          PURSUIT_CUSTOM_CATALOG_EXPORT="$RUNNER_TEMP/custom-old.json" node --test --test-name-pattern='planned custom exercise scoped catalog' rewrite-engine/scheduled-workout.test.mjs | tee "$GITHUB_WORKSPACE/custom-baseline-source.log"
+          cd "$GITHUB_WORKSPACE"
+          PURSUIT_CUSTOM_CATALOG_IMPORT="$RUNNER_TEMP/custom-old.json" node --test --test-name-pattern='planned custom exercise scoped catalog' rewrite-engine/scheduled-workout.test.mjs | tee custom-catalog-revision-source.log
           grep -E 'M3E_CUSTOM_CATALOG_REVISION_CANDIDATE' custom-catalog-revision-source.log
           grep -E 'PLANNED_CUSTOM_PROGRESSION_ACCEPTANCE' custom-catalog-revision-source.log
       - name: Retain source audit outcome
@@ -40,4 +51,5 @@ jobs:
             physical-gallery-source.log
             catalog-revision-source.log
             custom-catalog-revision-source.log
+            custom-baseline-source.log
           if-no-files-found: error

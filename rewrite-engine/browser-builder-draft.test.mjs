@@ -544,13 +544,15 @@ test('Bodyweight and Bands physical setup requires independently audited floor a
 // result until an append-compatible, fingerprint-preserving catalog contract
 // is implemented and the actual production catalog is audited.
 test('Bodyweight and Bands physical setup candidate with isolated floor glute bridge definition',async()=>{
-    const {EXERCISES:originalCatalog}=await import('../modules/next-engine/exercise-db.js');
+    const {EXERCISES:currentCatalog}=await import('../modules/next-engine/exercise-db.js');
+    const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
+    assert.deepEqual(currentCatalog.at(-1),floorGluteBridgeDefinition());
+    const originalCatalog=currentCatalog.slice(0,-1),currentBefore=structuredClone(currentCatalog);
     // A deliberately separate trial catalog, never written into the live
     // catalog: existing recipes fingerprint the entire catalog.
     const baseline=structuredClone(originalCatalog);
     const oldBridge=originalCatalog.find(e=>e.id==='glute-bridge');
     assert.ok(oldBridge&&oldBridge.flags.bodyweight===false);
-    const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
     const floorBridge=floorGluteBridgeDefinition();
     assert.ok(!originalCatalog.some(e=>e.id===floorBridge.id));
     const EXERCISES=[...originalCatalog,floorBridge];
@@ -566,7 +568,7 @@ test('Bodyweight and Bands physical setup candidate with isolated floor glute br
     const before=structuredClone(q),n=normalizeBuilderChoices(q);
     assert.equal(n.status,'builder_ready');
     const r=planAutomaticCycle({...n.input,catalog:EXERCISES});
-    assert.deepEqual(q,before);assert.deepEqual(originalCatalog,baseline);
+    assert.deepEqual(q,before);assert.deepEqual(originalCatalog,baseline);assert.deepEqual(currentCatalog,currentBefore);assert.deepEqual(EXERCISES,currentCatalog);
     if(r.status!=='cycle_constructed_for_review'){
         assert.equal(typeof r.reason,'string');assert.ok(!r.proposal);
         console.log('BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_WITHHELD',JSON.stringify({actualConstruction:false,reason:r.reason,detail:r.detail,excludedExerciseIds,immutableChoices:true}));return;

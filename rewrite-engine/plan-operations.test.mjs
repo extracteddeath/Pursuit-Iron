@@ -600,22 +600,24 @@ test('interior deload removal recompiles exact retained prescriptions and renumb
 test('known append-only floor bridge catalog revision preserves exact earlier saved recipes',async()=>{
     const {floorGluteBridgeDefinition,resolveExactCatalogRevision}=await import('./catalog-revision.mjs');
     const initial=workspace();delete initial.activeWorkout;
-    const create=await reviewPlanOperation(initial,request(initial,'create_program',{recordConstructionRecipe:true}));
+    const oldCatalog=EXERCISES.slice(0,-1);assert.deepEqual(EXERCISES.at(-1),floorGluteBridgeDefinition());
+    const historicalConstruction=construction();historicalConstruction.input.catalog=oldCatalog;
+    const create=await reviewPlanOperation(initial,request(initial,'create_program',{recordConstructionRecipe:true,construction:historicalConstruction}));
     assert.equal(create.status,'operation_review',JSON.stringify(create));
     const applied=await accept(initial,create);assert.equal(applied.status,'operation_applied_for_persistence');
     const w=applied.workspace,p=w.plans[0],before=structuredClone(w),catalogBefore=structuredClone(EXERCISES);
-    const exact=await restoreSavedConstruction(p,EXERCISES);
+    const exact=await restoreSavedConstruction(p,oldCatalog);
     assert.equal(exact.status,'saved_construction_ready');
-    const addition=floorGluteBridgeDefinition(),expanded=[...EXERCISES,addition];
+    const addition=floorGluteBridgeDefinition(),expanded=EXERCISES;
     const recovered=await restoreSavedConstruction(p,expanded);
     assert.deepEqual(recovered,exact);
-    assert.deepEqual(recovered.construction.input.catalog,EXERCISES);
+    assert.deepEqual(recovered.construction.input.catalog,oldCatalog);
     assert.equal(await fingerprint(recovered.construction.input.catalog),p.constructionRecipe.catalogFingerprint);
     const badAddition={...addition,flags:{...addition.flags,bodyweight:false}};
-    const alteredBase=structuredClone(EXERCISES);alteredBase[0].name+=' altered';
-    const wrong=[...EXERCISES,{...addition,id:'unreviewed-extension'}];
-    for(const catalog of [[...EXERCISES,badAddition],wrong,[...alteredBase,addition],[addition,...EXERCISES],
-        [...EXERCISES,addition,addition],[...EXERCISES.slice(1),addition],[...EXERCISES].reverse()]){
+    const alteredBase=structuredClone(oldCatalog);alteredBase[0].name+=' altered';
+    const wrong=[...oldCatalog,{...addition,id:'unreviewed-extension'}];
+    for(const catalog of [[...oldCatalog,badAddition],wrong,[...alteredBase,addition],[addition,...oldCatalog],
+        [...oldCatalog,addition,addition],[...oldCatalog.slice(1),addition],[...oldCatalog].reverse()]){
         assert.equal((await restoreSavedConstruction(p,catalog)).reason,'SAVED_CONSTRUCTION_STALE');
     }
     for(const operation of ['optimize','refresh']){
@@ -626,7 +628,7 @@ test('known append-only floor bridge catalog revision preserves exact earlier sa
     }
     const expandedFingerprint=await fingerprint(expanded);
     assert.deepEqual(await resolveExactCatalogRevision(expanded,expandedFingerprint,fingerprint),expanded);
-    assert.equal(await resolveExactCatalogRevision(EXERCISES,expandedFingerprint,fingerprint),null);
+    assert.equal(await resolveExactCatalogRevision(oldCatalog,expandedFingerprint,fingerprint),null);
     assert.deepEqual(w,before);assert.deepEqual(EXERCISES,catalogBefore);
     console.log('M3E_EXACT_CATALOG_REVISION_CANDIDATE',JSON.stringify({actualSavedRecipe:true,exactHistoricalFingerprint:true,
         knownAppendOnly:true,exactExpandedFingerprint:true,alteredAdditionRefused:true,alteredBaseRefused:true,unknownRefused:true,

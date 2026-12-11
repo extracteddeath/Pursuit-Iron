@@ -2113,24 +2113,45 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     // Reopen the actual saved personal recipe against a proposed exact
     // canonical extension, preserving the personal suffix and all actuals.
     const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
-    const extension=floorGluteBridgeDefinition(),expanded=[...EXERCISES,extension],customBefore=structuredClone(w);
-    const historical=await restoreSavedConstruction(plan,expanded);
-    assert.deepEqual(historical,restored);
-    assert.deepEqual(await restoreSavedConstruction(plan,[...expanded,snapshot.entry]),restored);
+    const extension=floorGluteBridgeDefinition(),isExpanded=EXERCISES.at(-1)?.id===extension.id;
+    const oldCatalog=isExpanded?EXERCISES.slice(0,-1):EXERCISES,expanded=isExpanded?EXERCISES:[...EXERCISES,extension],customBefore=structuredClone(w);
+    const exportPath=process.env.PURSUIT_CUSTOM_CATALOG_EXPORT,importPath=process.env.PURSUIT_CUSTOM_CATALOG_IMPORT;
+    if(exportPath){
+        assert.equal(isExpanded,false);
+        const {writeFile}=await import('node:fs/promises');
+        await writeFile(exportPath,JSON.stringify({workspace:w,planId:plan.id,restored,catalogFingerprint:await fingerprint(oldCatalog)}));
+    }
+    let historicalWorkspace=w,historicalPlan=plan,historicalExact=restored;
+    if(importPath){
+        assert.equal(isExpanded,true);
+        const {readFile}=await import('node:fs/promises');
+        const prior=JSON.parse(await readFile(importPath,'utf8'));
+        assert.equal(await fingerprint(oldCatalog),prior.catalogFingerprint);
+        historicalWorkspace=prior.workspace;historicalPlan=prior.workspace.plans.find(p=>p.id===prior.planId);historicalExact=prior.restored;
+        assert.deepEqual(historicalPlan.customCatalogSnapshots,[snapshot]);
+    }
+    const historicalBefore=structuredClone(historicalWorkspace);
+    // In ordinary current-runtime tests, verify the current exact recipe.
+    // The dedicated import job additionally verifies actual prior bytes.
+    const historicalBase=isExpanded&&!importPath?expanded:oldCatalog;
+    const historical=await restoreSavedConstruction(historicalPlan,expanded);
+    assert.deepEqual(historical,historicalExact);
+    assert.deepEqual(await restoreSavedConstruction(historicalPlan,[...expanded,snapshot.entry]),historicalExact);
     const forgedSnapshot={...snapshot.entry,name:'Forged personal name'};
     const alteredExtension={...extension,practicalReps:[1,30]};
-    for(const invalid of [[...expanded,forgedSnapshot],[...EXERCISES,alteredExtension,snapshot.entry],
-        [...EXERCISES,snapshot.entry,extension],[...expanded,extension],[...expanded,snapshot.entry,snapshot.entry]]){
-        assert.notEqual((await restoreSavedConstruction(plan,invalid)).status,'saved_construction_ready');
+    for(const invalid of [[...expanded,forgedSnapshot],[...oldCatalog,alteredExtension,snapshot.entry],
+        [...oldCatalog,snapshot.entry,extension],[...expanded,extension],[...expanded,snapshot.entry,snapshot.entry]]){
+        assert.notEqual((await restoreSavedConstruction(historicalPlan,invalid)).status,'saved_construction_ready');
     }
     for(const operation of ['optimize','refresh']){
-        const result=await reviewPlanOperation(w,{operation,expectedWorkspaceRevision:w.revision,sourcePlanId:plan.id,
-            expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,scopeWeekIds:plan.weeks.map(x=>x.id),
+        const result=await reviewPlanOperation(historicalWorkspace,{operation,expectedWorkspaceRevision:historicalWorkspace.revision,sourcePlanId:historicalPlan.id,
+            expectedPlanRevision:historicalPlan.revision,targetPolicyVersion:historicalPlan.policyVersion,scopeWeekIds:historicalPlan.weeks.map(x=>x.id),
             construction:historical.construction,recordConstructionRecipe:true});
         assert.equal(result.status,'operation_unchanged',JSON.stringify(result));
     }
-    assert.deepEqual(w,customBefore);
-    console.log('M3E_CUSTOM_CATALOG_REVISION_CANDIDATE',JSON.stringify({actualSavedCustomRecipe:true,exactCanonicalRevision:true,
+    assert.deepEqual(w,customBefore);assert.deepEqual(historicalWorkspace,historicalBefore);
+    assert.equal(await fingerprint(historicalBase.concat(snapshot.entry)),historicalPlan.constructionRecipe.catalogFingerprint);
+    console.log(isExpanded&&!importPath?'M3E_CURRENT_CUSTOM_CATALOG':'M3E_CUSTOM_CATALOG_REVISION_CANDIDATE',JSON.stringify({actualSavedCustomRecipe:true,exactCanonicalRevision:true,
         exactPersonalSuffix:true,forgedSnapshotRefused:true,alteredExtensionRefused:true,reorderedRefused:true,duplicateRefused:true,
         optimize:true,refresh:true,immutableWorkspace:true}));
     const opt=await reviewPlanOperation(w,{operation:'optimize',expectedWorkspaceRevision:w.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,

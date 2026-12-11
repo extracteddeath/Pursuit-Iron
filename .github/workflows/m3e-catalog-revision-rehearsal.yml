@@ -4,6 +4,7 @@ on:
     branches:
       - draft/m3e-numeric-history-after-b926
     paths:
+      - 'modules/next-engine/exercise-db.js'
       - 'rewrite-engine/catalog-revision.mjs'
       - 'rewrite-engine/bodyweight-bands-rehearsal.test.mjs'
       - 'rewrite-engine/legacy-migration-*.mjs'
@@ -28,27 +29,21 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          PURSUIT_CATALOG_REVISION_EXPORT_ONLY=1 PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-baseline.log"
-          grep -E 'M3E_CATALOG_REVISION_BASELINE_EXPORTED' "$RUNNER_TEMP/catalog-baseline.log"
-      - name: Expand candidate catalog in disposable checkout only
-        shell: bash
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/catalog-expanded" HEAD
-          cd "$RUNNER_TEMP/catalog-expanded"
+          git worktree add --detach "$RUNNER_TEMP/catalog-baseline" HEAD
+          cd "$RUNNER_TEMP/catalog-baseline"
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          import {floorGluteBridgeDefinition} from './rewrite-engine/catalog-revision.mjs';
           const path='modules/next-engine/exercise-db.js';
-          const old=fs.readFileSync(path,'utf8'),needle='export const EXERCISES = [...builtinById.values()];';
+          const old=fs.readFileSync(path,'utf8'),needle='export const EXERCISES = [...builtinById.values(), floorGluteBridgeDefinition()];';
           if(old.split(needle).length!==2)throw Error('unexpected canonical catalog export');
-          const addition=JSON.stringify(floorGluteBridgeDefinition());
-          fs.writeFileSync(path,old.replace(needle,'export const EXERCISES = [...builtinById.values(), '+addition+'];'));
+          fs.writeFileSync(path,old.replace(needle,'export const EXERCISES = [...builtinById.values()];'));
           NODE
-      - name: Exact old archive replay and actual queued execution using expanded runtime fixture
+          PURSUIT_CATALOG_REVISION_EXPORT_ONLY=1 PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-baseline.log"
+          grep -E 'M3E_CATALOG_REVISION_BASELINE_EXPORTED' "$RUNNER_TEMP/catalog-baseline.log"
+      - name: Exact old archive replay and actual queued execution using actual canonical runtime
         shell: bash
         run: |
           set -o pipefail
-          cd "$RUNNER_TEMP/catalog-expanded"
           PURSUIT_CATALOG_REVISION_ARCHIVE_IMPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-expanded.log"
           grep -E 'M3E_CATALOG_REVISION_ARCHIVE_REPLAY' "$RUNNER_TEMP/catalog-expanded.log"
           grep -E 'M3E_CATALOG_REVISION_QUEUED_EXECUTION' "$RUNNER_TEMP/catalog-expanded.log"
@@ -73,27 +68,21 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          PURSUIT_CATALOG_REVISION_EXPORT_ONLY=1 PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-baseline.log"
-          grep -E 'M3E_CATALOG_REVISION_BASELINE_EXPORTED' "$RUNNER_TEMP/catalog-baseline.log"
-      - name: Expand candidate catalog in disposable checkout only
-        shell: bash
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/catalog-expanded" HEAD
-          cd "$RUNNER_TEMP/catalog-expanded"
+          git worktree add --detach "$RUNNER_TEMP/catalog-baseline" HEAD
+          cd "$RUNNER_TEMP/catalog-baseline"
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          import {floorGluteBridgeDefinition} from './rewrite-engine/catalog-revision.mjs';
           const path='modules/next-engine/exercise-db.js';
-          const old=fs.readFileSync(path,'utf8'),needle='export const EXERCISES = [...builtinById.values()];';
+          const old=fs.readFileSync(path,'utf8'),needle='export const EXERCISES = [...builtinById.values(), floorGluteBridgeDefinition()];';
           if(old.split(needle).length!==2)throw Error('unexpected canonical catalog export');
-          const addition=JSON.stringify(floorGluteBridgeDefinition());
-          fs.writeFileSync(path,old.replace(needle,'export const EXERCISES = [...builtinById.values(), '+addition+'];'));
+          fs.writeFileSync(path,old.replace(needle,'export const EXERCISES = [...builtinById.values()];'));
           NODE
-      - name: Cold verification of exact baseline archive using expanded runtime fixture
+          PURSUIT_CATALOG_REVISION_EXPORT_ONLY=1 PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-baseline.log"
+          grep -E 'M3E_CATALOG_REVISION_BASELINE_EXPORTED' "$RUNNER_TEMP/catalog-baseline.log"
+      - name: Cold verification of exact baseline archive using actual canonical runtime
         shell: bash
         run: |
           set -o pipefail
-          cd "$RUNNER_TEMP/catalog-expanded"
           PURSUIT_CATALOG_REVISION_REPLAY_ONLY=1 PURSUIT_CATALOG_REVISION_ARCHIVE_IMPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-expanded.log"
           grep -E 'M3E_CATALOG_REVISION_ARCHIVE_REPLAY' "$RUNNER_TEMP/catalog-expanded.log"
       - name: Retain synthetic audit logs only
@@ -113,25 +102,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Expand candidate catalog in disposable checkout only
-        shell: bash
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/catalog-expanded" HEAD
-          cd "$RUNNER_TEMP/catalog-expanded"
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          import {floorGluteBridgeDefinition} from './rewrite-engine/catalog-revision.mjs';
-          const path='modules/next-engine/exercise-db.js';
-          const old=fs.readFileSync(path,'utf8'),needle='export const EXERCISES = [...builtinById.values()];';
-          if(old.split(needle).length!==2)throw Error('unexpected canonical catalog export');
-          const addition=JSON.stringify(floorGluteBridgeDefinition());
-          fs.writeFileSync(path,old.replace(needle,'export const EXERCISES = [...builtinById.values(), '+addition+'];'));
-          NODE
       - name: Actual mixed bodyweight and band execution in expanded runtime fixture
         shell: bash
         run: |
           set -o pipefail
-          cd "$RUNNER_TEMP/catalog-expanded"
           PURSUIT_EXPANDED_CATALOG_REHEARSAL=1 node --test rewrite-engine/bodyweight-bands-rehearsal.test.mjs | tee "$RUNNER_TEMP/catalog-bands-execution.log"
           grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_EXECUTION' "$RUNNER_TEMP/catalog-bands-execution.log"
           grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_PROGRESSION' "$RUNNER_TEMP/catalog-bands-execution.log"

@@ -1,6 +1,5 @@
-// Reviewed append-only catalog revision candidate. Do not activate this
-// entry in the runtime catalog until all recipe, archive and queued-round
-// consumers accept its exact versioned provenance.
+// Reviewed append-only catalog revision. Keep this exact definition and
+// historical fingerprint compatibility; never reinterpret the old bridge ID.
 export function floorGluteBridgeDefinition(){
     return {
         id:'bodyweight-floor-glute-bridge',name:'Bodyweight Floor Glute Bridge',

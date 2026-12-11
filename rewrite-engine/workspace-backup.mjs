@@ -34,6 +34,17 @@ const summary=w=>({revision:w.revision,plans:w.plans.length,
     activeInjuries:[...injuryJournalIndex(w.injuryEvents).latest.values()].filter(e=>e.action==='report').length,
     legacyInjuryImports:(w.legacyInjuryImports??[]).length,legacyGymImported:!!w.legacyGymImport,
     stagedLegacySources:w.legacyLibraryStage?.batch.results.length??0,
+    savedFreestyleRoutines:readFreestyleRoutines(w).routines?.length??0,
+    otherStoredHistoryRecords:(w.history??[]).length,
+    originalArchivePresent:!!w.legacyLibraryStage,
+    ...(w.legacyLibraryStage?{
+        originalHistoryRecords:w.legacyLibraryStage.inventory.history.total,
+        originalHistorySavedSource:w.legacyLibraryStage.inventory.history.savedSource,
+        originalHistoryDeletedOrUnknownSource:w.legacyLibraryStage.inventory.history.deletedOrUnknownSource,
+        originalHistoryAmbiguousSource:w.legacyLibraryStage.inventory.history.ambiguousSource,
+        originalArchivedDrafts:(w.legacyLibraryStage.batch.archivedDraftIds??[]).length,
+        originalArchivedCycles:w.legacyLibraryStage.batch.results.filter(r=>['completed_cycle_archived','inactive_cycle_archived'].includes(r.status)).length
+    }:{}),
     bodyMeasurements:trainingProfileIndex(w.profileEvents).bodyMeasurements.length,
     bodyWeightMeasurements:trainingProfileIndex(w.profileEvents).weights.length,profileConfigured:trainingProfileIndex(w.profileEvents).profileEventId!==null,
     injuryAdjustments:(w.injuryAdjustmentJournal??[]).length,gyms:w.gymRegistry?.gyms.length??0,activeWorkout:!!w.activeWorkout});

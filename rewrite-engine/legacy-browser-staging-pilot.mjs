@@ -1221,15 +1221,16 @@ try{
                     // before activating each control in the same frame.
                     const activateVisible=async selector=>{
                         await visible(selector);
-                        await page.waitForFunction(s=>{
+                        const handle=await page.waitForFunction(s=>{
                             const el=document.querySelector(s);
                             if(!el||el.matches(':disabled'))return false;
                             el.scrollIntoView({block:'center',behavior:'instant'});
-                            const r=el.getBoundingClientRect();
-                            if(!el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))return false;
-                            el.click();
-                            return true;
+                            const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+                            if(!el.contains(document.elementFromPoint(x,y)))return false;
+                            return {x,y};
                         },{polling:'raf',timeout:10000},selector);
+                        const {x,y}=await handle.jsonValue();await handle.dispose();
+                        await page.mouse.click(x,y);
                     };
                     await activateVisible('.wpb-library [data-exercise-id="conventional_deadlift"]');
                     await visible('[data-exercise-illustration="conventional_deadlift"]');
@@ -1239,8 +1240,36 @@ try{
                     await visible('[data-figure-motion="conventional_deadlift"][data-figure-phase="1.000"]');
                     await page.$eval('[data-figure-motion]',svg=>svg.scrollIntoView({block:'center',behavior:'instant'}));
                     await capture(page,route+'-offline-conventional-deadlift');
-                    assert.deepEqual(await snapshot(),offlineBefore,'offline exercise illustration preserves exact workspace');
-                    console.log('M3E_OFFLINE_EXERCISE_ILLUSTRATION',JSON.stringify({workerControlled:true,chromiumOffline:true,illustrated:15,staticPoses:true,immutable:true}));
+                    // Return using the actual Back button, retaining the exact
+                    // selected list and focus even in the installed offline shell.
+                    const backSelector='[data-library-exercise-detail] button';
+                    const back=await page.$(backSelector);
+                    for(const handle of back){
+                        const isBack=await handle.evaluate(el=>el.textContent==='Back to exercises');
+                        await handle.dispose();
+                        if(isBack)break;
+                    }
+                    await page.waitForFunction(()=>[...document.querySelectorAll('[data-library-exercise-detail] button')].find(el=>el.textContent==='Back to exercises'&&!el.disabled));
+                    await page.evaluate(()=>[...document.querySelectorAll('[data-library-exercise-detail] button')].find(el=>el.textContent==='Back to exercises').setAttribute('data-pilot-offline-back','true'));
+                    await activateVisible('[data-pilot-offline-back]');
+                    await page.waitForFunction(()=>document.querySelector('[data-library-saved-filters] select')?.value==='illustrated'&&
+                        document.activeElement?.dataset.exerciseId==='conventional_deadlift');
+                    await activateVisible('.wpb-library [data-exercise-id="incline_db_press"]');
+                    await visible('[data-exercise-illustration="incline_db_press"]');
+                    await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+                    await activateVisible('[data-figure-toggle]');
+                    await visible('[data-figure-motion="incline_db_press"][data-figure-equipment="dumbbell_bench"][data-figure-phase="0.000"]');
+                    await visible('[data-figure-reduced-motion]');
+                    assert.equal(await page.$('[data-figure-play]'),null,'offline reduced motion has no playback control');
+                    await activateVisible('[data-figure-end]');
+                    await visible('[data-figure-motion="incline_db_press"][data-figure-phase="1.000"]');
+                    assert.equal(await page.$eval('[data-figure-motion]',svg=>!!svg.querySelector('[data-figure-incline-backrest]')&&
+                        !!svg.querySelector('[data-figure-dumbbell]')&&!svg.querySelector('[data-figure-barbell-end]')),true,'offline exact incline apparatus');
+                    await page.$eval('[data-figure-motion]',svg=>svg.scrollIntoView({block:'center',behavior:'instant'}));
+                    await capture(page,route+'-offline-incline-db-press');
+                    await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline exercise illustrations preserve exact workspace');
+                    console.log('M3E_OFFLINE_EXERCISE_ILLUSTRATION',JSON.stringify({workerControlled:true,chromiumOffline:true,illustrated:15,staticPoses:true,immutable:true,exactIncline:true,inclineStaticPoses:true,reducedMotion:true,libraryReturnFocus:true,actualPointer:true}));
                     await navigate(page,'Program');
                     await visible('[data-gallery-open]');
                     await page.$eval('[data-gallery-open]',el=>el.click());

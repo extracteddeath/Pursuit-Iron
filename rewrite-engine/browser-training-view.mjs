@@ -5377,8 +5377,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 setPreview(result.status==='workout_start_review'?result:null);
                 if(result.reason==='EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED'||result.reason==='LOAD_REVIEW_REQUIRED'){
                     const reason=result.detail?.reviewed?.reason,slot=result.detail?.slotId;
-                    setMessage((slot?label(slot)+' · ':'')+label(reason??result.reason)+
-                        (reason==='BOUNDARY_LOAD_REQUIRES_CALIBRATION'?' · No available load meets the reviewed capacity and continuity limits. Workout not started; review your equipment and training evidence.':''));
+                    const binding=equipment.bindings.find(b=>b.slotId===slot);
+                    const name=binding?exerciseName(binding.exerciseId):label(slot??'Workout');
+                    const limit=result.detail?.reviewed?.detail;
+                    if(reason==='BOUNDARY_LOAD_REQUIRES_CALIBRATION'&&Number.isInteger(limit?.ceiling)){
+                        const weight=n=>(n/100)+' '+limit.unit;
+                        const stock=[limit.stockBelow,limit.stockAbove].filter(Number.isInteger).map(weight).join(' and ');
+                        setMessage(name+' · Set '+limit.position+' requires at least '+weight(limit.minimum)+' to retain the verified load and allows at most '+weight(limit.ceiling)+'. '+
+                            (stock?'Nearby registered settings: '+stock+'. ':'')+'Workout not started. Review the available weights for this equipment. Register a setting only if the equipment supports it, then review the workout again.');
+                    }else setMessage((slot?label(slot)+' · ':'')+label(reason??result.reason));
                 }
                 if(result.reason==='EXACT_SHORT_SESSION_REVIEW_REQUIRED'){
                     const d=result.detail;

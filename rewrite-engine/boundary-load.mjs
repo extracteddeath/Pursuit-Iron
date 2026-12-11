@@ -130,10 +130,14 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
     }else{
         selected=rows.map(()=>loadAtOrBelow(stock.loads,Math.min(...caps)));
     }
-    if(selected.some((n,i)=>n===null||n>caps[i]||
-        (loadingMode==='bodyweight'?n!==0:n<=0)||
-        n*100<loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)))
-        return fail('BOUNDARY_LOAD_REQUIRES_CALIBRATION',{caps});
+    const minimums=rows.map((_,i)=>Math.ceil(loadHundredths((observed[i]??weakest).load)*(destination==='recovery'?50:70)/100));
+    const blocked=selected.findIndex((n,i)=>n===null||n>caps[i]||(loadingMode==='bodyweight'?n!==0:n<=0)||n<minimums[i]);
+    if(blocked!==-1){
+        const ceiling=caps[blocked];
+        return fail('BOUNDARY_LOAD_REQUIRES_CALIBRATION',{caps,position:blocked+1,unit:stock.unit,
+            minimum:minimums[blocked],ceiling,stockBelow:loadAtOrBelow(stock.loads,ceiling),
+            stockAbove:stock.loads.find(n=>n>ceiling)??null});
+    }
     if(taper)reason='PEAK_TAPER_REDUCED_DEMAND';
     else if(intensifying)reason=selected[0]>loadHundredths(observed[0].load)?
         'PHASE_INTENSITY_INCREASE':'PHASE_INTENSITY_HOLD';

@@ -141,7 +141,7 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
     // Follow the first completed week with real next-week issuance.
     // Calibration may only occur for a genuinely new exact physical slot.
     const firstWeek=structuredClone(w),referenceDays=[];
-    let secondSets=0,bodySets=0,bandSets=0,exactReferences=0,newCalibrations=0,bridgeReferences=0;
+    let secondSets=0,bodySets=0,bandSets=0,exactReferences=0,newCalibrations=0,bridgeReferences=0,bodyProofs=0,bandProofs=0;
     for(let i=0;i<3;i++){
         const p=w.plans[0],day=weeks[1].sessions[i],date='2026-12-'+String(8+2*i).padStart(2,'0'),next=calendarToday(p,date).next;
         assert.equal(next.weekId,weeks[1].id);assert.equal(next.dayId,day.dayId);
@@ -165,10 +165,18 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
             if(prior){
                 assert.equal(decision.referenceId,prior.receiptId,JSON.stringify(decision));
                 assert.notEqual(decision.reason,'EXPLICIT_CALIBRATION');
+                const proof=decision.performanceReference;
+                assert.ok(proof,JSON.stringify(decision));
+                assert.equal(proof.receiptId,prior.receiptId);assert.equal(proof.completedAt,prior.completedAt);assert.equal(proof.unit,prior.unit);
+                assert.equal(proof.previousKind,'ordinary');assert.deepEqual(proof.previousPrescription,prior.progressionContext);
+                assert.deepEqual(proof.actualSets,[...prior.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir})));
+                if(floor.has(e.exerciseId)){
+                    assert.equal(proof.loadingMode,'bodyweight');assert.ok(proof.actualSets.every(s=>s.load===0));assert.equal(decision.fixedStockReference,undefined);bodyProofs++;
+                }else{assert.equal(proof.loadingMode,undefined);bandProofs++;}
                 exactReferences++;if(e.exerciseId===def.id)bridgeReferences++;
             }else{
                 assert.equal(decision.reason,'EXPLICIT_CALIBRATION',JSON.stringify(decision));
-                assert.ok(!decision.referenceId);newCalibrations++;
+                assert.ok(!decision.referenceId&&!decision.performanceReference);newCalibrations++;
             }
             disclosures.push({exerciseId:e.exerciseId,reason:decision.reason,referenceId:decision.referenceId??null});
         }
@@ -206,6 +214,9 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
         exactPriorReceipts:true,newSlotIsolation:true,zeroBodyweight:true,registeredBandStock:true,actualCompletion:true,
         coldReplay:true,exactReceipts:true,immutablePredecessors:true,immutablePrescriptions:true,immutableCatalog:true,
         workouts:3,workingSets:secondSets,bodyweightSets:bodySets,bandSets,exactReferences,newCalibrations,bridgeReferences,days:referenceDays}));
+    assert.equal(bodyProofs+bandProofs,20);assert.ok(bodyProofs>0&&bandProofs>0&&bridgeReferences>0);
+    console.log('M3E_MIXED_PRIOR_ACTUAL_DISCLOSURE',JSON.stringify({actual:true,exactSameDay:true,exactPhysicalScope:true,exactReceipt:true,exactPriorPrescription:true,
+        exactActualRows:true,zeroAddedBodyweight:true,nominalBand:true,newSlotWithheld:true,immutable:true,bodyweightReferences:bodyProofs,bandReferences:bandProofs,totalReferences:20}));
     // Finish the actual remaining weeks. Reintroduced slots can use only
     // their latest verified same-day/same-physical history, even if they
     // were absent from the immediately preceding week's roster.

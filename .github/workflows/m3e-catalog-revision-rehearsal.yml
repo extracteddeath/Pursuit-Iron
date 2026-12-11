@@ -110,6 +110,7 @@ jobs:
           grep -E 'M3E_SCHEDULED_MIXED_CALIBRATION_BOUNDARY' "$RUNNER_TEMP/catalog-bands-execution.log"
           grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_EXECUTION' "$RUNNER_TEMP/catalog-bands-execution.log"
           grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_PROGRESSION' "$RUNNER_TEMP/catalog-bands-execution.log"
+          grep -E 'M3E_MIXED_PRIOR_ACTUAL_DISCLOSURE' "$RUNNER_TEMP/catalog-bands-execution.log"
           grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_FULL_CYCLE' "$RUNNER_TEMP/catalog-bands-execution.log"
       - name: Retain mixed execution audit log
         if: always()

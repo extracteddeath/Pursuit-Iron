@@ -116,6 +116,12 @@ try{
             for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','unregisteredRefused','exactHome','primaryStrength','secondaryStrength','realWarmups','lateHypertrophy','independentDays','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(phulExecution?.[field],true,'PHUL actual execution '+field);
             assert.equal(phulExecution.workouts,4);assert.equal(phulExecution.workingSets,81);assert.equal(phulExecution.warmupSets,10);assert.deepEqual(phulExecution.days.map(d=>d.anchors.length),[2,2,0,0]);
             console.log('M3E_PHUL_GALLERY_EXECUTION',JSON.stringify(phulExecution));
+            const phulProgression=result.phulProgressionEvidence;
+            for(const field of ['actual','exactSameDay','exactPhysicalScope','knownReceipts','newSlotIsolation','earlyStrength','lateHypertrophy','priorActualDisclosure','priorPrescriptionDisclosure','canonicalMountedReview','readOnly','exactIssuance','actualCompletion','exactReceipts','immutablePredecessors','coldActiveReplay','coldReplay','primaryStrength','secondaryStrength'])assert.equal(phulProgression?.[field],true,'PHUL progression '+field);
+            assert.equal(phulProgression.workouts,4);assert.equal(phulProgression.workingSets,84);assert.equal(phulProgression.days.length,4);
+            assert.deepEqual(phulProgression.days.map(d=>d.anchors.map(a=>a.exerciseId)),[['barbell_bench','barbell_row'],['back_squat','rdl'],[],[]]);
+            assert.ok(phulProgression.days.every(d=>d.references.length>0&&d.workingSets>0));
+            console.log('M3E_PHUL_GALLERY_PROGRESSION',JSON.stringify(phulProgression));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

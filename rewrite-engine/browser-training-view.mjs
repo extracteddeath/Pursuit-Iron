@@ -120,6 +120,30 @@ function RegisteredAttachmentReferences({ids}){
     return h('div',{'data-registered-attachment-references':true,className:'wpb-attachment-references'},
         known.map(id=>h('div',{key:id,className:'wpb-attachment-choice-body'},h(AttachmentFigure,{id}),h('small',null,attachmentChoiceLabel(id,ids)))));
 }
+// Group only identical explicit attachment lists within the same gym for
+// presentation. Each setup retains its own ID and default attachment.
+function RegisteredSetupLibrary({variants,exercise}){
+    const groups=new Map();
+    for(const v of variants){
+        const key=JSON.stringify([v.gymId,[...v.attachments].sort()]);
+        const group=groups.get(key)??{gymLabel:v.gymLabel,ids:v.attachments,variants:[]};
+        group.variants.push(v);groups.set(key,group);
+    }
+    const duplicateName=v=>variants.some(other=>other!==v&&other.gymId===v.gymId&&equipmentSetupLabel(other)===equipmentSetupLabel(v));
+    const duplicateGym=v=>variants.some(other=>other.gymId!==v.gymId&&other.gymLabel===v.gymLabel);
+    return h('div',{className:'wpb-registered-setup-groups'},[...groups.entries()].map(([key,group])=>
+        h('div',{key,className:'wpb-registered-setup-group','data-registered-setup-group':true},
+            group.variants.map(v=>h('div',{key:v.gymId+':'+v.equipmentInstanceId,'data-registered-equipment':v.equipmentInstanceId,className:'wpb-registered-setup-row'},
+                h('strong',null,v.gymLabel+(duplicateGym(v)?' ('+v.gymId+')':'')+' · '+equipmentSetupLabel(v)+(duplicateName(v)?' ('+v.equipmentInstanceId+')':'')),
+                v.isDefault&&h(UiTag,null,'Default setup'),
+                v.benchAngleDegrees===undefined&&(exercise.equipment??[]).includes('bench')&&h('p',null,benchAngleLabel(undefined)),
+                v.pulleyPosition===undefined&&(exercise.equipment??[]).includes('cable')&&h('p',null,pulleyPositionLabel(undefined)),
+                h('p',null,'Default attachment: '+attachmentChoiceLabel(v.defaultAttachmentId,v.attachments)))),
+            group.ids.length>1&&h('div',{'data-shared-registered-attachments':true},
+                h('p',{className:'wpb-rewrite-support'},group.variants.length>1?'Available attachments for each setup above':'Available attachments'),
+                h(RegisteredAttachmentReferences,{ids:group.ids}),
+                group.ids.filter(id=>id==='none'||id==='default').map(id=>h('p',{key:id},attachmentChoiceLabel(id,group.ids)))))));
+}
 function PulleyPositionInput({title,value,disabled,onChange,fieldId}){
     return h('label',null,title,h(UiField,{as:'select',value,disabled,'data-pulley-position-field':fieldId,onChange:e=>onChange(e.target.value)},
         h('option',{value:''},'Not recorded'),PULLEY_POSITIONS.map(id=>h('option',{key:id,value:id},pulleyPositionLabel(id)))));
@@ -881,14 +905,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
             section('Registered equipment and setup',h('div',{'data-library-registered-setups':detail},
                 h('p',{className:'wpb-rewrite-support'},'These are your registered physical setups, not exercise recommendations. Each equipment and attachment combination keeps separate progression history.'),
                 !registeredSetups.some(v=>v.exerciseId===detail)?h('p',null,'No active equipment setup registered for this exercise. Configure it in Gyms and equipment.'):
-                    registeredSetups.filter(v=>v.exerciseId===detail).map(v=>h('div',{key:v.gymId+':'+v.equipmentInstanceId,'data-registered-equipment':v.equipmentInstanceId},
-                        h('strong',null,v.gymLabel+' · '+equipmentSetupLabel(v)),
-                        v.isDefault&&h(UiTag,null,'Default'),
-                        v.benchAngleDegrees===undefined&&(e.equipment??[]).includes('bench')&&h('p',null,benchAngleLabel(undefined)),
-                        v.pulleyPosition===undefined&&(e.equipment??[]).includes('cable')&&h('p',null,pulleyPositionLabel(undefined)),
-                        h('p',null,'Attachments: '+v.attachments.map(a=>attachmentChoiceLabel(a,v.attachments)).join(' · ')),
-                        h(RegisteredAttachmentReferences,{ids:v.attachments}),
-                        h('p',null,'Default: '+attachmentChoiceLabel(v.defaultAttachmentId,v.attachments)))))),
+                    h(RegisteredSetupLibrary,{variants:registeredSetups.filter(v=>v.exerciseId===detail),exercise:e}))),
             h(ExerciseLibraryNotes,{key:detail,exerciseId:detail,dashboard:noteDashboard?.exerciseId===detail?noteDashboard:null,busy,locked:goalLocked||profileReviewBusy,onLoad:()=>onLoadNotes(detail),onSave:choices=>onSaveNote(detail,choices)}),
             setups&&h(ExerciseSetupEditor,{key:detail+':'+(setups.find(x=>x.exerciseId===detail)?.eventId??'new'),exerciseId:detail,saved:setups.find(x=>x.exerciseId===detail),archived:noteDashboard?.exerciseId===detail?noteDashboard.archived?.setup:null,
                 busy,locked:goalLocked||!!(profileReviewBusy&&!setupReview),review:setupReview?.proposal.request.event.value.exerciseId===detail?setupReview:null,onReview:onReviewSetup,onAccept:onAcceptSetup,onCancel:onCancelSetup}),

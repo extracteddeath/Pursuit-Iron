@@ -792,3 +792,10 @@
 .wpb-attachment-references .wpb-attachment-choice-body {
     max-width: 132px;
 }
+
+/* Read-only setup groups keep repeated identical attachment diagrams compact. */
+.wpb-registered-setup-groups {display:grid;gap:12px;min-width:0}
+.wpb-registered-setup-group {border:1px solid var(--pi-color-divider);border-radius:12px;padding:12px;min-width:0;overflow-wrap:anywhere}
+.wpb-registered-setup-row + .wpb-registered-setup-row {border-block-start:1px solid var(--pi-color-divider);padding-block-start:10px;margin-block-start:10px}
+.wpb-registered-setup-row p {margin-block:4px}
+.wpb-registered-setup-group [data-shared-registered-attachments] {border-block-start:1px solid var(--pi-color-divider);margin-block-start:10px;padding-block-start:8px}

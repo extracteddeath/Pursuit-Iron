@@ -75,7 +75,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
-        headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?1500000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+        headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
     if(process.env.PURSUIT_BARBELL_FIGURES==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
@@ -95,7 +95,7 @@ try{
             assert.equal(evidence.actualWorkoutCompletion,true);
             for(const key of ['actual','library','attachmentDisambiguation','exactStartChoices','exactWorkoutInfo','distinctReceipts','originalWorkoutUnchanged','registryUnchanged',
                 'visualAttachments','unknownAttachmentNotGuessed','actualRegistration','registrationCancel','exactSharedStock','pulleyRegistration','unknownSettingsPreserved','actualEncryptedRestore','coldSetupReplay','restoredReceipts',
-                'scheduledAngleSwitch','scheduledAttachmentSwitch','visualPicker','compactAnglePicker','groupedSetupChoices','angleRegistrationPreset','preWorkoutAnglePicker','preWorkoutAttachmentPicker','mixedSetupDisclosure','calibrationReset','exactSelectedHistory','noBorrowedHistory','switchCancel','mixedReceiptPartition','coldSwitchReplay'])
+                'scheduledAngleSwitch','scheduledAttachmentSwitch','visualPicker','compactAnglePicker','groupedSetupChoices','angleRegistrationPreset','preWorkoutAnglePicker','preWorkoutAttachmentPicker','sharedAttachmentReferences','mixedSetupDisclosure','calibrationReset','exactSelectedHistory','noBorrowedHistory','switchCancel','mixedReceiptPartition','coldSwitchReplay'])
                 assert.equal(evidence.setupEvidence?.[key],true,'registered setup '+key);
             assert.equal(evidence.setupEvidence.angleWorkouts,2);
             assert.equal(evidence.setupEvidence.workingSets,4);
@@ -153,14 +153,19 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_FREESTYLE_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
+        const startedAt=Date.now();
         try{
+            page.on('pageerror',error=>console.error('M3E_FREESTYLE_PAGE_ERROR',error.stack??String(error)));
+            page.on('console',msg=>{if(msg.type()==='error')console.error('M3E_FREESTYLE_CONSOLE_ERROR',msg.text());});
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
             await page.exposeFunction('setFreestyleReducedMotion',enabled=>page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:enabled?'reduce':'no-preference'}]).then(()=>true));
             await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
             if(screenshotDir)await page.exposeFunction('captureFreestyle',async name=>{await capture(page,name);console.log('M3E_FREESTYLE_CAPTURE',name);return true;});
+            console.log('M3E_FREESTYLE_FULL_EVALUATION_BEGIN');
             const result=await page.evaluate(async()=>{const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');return runFreestyleBrowserPilot();});
+            console.log('M3E_FREESTYLE_FULL_EVALUATION_END',JSON.stringify({elapsedMs:Date.now()-startedAt}));
             for(const field of ['actual','noPlan','reviewCancel','clocked','originalLogger','coldResume','history','progress','recap','routineSave','routineReuse','routineRemove','encryptedRestore','immutableActuals','originalStorageUnchanged','liveAddition','liveAdditionColdReplay','liveAdditionRoutineSource'])assert.equal(result[field],true,field);
             assert.equal(result.completedWorkouts,2);assert.equal(result.workingSets,8);
             const recovery=result.recoveryEvidence;

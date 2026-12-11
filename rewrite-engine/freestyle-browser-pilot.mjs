@@ -627,6 +627,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             await navigateTrainingPage(document,'Exercises');await idle();await click('[data-exercise-id="cable_curl"]');
             const restoredSetup=await wait(()=>host.querySelector('[data-library-registered-setups="cable_curl"]'),'restored registered setup');
             check(restoredSetup.textContent.includes('Low pulley')&&restoredSetup.textContent.includes('Pulley position not recorded')&&!restoredSetup.textContent.includes('High pulley')&&same(restored,await store.read()),'mounted restored exact pulley metadata');
+            const shared=restoredSetup.querySelector('[data-registered-setup-group]');
+            check(shared?.querySelector('[data-registered-equipment="cable"]')&&shared.querySelector('[data-registered-equipment="'+low.id+'"]')&&
+                shared.querySelectorAll('[data-shared-registered-attachments]').length===1&&shared.querySelectorAll('[data-attachment-figure="rope"]').length===1&&
+                shared.querySelectorAll('[data-attachment-figure="straight"]').length===1&&shared.querySelectorAll('[data-attachment-figure="straight_bar"]').length===1&&
+                shared.querySelector('[data-registered-equipment="cable"]').textContent.includes('Default attachment: Rope')&&
+                shared.querySelector('[data-registered-equipment="'+low.id+'"]').textContent.includes('Default attachment: Rope')&&same(restored,await store.read()),'shared exact attachment references without merging registered setup IDs or defaults');
             restoredSetup.scrollIntoView({block:'center'});await capture('restored-registered-pulley-and-attachments');
             // Construct a small audited real scheduled program using the
             // native explicit builder. No fabricated active rows or receipts.
@@ -757,7 +763,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(scheduledReceipts.length===3&&performed(angleReceipt).length===3&&performed(angleReceipt).every(r=>r.load===25)&&performed(ropeReceipt).length===1&&performed(ropeReceipt)[0].load===25&&performed(straightReceipt).length===2&&performed(straightReceipt).every(r=>r.load===30)&&
                 same(scheduledDone.finishedWorkouts.slice(0,-1),restored.finishedWorkouts)&&same(scheduledDone.coachingReceipts.filter(r=>r.workoutId!==activeId),restored.coachingReceipts)&&same(scheduledDone.gymRegistry,restored.gymRegistry),'six actual scheduled working sets and three separate exact receipts');
             const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true,
-                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,preWorkoutAnglePicker:true,preWorkoutAttachmentPicker:true,mixedSetupDisclosure:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
+                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,preWorkoutAnglePicker:true,preWorkoutAttachmentPicker:true,sharedAttachmentReferences:true,mixedSetupDisclosure:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
                 visualAttachments:true,unknownAttachmentNotGuessed:true,actualRegistration:true,registrationCancel:true,exactSharedStock:true,pulleyRegistration:true,unknownSettingsPreserved:true,actualEncryptedRestore:true,coldSetupReplay:true,restoredReceipts:true};
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
             return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};

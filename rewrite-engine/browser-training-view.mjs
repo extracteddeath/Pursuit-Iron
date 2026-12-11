@@ -2759,7 +2759,7 @@ function ReleaseInformation({busy}){
             }))));
 }
 const backupSummaryLabels={revision:'Workspace revision',plans:'Saved plans',weeks:'Program weeks',finishedWorkouts:'Verified completed workouts',
-    receipts:'Progression receipts',notes:'Saved notes',injuryReports:'Injury reports',activeInjuries:'Active injuries',legacyInjuryImports:'Original injury imports',
+    receipts:'Progression receipts',notes:'Saved notes',exerciseFeedbackRecords:'Exercise feedback records',injuryReports:'Injury reports',activeInjuries:'Active injuries',legacyInjuryImports:'Original injury imports',
     legacyGymImported:'Original gyms imported',stagedLegacySources:'Original programs and cycles reviewed',savedFreestyleRoutines:'Saved freestyle routines',
     otherStoredHistoryRecords:'Other stored history records (not verified workouts)',originalArchivePresent:'Original archive included',
     originalHistoryRecords:'Original history records (reference only)',originalHistorySavedSource:'Original history with saved source',
@@ -2980,7 +2980,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
     const selectedFileRead=useRef(0),verificationGeneration=useRef(0);
     const [verification,setVerification]=useState(null),[verifying,setVerifying]=useState(false);
     const clearVerification=()=>{verificationGeneration.current++;setVerification(null);setVerifying(false);};
-    useEffect(()=>()=>{selectedFileRead.current++;verificationGeneration.current++;},[]);
+    useEffect(()=>()=>{selectedFileRead.current++;verificationGeneration.current++;session.invalidateRestoreReview();},[session]);
     const verifySelected=async()=>{
         if(locked||verifying||!backup||!validPassword(restorePassword))return;
         const request=++verificationGeneration.current;
@@ -3028,7 +3028,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
             h('p',null,'Restore replaces this workspace rather than merging it. A verified replacement-engine backup from another device can be adopted only before this device has saved training or settings. Original migrated archives remain read-only.'),
             h('label',null,'Encrypted backup file',h(UiField,{type:'file',accept:'.json,application/json',disabled:locked,onChange:async e=>{
                 const readId=++selectedFileRead.current;
-                const file=e.target.files?.[0];clearVerification();resetReview();setBackup('');setRestorePassword('');setFileError('');
+                const file=e.target.files?.[0];session.invalidateRestoreReview();clearVerification();resetReview();setBackup('');setRestorePassword('');setFileError('');
                 if(!file)return;
                 if(file.size>45*1024*1024){setFileError('Backup exceeds supported file size.');return;}
                 try{
@@ -3040,7 +3040,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
             }})),
             fileError&&h('p',{role:'status'},fileError),
             backup&&h('p',null,'Encrypted file loaded locally.'),
-            pass('Passphrase for selected file',restorePassword,v=>{clearVerification();setRestorePassword(v);resetReview();}),
+            pass('Passphrase for selected file',restorePassword,v=>{session.invalidateRestoreReview();clearVerification();setRestorePassword(v);resetReview();}),
             h('p',{className:'wpb-rewrite-support'},'Check that a saved encrypted backup opens and passes integrity checks before relying on it. Verification does not restore data or confirm that this device is eligible to replace its workspace.'),
             action(verifying?'Verifying backup…':'Verify backup without restoring',verifySelected,locked||verifying||!backup||!validPassword(restorePassword),'tonal'),
             verification&&h('div',{'data-backup-verification':verification.status,role:'status'},

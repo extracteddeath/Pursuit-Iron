@@ -189,6 +189,8 @@ try{
             assert.deepEqual(phulProgression.days.map(d=>d.anchors.map(a=>a.exerciseId)),[['barbell_bench','barbell_row'],['back_squat','rdl'],[],[]]);
             assert.ok(phulProgression.days.every(d=>d.references.length>0&&d.workingSets>0));
             console.log('M3E_PHUL_GALLERY_PROGRESSION',JSON.stringify(phulProgression));
+            assert.equal(result.phulFullCycleEvidence.mountedWorkouts,16);
+            console.log('M3E_PHUL_GALLERY_FULL_CYCLE',JSON.stringify(result.phulFullCycleEvidence));
             const bands=result.bandsEvidence;
             for(const field of ['actual','setupDisclosure','exactPhysicalEligibility','exactExclusions','floorBridge','exactIdentity','editableChoices','exactEquipment','usesBodyweight','usesBands','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(bands?.[field],true,'Bodyweight & Bands gallery '+field);
             assert.equal(bands.weeks,4);assert.equal(bands.sessions,12);assert.equal(bands.workingSets,253);assert.deepEqual(bands.weeklySets,[62,62,64,65]);

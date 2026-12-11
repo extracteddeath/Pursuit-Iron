@@ -12,6 +12,22 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
     const {nextWorkoutFocusRow}=await import('./pair-runtime.mjs');
     const {bodyweightBandsMovementMode:priorMovementMode}=await import('./bodyweight-bands-starter.mjs');
     const check=(x,m)=>{if(!x)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    function verifyChangedPrescription(details,source){
+        if(source.reason!=='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')return;
+        const reductions=source.current.flatMap(target=>{
+            const previous=source.previous.find(row=>row.position===target.position);
+            return previous&&target.load<previous.load?[{position:target.position,from:previous.load,to:target.load}]:[];
+        });
+        const reason=details.querySelector('[data-issuance-reason]');
+        const message=reductions.length?'The prescription changed. A lower registered load fits the reviewed capacity and new set targets.':
+            'The set or rep prescription changed. Follow the reviewed weights and new targets.';
+        check(reason?.dataset.issuanceReason===source.reason&&reason.textContent==='Load decision: '+message,'exact changed-prescription reason and explanation for '+source.slotId);
+        const rows=[...details.querySelectorAll('[data-boundary-reduced-position]')];
+        check(rows.length===reductions.length&&rows.every((row,index)=>{
+            const {position,from,to}=reductions[index];
+            return Number(row.dataset.boundaryReducedPosition)===position&&row.textContent==='Set '+position+' · '+from+' → '+to+' lb';
+        }),'exact changed-prescription reductions for '+source.slotId);
+    }
     const old=[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')],owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
     const {installAppMotion}=await import('../modules/ui-motion.js'),{installNoticeLayout}=await import('../modules/ui-layout.js');
@@ -2469,7 +2485,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const block=details.querySelector('[data-performance-reference]');
                 const nodes=[...(block?.querySelectorAll('[data-performance-reference-position]')??[])];
                 check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+(priorMovementMode(EXERCISES.find(e=>e.id===source.exerciseId))==='external_load'?' lb nominal resistance × ':' lb × ')+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason '+JSON.stringify({exerciseId:source.exerciseId,reason:source.reason,expected:source.previous,actual:nodes.map(n=>n.textContent)}));
-                if(source.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')check(details.querySelector('[data-issuance-reason]').textContent==='Load decision: The set or rep prescription changed. Keep the verified weight while following the new targets.','plain-language changed prescription retains canonical reason');
+                verifyChangedPrescription(details,source);
                 if(source.slotId!==selected.slotId)details.open=false;
             }
             host.querySelector('[data-prescription-explanation="'+selected.slotId+'"]').scrollIntoView({block:'start',behavior:'instant'});
@@ -2691,7 +2707,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                     const block=details.querySelector('[data-performance-reference]');
                     const nodes=[...(block?.querySelectorAll('[data-performance-reference-position]')??[])];
                     check(block&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+(priorMovementMode(EXERCISES.find(e=>e.id===source.exerciseId))==='external_load'?' lb nominal resistance × ':' lb × ')+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted exact previous actual rows and canonical reason '+JSON.stringify({exerciseId:source.exerciseId,reason:source.reason,expected:source.previous,actual:nodes.map(n=>n.textContent)}));
-                    if(source.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')check(details.querySelector('[data-issuance-reason]').textContent==='Load decision: The set or rep prescription changed. Keep the verified weight while following the new targets.','plain-language changed prescription retains canonical reason');
+                    verifyChangedPrescription(details,source);
                     if(source.slotId!==selected.slotId)details.open=false;
                 }
                 host.querySelector('[data-prescription-explanation="'+selected.slotId+'"]').scrollIntoView({block:'start',behavior:'instant'});
@@ -2727,7 +2743,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             phulCalendar(completedPhul,new Date(clock().wallMs).toISOString().slice(0,10)).next===null,'complete PHUL cycle and terminal calendar');
         unmount();store.close();await open();mount();await idle();
         check(same(phulFinal,await store.read()),'complete PHUL cycle survives cold reopen');
-        console.log('M3E_PHUL_GALLERY_FULL_CYCLE',JSON.stringify({mountedWorkouts:16,workingSets:351,totalReceipts:phulReceipts.length,finalWeeksWorkingSets:186,terminalCalendar:true,coldReplay:true}));
+        const phulFullCycleEvidence={mountedWorkouts:16,workingSets:351,totalReceipts:phulReceipts.length,finalWeeksWorkingSets:186,terminalCalendar:true,coldReplay:true};
         // Exact source-audited bodyweight and bands starter; a new
         // editable recipe, never execution of the original encoded seed.
         await navigateTrainingPage(document,'Program');await idle();
@@ -3523,6 +3539,6 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,garageEvidence,twoDayEvidence,arnoldEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,phulFullCycleEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,garageEvidence,twoDayEvidence,arnoldEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

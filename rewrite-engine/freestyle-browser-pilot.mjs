@@ -298,6 +298,18 @@ export async function runFreestyleBrowserPilot(){
         field(gallery.querySelector('[data-gallery-filter]'),'legacy');
         await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===4,'unsupported seeds filter');
         check(!gallery.querySelector('[data-gallery-use]'),'legacy entries cannot issue');
+        const withheldReasons={
+            'PI-6R32-C408-0000-000F-AJP0-H4':'bands-only exercise selection and loading options',
+            'PI-6T66-C60F-ZR00-000F-VP70-RW':'chest/back, shoulders/arms, legs split',
+            'PI-6RCM-G601-1R00-000F-THR0-24':'including a pull-up bar',
+            'PI-6RAJ-C400-1G00-000F-EW90-4M':'not this two-day schedule'
+        };
+        check(Object.entries(withheldReasons).every(([code,reason])=>{
+            const entry=gallery.querySelector('[data-gallery-entry="'+code+'"]');
+            const disclosure=entry?.querySelector('[data-gallery-legacy-disclosure]')?.textContent??'';
+            return entry?.dataset.gallerySupported==='false'&&!entry.querySelector('[data-gallery-use]')&&disclosure.includes(reason)&&disclosure.includes('No plan will be generated from this code.');
+        })&&same(fourth,await store.read()),'specific plain-language withheld reasons and no plan issuance');
+        await capture('program-gallery-withheld-reasons');
         field(gallery.querySelector('[data-gallery-filter]'),'all');
         field(gallery.querySelector('[data-gallery-search]'),'Upper / Lower — 4 day');
         await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===1,'exact search result');

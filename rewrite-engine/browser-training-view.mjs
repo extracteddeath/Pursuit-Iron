@@ -4296,6 +4296,14 @@ const GALLERY_STARTERS=Object.freeze({
     'PI-6RK4-C400-1G00-000F-46K0-JG':{title:'Dumbbell Push / Pull / Legs',split:'ppl',count:3,experience:'intermediate',volumeApproach:'balanced',minutes:90,equipment:['dumbbell','bench','inclinebench']},
     'PI-6R32-C400-0G00-000F-4CG0-S0':{title:'One Pair of Dumbbells',split:'full_body',count:3,experience:'novice',volumeApproach:'balanced',minutes:90,equipment:['dumbbell'],barbellCap:0}
 });
+// Explain specific unresolved source intent without offering an
+// approximate replacement under an original program's name.
+const GALLERY_WITHHELD_REASONS=Object.freeze({
+    'PI-6R32-C408-0000-000F-AJP0-H4':'The bands-only exercise selection and loading options still need verification for the actual home setup.',
+    'PI-6T66-C60F-ZR00-000F-VP70-RW':'The original chest/back, shoulders/arms, legs split is not yet supported by the new plan builder.',
+    'PI-6RCM-G601-1R00-000F-THR0-24':'The original home equipment setup, including a pull-up bar, still needs exact builder and equipment support.',
+    'PI-6RAJ-C400-1G00-000F-EW90-4M':'The new plan builder currently supports three or more training days, not this two-day schedule.'
+});
 function galleryStarter(entry){
     const mapping=GALLERY_STARTERS[entry.code];
     if(!mapping||mapping.title!==entry.title)return null;
@@ -4349,7 +4357,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                         e.code==='PI-6R32-C400-0G00-000F-4CG0-S0'&&h('p',{'data-gallery-fixed-stock':true},'No bench or rack required. New full-body starter, not the original seed. Confirm your actual dumbbell weight before starting; this does not assume adjustable weights or guarantee one weight suits every exercise.'),
                         Object.keys(starter.musclePriorities).length>0&&h('p',{'data-gallery-focus':true},'Focus: '+Object.keys(starter.musclePriorities).map(label).join(', ')+'. New starter choices; exercise selection and dose are reviewed separately.'),
                         action('Use starter choices',()=>onSelect(e),busy||protectedDraft,'tonal',{'data-gallery-use':e.code})):
-                        h('p',{'data-gallery-legacy-disclosure':true},'Original legacy seed — exact reconstruction not supported. No plan will be generated from this code.'),
+                        h('p',{'data-gallery-legacy-disclosure':true},'Original legacy seed — exact reconstruction not supported. '+(GALLERY_WITHHELD_REASONS[e.code]??'')+' No plan will be generated from this code.'),
                     h('details',null,h('summary',null,'Original seed reference'),h('code',null,e.code)));
             })),
         action('Close gallery',onClose,busy,'text',{'data-gallery-close':true}));

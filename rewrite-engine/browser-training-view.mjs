@@ -492,9 +492,9 @@ function CurlFigure({reference}){
     // Pull-up, front projection. Both hands are fixed to the bar;
     // equal-length upper/forearm segments meet at an outward elbow.
     // The trunk rises with the shoulders; there is no added weight.
-    const pullShoulderY=83-49*phase,pullHeadY=pullShoulderY-19;
+    const pullShoulderY=93-57*phase,pullHeadY=pullShoulderY-19;
     const pullArm=side=>{
-        const wrist=[100+side*32,18],s=[100+side*17,pullShoulderY],dx=wrist[0]-s[0],dy=wrist[1]-s[1],d=Math.hypot(dx,dy),
+        const wrist=[100+side*32,28],s=[100+side*17,pullShoulderY],dx=wrist[0]-s[0],dy=wrist[1]-s[1],d=Math.hypot(dx,dy),
             offset=Math.sqrt(Math.max(0,35*35-d*d/4)),mid=[(wrist[0]+s[0])/2,(wrist[1]+s[1])/2],
             elbow=[mid[0]+side*(-dy/d)*offset,mid[1]+side*(dx/d)*offset];
         return h('g',{key:side,'data-figure-pull-arm':side},
@@ -516,10 +516,10 @@ function CurlFigure({reference}){
             h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':model.motion??'curl'},
                 h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
                 pullup?h('g',{'data-figure-pullup':true},
-                    h('path',{'data-figure-fixed-bar':true,d:'M25 18 H175',stroke:'currentColor',strokeWidth:6,strokeLinecap:'round'}),
+                    h('path',{'data-figure-fixed-bar':true,d:'M25 28 H175',stroke:'currentColor',strokeWidth:6,strokeLinecap:'round'}),
                     h('circle',{cx:100,cy:pullHeadY,r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
                     h('path',{'data-figure-pull-torso':true,d:path([83,pullShoulderY],[117,pullShoulderY],[100,pullShoulderY],[100,pullShoulderY+31]),...limb}),
-                    h('path',{d:path([100,pullShoulderY+31],[88,pullShoulderY+48],[87,pullShoulderY+63],[93,pullShoulderY+65])+' '+path([100,pullShoulderY+31],[112,pullShoulderY+48],[113,pullShoulderY+63],[119,pullShoulderY+65]),...limb}),
+                    h('path',{d:path([100,pullShoulderY+31],[88,pullShoulderY+40],[87,pullShoulderY+50],[93,pullShoulderY+53])+' '+path([100,pullShoulderY+31],[112,pullShoulderY+40],[113,pullShoulderY+50],[119,pullShoulderY+53]),...limb}),
                     pullArm(-1),pullArm(1)):
                 calfRaise?h('g',{'data-figure-calf-raise':true},
                     h('circle',{cx:calfHead[0],cy:calfHead[1],r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),

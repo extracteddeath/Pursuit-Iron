@@ -165,6 +165,10 @@ try{
             for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','barbellCap','physicalEligibility','directDayCoverage','productiveSets','timeCap','exactTopology','highVolumeIntent','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(arnold?.[field],true,'Arnold gallery '+field);
             assert.equal(arnold.weeks,4);assert.equal(arnold.sessions,24);assert.equal(arnold.workingSets,492);assert.deepEqual(arnold.weeklySets,[116,121,126,129]);assert.deepEqual(arnold.daySets,[[15,21,25,13,19,23],[14,22,26,14,22,23],[15,23,26,14,23,25],[15,25,28,13,24,24]]);
             console.log('M3E_ARNOLD_GALLERY_COMMIT',JSON.stringify(arnold));
+            const arnoldExecution=arnold.execution;
+            for(const field of ['actual','firstTwoWeeksCompleted','missingGymRefused','overrideRefused','unregisteredLoadRefused','exactHome','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','priorPrescription','priorActuals','exactStock','readOnlyReview','exactIssuance','originalLogger','exactReceipts','history','coldReplay','immutablePredecessors','immutablePrescriptions','exactNextWeek'])assert.equal(arnoldExecution?.[field],true,'Arnold mounted execution '+field);
+            assert.equal(arnoldExecution.workouts,12);assert.equal(arnoldExecution.workingSets,237);assert.equal(arnoldExecution.firstWeek.receiptCount,35);assert.equal(arnoldExecution.firstWeek.workingSets,116);assert.equal(arnoldExecution.secondWeek.workingSets,121);assert.ok(arnoldExecution.exactReferences>0);
+            console.log('M3E_ARNOLD_GALLERY_EXECUTION_PROGRESSION',JSON.stringify(arnoldExecution));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

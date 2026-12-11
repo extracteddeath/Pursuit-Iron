@@ -106,7 +106,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                     await startForm(calibrations);
                     await wait(()=>host.textContent.includes('at least 10.5 lb')&&host.textContent.includes('at most 14.34 lb')&&host.textContent.includes('10 lb and 15 lb')&&host.textContent.includes('Workout not started'),'chain stock refusal');await idle();
                     check(same(before,await store.read()),'refusal immutable');
-                    const refusal=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent.includes('at least 10.5 lb')&&n.textContent.includes('Workout not started')),'visible refusal status');
+                    const refusal=await wait(()=>{
+                const n=host.querySelector('[data-start-load-issue]'),rect=n?.getBoundingClientRect();
+                return n&&n.textContent.includes('at least 10.5 lb')&&n.textContent.includes('Workout not started')&&document.activeElement===n&&rect.top>=0&&rect.bottom<=window.innerHeight?n:null;
+            },'automatically focused visible inline refusal status');
                     refusal.scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-stock-refusal');
                     await navigateTrainingPage(document,'Gyms');await idle();
                     const select=await wait(()=>host.querySelector('[data-gym-select]'),'gym selector');field(select,before.gymRegistry.defaultGymId);
@@ -192,7 +195,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             await reopen();await reviewWorkout();
             await wait(()=>host.textContent.includes('at least 10.5 lb')&&host.textContent.includes('at most 14.34 lb')&&host.textContent.includes('10 lb and 15 lb')&&host.textContent.includes('Workout not started'),'original-stock refusal');await idle();
             check(same(await store.read(),workspace),'refused review leaves workspace intact');
-            const refusal=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent.includes('at least 10.5 lb')&&n.textContent.includes('Workout not started')),'visible refusal status');
+            const refusal=await wait(()=>{
+                const n=host.querySelector('[data-start-load-issue]'),rect=n?.getBoundingClientRect();
+                return n&&n.textContent.includes('at least 10.5 lb')&&n.textContent.includes('Workout not started')&&document.activeElement===n&&rect.top>=0&&rect.bottom<=window.innerHeight?n:null;
+            },'automatically focused visible inline refusal status');
             refusal.scrollIntoView({block:'center',behavior:'instant'});await capture('advanced-arnold-stock-refusal');
             await navigateTrainingPage(document,'Gyms');await idle();
             const select=await wait(()=>host.querySelector('[data-gym-select]'),'gym selector');field(select,prior.identity.gymId);
@@ -201,7 +207,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const increment=[...editor.querySelectorAll('label')].find(n=>n.textContent==='Increment').querySelector('input');
             check(increment.value==='5','original registered increment');field(increment,2.5);
             await named('Review gym changes');await wait(()=>host.querySelector('[data-gym-review]'),'review gym changes');
-            check(same(await store.read(),workspace),'stock requires separate approval');await named('Apply reviewed gym changes');await idle();
+            check(same(await store.read(),workspace),'stock requires separate approval');
+            host.querySelector('[data-gym-review]').scrollIntoView({block:'center',behavior:'instant'});await capture('advanced-arnold-stock-approval');await named('Apply reviewed gym changes');await idle();
             const revised=await store.read();check(revised.gymRegistry.revision===workspace.gymRegistry.revision+1&&same(revised.plans,workspace.plans)&&same(revised.coachingReceipts,workspace.coachingReceipts)&&same(revised.finishedWorkouts,workspace.finishedWorkouts),'separate approved stock preserves history');
             await reopen();
             const screen=await session.read();await session.reviewEquipment({selections:[]});
@@ -214,6 +221,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(proofRows.length===prior.sets.length&&proofRows.every((n,i)=>Number(n.dataset.performanceReferencePosition)===prior.sets[i].position&&n.textContent.includes(prior.sets[i].load+' lb × '+prior.sets[i].reps)),'mounted exact previous set rows');
             details.scrollIntoView({block:'center',behavior:'instant'});await capture('advanced-arnold-reviewed-peak');await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'original peak logger');await idle();
             const active=(await store.read()).activeWorkout,rows=active.rows.filter(r=>r.kind==='working'&&r.identity.slotId===prior.identity.slotId);
+            await capture('advanced-arnold-peak-logger');
             check(rows.length===3&&rows.every(r=>r.issuedTarget.load===12.5&&r.issuedTarget.unit==='lb'&&r.identity.equipmentInstanceId===prior.identity.equipmentInstanceId),'three exact registered pullover sets');
             for(let i=0;i<active.rows.length;i++){
                 const row=nextWorkoutFocusRow((await store.read()).activeWorkout);
@@ -245,7 +253,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(same(final,previous)&&calendarToday(completedPlan,'2027-02-02').next===null,'cold terminal peak calendar');
             check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===362&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1187,'exact final working sets and receipts');
             check(same(completedPlan.weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions))&&same(final.history,workspace.history),'unchanged prescriptions and archived history');
-            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:82,completedWorkouts:54,totalWorkingSets:1187,totalReceipts:362,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true};
+            await navigateTrainingPage(document,'Home');await idle();await capture('advanced-arnold-terminal');
+            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:82,completedWorkouts:54,totalWorkingSets:1187,totalReceipts:362,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true};
 
         }
         const before=await store.read();

@@ -5427,6 +5427,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const currentPreview=preview?.request?.expectedWorkspaceRevision===screen?.workspaceRevision&&
         preview?.request?.planId===screen?.selectedPlanId&&preview?.request?.sessionId===v?.calendar?.next?.id&&
         preview?.request?.today===v?.calendar?.today&&v?.canStart===true?preview:null;
+    // A blocked load review belongs next to the submit control, not
+    // at the bottom of an unrelated scroll region.
+    const startLoadIssue=currentEquipment&&page==='Home'&&!active&&message.includes('Workout not started')?message:null;
+    const startLoadIssueRef=useRef(null);
+    useEffect(()=>{
+        if(startLoadIssue&&startLoadIssueRef.current){
+            startLoadIssueRef.current.focus({preventScroll:true});
+            startLoadIssueRef.current.scrollIntoView({block:'center',behavior:'instant'});
+        }
+    },[startLoadIssue]);
     const week=v?.plan.weeks.find(w=>w.id===(planWeek??next?.weekId))??v?.plan.weeks.at(-1);
     const compared=comparison?.workspaceRevision===screen?.workspaceRevision&&comparison?.planId===screen?.selectedPlanId?comparison:null;
     const reviewComparison=blockIds=>run(()=>session.comparePlan({workspaceRevision:screen.workspaceRevision,...(Array.isArray(blockIds)?{blockIds}:{})}),result=>{
@@ -5794,7 +5804,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             onReviewGoal:screen?(value,previous)=>reviewProfileChange('exercise_goal',value,previous):null,
             onAcceptGoal:acceptExerciseGoal,onCancelGoal:()=>setProfileChange(null),
             onReadPerformance:screen?scope=>{setProfileChange(null);void loadDashboard(scope);}:null,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
-        message&&h('p',{role:'status'},message),
+        message&&!startLoadIssue&&h('p',{role:'status'},message),
         draftStorageIssue&&(page==='Program'||page==='Home'&&screen?.library?.length===0)&&h('p',{role:'status'},draftStorageIssue),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,workoutId:workoutCompletion.workoutId,busy,
             onHistory:scope=>{
@@ -6337,7 +6347,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             action('Cancel review',()=>setSettingsReview(null),busy))),
         !creatingPlan&&['Program','Coach','Plan','Home','Settings'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(['Program','Coach','Settings'].includes(page)?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
-            h('form',{onSubmit:reviewStart,onChange:()=>{setPreview(null);setArchivedReview(null);}},
+            h('form',{onSubmit:reviewStart,onChange:()=>{setPreview(null);setArchivedReview(null);if(startLoadIssue)setMessage('');}},
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&
                     h('label',null,'Unit for unconfigured equipment',h(UiField,{as:'select',name:'manualStockUnit',disabled:busy,defaultValue:''},
                         h('option',{value:''},'Choose actual weight unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
@@ -6403,6 +6413,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     onChange:()=>setPreview(null)},h('option',{value:''},'Full prescribed session'),
                     [45,30,20].map(minutes=>h('option',{key:minutes,value:String(minutes)},minutes+' minutes')))),
                 h('p',null,'Shorter sessions preserve protected work and prioritize focused muscles. Omitted work is recorded as time-limited, not as failed sets.'),
+                startLoadIssue&&h('p',{ref:startLoadIssueRef,role:'status',tabIndex:-1,'data-start-load-issue':true,className:'wpb-rewrite-support'},startLoadIssue),
                 action('Review prescribed sets',undefined,busy||equipment.bindings.some(b=>!['gym_binding_ready','gym_binding_deferred'].includes(b.review.status)),
                     'primary',{type:'submit'}))),
         currentPreview&&page==='Home'&&!active&&section('Confirm workout',h('div',null,

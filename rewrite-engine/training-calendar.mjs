@@ -312,3 +312,41 @@ export function reconcileCalendarWeeks(plan){
     }
     return next;
 }
+
+// Read-only calendar export. All-day remains the default. A timed export
+// uses an explicitly chosen floating local civil time (the importing
+// calendar owns the time zone and alarm delivery), never inferred times.
+export async function prepareCalendarFile(plan,options){
+    const {today,horizon,stampMs,mode='all_day',time,durationMinutes,alarmMinutes}=options??{};
+    if(!plan?.calendar||scheduleMode(plan.calendar)!=='strict'||!validateCalendar(plan)||dayNumber(today)===null)
+        return fail('STRICT_CALENDAR_EXPORT_REQUIRED');
+    if(![7,14,30].includes(horizon)||!Number.isSafeInteger(stampMs)||!Number.isFinite(new Date(stampMs).getTime())||
+        !['all_day','timed'].includes(mode))return fail('INVALID_CALENDAR_EXPORT_OPTIONS');
+    if(mode==='timed'&&(!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time??'')||
+        ![30,60,90,120].includes(durationMinutes)||!(alarmMinutes===null||[0,15,30,60].includes(alarmMinutes))))
+        return fail('INVALID_CALENDAR_EXPORT_TIME');
+    if(mode==='all_day'&&(time!==undefined||durationMinutes!==undefined||alarmMinutes!==undefined))
+        return fail('ALL_DAY_EXPORT_HAS_TIMED_OPTIONS');
+    const end=addCalendarDays(today,horizon-1);
+    if(!end)return fail('INVALID_CALENDAR_EXPORT_OPTIONS');
+    const rows=plan.calendar.entries.filter(e=>e.status==='planned'&&e.date>=today&&e.date<=end&&addCalendarDays(e.date,1)!==null);
+    if(!rows.length)return fail('NO_UPCOMING_DATED_WORKOUTS');
+    const dateText=date=>date.replaceAll('-',''),stamp=new Date(stampMs).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
+    if(!/^\d{8}T\d{6}Z$/.test(stamp))return fail('INVALID_CALENDAR_EXPORT_OPTIONS');
+    const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Pursuit Iron//Training Calendar//EN','CALSCALE:GREGORIAN'];
+    try{
+        for(const row of rows){
+            const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(row.id)));
+            const uid=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')+'@pursuit-iron.local',uidLine='UID:'+uid;
+            lines.push('BEGIN:VEVENT',uidLine.slice(0,75),' '+uidLine.slice(75),'DTSTAMP:'+stamp);
+            if(mode==='all_day')lines.push('DTSTART;VALUE=DATE:'+dateText(row.date),'DTEND;VALUE=DATE:'+dateText(addCalendarDays(row.date,1)));
+            else lines.push('DTSTART:'+dateText(row.date)+'T'+time.replace(':','')+'00','DURATION:PT'+durationMinutes+'M');
+            lines.push('SUMMARY:Pursuit Iron workout','TRANSP:TRANSPARENT');
+            if(mode==='timed'&&alarmMinutes!==null)lines.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Pursuit Iron workout',
+                'TRIGGER:'+(alarmMinutes===0?'PT0M':'-PT'+alarmMinutes+'M'),'END:VALARM');
+            lines.push('END:VEVENT');
+        }
+    }catch{return fail('CALENDAR_EXPORT_UNAVAILABLE');}
+    lines.push('END:VCALENDAR');
+    return {status:'calendar_file_ready',dates:rows.map(r=>r.date),mode,bytes:lines.join('\r\n')+'\r\n'};
+}

@@ -490,7 +490,7 @@ function CurlFigure({reference}){
                     h('circle',{cx:hip[0],cy:hip[1],r:3.5,fill:'currentColor'}),dumbbell(hingeWrist)):
                 floorPress?h('g',{'data-figure-floor-press':true},
                     h('circle',{cx:53,cy:141,r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
-                    h('path',{'data-figure-floor-supported-body':true,d:path([67,145],[120,145],[144,111],[163,150],[176,150]),...limb}),
+                    h('path',{'data-figure-floor-supported-body':true,d:path([67,145],[75,127],[75,145],[120,145],[144,111],[163,150],[176,150]),...limb}),
                     h('path',{'data-figure-press-upper-arm':true,d:path(pressShoulder,pressElbow),...limb}),
                     h('path',{'data-figure-press-forearm':true,d:path(pressElbow,pressWrist),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
                     h('circle',{cx:pressShoulder[0],cy:pressShoulder[1],r:3.5,fill:'currentColor'}),

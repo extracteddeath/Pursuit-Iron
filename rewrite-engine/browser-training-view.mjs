@@ -3398,7 +3398,7 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
             h('h3',null,exerciseName(d.identity.exerciseId)),
             h('p',{'data-switch-current-setup':true},'Current: '+d.gymLabel+' · '+equipmentSetupLabel(d.variants.find(x=>x.id===d.identity.equipmentInstanceId)??{id:d.identity.equipmentInstanceId})+' · '+attachmentChoiceLabel(d.identity.attachmentId,d.variants.find(x=>x.id===d.identity.equipmentInstanceId)?.attachments)),
             h('p',null,'Only equipment for the same movement in the current gym is eligible. Completed work and history stay separate.'),
-            h('label',null,'Equipment / angle setup',h(UiField,{as:'select',value:variant,disabled:locked,onChange:e=>{
+            h('label',null,'Equipment / angle setup',h(UiField,{as:'select',value:variant,disabled:locked,'data-switch-variant':true,onChange:e=>{
                 const next=d.variants.find(x=>x.id===e.target.value);setVariant(e.target.value);setAttachment(old=>next?.attachments.includes(old)?old:next?.defaultAttachmentId??'');setCalibration('');setSetupHistory(null);
             }},d.variants.map(x=>h('option',{key:x.id,value:x.id},equipmentSetupLabel(x))))),
             h(AttachmentChoices,{ids:v?.attachments??[],value:attachment,disabled:locked,onChange:id=>{if(id!==attachment){setAttachment(id);setCalibration('');setSetupHistory(null);}}}),
@@ -3413,10 +3413,10 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
                         'No verified completed sets for this exact setup and unit.':'Exact setup history could not be verified.'))),
             distinct&&h('p',{className:'wpb-rewrite-support'},'Calibration is cleared when changing setup or attachment. Prior performance is only used for the exact selected setup.'),
             h('label',null,'Calibration load for new equipment ('+(v?.unit??'unit')+')',h(UiField,{type:'number',min:.01,step:'.01',value:calibration,
-                disabled:locked,onChange:e=>setCalibration(e.target.value)})),
+                disabled:locked,'data-switch-calibration':true,onChange:e=>setCalibration(e.target.value)})),
             h('p',null,'Leave calibration blank when using verified prior performance. New equipment requires a reviewed available load.'),
             h('details',null,h('summary',null,'Advanced review permissions'),
-                options.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',checked:permissions[key]===true,disabled:locked,
+                options.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',checked:permissions[key]===true,disabled:locked,'data-switch-permission':key,
                     onChange:e=>setPermissions(old=>({...old,[key]:e.target.checked}))}),title))),
             action('Review equipment switch',()=>onReview({equipmentInstanceId:variant,attachmentId:attachment,
                 ...(calibration!==''?{calibrationLoad:Number(calibration)}:{}),...permissions}),locked||!v||!distinct||!v.attachments.includes(attachment),'primary'),

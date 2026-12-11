@@ -1594,7 +1594,7 @@ export async function runFreestyleBrowserPilot(){
         check(archiveRecapModel.records.available&&archiveRecapModel.records.withheld>0&&archiveRecapModel.records.groups.length===0&&same(archiveRecapModel.strength,historyExact.workouts[0].recapEvidence.strength)&&same(exactArchiveHistory.workouts[0].rows,historyExact.workouts[0].rows),'withheld canonical record, exact current actuals and estimate retained');
         const asOf=eighth.finishedWorkouts.at(-1).finishedAt,zone='UTC';
         const archivePerformance=await archiveController.readPerformanceDashboard({overviewAsOf:asOf,timeZone:zone});
-        const completePerformance=await createBrowserTrainingController({read:async()=>structuredClone(eighth)}).readPerformanceDashboard({overviewAsOf:asOf,timeZone:zone});
+        const completePerformance=await createBrowserTrainingController({read:async()=>structuredClone(eighth),compareAndSwap:async()=>{archiveWrites++;throw Error('READ_ONLY_COMPLETE_RECAP_FIXTURE');}}).readPerformanceDashboard({overviewAsOf:asOf,timeZone:zone});
         const archivedOverview=archivePerformance.overview,completeOverview=completePerformance.overview;
         check(archivedOverview?.status==='ready'&&completeOverview?.status==='ready'&&archivedOverview.improvementCount>0&&archivedOverview.improvementCount===completeOverview.improvementCount&&
             archivedOverview.verifiedRecordCount===0&&archivedOverview.withheldRecordCount===archivedOverview.improvementCount&&completeOverview.verifiedRecordCount===completeOverview.improvementCount&&completeOverview.withheldRecordCount===0&&same(archivedOverview.week,completeOverview.week),'weekly same verified actual totals, PR coverage distinction');

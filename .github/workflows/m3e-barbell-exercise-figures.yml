@@ -37,8 +37,25 @@ jobs:
           grep 'M3E_BARBELL_EXERCISE_ILLUSTRATION' "$RUNNER_TEMP/barbell-figures.log"
       - name: Prepare endpoint image review
         run: |
+          node --input-type=module <<'JS'
+          import {readFile} from 'node:fs/promises';
+          import puppeteer from 'puppeteer-core';
+          const dir=process.env.RUNNER_TEMP+'/barbell-figures';
+          const browser=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
+          try{
+            const page=await browser.newPage();
+            await page.setViewport({width:640,height:1392});
+            const images=[];
+            for(const motion of ['barbell_bench','back_squat'])for(const pose of ['start','end']){
+              const bytes=await readFile(dir+'/exercise-'+motion+'-'+pose+'.png');
+              images.push('<img alt="'+motion+' '+pose+'" src="data:image/png;base64,'+bytes.toString('base64')+'">');
+            }
+            await page.setContent('<style>*{margin:0}body{display:grid;grid-template-columns:1fr 1fr}img{width:320px}</style>'+images.join(''));
+            await page.evaluate(()=>Promise.all([...document.images].map(img=>img.decode())));
+            await page.screenshot({path:dir+'/endpoints.jpg',type:'jpeg',quality:86});
+          }finally{await browser.close();}
+          JS
           cd "$RUNNER_TEMP/barbell-figures"
-          montage exercise-barbell_bench-{start,end}.png exercise-back_squat-{start,end}.png -thumbnail 310x670 -tile 2x2 -geometry +2+2 -quality 85 endpoints.jpg
           echo "BARBELL_ENDPOINT_REVIEW_BEGIN"
           base64 endpoints.jpg
           echo "BARBELL_ENDPOINT_REVIEW_END"

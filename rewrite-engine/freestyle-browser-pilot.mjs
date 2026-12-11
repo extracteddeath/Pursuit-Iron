@@ -2574,7 +2574,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         // synthetic gym. Both primary and secondary strength anchors use
         // the real plate inventory. Never infer a real athlete's load.
         const phulWeek=phulPlan.weeks[0],phulGymId='phul-test-gym',phulStock=new Map();
-        for(const exerciseId of new Set(phulPlan.weeks.slice(0,2).flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))){
+        for(const exerciseId of new Set(phulPlan.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))))){
             const ex=EXERCISES.find(e=>e.id===exerciseId);
             check(ex&&!ex.flags.bodyweight,'exact PHUL loaded movement');
             const req=[ex.equipment,...(ex.equipmentAlternatives??[])].find(req=>Array.isArray(req)&&req.every(k=>phulPlan.preferences.equipment.includes(k))&&req.some(k=>Object.hasOwn(stockSpecs,k)));

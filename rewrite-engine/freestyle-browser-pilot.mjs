@@ -435,7 +435,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 {id:'incline-30',label:'Adjustable bench',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none',benchAngleDegrees:30},
                 {id:'incline-45',label:'Adjustable bench',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none',benchAngleDegrees:45},
                 {id:'incline-unrecorded',label:'Original bench',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]});
-            gym.movements.find(m=>m.exerciseId==='cable_curl').variants[0].attachments=['rope','straight','straight_bar','default'];
+            gym.movements.find(m=>m.exerciseId==='cable_curl').variants[0].attachments=['rope','straight','straight_bar','default','personal-cuff'];
         }
         const q={operationId:'free-gym-create',expectedWorkspaceRevision:before.revision,expectedRegistryRevision:0,gyms:[gym],defaultGymId:gym.id};
         const gr=await controller.reviewGyms(q);check(gr.status==='gym_registry_review',JSON.stringify(gr));
@@ -456,6 +456,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const cable=await wait(()=>host.querySelector('[data-library-registered-setups="cable_curl"]'),'registered cable attachments');
             check(cable.textContent.includes('Rope')&&cable.textContent.includes('Straight bar (straight)')&&cable.textContent.includes('Straight bar (straight_bar)')&&
                 cable.textContent.includes('Default attachment (unspecified)'),'friendly attachment labels and disambiguated exact IDs');
+            check(cable.querySelector('[data-attachment-figure="rope"]')&&cable.querySelector('[data-attachment-figure="straight"]')&&cable.querySelector('[data-attachment-figure="straight_bar"]')&&cable.textContent.includes('personal-cuff')&&!cable.querySelector('[data-attachment-figure="personal-cuff"]')&&!cable.querySelector('[data-attachment-figure="default"]'),'known schematic references, no guessed custom attachment illustration');
             cable.scrollIntoView({block:'center'});await capture('registered-cable-attachment-setups');
             check(same(baseline,await store.read()),'registered exercise setup discovery is read only');
             await navigateTrainingPage(document,'Home');await idle();
@@ -564,7 +565,66 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const saved=await store.read();
             const setupReceipts=saved.coachingReceipts.filter(x=>angleWorkouts.some(y=>y.workoutId===x.workoutId));
             check(setupReceipts.length===2&&new Set(setupReceipts.map(x=>x.identity.equipmentInstanceId)).size===2&&same(saved.finishedWorkouts[0],complete.finishedWorkouts[0]),'separate recorded angle scopes');
-            const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true};
+            // Actual gym UI registration. Neither the draft nor cancellation
+            // may relabel the existing 30/45-degree or unknown-angle history.
+            await navigateTrainingPage(document,'Gyms');await idle();
+            await wait(()=>host.querySelector('[data-gym-dashboard]'),'registered gym settings');await click('[data-gym-section="machines"]');
+            const named=async(name,scope=host)=>(await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
+            const variant=async id=>{
+                const node=await wait(()=>host.querySelector('[data-gym-variant="'+id+'"]'),'gym variant '+id);
+                const parent=node.closest('details');if(parent)parent.open=true;
+                return node;
+            };
+            const draftAngle=async()=>{
+                const node=await variant('incline-30');
+                const input=node.querySelector('[data-duplicate-setup-angle="incline-30"]');input.closest('details').open=true;field(input,60);
+                await named('Add separate angle setup',node);
+            };
+            await draftAngle();
+            const cableNode=await variant('cable'),pulley=cableNode.querySelector('[data-pulley-position-field="cable"]');
+            pulley.closest('details').open=true;field(pulley,'low');await named('Add separate pulley setup',cableNode);
+            await named('Review gym changes');await wait(()=>host.querySelector('[data-gym-review]'),'setup registration review');await idle();
+            check(same(saved,await store.read()),'registration review is read only');
+            await named('Cancel gym review');await wait(()=>!host.querySelector('[data-gym-review]'),'registration cancel');await idle();
+            check(same(saved,await store.read()),'registration cancel is read only');
+            await named('Review gym changes');await wait(()=>host.querySelector('[data-gym-review]'),'renewed setup registration review');await idle();
+            await named('Apply reviewed gym changes');await idle();
+            const registered=await store.read(),newGym=registered.gymRegistry.gyms.find(g=>g.id==='free-gym');
+            const sixty=newGym.movements.find(m=>m.exerciseId==='incline_db_press').variants.find(v=>v.benchAngleDegrees===60);
+            const low=newGym.movements.find(m=>m.exerciseId==='cable_curl').variants.find(v=>v.pulleyPosition==='low');
+            check(sixty&&low&&sixty.id!=='incline-30'&&low.id!=='cable'&&sixty.stockId==='db-stock'&&low.stockId==='cable-stock'&&
+                same(low.attachments,gym.movements.find(m=>m.exerciseId==='cable_curl').variants[0].attachments)&&
+                newGym.movements.find(m=>m.exerciseId==='incline_db_press').variants.find(v=>v.id==='incline-unrecorded').benchAngleDegrees===undefined&&
+                newGym.movements.find(m=>m.exerciseId==='cable_curl').variants.find(v=>v.id==='cable').pulleyPosition===undefined&&
+                same(registered.finishedWorkouts,saved.finishedWorkouts)&&same(registered.coachingReceipts,saved.coachingReceipts),'exact new setup registration, retained unknown settings and original receipts');
+            const pass='registered setup isolated fixture passphrase';
+            const encrypted=await session.exportBackup({workspaceRevision:registered.revision,password:pass});
+            check(encrypted.status==='encrypted_backup_ready'&&!encrypted.backup.includes('Adjustable bench')&&!encrypted.backup.includes('personal-cuff'),'actual encrypted setup backup');
+            // Create a newer registry change to prove restoration actually
+            // replaces data, rather than merely validating an identical copy.
+            await navigateTrainingPage(document,'Gyms');await idle();await click('[data-gym-section="machines"]');
+            const lowNode=await variant(low.id),lowField=lowNode.querySelector('[data-pulley-position-field="'+low.id+'"]');
+            lowField.closest('details').open=true;field(lowField,'high');await named('Add separate pulley setup',lowNode);
+            await named('Review gym changes');await wait(()=>host.querySelector('[data-gym-review]'),'newer setup review');await named('Apply reviewed gym changes');await idle();
+            const newer=await store.read();
+            check(newer.gymRegistry.gyms[0].movements.find(m=>m.exerciseId==='cable_curl').variants.some(v=>v.pulleyPosition==='high'),'newer high setup actually committed');
+            const safety=await session.exportBackup({workspaceRevision:newer.revision,password:pass});check(safety.status==='encrypted_backup_ready','actual current safety copy');
+            const request={workspaceRevision:newer.revision,backup:encrypted.backup,password:pass};
+            const restore=await session.reviewRestore(request);check(restore.status==='workspace_restore_review','setup restore review '+JSON.stringify(restore).slice(0,500));
+            const restoreArgs={...request,safetyBackup:safety.backup,safetyPassword:pass,fingerprint:restore.approvalFingerprint,accepted:true,safetySaved:true};
+            check((await session.acceptRestore({...restoreArgs,accepted:false})).status!=='workspace_restored'&&same(newer,await store.read()),'setup restore without consent refused');
+            const renewed=await session.reviewRestore(request);
+            check(renewed.status==='workspace_restore_review'&&(await session.acceptRestore({...restoreArgs,fingerprint:renewed.approvalFingerprint})).status==='workspace_restored','actual approved setup restoration');
+            unmount();store.close();await open();mount();await idle();
+            const restored=await store.read();
+            check(same(restored.gymRegistry,registered.gymRegistry)&&same(restored.finishedWorkouts,registered.finishedWorkouts)&&same(restored.coachingReceipts,registered.coachingReceipts)&&
+                !restored.gymRegistry.gyms[0].movements.find(m=>m.exerciseId==='cable_curl').variants.some(v=>v.pulleyPosition==='high'),'cold exact restored registry, metadata and receipts');
+            await navigateTrainingPage(document,'Exercises');await idle();await click('[data-exercise-id="cable_curl"]');
+            const restoredSetup=await wait(()=>host.querySelector('[data-library-registered-setups="cable_curl"]'),'restored registered setup');
+            check(restoredSetup.textContent.includes('Low pulley')&&restoredSetup.textContent.includes('Pulley position not recorded')&&!restoredSetup.textContent.includes('High pulley')&&same(restored,await store.read()),'mounted restored exact pulley metadata');
+            restoredSetup.scrollIntoView({block:'center'});await capture('restored-registered-pulley-and-attachments');
+            const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true,
+                visualAttachments:true,unknownAttachmentNotGuessed:true,actualRegistration:true,registrationCancel:true,exactSharedStock:true,pulleyRegistration:true,unknownSettingsPreserved:true,actualEncryptedRestore:true,coldSetupReplay:true,restoredReceipts:true};
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
             return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};
         }

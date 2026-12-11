@@ -2281,6 +2281,9 @@ try{
         assert.equal(result.M3E_BUILDER_STRICT_SCHEDULE?.earlyIssueRefused,true);assert.equal(result.M3E_BUILDER_STRICT_SCHEDULE?.draftRetention,true);
         assert.deepEqual(result.M3E_BUILDER_STRICT_SCHEDULE?.dates,['2026-12-02','2026-12-04','2026-12-06','2026-12-09','2026-12-11','2026-12-13']);
         console.log('M3E_BUILDER_STRICT_SCHEDULE',JSON.stringify(result.M3E_BUILDER_STRICT_SCHEDULE));
+        const timedCalendar=result.M3E_BUILDER_STRICT_SCHEDULE?.timedCalendarExport;
+        for(const key of ['actualBlob','explicitTime','floatingLocal','exactDuration','optionalAlert','stableIdentity','privacy','alertInvalidation','timeInvalidation','allDayReturn','readOnly'])assert.equal(timedCalendar?.[key],true,'timed calendar '+key);
+        console.log('M3E_TIMED_CALENDAR_EXPORT_ACCEPTANCE',JSON.stringify(timedCalendar));
         assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.unchangedDose,true);
         console.log('M3E_MANUAL_PROGRAM_ORDER',JSON.stringify(result.M3E_MANUAL_PROGRAM_ORDER));
         assert.equal(result.M3E_MANUAL_PROGRAM_REST?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_REST?.unchangedDose,true);

@@ -540,3 +540,65 @@ test('Bodyweight and Bands physical setup requires independently audited floor a
     }
     console.log('BODYWEIGHT_BANDS_PHYSICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactPhysicalSetup:true,usesBodyweight,usesBands,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:12,weeklySets:weeks.map(w=>w.audit.workingSets),exerciseIds:[...selected],excludedExerciseIds,maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
 });
+
+// Separate feasibility experiment: never activate a gallery mapping from this
+// result until an append-compatible, fingerprint-preserving catalog contract
+// is implemented and the actual production catalog is audited.
+test('Bodyweight and Bands physical setup candidate with isolated floor glute bridge definition',async()=>{
+    const {EXERCISES:originalCatalog}=await import('../modules/next-engine/exercise-db.js');
+    // A deliberately separate trial catalog, never written into the live
+    // catalog: existing recipes fingerprint the entire catalog.
+    const baseline=structuredClone(originalCatalog);
+    const oldBridge=originalCatalog.find(e=>e.id==='glute-bridge');
+    assert.ok(oldBridge&&oldBridge.flags.bodyweight===false);
+    const floorBridge={...structuredClone(oldBridge),id:'bodyweight-floor-glute-bridge',
+        name:'Bodyweight Floor Glute Bridge',equipment:['bodyweight'],
+        flags:{barbell:false,bodyweight:true,compound:false},
+        practicalReps:[8,30],preferredReps:{hypertrophy:[12,20]},
+        muscles:{glutes:{role:'primary',credit:1},hamstrings:{role:'minor',credit:.25}},
+        fatigue:{...oldBridge.fatigue,systemic:2},setupCost:0,loadability:1,
+        source:'isolated_floor_bridge_candidate',metadataConfidence:'moderate'};
+    assert.ok(!originalCatalog.some(e=>e.id===floorBridge.id));
+    const EXERCISES=[...originalCatalog,floorBridge];
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {catalogExerciseEligible}=await import('./catalog-contract.mjs');
+    const floor=new Set(['pushup','pike-pushup','diamond-pushup','bw-squat','bw-lunge','bw-calf','serratus-pushup','bodyweight_crunch','bodyweight-reverse-nordic','prone-rear-delt-raise','bodyweight-doorway-row','doorway-biceps-curl','bodyweight-floor-glute-bridge']);
+    const band=new Set(['band-curl','banded-tib-raise','band-ulnar-dev','lateral-walk','band-leg-curl','spanish-squat','band-pulldown','rear-band-pull-apart','band-good-morning','band-hip-thrust','band-adduction','band-abduction','bands-face-pull','bands-squat','bands-tricep-ext','bands-chest-press','band_lateral_raise']);
+    const usable=ex=>floor.has(ex.id)?ex.flags.bodyweight===true&&ex.equipment.every(k=>k==='bodyweight'):band.has(ex.id)&&ex.flags.bodyweight===false&&ex.equipment.every(k=>k==='bands');
+    const excludedExerciseIds=EXERCISES.filter(ex=>catalogExerciseEligible(ex,new Set(['bands']),true,new Set())&&!usable(ex)).map(ex=>ex.id).sort();
+    const q={...choices,name:'Bodyweight & Bands',operation:'create_program',goal:'manual',
+        experience:'novice',volumeApproach:'balanced',split:'full_body',count:3,minutes:90,barbellCap:0,
+        automaticPairing:'none',strengthStyle:'top_backoff',equipment:['bands'],musclePriorities:{},allowBodyweight:true,
+        allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,excludedExerciseIds,
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
+    const before=structuredClone(q),n=normalizeBuilderChoices(q);
+    assert.equal(n.status,'builder_ready');
+    const r=planAutomaticCycle({...n.input,catalog:EXERCISES});
+    assert.deepEqual(q,before);assert.deepEqual(originalCatalog,baseline);
+    if(r.status!=='cycle_constructed_for_review'){
+        assert.equal(typeof r.reason,'string');assert.ok(!r.proposal);
+        console.log('BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_WITHHELD',JSON.stringify({actualConstruction:false,reason:r.reason,detail:r.detail,excludedExerciseIds,immutableChoices:true}));return;
+    }
+    const weeks=r.proposal.weeks,lookup=new Map(EXERCISES.map(e=>[e.id,e]));
+    assert.equal(weeks.length,4);
+    const selected=new Set();
+    for(const w of weeks){
+        assert.equal(w.audit.status,'pass');assert.equal(w.sessions.length,3);
+        assert.deepEqual(w.sessions.map(d=>d.dayId),['d1','d2','d3']);
+        const roster=w.sessions.flatMap(d=>d.exercises);
+        for(const e of roster){
+            const ex=lookup.get(e.exerciseId);
+            assert.ok(ex&&usable(ex)&&!excludedExerciseIds.includes(ex.id)&&e.sets>=2);
+            assert.equal(e.prescription.loadingMode,ex.flags.bodyweight?'bodyweight':'external_load');
+            selected.add(ex.id);
+        }
+        assert.ok(w.audit.days.every(d=>d.seconds<=5400));
+        assert.equal(w.audit.workingSets,roster.reduce((n,e)=>n+e.sets,0));
+    }
+    assert.ok(selected.has(floorBridge.id),'new candidate must supply direct glute work');
+    const usesBodyweight=[...selected].some(id=>floor.has(id)),usesBands=[...selected].some(id=>band.has(id));
+    if(!usesBodyweight||!usesBands){
+        console.log('BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_WITHHELD',JSON.stringify({actualConstruction:true,reason:'MIXED_BODYWEIGHT_BAND_INTENT_NOT_REALIZED',usesBodyweight,usesBands,excludedExerciseIds,immutableChoices:true}));return;
+    }
+    console.log('BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_CANDIDATE',JSON.stringify({actualConstruction:true,isolatedCatalog:true,originalCatalogUnchanged:true,exactPhysicalSetup:true,usesBodyweight,usesBands,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:12,weeklySets:weeks.map(w=>w.audit.workingSets),exerciseIds:[...selected],excludedExerciseIds,maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
+});

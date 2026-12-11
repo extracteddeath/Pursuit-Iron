@@ -1829,7 +1829,7 @@ test('read-only continuous source rehearsal preserves round, queued settings and
             history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'};
             return JSON.stringify(blob);
     })();
-    const cycle=JSON.parse(raw).cycles[0],data=new Map([['wpb:v1',raw]]);
+    const blob=JSON.parse(raw),cycle=blob.cycles[0],data=new Map([['wpb:v1',raw]]);
     if(previous){
         const {verifyLibraryStageArchive,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
         const {EXERCISES:actualCanonical}=await import('../modules/next-engine/exercise-db.js');

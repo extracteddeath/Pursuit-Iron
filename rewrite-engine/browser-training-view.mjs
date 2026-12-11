@@ -11,7 +11,7 @@ import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './trainin
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {bodyweightBandsStarterAudit,bodyweightBandsMovementMode} from './bodyweight-bands-starter.mjs';
-import {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit,TWO_DAY_DUMBBELL_EQUIPMENT,twoDayDumbbellStarterAudit} from './garage-gym-starter.mjs';
+import {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit,garageGymMovementEligible,TWO_DAY_DUMBBELL_EQUIPMENT,twoDayDumbbellStarterAudit} from './garage-gym-starter.mjs';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
@@ -71,8 +71,8 @@ const target=t=>t?`${t.load} ${t.unit} · ${t.reps} reps · ${t.rir===null?'RIR 
 // Presentation only: preserve the issued or recorded number, unit and effort.
 const physicalTarget=(exerciseId,t)=>{
     if(!t)return target(t);
-    const mode=bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===exerciseId));
-    const convention=mode==='bodyweight'&&t.load===0?'Zero added weight':mode==='external_load'?'Nominal band resistance':'';
+    const exercise=EXERCISES.find(e=>e.id===exerciseId),mode=bodyweightBandsMovementMode(exercise);
+    const convention=(mode==='bodyweight'||garageGymMovementEligible(exercise)&&exercise.flags.bodyweight)&&t.load===0?'Zero added weight':mode==='external_load'?'Nominal band resistance':'';
     return target(t)+(convention?' · '+convention:'');
 };
 const section=(title,children,sectionKey)=>h(UiCard,{as:'section',className:'wpb-rewrite-card',

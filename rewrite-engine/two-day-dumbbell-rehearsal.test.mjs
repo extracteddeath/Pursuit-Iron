@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {garageGymMovementEligible} from './garage-gym-starter.mjs';
+import {garageGymMovementEligible,twoDayDumbbellStarterAudit,twoDayDumbbellMovementEligible,TWO_DAY_DUMBBELL_EQUIPMENT} from './garage-gym-starter.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {compileAutomaticIntent,planAutomaticCycle,referenceAthleteBounds} from './automatic-intent.mjs';
 import {normalizeBuilderChoices,builderDays,editBuilderTopology} from './browser-builder-choices.mjs';
@@ -157,4 +157,14 @@ test('two day dumbbell durable builder and exact scheduled execution',async()=>{
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),saved.weeks.map(x=>x.sessions));assert.deepEqual(w.plans[0].constructionRecipe,saved.constructionRecipe);
     assert.deepEqual(w.gymRegistry,registeredState.gymRegistry);assert.deepEqual(w.history,before.history);assert.equal(await fingerprint(EXERCISES),canonical);
     console.log('M3E_TWO_DAY_DUMBBELL_SCHEDULED_EXECUTION',JSON.stringify({actual:true,exactStock:true,missingBindingRefused:true,unregisteredLoadRefused:true,exactPhysicalScope:true,actualCompletion:true,exactReceipts:true,coldReplay:true,immutablePrescriptions:true,immutableHistory:true,workouts:2,workingSets,receipts:receiptCount,days:actualDays}));
+});
+
+test('shared mounted two day starter eligibility equals the accepted source exclusions',()=>{
+    const equipment=['dumbbell','bench'],allowed=new Set(equipment),eligible=ex=>garageGymMovementEligible(ex)&&!ex.flags.bodyweight&&!ex.flags.barbell&&ex.equipment.every(e=>allowed.has(e));
+    const audit=twoDayDumbbellStarterAudit(EXERCISES);assert.ok(audit);
+    assert.deepEqual(TWO_DAY_DUMBBELL_EQUIPMENT,equipment);
+    assert.deepEqual(audit.eligibleIds,EXERCISES.filter(eligible).map(e=>e.id).sort());assert.equal(audit.eligibleIds.length,31);
+    assert.deepEqual(audit.excludedExerciseIds,EXERCISES.filter(ex=>catalogExerciseEligible(ex,allowed,false,new Set())&&!eligible(ex)).map(ex=>ex.id).sort());
+    assert.ok(EXERCISES.every(ex=>twoDayDumbbellMovementEligible(ex)===eligible(ex)));
+    console.log('M3E_TWO_DAY_DUMBBELL_SHARED_PHYSICAL_AUDIT',JSON.stringify({actual:true,exactEquipment:true,exactEligible:true,exactExclusions:true,eligible:31}));
 });

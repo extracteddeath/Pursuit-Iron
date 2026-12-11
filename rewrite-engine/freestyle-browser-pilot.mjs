@@ -2716,7 +2716,115 @@ export async function runFreestyleBrowserPilot(){
                 const e=result.evidence;
                 check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===358&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,GARAGE_GYM_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact garage '+op+' proof');
             }
-            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,exactExclusions:true,physicalEligibility:true,pullupWork:true,productiveSets:true,timeCap:true,exactAnchors:true,lateHypertrophy:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:358,weeklySets:totals,pullupWeeks:pullups};
+            // Mounted actual first and second weeks on the exact newly saved plan.
+            const gymId='gallery-garage-home',body=id=>lookup.get(id).flags.bodyweight,bar=id=>lookup.get(id).flags.barbell;
+            const stockId=id=>body(id)?'zero':bar(id)?'barbell':'dumbbell';
+            const stocks=[{id:'zero',label:'Zero added weight',inventory:{kind:'exact',unit:'lb',loads:[0]}},
+                {id:'barbell',label:'Synthetic bar and plates',inventory:{kind:'grid',unit:'lb',minimum:45,maximum:225,increment:5}},
+                {id:'dumbbell',label:'Synthetic dumbbells',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}}];
+            const inventory=id=>stocks.find(s=>s.id===stockId(id)).inventory;
+            const ids=[...new Set(plan.weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId))))];
+            const gym={id:gymId,label:'Synthetic garage setup',active:true,equipment:[...GARAGE_GYM_EQUIPMENT,'bodyweight'],stocks,
+                movements:ids.map(id=>({exerciseId:id,defaultId:'garage-'+id,variants:[{id:'garage-'+id,label:'Registered '+lookup.get(id).name,stockId:stockId(id),active:true,attachments:['none'],defaultAttachmentId:'none'}]}))};
+            const firstSlot=plan.weeks[0].sessions[0].exercises[0];
+            check((await controller.reviewGymBinding({slotId:firstSlot.slotId,exerciseId:firstSlot.exerciseId,gymId})).status!=='gym_binding_ready'&&same(saved,await store.read()),'garage missing gym refused');
+            const oldGyms=await controller.readGyms(),request={operationId:'gallery-garage-register',expectedWorkspaceRevision:saved.revision,
+                expectedRegistryRevision:oldGyms.registry.revision,gyms:[...structuredClone(oldGyms.registry.gyms),gym],defaultGymId:gymId};
+            const gymReview=await controller.reviewGyms(request);
+            check(gymReview.status==='gym_registry_review'&&(await controller.saveGyms({request,review:gymReview,approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}})).status==='gym_registry_update_ready','garage exact registered stock');
+            const registered=await store.read();
+            check(same(registered.plans,saved.plans)&&same(registered.finishedWorkouts,saved.finishedWorkouts)&&same(registered.coachingReceipts,saved.coachingReceipts),'registration preserves original data');
+            check((await controller.reviewGymBinding({slotId:firstSlot.slotId,exerciseId:firstSlot.exerciseId,gymId,manualInventory:{kind:'exact',unit:'lb',loads:[99]}})).reason==='VERIFIED_STOCK_CANNOT_BE_OVERRIDDEN','garage verified stock override refused');
+            const completedWeeks=[];
+            for(let weekIndex=0;weekIndex<2;weekIndex++){
+                const week=plan.weeks[weekIndex],weekStart=await store.read(),days=[];
+                for(const [index,day] of week.sessions.entries()){
+                    elapsed+=86400000;
+                    unmount();store.close();await open();await session.select(plan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+                    const before=await store.read(),sc=await session.read(),sets=day.exercises.reduce((n,e)=>n+e.sets,0);
+                    check(sc.status==='training_screen_ready'&&sc.selectedPlanId===plan.id&&sc.view.nextSession.weekId===week.id&&sc.view.nextSession.session.dayId===day.dayId,'exact garage scheduled day');
+                    check(Number((await wait(()=>host.querySelector('[data-game-plan-working-sets]'),'garage Home dose')).dataset.gamePlanWorkingSets)===sets,'garage Home exact dose');
+                    const bindings=await session.reviewEquipment({selections:[]});
+                    check(bindings.status==='screen_equipment_review'&&bindings.bindings.length===day.exercises.length&&bindings.bindings.every(b=>{
+                        const e=day.exercises.find(e=>e.slotId===b.slotId);return e&&b.review.status==='gym_binding_ready'&&b.review.binding.gymId===gymId&&same(b.review.binding.inventory,inventory(e.exerciseId));
+                    }),'garage exact physical bindings');
+                    const previous=new Map(weekStart.coachingReceipts.filter(r=>r.planId===plan.id&&r.dayId===day.dayId&&r.identity.gymId===gymId&&r.identity.attachmentId==='none'&&r.verified===true&&r.completed===true).sort((a,b)=>a.completedAt-b.completedAt).map(r=>[r.identity.slotId,r]));
+                    const matching=e=>{const p=previous.get(e.slotId);return p?.identity.exerciseId===e.exerciseId&&p.identity.equipmentInstanceId==='garage-'+e.exerciseId?p:null;};
+                    const calibrations=day.exercises.filter(e=>!matching(e)).map(e=>({slotId:e.slotId,load:body(e.exerciseId)?0:bar(e.exerciseId)?100:25,...(e.prescription.strengthScheme?{kind:'initial_top_set'}:{})}));
+                    if(weekIndex===0){
+                        const pu=day.exercises.find(e=>e.exerciseId==='pullup');
+                        if(pu){const bad=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations:calibrations.map(c=>c.slotId===pu.slotId?{...c,load:10}:c)});
+                            check(bad.status!=='workout_start_review'&&same(before,await store.read()),'positive pullup calibration refused');}
+                    }
+                    const review=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations});
+                    check(review.status==='workout_start_review'&&same(before,await store.read()),'garage read-only exact issuance '+JSON.stringify(review).slice(0,4000));
+                    const inStock=r=>r.identity.gymId===gymId&&r.identity.equipmentInstanceId==='garage-'+r.identity.exerciseId&&r.identity.attachmentId==='none'&&r.target.unit==='lb'&&resolveHybridInventory(inventory(r.identity.exerciseId)).loads.includes(Math.round(r.target.load*100));
+                    check(review.rows.every(inStock)&&review.rows.filter(r=>r.kind==='working').length===sets,'garage exact target stock and working dose');
+                    const references=[];
+                    for(const e of day.exercises){
+                        const p=matching(e),decision=review.reviews.find(r=>r.slotId===e.slotId),issued=review.issuance.exercises.find(r=>r.identity.slotId===e.slotId);
+                        check(decision&&issued&&issued.identity.exerciseId===e.exerciseId&&issued.targets.filter(t=>t.kind==='working').length===e.sets,'exact garage exercise scope');
+                        if(p){
+                            const proof=decision.performanceReference,actualSets=[...p.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir,...(s.strengthSetKind?{strengthSetKind:s.strengthSetKind}:{})}));
+                            check(decision.referenceId===p.receiptId&&p.sets.every(s=>s.status==='performed')&&proof&&proof.receiptId===p.receiptId&&proof.completedAt===p.completedAt&&proof.unit===p.unit&&proof.previousKind===(p.strengthScheme?'top_backoff':'ordinary')&&same(proof.previousPrescription,p.strengthScheme??p.progressionContext)&&same(proof.actualSets,actualSets),'garage exact same-day and physical previous actuals '+JSON.stringify({decision,p}).slice(0,6000));
+                            if(body(e.exerciseId))check(proof.loadingMode==='bodyweight'&&actualSets.every(s=>s.load===0),'garage bodyweight receipt proof');
+                            references.push({slotId:e.slotId,exerciseId:e.exerciseId,reason:decision.reason,receiptId:p.receiptId,previous:actualSets});
+                        }else check(!decision.referenceId&&!decision.performanceReference,'new garage slot never borrows another day');
+                    }
+                    if(index<2){const id=index===0?'barbell_row':'rdl',anchor=review.issuance.exercises.find(e=>e.identity.exerciseId===id&&e.role==='primary_strength');
+                        check(anchor&&anchor.targets.filter(t=>t.kind==='working').length===3&&anchor.targets.some(t=>t.kind==='warmup'),'garage real strength warmups and anchor');
+                        if(weekIndex)check(references.some(r=>r.exerciseId===id&&r.previous.length===3),'garage repeat strength receipt');
+                    }else check(review.issuance.exercises.every(e=>e.role.startsWith('hypertrophy_')&&e.targets.every(t=>t.kind==='working')),'garage later hypertrophy only');
+                    (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'garage mounted equipment review')).click();
+                    await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===day.exercises.length,'garage mounted exact stock');await idle();
+                    const rows=[...host.querySelectorAll('[data-start-equipment-slot]')];
+                    check(rows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===gymId),'garage mounted registered gym');
+                    for(const e of day.exercises.filter(e=>body(e.exerciseId)))check(rows.find(r=>r.dataset.startEquipmentSlot===e.slotId)?.querySelector('[data-start-bodyweight-stock]')?.textContent.includes('0 added lb'),'zero-added-weight stock visible');
+                    const form=rows[0].closest('form');for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
+                    form.requestSubmit();const begin=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'garage mounted issuance');await idle();
+                    const previews=[...host.querySelectorAll('[data-preview-row]')];
+                    check(same(previews.map(n=>n.dataset.previewRow),review.rows.map(r=>r.id))&&same(before,await store.read()),'garage exact independent mounted review');
+                    check(previews.every((n,i)=>!body(review.rows[i].identity.exerciseId)||n.hasAttribute('data-preview-bodyweight')&&n.textContent.includes('Bodyweight (0 added lb)')),'garage exact bodyweight preview');
+                    if(!weekIndex&&index===0){begin.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-first-issuance');}
+                    for(const source of references){
+                        const details=host.querySelector('[data-prescription-explanation="'+source.slotId+'"]');check(details,'garage named prior explanation');details.open=true;
+                        const nodes=[...(details.querySelector('[data-performance-reference]')?.querySelectorAll('[data-performance-reference-position]')??[])];
+                        check(nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+' '+(body(source.exerciseId)?'added lb':'lb')+' × '+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'garage mounted exact previous actual rows and reason');
+                        if(source.exerciseId==='pullup'||index<2&&source.exerciseId===(index===0?'barbell_row':'rdl')){details.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-week2-day-'+(index+1)+'-'+source.exerciseId+'-prior');}
+                        details.open=false;
+                    }
+                    begin.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'garage original logger');await idle();
+                    const active=(await store.read()).activeWorkout;
+                    check(active.issuance.planId===plan.id&&active.issuance.weekId===week.id&&active.issuance.dayId===day.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),review.rows.map(r=>({id:r.id,target:r.target,identity:r.identity})))&&host.querySelector('[data-workout-lineup-trigger]')&&host.querySelector('[data-workout-navigation]'),'garage exact issued rows and original logger');
+                    if(!weekIndex&&index===0)await capture('program-gallery-garage-logger');
+                    for(let i=0;i<active.rows.length;i++){
+                        const row=nextWorkoutFocusRow((await store.read()).activeWorkout),recorded=await logOne(300000,{reps:row.target.reps,rir:row.target.rir});
+                        if(index===0&&i===0){unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'garage active cold replay');await idle();check(same(recorded,await store.read()),'garage exact active replay');}
+                    }
+                    const done=await finish(),snapshot=done.finishedWorkouts.find(w=>w.workoutId===active.workoutId),receipts=done.coachingReceipts.filter(r=>r.workoutId===active.workoutId),replayed=restoreHybridWorkout(snapshot),derived=deriveHybridReceipts(replayed.state);
+                    check(snapshot.rows.every(r=>r.status==='performed'&&['load','reps','rir','unit'].every(k=>r.actual[k]===r.issuedTarget[k]))&&replayed.status==='session_ready'&&same(replayed.state,snapshot)&&derived.status==='receipts_ready'&&same(derived.receipts,receipts)&&same(derived.warmupReceipts,(done.warmupReceipts??[]).filter(r=>r.workoutId===active.workoutId))&&receipts.length===day.exercises.length&&receipts.reduce((n,r)=>n+r.sets.length,0)===sets,'garage exact completed and warmup receipts');
+                    check(same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts)&&same(done.coachingReceipts.filter(r=>r.workoutId!==active.workoutId),before.coachingReceipts)&&same(done.gymRegistry,registered.gymRegistry)&&same(done.plans.find(p=>p.id===plan.id).weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions)),'garage immutable preceding actuals and prescriptions');
+                    await click('[data-workout-completion-history]');await idle();const history=await wait(()=>host.querySelector('[data-history-workout="'+active.workoutId+'"]'),'garage actual History');
+                    check(history.querySelectorAll('[data-history-row]').length===snapshot.rows.length,'all garage original history rows');
+                    const detail=history.querySelector('[data-history-recorded-rows]');check(detail,'garage History disclosure');detail.open=true;
+                    for(const recorded of snapshot.rows.filter(r=>body(r.identity.exerciseId))){
+                        const node=[...history.querySelectorAll('[data-history-row]')].find(n=>n.dataset.historyRow===recorded.id);
+                        check(node?.querySelector('[data-history-actual]')?.textContent.endsWith(' · Zero added weight')&&recorded.actual.load===0,'exact zero added History');
+                        if(recorded.identity.exerciseId==='pullup'&&recorded.position===1){node.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-week'+(weekIndex+1)+'-day'+(index+1)+'-pullup-history');}
+                    }
+                    days.push({dayId:day.dayId,workingSets:sets,receiptCount:receipts.length,warmupSets:snapshot.rows.filter(r=>r.kind==='warmup').length,pullupSets:snapshot.rows.filter(r=>r.kind==='working'&&r.identity.exerciseId==='pullup').length,references:references.length,calibrations:calibrations.length});
+                }
+                const completed=await store.read();
+                check(completed.plans.find(p=>p.id===plan.id).weeks[weekIndex].status==='completed'&&same(completed.finishedWorkouts.slice(0,weekStart.finishedWorkouts.length),weekStart.finishedWorkouts)&&same(completed.coachingReceipts.slice(0,weekStart.coachingReceipts.length),weekStart.coachingReceipts),'garage completed week immutable');
+                completedWeeks.push({week:weekIndex+1,days,workingSets:days.reduce((n,d)=>n+d.workingSets,0),receiptCount:days.reduce((n,d)=>n+d.receiptCount,0),pullupSets:days.reduce((n,d)=>n+d.pullupSets,0),warmupSets:days.reduce((n,d)=>n+d.warmupSets,0),references:days.reduce((n,d)=>n+d.references,0),calibrations:days.reduce((n,d)=>n+d.calibrations,0)});
+            }
+            const executed=await store.read(),[firstWeek,secondWeek]=completedWeeks;
+            check(firstWeek.workingSets===86&&firstWeek.receiptCount===27&&firstWeek.pullupSets===4&&firstWeek.warmupSets===6&&firstWeek.references===0&&firstWeek.calibrations===27&&same(firstWeek.days.map(d=>d.workingSets),[22,19,25,20]),'exact source first-week garage actuals');
+            check(secondWeek.workingSets===90&&secondWeek.pullupSets===3&&secondWeek.references>0&&secondWeek.references+secondWeek.calibrations===secondWeek.receiptCount&&executed.finishedWorkouts.length===registered.finishedWorkouts.length+8,'actual second-week garage progression');
+            check(same(executed.finishedWorkouts.slice(0,registered.finishedWorkouts.length),registered.finishedWorkouts)&&registered.plans.filter(p=>p.id!==plan.id).every(p=>same(p,executed.plans.find(q=>q.id===p.id)))&&same(executed.plans.find(p=>p.id===plan.id).constructionRecipe,plan.constructionRecipe),'garage unrelated plans and original recipe preserved');
+            unmount();store.close();await open();mount();await idle();check(same(executed,await store.read()),'garage completed cold replay');
+            const execution={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,positivePullupRefused:true,exactHome:true,earlyStrength:true,realWarmups:true,lateHypertrophy:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,exactSameDay:true,exactPhysicalScope:true,priorActualDisclosure:true,newSlotIsolation:true,workouts:8,workingSets:176,firstWeek,secondWeek};
+            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,exactExclusions:true,physicalEligibility:true,pullupWork:true,productiveSets:true,timeCap:true,exactAnchors:true,lateHypertrophy:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:358,weeklySets:totals,pullupWeeks:pullups,execution};
         })();
         // Actual editable Dumbbell Upper / Lower — 2 day mapping, after the accepted mixed cycle.
         const twoDayEvidence=await (async()=>{

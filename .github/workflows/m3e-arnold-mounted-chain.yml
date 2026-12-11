@@ -7,6 +7,8 @@ on:
       - 'rewrite-engine/arnold-split-rehearsal.test.mjs'
       - 'rewrite-engine/freestyle-browser-pilot.mjs'
       - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+      - 'rewrite-engine/browser-training-view.mjs'
+      - 'rewrite-engine/boundary-load.mjs'
 permissions:
   contents: read
 concurrency:
@@ -34,6 +36,7 @@ jobs:
           test -s "$PURSUIT_ARNOLD_CHAIN_FIXTURE"
       - name: Complete every workout through the mounted logger
         run: |
+          set -o pipefail
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           export PURSUIT_ARNOLD_CHAIN_FIXTURE="$RUNNER_TEMP/arnold-chain.json"
           export PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/arnold-chain-visuals"

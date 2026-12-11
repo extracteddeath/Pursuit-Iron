@@ -1,0 +1,34 @@
+name: M3E physical gallery source audit
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/**'
+      - 'modules/next-engine/**'
+      - '.github/workflows/m3e-physical-gallery-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  physical-gallery-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact physical candidate evidence (no browser dependency)
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='Bodyweight and Bands physical setup' rewrite-engine/browser-builder-draft.test.mjs | tee physical-gallery-source.log
+          grep -E 'BODYWEIGHT_BANDS_PHYSICAL_(CANDIDATE|WITHHELD)' physical-gallery-source.log
+      - name: Retain source audit outcome
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-physical-gallery-source
+          path: physical-gallery-source.log
+          if-no-files-found: error

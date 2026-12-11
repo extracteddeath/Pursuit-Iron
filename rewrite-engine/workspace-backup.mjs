@@ -101,6 +101,13 @@ async function decrypt(backup,password){
         return {...checked,workspace:w,fingerprint:payload.fingerprint};
     }catch{return fail('BACKUP_DECRYPTION_OR_INTEGRITY_FAILED');}
 }
+// Verify a selected encrypted file independently of the destination. Return
+// only aggregate coverage; never expose decrypted records or authorize restore.
+export async function verifyEncryptedWorkspaceBackup(backup,password){
+    const checked=await decrypt(backup,password);
+    if(checked.status!=='backup_integrity_ready')return {status:'backup_unresolved',reason:checked.reason};
+    return {status:'encrypted_backup_verified',summary:checked.summary,unmatchedReceipts:checked.unmatchedReceipts};
+}
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
     if(!await verifyBrowserEngineAuthority(current))return fail('INVALID_CURRENT_ENGINE_AUTHORITY');

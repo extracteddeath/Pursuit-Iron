@@ -1247,7 +1247,7 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
     const [draft,setDraft]=useState(null),names=new Map(railRows.map(r=>[r.id,r.name]));
     const review=draft?.revision===active.revision?reviewLiveSequence(active,draft.choice,EXERCISES):null;
     return h('details',{'data-live-sequence-editor':true,...(scopeSlot?{open:true,'data-scoped-pair-editor':scopeSlot}:{})},h('summary',null,'Edit this workout’s exercise pairs'),
-        h('p',null,'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
+        h('p',null,active.issuance.freestyle?'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. The pair applies to this workout only. Alternating supersets and saving paired routines are not supported yet.':'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
         review?.status==='live_sequence_review'?h('div',{'data-live-sequence-review':true},
             h('p',null,(review.action==='add'?'Sequential pair: ':review.action==='add_superset'?'Alternating superset: ':'Unpair: ')+(review.optionIds??review.group.optionIds).map(id=>names.get(id)).join(' → ')),
             review.schedule&&h('p',null,'Transition '+review.schedule.transitionSeconds+' s · recovery A '+review.schedule.recoverySecondsA+' s · recovery B '+review.schedule.recoverySecondsB+' s. Original working targets stay unchanged.'),
@@ -1259,7 +1259,7 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
                 return h('div',{key:r.id,'data-live-sequence-slot':r.id},h('p',null,r.name+(group?' · '+label(group.kind):'')),
                     !group?h('div',null,action('Pair with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add'}}),
                         busy||add.status!=='live_sequence_review','text',{'data-live-sequence-add':true}),
-                        action('Superset with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add_superset'}}),
+                        !active.issuance.freestyle&&action('Superset with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add_superset'}}),
                             busy||superset.status!=='live_sequence_review','text',{'data-live-superset-add':true})):
                         action('Unpair exercises',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'remove'}}),
                             busy||remove.status!=='live_sequence_review','text',{'data-live-sequence-remove':true}));
@@ -1303,7 +1303,7 @@ function ManualWarmupPanel({context,stock,busy,onChange,onClose}){
     };
     return h(UiCard,{'data-manual-warmup-panel':slotId,className:'wpb-rewrite-card'},
         h('h3',null,'Warm-up sets'),
-        h('p',null,'Optional preparatory work only. Added rows do not change your working-set prescription or future program. Only an unperformed added warm-up can be removed here.'),
+        h('p',null,'Optional preparatory work only. Added rows do not change your working-set prescription or future program. Saved Freestyle routines retain working sets only. Only an unperformed added warm-up can be removed here.'),
         added.map(r=>h('div',{key:r.id},h('p',null,target(r.target)+' · '+label(r.status)),
             r.status==='pending'&&action('Remove added warm-up',()=>onChange({slotId,action:'remove',rowId:r.id}),busy,'text',{'data-remove-added-warmup':r.id}))),
         lighter!==null&&lighter>0&&added.length<5?h('form',{'data-manual-warmup-form':true,onSubmit:submit,key:added.length},
@@ -6264,13 +6264,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const notes=firstSlot?(workoutView.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===id):[];
                 const setupCues=firstSlot?(screen.exerciseSetups??[]).find(s=>s.exerciseId===id)?.fields??[]:[];
                 const pendingWorking=active.rows.find(r=>r.kind==='working'&&r.status==='pending'&&r.identity.slotId===row.identity.slotId);
-                const warmupContext=firstSlot&&!freestyleActive?manualWarmupContext(active,row.identity.slotId):null;
+                const warmupContext=firstSlot?manualWarmupContext(active,row.identity.slotId):null;
                 const warmupStock=workoutView.actualEntryStock?.bySlotId?.[row.identity.slotId];
                 const slotRows=active.rows.filter(r=>r.identity.slotId===row.identity.slotId);
                 const finalSlotRow=slotRows.at(-1)?.id===row.id;
                 const supplemental=slotRows.find(r=>r.manualSupplementalSet===true);
                 const canReviewSupplemental=!!issued&&['hypertrophy_isolation','hypertrophy_compound'].includes(issued.role)&&!issued.livePolicy&&!issued.technique&&!issued.amplifierHold&&!issued.amplifierReentry&&!issued.manualEffort&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&!issued.legacyAdvancedIssuance&&(freestyleActive||!issued.liveAddition)&&!active.executionGroups?.length&&!active.issuance.shortSession&&!active.issuance.temporarySession&&!active.issuance.interruptionReturn&&!active.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet&&(!freestyleActive||r.identity.slotId===row.identity.slotId))&&slotRows.filter(r=>r.kind==='working').every(r=>r.status==='performed'&&r.target.owner===(freestyleActive?'manual':'prescription')&&!r.actual?.pain&&!r.actual?.interrupted&&!r.actual?.nonComparable&&!r.actual?.techniqueBreakdown)&&!!warmupStock?.loads?.length;
-                const pairAvailable=!freestyleActive&&firstSlot&&!focusMode&&['add','add_superset','remove'].some(action=>reviewLiveSequence(active,{slotId:row.identity.slotId,action},EXERCISES).status==='live_sequence_review');
+                const pairAvailable=firstSlot&&!focusMode&&['add','add_superset','remove'].some(action=>reviewLiveSequence(active,{slotId:row.identity.slotId,action},EXERCISES).status==='live_sequence_review');
                 const finalWork=slotRows.filter(r=>r.kind==='working').at(-1);
                 const canReviewAmplifier=canReviewSupplemental&&!!finalWork&&finalWork.status==='performed'&&finalWork.actual?.rir!=null&&finalWork.actual.rir<=2&&active.timer?.sourceRowId===finalWork.id&&active.timer.startedAt===finalWork.completedAt&&!active.timer.control;
                 // Normal mode keeps other exact row drafts mounted but hidden from
@@ -6287,7 +6287,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         {k:'pin',label:notes.length?'Edit pinned note':'Exercise notes',shortLabel:'Notes',icon:Pin,hasNote:notes.length>0,on:()=>openWorkoutNotes(active.workoutId,id)},
                         {k:'session-note',label:'Session note',shortLabel:'Session note',icon:Pencil,on:()=>openWorkoutNotes(active.workoutId)},
                         {k:'pain',label:'Pain check',icon:Activity,on:()=>changePage('Recovery')},
-                        {k:'ss',label:'Superset',icon:Layers,active:!!active.executionGroups?.some(g=>g.kind==='superset'&&g.optionIds?.includes(row.identity.slotId)),disabled:!pairAvailable,unavailableReason:pairAvailable?undefined:'No eligible live pair change for this exercise; planned pairs remain protected',on:()=>setPairTool({workoutId:active.workoutId,slotId:row.identity.slotId})},
+                        {k:'ss',label:freestyleActive?'Pairs':'Superset',icon:Layers,active:!!active.executionGroups?.some(g=>g.kind==='superset'&&g.optionIds?.includes(row.identity.slotId)),disabled:!pairAvailable,unavailableReason:pairAvailable?undefined:'No eligible live pair change for this exercise; planned pairs remain protected',on:()=>setPairTool({workoutId:active.workoutId,slotId:row.identity.slotId})},
                         {k:'equipment',label:'Switch equipment',shortLabel:'Equipment',icon:Dumbbell,hidden:freestyleActive||!pendingWorking||issued?.liveAddition===true,on:()=>openWorkoutEquipment(row.identity.slotId)},
                         {k:'progression',label:'Review workout coaching',shortLabel:'Coaching',icon:TrendingUp,hidden:!issued?.livePolicy||!pendingWorking,on:()=>loadWorkoutAdvice(row.identity.slotId)},
                         {k:'plates',label:'Plates',icon:Dumbbell,hidden:!pendingWorking||!(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)),on:()=>openCalculator('plates',pendingWorking)}
@@ -6340,7 +6340,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 !focusMode&&workoutAddition?.workspaceRevision===screen.workspaceRevision&&workoutAddition.workoutRevision===active.revision&&
                     h(LiveAdditionPanel,{key:'addition:'+active.workoutId+':'+active.revision,dashboard:workoutAddition,review:workoutAdditionReview,busy,
                         onReview:reviewLiveAddition,onAccept:acceptLiveAddition,onCancel:()=>setWorkoutAdditionReview(null),onClose:()=>{setWorkoutAddition(null);setWorkoutAdditionReview(null);}}),
-                !freestyleActive&&!focusMode&&railRows.length>1&&pairTool?.workoutId!==active.workoutId&&h(LiveSequenceEditor,{key:'sequence:'+active.workoutId,active,railRows,busy,
+                !focusMode&&railRows.length>1&&pairTool?.workoutId!==active.workoutId&&h(LiveSequenceEditor,{key:'sequence:'+active.workoutId,active,railRows,busy,
                     onApply:sequenceChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_sequence',sequenceChange}))}),
                 !focusMode&&railRows.length>1&&h(LiveRosterEditor,{key:'roster:'+active.workoutId,active,railRows,busy,
                     onApply:rosterChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_roster',rosterChange}))})),

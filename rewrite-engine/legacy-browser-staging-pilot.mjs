@@ -95,7 +95,7 @@ try{
             assert.equal(empty.workingSets,2);
             const figure=result.figureEvidence;
             for(const field of ['actual','exactDumbbell','exactCable','defaultVideo','explicitOptIn','staticPoses','animated','pause','unsupportedNotGuessed','readOnly','reducedMotion','visibilityEvent','noAutoplay'])assert.equal(figure?.[field],true,'figure '+field);
-            assert.equal(figure.supported,4);assert.equal(figure.exactCableLateralRaise,true);assert.equal(figure.cableLateralAnimation,true);assert.equal(figure.exactLateralRaise,true);assert.equal(figure.lateralAnimation,true);
+            assert.equal(figure.hideReopen,true);assert.equal(figure.supported,4);assert.equal(figure.exactCableLateralRaise,true);assert.equal(figure.cableLateralAnimation,true);assert.equal(figure.exactLateralRaise,true);assert.equal(figure.lateralAnimation,true);
             const progression=result.progressionEvidence;
             for(const field of ['actual','exactScope','verifiedReceipts','supplementalExcluded','conservativeReps','largeJumpAvoided','tamperedRefused','missingConsentRefused','cancel','ordinaryReuse','issued','coldReplay','completion','immutableRoutine','immutableActuals'])assert.equal(progression?.[field],true,'progression '+field);
             assert.equal(progression.sourceSets,3);assert.equal(progression.previousReps,8);assert.equal(progression.issuedReps,9);assert.equal(progression.nextReps,10);assert.equal(progression.load,25);
@@ -115,6 +115,10 @@ try{
             const deferred=result.deferredEvidence;
             for(const field of ['actual','missingRefused','boundsRefused','incrementRefused','unitRefused','loadedZeroRefused','verifiedOverrideRefused','exactReview','cancel','issued','durableProof','tamperRefused','coldReplay','supplemental','exactReceipt','routineStockNotPersisted','routineReuseRefused','progressionRefused','liveReview','liveIssued','liveColdReplay','liveReceipt','immutableRegistry','immutableActuals','immutablePlan'])assert.equal(deferred?.[field],true,'deferred Freestyle '+field);
             assert.equal(deferred.load,30);assert.deepEqual(deferred.confirmedLoads,[25,30,35]);
+            const warmPair=result.warmPairEvidence;
+            for(const field of ['actual','encryptedReconfirmRestore','restoredContinuity','removedRoutineHistory','warmupStockRefused','warmupAdd','warmupRemove','warmupColdReplay','warmupReceipt','warmupRoutineExclusion','pairReview','pairCancel','pairUnequal','pairOrder','pairNormalRest','pairColdReplay','pairReceipts','pairedRoutineRefused','immutablePlan','immutableRegistry','immutablePriorActuals'])assert.equal(warmPair?.[field],true,'Freestyle warmup/pair '+field);
+            assert.deepEqual(warmPair.pairSets,[3,2]);assert.equal(warmPair.warmupLoad,20);assert.equal(warmPair.warmupReps,6);
+            console.log('M3E_FREESTYLE_WARMUP_SEQUENCE',JSON.stringify(warmPair));
             const reconfirm=result.reconfirmEvidence;
             for(const field of ['actual','invalidConfirmationRefused','progressionRefused','targetTamperRefused','missingConsentRefused','exactReview','missingLoadRefused','cancel','issued','durableLineage','coldReplay','exactReceipt','lineageTamperRefused','immutableRoutine','immutableRegistry','immutableActuals','immutablePlan'])assert.equal(reconfirm?.[field],true,'routine stock '+field);
             assert.deepEqual(reconfirm.confirmedLoads,[20,30,40]);assert.equal(reconfirm.workingLoad,30);assert.equal(reconfirm.savedSets,3);assert.equal(reconfirm.actualSets,3);

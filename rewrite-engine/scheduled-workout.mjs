@@ -322,13 +322,13 @@ export function reviewFreestyleRoutine(snapshot,name){
         snapshot.issuance.freestyle?.kind!=='authored_unscheduled'||snapshot.issuance.freestyle.schemaVersion!==1||
         snapshot.issuance.planId!==undefined||snapshot.issuance.weekId!==undefined||snapshot.issuance.dayId!==undefined||
         snapshot.planRevision!=='freestyle-v1'||snapshot.executionGroups?.length||
-        snapshot.rows.some(r=>r.kind!=='working'||r.manualAmplifier))
+        snapshot.rows.some(r=>!['working','warmup'].includes(r.kind)||r.kind==='warmup'&&r.manualWarmup!==true||r.manualAmplifier))
         return fail('EXACT_FINISHED_FREESTYLE_REQUIRED');
     const choices=[];
     for(const slotId of new Set(snapshot.rows.map(r=>r.identity.slotId))){
         const e=workoutExerciseBySlot(snapshot,slotId);
         if(!e)return fail('FREESTYLE_ROUTINE_SCOPE_CHANGED');
-        const rows=snapshot.rows.filter(r=>r.identity.slotId===e.identity.slotId&&r.status==='performed');
+        const rows=snapshot.rows.filter(r=>r.identity.slotId===e.identity.slotId&&r.kind==='working'&&r.status==='performed');
         if(!rows.length)continue;
         if(rows.some(r=>JSON.stringify(r.identity)!==JSON.stringify(e.identity)))return fail('FREESTYLE_ROUTINE_SCOPE_CHANGED');
         choices.push({...structuredClone(e.identity),targets:rows.map(r=>Object.fromEntries(

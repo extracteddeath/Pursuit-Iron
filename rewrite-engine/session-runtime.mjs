@@ -130,10 +130,18 @@ export function validFreestyleIssuance(input){
     return empty||gyms.size===1;
 }
 const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pending','finish','correct_finished_actual',
-    'reorder_live_exercises','edit_live_roster','add_live_exercise','add_live_set','remove_live_set','adjust_rest','dismiss_rest','control_rest','recover_clock',
+    'reorder_live_exercises','edit_live_roster','edit_manual_warmup','edit_live_sequence','add_live_exercise','add_live_set','remove_live_set','adjust_rest','dismiss_rest','control_rest','recover_clock',
     'pause_workout_duration','resume_workout_duration','reset_workout_duration']);
 function validFreestyleEvent(state,event){
     if(!validFreestyleIssuance(state.issuance)||!FREESTYLE_EVENTS.has(event.type))return false;
+    if(event.type==='edit_live_sequence'&&!['add','remove'].includes(event.sequenceChange?.action))return false;
+    if(event.type==='edit_manual_warmup'&&event.warmupChange?.action==='add'){
+        const q=event.warmupChange,review=reviewManualWarmupChange(state,q);
+        if(review.status!=='manual_warmup_review')return false;
+        const inventory=state.issuance.freestyle.inventory.find(v=>v.slotId===q.slotId)?.inventory??state.liveAddedExercises?.find(e=>e.identity.slotId===q.slotId)?.inventory;
+        const stock=freestyleStockInventory(review.identity.exerciseId,inventory);
+        return stock.status==='inventory_ready'&&stock.unit===review.target.unit&&stock.loads.includes(loadHundredths(review.target.load));
+    }
     const value=event.type==='edit_pending'?event.target:
         ['complete','edit_actual','correct_finished_actual'].includes(event.type)?event.actual:null;
     if(!['complete','edit_actual','correct_finished_actual','edit_pending'].includes(event.type))return true;
@@ -375,12 +383,12 @@ export function reviewOrdinaryPendingTarget(state,rowId,target,stock){
 // Existing issued rows keep their identities and original targets.
 export function manualWarmupContext(state,slotId){
     const rows=state?.rows?.filter(r=>r.identity.slotId===slotId)??[],work=rows.filter(r=>r.kind==='working');
-    const ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slotId);
+    const ex=state?.issuance?.freestyle?workoutExerciseBySlot(state,slotId):state?.issuance?.exercises?.find(e=>e.identity.slotId===slotId);
     if(!ex||!work.length||!['hypertrophy_isolation','hypertrophy_compound','primary_strength','secondary_strength'].includes(ex.role)||
         ex.progressionContext?.straightCurve||ex.amplifierHold||ex.amplifierReentry||
         state.executionGroups?.some(g=>g.optionIds.includes(slotId))||
         state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type)&&e.review?.slotId===slotId)||
-        work.some(r=>!ordinaryPendingTargetEditable(state,r)||r.target.owner!=='prescription'||r.target.load<=0))return null;
+        work.some(r=>!ordinaryPendingTargetEditable(state,r)||r.target.owner!==(state.issuance.freestyle?'manual':'prescription')||r.target.load<=0))return null;
     return {first:work[0],rows,added:rows.filter(r=>r.manualWarmup===true)};
 }
 export function reviewManualWarmupChange(state,q){

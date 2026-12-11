@@ -63,7 +63,37 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?1500000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE){
+    if(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE){
+        let fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE,'utf8'));
+        const totals=fixture.kind==='advanced'?[142,145,150,156,129,136,142,105,82]:[116,121,126,129],weeks=[];
+        assert.equal(fixture.weekIndex,0);assert.equal(fixture.workspace.finishedWorkouts?.length??0,0);
+        for(let i=0;i<totals.length;i++){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/');
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureFreestyle',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async fixture=>{
+                    const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');
+                    return runFreestyleBrowserPilot(fixture);
+                },fixture);
+                const evidence=result.evidence;
+                for(const key of ['actual','exactStock','exactPrior','independentReview','originalLogger','history','coldReplay','immutable'])assert.equal(evidence[key],true,key);
+                assert.equal(evidence.week,i+1);assert.equal(evidence.mountedWorkouts,6);assert.equal(evidence.workingSets,totals[i]);
+                assert.equal(evidence.stockReviewed,fixture.kind==='advanced'&&i===8);
+                assert.equal(evidence.terminalCalendar,i===totals.length-1);
+                assert.deepEqual(result.workspace.finishedWorkouts.slice(0,i*6),fixture.workspace.finishedWorkouts??[]);
+                assert.deepEqual(result.workspace.coachingReceipts.slice(0,fixture.workspace.coachingReceipts?.length??0),fixture.workspace.coachingReceipts??[]);
+                console.log('M3E_ARNOLD_MOUNTED_CHAIN_WEEK',JSON.stringify(evidence));
+                weeks.push(evidence);
+                fixture={...fixture,workspace:result.workspace,weekIndex:i+1,date:new Date(Date.UTC(2026,11,1+7*(i+1))).toISOString().slice(0,10)};
+            }finally{await context.close();}
+        }
+        const last=weeks.at(-1),expectedReceipts=fixture.kind==='advanced'?362:147;
+        assert.equal(last.totalWorkouts,totals.length*6);assert.equal(last.totalWorkingSets,totals.reduce((a,b)=>a+b,0));assert.equal(last.totalReceipts,expectedReceipts);
+        console.log('M3E_ARNOLD_MOUNTED_FULL_CHAIN',JSON.stringify({kind:fixture.kind,sourcePredecessors:0,mountedWorkouts:last.totalWorkouts,workingSets:last.totalWorkingSets,totalReceipts:last.totalReceipts,terminalCalendar:true,weeklySets:totals,allWeeksMounted:true}));
+    }else if(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE){
         const fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE,'utf8'));
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{

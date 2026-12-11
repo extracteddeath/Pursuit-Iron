@@ -86,10 +86,14 @@ try{
             assert.equal(multi.baseSets,5);assert.equal(multi.actualSets,7);
             const gallery=result.galleryEvidence;
             for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
-            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,6);assert.equal(gallery.unsupported,6);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
+            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,7);assert.equal(gallery.unsupported,5);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
             assert.equal(gallery.calfCoverageRepair,true);assert.equal(gallery.calfWeeks.length,4);assert.ok(gallery.calfWeeks.every(w=>w.after>=w.before&&w.after>=w.minimum));assert.ok(gallery.calfWeeks.some(w=>w.after>w.before));
             console.log('M3E_EQUIPMENT_LIMITED_CALF_COVERAGE',JSON.stringify(gallery.calfWeeks));
             assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
+            const hybrid=result.hybridEvidence;
+            for(const field of ['actual','exactSeedIdentity','editableChoices','mixedPhase','canonicalReview','earlyAnchors','lateHypertrophy','canonicalIds','productiveSets','timeCap','cancel','readOnly'])assert.equal(hybrid?.[field],true,'hybrid gallery '+field);
+            assert.equal(hybrid.weeks,4);assert.equal(hybrid.sessions,20);assert.equal(hybrid.weeklySets.length,4);assert.ok(hybrid.weeklySets.every(n=>Number.isSafeInteger(n)&&n>0));
+            console.log('M3E_HYBRID_STRENGTH_SIZE_GALLERY',JSON.stringify(hybrid));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

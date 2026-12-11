@@ -42,7 +42,7 @@ import {YouSettingsHub,OriginalProfileIdentity,OriginalProfileStrength,OriginalP
 const label=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const action=(title,onClick,disabled=false,variant='tonal',props={})=>
     h(UiAction,{variant,onClick,disabled,...props},title);
-const phaseTitle=phase=>({hypertrophy_accumulation:'Hypertrophy',strength_accumulation:'Strength',peak:'Peak',recovery:'Recovery'}[phase]??label(phase));
+const phaseTitle=phase=>({mixed_accumulation:'Strength + hypertrophy',hypertrophy_accumulation:'Hypertrophy',strength_accumulation:'Strength',peak:'Peak',recovery:'Recovery'}[phase]??label(phase));
 const phasePurpose=phase=>({
     hypertrophy_accumulation:'Build muscle with productive working volume and repeatable exercise exposures.',
     strength_accumulation:'Prioritize strength practice while retaining productive accessory work.',
@@ -1134,7 +1134,7 @@ function ReviewedWeekRoster({week,plan}){
             h('ul',{'data-reviewed-prescriptions':true},s.exercises.map(e=>{
                 const p=e.prescription??{};
                 const band=Array.isArray(p.reps)?p.reps.join('–')+' reps':null;
-                return h('li',{key:e.slotId,'data-reviewed-slot':e.slotId,'data-reviewed-exercise':e.exerciseId},
+                return h('li',{key:e.slotId,'data-reviewed-slot':e.slotId,'data-reviewed-exercise':e.exerciseId,'data-reviewed-role':p.role},
                     h('strong',null,planExerciseName(plan,e.exerciseId)),
                     h('p',{'data-reviewed-core':true},[e.sets+' working sets',band,Number.isFinite(p.rir)?p.rir+' RIR':null,
                         Number.isFinite(p.restSeconds)?p.restSeconds+'s rest':null,p.progressionMethod?label(p.progressionMethod):null].filter(Boolean).join(' · ')),
@@ -4233,6 +4233,7 @@ const BUILDER_GROUP_STAGE={'Training direction':0,'Weekly schedule':1,'Available
 
 // The original PI seed is an identifier only, not an executable prescription.
 const GALLERY_STARTERS=Object.freeze({
+    'PI-6S5M-C60F-ZR00-000F-2GC0-4W':{title:'Hybrid Strength + Size',split:'ulppl',count:5,experience:'intermediate',volumeApproach:'balanced',minutes:90,phases:[{phase:'mixed_accumulation',weeks:4}],anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d2',exerciseId:'back_squat',sets:3,role:'primary_strength'}]},
     'PI-6RP4-C60F-ZR00-000F-3Q60-RM':{title:'Push / Pull / Legs — 6 day',split:'ppl',count:6,experience:'advanced',volumeApproach:'high_volume',minutes:90},
     'PI-6RCM-C60F-ZR00-000E-JF50-4M':{title:'Upper / Lower — 4 day',split:'upper_lower',count:4,experience:'intermediate',volumeApproach:'balanced',minutes:90},
     'PI-6R32-840F-ZR00-000F-WTB0-10':{title:'Full Body — 3 day',split:'full_body',count:3,experience:'novice',volumeApproach:'balanced',minutes:90},
@@ -4286,7 +4287,8 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                 const starter=galleryStarter(e);
                 return h('article',{key:e.code,'data-gallery-entry':e.code,'data-gallery-supported':String(!!starter),className:'wpb-rewrite-gallery-entry'},
                     h('h3',null,e.title),h('p',null,e.note),h('p',{className:'wpb-rewrite-support'},'By '+(e.author||'Unknown')+' · '+e.tags.join(' · ')),
-                    starter?h('div',null,h('p',null,'New starter: '+starter.count+' days/week · '+starter.minutes+' min/workout · '+label(starter.experience)+' · '+label(starter.volumeApproach)+' · 4 weeks hypertrophy'),
+                    starter?h('div',null,h('p',null,'New starter: '+starter.count+' days/week · '+starter.minutes+' min/workout · '+label(starter.experience)+' · '+label(starter.volumeApproach)+' · '+starter.phases.map(p=>p.weeks+' weeks '+phaseTitle(p.phase)).join(' / ')),
+                        e.code==='PI-6S5M-C60F-ZR00-000F-2GC0-4W'&&h('p',{'data-gallery-hybrid':true},'Upper / Lower / Push / Pull / Legs. Required bench press on Day 1 and back squat on Day 2, three working sets each; later days emphasize hypertrophy. This is a new editable mixed-phase starter, not the original seed.'),
                         starter.equipment.length<BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
                         e.code==='PI-6R32-C400-0G00-000F-4CG0-S0'&&h('p',{'data-gallery-fixed-stock':true},'No bench or rack required. New full-body starter, not the original seed. Confirm your actual dumbbell weight before starting; this does not assume adjustable weights or guarantee one weight suits every exercise.'),
                         Object.keys(starter.musclePriorities).length>0&&h('p',{'data-gallery-focus':true},'Focus: '+Object.keys(starter.musclePriorities).map(label).join(', ')+'. New starter choices; exercise selection and dose are reviewed separately.'),

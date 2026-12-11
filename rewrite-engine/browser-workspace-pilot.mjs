@@ -174,7 +174,35 @@ export async function runBrowserWorkspacePilot(){
                 const renewed=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
                 check(renewed.status==='workspace_restore_review','fresh deliberate review remains possible');
                 await recipeUI.cancelRestore();
-                restoreConsentEvidence={exactReview:true,sessionCancelled:true,oldApprovalRefused:true,validSafetyBytes:true,freshReviewPossible:true,immutable:true};
+                // Input editing and leaving Data also revoke the exact
+                // cached review. Obtain the old fingerprint through the
+                // public session command, then invalidate through real UI.
+                change(restorePass(),password);
+                (await waitFor(()=>button('Review restore'),'review before editing passphrase')).click();
+                await waitFor(()=>backupPanel.querySelector('[data-restore-impact]'),'review before passphrase edit');
+                const beforeEdit=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
+                check(beforeEdit.status==='workspace_restore_review','capture exact passphrase edit review');
+                change(restorePass(),'different valid passphrase');
+                await waitFor(()=>!backupPanel.querySelector('[data-restore-review]'),'passphrase edit removes restore review');
+                const attempt=review=>recipeUI.acceptRestore({...staleRequest,fingerprint:review.approvalFingerprint});
+                check((await attempt(beforeEdit)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','passphrase edit revokes cached review');
+                change(restorePass(),password);
+                (await waitFor(()=>button('Review restore'),'review before file edit')).click();
+                await waitFor(()=>backupPanel.querySelector('[data-restore-impact]'),'review before file edit');
+                const beforeFile=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
+                chooseBackup(encryptedBytes);
+                await waitFor(()=>!backupPanel.querySelector('[data-restore-review]')&&restorePass().value==='','file edit removes restore review');
+                check((await attempt(beforeFile)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','file edit revokes cached review even when bytes unchanged');
+                await waitFor(()=>backupPanel.textContent.includes('Encrypted file loaded locally.'),'reselected file loaded');
+                change(restorePass(),password);
+                (await waitFor(()=>button('Review restore'),'review before leaving Data')).click();
+                await waitFor(()=>backupPanel.querySelector('[data-restore-impact]'),'review before leaving Data');
+                const beforeLeave=await recipeUI.reviewRestore({workspaceRevision:baseline.revision,backup:encryptedBytes,password});
+                await navigateTrainingPage(document,'Profile');
+                await waitFor(()=>!host.querySelector('[data-workspace-backup]'),'Data unmounted');
+                check((await attempt(beforeLeave)).reason==='EXACT_RESTORE_APPROVAL_AND_SAFETY_COPY_REQUIRED','leaving Data revokes cached review');
+                check(same(baseline,await store.read()),'all consent lifecycle checks preserve exact workspace');
+                restoreConsentEvidence={exactReview:true,sessionCancelled:true,oldApprovalRefused:true,validSafetyBytes:true,freshReviewPossible:true,immutable:true,passphraseEditRevoked:true,fileEditRevoked:true,unmountRevoked:true};
 
                 // The original explicit plan is genuinely flexible, not an
                 // invented schedule. Verify the same mounted export surface.

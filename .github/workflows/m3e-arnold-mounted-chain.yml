@@ -1,0 +1,51 @@
+name: Arnold complete mounted cycles
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - '.github/workflows/m3e-arnold-mounted-chain.yml'
+      - 'rewrite-engine/arnold-split-rehearsal.test.mjs'
+      - 'rewrite-engine/freestyle-browser-pilot.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-arnold-mounted-chain-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  chain:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [ordinary, advanced]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Produce approved construction and verify independent full source execution
+        run: |
+          export PURSUIT_ARNOLD_CHAIN_KIND="${{ matrix.kind }}"
+          export PURSUIT_ARNOLD_CHAIN_FIXTURE="$RUNNER_TEMP/arnold-chain.json"
+          node --test rewrite-engine/arnold-split-rehearsal.test.mjs
+          test -s "$PURSUIT_ARNOLD_CHAIN_FIXTURE"
+      - name: Complete every workout through the mounted logger
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          export PURSUIT_ARNOLD_CHAIN_FIXTURE="$RUNNER_TEMP/arnold-chain.json"
+          export PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/arnold-chain-visuals"
+          node scripts/finalize-release.mjs
+          node rewrite-engine/legacy-browser-staging-pilot.mjs | tee "$RUNNER_TEMP/arnold-mounted-chain.log"
+          grep 'M3E_ARNOLD_MOUNTED_FULL_CHAIN' "$RUNNER_TEMP/arnold-mounted-chain.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arnold-mounted-chain-${{ matrix.kind }}
+          path: |
+            ${{ runner.temp }}/arnold-chain-visuals/
+            ${{ runner.temp }}/arnold-mounted-chain.log
+          if-no-files-found: ignore
+          retention-days: 7

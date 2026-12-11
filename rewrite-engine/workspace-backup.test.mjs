@@ -130,6 +130,11 @@ test('standalone encrypted backup verification reveals coverage only, never rest
     assert.equal(exported.status,'encrypted_backup_ready');
     const result=await verifyEncryptedWorkspaceBackup(exported.backup,password);
     assert.deepEqual(result,{status:'encrypted_backup_verified',summary:exported.summary,unmatchedReceipts:exported.unmatchedReceipts});
+    assert.equal(result.summary.otherStoredHistoryRecords,1);
+    assert.equal(result.summary.finishedWorkouts,0);
+    assert.equal(result.summary.savedFreestyleRoutines,0);
+    assert.equal(result.summary.originalArchivePresent,false);
+    assert.equal(Object.hasOwn(result.summary,'originalHistoryRecords'),false);
     assert.ok(!JSON.stringify(result).includes('private-source-actual')&&!JSON.stringify(result).includes('source-standalone'));
     assert.equal((await reviewWorkspaceRestore(destination,exported.backup,password)).reason,'RESTORE_ENGINE_AUTHORITY_MISMATCH');
     assert.deepEqual(await verifyEncryptedWorkspaceBackup(exported.backup,'incorrect passphrase'),{status:'backup_unresolved',reason:'BACKUP_DECRYPTION_OR_INTEGRITY_FAILED'});

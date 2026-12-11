@@ -2476,7 +2476,7 @@ export async function runFreestyleBrowserPilot(){
             check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===12&&e.workingSets===253&&same(e.weekIds,bandsPlan.weeks.map(w=>w.id))&&same(e.equipment,['bands'])&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(bandsPlan.constructionRecipe)&&same(bandsSaved,await store.read()),'independent exact bands '+op+' proof');
         }
         const bandsEvidence={actual:true,setupDisclosure:true,exactPhysicalEligibility:true,exactExclusions:true,floorBridge:true,exactIdentity:true,editableChoices:true,exactEquipment:true,usesBodyweight:true,usesBands:true,productiveSets:true,timeCap:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:12,workingSets:253,weeklySets:bandTotals};
-        const {bandsExecutionEvidence,bandsProgressionEvidence}=await (async()=>{
+        const {bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence}=await (async()=>{
             // Use actual saved gallery prescriptions and exact registered physical stock.
             const bandGymId='gallery-bands-home',bandWeek=bandsPlan.weeks[0];
             const body=id=>bodyweightBandsMovementMode(bandLookup.get(id))==='bodyweight';
@@ -2575,13 +2575,14 @@ export async function runFreestyleBrowserPilot(){
             check(same(bandExecuted.finishedWorkouts.slice(0,bandRegistered.finishedWorkouts.length),bandRegistered.finishedWorkouts)&&bandRegistered.plans.filter(p=>p.id!==bandsPlan.id).every(p=>same(p,bandExecuted.plans.find(q=>q.id===p.id))),'other plans preserved');
             unmount();store.close();await open();mount();await idle();check(same(bandExecuted,await store.read()),'final cold replay');
             const bandsExecutionEvidence={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,positiveBodyweightRefused:true,zeroBandRefused:true,unregisteredBandRefused:true,exactHome:true,independentDays:true,visibleLoadConvention:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,workouts:3,workingSets:62,bodyweightSets:26,bandSets:36,receipts:24,days:bandDays};
-            const second=bandsPlan.weeks[1],progressDays=[];
-            for(const [index,day] of second.sessions.entries()){
+            const executeMixedWeek=async(week,weekStart,weekNumber)=>{
+            const progressDays=[];
+            for(const [index,day] of week.sessions.entries()){
                 elapsed+=86400000;
                 unmount();store.close();await open();await session.select(bandsPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
                 const before=await store.read(),sc=await session.read();
-                check(sc.status==='training_screen_ready'&&sc.selectedPlanId===bandsPlan.id&&sc.view.nextSession.weekId===second.id&&sc.view.nextSession.session.dayId===day.dayId,'exact mixed next-week scheduled day');
-                const previous=new Map(bandExecuted.coachingReceipts.filter(r=>r.planId===bandsPlan.id&&r.weekId===bandWeek.id&&r.dayId===day.dayId&&r.identity.gymId===bandGymId&&r.identity.attachmentId==='none').map(r=>[r.identity.slotId,r]));
+                check(sc.status==='training_screen_ready'&&sc.selectedPlanId===bandsPlan.id&&sc.view.nextSession.weekId===week.id&&sc.view.nextSession.session.dayId===day.dayId,'exact mixed next-week scheduled day');
+                const previous=new Map(weekStart.coachingReceipts.filter(r=>r.planId===bandsPlan.id&&r.dayId===day.dayId&&r.identity.gymId===bandGymId&&r.identity.attachmentId==='none'&&r.verified===true&&r.completed===true).sort((a,b)=>a.completedAt-b.completedAt).map(r=>[r.identity.slotId,r]));
                 const matching=e=>{const r=previous.get(e.slotId);return r?.identity.exerciseId===e.exerciseId&&r.identity.equipmentInstanceId==='home-'+e.exerciseId?r:null;};
                 const calibrations=day.exercises.filter(e=>!matching(e)).map(e=>({slotId:e.slotId,load:body(e.exerciseId)?0:20}));
                 const reviewed=await session.reviewStart({workspaceRevision:sc.workspaceRevision,selections:[],calibrations});
@@ -2609,12 +2610,14 @@ export async function runFreestyleBrowserPilot(){
                     const details=host.querySelector('[data-prescription-explanation="'+source.slotId+'"]');check(details,'named mixed prior review');details.open=true;
                     const proof=details.querySelector('[data-performance-reference]'),nodes=[...(proof?.querySelectorAll('[data-performance-reference-position]')??[])];
                     check(proof&&nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+' '+(body(source.exerciseId)?'added lb':'lb nominal resistance')+' × '+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'mounted every previous actual and canonical reason');
-                    if(selected.includes(source)){details.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-bands-week2-day-'+(index+1)+(body(source.exerciseId)?'-bodyweight':'-band')+'-prior');}
+                    const current=details.querySelectorAll('[data-issued-physical-target]');
+                    check(current.length===source.current.length&&[...current].every((n,i)=>n.textContent.includes(source.current[i].load+' lb · '+source.current[i].reps+' reps')&&n.textContent.includes(body(source.exerciseId)?'Zero added weight':'Nominal band resistance')),'issued review retains physical meaning and exact current targets');
+                    if(selected.includes(source)){details.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-bands-week'+weekNumber+'-day-'+(index+1)+(body(source.exerciseId)?'-bodyweight':'-band')+'-prior');}
                     details.open=false;
                 }
                 start.click();await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'actual mixed repeat logger');await idle();
                 const active=(await store.read()).activeWorkout;
-                check(active.issuance.weekId===second.id&&active.issuance.dayId===day.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),reviewed.rows.map(r=>({id:r.id,target:r.target,identity:r.identity}))),'exact actual mixed repeat issuance');
+                check(active.issuance.weekId===week.id&&active.issuance.dayId===day.dayId&&same(active.rows.map(r=>({id:r.id,target:r.issuedTarget,identity:r.identity})),reviewed.rows.map(r=>({id:r.id,target:r.target,identity:r.identity}))),'exact actual mixed repeat issuance');
                 for(let i=0;i<active.rows.length;i++){
                     const row=nextWorkoutFocusRow((await store.read()).activeWorkout),saved=await logOne(300000,{reps:row.target.reps,rir:row.target.rir});
                     if(index===1&&i===0){unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'repeat mixed active cold replay');await idle();check(same(saved,await store.read()),'exact repeat cold active replay');}
@@ -2624,13 +2627,35 @@ export async function runFreestyleBrowserPilot(){
                 check(same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts)&&same(done.coachingReceipts.filter(r=>r.workoutId!==active.workoutId),before.coachingReceipts)&&same(done.gymRegistry,bandExecuted.gymRegistry)&&same(done.plans.find(p=>p.id===bandsPlan.id).weeks.map(w=>w.sessions),bandsPlan.weeks.map(w=>w.sessions)),'immutable repeat predecessor and saved prescriptions');
                 progressDays.push({dayId:day.dayId,workingSets:snapshot.rows.filter(r=>r.kind==='working').length,receiptCount:receipts.length,calibrations:calibrations.length,references,bodyweightSets:snapshot.rows.filter(r=>r.kind==='working'&&body(r.identity.exerciseId)).length,bandSets:snapshot.rows.filter(r=>r.kind==='working'&&!body(r.identity.exerciseId)).length});
             }
+            return progressDays;
+            };
+            const progressDays=await executeMixedWeek(bandsPlan.weeks[1],bandExecuted,2);
             const repeated=await store.read();
             const sum=key=>progressDays.reduce((n,d)=>n+d[key],0);
             check(same(progressDays.map(d=>d.workingSets),[23,20,19])&&same(progressDays.map(d=>d.receiptCount),[10,8,8])&&sum('bodyweightSets')===25&&sum('bandSets')===37&&sum('calibrations')===6&&progressDays.reduce((n,d)=>n+d.references.length,0)===20,'exact week-two totals');
             check(repeated.finishedWorkouts.length===bandExecuted.finishedWorkouts.length+3&&same(repeated.finishedWorkouts.slice(0,bandExecuted.finishedWorkouts.length),bandExecuted.finishedWorkouts)&&bandExecuted.plans.filter(p=>p.id!==bandsPlan.id).every(p=>same(p,repeated.plans.find(q=>q.id===p.id))),'immutable all prior workouts and other plans');
             unmount();store.close();await open();mount();await idle();check(same(repeated,await store.read()),'exact mixed repeat cold replay');
             const bandsProgressionEvidence={actual:true,exactSameDay:true,exactPhysicalScope:true,knownReceipts:true,newSlotIsolation:true,zeroBodyweight:true,registeredBandStock:true,priorActualDisclosure:true,priorPrescriptionDisclosure:true,canonicalMountedReview:true,readOnly:true,exactIssuance:true,actualCompletion:true,exactReceipts:true,immutablePredecessors:true,coldActiveReplay:true,coldReplay:true,workouts:3,workingSets:62,bodyweightSets:25,bandSets:37,receipts:26,exactReferences:20,newCalibrations:6,days:progressDays};
-            return {bandsExecutionEvidence,bandsProgressionEvidence};
+            const finalWeeks=[];
+            for(let j=2;j<4;j++){
+                const weekStart=await store.read(),days=await executeMixedWeek(bandsPlan.weeks[j],weekStart,j+1),after=await store.read();
+                const saved=after.plans.find(p=>p.id===bandsPlan.id);
+                check(saved.weeks[j].status==='completed'&&same(saved.weeks.map(w=>w.sessions),bandsPlan.weeks.map(w=>w.sessions))&&same(saved.constructionRecipe,bandsPlan.constructionRecipe),'actual final week complete with unchanged recipe and prescriptions');
+                check(same(after.finishedWorkouts.slice(0,weekStart.finishedWorkouts.length),weekStart.finishedWorkouts)&&same(after.coachingReceipts.slice(0,weekStart.coachingReceipts.length),weekStart.coachingReceipts),'immutable all earlier actuals and receipts');
+                finalWeeks.push({week:j+1,workingSets:days.reduce((n,d)=>n+d.workingSets,0),days});
+            }
+            const final=await store.read(),finalPlan=final.plans.find(p=>p.id===bandsPlan.id);
+            const finalDays=finalWeeks.flatMap(w=>w.days),total=key=>finalDays.reduce((n,d)=>n+d[key],0);
+            const cycleWorkouts=final.finishedWorkouts.filter(w=>w.issuance.planId===bandsPlan.id),cycleReceipts=final.coachingReceipts.filter(r=>r.planId===bandsPlan.id);
+            check(same(finalWeeks.map(w=>w.workingSets),[64,65])&&same(finalDays.map(d=>d.workingSets),[24,20,20,23,21,21])&&total('bodyweightSets')===51&&total('bandSets')===78&&total('calibrations')===2&&finalDays.reduce((n,d)=>n+d.references.length,0)===53,'exact remaining mixed volume, latest references and new-only calibrations');
+            check(cycleWorkouts.length===12&&cycleWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===253&&cycleReceipts.length===105&&finalPlan.weeks.every(w=>w.status==='completed')&&!final.activeWorkout&&same(finalPlan.constructionRecipe,bandsPlan.constructionRecipe),'entire actual mounted four-week cycle');
+            check(same(final.finishedWorkouts.slice(0,repeated.finishedWorkouts.length),repeated.finishedWorkouts)&&same(final.coachingReceipts.slice(0,repeated.coachingReceipts.length),repeated.coachingReceipts)&&repeated.plans.filter(p=>p.id!==bandsPlan.id).every(p=>same(p,final.plans.find(q=>q.id===p.id)))&&same(final.gymRegistry,repeated.gymRegistry),'all first-half and unrelated data immutable');
+            unmount();store.close();await open();await session.select(bandsPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+            const terminal=await session.read();
+            check(terminal.status==='training_screen_ready'&&!terminal.view.nextSession&&host.textContent.includes('No remaining workouts')&&same(final,await store.read()),'terminal Home and cold replay');
+            await capture('program-gallery-bands-completed-cycle');
+            const bandsFullCycleEvidence={actual:true,allWeeksCompleted:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,zeroBodyweight:true,registeredBandStock:true,exactReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,terminalCalendar:true,workouts:12,workingSets:253,additionalWorkouts:6,additionalSets:129,bodyweightSets:51,bandSets:78,exactReferences:53,newCalibrations:2,totalReceipts:105,finalWeeks};
+            return {bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence};
         })();
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
@@ -2661,6 +2686,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

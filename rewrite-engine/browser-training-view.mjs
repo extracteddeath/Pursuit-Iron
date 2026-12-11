@@ -67,6 +67,13 @@ function ManualTargetFields({exercise,unit,busy}){
         }));
 }
 const target=t=>t?`${t.load} ${t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
+// Presentation only: preserve the issued or recorded number, unit and effort.
+const physicalTarget=(exerciseId,t)=>{
+    if(!t)return target(t);
+    const mode=bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===exerciseId));
+    const convention=mode==='bodyweight'&&t.load===0?'Zero added weight':mode==='external_load'?'Nominal band resistance':'';
+    return target(t)+(convention?' · '+convention:'');
+};
 const section=(title,children,sectionKey)=>h(UiCard,{as:'section',className:'wpb-rewrite-card',
     ...(typeof sectionKey==='string'?{'data-program-section':sectionKey,tabIndex:-1,'aria-label':title}:{})},
     h(UiSectionTitle,null,title),children);
@@ -882,8 +889,8 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         exercise.percentageProtocol&&h('p',null,'Reviewed percentage-based prescription.'),
         exercise.temporaryLoad&&h('p',null,'Temporary load adjustment applies to this workout only.'),
         working.some(r=>r.issuedTarget?.repBridge)&&h('p',null,'A reviewed rep-range bridge accounts for the available load increments.'),
-        h('ul',null,working.map(r=>h('li',{key:r.id},'Set '+r.position+' · '+target(r.issuedTarget)+' · '+r.issuedTarget.restSeconds+'s rest',
-            JSON.stringify(r.target)!==JSON.stringify(r.issuedTarget)&&h('p',null,'Current target: '+target(r.target))))));
+        h('ul',null,working.map(r=>h('li',{key:r.id,'data-issued-physical-target':r.id},'Set '+r.position+' · '+physicalTarget(exercise.identity.exerciseId,r.issuedTarget)+' · '+r.issuedTarget.restSeconds+'s rest',
+            JSON.stringify(r.target)!==JSON.stringify(r.issuedTarget)&&h('p',null,'Current target: '+physicalTarget(exercise.identity.exerciseId,r.target))))));
 }
 // Compact incumbent-style exercise context, projected only from catalog facts and issued rows.
 function InlineWorkoutHistory({entry,busy,onClose,onPage}){
@@ -3275,14 +3282,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 h('p',{className:'wpb-rewrite-support','data-history-equipment-unresolved':true},'Equipment label unavailable in the current registry.'),
             h('details',{'data-history-equipment-identifiers':true},h('summary',null,'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-history-equipment-ids':true},raw)));
     };
-    // Keep the original recorded numeric load and unit. Only the strict
-    // canonical physical identities qualify for these explanatory suffixes.
-    const historyTarget=(row,t)=>{
-        if(!t)return target(t);
-        const mode=bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===row.identity.exerciseId));
-        const convention=mode==='bodyweight'&&t.load===0?'Zero added weight':mode==='external_load'?'Nominal band resistance':'';
-        return target(t)+(convention?' · '+convention:'');
-    };
+    const historyTarget=(row,t)=>physicalTarget(row.identity.exerciseId,t);
     const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind);
     const showMatchingRows=event=>{
         const control=event.currentTarget,card=control.closest('[data-history-workout]'),details=card?.querySelector('[data-history-recorded-rows]');

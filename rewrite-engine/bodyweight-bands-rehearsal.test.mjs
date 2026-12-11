@@ -1,0 +1,129 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {floorGluteBridgeDefinition} from './catalog-revision.mjs';
+import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {normalizeBuilderChoices} from './browser-builder-choices.mjs';
+import {reviewPlanOperation,applyPlanOperation,restoreSavedConstruction,fingerprint} from './plan-operations.mjs';
+import {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
+import {calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+
+// This is a detached proposed-runtime rehearsal, never a release
+// or permission to activate the original gallery seed.
+test('detached expanded catalog constructs and executes actual mixed bodyweight and band week',async()=>{
+    const def=floorGluteBridgeDefinition();
+    assert.deepEqual(EXERCISES.at(-1),def,'actual imported canonical catalog must contain the exact proposed suffix');
+    const canonical=await fingerprint(EXERCISES);
+    const floor=new Set(['pushup','pike-pushup','diamond-pushup','bw-squat','bw-lunge','bw-calf','serratus-pushup','bodyweight_crunch','bodyweight-reverse-nordic','prone-rear-delt-raise','bodyweight-doorway-row','doorway-biceps-curl',def.id]);
+    const band=new Set(['band-curl','banded-tib-raise','band-ulnar-dev','lateral-walk','band-leg-curl','spanish-squat','band-pulldown','rear-band-pull-apart','band-good-morning','band-hip-thrust','band-adduction','band-abduction','bands-face-pull','bands-squat','bands-tricep-ext','bands-chest-press','band_lateral_raise']);
+    const usable=ex=>floor.has(ex.id)?ex.flags.bodyweight===true&&ex.equipment.every(k=>k==='bodyweight'):
+        band.has(ex.id)&&ex.flags.bodyweight===false&&ex.equipment.every(k=>k==='bands');
+    const excludedExerciseIds=EXERCISES.filter(ex=>catalogExerciseEligible(ex,new Set(['bands']),true,new Set())&&!usable(ex)).map(ex=>ex.id).sort();
+    const q={name:'Bodyweight & Bands',operation:'create_program',goal:'manual',experience:'novice',volumeApproach:'balanced',
+        split:'full_body',count:3,minutes:90,barbellCap:0,automaticPairing:'none',strengthStyle:'top_backoff',
+        equipment:['bands'],musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:false,allowSupersets:false,
+        includeWarmups:true,liveAdjustmentEnabled:false,adaptiveRestEnabled:false,excludedExerciseIds,
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
+    const normalized=normalizeBuilderChoices(q);
+    assert.equal(normalized.status,'builder_ready');
+    const initial={revision:0,plans:[],history:[{id:'unrelated-archived-fixture'}]},initialBytes=structuredClone(initial);
+    const construction={kind:'automatic',preferences:normalized.preferences,input:{...normalized.input,catalog:EXERCISES}};
+    const request={operation:'create_program',expectedWorkspaceRevision:initial.revision,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'detached-bands',preferences:normalized.preferences,construction,calendar:normalized.calendar,recordConstructionRecipe:true};
+    const reviewed=await reviewPlanOperation(initial,request);
+    assert.equal(reviewed.status,'operation_review',JSON.stringify({reason:reviewed.reason,detail:reviewed.detail}).slice(0,8000));
+    assert.deepEqual(initial,initialBytes);
+    const applied=await applyPlanOperation(initial,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    let w=applied.workspace;
+    const saved=structuredClone(w.plans[0]),weeks=saved.weeks,defs=new Map(EXERCISES.map(e=>[e.id,e]));
+    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[62,62,64,65]);
+    assert.ok(weeks.every(x=>x.audit.status==='pass'&&x.sessions.length===3&&x.audit.days.every(d=>d.seconds<=5400)));
+    const roster=weeks.flatMap(x=>x.sessions.flatMap(s=>s.exercises));
+    assert.ok(roster.every(e=>e.sets>=2&&usable(defs.get(e.exerciseId))&&e.prescription.loadingMode===(floor.has(e.exerciseId)?'bodyweight':'external_load')));
+    assert.ok(roster.some(e=>e.exerciseId===def.id)&&roster.some(e=>band.has(e.exerciseId)));
+    const savedRecipe=await restoreSavedConstruction(saved,EXERCISES);
+    assert.equal(savedRecipe.status,'saved_construction_ready');
+    const beforeReconstruction=structuredClone(w);
+    for(const operation of ['optimize','refresh']){
+        const result=await reviewPlanOperation(w,{operation,expectedWorkspaceRevision:w.revision,sourcePlanId:saved.id,
+            expectedPlanRevision:saved.revision,targetPolicyVersion:saved.policyVersion,construction:savedRecipe.construction,
+            scopeWeekIds:weeks.map(x=>x.id),recordConstructionRecipe:true});
+        assert.equal(result.status,'operation_unchanged',JSON.stringify(result));
+        assert.equal(result.evidence?.kind,'saved_automatic_recipe_reconstructed');
+        assert.equal(result.evidence?.workingSets,253);
+    }
+    assert.deepEqual(w,beforeReconstruction);
+    const ids=[...new Set(roster.map(e=>e.exerciseId))];
+    const stockFor=id=>floor.has(id)?'zero':'bands';
+    const gym={id:'home',label:'Synthetic home setup',active:true,equipment:['bodyweight','bands'],
+        stocks:[{id:'zero',label:'No external load',inventory:{kind:'exact',unit:'lb',loads:[0]}},
+            {id:'bands',label:'Synthetic nominal band resistance',inventory:{kind:'exact',unit:'lb',loads:[10,20,30]}}],
+        movements:ids.map(id=>({exerciseId:id,defaultId:'setup:'+id,variants:[
+            {id:'setup:'+id,label:'Registered '+id,stockId:stockFor(id),active:true,attachments:['none'],defaultAttachmentId:'none'}]}))};
+    const gr={operationId:'bands-register',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,gyms:[gym],defaultGymId:'home'};
+    const grReview=await reviewGymRegistryUpdate(w,gr);assert.equal(grReview.status,'gym_registry_review');
+    const registered=await applyGymRegistryUpdate(w,{request:gr,review:grReview,approval:{accepted:true,fingerprint:grReview.approvalFingerprint}});
+    assert.equal(registered.status,'gym_registry_update_ready');w=registered.workspace;
+    let performed=0,bodyRows=0,bandRows=0,bridgeRows=0,receiptCount=0;const actualDays=[];
+    for(let i=0;i<3;i++){
+        const p=w.plans[0],day=weeks[0].sessions[i],date='2026-12-0'+(1+2*i),next=calendarToday(p,date).next;
+        assert.equal(next.dayId,day.dayId);
+        const equipment=day.exercises.map(e=>{
+            const b=reviewGymBinding(w,{slotId:e.slotId,exerciseId:e.exerciseId,gymId:'home',equipmentInstanceId:'setup:'+e.exerciseId,attachmentId:'none'});
+            assert.equal(b.status,'gym_binding_ready',JSON.stringify(b));
+            assert.deepEqual(b.binding.inventory.loads,floor.has(e.exerciseId)?[0]:[10,20,30]);
+            return {...b.binding,calibrationLoad:floor.has(e.exerciseId)?0:20};
+        });
+        const start={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:next.id,
+            workoutId:'bands-fixture-'+i,today:date,issuedAt:Date.parse(date+'T15:00:00Z'),equipment};
+        const before=structuredClone(w);
+        const missing=structuredClone(start);missing.equipment.pop();
+        assert.notEqual(startScheduledWorkout(w,missing).status,'training_ready');
+        const invalid=structuredClone(start);invalid.equipment[0].inventory.loads=[99];invalid.equipment[0].calibrationLoad=99;
+        assert.notEqual(startScheduledWorkout(w,invalid).status,'training_ready');
+        assert.deepEqual(w,before);
+        const issued=startScheduledWorkout(w,start);
+        assert.equal(issued.status,'training_ready',JSON.stringify({reason:issued.reason,detail:issued.detail}).slice(0,6000));
+        w=issued.workspace;
+        const active=w.activeWorkout,working=active.rows.filter(r=>r.kind==='working');
+        assert.equal(working.length,day.exercises.reduce((n,e)=>n+e.sets,0));
+        assert.ok(working.every(r=>r.identity.gymId==='home'&&r.identity.equipmentInstanceId==='setup:'+r.identity.exerciseId&&
+            r.issuedTarget.load===(floor.has(r.identity.exerciseId)?0:20)));
+        assert.equal(restoreWorkout(JSON.parse(JSON.stringify(active))).status,'session_ready');
+        const act=(type,extra={})=>{
+            const s=w.activeWorkout;
+            const r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:date,event:{
+                id:s.workoutId+':'+(s.revision+1),workoutId:s.workoutId,type,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify({reason:r.reason,detail:r.detail}).slice(0,6000));w=r.workspace;
+        };
+        for(const row of active.rows){
+            act('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}});
+            if(row.kind==='working'){
+                performed++;if(floor.has(row.identity.exerciseId))bodyRows++;else bandRows++;
+                if(row.identity.exerciseId===def.id)bridgeRows++;
+            }
+        }
+        act('finish');
+        const finished=w.finishedWorkouts.at(-1),replayed=restoreWorkout(JSON.parse(JSON.stringify(finished)));
+        assert.equal(replayed.status,'session_ready');assert.deepEqual(replayed.state,finished);
+        const derived=workoutReceipts(finished);assert.equal(derived.status,'receipts_ready');
+        assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);
+        assert.equal(derived.receipts.length,day.exercises.length);
+        assert.deepEqual(w.finishedWorkouts.slice(0,-1),before.finishedWorkouts??[]);
+        assert.deepEqual(w.coachingReceipts.slice(0,-derived.receipts.length),before.coachingReceipts??[]);
+        receiptCount+=derived.receipts.length;actualDays.push({dayId:day.dayId,workingSets:working.length,receipts:derived.receipts.length});
+    }
+    assert.equal(performed,62);assert.ok(bodyRows>0&&bandRows>0&&bridgeRows>0&&bodyRows+bandRows===performed);
+    assert.equal(w.plans[0].weeks[0].status,'completed');
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),saved.weeks.map(x=>x.sessions));
+    assert.deepEqual(w.plans[0].constructionRecipe,saved.constructionRecipe);
+    assert.deepEqual(w.history,initial.history);assert.equal(await fingerprint(EXERCISES),canonical);
+    console.log('M3E_BODYWEIGHT_BANDS_DETACHED_EXECUTION',JSON.stringify({actualExpandedCatalog:true,actualCanonicalConstruction:true,
+        exactEquipment:true,exactRecipe:true,optimize:true,refresh:true,registeredStock:true,missingBindingRefused:true,
+        alteredStockRefused:true,exactIssuedRows:true,actualCompletion:true,exactReceipts:true,coldReplay:true,
+        immutablePredecessors:true,immutablePrescriptions:true,immutableCatalog:true,weeks:4,plannedSessions:12,
+        plannedSets:253,workouts:3,workingSets:performed,bodyweightSets:bodyRows,bandSets:bandRows,bridgeSets:bridgeRows,receipts:receiptCount,days:actualDays}));
+});

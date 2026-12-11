@@ -5,6 +5,7 @@ on:
       - draft/m3e-numeric-history-after-b926
     paths:
       - 'rewrite-engine/catalog-revision.mjs'
+      - 'rewrite-engine/bodyweight-bands-rehearsal.test.mjs'
       - 'rewrite-engine/legacy-migration-*.mjs'
       - 'rewrite-engine/legacy-queued-renewal.mjs'
       - 'rewrite-engine/legacy-continuous-transfer.mjs'
@@ -50,6 +51,14 @@ jobs:
           PURSUIT_CATALOG_REVISION_ARCHIVE_IMPORT="$RUNNER_TEMP/catalog-baseline.json" node --test --test-name-pattern='read-only continuous source rehearsal preserves round' rewrite-engine/legacy-migration-candidate.test.mjs | tee "$RUNNER_TEMP/catalog-expanded.log"
           grep -E 'M3E_CATALOG_REVISION_ARCHIVE_REPLAY' "$RUNNER_TEMP/catalog-expanded.log"
           grep -E 'M3E_CATALOG_REVISION_QUEUED_EXECUTION' "$RUNNER_TEMP/catalog-expanded.log"
+      - name: Actual mixed bodyweight and band execution in expanded runtime fixture
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/catalog-expanded"
+          node --test rewrite-engine/bodyweight-bands-rehearsal.test.mjs | tee "$RUNNER_TEMP/catalog-bands-execution.log"
+          grep -E 'M3E_BODYWEIGHT_BANDS_DETACHED_EXECUTION' "$RUNNER_TEMP/catalog-bands-execution.log"
       - name: Retain synthetic audit logs only
         if: always()
         uses: actions/upload-artifact@v4
@@ -58,4 +67,5 @@ jobs:
           path: |
             ${{ runner.temp }}/catalog-baseline.log
             ${{ runner.temp }}/catalog-expanded.log
+            ${{ runner.temp }}/catalog-bands-execution.log
           if-no-files-found: error

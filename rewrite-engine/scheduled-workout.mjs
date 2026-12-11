@@ -1137,7 +1137,25 @@ function startWorkout(workspace,request,shadow){
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
+        // Fixed stock is an inventory fact, not a different progression
+        // method. Expose the exact replay-checked receipt behind this review
+        // for both straight and positional methods, including changed
+        // weekly prescriptions. Never infer a previous actual from a target.
+        const fixedSource=b.inventory?.kind==='exact'&&b.inventory.loads?.length===1&&
+            (p.loadingMode??'external_load')==='external_load'&&!temporaryLoad&&
+            returnHistory.status==='ordinary_history'&&!accessoryBoundary&&reviewed.referenceId?
+            history.find(r=>r.receiptId===reviewed.referenceId&&r.planId===plan.id&&r.unit===inventory.unit&&
+                Object.keys(identity).every(k=>r.identity?.[k]===identity[k])):null;
+        const fixedStockReference=fixedSource?.verified===true&&fixedSource.completed===true&&
+            fixedSource.progressionContext&&fixedSource.sets?.length===fixedSource.plannedWorkingSets&&
+            fixedSource.sets.every(s=>s.status==='performed'&&loadHundredths(s.load)===inventory.loads[0]&&
+                Number.isSafeInteger(s.reps)&&s.reps>0)&&
+            targets.every(t=>loadHundredths(t.load)===inventory.loads[0])?
+            {load:inventory.loads[0]/100,unit:inventory.unit,
+                previousContext:structuredClone(fixedSource.progressionContext),currentContext:structuredClone(progressionContext),
+                actualSets:[...fixedSource.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))}:null;
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
+            ...(fixedStockReference?{fixedStockReference}:{}),
             // The positional authority already evaluated each exact set.
             // Expose its decisions without reinterpreting or transferring load.
             ...(reviewed.reason==='POSITIONAL_DOUBLE_PROGRESSION'&&Array.isArray(reviewed.evidence)&&reviewed.evidence.length===e.sets?

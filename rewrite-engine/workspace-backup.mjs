@@ -119,6 +119,38 @@ export async function verifyEncryptedWorkspaceBackup(backup,password){
     if(checked.status!=='backup_integrity_ready')return {status:'backup_unresolved',reason:checked.reason};
     return {status:'encrypted_backup_verified',summary:checked.summary,unmatchedReceipts:checked.unmatchedReceipts};
 }
+// Aggregate exact record differences, not just net counts. A replacement
+// with the same number of records may still discard current training data.
+// Fingerprints use canonical serialization; duplicate reference rows retain
+// multiplicity. No private IDs, raw records or hashes leave this review.
+async function replacementCoverage(before,after){
+    const index=async records=>{
+        const counts=new Map();
+        for(const record of records){
+            const hash=await fingerprint(record);
+            counts.set(hash,(counts.get(hash)??0)+1);
+        }
+        return counts;
+    };
+    const rows=[];
+    for(const [key,a,b] of [
+        ['plans',before.plans,after.plans],
+        ['finishedWorkouts',before.finishedWorkouts??[],after.finishedWorkouts??[]],
+        ['coachingReceipts',before.coachingReceipts??[],after.coachingReceipts??[]],
+        ['history',before.history??[],after.history??[]],
+        ['trainingNotes',before.trainingNotes??[],after.trainingNotes??[]],
+        ['freestyleRoutineEvents',before.freestyleRoutineEvents??[],after.freestyleRoutineEvents??[]],
+        ['profileEvents',before.profileEvents??[],after.profileEvents??[]],
+        ['injuryEvents',before.injuryEvents??[],after.injuryEvents??[]]
+    ]){
+        if(!Array.isArray(a)||!Array.isArray(b))return null;
+        const [left,right]=await Promise.all([index(a),index(b)]);
+        let retained=0;
+        for(const [hash,n] of left)retained+=Math.min(n,right.get(hash)??0);
+        rows.push({key,current:a.length,replacement:b.length,identical:retained,currentNotIdentical:a.length-retained,replacementNotIdentical:b.length-retained});
+    }
+    return rows;
+}
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
     if(!await verifyBrowserEngineAuthority(current))return fail('INVALID_CURRENT_ENGINE_AUTHORITY');
@@ -158,10 +190,12 @@ export async function reviewWorkspaceRestore(current,backup,password){
             JSON.stringify(current.freshBackupAdoption)!==JSON.stringify(incoming.freshBackupAdoption)))
             return fail('RESTORE_ENGINE_AUTHORITY_MISMATCH');
     }else if(incoming.engineAuthority!==undefined)return fail('RESTORE_ENGINE_AUTHORITY_ADOPTION_REQUIRED');
+    const coverage=await replacementCoverage(current,incoming);
+    if(!coverage)return fail('INVALID_RESTORE_COVERAGE_COLLECTION');
     const proposal={policyVersion:'workspace-restore-v1',currentRevision:current.revision,
         currentFingerprint:await fingerprint(current),sourceFingerprint:imported.fingerprint,
         encryptedFileFingerprint:await fingerprint(backup),before:summary(current),after:imported.summary,
-        unmatchedReceipts:imported.unmatchedReceipts,discardsCurrentUndo:true,mayAutoApply:false,
+        unmatchedReceipts:imported.unmatchedReceipts,replacementCoverage:coverage,discardsCurrentUndo:true,mayAutoApply:false,
         ...(adoptFresh?{freshDeviceAdoption:{sourceAuthority:structuredClone(incoming.engineAuthority),
             destinationAuthority:structuredClone(current.engineAuthority),
             ...(legacyAuthority?{legacyAuthority:structuredClone(legacyAuthority)}:{})}}:{})};

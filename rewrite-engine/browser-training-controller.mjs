@@ -454,6 +454,17 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         })):null;
         const exerciseFavorites=profile.status==='training_profile_index_ready'?profile.exerciseFavorites:null;
         const exerciseSetups=profile.status==='training_profile_index_ready'?profile.exerciseSetups:null;
+        // These are read-only labels for registered setups, not suggested
+        // prescriptions. Never infer an angle from a catalog name or cues.
+        const setupRegistry=readGymRegistry(w);
+        const setupGyms=setupRegistry.status==='gym_registry_ready'?setupRegistry.registry.gyms:[];
+        const registeredExerciseSetups=setupGyms.filter(g=>g.active).flatMap(g=>g.movements.flatMap(m=>
+            m.variants.filter(v=>v.active).map(v=>({exerciseId:m.exerciseId,gymId:g.id,gymLabel:g.label,
+                equipmentInstanceId:v.id,equipmentLabel:v.label,attachments:[...v.attachments],
+                defaultAttachmentId:v.defaultAttachmentId,isDefault:g.id===setupRegistry.registry.defaultGymId&&v.id===m.defaultId,
+                ...(v.benchAngleDegrees!==undefined?{benchAngleDegrees:v.benchAngleDegrees}:{})}))));
+        const activeEquipmentLabels=Object.fromEntries((w.activeWorkout?.rows??[]).map(row=>[row.id,
+            historyEquipmentLabels(setupRegistry.status==='gym_registry_ready'?setupRegistry.registry:null,row.identity)]));
         const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
             name:p.preferences?.name??p.name??p.id,split:p.preferences?.split??null,
             weeks:p.weeks.length,plannedWeeks:p.weeks.filter(w=>w.status==='planned').length,
@@ -461,12 +472,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             mode:trainingModeView(p)}));
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
-        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,
+        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,...(freestyleView?{freestyleView}:{}),
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
@@ -492,7 +503,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                         const deferred=b.status==='gym_binding_deferred'&&freestyleDeferredConvention(ex.id,b.binding.inventory)?b.binding.inventory:null;
                         if(stock?.status!=='inventory_ready'&&!deferred)continue;
                         options.push({exerciseId:ex.id,gymId:gym.id,equipmentInstanceId:v.id,attachmentId,unit:deferred?deferred.unit:stock.unit,
-                            loads:deferred?[]:stock.loads.map(n=>n/100),...(deferred?{deferredStock:clone(deferred)}:{}),name:ex.name,gymLabel:gym.label,equipmentLabel:v.label});
+                            loads:deferred?[]:stock.loads.map(n=>n/100),...(deferred?{deferredStock:clone(deferred)}:{}),name:ex.name,gymLabel:gym.label,equipmentLabel:v.label,...(v.benchAngleDegrees!==undefined?{benchAngleDegrees:v.benchAngleDegrees}:{})});
                     }
                 }
             }
@@ -1097,6 +1108,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(review.status!=='swap_review_ready')return review;
             return {...review,candidateNames:Object.fromEntries(scopedCatalog.filter(e=>e.id.startsWith('custom:')).map(e=>[e.id,e.name])),gyms:registry.registry.gyms.filter(g=>g.active).map(g=>({id:g.id,label:g.label})),
                 gymId:gym?.id??null,registeredCandidateIds:bindings.map(b=>b.exerciseId),
+                registeredCandidateSetups:bindings.map(b=>({...b,labels:historyEquipmentLabels(registry.registry,b)})),
                 sourceWorkingSets:row.sets,prescription:clone(row.prescription),
                 replacementScope:(saved.construction.kind==='automatic'?
                     p.weeks.filter(x=>x.blockId===week.blockId&&x.status==='planned'):

@@ -190,7 +190,7 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
     assert.deepEqual(initial,snapshot);
     const applied=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
     assert.equal(applied.status,'operation_applied_for_persistence');
-    const w=applied.workspace,plan=w.plans[0],saved=structuredClone(w);
+    let w=applied.workspace;const plan=w.plans[0],saved=structuredClone(w);
     assert.deepEqual(plan.weeks.map(x=>x.audit.workingSets),weeks.map(x=>x.audit.workingSets));
     const recipe=await restoreSavedConstruction(plan,EXERCISES);assert.equal(recipe.status,'saved_construction_ready');
     for(const operation of ['optimize','refresh']){
@@ -200,4 +200,100 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
     }
     assert.deepEqual(w,saved);assert.deepEqual(initial,snapshot);assert.deepEqual(q,before);
     console.log('ARNOLD_POWERBUILDING_COMBINATION_CANDIDATE',JSON.stringify({actualConstruction:true,exactTopology:true,highVolumeIntent:true,exactPriorities:true,exactBenchSquatIncline:true,excludedDeadliftAndOHP:true,productiveSets:true,timeCap:true,barbellCap:true,actualDurable:true,optimize:true,refresh:true,immutable:true,weeks:9,sessions:54,weeklySets:weeks.map(w=>w.audit.workingSets),maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
+
+    // Exercise the actual saved advanced prescription through the first
+    // strength week. A construction-only pass is not execution acceptance.
+    const lookup=new Map(EXERCISES.map(e=>[e.id,e])),catalogHash=await fingerprint(EXERCISES);
+    assert.deepEqual(plan.weeks.map(x=>x.audit.workingSets),[142,145,150,156,129,136,142,105,82]);
+    const roster=plan.weeks.flatMap(x=>x.sessions.flatMap(s=>s.exercises));
+    const stockId=id=>lookup.get(id).flags.barbell?'barbell':'external';
+    const stocks=[{id:'barbell',label:'Synthetic bar and plates',inventory:{kind:'grid',unit:'lb',minimum:45,maximum:225,increment:5}},
+        {id:'external',label:'Synthetic external load',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}}];
+    const gym={id:'arnold-powerbuilding-gym',label:'Synthetic advanced gym',active:true,equipment:q.equipment,stocks,
+        movements:[...new Set(roster.map(e=>e.exerciseId))].map(id=>({exerciseId:id,defaultId:'power:'+id,
+            variants:[{id:'power:'+id,label:'Registered '+id,stockId:stockId(id),active:true,attachments:['none'],defaultAttachmentId:'none'}]}))};
+    const gr={operationId:'powerbuilding-register',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,gyms:[gym],defaultGymId:gym.id};
+    const grReview=await reviewGymRegistryUpdate(w,gr);assert.equal(grReview.status,'gym_registry_review');
+    const registered=await applyGymRegistryUpdate(w,{request:gr,review:grReview,approval:{accepted:true,fingerprint:grReview.approvalFingerprint}});
+    assert.equal(registered.status,'gym_registry_update_ready');w=registered.workspace;
+    const registry=structuredClone(w.gymRegistry),executed=[],identityFields=['slotId','exerciseId','gymId','equipmentInstanceId','attachmentId'];
+    let boundaryPredecessors=null;
+    for(let j=0;j<5;j++){
+        if(j===4)boundaryPredecessors=structuredClone(w);
+        const week=plan.weeks[j],days=[];
+        for(let i=0;i<6;i++){
+            const day=week.sessions[i],date=new Date(Date.UTC(2026,11,1+7*j+i)).toISOString().slice(0,10);
+            const p=w.plans[0],next=calendarToday(p,date).next;
+            assert.equal(next?.weekId,week.id);assert.equal(next?.dayId,day.dayId);
+            const source=new Map(),bindings=day.exercises.map(e=>{
+                const b=reviewGymBinding(w,{slotId:e.slotId,exerciseId:e.exerciseId,gymId:gym.id,equipmentInstanceId:'power:'+e.exerciseId,attachmentId:'none'});
+                assert.equal(b.status,'gym_binding_ready');assert.deepEqual(b.binding.inventory,stocks.find(s=>s.id===stockId(e.exerciseId)).inventory);
+                const identity={slotId:e.slotId,exerciseId:e.exerciseId,gymId:gym.id,equipmentInstanceId:'power:'+e.exerciseId,attachmentId:'none'};
+                const prior=(w.coachingReceipts??[]).filter(r=>r.planId===plan.id&&r.dayId===day.dayId&&r.verified===true&&r.completed===true&&
+                    identityFields.every(k=>r.identity[k]===identity[k])).sort((a,b)=>b.completedAt-a.completedAt)[0];
+                if(prior){source.set(e.slotId,prior);return b.binding;}
+                const load=stockId(e.exerciseId)==='barbell'?100:25;
+                return e.prescription.strengthScheme?{...b.binding,strengthBasis:{approved:true,identity,unit:'lb',load,referenceReceiptId:null}}:
+                    {...b.binding,calibrationLoad:load};
+            });
+            const start={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:next.id,
+                workoutId:'powerbuilding-'+j+'-'+i,today:date,issuedAt:Date.parse(date+'T15:00:00Z'),equipment:bindings},predecessor=structuredClone(w);
+            if(j===0&&i===0){const missing=structuredClone(start);missing.equipment.pop();assert.notEqual(startScheduledWorkout(w,missing).status,'training_ready');}
+            const issued=startScheduledWorkout(w,start);
+            assert.equal(issued.status,'training_ready',JSON.stringify({week:j+1,day:day.dayId,reason:issued.reason,detail:issued.detail}).slice(0,12000));
+            assert.deepEqual(w,predecessor);
+            let references=0,calibrations=0,exactProofs=0,anchorReferences=0;
+            for(const e of day.exercises){
+                const d=issued.reviews.find(x=>x.slotId===e.slotId),prior=source.get(e.slotId);assert.ok(d);
+                if(prior){
+                    assert.equal(d.referenceId,prior.receiptId,JSON.stringify({week:j+1,day:day.dayId,slot:e.slotId,decision:d,prior:prior.receiptId}).slice(0,6000));
+                    references++;
+                    if(e.prescription.role.endsWith('_strength'))anchorReferences++;
+                    if(d.performanceReference){
+                        const proof=d.performanceReference;
+                        assert.equal(proof.receiptId,prior.receiptId);assert.equal(proof.completedAt,prior.completedAt);assert.equal(proof.unit,prior.unit);
+                        assert.equal(proof.previousKind,prior.strengthScheme?'top_backoff':'ordinary');
+                        assert.deepEqual(proof.previousPrescription,prior.strengthScheme??prior.progressionContext);
+                        assert.deepEqual(proof.actualSets,[...prior.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir,...(s.strengthSetKind?{strengthSetKind:s.strengthSetKind}:{})})));
+                        exactProofs++;
+                    }
+                }else{assert.ok(!d.referenceId&&!d.performanceReference);calibrations++;}
+            }
+            w=issued.workspace;const active=w.activeWorkout,working=active.rows.filter(r=>r.kind==='working');
+            assert.equal(working.length,day.exercises.reduce((n,e)=>n+e.sets,0));
+            for(const row of active.rows){
+                const inventory=stocks.find(s=>s.id===stockId(row.identity.exerciseId)).inventory;
+                assert.equal(row.identity.gymId,gym.id);assert.equal(row.identity.equipmentInstanceId,'power:'+row.identity.exerciseId);
+                assert.equal(row.identity.attachmentId,'none');assert.equal(row.issuedTarget.unit,'lb');
+                assert.ok(row.issuedTarget.load>=inventory.minimum&&row.issuedTarget.load<=inventory.maximum&&(row.issuedTarget.load-inventory.minimum)%inventory.increment===0);
+            }
+            assert.equal(restoreWorkout(JSON.parse(JSON.stringify(active))).status,'session_ready');
+            const act=(type,extra={})=>{const s=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:date,event:{
+                id:s.workoutId+':'+(s.revision+1),workoutId:s.workoutId,type,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra}});
+                assert.equal(result.status,'training_ready',JSON.stringify({reason:result.reason,detail:result.detail}).slice(0,6000));w=result.workspace;};
+            for(const row of active.rows)act('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:'lb'}});
+            act('finish');const finished=w.finishedWorkouts.at(-1),replayed=restoreWorkout(JSON.parse(JSON.stringify(finished))),derived=workoutReceipts(finished);
+            assert.equal(replayed.status,'session_ready');assert.deepEqual(replayed.state,finished);assert.equal(derived.status,'receipts_ready');
+            assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);
+            assert.deepEqual(w.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts??[]);
+            assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId!==finished.workoutId),predecessor.coachingReceipts??[]);
+            assert.equal(references+calibrations,derived.receipts.length);
+            days.push({dayId:day.dayId,workingSets:working.length,receipts:derived.receipts.length,references,calibrations,exactProofs,anchorReferences});
+        }
+        assert.equal(w.plans[0].weeks[j].status,'completed');
+        executed.push({week:j+1,phase:week.phase,workingSets:days.reduce((n,d)=>n+d.workingSets,0),days});
+        console.log('ARNOLD_POWERBUILDING_ACTUAL_WEEK',JSON.stringify(executed.at(-1)));
+    }
+    assert.deepEqual(executed.map(x=>x.workingSets),[142,145,150,156,129]);
+    assert.equal(w.finishedWorkouts.length,30);assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,722);
+    assert.equal(boundaryPredecessors.finishedWorkouts.length,24);
+    assert.deepEqual(w.finishedWorkouts.slice(0,24),boundaryPredecessors.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,boundaryPredecessors.coachingReceipts.length),boundaryPredecessors.coachingReceipts);
+    assert.equal(executed[4].days.reduce((n,d)=>n+d.anchorReferences,0),4);
+    assert.ok(executed[4].days.some(d=>d.exactProofs>0));
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
+    assert.deepEqual(w.plans[0].constructionRecipe,plan.constructionRecipe);assert.deepEqual(w.gymRegistry,registry);
+    assert.deepEqual(w.history,snapshot.history);assert.equal(await fingerprint(EXERCISES),catalogHash);
+    const next=calendarToday(w.plans[0],'2027-01-05').next;assert.equal(next?.weekId,plan.weeks[5].id);assert.equal(next?.dayId,'d1');
+    console.log('M3E_ARNOLD_POWERBUILDING_HYPERTROPHY_STRENGTH_EXECUTION',JSON.stringify({actual:true,exactSavedDose:true,exactPhysicalStock:true,exactLatestSameDay:true,noCrossDayBorrowing:true,newSlotIsolation:true,priorActualProof:true,allFourAnchorReferences:true,exactReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,nextWeek:true,workouts:30,workingSets:722,totalReceipts:w.coachingReceipts.length,executed}));
 });

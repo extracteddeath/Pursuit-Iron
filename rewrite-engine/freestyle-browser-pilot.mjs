@@ -1802,6 +1802,9 @@ export async function runFreestyleBrowserPilot(){
                 }else{
                     check(decision.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&issued.every(r=>r.target.reps===ctx.reps[0]&&r.target.rir===ctx.rir),'changed weekly prescription conservatively holds fixed load and exact new effort');
                 }
+                const exactSource={load:20,unit:'lb',previousContext:prior.progressionContext,currentContext:ctx,
+                    actualSets:[...priorRows].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))};
+                check(same(decision.fixedStockReference,exactSource),'exact fixed stock review source and effort contexts '+JSON.stringify(decision));
                 repeatProof={slotId:repeatedSlot,method:ctx.method,decision:decision.reason,previousContext:prior.progressionContext,currentContext:ctx,priorReps:priorRows.map(r=>r.reps),issuedReps:issued.map(r=>r.target.reps),priorReceiptId:prior.receiptId};
                 // Re-enter exact mounted Home path independently. No direct
                 // preview is used as a substitute for the actual UI review.
@@ -1813,6 +1816,12 @@ export async function runFreestyleBrowserPilot(){
                 const actualStart=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'second week actual mounted issuance');await idle();
                 const explanation=host.querySelector('[data-prescription-explanation="'+repeatedSlot+'"]');explanation.open=true;
                 check(explanation.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===decision.reason&&explanation.textContent.includes('recorded performance exposure'),'actual mounted canonical decision and recorded source visible');
+                const fixedReference=explanation.querySelector('[data-fixed-stock-reference]');
+                const actualNodes=[...(fixedReference?.querySelectorAll('[data-fixed-stock-actual-position]')??[])];
+                check(fixedReference?.textContent.includes('Single registered weight: 20 lb')&&
+                    fixedReference.querySelector('[data-fixed-stock-effort]')?.textContent.includes('Current: '+ctx.reps.join('–')+' reps · '+ctx.rir+' RIR')&&
+                    actualNodes.length===priorRows.length&&actualNodes.every((n,i)=>Number(n.dataset.fixedStockActualPosition)===exactSource.actualSets[i].position&&n.textContent.includes('Previous actual: 20 lb × '+exactSource.actualSets[i].reps)),
+                    'actual mounted fixed stock, previous positional actuals and exact effort disclosure');
                 if(decision.positionDecisions?.length){
                     const positionNodes=[...explanation.querySelectorAll('[data-position-decision]')];
                     check(positionNodes.length===issued.length&&positionNodes.every((n,i)=>n.dataset.positionReason===decision.positionDecisions[i].reason&&n.textContent.includes('Previous: 20 lb × '+priorRows[i].reps)),'actual positional decisions and prior evidence visible');

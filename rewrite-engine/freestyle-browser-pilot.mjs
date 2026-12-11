@@ -473,6 +473,41 @@ export async function runFreestyleBrowserPilot(){
         await click('[data-figure-play]');await wait(()=>pushdown.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','pushdown paused control committed');const pushHeld=pushSvg.dataset.figurePhase;
         await new Promise(resolve=>setTimeout(resolve,120));check(pushSvg.dataset.figurePhase===pushHeld,'pushdown pause');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after cable pushdown')).click();
+        // Exact compound illustrations use distinct movement geometry and
+        // retain the same opt-in playback and external reference contract.
+        for(const [id,motion,fixedSelector,movingSelector] of [
+            ['db_rdl','hip_hinge','[data-figure-fixed-foot]','[data-figure-hinge-trunk]'],
+            ['db-floor-press','floor_press','[data-figure-floor-supported-body]','[data-figure-press-upper-arm]']
+        ]){
+            await click('[data-exercise-id="'+id+'"]');
+            const compound=await wait(()=>host.querySelector('[data-exercise-illustration="'+id+'"]'),'exact compound figure '+id);
+            check(!compound.querySelector('svg')&&host.querySelector('[data-exercise-form-reference="'+id+'"] [data-exercise-form-link]'),'compound video default '+id);
+            await click('[data-figure-toggle]');
+            const drawing=await wait(()=>compound.querySelector('[data-figure-motion="'+motion+'"]'),'actual compound movement '+id);
+            const fixed=drawing.querySelector(fixedSelector),moving=drawing.querySelector(movingSelector),weight=drawing.querySelector('[data-figure-dumbbell]');
+            check(drawing.dataset.figurePhase==='0.000'&&fixed&&moving&&weight&&!drawing.querySelector('[data-figure-cable]'),'exact initial equipment and geometry '+id);
+            const initial={fixed:fixed.getAttribute('d'),moving:moving.getAttribute('d'),weight:weight.getAttribute('transform')};
+            drawing.scrollIntoView({block:'center'});await capture('exercise-'+motion+'-start');
+            await click('[data-figure-end]');await wait(()=>drawing.dataset.figurePhase==='1.000','actual compound end '+id);
+            check(fixed.getAttribute('d')===initial.fixed&&moving.getAttribute('d')!==initial.moving&&weight.getAttribute('transform')!==initial.weight,'fixed support and moving weight '+id);
+            if(motion==='hip_hinge'){
+                const arm=drawing.querySelector('[data-figure-hinge-arm]').getAttribute('d').match(/-?[0-9.]+/g).map(Number);
+                check(Math.abs(arm[0]-arm[2])<.01&&Math.abs(arm[3]-arm[1]-45)<.01,'hinge arms hang vertically at fixed length');
+            }else{
+                const upper=drawing.querySelector('[data-figure-press-upper-arm]').getAttribute('d').match(/-?[0-9.]+/g).map(Number);
+                const fore=drawing.querySelector('[data-figure-press-forearm]').getAttribute('d').match(/-?[0-9.]+/g).map(Number);
+                check(Math.abs(upper[0]-upper[2])<.01&&Math.abs(fore[0]-fore[2])<.01&&Math.abs(upper[3]-fore[1])<.01,'floor press stacked upper arm and forearm at top');
+            }
+            drawing.scrollIntoView({block:'center'});await capture('exercise-'+motion+'-end');
+            await click('[data-figure-play]');await wait(()=>Number(drawing.dataset.figurePhase)>0&&Number(drawing.dataset.figurePhase)<1,'actual compound animation '+id);
+            await click('[data-figure-play]');await wait(()=>compound.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','compound pause '+id);
+            const held=drawing.dataset.figurePhase;await new Promise(resolve=>setTimeout(resolve,120));check(drawing.dataset.figurePhase===held,'compound stable pause '+id);
+            await window.setFreestyleReducedMotion(true);await wait(()=>compound.querySelector('[data-figure-reduced-motion]')&&!compound.querySelector('[data-figure-play]'),'compound reduced motion '+id);
+            await click('[data-figure-start]');await wait(()=>drawing.dataset.figurePhase==='0.000','compound reduced static pose '+id);
+            await window.setFreestyleReducedMotion(false);await wait(()=>compound.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','compound no autoplay '+id);
+            check(same(fifth,await store.read()),'compound figure immutable '+id);
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after compound '+id)).click();
+        }
         await click('[data-exercise-id="barbell_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]'),'unsupported figure exercise');
         check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="barbell_bench"] [data-exercise-form-link]')&&same(fifth,await store.read()),'unsupported illustration never guessed and history immutable');
         await navigateTrainingPage(document,'Home');await idle();
@@ -1887,7 +1922,7 @@ export async function runFreestyleBrowserPilot(){
             stockDisclosure:true,smallLoadIssued:true,stockRevisionRefusal:true,loadColdReplay:true,loadCompletion:true,loadContinuity:true,smallLoad:27,resetReps:8,actualAfterLoad:9,
             tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,
             sourceSets:3,previousReps:8,issuedReps:9,nextReps:10,load:25};
-        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,supported:5};
+        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,exactHipHinge:true,hipHingeAnimation:true,exactFloorPress:true,floorPressAnimation:true,compoundReducedMotion:true,compoundImmutable:true,supported:7};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
         const galleryEvidence={actual:true,inventory:12,supported:6,unsupported:6,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,

@@ -1,6 +1,6 @@
 import {reviewGymBinding} from './gym-registry.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';
-import {liveCustomExerciseSnapshots,planCustomCatalog,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,planCustomCatalog,resolveSavedCustomCatalogRevision,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow} from './custom-exercise-catalog.mjs';
 import {compileArchivedRestart} from './archived-restart.mjs';
 import {compileSharedProgramImport,compileSharedCycleImport} from './program-sharing.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -106,10 +106,8 @@ async function captureConstructionRecipe(plan,construction){
 }
 export async function restoreSavedConstruction(plan,catalog){
     try{
-        if(plan?.customCatalogSnapshots!==undefined){
-            catalog=planCustomCatalog(plan,catalog);
-            if(!catalog||!validPlannedCustomRows(plan))return fail('SAVED_CUSTOM_CATALOG_REVIEW_REQUIRED');
-        }
+        if(plan?.customCatalogSnapshots!==undefined&&!validPlannedCustomRows(plan))
+            return fail('SAVED_CUSTOM_CATALOG_REVIEW_REQUIRED');
         const r=plan?.constructionRecipe;
         if(!r||r.schemaVersion!==1||!['automatic','explicit'].includes(r.kind)||!r.input)
             return fail('SAVED_CONSTRUCTION_REVIEW_REQUIRED');
@@ -118,11 +116,8 @@ export async function restoreSavedConstruction(plan,catalog){
             r.inputFingerprint!==await fingerprint(r.input)||
             r.executionFingerprint!==await fingerprint(plan.weeks.map(executable)))
             return fail('SAVED_CONSTRUCTION_STALE');
-        // Only ordinary canonical recipes may resolve a reviewed append-only
-        // historical revision here. Custom snapshots keep their exact
-        // existing catalog contract until separately versioned.
         const resolved=plan.customCatalogSnapshots!==undefined?
-            await fingerprint(catalog)===r.catalogFingerprint?catalog:null:
+            await resolveSavedCustomCatalogRevision(plan,catalog,r.catalogFingerprint,fingerprint):
             await resolveExactCatalogRevision(catalog,r.catalogFingerprint,fingerprint);
         if(!resolved)return fail('SAVED_CONSTRUCTION_STALE');
         catalog=resolved;
@@ -429,10 +424,11 @@ async function reviewLegacyQueuedRoundOperation(workspace,request,source){
         !programming.topologyReview.explicitlyReviewed||programming.predecessorAware.status!=='audited'||
         !executableCandidate||await fingerprint(executableCandidate)!==programming.predecessorAware.fingerprint)
         return fail('QUEUED_EXECUTABLE_CONTINUITY_REVIEW_REQUIRED',boundary);
-    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const {EXERCISES:currentCatalog}=await import('../modules/next-engine/exercise-db.js');
     const queue=candidate.queuedRenewalReview,manifest=queue.preferenceManifest;
+    const catalog=await resolveExactCatalogRevision(currentCatalog,queue.catalogFingerprint,fingerprint);
     const baseline=source.weeks.findLast(w=>!['peak','recovery'].includes(w.phase)),exit=source.weeks.at(-1);
-    if(!baseline||await fingerprint(catalog)!==queue.catalogFingerprint||
+    if(!baseline||!catalog||
         source.preferences.reviewedDoseBounds?.length||source.preferences.reviewedStrengthContinuity!==undefined)
         return fail('QUEUED_OWNED_PREFERENCE_REVIEW_REQUIRED');
     const offset=planWeekHistory(source).length;

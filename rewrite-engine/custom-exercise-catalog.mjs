@@ -1,4 +1,5 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {floorGluteBridgeDefinition,resolveExactCatalogRevision} from './catalog-revision.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {normalizePairs,validateCatalogPairs,samePairIntentAfterDoseChange} from './pair-policy.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
@@ -61,7 +62,34 @@ export function planCustomCatalog(plan,canonical=EXERCISES){
         ids.add(id);entries.push(structuredClone(s.entry));
     }
     const expanded=[...EXERCISES,...entries];
-    return equal(canonical,EXERCISES)||equal(canonical,expanded)?expanded:null;
+    if(equal(canonical,EXERCISES)||equal(canonical,expanded))return expanded;
+    // When the canonical catalog is eventually appended, a reconstruction
+    // may still explicitly supply the exact previous complete catalog.
+    // No arbitrary prefix or different custom snapshot is authorized.
+    const addition=floorGluteBridgeDefinition();
+    if(equal(EXERCISES.at(-1),addition)){
+        const old=EXERCISES.slice(0,-1),oldExpanded=[...old,...entries];
+        if(equal(canonical,old)||equal(canonical,oldExpanded))return oldExpanded;
+    }
+    return null;
+}
+// Historical recipe restoration only. Validate saved personal definitions
+// against the actual base movements, then require exact custom suffix and
+// the original complete recipe hash. This never admits a new custom row.
+export async function resolveSavedCustomCatalogRevision(plan,catalog,expectedFingerprint,fingerprint){
+    const verified=planCustomCatalog(plan);
+    if(!verified||!validPlannedCustomRows(plan)||!Array.isArray(catalog))return null;
+    const entries=plan.customCatalogSnapshots.map(s=>s.entry);
+    const incoming=catalog.filter(e=>customId(e?.id));
+    if(incoming.length&&!equal(incoming,entries))return null;
+    const expanded=incoming.length?catalog:[...catalog,...entries];
+    if(!equal(expanded.slice(-entries.length),entries))return null;
+    const exact=await resolveExactCatalogRevision(expanded,expectedFingerprint,fingerprint,{verifiedCustomEntries:entries});
+    if(!exact)return null;
+    // A historical recipe must use the validated canonical base and
+    // snapshot entries; an exact fingerprint alone is not catalog authority.
+    const validated=planCustomCatalog(plan,exact);
+    return validated&&equal(validated,exact)?exact:null;
 }
 export function reviewPlannedCustomCatalog(workspace,source,construction){
     const input=construction?.input,catalog=input?.catalog;
@@ -75,7 +103,7 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
         if(source){
             const snapshots=source.customCatalogSnapshots;
             if(!snapshots||workspace.activeWorkout||!validPlannedCustomRows(source)||
-                !equal(planCustomCatalog(source),catalog)||
+                !equal(planCustomCatalog(source,catalog),catalog)||
                 !equal(input.personalExerciseChoices??[],source.constructionRecipe?.input.personalExerciseChoices??[]))
                 return {status:'custom_scope_unresolved'};
             return {status:'custom_scope_ready',snapshots:structuredClone(snapshots)};
@@ -106,7 +134,7 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     if(!available)return {status:'custom_scope_unresolved'};
     const snapshots=ids.map(id=>available.find(s=>s.entry.id===id));
     if(snapshots.some(s=>!s)||source?.customCatalogSnapshots&&!equal(snapshots,source.customCatalogSnapshots)||
-        !equal(planCustomCatalog({customCatalogSnapshots:snapshots}),catalog))return {status:'custom_scope_unresolved'};
+        !equal(planCustomCatalog({customCatalogSnapshots:snapshots},source?catalog:EXERCISES),catalog))return {status:'custom_scope_unresolved'};
     const visits=input.phases.flatMap(p=>p.visits.filter(v=>customId(v.exerciseId)));
     if(ids.some(id=>!visits.some(v=>v.exerciseId===id))||visits.some(v=>{
         const snapshot=snapshots.find(s=>s.entry.id===v.exerciseId);

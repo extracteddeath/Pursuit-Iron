@@ -4,6 +4,7 @@ import {planAutomaticCycle,referenceAthleteBounds} from './automatic-intent.mjs'
 import {executablePredecessor} from './catalog-contract.mjs';
 import {EXERCISES as canonicalCatalog} from '../modules/next-engine/exercise-db.js';
 import {fingerprint} from './plan-operations.mjs';
+import {resolveExactCatalogRevision} from './catalog-revision.mjs';
 import {validContinuous,reviewContinuousTransition,COACH_PERMISSIONS} from './continuous-policy.mjs';
 import {validateCalendar} from './training-calendar.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
@@ -196,12 +197,13 @@ export async function reviewQueuedRoundBoundary({candidate,workspace,expectedWor
 // independent cycle with continuity. No automatic override is authorized.
 async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedChanges,includeExecutableCandidate=false){
     const unavailable=(reason,detail=null)=>({status:'queued_programming_continuity_unresolved',reason,detail,mayApply:false});
-    if(!productive||productive.audit?.status!=='pass'||await fingerprint(canonicalCatalog)!==queue.catalogFingerprint)
+    const historicalCatalog=await resolveExactCatalogRevision(canonicalCatalog,queue.catalogFingerprint,fingerprint);
+    if(!productive||productive.audit?.status!=='pass'||!historicalCatalog)
         return unavailable('EXACT_PRODUCTIVE_CATALOG_REQUIRED');
     const ids=[...new Set([...productive.audit.ledgers,...queue.preview.weeks.flatMap(w=>w.audit.ledgers)]
         .map(t=>t.id).filter(id=>/^(direct|fractional|region)\./.test(id)))].sort();
     const measure=week=>{
-        const r=executablePredecessor(week,canonicalCatalog,ids);
+        const r=executablePredecessor(week,historicalCatalog,ids);
         if(r.status!=='predecessor_ready'||r.predecessor.workingSets!==week.audit.workingSets)return null;
         if(r.predecessor.ledger.some(t=>week.audit.ledgers.some(a=>a.id===t.id&&a.actual!==t.actual)))return null;
         return {weekId:week.id??null,phase:week.phase,workingSets:r.predecessor.workingSets,
@@ -215,7 +217,7 @@ async function reviewQueuedProgrammingContinuity(queue,productive,userDirectedCh
         minutesDelta:Math.round((next.minutes-baseline.minutes)*10)/10,
         doseLoss:ids.filter(id=>next.dose[id]<baseline.dose[id]).map(id=>({id,before:baseline.dose[id],after:next.dose[id],delta:next.dose[id]-baseline.dose[id]}))});
     const freshComparison=compare(initial);
-    const input={...clone(queue.construction.input),catalog:canonicalCatalog,predecessorWeek:productive,
+    const input={...clone(queue.construction.input),catalog:historicalCatalog,predecessorWeek:productive,
         ...(productive.sessions.some(s=>s.executionGroups?.length)?{carryPairPredecessor:true}:{})};
     const topology=w=>JSON.stringify(w.sessions.map(s=>[s.dayId,s.intent??null]));
     const splitChanged=topology(productive)!==topology(queue.preview.weeks[0]),frequencyChanged=productive.sessions.length!==queue.preview.weeks[0].sessions.length;

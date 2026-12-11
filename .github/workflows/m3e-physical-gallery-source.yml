@@ -28,6 +28,9 @@ jobs:
           grep -E 'BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_(CANDIDATE|WITHHELD)' physical-gallery-source.log
           node --test --test-name-pattern='known append-only floor bridge catalog revision' rewrite-engine/plan-operations.test.mjs | tee catalog-revision-source.log
           grep -E 'M3E_EXACT_CATALOG_REVISION_CANDIDATE' catalog-revision-source.log
+          node --test --test-name-pattern='planned custom exercise scoped catalog' rewrite-engine/scheduled-workout.test.mjs | tee custom-catalog-revision-source.log
+          grep -E 'M3E_CUSTOM_CATALOG_REVISION_CANDIDATE' custom-catalog-revision-source.log
+          grep -E 'PLANNED_CUSTOM_PROGRESSION_ACCEPTANCE' custom-catalog-revision-source.log
       - name: Retain source audit outcome
         if: always()
         uses: actions/upload-artifact@v4
@@ -36,4 +39,5 @@ jobs:
           path: |
             physical-gallery-source.log
             catalog-revision-source.log
+            custom-catalog-revision-source.log
           if-no-files-found: error

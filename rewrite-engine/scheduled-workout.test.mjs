@@ -2110,6 +2110,29 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     const plan=w.plans[0];assert.deepEqual(plan.customCatalogSnapshots,[snapshot]);
     assert.ok(plan.weeks.every(x=>x.audit.workingSets===3&&x.sessions[0].exercises[0].exerciseId===id));
     const restored=await restoreSavedConstruction(plan,EXERCISES);assert.equal(restored.status,'saved_construction_ready',JSON.stringify(restored));
+    // Reopen the actual saved personal recipe against a proposed exact
+    // canonical extension, preserving the personal suffix and all actuals.
+    const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
+    const extension=floorGluteBridgeDefinition(),expanded=[...EXERCISES,extension],customBefore=structuredClone(w);
+    const historical=await restoreSavedConstruction(plan,expanded);
+    assert.deepEqual(historical,restored);
+    assert.deepEqual(await restoreSavedConstruction(plan,[...expanded,snapshot.entry]),restored);
+    const forgedSnapshot={...snapshot.entry,name:'Forged personal name'};
+    const alteredExtension={...extension,practicalReps:[1,30]};
+    for(const invalid of [[...expanded,forgedSnapshot],[...EXERCISES,alteredExtension,snapshot.entry],
+        [...EXERCISES,snapshot.entry,extension],[...expanded,extension],[...expanded,snapshot.entry,snapshot.entry]]){
+        assert.notEqual((await restoreSavedConstruction(plan,invalid)).status,'saved_construction_ready');
+    }
+    for(const operation of ['optimize','refresh']){
+        const result=await reviewPlanOperation(w,{operation,expectedWorkspaceRevision:w.revision,sourcePlanId:plan.id,
+            expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,scopeWeekIds:plan.weeks.map(x=>x.id),
+            construction:historical.construction,recordConstructionRecipe:true});
+        assert.equal(result.status,'operation_unchanged',JSON.stringify(result));
+    }
+    assert.deepEqual(w,customBefore);
+    console.log('M3E_CUSTOM_CATALOG_REVISION_CANDIDATE',JSON.stringify({actualSavedCustomRecipe:true,exactCanonicalRevision:true,
+        exactPersonalSuffix:true,forgedSnapshotRefused:true,alteredExtensionRefused:true,reorderedRefused:true,duplicateRefused:true,
+        optimize:true,refresh:true,immutableWorkspace:true}));
     const opt=await reviewPlanOperation(w,{operation:'optimize',expectedWorkspaceRevision:w.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,
         targetPolicyVersion:plan.policyVersion,scopeWeekIds:plan.weeks.map(x=>x.id),construction:restored.construction,recordConstructionRecipe:true});
     assert.equal(opt.status,'operation_unchanged',JSON.stringify(opt));

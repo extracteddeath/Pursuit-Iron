@@ -19,13 +19,18 @@ export function floorGluteBridgeDefinition(){
 // never a subset of exercised rows. Only a known exact suffix may be
 // removed, and the complete retained array must match byte-for-byte
 // canonical content. No arbitrary extra entries, edits, or reorderings.
-export async function resolveExactCatalogRevision(catalog,expectedFingerprint,fingerprint){
+export async function resolveExactCatalogRevision(catalog,expectedFingerprint,fingerprint,{verifiedCustomEntries=[]}={}){
     if(!Array.isArray(catalog)||!catalog.length||typeof fingerprint!=='function'||
         typeof expectedFingerprint!=='string'||! /^[a-f0-9]{64}$/.test(expectedFingerprint))return null;
     if(await fingerprint(catalog)===expectedFingerprint)return catalog;
     const addition=floorGluteBridgeDefinition();
-    if(catalog.length<2||catalog.filter(e=>e?.id===addition.id).length!==1||
-        catalog.at(-1)?.id!==addition.id||await fingerprint(catalog.at(-1))!==await fingerprint(addition))return null;
-    const previous=catalog.slice(0,-1);
+    if(!Array.isArray(verifiedCustomEntries)||verifiedCustomEntries.some(e=>!e?.custom||typeof e.id!=='string'||!e.id.startsWith('custom:'))||
+        new Set(verifiedCustomEntries.map(e=>e.id)).size!==verifiedCustomEntries.length)return null;
+    const suffix=verifiedCustomEntries.length;
+    const index=catalog.length-suffix-1;
+    if(index<1||catalog.filter(e=>e?.id===addition.id).length!==1||
+        catalog[index]?.id!==addition.id||await fingerprint(catalog[index])!==await fingerprint(addition)||
+        suffix&&await fingerprint(catalog.slice(index+1))!==await fingerprint(verifiedCustomEntries))return null;
+    const previous=[...catalog.slice(0,index),...catalog.slice(index+1)];
     return await fingerprint(previous)===expectedFingerprint?previous:null;
 }

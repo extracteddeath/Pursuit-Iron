@@ -418,6 +418,8 @@ const MOVEMENT_FIGURES=Object.freeze({
         description:'Dumbbell hip hinge, side view, with the near weight shown.'},
     'db-floor-press':{name:'Dumbbell Floor Press',equipment:'dumbbell',motion:'floor_press',
         description:'Dumbbell floor press, side view, with the near weight shown.'},
+    incline_db_press:{name:'Incline Dumbbell Press',equipment:'dumbbell_bench',motion:'incline_db_press',
+        description:'Incline dumbbell press on a supported bench, side view, with the near arm and weight shown. This example shows a 30-degree bench, not a required setup.'},
     pullup:{name:'Pull-Up',equipment:'pullup_bar',motion:'pullup',
         description:'Bodyweight pull-up, front view. Use a secure pull-up bar. No added weight is shown.'},
     db_calf_raise:{name:'Dumbbell Calf Raise',equipment:'dumbbell',motion:'calf_raise',
@@ -538,6 +540,14 @@ function MovementFigure({reference}){
     // paused, Smith, incline or front-squat variants are inferred.
     const benchPress=model.motion==='barbell_bench',backSquat=model.motion==='back_squat';
     const benchShoulder=[76,106],benchElbow=point(benchShoulder,26,62-152*phase),benchGrip=point(benchElbow,26,-90);
+    // Incline dumbbell press has its own fixed angled support and seat.
+    // The near shoulder is fixed against the backrest. Both arm segments
+    // retain their length and the weight follows the grip, not the bench.
+    const inclineShoulder=[79,84],inclineHip=point(inclineShoulder,42,30),
+        inclineElbow=point(inclineShoulder,26,48-138*phase),inclineGrip=point(inclineElbow,26,-90),
+        inclineHead=point(inclineShoulder,17,210),inclineBackTop=point(inclineShoulder,18,210),
+        inclineBackBottom=point(inclineShoulder,45,30),inclineSupportTop=[inclineBackTop[0]-5,inclineBackTop[1]+9],
+        inclineSupportEnd=[inclineBackBottom[0]-5,inclineBackBottom[1]+9];
     const canvas='var(--pi-color-canvas, Canvas)';
     const plateEnd=at=>h('g',{'data-figure-barbell-end':true,transform:'translate('+at.join(' ')+')',fill:'none',stroke:'currentColor'},
         h('circle',{r:13,strokeWidth:3,fill:canvas,fillOpacity:.85}),h('circle',{r:3.5,strokeWidth:2}),h('path',{d:'M-2 0 H2',strokeWidth:2}));
@@ -593,6 +603,14 @@ function MovementFigure({reference}){
                 h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
                 model.motion==='conventional_deadlift'||model.motion==='rdl'?barbellHinge(model.motion==='rdl'):
                 model.motion==='barbell_ohp'?overheadPress():
+                model.motion==='incline_db_press'?h('g',{'data-figure-incline-dumbbell-press':true},
+                    h('path',{'data-figure-incline-backrest':true,d:path(inclineSupportTop,inclineSupportEnd),stroke:'currentColor',strokeWidth:5,strokeLinecap:'round',fill:'none'}),
+                    h('path',{'data-figure-incline-seat':true,d:path(inclineSupportEnd,[139,inclineSupportEnd[1]],[139,151],[151,151])+' '+path([87,100],[87,151],[73,151]),stroke:'currentColor',strokeWidth:4,strokeLinecap:'round',fill:'none'}),
+                    h('circle',{cx:inclineHead[0],cy:inclineHead[1],r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
+                    h('path',{'data-figure-incline-body':true,d:path(inclineShoulder,inclineHip,[145,117],[145,150],[158,150]),...limb}),
+                    h('path',{'data-figure-incline-upper':true,d:path(inclineShoulder,inclineElbow),...limb}),
+                    h('path',{'data-figure-incline-forearm':true,d:path(inclineElbow,inclineGrip),...limb,stroke:'var(--pi-color-active, #b6a8ef)'}),
+                    dumbbell(inclineGrip)):
                 benchPress?h('g',{'data-figure-barbell-bench':true},
                     h('path',{'data-figure-bench-rack':true,d:'M39 44 V152 H52 M39 64 H50',stroke:'currentColor',strokeOpacity:.65,strokeWidth:3,fill:'none'}),
                     h('path',{'data-figure-flat-bench':true,d:'M46 120 H140 M64 120 V152 M128 120 V152',stroke:'currentColor',strokeWidth:5,strokeLinecap:'round',fill:'none'}),

@@ -1561,6 +1561,59 @@ export async function runFreestyleBrowserPilot(){
         for(let i=2;i<6;i++)await logOne();const liveLocalDone=await finish(),liveLocalProof=liveLocalDone.finishedWorkouts.at(-1);
         check(same(liveLocalProof.events.filter(e=>e.type==='complete').map(e=>e.rowId),liveLocalGroup.rowIds)&&liveLocalDone.coachingReceipts.filter(r=>r.workoutId===liveLocalProof.workoutId).length===2&&same(liveLocalDone.finishedWorkouts.slice(0,-1),localSuperRestored.finishedWorkouts)&&same(liveLocalDone.freestyleRoutineEvents,localSuperRestored.freestyleRoutineEvents)&&same(liveLocalDone.gymRegistry,localSuperRestored.gymRegistry)&&same(liveLocalDone.plans,localSuperRestored.plans),'live local exact actual receipts and immutable data');
         const liveLocalSource=reviewFreestyleRoutine(liveLocalProof,'Live local arms');check(liveLocalSource.status==='freestyle_routine_review'&&liveLocalSource.executionGroups[0].kind==='superset'&&same(liveLocalSource.executionGroups[0].schedule,liveLocalGroup.schedule)&&liveLocalSource.choices.every(q=>!Object.hasOwn(q,'manualInventory')),'live local source can save exact group without stock');
+        // Build an authentic fingerprinted legacy archive in a separate,
+        // synthetic memory store, then mount a read-only copy of the eight
+        // actual prior workouts with that reference-only source. No legacy
+        // localStorage or real workspace data is changed.
+        const {reviewLegacyLibraryInventory}=await import('./legacy-app-source.mjs');
+        const {reviewLibraryStage,commitLibraryStage,verifyLibraryStageArchive}=await import('./legacy-library-stage.mjs');
+        const {fingerprint}=await import('./plan-operations.mjs');
+        const {STORE_VERSION,EXERCISES:legacyCatalog}=await import('../modules/engine-api.js');
+        const archivedRow={id:'recap-legacy-orphan',programId:'recap-removed-program',date:1000,unit:'lb'};
+        const archiveRaw=JSON.stringify({v:STORE_VERSION,savedAt:1000,saved:[],cycles:[],history:[archivedRow],custom:[],drafts:{},pinnedId:null,unit:'lb'});
+        const archiveStorage={getItem:k=>k==='wpb:v1'?archiveRaw:null};
+        const archiveInventory=await reviewLegacyLibraryInventory(archiveStorage,{ownership:owner});
+        check(archiveInventory.status==='legacy_library_inventory_ready'&&archiveInventory.packet.history.total===1&&archiveInventory.packet.history.deletedOrUnknownSource===1,'exact history-only legacy inventory '+JSON.stringify(archiveInventory));
+        let archiveBase={revision:0,plans:[],history:[],activeWorkout:null};
+        const archiveStageStore={read:async()=>structuredClone(archiveBase),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==archiveBase.revision||expected.fingerprint!==await fingerprint(archiveBase))return false;
+            archiveBase=structuredClone(next);return true;}};
+        const archiveOpts={ownership:owner,inventory:archiveInventory,baseCatalog:legacyCatalog,requests:[]};
+        const archiveStageReview=await reviewLibraryStage(archiveBase,archiveStorage,archiveOpts);
+        check(archiveStageReview.status==='library_stage_review','actual legacy archive review '+JSON.stringify(archiveStageReview));
+        const archiveCommit=await commitLibraryStage(archiveStageStore,archiveStorage,{...archiveOpts,review:archiveStageReview,approval:{accepted:true,fingerprint:archiveStageReview.approvalFingerprint},operationId:'recap-history-only-stage'});
+        check(archiveCommit.status==='library_stage_committed'&&await verifyLibraryStageArchive(archiveBase),'actual exact legacy archive commit '+JSON.stringify(archiveCommit).slice(0,500));
+        const archiveFixture={...structuredClone(eighth),legacyLibraryStage:structuredClone(archiveBase.legacyLibraryStage)};
+        const archiveFixtureBefore=structuredClone(archiveFixture);
+        check(await verifyLibraryStageArchive(archiveFixture)&&same(archiveFixture.finishedWorkouts,eighth.finishedWorkouts)&&same(archiveFixture.coachingReceipts,eighth.coachingReceipts),'actual completed predecessors plus verified reference archive');
+        let archiveWrites=0;
+        const archiveController=createBrowserTrainingController({read:async()=>structuredClone(archiveFixture),compareAndSwap:async()=>{archiveWrites++;throw Error('READ_ONLY_RECAP_ARCHIVE_FIXTURE');}});
+        const exactArchiveHistory=await archiveController.readHistory({filter:{workoutId:approved.workoutId}});
+        check(exactArchiveHistory.status==='training_history_ready'&&exactArchiveHistory.archive.records.length===1&&exactArchiveHistory.archive.records[0].record.id===archivedRow.id&&exactArchiveHistory.archive.records[0].replayVerified===false&&exactArchiveHistory.archive.records[0].mayAuthorizeLoad===false,'actual reference-only archive projection');
+        const archiveRecapModel=exactArchiveHistory.workouts[0].recapEvidence;
+        check(archiveRecapModel.records.available&&archiveRecapModel.records.withheld>0&&archiveRecapModel.records.groups.length===0&&same(archiveRecapModel.strength,historyExact.workouts[0].recapEvidence.strength)&&same(exactArchiveHistory.workouts[0].rows,historyExact.workouts[0].rows),'withheld canonical record, exact current actuals and estimate retained');
+        const asOf=eighth.finishedWorkouts.at(-1).finishedAt,zone='UTC';
+        const archivePerformance=await archiveController.readPerformanceDashboard({overviewAsOf:asOf,timeZone:zone});
+        const completePerformance=await createBrowserTrainingController({read:async()=>structuredClone(eighth)}).readPerformanceDashboard({overviewAsOf:asOf,timeZone:zone});
+        const archivedOverview=archivePerformance.overview,completeOverview=completePerformance.overview;
+        check(archivedOverview?.status==='ready'&&completeOverview?.status==='ready'&&archivedOverview.improvementCount>0&&archivedOverview.improvementCount===completeOverview.improvementCount&&
+            archivedOverview.verifiedRecordCount===0&&archivedOverview.withheldRecordCount===archivedOverview.improvementCount&&completeOverview.verifiedRecordCount===completeOverview.improvementCount&&completeOverview.withheldRecordCount===0&&same(archivedOverview.week,completeOverview.week),'weekly same verified actual totals, PR coverage distinction');
+        unmount();
+        const primarySession=session;session=createTrainingScreenSession(archiveController,{clock:()=>({wallMs:asOf,elapsedMs:0,timebaseId:'recap-archive-copy'}),today:()=>new Date(asOf).toISOString().slice(0,10),newId:()=> 'recap-archive-'+(++ids)});
+        mount();await idle();await navigateTrainingPage(document,'History');await idle();
+        const archiveWorkout=await wait(()=>host.querySelector('[data-history-workout="'+approved.workoutId+'"]'),'mounted archived PR workout');
+        const archiveRecap=archiveWorkout.querySelector('[data-rewrite-recap="workout-recap"]');archiveRecap.open=true;
+        const archiveLines=[...archiveRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent);
+        check(archiveLines.includes('Some record claims withheld: earlier history is incomplete.')&&!archiveLines.some(l=>l.includes('verified personal-record')||l.includes('Heaviest load: 25 lb'))&&archiveLines.some(l=>l.includes('estimated 1RM 35.1 lb'))&&!archiveRecap.querySelector('[data-recap-preview]').textContent.includes(archivedRow.id),'mounted workout recap withholding and retained exact actuals');
+        await prepareRecap(archiveRecap,{index:0,text:'3 working sets · 27 reps',capture:'freestyle-archive-withheld-workout-recap'});
+        await navigateTrainingPage(document,'Progress');await idle();
+        const archivedWeekly=await wait(()=>host.querySelector('[data-rewrite-recap="weekly-recap"]'),'mounted archived weekly recap');archivedWeekly.open=true;
+        const weeklyArchiveLines=[...archivedWeekly.querySelectorAll('[data-recap-line]')].map(n=>n.textContent);
+        check(weeklyArchiveLines.includes(archivedOverview.improvementCount+' improved metrics')&&weeklyArchiveLines.includes(archivedOverview.withheldRecordCount+' record claims withheld: earlier history is incomplete.')&&!weeklyArchiveLines.some(l=>l.includes('verified personal-record')),'mounted weekly PR withholding without hiding verified improvements');
+        await prepareRecap(archivedWeekly,{index:1,text:archivedOverview.week.workingSets+' working sets · '+archivedOverview.week.totalReps+' reps',capture:'freestyle-archive-withheld-weekly-recap'});
+        check(archiveWrites===0&&same(archiveFixture,archiveFixtureBefore)&&same(liveLocalDone,await store.read())&&localStorage.getItem('wpb:v1')===old[0]&&localStorage.getItem('wpb:live')===old[1],'both source and actual workspace immutable');
+        unmount();session=primarySession;
+        const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
         const supersetProgressEvidence={actual:true,latestSameSource:true,missingReceiptRefused:true,doseTamperRefused:true,intervalDisclosure:true,reviewImmutable:true,cancel:true,exactIssuance:true,topologyProtected:true,midGroupColdReplay:true,actualReceipts:true,nextContinuity:true,shortIntervalActualRetained:true,shortIntervalRefused:true,immutableRoutine:true,immutableRegistry:true,immutablePlan:true,immutableHistory:true,sets:[3,3],issuedReps:[9,11],actualReps:[10,12],restSeconds:180};
@@ -1589,6 +1642,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

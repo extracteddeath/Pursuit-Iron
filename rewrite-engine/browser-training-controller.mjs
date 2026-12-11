@@ -112,6 +112,20 @@ function progressOverview(w,performance,asOf,timeZone){
     }
     const inWeek=at=>at<=asOf&&civil(at)>=end-6&&civil(at)<=end;
     const recent=performance.events.filter(e=>inWeek(e.completedAt)).sort((a,b)=>b.completedAt-a.completedAt||a.id.localeCompare(b.id));
+    // Improvements in replayed history are not automatically verified PRs
+    // when an older source is missing. Use completion's exact coverage gate.
+    const known=new Set((w.finishedWorkouts??[]).map(s=>s.workoutId));
+    const unmatchedReceipts=(w.coachingReceipts??[]).filter(r=>!known.has(r.workoutId));
+    const unknownHistoricalCoverage=referenceOnlyHistoryCoverage(w).unknown;
+    const byWorkout=new Map();
+    for(const e of recent){const list=byWorkout.get(e.workoutId)??[];list.push(e);byWorkout.set(e.workoutId,list);}
+    let verifiedRecordCount=0,withheldRecordCount=0;
+    for(const [workoutId,events] of byWorkout){
+        const reviewed=reviewPRNotifications({events,workoutId,unmatchedReceipts,unknownHistoricalCoverage});
+        if(reviewed.status!=='pr_notifications_ready')return {status:'unavailable',reason:'WEEKLY_PR_REVIEW_UNRESOLVED'};
+        verifiedRecordCount+=reviewed.notifications.reduce((n,g)=>n+g.metrics.length,0);
+        withheldRecordCount+=reviewed.withheldEventIds.length;
+    }
     const eligible=[...visits].map(([scope,workouts])=>({scope,workouts,points:performance.strengthEvidence
         .filter(p=>p.scope===scope&&p.completedAt<=asOf&&civil(p.completedAt)>=end-55)
         .sort((a,b)=>a.completedAt-b.completedAt||a.workoutId.localeCompare(b.workoutId))}))
@@ -120,7 +134,7 @@ function progressOverview(w,performance,asOf,timeZone){
     let streakWeeks=0,cursor=trainedWeeks.has(monday(end))?monday(end):monday(end)-7;
     while(trainedWeeks.has(cursor)){streakWeeks++;cursor-=7;}
     return {status:'ready',asOf,timeZone:formatter.resolvedOptions().timeZone,from:date(end-6),through:date(end),
-        days,week,trainedDays:days.filter(d=>d.workouts>0).length,streakWeeks,improvementCount:recent.length,
+        days,week,trainedDays:days.filter(d=>d.workouts>0).length,streakWeeks,improvementCount:recent.length,verifiedRecordCount,withheldRecordCount,
         recentImprovements:recent.slice(0,3),featured:featured?{scope:featured.scope,workouts:featured.workouts,
             first:featured.points[0].estimated1RM,latest:featured.points.at(-1).estimated1RM,
             points:featured.points.slice(-12).map(p=>({workoutId:p.workoutId,completedAt:p.completedAt,estimated1RM:p.estimated1RM}))}:null,

@@ -118,6 +118,9 @@ try{
             const warmPair=result.warmPairEvidence;
             for(const field of ['actual','encryptedReconfirmRestore','restoredContinuity','removedRoutineHistory','warmupStockRefused','warmupAdd','warmupRemove','warmupColdReplay','warmupReceipt','warmupRoutineExclusion','pairReview','pairCancel','pairUnequal','pairOrder','pairNormalRest','pairColdReplay','pairReceipts','pairedRoutinePreserved','immutablePlan','immutableRegistry','immutablePriorActuals'])assert.equal(warmPair?.[field],true,'Freestyle warmup/pair '+field);
             assert.deepEqual(warmPair.pairSets,[3,2]);assert.equal(warmPair.warmupLoad,20);assert.equal(warmPair.warmupReps,6);
+            const archiveRecap=result.archiveRecapEvidence;
+            for(const field of ['actual','verifiedArchive','referenceOnly','exactEarlierActuals','workoutWithheld','estimateRetained','weeklyTotalsRetained','weeklyClaimsWithheld','completeCoverageVerified','identifiersExcluded','actualWorkoutPng','actualWeeklyPng','discard','readOnly'])assert.equal(archiveRecap?.[field],true,'archive recap '+field);
+            assert.equal(archiveRecap.archiveRows,1);assert.ok(archiveRecap.withheldWorkout>0);assert.ok(archiveRecap.withheldWeekly>=archiveRecap.withheldWorkout);console.log('M3E_ARCHIVE_PR_RECAP',JSON.stringify(archiveRecap));
             const prRecap=result.prRecapEvidence;
             for(const field of ['actual','firstExposureNoRecord','exactHeaviestLoad','fullHistory','filteredPageInvariant','unknownCoverageRefused','identifiersExcluded','unusedUnitOmitted','singularGrammar','actualPng','discard','readOnly'])assert.equal(prRecap?.[field],true,'verified PR recap '+field);
             assert.equal(prRecap.previousLoad,2500);assert.equal(prRecap.newLoad,2700);console.log('M3E_VERIFIED_PR_RECAP',JSON.stringify(prRecap));

@@ -440,7 +440,7 @@ function CurlFigure({reference}){
                     h('path',{d:'M-10 0 H10'}),h('rect',{x:-13,y:-7,width:6,height:14,rx:2}),h('rect',{x:7,y:-7,width:6,height:14,rx:2})));
     };
     return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
-        action(expanded?'Hide movement illustration':'View movement illustration',()=>{setExpanded(v=>!v);setPlaying(false);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
+        action(expanded?'Hide movement illustration':'View movement illustration',()=>{pause();setExpanded(v=>!v);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
         expanded&&h('div',{'data-figure-panel':true},
             h('p',{className:'wpb-rewrite-support'},(lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
             h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':lateral?'lateral_raise':'curl'},

@@ -1810,17 +1810,39 @@ async function completeDetachedSourceRound(shadow,today,prefix,store=null){
 test('read-only continuous source rehearsal preserves round, queued settings and explicit permissions',async()=>{
     const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
     const {continuousPreset}=await import('./continuous-policy.mjs');
-    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'auto_coach',
-        config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',equipment:[...config.equipment,'inclinebench'],
-            noSupersets:true,noBodyweight:true,progressionStyle:'double'},
-        adaptTrainingSplit:false,makeId:ids('auto-coach-transfer')});
+    const archiveExport=process.env.PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT;
+    const archiveImport=process.env.PURSUIT_CATALOG_REVISION_ARCHIVE_IMPORT;
+    const {readFile,writeFile}=await import('node:fs/promises');
+    const previous=archiveImport?JSON.parse(await readFile(archiveImport,'utf8')):null;
+    // Read the actual baseline source bytes. Re-generating a seeded cycle
+    // still generates new createdAt timestamps and is not an archive replay.
     const {autoCoachNextRoundSettings,queueAutoCoachNextRoundSettings}=await import('../modules/engine-api.js');
-    const originalSettings=autoCoachNextRoundSettings(built.cycle);
-    const cycle=queueAutoCoachNextRoundSettings(built.cycle,{...originalSettings,goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true,
-        strengthPreferences:{bench_press:{priority:'high',frequency:2,secondaryExerciseId:'incline_db_press'},back_squat:{priority:'high',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}},EXERCISES);
-    const blob={v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
-        history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'};
-    const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
+    const raw=previous?previous.source:(()=>{
+        const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'auto_coach',
+            config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',equipment:[...config.equipment,'inclinebench'],
+                noSupersets:true,noBodyweight:true,progressionStyle:'double'},
+            adaptTrainingSplit:false,makeId:ids('auto-coach-transfer')});
+        const originalSettings=autoCoachNextRoundSettings(built.cycle);
+        const cycle=queueAutoCoachNextRoundSettings(built.cycle,{...originalSettings,goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true,
+            strengthPreferences:{bench_press:{priority:'high',frequency:2,secondaryExerciseId:'incline_db_press'},back_squat:{priority:'high',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}},EXERCISES);
+        const blob={v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
+            history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'};
+            return JSON.stringify(blob);
+    })();
+    const cycle=JSON.parse(raw).cycles[0],data=new Map([['wpb:v1',raw]]);
+    if(previous){
+        const {verifyLibraryStageArchive,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+        const {EXERCISES:actualCanonical}=await import('../modules/next-engine/exercise-db.js');
+        const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
+        assert.deepEqual(actualCanonical.at(-1),floorGluteBridgeDefinition());
+        assert.equal(await fingerprint(actualCanonical.slice(0,-1)),previous.catalogFingerprint);
+        const immutable=await fingerprint(previous.workspace);
+        // Run before constructing any other archive, so the successful
+        // verification cannot be served by an already warmed replay cache.
+        assert.equal(await verifyLibraryStageArchive(previous.workspace),true,'cold exact archived source verification');
+        assert.equal(await verifyLibraryMaterialization(previous.workspace),true,'cold exact materialization verification');
+        assert.equal(await fingerprint(previous.workspace),immutable);
+    }
     const storage={getItem:k=>data.get(k)??null,setItem(){throw Error('Original source is read-only');}};
     const ownership={require(){},writable:()=>true};
     const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
@@ -1895,10 +1917,7 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     // Development-only dual-checkout rehearsal: baseline writes only
     // disposable generated test data, expanded checkout must independently
     // verify the exact archived source and materialized plan from that file.
-    const archiveExport=process.env.PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT;
-    const archiveImport=process.env.PURSUIT_CATALOG_REVISION_ARCHIVE_IMPORT;
     if(archiveExport||archiveImport){
-        const {readFile,writeFile}=await import('node:fs/promises');
         const {verifyLibraryStageArchive}=await import('./legacy-library-stage.mjs');
         const {EXERCISES:actualCanonical}=await import('../modules/next-engine/exercise-db.js');
         const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
@@ -1910,7 +1929,7 @@ test('read-only continuous source rehearsal preserves round, queued settings and
         }
         if(archiveImport){
             assert.deepEqual(definition,known,'expanded checkout uses the exact new canonical definition');
-            const previous=JSON.parse(await readFile(archiveImport,'utf8')),immutable=await fingerprint(previous.workspace);
+            const immutable=await fingerprint(previous.workspace);
             assert.equal(await fingerprint(actualCanonical.slice(0,-1)),previous.catalogFingerprint);
             assert.equal(previous.source,raw);
             assert.deepEqual(translated.proposal,previous.translation);

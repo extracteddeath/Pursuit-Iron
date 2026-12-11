@@ -98,6 +98,7 @@ function autoTopBackoff(scheme,stock,latest){
     // Ignore week metadata for genuinely identical productive targets.
     // A taper, changed rep target, or a new curve must use boundary review.
     const same=JSON.stringify(scheme.rows)===JSON.stringify(prior.rows);
+    if(prior.curve&&!scheme.curve)return fail('CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
     if(scheme.curve&&(!prior.curve||scheme.curve.blockId!==prior.curve.blockId||
         scheme.curve.weeks!==prior.curve.weeks||scheme.curve.week!==prior.curve.week+1||
         scheme.curve.stage==='taper'||!same||observed.some((r,i)=>r.rir<scheme.rows[i].rir)))
@@ -106,7 +107,14 @@ function autoTopBackoff(scheme,stock,latest){
     const topEarned=observed[0].reps>=scheme.rows[0].reps[1];
     const misses=observed.map((r,i)=>r.reps<scheme.rows[i].reps[0]&&r.rir<=scheme.rows[i].rir);
     let selected=[...loads],reason=same?'TOP_BACKOFF_HOLD':'TOP_BACKOFF_EFFORT_CHANGE_HOLD';
-    if(same&&allReady&&topEarned){
+    // The lift can be fully logged inside a deliberately shortened
+    // session. Preserve the linked verified loads, not an earned increase
+    // or a new rep objective from that altered training exposure.
+    const timeLimited=latest.timeLimitedSession===true;
+    if(timeLimited){
+        if(!supported(loads))return fail('TIME_LIMITED_STRENGTH_CAPACITY_REVIEW_REQUIRED',latest.receiptId);
+        reason='TOP_BACKOFF_TIME_LIMITED_HOLD';
+    }else if(same&&allReady&&topEarned){
         const step=availableIncrease(stock.loads,baseline,[observed[0]],scheme.rows[0].reps[0],scheme.rows[0].rir);
         if(step.load!==null&&supported(proposed(step.load))){
             selected=proposed(step.load);reason='TOP_BACKOFF_EARNED_INCREMENT';
@@ -120,7 +128,7 @@ function autoTopBackoff(scheme,stock,latest){
         selected=reduced;reason='TOP_BACKOFF_VERIFIED_HARD_MISS';
     }else if(!same&&!supported(loads))return fail('CHANGED_STRENGTH_EFFORT_CAPACITY_REVIEW_REQUIRED');
     const targets=scheme.rows.map((r,i)=>({position:i+1,load:selected[i]/100,unit:stock.unit,
-        reps:selected[i]!==loads[i]||!same?r.reps[0]:Math.max(r.reps[0],Math.min(r.reps[1],
+        reps:timeLimited||selected[i]!==loads[i]||!same?r.reps[0]:Math.max(r.reps[0],Math.min(r.reps[1],
             observed[i].reps+(observed[i].rir>r.rir?1:0))),
         rir:r.rir,repRange:[...r.reps],strengthSetKind:r.kind}));
     return {status:'progression_review',reason,targets,referenceId:latest.receiptId,

@@ -1,8 +1,30 @@
-import {compilePairSchedule} from './pair-policy.mjs';
+import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const key=v=>typeof v==='string'&&v.length>0&&v.length<=160;
 const bad=reason=>({status:'groups_unresolved',reason});
+
+// Freestyle has no measured active duration. A fixed 30s planning
+// estimate is used ONLY to review feasibility; groupRestTimer uses actual
+// completion times and each original rest requirement. No time credit is
+// granted to a scheduled program. Only canonical registered-stock slots.
+export function freestyleSupersetSchedule(exercises,rows,inventory,optionIds){
+    if(!Array.isArray(optionIds)||optionIds.length!==2||optionIds[0]===optionIds[1])return null;
+    const members=optionIds.map(id=>exercises.find(e=>e.identity.slotId===id));
+    if(members.some(e=>!e||e.customCatalog||e.role!=='hypertrophy_isolation')||
+        members[0].identity.equipmentInstanceId===members[1].identity.equipmentInstanceId||
+        optionIds.some(id=>{const i=inventory.find(x=>x.slotId===id);return !i||i.manualStock;}))return null;
+    const [ar,br]=optionIds.map(id=>rows.filter(r=>r.identity.slotId===id));
+    if(ar.length<2||ar.length!==br.length||[ar,br].some(rs=>rs.some(r=>r.kind!=='working'||r.manualSupplementalSet||
+        r.target.owner!=='manual'||r.target.restSeconds!==rs[0].issuedTarget.restSeconds||
+        r.issuedTarget.restSeconds!==rs[0].issuedTarget.restSeconds||JSON.stringify(r.target)!==JSON.stringify(r.issuedTarget))))return null;
+    const visits=members.map(e=>({id:e.identity.slotId,exerciseId:e.identity.exerciseId,role:e.role}));
+    if(validateCatalogPairs({allowSupersets:true,pairs:[{id:'freestyle-reviewed',kind:'superset',optionIds}]},visits,new Map(EXERCISES.map(e=>[e.id,e]))).status!=='pairs_ready')return null;
+    const schedule=compilePairSchedule({activeSeconds:30,restSeconds:ar[0].issuedTarget.restSeconds},
+        {activeSeconds:30,restSeconds:br[0].issuedTarget.restSeconds},ar.length,20);
+    return schedule?.savedSeconds>0?schedule:null;
+}
 
 // The issued execution group is checked against the actual issued rows,
 // not accepted as an independent timer or mutable estimate.
@@ -30,12 +52,12 @@ export function compileRuntimeGroups(input,rows){
         if(bi!==ai+1)return bad('GROUP_ORDER_NOT_CONTIGUOUS');
         let schedule=null,ordered;
         if(g.kind==='superset'){
-            if(input.allowSupersets!==true||a.role!=='hypertrophy_isolation'||b.role!=='hypertrophy_isolation'||
+            if((input.freestyle?!input.freestyle.pairedRoutine:input.allowSupersets!==true)||a.role!=='hypertrophy_isolation'||b.role!=='hypertrophy_isolation'||
                 ar.length!==br.length||!g.schedule)
                 return bad('SUPERSET_NOT_AUTHORIZED_OR_INCOMPATIBLE');
             if([ar,br].some(rs=>rs.some(r=>r.issuedTarget.restSeconds!==rs[0].issuedTarget.restSeconds)))
                 return bad('SUPERSET_REST_NOT_UNIFORM');
-            schedule=compilePairSchedule({activeSeconds:a.activeSeconds,restSeconds:ar[0].issuedTarget.restSeconds},
+            schedule=input.freestyle?freestyleSupersetSchedule(input.exercises,rows,input.freestyle.inventory,g.optionIds):compilePairSchedule({activeSeconds:a.activeSeconds,restSeconds:ar[0].issuedTarget.restSeconds},
                 {activeSeconds:b.activeSeconds,restSeconds:br[0].issuedTarget.restSeconds},
                 ar.length,g.schedule.transitionSeconds);
             if(!schedule||schedule.savedSeconds<=0||

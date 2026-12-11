@@ -9,6 +9,7 @@ export async function runFreestyleBrowserPilot(){
     const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
     const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
     const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
+    const {nextWorkoutFocusRow}=await import('./pair-runtime.mjs');
     const check=(x,m)=>{if(!x)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const old=[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')],owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
@@ -33,7 +34,7 @@ export async function runFreestyleBrowserPilot(){
     const activeRows=()=>[...host.querySelectorAll('[data-row-id]')];
     async function logOne(){
         await idle();
-        const before=await store.read(),row=before.activeWorkout.rows.find(r=>r.status==='pending');
+        const before=await store.read(),row=nextWorkoutFocusRow(before.activeWorkout);
         check(row,'pending actual row');
         const node=await wait(()=>activeRows().find(n=>n.dataset.rowId===row.id&&n.dataset.rowStatus==='pending'&&!n.closest('[hidden]')),'visible active row');
         const form=node.querySelector('form');check(form,'actual set form');
@@ -1117,7 +1118,7 @@ export async function runFreestyleBrowserPilot(){
         check(pairBase.activeWorkout.rows.length===5&&pairFirst!==pairSecond,'unequal pair base');
         const sequenceEditor=await wait(()=>host.querySelector('[data-live-sequence-editor]'),'mounted Freestyle pair editor');sequenceEditor.open=true;
         const pairAdd=()=>sequenceEditor.querySelector('[data-live-sequence-slot="'+pairFirst+'"] [data-live-sequence-add]');
-        check(!sequenceEditor.querySelector('[data-live-superset-add]'),'no alternating superset in unsupported Freestyle scope');
+        check([...sequenceEditor.querySelectorAll('[data-live-superset-add]')].every(b=>b.disabled),'unequal interfering pair cannot alternate');
         pairAdd().click();await wait(()=>sequenceEditor.querySelector('[data-live-sequence-review]'),'actual pair review');await idle();
         check(same(pairBase,await store.read()),'pair review immutable');
         const pairPanel=sequenceEditor.querySelector('[data-live-sequence-review]');pairPanel.scrollIntoView({block:'center',behavior:'instant'});
@@ -1287,6 +1288,66 @@ export async function runFreestyleBrowserPilot(){
         const localPairSaved=await store.read(),localSavedPair=(await controller.readFreestyleDashboard()).routines.find(r=>r.name==='Local paired routine');
         check(localSavedPair&&same(localSavedPair.executionGroups,savedPair.executionGroups)&&localSavedPair.choices.every(q=>!Object.hasOwn(q,'manualInventory')),'saved local-stock pair exact topology, no permanent confirmation');
         check(reviewSavedFreestyleIssuance(localPairSaved,{...pairDeferredRequest,routineId:localSavedPair.routineId,workoutId:'local-pair-reuse',expectedWorkspaceRevision:localPairSaved.revision,issuedAt:clock().wallMs,stockConfirmations:[pairConfirmation]}).status==='freestyle_issuance_review','fresh confirmation available for newly saved local pair');
+        // Register a distinct canonical isolation station in the synthetic
+        // fixture. No real gym or personal data is touched.
+        const superReg=await controller.readGyms(),superGyms=structuredClone(superReg.registry.gyms),superGym=superGyms.find(g=>g.id==='free-gym');
+        superGym.stocks.push({id:'super-triceps-stock',label:'Triceps station stock',inventory:{kind:'exact',unit:'lb',loads:[20,25,30]}});
+        superGym.movements.push({exerciseId:'cable_triceps',defaultId:'super-triceps',variants:[{id:'super-triceps',label:'Triceps station',stockId:'super-triceps-stock',active:true,attachments:['rope'],defaultAttachmentId:'rope'}]});
+        const superGymRequest={operationId:'freestyle-super-gym',expectedWorkspaceRevision:localPairSaved.revision,expectedRegistryRevision:superReg.registry.revision,gyms:superGyms,defaultGymId:superReg.registry.defaultGymId};
+        const superGymReview=await controller.reviewGyms(superGymRequest);check(superGymReview.status==='gym_registry_review','superset fixture gym review');
+        check((await controller.saveGyms({request:superGymRequest,review:superGymReview,approval:{accepted:true,fingerprint:superGymReview.approvalFingerprint}})).status==='gym_registry_update_ready','superset fixture registered');
+        unmount();store.close();await open();mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+        if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await appendPairDraft('Dumbbell Curl',3,25,8,180);await appendPairDraft('Cable Triceps Extension',3,25,10,180);
+        await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'superset authored review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'actual superset base');await idle();
+        const superBase=await store.read(),superA=superBase.activeWorkout.rows[0].identity.slotId,superB=superBase.activeWorkout.rows.at(-1).identity.slotId;
+        const superChoice={action:'add_superset',slotId:superA},superProbe=reviewLiveSequence(superBase.activeWorkout,superChoice);
+        check(superProbe.status==='live_sequence_review'&&superProbe.schedule.rounds===3&&superProbe.schedule.recoverySecondsA>=180&&superProbe.schedule.recoverySecondsB>=180,'exact equal noninterfering reviewed schedule');
+        const incompatible=structuredClone(superBase.activeWorkout);incompatible.issuance.exercises[1].identity.exerciseId='db_curl';
+        check(reviewLiveSequence(incompatible,superChoice).status!=='live_sequence_review','interfering muscles refused');
+        const {reduceWorkout}=await import('./session-runtime.mjs');
+        check(reduceWorkout(superBase.activeWorkout,{type:'edit_live_sequence',sequenceChange:superChoice,approved:false,id:'super-unapproved',workoutId:superBase.activeWorkout.workoutId,expectedRevision:superBase.activeWorkout.revision,at:superBase.activeWorkout.lastEventAt}).status!=='session_ready','no approval refused');
+        const superEditor=await wait(()=>host.querySelector('[data-live-sequence-editor]'),'superset actual editor');superEditor.open=true;
+        const superButton='[data-live-sequence-slot="'+superA+'"] [data-live-superset-add]';
+        await click(superButton);await wait(()=>superEditor.querySelector('[data-live-sequence-review]'),'mounted alternating review');await idle();
+        check(superEditor.querySelector('[data-live-sequence-review]').textContent.includes('Alternating superset')&&same(superBase,await store.read()),'explicit read-only alternating review');
+        const superReviewPanel=superEditor.querySelector('[data-live-sequence-review]');superReviewPanel.scrollIntoView({block:'center',behavior:'instant'});await idle();
+        await capture('freestyle-superset-review');
+        (await wait(()=>[...superEditor.querySelectorAll('button')].find(b=>b.textContent==='Cancel sequential pair change'&&!b.disabled),'superset cancel')).click();await wait(()=>!superEditor.querySelector('[data-live-sequence-review]'),'superset canceled');await idle();
+        check(same(superBase,await store.read()),'cancel no mutation');
+        await click(superButton);await wait(()=>superEditor.querySelector('[data-live-sequence-review]'),'renewed alternating review');await click('[data-live-sequence-confirm]');await idle();
+        const superIssued=await store.read(),superGroup=superIssued.activeWorkout.executionGroups[0],expectedSuperOrder=superBase.activeWorkout.rows.slice(0,3).flatMap((r,i)=>[r.id,superBase.activeWorkout.rows[i+3].id]);
+        check(superGroup.kind==='superset'&&same(superGroup.rowIds,expectedSuperOrder)&&same(superGroup.schedule,superProbe.schedule)&&same(superIssued.activeWorkout.rows,superBase.activeWorkout.rows),'actual alternating row order, unchanged targets');
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'superset cold replay');await idle();check(same(superIssued,await store.read()),'exact superset cold replay');
+        const superFirst=await logOne();check(superFirst.activeWorkout.timer.nextRowId===expectedSuperOrder[1]&&superFirst.activeWorkout.timer.deadline-superFirst.activeWorkout.timer.startedAt===20000,'actual transition 20s');
+        const superSecond=await logOne();const firstActual=superSecond.activeWorkout.rows.find(r=>r.id===expectedSuperOrder[0]);
+        check(superSecond.activeWorkout.timer.nextRowId===expectedSuperOrder[2]&&superSecond.activeWorkout.timer.deadline===firstActual.completedAt+180000,'actual same-member 180s recovery retained');
+        await capture('freestyle-superset-logger');
+        for(let i=2;i<6;i++)await logOne();const superDone=await finish(),superProof=superDone.finishedWorkouts.at(-1),superReceipts=superDone.coachingReceipts.filter(r=>r.workoutId===superProof.workoutId);
+        check(same(superProof.events.filter(e=>e.type==='complete').map(e=>e.rowId),expectedSuperOrder)&&superReceipts.length===2&&superReceipts.every(r=>r.sets.length===3)&&same(superDone.finishedWorkouts.slice(0,-1),superBase.finishedWorkouts)&&same(superDone.plans,superBase.plans)&&same(superDone.gymRegistry,superBase.gymRegistry),'actual A1 B1 A2 B2 A3 B3 and immutable prior records');
+        const superSource=reviewFreestyleRoutine(superProof,'Alternating arms');check(superSource.status==='freestyle_routine_review'&&superSource.executionGroups[0].kind==='superset'&&same(superSource.executionGroups[0].schedule,superGroup.schedule),'completed superset source retains exact schedule');
+        await navigateTrainingPage(document,'Home');await idle();if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const superSave=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'superset save');field(superSave.querySelector('[data-freestyle-source]'),superProof.workoutId);field(superSave.elements.routineName,'Alternating arms');
+        await click('[data-freestyle-save]');await wait(()=>host.querySelector('[data-freestyle-routine-review="save"] [data-freestyle-saved-pairs]'),'superset save review');await idle();
+        check(host.querySelector('[data-freestyle-saved-pairs]').textContent.includes('alternate sets')&&same(superDone,await store.read()),'explicit alternating save disclosure');
+        await click('[data-freestyle-confirm-routine]');await idle();
+        const superSaved=await store.read(),superRoutine=(await controller.readFreestyleDashboard()).routines.find(r=>r.name==='Alternating arms');
+        check(superRoutine&&same(superRoutine.executionGroups,superSource.executionGroups)&&same(superRoutine.choices,superSource.choices),'durable saved superset');
+        const superRequest={routineId:superRoutine.routineId,workoutId:'superset-routine-probe',expectedWorkspaceRevision:superSaved.revision,issuedAt:clock().wallMs};
+        check(reviewSavedFreestyleIssuance(superSaved,{...superRequest,progression:true}).status!=='freestyle_issuance_review','unsupported superset auto progression refused');
+        const superReuse=reviewSavedFreestyleIssuance(superSaved,superRequest);
+        check(superReuse.status==='freestyle_issuance_review'&&same(superReuse.state.issuance.executionGroups,superRoutine.executionGroups),'exact saved superset issuance');
+        const forgedSuper=structuredClone(superReuse.state.issuance);forgedSuper.executionGroups[0].schedule.waitSeconds--;
+        check(issueCustomProbe(forgedSuper).status!=='session_ready','tampered recovery schedule refused');
+        await click('[data-freestyle-reuse="'+superRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-start-review] [data-freestyle-saved-pairs]'),'mounted saved superset review');await idle();
+        check(host.querySelector('[data-freestyle-saved-pairs]').textContent.includes('alternate sets')&&same(superSaved,await store.read()),'saved alternating review immutable');
+        await capture('freestyle-saved-superset-review');
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'saved superset logger');await idle();
+        const superReissued=await store.read();check(same(superReissued.activeWorkout.issuance.executionGroups,superRoutine.executionGroups)&&verifyFreestyleProgressionProvenance(superReissued,superReissued.activeWorkout),'saved superset exact lineage');
+        for(let i=0;i<6;i++)await logOne();const superRepeated=await finish(),superRepeatProof=superRepeated.finishedWorkouts.at(-1);
+        check(verifyFreestyleProgressionProvenance(superRepeated,superRepeatProof)&&same(superRepeated.freestyleRoutineEvents,superSaved.freestyleRoutineEvents)&&same(superRepeated.finishedWorkouts.slice(0,-1),superSaved.finishedWorkouts),'saved superset actual completion and immutable routine');
+        const supersetEvidence={actual:true,compatible:true,interferenceRefused:true,unequalRefused:true,consentRequired:true,reviewImmutable:true,cancel:true,exactAlternation:true,coldReplay:true,transition:true,recovery:true,actualReceipts:true,savedSource:true,savedReview:true,durableRoutine:true,savedReuse:true,scheduleTamperRefused:true,progressionRefused:true,actualRepeat:true,immutableHistory:true,immutableRegistry:true,immutablePlan:true,sets:[3,3],restSeconds:180,transitionSeconds:20};
         const pairedDeferredEvidence={actual:true,unpairedSourceRefused:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,flatteningRefused:true,exactCombinedReview:true,oneMemberConfirmation:true,cancel:true,exactIssuance:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,2],confirmedLoads:[20,30,40]};
         const pairedProgressEvidence={actual:true,sameSource:true,missingReceiptRefused:true,doseTamperRefused:true,reviewImmutable:true,cancel:true,exactIssuance:true,topologyProtected:true,coldReplay:true,actualReceipts:true,nextContinuity:true,immutableRoutine:true,immutableRegistry:true,immutablePlan:true,immutableHistory:true,sets:[3,2],issuedReps:[9,11],actualReps:[10,12]};
         const savedPairEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredReceipts:true,restoredExactReview:true,restoredCancel:true,exactSource:true,saveReview:true,durableRoutine:true,progressionReviewed:true,orderTamperRefused:true,doseTamperRefused:true,exactReuse:true,unpairReview:true,unpairWorkoutOnly:true,reapply:true,coldReplay:true,completion:true,immutableHistory:true,immutableRoutine:true,immutablePlan:true,immutableRegistry:true,lineageTamperRefused:true,sets:[3,2]};
@@ -1311,6 +1372,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

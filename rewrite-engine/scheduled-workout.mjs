@@ -190,6 +190,7 @@ function recompileFreestyleRoutineStock(workspace,routineId,confirmations){
     if(registry.status!=='freestyle_routines_ready')return registry;
     const routine=registry.routines.find(r=>r.routineId===routineId);
     if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
+    if(routine.executionGroups?.some(g=>g.kind==='superset'))return fail('SUPERSET_RECONFIRMATION_REQUIRES_REGISTERED_STOCK');
     if(!Array.isArray(confirmations)||!confirmations.length||confirmations.length>30||
         confirmations.some(c=>!c||Object.keys(c).sort().join(',')!=='manualInventory,slotId'||!key(c.slotId)||!routine.choices.some(q=>q.slotId===c.slotId))||
         new Set(confirmations.map(c=>c.slotId)).size!==confirmations.length)return fail('EXACT_ROUTINE_STOCK_CONFIRMATION_REQUIRED');
@@ -336,7 +337,7 @@ export function reviewFreestyleRoutine(snapshot,name){
         JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
         snapshot.issuance.freestyle?.kind!=='authored_unscheduled'||snapshot.issuance.freestyle.schemaVersion!==1||
         snapshot.issuance.planId!==undefined||snapshot.issuance.weekId!==undefined||snapshot.issuance.dayId!==undefined||
-        snapshot.planRevision!=='freestyle-v1'||snapshot.executionGroups?.some(g=>g.kind!=='ordered_sequence'||g.schedule!==null)||
+        snapshot.planRevision!=='freestyle-v1'||snapshot.executionGroups?.some(g=>!['ordered_sequence','superset'].includes(g.kind)||(g.kind==='ordered_sequence'?g.schedule!==null:!g.schedule))||
         snapshot.rows.some(r=>!['working','warmup'].includes(r.kind)||r.kind==='warmup'&&r.manualWarmup!==true||r.manualAmplifier))
         return fail('EXACT_FINISHED_FREESTYLE_REQUIRED');
     const choices=[];
@@ -354,10 +355,13 @@ export function reviewFreestyleRoutine(snapshot,name){
     for(const g of snapshot.executionGroups??[]){
         const i=choices.findIndex(q=>q.slotId===g.optionIds[0]);
         const rows=snapshot.rows.filter(r=>g.optionIds.includes(r.identity.slotId));
+        const [ar,br]=g.optionIds.map(id=>rows.filter(r=>r.identity.slotId===id));
+        const expected=g.kind==='superset'?ar.flatMap((r,j)=>[r.id,br[j]?.id]):rows.map(r=>r.id);
         if(i<0||choices[i+1]?.slotId!==g.optionIds[1]||rows.some(r=>r.kind==='working'&&(r.status!=='performed'||r.manualSupplementalSet))||
-            JSON.stringify(g.rowIds)!==JSON.stringify(rows.map(r=>r.id)))
+            (g.kind==='superset'&&(ar.length!==br.length||rows.some(r=>r.kind!=='working')||g.optionIds.some(id=>freestyleStockForSlot(snapshot,id)?.manualStock)))||
+            JSON.stringify(g.rowIds)!==JSON.stringify(expected))
             return fail('PAIRED_ROUTINE_COMPLETE_SOURCE_REQUIRED');
-        executionGroups.push({id:g.id,kind:'ordered_sequence',optionIds:[...g.optionIds],schedule:null});
+        executionGroups.push({id:g.id,kind:g.kind,optionIds:[...g.optionIds],schedule:structuredClone(g.schedule)});
     }
     return {status:'freestyle_routine_review',sourceWorkoutId:snapshot.workoutId,sourceRevision:snapshot.revision,
         name:name.trim(),choices,...(executionGroups.length?{executionGroups}:{}),mayAutoApply:false};
@@ -496,6 +500,7 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
     const routine=registry.routines.find(r=>r.routineId===routineId);
     if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
     const paired=routine.executionGroups?.length>0;
+    if(routine.executionGroups?.some(g=>g.kind==='superset'))return fail('SUPERSET_PROGRESSION_REQUIRES_SEPARATE_REVIEW');
     const compiled=compileFreestyleChoices(workspace,routine.choices);
     if(compiled.status!=='freestyle_choices_ready')return compiled;
     if(!matchingFreestyleCustomRoutine(workspace,routine,compiled.exercises))return fail('FREESTYLE_CUSTOM_DEFINITION_CHANGED');

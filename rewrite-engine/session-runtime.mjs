@@ -10,7 +10,7 @@ import {validStrengthScheme} from './strength-scheme.mjs';
 import {validIssuedBridge} from './rep-flex.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
-import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer} from './pair-runtime.mjs';
+import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer,freestyleSupersetSchedule} from './pair-runtime.mjs';
 import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
 import {loadHundredths,resolveLoadInventory,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -95,7 +95,7 @@ export function validFreestyleIssuance(input){
     }
     if(paired&&(empty||reconfirmed&&(paired.routineId!==reconfirmed.routineId||paired.saveOperationId!==reconfirmed.saveOperationId||paired.workspaceRevision!==reconfirmed.workspaceRevision)||progression&&(paired.routineId!==progression.routineId||paired.saveOperationId!==progression.saveOperationId||paired.workspaceRevision!==progression.workspaceRevision)||Object.keys(paired).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||
         paired.accepted!==true||paired.policyVersion!=='freestyle-paired-routine-v1'||!key(paired.routineId)||!key(paired.saveOperationId)||!int(paired.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)||
-        !Array.isArray(input.executionGroups)||!int(input.executionGroups.length,1,15)||input.executionGroups.some(g=>!g||Object.keys(g).sort().join(',')!=='id,kind,optionIds,schedule'||g.kind!=='ordered_sequence'||g.schedule!==null)))return false;
+        !Array.isArray(input.executionGroups)||!int(input.executionGroups.length,1,15)||input.executionGroups.some(g=>!g||Object.keys(g).sort().join(',')!=='id,kind,optionIds,schedule'||!['ordered_sequence','superset'].includes(g.kind)||(g.kind==='ordered_sequence'?g.schedule!==null:!g.schedule||!!progression||!!reconfirmed))))return false;
     if(reconfirmed&&(!f.inventory.some(x=>x.manualStock)||empty||progression||Object.keys(reconfirmed).sort().join(',')!=='accepted,policyVersion,routineId,saveOperationId,workspaceRevision'||
         reconfirmed.accepted!==true||reconfirmed.policyVersion!=='freestyle-reconfirmed-routine-v1'||!key(reconfirmed.routineId)||!key(reconfirmed.saveOperationId)||!int(reconfirmed.workspaceRevision,0,Number.MAX_SAFE_INTEGER-1)))return false;
     if(progression){
@@ -137,7 +137,7 @@ const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pen
     'pause_workout_duration','resume_workout_duration','reset_workout_duration']);
 function validFreestyleEvent(state,event){
     if(!validFreestyleIssuance(state.issuance)||!FREESTYLE_EVENTS.has(event.type))return false;
-    if(event.type==='edit_live_sequence'&&(!['add','remove'].includes(event.sequenceChange?.action)||state.issuance.freestyle.pairedRoutine&&state.issuance.freestyle.progression))return false;
+    if(event.type==='edit_live_sequence'&&(!['add','add_superset','remove'].includes(event.sequenceChange?.action)||state.issuance.freestyle.pairedRoutine&&state.issuance.freestyle.progression))return false;
     if(event.type==='edit_manual_warmup'&&event.warmupChange?.action==='add'){
         const q=event.warmupChange,review=reviewManualWarmupChange(state,q);
         if(review.status!=='manual_warmup_review')return false;
@@ -447,7 +447,7 @@ export function reviewLiveSequence(state,q,catalog){
         return refuse('LIVE_SEQUENCE_REQUIRES_ORDINARY_SESSION');
     if(q.action==='remove'&&Object.keys(q).sort().join(',')==='action,slotId'){
         const group=state.executionGroups.find(g=>g.optionIds.includes(q.slotId));
-        if(!group||!(state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||state.issuance.freestyle?.pairedRoutine&&state.issuance.executionGroups?.some(g=>g.id===group.id&&g.kind==='ordered_sequence'))||
+        if(!group||!(state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||state.issuance.freestyle?.pairedRoutine&&state.issuance.executionGroups?.some(g=>g.id===group.id&&['ordered_sequence','superset'].includes(g.kind)))||
             group.rowIds.some(id=>state.rows.find(r=>r.id===id)?.status!=='pending')||state.timer?.executionGroupId===group.id)
             return refuse('LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
         return {status:'live_sequence_review',action:'remove',group:structuredClone(group)};
@@ -459,6 +459,12 @@ export function reviewLiveSequence(state,q,catalog){
     if(order.status!=='live_exercise_order_review')return order;
     const i=order.before.indexOf(q.slotId),optionIds=order.before.slice(i,i+2);
     if(q.action==='add_superset'){
+        if(state.issuance.freestyle){
+            const schedule=freestyleSupersetSchedule(state.issuance.exercises,state.rows,state.issuance.freestyle.inventory,optionIds);
+            if(!schedule)return refuse('FREESTYLE_SUPERSET_REQUIRES_COMPATIBLE_EQUAL_REGISTERED_SETS');
+            const [ar,br]=optionIds.map(id=>state.rows.filter(r=>r.identity.slotId===id));
+            return {status:'live_sequence_review',action:'add_superset',kind:'superset',optionIds,rowIds:ar.flatMap((r,i)=>[r.id,br[i].id]),schedule};
+        }
         if(state.issuance.allowSupersets!==true)return refuse('LIVE_SUPERSETS_NOT_AUTHORIZED');
         const [a,b]=optionIds.map(id=>state.issuance.exercises.find(e=>e.identity.slotId===id));
         const [ar,br]=optionIds.map(id=>state.rows.filter(r=>r.identity.slotId===id));

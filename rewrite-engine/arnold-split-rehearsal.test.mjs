@@ -321,6 +321,13 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
                 assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),plan.weeks.map(x=>x.sessions));
                 assert.deepEqual(w.gymRegistry,registry);
                 console.log('M3E_ARNOLD_PEAK_STOCK_REFUSAL',JSON.stringify({slot:issued.detail.slotId,limit,workouts:48,workingSets:1105,receipts:330,workspaceUnchanged:true}));
+                if(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE){
+                    const {writeFile}=await import('node:fs/promises');
+                    await writeFile(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE,JSON.stringify({workspace:w,date,planId:plan.id,
+                        calibrations:bindings.filter(b=>b.calibrationLoad!==undefined).map(b=>({slotId:b.slotId,load:b.calibrationLoad})),
+                        prior:source.get('d1:bent-db-pullover')}));
+                    return;
+                }
                 // Explicit synthetic inventory expansion: the same adjustable
                 // equipment now supports physically verified intermediate settings.
                 // Do not manufacture stock in the workout request or change identity.

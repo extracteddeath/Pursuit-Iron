@@ -63,7 +63,22 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?1500000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_FREESTYLE_ONLY==='1'){
+    if(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE){
+        const fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE,'utf8'));
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/');
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureFreestyle',name=>capture(page,name).then(()=>true));
+            const evidence=await page.evaluate(async fixture=>{
+                const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');
+                return runFreestyleBrowserPilot(fixture);
+            },fixture);
+            assert.equal(evidence.mountedWorkouts,1);
+            console.log('M3E_ARNOLD_MOUNTED_PEAK_STOCK_RECOVERY',JSON.stringify(evidence));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_FREESTYLE_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});

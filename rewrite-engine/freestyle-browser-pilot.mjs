@@ -1,6 +1,6 @@
 // Actual Chromium/IndexedDB mounted Freestyle acceptance, separate pristine
 // fixture origin. No scheduled plan and no incumbent storage mutation.
-export async function runFreestyleBrowserPilot(){
+export async function runFreestyleBrowserPilot(peakFixture=null){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
@@ -16,7 +16,7 @@ export async function runFreestyleBrowserPilot(){
     await owner.acquire();
     const {installAppMotion}=await import('../modules/ui-motion.js'),{installNoticeLayout}=await import('../modules/ui-layout.js');
     let store,controller,session,root,host,disposeMotion,disposeLayout,ids=0,elapsed=0;
-    const wall=Date.now()-3600000,clock=()=>({wallMs:wall+elapsed,elapsedMs:elapsed,timebaseId:'freestyle-mounted'});
+    const wall=peakFixture?Date.parse(peakFixture.date+'T15:00:00Z'):Date.now()-3600000,clock=()=>({wallMs:wall+elapsed,elapsedMs:elapsed,timebaseId:'freestyle-mounted'});
     const open=async()=>{store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});controller=createBrowserTrainingController(store);
         session=createTrainingScreenSession(controller,{clock,today:()=>new Date(clock().wallMs).toISOString().slice(0,10),newId:()=> 'freestyle-ui-'+(++ids)});};
     const unmount=()=>{root?.unmount();disposeLayout?.();disposeMotion?.();host?.remove();root=null;host=null;};
@@ -65,6 +65,52 @@ export async function runFreestyleBrowserPilot(){
     }
     try{
         await open();check(await store.initializeEmpty({accepted:true}),'fresh workspace');
+        if(peakFixture){
+            const {fingerprint}=await import('./plan-operations.mjs');
+            const empty=await store.read(),{workspace,prior,planId,calibrations}=peakFixture;
+            check(workspace.finishedWorkouts.length===48&&workspace.coachingReceipts.length===330,'48 verified fixture predecessors');
+            check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'initialize isolated peak checkpoint');
+            const reopen=async()=>{unmount();store.close();await open();await session.select(planId);mount();await idle();};
+            const named=async name=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
+            const reviewWorkout=async()=>{
+                await navigateTrainingPage(document,'Home');await idle();await named('Review workout');
+                const row=await wait(()=>host.querySelector('[data-start-equipment-slot]'),'equipment bindings');
+                await idle();const form=row.closest('form');
+                for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
+                form.requestSubmit();
+            };
+            await reopen();await reviewWorkout();
+            await wait(()=>host.textContent.includes('at least 10.5 lb')&&host.textContent.includes('at most 14.34 lb')&&host.textContent.includes('10 lb and 15 lb')&&host.textContent.includes('Workout not started'),'original-stock refusal');await idle();
+            check(same(await store.read(),workspace),'refused review leaves workspace intact');await capture('advanced-arnold-stock-refusal');
+            await navigateTrainingPage(document,'Gyms');await idle();
+            const select=await wait(()=>host.querySelector('[data-gym-select]'),'gym selector');field(select,prior.identity.gymId);
+            await click('[data-gym-section="loads"]');
+            const editor=await wait(()=>host.querySelector('[data-stock-editor="external"]'),'registered external stock');editor.open=true;
+            const increment=[...editor.querySelectorAll('label')].find(n=>n.textContent==='Increment').querySelector('input');
+            check(increment.value==='5','original registered increment');field(increment,2.5);
+            await named('Review gym changes');await wait(()=>host.querySelector('[data-gym-review]'),'review gym changes');
+            check(same(await store.read(),workspace),'stock requires separate approval');await named('Apply reviewed gym changes');await idle();
+            const revised=await store.read();check(revised.gymRegistry.revision===workspace.gymRegistry.revision+1&&same(revised.plans,workspace.plans)&&same(revised.coachingReceipts,workspace.coachingReceipts)&&same(revised.finishedWorkouts,workspace.finishedWorkouts),'separate approved stock preserves history');
+            await reopen();
+            const screen=await session.read();await session.reviewEquipment({selections:[]});
+            const proposal=await session.reviewStart({workspaceRevision:screen.workspaceRevision,selections:[],calibrations});
+            const decision=proposal.reviews?.find(r=>r.slotId===prior.identity.slotId);
+            check(decision?.referenceId===prior.receiptId&&decision.performanceReference?.receiptId===prior.receiptId,'exact previous verified receipt');
+            await reviewWorkout();await wait(()=>host.querySelector('[data-preview-row]'),'mounted reviewed issuance');await idle();
+            const details=host.querySelector('[data-prescription-explanation="'+prior.identity.slotId+'"]');details.open=true;
+            const proofRows=[...details.querySelectorAll('[data-performance-reference-position]')];
+            check(proofRows.length===prior.sets.length&&proofRows.every((n,i)=>Number(n.dataset.performanceReferencePosition)===prior.sets[i].position&&n.textContent.includes(prior.sets[i].load+' lb × '+prior.sets[i].reps)),'mounted exact previous set rows');
+            await capture('advanced-arnold-reviewed-peak');await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'original peak logger');await idle();
+            const active=(await store.read()).activeWorkout,rows=active.rows.filter(r=>r.kind==='working'&&r.identity.slotId===prior.identity.slotId);
+            check(rows.length===3&&rows.every(r=>r.issuedTarget.load===12.5&&r.issuedTarget.unit==='lb'&&r.identity.equipmentInstanceId===prior.identity.equipmentInstanceId),'three exact registered pullover sets');
+            for(let i=0;i<active.rows.length;i++){
+                const row=nextWorkoutFocusRow((await store.read()).activeWorkout);
+                await logOne(30000,{reps:row.target.reps,rir:row.target.rir});
+            }
+            const done=await finish();check(done.finishedWorkouts.length===49&&same(done.finishedWorkouts.slice(0,-1),workspace.finishedWorkouts)&&same(done.coachingReceipts.slice(0,330),workspace.coachingReceipts),'mounted peak completion preserves all predecessors');
+            await reopen();check(same(done,await store.read()),'peak completion survives cold reopen');
+            return {actual:true,sourcePredecessors:48,mountedWorkouts:1,completedWorkouts:49,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true};
+        }
         const before=await store.read();
         const gym={id:'free-gym',label:'Training gym',active:true,equipment:['dumbbell','cable'],
             stocks:[{id:'db-stock',label:'Dumbbells',inventory:{kind:'exact',unit:'lb',loads:[20,25,30]}},

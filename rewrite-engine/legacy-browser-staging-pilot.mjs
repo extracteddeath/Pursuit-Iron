@@ -2266,6 +2266,9 @@ try{
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         page.on('console',message=>{if(/^M3E_(LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE) /.test(message.text()))console.log(message.text());});
         const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
+        const backupVerification=result.M3E_BACKUP_FILE_VERIFICATION;
+        for(const key of ['actualBlob','wrongPasswordRefused','correctPasswordVerified','tamperRefused','passwordInvalidation','fileInvalidation','noRestoreApproval','immutable'])assert.equal(backupVerification?.[key],true,'backup file verification '+key);
+        console.log('M3E_BACKUP_FILE_VERIFICATION',JSON.stringify(backupVerification));
         assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,2);assert.equal(result.mixedEquipment,true);
         assert.equal(result.clockedWorkoutJourney,true);assert.equal(result.clockedPreview,true);assert.equal(result.restAlertRecovery,true);
         const interior=result.M3E_INTERIOR_DELOAD_REMOVAL;

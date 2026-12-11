@@ -271,6 +271,32 @@ export async function runBrowserWorkspacePilot(){
                 check(same(created,await store.read()),'calendar export and discard are read-only');
                 strictCreationEvidence.calendarExport={actualBlob:true,dates:expectedDates,privacy:true,stableIdentity:true,discard:true,rangeInvalidation:true,flexibleRefusal:flexibleCalendarRefusal,scheduleShortcut:true,readOnly:true};
                 console.log('M3E_CALENDAR_EXPORT_ACCEPTANCE',JSON.stringify(strictCreationEvidence.calendarExport));
+                // Timed export is opt-in and does not silently assign a
+                // training time. Test the actual new Blob, not a mock.
+                change(range,7);
+                change(exportPanel.querySelector('[data-calendar-export-mode]'),'timed');
+                const time=await waitFor(()=>exportPanel.querySelector('[data-calendar-export-time]'),'explicit time input');
+                check(time.value===''&&!button('Prepare calendar file')&&!exportPanel.querySelector('[data-calendar-export-ready]'),'timed export requires explicit local clock time');
+                change(time,'18:30');change(exportPanel.querySelector('[data-calendar-export-duration]'),90);
+                change(exportPanel.querySelector('[data-calendar-export-alarm]'),'30');
+                (await waitFor(()=>button('Prepare calendar file'),'prepare timed calendar')).click();
+                const timedFile=await waitFor(()=>exportPanel.querySelector('a[download="pursuit-iron-training.ics"]'),'actual timed calendar Blob');
+                const timedBlob=await(await fetch(timedFile.href)).blob(),timedBytes=await timedBlob.text(),timedLines=timedBytes.replace(/\r\n /g,'').split('\r\n');
+                check(timedBlob.type.startsWith('text/calendar')&&same(timedLines.filter(x=>x.startsWith('DTSTART:')),expectedDates.map(x=>'DTSTART:'+x.replaceAll('-','')+'T183000'))&&
+                    same(timedLines.filter(x=>x.startsWith('UID:')),uids)&&timedLines.filter(x=>x==='DURATION:PT90M').length===expectedDates.length&&
+                    timedLines.filter(x=>x==='TRIGGER:-PT30M').length===expectedDates.length&&timedLines.filter(x=>x==='ACTION:DISPLAY').length===expectedDates.length&&
+                    !timedBytes.includes(plan.id)&&!timedBytes.includes(plan.preferences.name)&&!timedBytes.includes('TZID='),'exact floating times, event lengths, alert and stable private identity');
+                change(exportPanel.querySelector('[data-calendar-export-alarm]'),'none');
+                await waitFor(()=>!exportPanel.querySelector('[data-calendar-export-ready]'),'alert changes invalidate old export');
+                (await waitFor(()=>button('Prepare calendar file'),'prepare without alert')).click();
+                const noAlertFile=await waitFor(()=>exportPanel.querySelector('a[download="pursuit-iron-training.ics"]'),'actual timed file without alert');
+                const noAlertBytes=await(await fetch(noAlertFile.href)).text();
+                check(!noAlertBytes.includes('VALARM')&&noAlertBytes.includes('T183000')&&noAlertBytes.includes('DURATION:PT90M'),'no alert is independent of time and length');
+                change(time,'19:00');await waitFor(()=>!exportPanel.querySelector('[data-calendar-export-ready]'),'time changes invalidate old export');
+                change(exportPanel.querySelector('[data-calendar-export-mode]'),'all_day');await waitFor(()=>!exportPanel.querySelector('[data-calendar-timed-options]'),'return to all-day mode');
+                check(same(created,await store.read()),'timed export and option changes are read-only');
+                strictCreationEvidence.timedCalendarExport={actualBlob:true,explicitTime:true,floatingLocal:true,exactDuration:true,optionalAlert:true,stableIdentity:true,privacy:true,alertInvalidation:true,timeInvalidation:true,allDayReturn:true,readOnly:true};
+                console.log('M3E_TIMED_CALENDAR_EXPORT_ACCEPTANCE',JSON.stringify(strictCreationEvidence.timedCalendarExport));
                 await navigateTrainingPage(document,'Program');
                 const automaticSaved=await restoreSavedConstruction(plan,EXERCISES);
                 check(automaticSaved.status==='saved_construction_ready','builder recipe supports reconstruction');

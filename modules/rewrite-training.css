@@ -757,3 +757,38 @@
 .wpb-rewrite-exercise-illustration svg{display:block;width:100%;max-width:320px;height:auto;margin-inline:auto;color:var(--pi-color-on-surface,currentColor)}
 .wpb-rewrite-figure-controls{display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
 .wpb-rewrite-figure-controls button{min-height:48px}
+
+
+/* Registered physical attachment choices. Preserve standard choice state
+   layers and focus indication; the icon never replaces the text label. */
+.wpb-attachment-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+    gap: 8px;
+    margin-block: 8px;
+}
+.wpb-attachment-choices .wpb-attachment-choice {
+    min-height: 72px;
+    height: auto;
+    padding: 8px;
+    white-space: normal;
+    justify-content: center;
+}
+.wpb-attachment-choice-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.wpb-attachment-references {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-block: 8px;
+}
+.wpb-attachment-references .wpb-attachment-choice-body {
+    max-width: 132px;
+}

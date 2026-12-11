@@ -102,6 +102,12 @@ try{
             for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','unregisteredRefused','exactHome','earlyStrength','realWarmups','lateHypertrophy','independentDays','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(hybridExecution?.[field],true,'hybrid execution '+field);
             assert.equal(hybridExecution.workouts,5);assert.equal(hybridExecution.workingSets,80);assert.equal(hybridExecution.days.length,5);assert.equal(hybridExecution.days[0].anchor,'barbell_bench');assert.equal(hybridExecution.days[1].anchor,'back_squat');
             console.log('M3E_HYBRID_STRENGTH_SIZE_EXECUTION',JSON.stringify(hybridExecution));
+            const hybridProgression=result.hybridProgressionEvidence;
+            for(const field of ['actual','exactSameDay','exactPhysicalScope','knownReceipts','newSlotIsolation','earlyStrength','lateHypertrophy','priorActualDisclosure','priorPrescriptionDisclosure','canonicalMountedReview','readOnly','exactIssuance','actualCompletion','exactReceipts','immutablePredecessors','coldActiveReplay','coldReplay'])assert.equal(hybridProgression?.[field],true,'hybrid progression '+field);
+            assert.equal(hybridProgression.workouts,3);assert.equal(hybridProgression.days.length,3);
+            assert.deepEqual(hybridProgression.days.map(d=>d.anchor),['barbell_bench','back_squat',null]);
+            assert.ok(hybridProgression.days.every(d=>d.references.length>0&&d.workingSets>0));
+            console.log('M3E_HYBRID_STRENGTH_SIZE_PROGRESSION',JSON.stringify(hybridProgression));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);

@@ -552,7 +552,9 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const info=await wait(()=>host.querySelector('[data-workout-registered-setups]'),'issued angle info');
                 check(info.textContent.includes('Training gym · Adjustable bench · Incline · '+degrees+'° · No attachment')&&
                     !info.textContent.includes('Incline · '+(degrees===30?45:30)+'°'),'only actual selected setup is shown in workout info');
-                info.scrollIntoView({block:'center'});await capture('workout-registered-angle-'+degrees);
+                const panel=info.closest('[role="dialog"]');
+                await wait(()=>{const st=getComputedStyle(panel);return panel.dataset.piSurface==='1'&&Number(st.getPropertyValue('--pi-surface-opacity'))>=.999&&Math.abs(parseFloat(st.getPropertyValue('--pi-surface-y')))<.5&&Number(st.opacity)>=.999;},'angle information sheet settled');
+                info.scrollIntoView({block:'center',behavior:'instant'});await capture('workout-registered-angle-'+degrees);
                 (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Close exercise info'&&!b.disabled),'close angle info')).click();
                 await wait(()=>!host.querySelector('[data-workout-exercise-info]'),'close angle info');
                 await logOne();await logOne();const done=await finish();
@@ -623,7 +625,89 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const restoredSetup=await wait(()=>host.querySelector('[data-library-registered-setups="cable_curl"]'),'restored registered setup');
             check(restoredSetup.textContent.includes('Low pulley')&&restoredSetup.textContent.includes('Pulley position not recorded')&&!restoredSetup.textContent.includes('High pulley')&&same(restored,await store.read()),'mounted restored exact pulley metadata');
             restoredSetup.scrollIntoView({block:'center'});await capture('restored-registered-pulley-and-attachments');
+            // Construct a small audited real scheduled program using the
+            // native explicit builder. No fabricated active rows or receipts.
+            const {EXERCISES:setupCatalog}=await import('../modules/next-engine/exercise-db.js');
+            const preferences={split:'full_body',focus:['chest','biceps'],allowSupersets:false};
+            const visit=(id,exerciseId,role,restSeconds)=>({id,exerciseId,dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds,role});
+            const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:setupCatalog,
+                equipment:['dumbbell','bench','cable'],allowBodyweight:false,excludedExerciseIds:[],
+                athleteDoseBounds:['chest','biceps'].map(m=>({id:'direct.'+m,min:3000,preferred:3000,max:3000,weight:3})),
+                phases:[{id:'setup-h',phase:'hypertrophy_accumulation',weeks:4,doseCurve:{entryPermille:1000,exitPermille:1000},
+                    days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
+                    visits:[visit('setup:press','incline_db_press','hypertrophy_compound',150),visit('setup:curl','cable_curl','hypertrophy_isolation',90)],
+                    minimumWorkingSets:6,maximumWorkingSets:6,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]}};
+            const planReq={operation:'create_program',expectedWorkspaceRevision:restored.revision,targetPolicyVersion:'rewrite-v1',newPlanId:'setup-switch-program',preferences,construction,calendar:{},recordConstructionRecipe:true};
+            const planReview=await controller.reviewPlan(planReq);check(planReview.status==='operation_review','audited setup switch plan '+JSON.stringify(planReview).slice(0,600));
+            check((await controller.acceptPlan(planReview,{accepted:true,fingerprint:planReview.approvalFingerprint},'setup-switch-plan-create',{selectPlan:true})).status==='transaction_committed','actual approved scheduled plan');
+            unmount();store.close();await open();await session.select(planReq.newPlanId);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+            await named('Review workout');
+            const pressStart=await wait(()=>host.querySelector('[data-start-equipment-slot="setup:press"]'),'scheduled angle start');
+            const curlStart=await wait(()=>host.querySelector('[data-start-equipment-slot="setup:curl"]'),'scheduled attachment start');
+            check(pressStart.querySelector('[data-start-setup-summary]').textContent.includes('Incline · 30°')&&curlStart.querySelector('[data-start-setup-summary]').textContent.includes('Rope'),'exact initial scheduled setup disclosures');
+            const startForm=pressStart.closest('form');startForm.elements.namedItem('setup:press').value='20';startForm.elements.namedItem('setup:curl').value='25';startForm.requestSubmit();
+            await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'actual scheduled setup logger');await idle();
+            const start=await store.read(),activeId=start.activeWorkout.workoutId;
+            check(start.activeWorkout.issuance.planId===planReq.newPlanId&&start.activeWorkout.rows.filter(r=>r.kind==='working').length===6,'exact scheduled setup issuance');
+            const openSwitch=async()=>{
+                await click('[data-workout-tool="info"]');
+                const info=await wait(()=>host.querySelector('[data-workout-exercise-info]'),'scheduled exercise information');
+                await named('Switch equipment',info);await wait(()=>host.querySelector('[data-workout-equipment]'),'mounted setup switch');await idle();
+            };
+            const changeSetup=async id=>{
+                field(await button('[data-switch-variant]'),id);
+                await wait(()=>host.querySelector('[data-switch-variant]')?.value===id&&host.querySelector('[data-switch-calibration]')?.value==='','changed setup clears entered calibration');
+            };
+            const selectPermission=async key=>{
+                const el=await button('[data-switch-permission="'+key+'"]');el.closest('details').open=true;if(!el.checked)el.click();
+            };
+            check(nextWorkoutFocusRow(start.activeWorkout).identity.exerciseId==='incline_db_press','scheduled compound first');
+            await openSwitch();
+            field(await button('[data-switch-calibration]'),30);await changeSetup(sixty.id);
+            await named('View last sets on this setup');
+            const absent=await wait(()=>host.querySelector('[data-switch-setup-history-result]'),'exact absent angle history');
+            check(absent.textContent.includes('No verified completed sets'),'new sixty-degree setup does not borrow thirty or forty-five history');
+            await changeSetup('incline-45');
+            check(!host.querySelector('[data-switch-setup-history-result]'),'changed selection clears old history');
+            await named('View last sets on this setup');
+            const prior=await wait(()=>host.querySelector('[data-switch-setup-history-result]'),'exact prior angle history');
+            check(prior.textContent.includes('25 lb × 9')&&prior.textContent.includes('Reference only'),'exact earlier forty-five-degree performance displayed without automatic load transfer');
+            field(await button('[data-switch-calibration]'),25);
+            if(start.activeWorkout.rows.some(r=>r.kind==='warmup'&&r.identity.slotId==='setup:press')){await selectPermission('allowWarmups');await selectPermission('allowRampResize');}
+            await named('Review equipment switch');const angleReview=await wait(()=>host.querySelector('[data-workout-equipment-review]'),'actual angle switch review');await idle();
+            check(angleReview.textContent.includes('Incline · 45°')&&same(start,await store.read()),'angle review immutable');
+            angleReview.scrollIntoView({block:'center',behavior:'instant'});await capture('scheduled-angle-switch-review');
+            await named('Apply reviewed equipment change');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'return after angle switch');await idle();
+            const switched=await store.read();check(same(switched.activeWorkout.issuance,start.activeWorkout.issuance)&&switched.activeWorkout.rows.filter(r=>r.identity.slotId==='setup:press'&&r.kind==='working').every(r=>r.identity.equipmentInstanceId==='incline-45'&&r.target.load===25),'actual angle switch exact remaining rows');
+            let afterPress=switched;
+            while(nextWorkoutFocusRow(afterPress.activeWorkout)?.identity.exerciseId==='incline_db_press')afterPress=await logOne();
+            const firstCable=await logOne(),firstCableRow=firstCable.activeWorkout.rows.find(r=>r.identity.slotId==='setup:curl'&&r.kind==='working'&&r.status==='performed');
+            check(firstCableRow?.identity.attachmentId==='rope','actual rope set before attachment switch');
+            await openSwitch();
+            const visual=await wait(()=>host.querySelector('[data-attachment-choices]'),'actual visual attachment picker');
+            check(visual.querySelector('[data-attachment-choice="rope"]').getAttribute('aria-pressed')==='true'&&visual.querySelector('[data-attachment-choice="straight"] [data-attachment-figure="straight"]')&&
+                visual.querySelector('[data-attachment-choice="straight_bar"]').textContent.includes('(straight_bar)')&&!visual.querySelector('[data-attachment-choice="personal-cuff"] svg'),'exact visual choices and custom fallback');
+            field(await button('[data-switch-calibration]'),35);await click('[data-attachment-choice="straight"]');
+            await wait(()=>host.querySelector('[data-switch-calibration]')?.value===''&&host.querySelector('[data-attachment-choice="straight"]')?.getAttribute('aria-pressed')==='true','attachment change clears calibration');
+            await named('View last sets on this setup');await wait(()=>host.querySelector('[data-switch-setup-history-result]')?.textContent.includes('No verified completed sets'),'no borrowed attachment history');
+            field(await button('[data-switch-calibration]'),30);await selectPermission('allowPartial');
+            visual.scrollIntoView({block:'center',behavior:'instant'});await capture('scheduled-visual-attachment-picker');
+            await named('Review equipment switch');const attachmentReview=await wait(()=>host.querySelector('[data-workout-equipment-review]'),'actual attachment switch review');await idle();
+            check(attachmentReview.textContent.includes('Straight bar')&&attachmentReview.textContent.includes('1 completed rows preserved')&&same(firstCable,await store.read()),'attachment review preserves completed actual and remains read only');
+            await named('Cancel equipment review');await wait(()=>!host.querySelector('[data-workout-equipment-review]'),'cancel attachment review');check(same(firstCable,await store.read()),'switch cancellation unchanged');
+            await named('Review equipment switch');await wait(()=>host.querySelector('[data-workout-equipment-review]'),'renewed attachment switch review');
+            await named('Apply reviewed equipment change');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'return after attachment switch');await idle();
+            const mixed=await store.read(),mixedRows=mixed.activeWorkout.rows.filter(r=>r.identity.slotId==='setup:curl'&&r.kind==='working');
+            check(same(mixedRows[0],firstCableRow)&&mixedRows.slice(1).every(r=>r.identity.attachmentId==='straight'&&r.target.load===30)&&same(mixed.activeWorkout.issuance,start.activeWorkout.issuance),'actual attachment switch keeps original logged rope set and exact remaining targets');
+            unmount();store.close();await open();mount();await idle();await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'cold scheduled switch replay');
+            check(same(mixed,await store.read()),'cold active mixed setup snapshot');
+            await logOne();await logOne();const scheduledDone=await finish(),scheduledReceipts=scheduledDone.coachingReceipts.filter(r=>r.workoutId===activeId);
+            const performed=receipt=>receipt?.sets.filter(r=>r.status==='performed')??[];
+            const angleReceipt=scheduledReceipts.find(r=>r.identity.equipmentInstanceId==='incline-45'),ropeReceipt=scheduledReceipts.find(r=>r.identity.attachmentId==='rope'),straightReceipt=scheduledReceipts.find(r=>r.identity.attachmentId==='straight');
+            check(scheduledReceipts.length===3&&performed(angleReceipt).length===3&&performed(angleReceipt).every(r=>r.load===25)&&performed(ropeReceipt).length===1&&performed(ropeReceipt)[0].load===25&&performed(straightReceipt).length===2&&performed(straightReceipt).every(r=>r.load===30)&&
+                same(scheduledDone.finishedWorkouts.slice(0,-1),restored.finishedWorkouts)&&same(scheduledDone.coachingReceipts.filter(r=>r.workoutId!==activeId),restored.coachingReceipts)&&same(scheduledDone.gymRegistry,restored.gymRegistry),'six actual scheduled working sets and three separate exact receipts');
             const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true,
+                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
                 visualAttachments:true,unknownAttachmentNotGuessed:true,actualRegistration:true,registrationCancel:true,exactSharedStock:true,pulleyRegistration:true,unknownSettingsPreserved:true,actualEncryptedRestore:true,coldSetupReplay:true,restoredReceipts:true};
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
             return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};

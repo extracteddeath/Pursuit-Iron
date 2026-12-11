@@ -63,8 +63,57 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         if(expected.capture){el.querySelector('[data-recap-ready]').scrollIntoView({block:'center',behavior:'instant'});await capture(expected.capture);}
         el.querySelector('[data-recap-discard]').click();await wait(()=>!el.querySelector('[data-recap-ready]'),'recap discarded');
     }
+        // Audit exact flat barbell bench and back squat geometry. Do not
+        // map nearby canonical IDs (paused bench, front squat, Smith).
+        const auditBarbellFigures=async baseline=>{
+            for(const [id,motion,equipment] of [['barbell_bench','barbell_bench','barbell_bench'],['back_squat','back_squat','barbell_rack']]){
+                await click('[data-exercise-id="'+id+'"]');
+                const panel=await wait(()=>host.querySelector('[data-exercise-illustration="'+id+'"]'),'exact barbell figure '+id);
+                check(!panel.querySelector('svg')&&host.querySelector('[data-exercise-form-reference="'+id+'"] [data-exercise-form-link]'),'external resource default '+id);
+                await click('[data-figure-toggle]');
+                const drawing=await wait(()=>panel.querySelector('[data-figure-motion="'+motion+'"]'),'actual barbell drawing '+id);
+                const bench=id==='barbell_bench',fixed=drawing.querySelector(bench?'[data-figure-flat-bench]':'[data-figure-squat-foot]'),
+                    rack=drawing.querySelector(bench?'[data-figure-bench-rack]':'[data-figure-squat-rack]'),
+                    weight=drawing.querySelector('[data-figure-barbell-end]'),
+                    first=drawing.querySelector(bench?'[data-figure-bench-upper]':'[data-figure-squat-shin]'),
+                    second=drawing.querySelector(bench?'[data-figure-bench-forearm]':'[data-figure-squat-thigh]');
+                check(drawing.dataset.figurePhase==='0.000'&&drawing.dataset.figureEquipment===equipment&&fixed&&rack&&weight&&first&&second&&!drawing.querySelector('[data-figure-dumbbell],[data-figure-cable]'),'exact apparatus '+id);
+                const coords=n=>n.getAttribute('d').match(/-?[0-9.]+(?:e[+-]?[0-9]+)?/gi).map(Number),length=a=>Math.hypot(a[2]-a[0],a[3]-a[1]),
+                    initial={fixed:fixed.getAttribute('d'),rack:rack.getAttribute('d'),first:first.getAttribute('d'),weight:weight.getAttribute('transform')};
+                const geometry=()=>{
+                    const a=coords(first),b=coords(second),at=weight.getAttribute('transform').match(/-?[0-9.]+(?:e[+-]?[0-9]+)?/gi).map(Number);
+                    check(Math.abs(length(a)-(bench?26:34))<.01&&Math.abs(length(b)-(bench?26:34))<.01&&Math.hypot(a[2]-b[0],a[3]-b[1])<.01,'fixed connected limb lengths '+id);
+                    check(fixed.getAttribute('d')===initial.fixed&&rack.getAttribute('d')===initial.rack,'fixed support and rack '+id);
+                    if(bench)check(Math.hypot(b[2]-at[0],b[3]-at[1])<.01&&Math.abs(b[0]-b[2])<.01,'bar remains in hand, forearm vertical');
+                    else{
+                        const trunk=coords(drawing.querySelector('[data-figure-squat-trunk]'));
+                        check(Math.hypot(b[2]-trunk[0],b[3]-trunk[1])<.01&&Math.abs(length(trunk)-42)<.01&&Math.abs(at[0]-(trunk[2]-5))<.01&&Math.abs(at[1]-trunk[3])<.01,'bar remains at shoulder and trunk length fixed');
+                    }
+                };
+                geometry();drawing.scrollIntoView({block:'center'});await capture('exercise-'+motion+'-start');
+                await click('[data-figure-end]');await wait(()=>drawing.dataset.figurePhase==='1.000','barbell endpoint '+id);geometry();
+                check(first.getAttribute('d')!==initial.first&&weight.getAttribute('transform')!==initial.weight,'actual bar and limb movement '+id);
+                drawing.scrollIntoView({block:'center'});await capture('exercise-'+motion+'-end');
+                await click('[data-figure-play]');await wait(()=>Number(drawing.dataset.figurePhase)>0&&Number(drawing.dataset.figurePhase)<1,'barbell animation '+id);geometry();
+                await click('[data-figure-play]');await wait(()=>panel.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','barbell pause');
+                const held=drawing.dataset.figurePhase;await new Promise(resolve=>setTimeout(resolve,120));check(drawing.dataset.figurePhase===held,'barbell stable pause');
+                await window.setFreestyleReducedMotion(true);await wait(()=>panel.querySelector('[data-figure-reduced-motion]')&&!panel.querySelector('[data-figure-play]'),'barbell reduced motion');
+                await click('[data-figure-start]');await wait(()=>drawing.dataset.figurePhase==='0.000','barbell reduced static pose');
+                await window.setFreestyleReducedMotion(false);await wait(()=>panel.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','barbell no autoplay');
+                check(same(baseline,await store.read()),'barbell figure is read-only '+id);
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after barbell '+id)).click();
+            }
+            await click('[data-exercise-id="paused_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="paused_bench"]'),'unsupported figure variant');
+            check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="paused_bench"] [data-exercise-form-link]')&&same(baseline,await store.read()),'unsupported variant never guessed and history immutable');
+            return {exactBarbellBench:true,benchFixedSupport:true,benchFixedLengths:true,benchAnimation:true,exactBackSquat:true,squatFixedFoot:true,squatFixedLengths:true,squatBarContact:true,squatAnimation:true,barbellReducedMotion:true,barbellImmutable:true,variantNotGuessed:true};
+        };
     try{
         await open();check(await store.initializeEmpty({accepted:true}),'fresh workspace');
+        if(peakFixture?.kind==='barbell-figures'){
+            const baseline=await store.read();mount();await idle();await navigateTrainingPage(document,'Exercises');await idle();
+            const evidence=await auditBarbellFigures(baseline);
+            return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...evidence};
+        }
         if(peakFixture?.kind){
             const {fingerprint}=await import('./plan-operations.mjs'),{calendarToday}=await import('./training-calendar.mjs'),
                 {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),{resolveLoadInventory}=await import('./load-inventory.mjs');
@@ -797,8 +846,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(same(fifth,await store.read()),'new illustration read-only '+id);
             (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after new illustration '+id)).click();
         }
-        await click('[data-exercise-id="barbell_bench"]');await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]'),'unsupported figure exercise');
-        check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="barbell_bench"] [data-exercise-form-link]')&&same(fifth,await store.read()),'unsupported illustration never guessed and history immutable');
+        const barbellFigureEvidence=await auditBarbellFigures(fifth);
         await navigateTrainingPage(document,'Home');await idle();
         if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
         const routine=(await controller.readFreestyleDashboard()).routines[0];
@@ -3426,7 +3474,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             stockDisclosure:true,smallLoadIssued:true,stockRevisionRefusal:true,loadColdReplay:true,loadCompletion:true,loadContinuity:true,smallLoad:27,resetReps:8,actualAfterLoad:9,
             tamperedRefused:true,missingConsentRefused:true,cancel:true,ordinaryReuse:true,issued:true,coldReplay:true,completion:true,immutableRoutine:true,immutableActuals:true,
             sourceSets:3,previousReps:8,issuedReps:9,nextReps:10,load:25};
-        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,exactHipHinge:true,hipHingeAnimation:true,exactFloorPress:true,floorPressAnimation:true,compoundReducedMotion:true,compoundImmutable:true,exactPullup:true,pullupFixedGrip:true,pullupAnimation:true,exactCalfRaise:true,calfFixedToe:true,calfAnimation:true,newReducedMotion:true,newImmutable:true,supported:9};
+        const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,exactHipHinge:true,hipHingeAnimation:true,exactFloorPress:true,floorPressAnimation:true,compoundReducedMotion:true,compoundImmutable:true,exactPullup:true,pullupFixedGrip:true,pullupAnimation:true,exactCalfRaise:true,calfFixedToe:true,calfAnimation:true,newReducedMotion:true,newImmutable:true,...barbellFigureEvidence,supported:11};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
         const galleryEvidence={actual:true,inventory:12,supported:12,unsupported:0,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,

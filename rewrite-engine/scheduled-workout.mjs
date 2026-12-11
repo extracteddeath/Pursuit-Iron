@@ -490,7 +490,22 @@ function exactFreestylePairedSource(routine,state){
                 ['slotId','exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity[k]===q[k])&&
                 r.target.unit===q.targets[i].unit&&r.target.restSeconds===q.targets[i].restSeconds&&
                 r.target.rir===q.targets[i].rir&&JSON.stringify(r.target)===JSON.stringify(r.issuedTarget));
-    })&&state.executionGroups.every(g=>JSON.stringify(g.rowIds)===JSON.stringify(state.rows.filter(r=>g.optionIds.includes(r.identity.slotId)).map(r=>r.id)));
+    })&&state.executionGroups.every(g=>{
+        const members=g.optionIds.map(id=>state.rows.filter(r=>r.identity.slotId===id));
+        if(g.kind==='ordered_sequence')return JSON.stringify(g.rowIds)===JSON.stringify(members.flat().map(r=>r.id));
+        const [a,b]=members;
+        if(g.kind!=='superset'||!g.schedule||a.length!==b.length||members.flat().some(r=>r.kind!=='working'))return false;
+        const order=a.flatMap((r,i)=>[r,b[i]]);
+        if(JSON.stringify(g.rowIds)!==JSON.stringify(order.map(r=>r.id))||
+            JSON.stringify(state.events.filter(e=>e.type==='complete'&&g.rowIds.includes(e.rowId)).map(e=>e.rowId))!==JSON.stringify(g.rowIds)||
+            state.events.some(e=>e.type==='recover_clock'&&e.at>=order[0].completedAt&&e.at<=order.at(-1).completedAt))return false;
+        // Recorded completion intervals are necessary evidence, not a
+        // claim about actual time at rest. No clock-recovery jump, guessed
+        // duration or timer dismissal can manufacture an eligible source.
+        return order.every((r,i)=>int(r.completedAt,1,Number.MAX_SAFE_INTEGER)&&
+            (!i||r.completedAt-order[i-1].completedAt>=g.schedule.transitionSeconds*1000)&&
+            (i<2||r.completedAt-order[i-2].completedAt>=order[i-2].issuedTarget.restSeconds*1000));
+    });
 }
 export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
     if(!validWorkspace(workspace)||workspace.activeWorkout||!key(routineId)||!int(asOf,1,Number.MAX_SAFE_INTEGER))
@@ -500,7 +515,6 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
     const routine=registry.routines.find(r=>r.routineId===routineId);
     if(!routine)return fail('FREESTYLE_ROUTINE_UNAVAILABLE');
     const paired=routine.executionGroups?.length>0;
-    if(routine.executionGroups?.some(g=>g.kind==='superset'))return fail('SUPERSET_PROGRESSION_REQUIRES_SEPARATE_REVIEW');
     const compiled=compileFreestyleChoices(workspace,routine.choices);
     if(compiled.status!=='freestyle_choices_ready')return compiled;
     if(!matchingFreestyleCustomRoutine(workspace,routine,compiled.exercises))return fail('FREESTYLE_CUSTOM_DEFINITION_CHANGED');

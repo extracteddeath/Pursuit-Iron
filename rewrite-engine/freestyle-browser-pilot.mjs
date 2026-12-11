@@ -32,14 +32,14 @@ export async function runFreestyleBrowserPilot(){
         Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));};
     const capture=async name=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));if(typeof window.captureFreestyle==='function')await window.captureFreestyle(name);};
     const activeRows=()=>[...host.querySelectorAll('[data-row-id]')];
-    async function logOne(){
+    async function logOne(delta=100000){
         await idle();
         const before=await store.read(),row=nextWorkoutFocusRow(before.activeWorkout);
         check(row,'pending actual row');
         const node=await wait(()=>activeRows().find(n=>n.dataset.rowId===row.id&&n.dataset.rowStatus==='pending'&&!n.closest('[hidden]')),'visible active row');
         const form=node.querySelector('form');check(form,'actual set form');
         form.elements.load.value=String(row.target.load);form.elements.reps.value=String(row.target.reps+1);form.elements.rir.value=row.target.rir===null?'':String(row.target.rir);
-        elapsed+=100000;form.requestSubmit();
+        elapsed+=delta;form.requestSubmit();
         await wait(()=>activeRows().find(n=>n.dataset.rowId===row.id)?.dataset.rowStatus==='performed','actual performed');
         await idle();
         const saved=await store.read(),actual=saved.activeWorkout.rows.find(r=>r.id===row.id);
@@ -1340,7 +1340,8 @@ export async function runFreestyleBrowserPilot(){
         const superSaved=await store.read(),superRoutine=(await controller.readFreestyleDashboard()).routines.find(r=>r.name==='Alternating arms');
         check(superRoutine&&same(superRoutine.executionGroups,superSource.executionGroups)&&same(superRoutine.choices,superSource.choices),'durable saved superset');
         const superRequest={routineId:superRoutine.routineId,workoutId:'superset-routine-probe',expectedWorkspaceRevision:superSaved.revision,issuedAt:clock().wallMs};
-        check(reviewSavedFreestyleIssuance(superSaved,{...superRequest,progression:true}).status!=='freestyle_issuance_review','unsupported superset auto progression refused');
+        const initialSuperProgress=reviewSavedFreestyleIssuance(superSaved,{...superRequest,progression:true});
+        check(initialSuperProgress.status==='freestyle_issuance_review'&&same(initialSuperProgress.progression.decisions.map(d=>d.next.reps),[9,11]),'exact eligible alternating source supports separate progression');
         const superReuse=reviewSavedFreestyleIssuance(superSaved,superRequest);
         check(superReuse.status==='freestyle_issuance_review'&&same(superReuse.state.issuance.executionGroups,superRoutine.executionGroups),'exact saved superset issuance');
         const forgedSuper=structuredClone(superReuse.state.issuance);forgedSuper.executionGroups[0].schedule.waitSeconds--;
@@ -1383,7 +1384,42 @@ export async function runFreestyleBrowserPilot(){
         check(same(superRestoredA,await store.read()),'mid-superset exact actual and timer replay');
         for(let i=1;i<6;i++)await logOne();const superRestoredDone=await finish(),superRestoredProof=superRestoredDone.finishedWorkouts.at(-1);
         check(verifyFreestyleProgressionProvenance(superRestoredDone,superRestoredProof)&&same(superRestoredProof.events.filter(e=>e.type==='complete').map(e=>e.rowId),superRestoredActive.activeWorkout.executionGroups[0].rowIds)&&superRestoredDone.coachingReceipts.filter(r=>r.workoutId===superRestoredProof.workoutId).length===2&&same(superRestoredDone.finishedWorkouts.slice(0,-1),superRestored.finishedWorkouts)&&same(superRestoredDone.freestyleRoutineEvents,superRestored.freestyleRoutineEvents)&&same(superRestoredDone.gymRegistry,superRestored.gymRegistry)&&same(superRestoredDone.plans,superRestored.plans),'actual restored six-set alternating completion and immutable predecessors');
-        const supersetEvidence={encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredReview:true,restoredCancel:true,midGroupColdReplay:true,restoredActualCompletion:true,correctConsentLabel:true,actual:true,compatible:true,interferenceRefused:true,unequalRefused:true,consentRequired:true,reviewImmutable:true,cancel:true,exactAlternation:true,coldReplay:true,transition:true,recovery:true,actualReceipts:true,savedSource:true,savedReview:true,durableRoutine:true,savedReuse:true,scheduleTamperRefused:true,progressionRefused:true,actualRepeat:true,immutableHistory:true,immutableRegistry:true,immutablePlan:true,sets:[3,3],restSeconds:180,transitionSeconds:20};
+        await navigateTrainingPage(document,'Home');await idle();if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        const superProgressRequest={...superRequest,workoutId:'super-progression-probe',expectedWorkspaceRevision:superRestoredDone.revision,issuedAt:clock().wallMs,progression:true};
+        const superProgress=reviewSavedFreestyleIssuance(superRestoredDone,superProgressRequest);
+        check(superProgress.status==='freestyle_issuance_review'&&same(superProgress.progression.decisions.map(d=>d.next.reps),[9,11])&&superProgress.progression.decisions.every(d=>d.sourceWorkoutId===superRestoredProof.workoutId&&d.action==='reps'),'latest restored exact alternating source with recorded intervals');
+        const superMissingReceipt=structuredClone(superRestoredDone);superMissingReceipt.coachingReceipts=superMissingReceipt.coachingReceipts.filter(r=>!(r.workoutId===superRestoredProof.workoutId&&r.identity.slotId===superB));
+        check(reviewSavedFreestyleIssuance(superMissingReceipt,superProgressRequest).status!=='freestyle_issuance_review','missing alternating receipt refused');
+        const superDoseTamper=structuredClone(superProgress.request);superDoseTamper.choices[0].targets[0].reps++;
+        check(reviewFreestyleIssuance(superRestoredDone,superDoseTamper).status!=='freestyle_issuance_review','altered alternating dose refused');
+        await click('[data-freestyle-progress-routine="'+superRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-superset-progression]'),'mounted alternating progression');await idle();
+        check(same(superRestoredDone,await store.read())&&host.querySelector('[data-freestyle-superset-progression]').textContent.includes('do not prove time spent resting'),'actual immutable alternating review and honest time disclosure');
+        await capture('freestyle-superset-progression-review');
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'superset progression cancel')).click();await wait(()=>!host.querySelector('[data-freestyle-start-review]'),'superset progression canceled');await idle();
+        check(same(superRestoredDone,await store.read()),'alternating progression cancellation immutable');
+        await click('[data-freestyle-progress-routine="'+superRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-superset-progression]'),'renewed alternating progression');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'actual progressed superset');await idle();
+        const superProgressIssued=await store.read(),superProgressState=superProgressIssued.activeWorkout;
+        check(same(superProgressState.issuance.executionGroups,superRoutine.executionGroups)&&same(superProgressState.rows.map(r=>[r.target.load,r.target.reps,r.target.restSeconds]),[[25,9,180],[25,9,180],[25,9,180],[25,11,180],[25,11,180],[25,11,180]])&&verifyFreestyleProgressionProvenance(superProgressIssued,superProgressState)&&reviewLiveSequence(superProgressState,{slotId:superA,action:'remove'}).status!=='live_sequence_review','exact progressed alternating dose and protected topology');
+        for(let i=0;i<2;i++)await logOne();const superProgressMid=await store.read();
+        unmount();store.close();await open();mount();await wait(()=>host.querySelector('[data-freestyle-active]'),'progressed superset cold replay');await idle();
+        check(same(superProgressMid,await store.read()),'progressed alternating actuals and recovery timer cold replay');
+        for(let i=2;i<6;i++)await logOne();const superProgressDone=await finish(),superProgressProof=superProgressDone.finishedWorkouts.at(-1);
+        const superProgressReceipts=superProgressDone.coachingReceipts.filter(r=>r.workoutId===superProgressProof.workoutId);
+        check(verifyFreestyleProgressionProvenance(superProgressDone,superProgressProof)&&superProgressReceipts.length===2&&superProgressReceipts.every(r=>r.freestyleProgression&&r.sets.length===3&&r.sets.every(t=>t.reps===(r.identity.slotId===superA?10:12)))&&same(superProgressDone.finishedWorkouts.slice(0,-1),superRestoredDone.finishedWorkouts)&&same(superProgressDone.freestyleRoutineEvents,superRestoredDone.freestyleRoutineEvents)&&same(superProgressDone.gymRegistry,superRestoredDone.gymRegistry)&&same(superProgressDone.plans,superRestoredDone.plans),'actual progressed alternating receipts and immutable predecessors');
+        const superNext=reviewSavedFreestyleIssuance(superProgressDone,{...superProgressRequest,workoutId:'super-next-probe',expectedWorkspaceRevision:superProgressDone.revision,issuedAt:clock().wallMs});
+        check(superNext.status==='freestyle_issuance_review'&&same(superNext.progression.decisions.map(d=>d.next.reps),[10,12]),'exact next alternating progression');
+        // Log an actual subsequent ordinary alternating visit with short
+        // completion intervals. History is valid; progression is not.
+        await navigateTrainingPage(document,'Home');await idle();if(!host.querySelector('[data-freestyle-panel]')){await click('[data-freestyle-open]');await idle();}
+        await click('[data-freestyle-reuse="'+superRoutine.routineId+'"]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'short-interval source review');await idle();
+        await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'short-interval source active');await idle();
+        for(let i=0;i<6;i++)await logOne(1000);
+        const superShort=await finish(),superShortProof=superShort.finishedWorkouts.at(-1);
+        check(superShort.coachingReceipts.filter(r=>r.workoutId===superShortProof.workoutId).length===2&&same(superShort.finishedWorkouts.slice(0,-1),superProgressDone.finishedWorkouts),'actual short-interval visit preserved');
+        check(reviewSavedFreestyleIssuance(superShort,{...superProgressRequest,workoutId:'short-interval-probe',expectedWorkspaceRevision:superShort.revision,issuedAt:clock().wallMs}).status!=='freestyle_issuance_review','actual short recorded intervals refuse progression');
+        const supersetProgressEvidence={actual:true,latestSameSource:true,missingReceiptRefused:true,doseTamperRefused:true,intervalDisclosure:true,reviewImmutable:true,cancel:true,exactIssuance:true,topologyProtected:true,midGroupColdReplay:true,actualReceipts:true,nextContinuity:true,shortIntervalActualRetained:true,shortIntervalRefused:true,immutableRoutine:true,immutableRegistry:true,immutablePlan:true,immutableHistory:true,sets:[3,3],issuedReps:[9,11],actualReps:[10,12],restSeconds:180};
+        const supersetEvidence={encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredReview:true,restoredCancel:true,midGroupColdReplay:true,restoredActualCompletion:true,correctConsentLabel:true,actual:true,compatible:true,interferenceRefused:true,unequalRefused:true,consentRequired:true,reviewImmutable:true,cancel:true,exactAlternation:true,coldReplay:true,transition:true,recovery:true,actualReceipts:true,savedSource:true,savedReview:true,durableRoutine:true,savedReuse:true,scheduleTamperRefused:true,progressionReviewed:true,actualRepeat:true,immutableHistory:true,immutableRegistry:true,immutablePlan:true,sets:[3,3],restSeconds:180,transitionSeconds:20};
         const pairedDeferredEvidence={actual:true,unpairedSourceRefused:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,flatteningRefused:true,exactCombinedReview:true,oneMemberConfirmation:true,cancel:true,exactIssuance:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,2],confirmedLoads:[20,30,40]};
         const pairedProgressEvidence={actual:true,sameSource:true,missingReceiptRefused:true,doseTamperRefused:true,reviewImmutable:true,cancel:true,exactIssuance:true,topologyProtected:true,coldReplay:true,actualReceipts:true,nextContinuity:true,immutableRoutine:true,immutableRegistry:true,immutablePlan:true,immutableHistory:true,sets:[3,2],issuedReps:[9,11],actualReps:[10,12]};
         const savedPairEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredReceipts:true,restoredExactReview:true,restoredCancel:true,exactSource:true,saveReview:true,durableRoutine:true,progressionReviewed:true,orderTamperRefused:true,doseTamperRefused:true,exactReuse:true,unpairReview:true,unpairWorkoutOnly:true,reapply:true,coldReplay:true,completion:true,immutableHistory:true,immutableRoutine:true,immutablePlan:true,immutableRegistry:true,lineageTamperRefused:true,sets:[3,2]};
@@ -1408,6 +1444,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

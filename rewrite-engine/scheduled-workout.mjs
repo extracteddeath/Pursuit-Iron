@@ -1141,11 +1141,31 @@ function startWorkout(workspace,request,shadow){
         // method. Expose the exact replay-checked receipt behind this review
         // for both straight and positional methods, including changed
         // weekly prescriptions. Never infer a previous actual from a target.
-        const fixedSource=b.inventory?.kind==='exact'&&b.inventory.loads?.length===1&&
-            (p.loadingMode??'external_load')==='external_load'&&!temporaryLoad&&
+        const exactSource=(p.loadingMode??'external_load')==='external_load'&&!temporaryLoad&&
             returnHistory.status==='ordinary_history'&&!accessoryBoundary&&reviewed.referenceId?
             history.find(r=>r.receiptId===reviewed.referenceId&&r.planId===plan.id&&r.unit===inventory.unit&&
                 Object.keys(identity).every(k=>r.identity?.[k]===identity[k])):null;
+        const fixedSource=b.inventory?.kind==='exact'&&b.inventory.loads?.length===1?exactSource:null;
+        // Presentation-only evidence for ordinary same-plan, same-slot
+        // progression on multi-weight equipment. The canonical review and
+        // known-workout replay above already verified the selected receipt.
+        // Do not imply comparable performance for partial or adverse sets,
+        // mixed equipment, or other specialized transition paths.
+        const performanceReference=exactSource?.verified===true&&exactSource.completed===true&&
+            !exactSource.mixedEquipment&&!exactSource.temporarySession&&!exactSource.shortened&&!exactSource.timeLimitedSession&&
+            !exactSource.percentageProtocol&&!exactSource.legacyPercentage&&!exactSource.legacyAdvancedIssuance&&
+            (exactSource.progressionContext||exactSource.strengthScheme)&&
+            Number.isSafeInteger(exactSource.plannedWorkingSets)&&exactSource.plannedWorkingSets>0&&
+            exactSource.sets?.length===exactSource.plannedWorkingSets&&
+            new Set(exactSource.sets.map(s=>s.position)).size===exactSource.plannedWorkingSets&&
+            exactSource.sets.every(s=>s.status==='performed'&&Number.isSafeInteger(s.position)&&s.position>=1&&s.position<=exactSource.plannedWorkingSets&&
+                loadHundredths(s.load)!==null&&Number.isSafeInteger(s.reps)&&s.reps>0&&
+                !s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown)?
+            {receiptId:exactSource.receiptId,completedAt:exactSource.completedAt,unit:exactSource.unit,
+                previousPrescription:structuredClone(exactSource.strengthScheme??exactSource.progressionContext),
+                previousKind:exactSource.strengthScheme?'top_backoff':'ordinary',
+                actualSets:[...exactSource.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir,
+                    ...(s.strengthSetKind?{strengthSetKind:s.strengthSetKind}:{})}))}:null;
         const fixedStockReference=fixedSource?.verified===true&&fixedSource.completed===true&&
             fixedSource.progressionContext&&fixedSource.sets?.length===fixedSource.plannedWorkingSets&&
             fixedSource.sets.every(s=>s.status==='performed'&&loadHundredths(s.load)===inventory.loads[0]&&
@@ -1155,7 +1175,7 @@ function startWorkout(workspace,request,shadow){
                 previousContext:structuredClone(fixedSource.progressionContext),currentContext:structuredClone(progressionContext),
                 actualSets:[...fixedSource.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))}:null;
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
-            ...(fixedStockReference?{fixedStockReference}:{}),
+            ...(fixedStockReference?{fixedStockReference}:performanceReference?{performanceReference}:{}),
             // The positional authority already evaluated each exact set.
             // Expose its decisions without reinterpreting or transferring load.
             ...(reviewed.reason==='POSITIONAL_DOUBLE_PROGRESSION'&&Array.isArray(reviewed.evidence)&&reviewed.evidence.length===e.sets?

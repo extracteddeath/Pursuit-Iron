@@ -861,6 +861,14 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
             review.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&h('p',null,'The weekly prescription changed. Retain the verified weight and use the new rep and effort targets.'),
             h('ul',null,review.fixedStockReference.actualSets.map(s=>h('li',{key:s.position,'data-fixed-stock-actual-position':s.position},
                 'Set '+s.position+' · Previous actual: '+s.load+' '+review.fixedStockReference.unit+' × '+s.reps+(s.rir===null?'':' @ '+s.rir+' RIR'))))),
+        review?.performanceReference&&h('section',{'data-performance-reference':true,className:'wpb-rewrite-support'},
+            h('p',null,'Previous verified working sets on this exact equipment'),
+            h('p',null,'Recorded '+new Date(review.performanceReference.completedAt).toLocaleDateString()+'. Warm-ups and other equipment are excluded.'),
+            review.performanceReference.previousKind==='top_backoff'?
+                h('p',{'data-performance-reference-prescription':true},'Previous prescription: top set and back-off work.'):
+                h('p',{'data-performance-reference-prescription':true},'Previous prescription: '+review.performanceReference.previousPrescription.reps.join('–')+' reps · '+review.performanceReference.previousPrescription.rir+' RIR.'),
+            h('ul',null,review.performanceReference.actualSets.map(s=>h('li',{key:s.position,'data-performance-reference-position':s.position},
+                (s.strengthSetKind==='top'?'Top set':s.strengthSetKind==='backoff'?'Back-off set '+s.position:'Set '+s.position)+' · '+s.load+' '+review.performanceReference.unit+' × '+s.reps+(s.rir===null?'':' @ '+s.rir+' RIR'))))),
         review?.positionDecisions?.length>0&&h('ul',{'data-position-decisions':true},review.positionDecisions.map(d=>h('li',{key:d.position,'data-position-decision':d.position,'data-position-reason':d.reason},
             'Set '+d.position+' · '+({EQUIPMENT_MAXIMUM_REACHED:'No heavier weight registered; hold the verified load.',POSITION_EARNED_REP:'Earned another rep at the verified load.',HOLD_VERIFIED_POSITION:'Hold the verified position.',POSITION_EARNED_INCREMENT:'Earned an available weight increase.',EXPLICIT_POSITION_CALIBRATION:'Explicit starting load for this set.',VERIFIED_POSITION_HARD_MISS:'Verified hard miss; review the lower available weight.'}[d.reason]??label(d.reason)),
             d.observedLoad!==undefined&&h('span',null,' Previous: '+d.observedLoad+' '+exercise.unit+' × '+d.observedReps+(d.observedRir===null?'':' @ '+d.observedRir+' RIR'))))),

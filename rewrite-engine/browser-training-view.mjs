@@ -74,7 +74,8 @@ function AttachmentFigure({id}){
 function RegisteredAngleChoices({variants,value,disabled,onChange}){
     const angles=variants.filter(x=>validBenchAngle(x.benchAngleDegrees)).sort((a,b)=>a.benchAngleDegrees-b.benchAngleDegrees);
     if(angles.length<2||angles.length>6)return null;
-    const sameName=angles.every(x=>x.label===angles[0].label);
+    const baseName=x=>x.label??x.equipmentLabel??x.id;
+    const sameName=angles.every(x=>baseName(x)===baseName(angles[0])&&!validPulleyPosition(x.pulleyPosition));
     return h('div',{role:'group','aria-label':'Registered bench angles','data-registered-angle-choices':true},
         h('p',{className:'wpb-rewrite-support'},'Registered bench angles'),
         h('div',{className:'wpb-attachment-choices'},angles.map(x=>{
@@ -84,6 +85,19 @@ function RegisteredAngleChoices({variants,value,disabled,onChange}){
             return h(UiChoice,{key:x.id,type:'button',kind:'filter',selected:value===x.id,disabled,
                 'data-switch-angle-choice':x.id,onClick:()=>onChange(x.id)},title);
         })));
+}
+// Group presentation only. Each option retains its exact registered ID.
+function groupedSetupOptions(variants,currentId){
+    const buckets=[
+        ['Bench angles',variants.filter(x=>validBenchAngle(x.benchAngleDegrees))],
+        ['Pulley positions',variants.filter(x=>!validBenchAngle(x.benchAngleDegrees)&&validPulleyPosition(x.pulleyPosition))],
+        ['Other registered equipment',variants.filter(x=>!validBenchAngle(x.benchAngleDegrees)&&!validPulleyPosition(x.pulleyPosition))]
+    ].filter(([,items])=>items.length);
+    const option=x=>h('option',{key:x.id,value:x.id},equipmentSetupLabel(x)+
+        (variants.some(other=>other.id!==x.id&&equipmentSetupLabel(other)===equipmentSetupLabel(x))?' ('+x.id+')':'')+
+        (x.id===currentId?' · Current':''));
+    return buckets.length===1?buckets[0][1].map(option):
+        buckets.map(([title,items])=>h('optgroup',{key:title,label:title},items.map(option)));
 }
 function BenchAnglePresets({value,disabled,onChange}){
     return h('div',{role:'group','aria-label':'Common bench angles',className:'wpb-attachment-choices'},
@@ -3430,8 +3444,9 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
             h('p',null,'Only equipment for the same movement in the current gym is eligible. Completed work and history stay separate.'),
             h(RegisteredAngleChoices,{variants:d.variants,value:variant,disabled:locked,onChange:chooseVariant}),
             h('label',null,'Equipment / angle setup',h(UiField,{as:'select',value:variant,disabled:locked,'data-switch-variant':true,onChange:e=>chooseVariant(e.target.value)},
-                d.variants.map(x=>h('option',{key:x.id,value:x.id},equipmentSetupLabel(x)+(d.variants.some(other=>other.id!==x.id&&equipmentSetupLabel(other)===equipmentSetupLabel(x))?' ('+x.id+')':''))))),
+                groupedSetupOptions(d.variants,d.identity.equipmentInstanceId))),
             h(AttachmentChoices,{ids:v?.attachments??[],value:attachment,disabled:locked,onChange:id=>{if(id!==attachment){setAttachment(id);setCalibration('');setSetupHistory(null);}}}),
+            (v?.attachments.length??0)>1&&h('p',{className:'wpb-rewrite-support'},'Available attachments for this registered setup. Default: '+attachmentChoiceLabel(v.defaultAttachmentId,v.attachments)+'.'),
             v&&h('p',{'data-switch-selected-setup':true},'Selected: '+equipmentSetupLabel(v)+' · '+attachmentChoiceLabel(attachment,v.attachments)),
             v&&['lb','kg'].includes(v.unit)&&v.attachments.includes(attachment)&&h('div',{'data-switch-setup-history':true},
                 action('View last sets on this setup',()=>onReadHistory({exerciseId:d.identity.exerciseId,equipmentScope:historyKey},result=>setSetupHistory({key:historyKey,result})),locked,'text'),

@@ -579,7 +579,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             };
             const draftAngle=async()=>{
                 const node=await variant('incline-30');
-                const input=node.querySelector('[data-duplicate-setup-angle="incline-30"]');input.closest('details').open=true;field(input,60);
+                const input=node.querySelector('[data-duplicate-setup-angle="incline-30"]');input.closest('details').open=true;
+                const preset=node.querySelector('[data-bench-angle-preset="60"]');check(preset,'actual bench angle preset');
+                preset.click();await wait(()=>input.value==='60'&&preset.getAttribute('aria-pressed')==='true','preset fills numeric draft');
+                check(same(saved,await store.read()),'angle preset does not register or modify workspace');
                 await named('Add separate angle setup',node);
             };
             await draftAngle();
@@ -668,6 +671,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const absent=await wait(()=>host.querySelector('[data-switch-setup-history-result]'),'exact absent angle history');
             check(absent.textContent.includes('No verified completed sets'),'new sixty-degree setup does not borrow thirty or forty-five history');
             const angleChoices=await wait(()=>host.querySelector('[data-registered-angle-choices]'),'compact registered angle choices');
+            const groupedSelect=host.querySelector('[data-switch-variant]');
+            check(groupedSelect.querySelector('optgroup[label="Bench angles"] option[value="incline-30"]')&&
+                groupedSelect.querySelector('optgroup[label="Other registered equipment"] option[value="incline-unrecorded"]')&&
+                [...groupedSelect.options].find(o=>o.value==='incline-30')?.textContent.includes('Current'),'exact grouped options and issued current label');
             check(angleChoices.querySelector('[data-switch-angle-choice="incline-30"]')&&angleChoices.querySelector('[data-switch-angle-choice="incline-45"]')&&
                 angleChoices.querySelector('[data-switch-angle-choice="'+sixty.id+'"]')?.getAttribute('aria-pressed')==='true','exact registered angle choices and current selection');
             field(await button('[data-switch-calibration]'),30);
@@ -714,7 +721,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(scheduledReceipts.length===3&&performed(angleReceipt).length===3&&performed(angleReceipt).every(r=>r.load===25)&&performed(ropeReceipt).length===1&&performed(ropeReceipt)[0].load===25&&performed(straightReceipt).length===2&&performed(straightReceipt).every(r=>r.load===30)&&
                 same(scheduledDone.finishedWorkouts.slice(0,-1),restored.finishedWorkouts)&&same(scheduledDone.coachingReceipts.filter(r=>r.workoutId!==activeId),restored.coachingReceipts)&&same(scheduledDone.gymRegistry,restored.gymRegistry),'six actual scheduled working sets and three separate exact receipts');
             const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true,
-                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
+                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
                 visualAttachments:true,unknownAttachmentNotGuessed:true,actualRegistration:true,registrationCancel:true,exactSharedStock:true,pulleyRegistration:true,unknownSettingsPreserved:true,actualEncryptedRestore:true,coldSetupReplay:true,restoredReceipts:true};
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
             return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};

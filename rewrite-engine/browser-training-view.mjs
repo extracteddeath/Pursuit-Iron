@@ -403,29 +403,48 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
 }
 // Bounded, explicitly authored local illustrations. Never infer a pose from
 // a muscle group, a custom exercise name, or the old engine's identifiers.
-const CURL_FIGURES=Object.freeze({
-    db_curl:{name:'Dumbbell Curl',equipment:'dumbbell'},
-    cable_curl:{name:'Cable Curl',equipment:'cable'},
-    db_lateral_raise:{name:'Dumbbell Lateral Raise',equipment:'dumbbell',motion:'lateral_raise'},
-    cable_lateral_raise:{name:'Cable Lateral Raise',equipment:'cable',motion:'lateral_raise'},
-    cable_triceps:{name:'Cable Triceps Extension',equipment:'cable',motion:'pushdown'},
-    db_rdl:{name:'Dumbbell Romanian Deadlift',equipment:'dumbbell',motion:'hip_hinge'},
-    'db-floor-press':{name:'Dumbbell Floor Press',equipment:'dumbbell',motion:'floor_press'},
-    pullup:{name:'Pull-Up',equipment:'pullup_bar',motion:'pullup'},
-    db_calf_raise:{name:'Dumbbell Calf Raise',equipment:'dumbbell',motion:'calf_raise'},
-    barbell_bench:{name:'Barbell Bench Press',equipment:'barbell_bench',motion:'barbell_bench'},
-    back_squat:{name:'Back Squat',equipment:'barbell_rack',motion:'back_squat'}
+const MOVEMENT_FIGURES=Object.freeze({
+    db_curl:{name:'Dumbbell Curl',equipment:'dumbbell',
+        description:'Standing dumbbell curl, side view.'},
+    cable_curl:{name:'Cable Curl',equipment:'cable',
+        description:'Standing cable curl, side view.'},
+    db_lateral_raise:{name:'Dumbbell Lateral Raise',equipment:'dumbbell',motion:'lateral_raise',
+        description:'Standing dumbbell lateral raise, front view.'},
+    cable_lateral_raise:{name:'Cable Lateral Raise',equipment:'cable',motion:'lateral_raise',
+        description:'Single-arm cable lateral raise, front view.'},
+    cable_triceps:{name:'Cable Triceps Extension',equipment:'cable',motion:'pushdown',
+        description:'High-pulley cable triceps pushdown, side view.'},
+    db_rdl:{name:'Dumbbell Romanian Deadlift',equipment:'dumbbell',motion:'hip_hinge',
+        description:'Dumbbell hip hinge, side view, with the near weight shown.'},
+    'db-floor-press':{name:'Dumbbell Floor Press',equipment:'dumbbell',motion:'floor_press',
+        description:'Dumbbell floor press, side view, with the near weight shown.'},
+    pullup:{name:'Pull-Up',equipment:'pullup_bar',motion:'pullup',
+        description:'Bodyweight pull-up, front view. Use a secure pull-up bar. No added weight is shown.'},
+    db_calf_raise:{name:'Dumbbell Calf Raise',equipment:'dumbbell',motion:'calf_raise',
+        description:'Standing dumbbell calf raise on level ground, side view, with the near weight shown.'},
+    barbell_bench:{name:'Barbell Bench Press',equipment:'barbell_bench',motion:'barbell_bench',
+        description:'Flat barbell bench press, side view, with the near plate and arm shown. Use suitable safeties or a spotter.'},
+    back_squat:{name:'Back Squat',equipment:'barbell_rack',motion:'back_squat',
+        description:'Barbell back squat, side view, with the near plate and leg shown. Use a suitable rack and safety supports.'},
+    conventional_deadlift:{name:'Conventional Deadlift',equipment:'barbell',motion:'conventional_deadlift',
+        description:'Conventional deadlift from the floor. The side view shows the near arm, leg and plate.'},
+    rdl:{name:'Romanian Deadlift',equipment:'barbell',motion:'rdl',
+        description:'Barbell Romanian deadlift from standing. The side view shows a hip hinge with the plate clear of the floor.'},
+    barbell_ohp:{name:'Barbell Overhead Press',equipment:'barbell_rack',motion:'barbell_ohp',
+        description:'Standing barbell overhead press from a rack. The side view shows the near arm and plate.'}
 });
-function CurlFigure({reference}){
-    const model=CURL_FIGURES[reference.id];
-    const [expanded,setExpanded]=useState(false),[playing,setPlaying]=useState(false),[phase,setPhase]=useState(0);
+const hasMovementFigure=exercise=>!exercise.custom&&Object.hasOwn(MOVEMENT_FIGURES,exercise.id);
+function MovementFigure({reference}){
+    const model=MOVEMENT_FIGURES[reference.id];
+    const [expanded,setExpanded]=useState(false),[playing,setPlaying]=useState(false),[cycle,setCycle]=useState(0);
+    const phase=(1-Math.cos(cycle*2*Math.PI))/2;
     const [reduced,setReduced]=useState(()=>globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches===true);
-    const playingNow=useRef(false),frameStop=useRef(null),committedPhase=useRef(0);
-    useLayoutEffect(()=>{committedPhase.current=phase;},[phase]);
+    const playingNow=useRef(false),frameStop=useRef(null),committedCycle=useRef(0);
+    useLayoutEffect(()=>{committedCycle.current=cycle;},[cycle]);
     // A queued animation render can otherwise commit after the discrete
     // pause event has already published aria-pressed=false. Freeze at the
     // last visible pose, superseding any pending frame state as well.
-    const pause=()=>{playingNow.current=false;frameStop.current?.();setPhase(committedPhase.current);setPlaying(false);};
+    const pause=()=>{playingNow.current=false;frameStop.current?.();setCycle(committedCycle.current);setPlaying(false);};
     const togglePlayback=()=>{if(playingNow.current)pause();else{playingNow.current=true;setPlaying(true);}};
     useEffect(()=>{
         const media=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -436,13 +455,15 @@ function CurlFigure({reference}){
     },[]);
     useEffect(()=>{
         if(!expanded||!playing||reduced)return;
+        // Preserve both the visible pose and direction on resume.
+        const offset=committedCycle.current;
         let raf=0,start=null,disposed=false;
         const stop=()=>{if(raf)cancelAnimationFrame(raf);raf=0;};
         frameStop.current=stop;
         const tick=now=>{
             if(disposed||!playingNow.current||document.hidden)return;
             if(start===null)start=now;
-            setPhase((1-Math.cos((now-start)/3600*2*Math.PI))/2);
+            setCycle((offset+(now-start)/3600)%1);
             raf=requestAnimationFrame(tick);
         };
         const visibility=()=>{stop();if(document.hidden)pause();else if(playingNow.current){start=null;raf=requestAnimationFrame(tick);}};
@@ -517,8 +538,9 @@ function CurlFigure({reference}){
     // paused, Smith, incline or front-squat variants are inferred.
     const benchPress=model.motion==='barbell_bench',backSquat=model.motion==='back_squat';
     const benchShoulder=[76,106],benchElbow=point(benchShoulder,26,62-152*phase),benchGrip=point(benchElbow,26,-90);
+    const canvas='var(--pi-color-canvas, Canvas)';
     const plateEnd=at=>h('g',{'data-figure-barbell-end':true,transform:'translate('+at.join(' ')+')',fill:'none',stroke:'currentColor'},
-        h('circle',{r:13,strokeWidth:3}),h('circle',{r:3.5,strokeWidth:2}),h('path',{d:'M-2 0 H2',strokeWidth:2}));
+        h('circle',{r:13,strokeWidth:3,fill:canvas,fillOpacity:.85}),h('circle',{r:3.5,strokeWidth:2}),h('path',{d:'M-2 0 H2',strokeWidth:2}));
     // Fixed ankle/foot and equal thigh/shin lengths, solved from the
     // hip position. Knee stays forward of the ankle in this projection.
     const squatAnkle=[112,150],squatHip=[110-20*phase,83+28*phase],
@@ -527,12 +549,50 @@ function CurlFigure({reference}){
         squatKnee=[(squatHip[0]+squatAnkle[0])/2-sy/sd*so,(squatHip[1]+squatAnkle[1])/2+sx/sd*so],
         squatShoulder=point(squatHip,42,-86+29*phase),squatHead=point(squatShoulder,16,-86+29*phase),
         squatBar=point(squatShoulder,5,180),squatHand=point(squatBar,7,-20);
+    const barbellHinge=romanian=>{
+        // The conventional lift starts on the floor. The Romanian lift
+        // starts upright and uses less knee flexion. Both keep a vertical
+        // bar path and a fixed reach from shoulder to grip.
+        const bend=romanian?phase:1-phase,foot=[95,150],
+            knee=point(foot,34,-90+(romanian?-1:16)*bend),
+            hip=point(knee,34,-90-(romanian?44:76)*bend),
+            shoulder=point(hip,42,-86+(romanian?63:61)*bend),
+            head=point(shoulder,17,-86+(romanian?63:61)*bend),
+            grip=[105,shoulder[1]+Math.sqrt(50**2-(105-shoulder[0])**2)];
+        return h('g',{'data-figure-barbell-hinge':model.motion},
+            h('path',{'data-figure-lift-foot':true,d:path([89,150],foot,[119,150]),...limb}),
+            h('path',{'data-figure-lift-shin':true,d:path(foot,knee),...limb}),
+            h('path',{'data-figure-lift-thigh':true,d:path(knee,hip),...limb}),
+            h('path',{'data-figure-lift-back':true,d:path(hip,shoulder),...limb}),
+            h('circle',{cx:head[0],cy:head[1],r:10,fill:'none',stroke:'currentColor',strokeWidth:4}),
+            h('path',{d:path(shoulder,grip),...limb,stroke:canvas,strokeWidth:10}),
+            h('path',{'data-figure-lift-arm':true,d:path(shoulder,grip),...limb,strokeWidth:6,stroke:'var(--pi-color-active, currentColor)'}),
+            plateEnd(grip));
+    };
+    const overheadPress=()=>{
+        // Solve the elbow from two equal arm segments. The grip moves
+        // back over the shoulder as it clears the head.
+        const shoulder=[98,71],grip=[98+22*(1-phase**3),68-45*phase],
+            dx=grip[0]-shoulder[0],dy=grip[1]-shoulder[1],distance=Math.hypot(dx,dy),
+            offset=Math.sqrt(Math.max(0,24**2-distance**2/4))/distance,
+            elbow=[shoulder[0]+dx/2-dy*offset,shoulder[1]+dy/2+dx*offset];
+        return h('g',{'data-figure-overhead-press':true},
+            h('path',{'data-figure-press-rack':true,d:'M146 32 V153 H160 M146 69 H135',stroke:'currentColor',strokeOpacity:.55,strokeWidth:3,fill:'none'}),
+            h('path',{'data-figure-press-stance':true,d:path([118,150],[98,150],[98,125],[96,101],shoulder),...limb}),
+            h('circle',{cx:92+6*phase**3,cy:56,r:9,fill:'none',stroke:'currentColor',strokeWidth:4}),
+            h('path',{d:path(shoulder,elbow,grip),...limb,stroke:canvas,strokeWidth:10}),
+            h('path',{'data-figure-press-upper':true,d:path(shoulder,elbow),...limb,strokeWidth:6}),
+            h('path',{'data-figure-press-forearm':true,d:path(elbow,grip),...limb,strokeWidth:6,stroke:'var(--pi-color-active, currentColor)'}),
+            plateEnd(grip));
+    };
     return h('div',{'data-exercise-illustration':reference.id,className:'wpb-rewrite-exercise-illustration'},
-        action(expanded?'Hide movement illustration':'View movement illustration',()=>{pause();setExpanded(v=>!v);setPhase(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
+        action(expanded?'Hide movement illustration':'View movement illustration',()=>{pause();setExpanded(v=>!v);setCycle(0);},false,'tonal',{'data-figure-toggle':true,'aria-expanded':expanded}),
         expanded&&h('div',{'data-figure-panel':true},
-            h('p',{className:'wpb-rewrite-support'},(benchPress?'Schematic flat barbell bench press, side view; near-side plate and arm shown. Use suitable safeties or a spotter.':backSquat?'Schematic barbell back squat, side view; near-side plate and leg shown. Use a suitable rack and safety supports.':pullup?'Schematic bodyweight pull-up, front view. Use a secure, suitable pull-up bar; no added weight shown.':calfRaise?'Schematic standing dumbbell calf raise on level ground, side view; near-side weight shown.':hinge?'Schematic dumbbell hip hinge, side view; near-side weight shown.':floorPress?'Schematic dumbbell floor press, side view; near-side weight shown.':pushdown?'Schematic high-pulley cable triceps pushdown, side view.':lateral?(cable?'Schematic single-arm cable lateral raise, front view.':'Schematic standing lateral raise, front view.'):'Schematic standing curl, side view.')+' Illustrative only; equipment, individual range and technique vary.'),
+            h('p',{className:'wpb-rewrite-support'},model.description+' This illustration is a guide. Equipment, range of motion and technique vary.'),
             h('svg',{viewBox:'0 0 200 174',role:'img','aria-label':model.name+' schematic movement','data-figure-phase':phase.toFixed(3),'data-figure-equipment':model.equipment,'data-figure-motion':model.motion??'curl'},
                 h('path',{d:'M20 156 H180',stroke:'currentColor',strokeOpacity:.35,strokeWidth:2}),
+                model.motion==='conventional_deadlift'||model.motion==='rdl'?barbellHinge(model.motion==='rdl'):
+                model.motion==='barbell_ohp'?overheadPress():
                 benchPress?h('g',{'data-figure-barbell-bench':true},
                     h('path',{'data-figure-bench-rack':true,d:'M39 44 V152 H52 M39 64 H50',stroke:'currentColor',strokeOpacity:.65,strokeWidth:3,fill:'none'}),
                     h('path',{'data-figure-flat-bench':true,d:'M46 120 H140 M64 120 V152 M128 120 V152',stroke:'currentColor',strokeWidth:5,strokeLinecap:'round',fill:'none'}),
@@ -601,22 +661,24 @@ function CurlFigure({reference}){
                 cable?h('path',{d:'M'+(hand[0]-5)+' '+hand[1]+' h10',stroke:'currentColor',strokeWidth:4,strokeLinecap:'round'}):
                     h('g',{'data-figure-dumbbell':true,stroke:'currentColor',strokeWidth:3,fill:'none'},h('path',{d:'M'+(hand[0]-10)+' '+hand[1]+' h20'}),h('rect',{x:hand[0]-13,y:hand[1]-7,width:6,height:14,rx:2}),h('rect',{x:hand[0]+7,y:hand[1]-7,width:6,height:14,rx:2})))),
             h('div',{className:'wpb-rewrite-figure-controls'},
-                action('Start position',()=>{pause();setPhase(0);},false,'tonal',{'data-figure-start':true,'aria-pressed':!playing&&phase===0}),
-                action('End position',()=>{pause();setPhase(1);},false,'tonal',{'data-figure-end':true,'aria-pressed':!playing&&phase===1}),
+                action('Start position',()=>{pause();setCycle(0);},false,'tonal',{'data-figure-start':true,'aria-pressed':!playing&&phase===0}),
+                action('End position',()=>{pause();setCycle(.5);},false,'tonal',{'data-figure-end':true,'aria-pressed':!playing&&phase===1}),
                 !reduced&&action(playing?'Pause animation':'Play animation',togglePlayback,false,'tonal',{'data-figure-play':true,'aria-pressed':playing})),
             reduced&&h('p',{role:'status','data-figure-reduced-motion':true},'Reduced motion is enabled. Use the start and end positions.')));
 }
 function ExerciseFormReference({exercise,busy}){
     const reference=exercise.custom?EXERCISES.find(e=>e.id===exercise.referenceId):exercise;
     if(!reference)return null;
+    const illustrated=hasMovementFigure(exercise);
     const pinned=typeof reference.video==='string'&&/^https:\/\//i.test(reference.video);
     const href=pinned?reference.video:'https://www.youtube.com/results?search_query='+encodeURIComponent(reference.name+' proper form');
     return h('div',{'data-exercise-form-reference':reference.id},
-        h('p',{className:'wpb-rewrite-support'},exercise.custom?'Reference movement only; your personal exercise may differ.':'External form resources open only when selected. Internet access is required.'),
+        h('p',{className:'wpb-rewrite-support'},exercise.custom?'Reference movement only; your personal exercise may differ.':
+            illustrated?'The illustration works offline. Form videos require internet access.':'Form videos open only when selected and require internet access.'),
         h(UiAction,{as:'a',variant:'tonal',href,target:'_blank',rel:'noopener noreferrer','data-exercise-form-link':pinned?'direct':'search',
             'aria-label':(pinned?'Watch ':'Find ')+reference.name+' form videos'},
             h(Play,{size:18,'aria-hidden':true}),pinned?'Watch form video':'Find form videos'),
-        !exercise.custom&&CURL_FIGURES[reference.id]&&h(CurlFigure,{key:reference.id,reference}));
+        illustrated&&h(MovementFigure,{key:reference.id,reference}));
 }
 // The nested disclosure owns the lifetime of the form illustration.
 // Closing it destroys playback state and stops animation, even if the
@@ -664,6 +726,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
     const list=libraryCatalog.filter(e=>(!e.archived||['archived_personal','verified','recent','planned'].includes(selectedFilter))&&(part==='all'||(part==='unclassified'?libraryPrimary(e).length===0:libraryPrimary(e).includes(part)))&&
         (equip==='all'||(equip==='bodyweight'?e.flags?.bodyweight===true:(e.equipment??[]).includes(equip)))&&
         (selectedFilter==='all'||selectedFilter==='favorites'&&favoriteIds.has(e.id)||selectedFilter==='personal'&&e.custom&&!e.archived||selectedFilter==='archived_personal'&&e.custom&&e.archived||selectedFilter==='verified'&&trained.has(e.id)||selectedFilter==='recent'&&lastVerified.has(e.id)||selectedFilter==='planned'&&planned.has(e.id)||selectedFilter==='unplanned'&&!planned.has(e.id)||
+            selectedFilter==='illustrated'&&hasMovementFigure(e)||
             selectedFilter==='included'&&!exclusions.includes(e.id)||selectedFilter==='excluded'&&exclusions.includes(e.id))&&
         terms.every(t=>[e.name,e.id,...(e.equipment??[]),...Object.keys(e.muscles??{})].join(' ').toLowerCase().includes(t)))
         .map(e=>({id:e.id,name:e.name,part:part==='all'?(libraryPrimary(e)[0]??'unclassified'):part,
@@ -747,6 +810,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
             h('div',{'data-library-saved-filters':true},
                 h('label',null,'Exercise list',h(UiField,{as:'select',value:selectedFilter,disabled:busy,onChange:e=>setFilter(e.target.value)},
                     h('option',{value:'all'},'All exercises'),
+                    h('option',{value:'illustrated'},'With offline illustrations'),
                     favorites&&h('option',{value:'favorites'},'Favorites'),
                     h('option',{value:'personal'},'Personal exercises'),
                     h('option',{value:'archived_personal'},'Archived personal exercises'),
@@ -756,6 +820,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                     exclusions&&h('option',{value:'excluded'},'Excluded by selected plan'),
                     performance&&h('option',{value:'verified'},'With verified training history'),
                     performance&&h('option',{value:'recent'},'Recently trained (verified)'))),
+                selectedFilter==='illustrated'&&h('p',{className:'wpb-rewrite-support'},'Open an exercise and choose “View movement illustration” to see each position or play the movement offline.'),
                 selectedFilter==='favorites'&&h('p',{className:'wpb-rewrite-support'},'Your saved active favorites. Archived personal exercises remain in their archived list.'),
                 selectedFilter==='recent'&&h('p',{className:'wpb-rewrite-support'},'Latest eligible performed working sets in replayed completed workouts, newest first. Archived records and skipped or ineligible sets are excluded.'),
                 !performance&&onReadPerformance&&action('Load verified exercise history',()=>onReadPerformance(null),busy,'text'),

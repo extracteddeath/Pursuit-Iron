@@ -16,6 +16,18 @@ const navigate=(page,destination)=>page.evaluate(async destination=>{
     await navigateTrainingPage(document,destination);
 },destination);
 const capture=(page,name)=>screenshotDir?page.screenshot({path:resolve(screenshotDir,name+'.png')}):Promise.resolve();
+function assertBarbellFigures(figure){
+    assert.equal(figure.supported,14);
+    for(const key of ['actual','defaultVideo','explicitOptIn','noAutoplay','illustrationFilter',
+        'exactBarbellBench','benchFixedSupport','benchFixedLengths','benchAnimation',
+        'exactBackSquat','squatFixedFoot','squatFixedLengths','squatBarContact','squatAnimation',
+        'exactConventionalDeadlift','exactRomanianDeadlift','exactOverheadPress',
+        'barbellReducedMotion','barbellImmutable','variantNotGuessed','barbellResume'])
+        assert.equal(figure[key],true,'barbell figure '+key);
+    for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn',
+        'staticPose','readOnly','originalLogger','closeStopsPlayback','noReopenAutoplay'])
+        assert.equal(figure.workoutFormEvidence?.[key],true,'workout form '+key);
+}
 // Only standalone fixture documents use this helper. Installed startup
 // continues to own its real root, theme and motion lifecycle.
 const prepareStandaloneFixture=page=>page.evaluate(async()=>{
@@ -78,8 +90,7 @@ try{
                 const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');
                 return runFreestyleBrowserPilot({kind:'barbell-figures',date:'2026-12-11',weekIndex:0});
             });
-            for(const key of ["actual","defaultVideo","explicitOptIn","noAutoplay","exactBarbellBench","benchFixedSupport","benchFixedLengths","benchAnimation","exactBackSquat","squatFixedFoot","squatFixedLengths","squatBarContact","squatAnimation","barbellReducedMotion","barbellImmutable","variantNotGuessed"])assert.equal(evidence[key],true,key);
-            for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn','staticPose','readOnly','originalLogger','closeStopsPlayback','noReopenAutoplay'])assert.equal(evidence.workoutFormEvidence?.[key],true,key);
+            assertBarbellFigures(evidence);
             assert.equal(evidence.actualWorkoutCompletion,true);
             console.log('M3E_WORKOUT_FORM_REFERENCE',JSON.stringify(evidence.workoutFormEvidence));
             console.log('M3E_BARBELL_EXERCISE_ILLUSTRATION',JSON.stringify(evidence));
@@ -248,8 +259,9 @@ try{
             assert.equal(empty.workingSets,2);
             const figure=result.figureEvidence;
             for(const field of ['actual','exactDumbbell','exactCable','defaultVideo','explicitOptIn','staticPoses','animated','pause','unsupportedNotGuessed','readOnly','reducedMotion','visibilityEvent','noAutoplay'])assert.equal(figure?.[field],true,'figure '+field);
-            assert.equal(figure.hideReopen,true);assert.equal(figure.supported,11);for(const key of ["exactBarbellBench","benchFixedSupport","benchFixedLengths","benchAnimation","exactBackSquat","squatFixedFoot","squatFixedLengths","squatBarContact","squatAnimation","barbellReducedMotion","barbellImmutable","variantNotGuessed"])assert.equal(figure[key],true,'barbell figure '+key);for(const field of ['exactPullup','pullupFixedGrip','pullupAnimation','exactCalfRaise','calfFixedToe','calfAnimation','newReducedMotion','newImmutable'])assert.equal(figure[field],true,'new figure '+field);for(const field of ['exactHipHinge','hipHingeAnimation','exactFloorPress','floorPressAnimation','compoundReducedMotion','compoundImmutable'])assert.equal(figure[field],true,'compound figure '+field);assert.equal(figure.exactCableTriceps,true);assert.equal(figure.pushdownAnimation,true);assert.equal(figure.exactCableLateralRaise,true);assert.equal(figure.cableLateralAnimation,true);assert.equal(figure.exactLateralRaise,true);assert.equal(figure.lateralAnimation,true);
-            for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn','staticPose','readOnly','originalLogger','closeStopsPlayback','noReopenAutoplay'])assert.equal(figure.workoutFormEvidence?.[key],true,key);
+            assert.equal(figure.hideReopen,true);
+            assertBarbellFigures(figure);
+            for(const field of ['exactPullup','pullupFixedGrip','pullupAnimation','exactCalfRaise','calfFixedToe','calfAnimation','newReducedMotion','newImmutable'])assert.equal(figure[field],true,'new figure '+field);for(const field of ['exactHipHinge','hipHingeAnimation','exactFloorPress','floorPressAnimation','compoundReducedMotion','compoundImmutable'])assert.equal(figure[field],true,'compound figure '+field);assert.equal(figure.exactCableTriceps,true);assert.equal(figure.pushdownAnimation,true);assert.equal(figure.exactCableLateralRaise,true);assert.equal(figure.cableLateralAnimation,true);assert.equal(figure.exactLateralRaise,true);assert.equal(figure.lateralAnimation,true);
             console.log('M3E_WORKOUT_FORM_REFERENCE',JSON.stringify(figure.workoutFormEvidence));
             const progression=result.progressionEvidence;
             for(const field of ['actual','exactScope','verifiedReceipts','supplementalExcluded','conservativeReps','largeJumpAvoided','tamperedRefused','missingConsentRefused','cancel','ordinaryReuse','issued','coldReplay','completion','immutableRoutine','immutableActuals'])assert.equal(progression?.[field],true,'progression '+field);
@@ -1198,6 +1210,21 @@ try{
                     assert.equal(boot.offline,true);assert.equal(boot.controlled,true);
                     assert.ok(boot.modules.some(p=>p.endsWith('/rewrite-engine/browser-training-entry.mjs'))&&!boot.modules.some(p=>p.endsWith('/modules/App.js')),'cold cached shell uses exclusive rewritten authority');
                     assert.deepEqual(await snapshot(),offlineBefore,'offline cold startup preserves exact migrated workspace');
+                    await navigate(page,'Exercises');
+                    const listFilter='[data-library-saved-filters] select:not(:disabled)';
+                    await visible(listFilter);
+                    await page.select(listFilter,'illustrated');
+                    await page.waitForFunction(()=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===14);
+                    await page.click('[data-exercise-id="conventional_deadlift"]');
+                    await visible('[data-exercise-illustration="conventional_deadlift"]');
+                    await page.click('[data-figure-toggle]');
+                    await visible('[data-figure-motion="conventional_deadlift"][data-figure-phase="0.000"]');
+                    await page.click('[data-figure-end]');
+                    await visible('[data-figure-motion="conventional_deadlift"][data-figure-phase="1.000"]');
+                    await page.$eval('[data-figure-motion]',svg=>svg.scrollIntoView({block:'center',behavior:'instant'}));
+                    await capture(page,route+'-offline-conventional-deadlift');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline exercise illustration preserves exact workspace');
+                    console.log('M3E_OFFLINE_EXERCISE_ILLUSTRATION',JSON.stringify({workerControlled:true,chromiumOffline:true,illustrated:14,staticPoses:true,immutable:true}));
                     await navigate(page,'Program');
                     await visible('[data-gallery-open]');
                     await page.$eval('[data-gallery-open]',el=>el.click());

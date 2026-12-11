@@ -5618,15 +5618,20 @@ export async function runBrowserAutoCoachPilot(){
     // Wrapping may vary by font, but every word must be part of the allowlist.
     const prepareSummary=(recap,title,lines,disclosure)=>{
         const drawn=[],originalFill=CanvasRenderingContext2D.prototype.fillText;
+        let inside=true;
         try{
-            CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+            CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
                 drawn.push(String(text));
-                return originalFill.call(this,text,...args);
+                const m=this.measureText(text);
+                inside&&=x-m.actualBoundingBoxLeft>=0&&x+m.actualBoundingBoxRight<=this.canvas.width&&
+                    y-m.actualBoundingBoxAscent>=0&&y+m.actualBoundingBoxDescent<=this.canvas.height;
+                return originalFill.call(this,text,x,y,...args);
             };
             recap.querySelector('[data-recap-prepare]').click();
         }finally{CanvasRenderingContext2D.prototype.fillText=originalFill;}
         const allowed=['PURSUIT IRON',title,'Activity summary',...lines,disclosure];
         check(drawn.join(' ')===allowed.join(' '),title+' PNG contains only the approved summary text');
+        check(inside,title+' summary text stays inside the PNG');
     };
     const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
     let store,controller;
@@ -6307,7 +6312,8 @@ export async function runBrowserAutoCoachPilot(){
                         const compact=await wait(()=>recap.querySelector('[data-recap-download]'),'actual summary PNG');
                         check(compact.download==='pursuit-iron-workout-recap-summary.png'&&compact.href!==image.href,'distinct workout summary download');
                         const compactBlob=await(await fetch(compact.href)).blob(),compactBitmap=await createImageBitmap(compactBlob);
-                        check(compactBlob.type==='image/png'&&compactBitmap.width===1080,'summary is actual PNG');compactBitmap.close();
+                        check(compactBlob.type==='image/png'&&compactBitmap.width===1080&&compactBitmap.height>=1080,'summary is actual PNG');compactBitmap.close();
+                        await window.captureRecapFixture?.('workout',image.href,compact.href);
                         recap.querySelector('[data-recap-summary-only]').click();
                         await wait(()=>recap.querySelector('[data-recap-mode="detailed"]')&&!recap.querySelector('[data-recap-ready]'),'return to detailed invalidates summary image');
                         check(recap.querySelector('[data-recap-preview]').textContent===original,'detailed preview retained exactly');
@@ -6616,7 +6622,8 @@ export async function runBrowserAutoCoachPilot(){
                         'Working sets only. Dates, loads, exercise names and records are hidden.');
                     const compact=await wait(()=>weeklyRecap.querySelector('[data-recap-download]'),'weekly summary prepared');
                     const compactBlob=await(await fetch(compact.href)).blob(),compactBitmap=await createImageBitmap(compactBlob);
-                    check(compactBlob.type==='image/png'&&compactBitmap.width===1080&&compact.download==='pursuit-iron-weekly-recap-summary.png'&&compact.href!==recapDownload.href,'actual distinct private weekly image');compactBitmap.close();
+                    check(compactBlob.type==='image/png'&&compactBitmap.width===1080&&compactBitmap.height>=1080&&compact.download==='pursuit-iron-weekly-recap-summary.png'&&compact.href!==recapDownload.href,'actual distinct private weekly image');compactBitmap.close();
+                    await window.captureRecapFixture?.('weekly',recapDownload.href,compact.href);
                     check(shares.length===0,'no automatic native sharing');
                     const shareButton=await wait(()=>weeklyRecap.querySelector('[data-recap-share]:not(:disabled)'),'supported share action');
                     shareButton.click();shareButton.click();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile,mkdir} from 'node:fs/promises';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
@@ -2494,6 +2494,16 @@ try{
             return true;
         });
         if(screenshotDir)await page.exposeFunction('captureVerifiedOverview',name=>capture(page,name).then(()=>true));
+        // Retain the original PNG bytes from this isolated Auto Coach fixture
+        // alongside the screenshots, so both export modes can be inspected.
+        if(screenshotDir)await page.exposeFunction('captureRecapFixture',async(kind,full,summary)=>{
+            assert.ok(kind==='workout'||kind==='weekly');
+            for(const [mode,url] of [['detailed',full],['summary',summary]]){
+                const prefix='data:image/png;base64,';
+                assert.ok(url.startsWith(prefix));
+                await writeFile(resolve(screenshotDir,kind+'-recap-'+mode+'.png'),Buffer.from(url.slice(prefix.length),'base64'));
+            }
+        });
         const featureMarkers=new Map();
         page.on('console',message=>{
             const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE) (.+)$/.exec(line);

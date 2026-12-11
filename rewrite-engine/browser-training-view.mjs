@@ -1675,36 +1675,73 @@ function RecapImage({kind,title,subtitle,lines,disclosure,summaryLines,summaryDi
         try{
             const C=THEMES[readPresentationTheme()].palette,canvas=document.createElement('canvas');
             const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable');
-            const W=1080,pad=100,inner=W-2*pad;
-            const wrap=(value,size,weight=500)=>{
+            const W=1080,pad=88,inner=W-2*pad;
+            const block=(value,size,weight,color,width=inner)=>{
                 ctx.font=weight+' '+size+'px sans-serif';
                 const rows=[];let line='';
                 for(const word of String(value).split(/\s+/)){
                     const next=line?line+' '+word:word;
-                    if(ctx.measureText(next).width<=inner){line=next;continue;}
+                    if(ctx.measureText(next).width<=width){line=next;continue;}
                     if(line)rows.push(line);line='';
                     let part='';
                     for(const char of word){
-                        if(ctx.measureText(part+char).width>inner&&part){rows.push(part);part='';}
+                        if(ctx.measureText(part+char).width>width&&part){rows.push(part);part='';}
                         part+=char;
                     }
                     line=part;
                 }
-                if(line)rows.push(line);return rows;
+                if(line)rows.push(line);
+                const step=Math.ceil(size*1.32);
+                return {rows,font:ctx.font,color,step,height:step*rows.length};
             };
-            const blocks=[{value:'PURSUIT IRON',size:30,weight:800,color:C.accentInk??C.accent,gap:30},
-                {value:title,size:62,weight:800,color:C.text,gap:24},
-                {value:previewSubtitle,size:32,weight:500,color:C.muted,gap:45},
-                ...previewLines.map(value=>({value,size:38,weight:650,color:C.text,gap:22})),
-                {value:previewDisclosure,size:27,weight:500,color:C.muted,gap:16}]
-                .map(b=>({...b,wrapped:wrap(b.value,b.size,b.weight)}));
-            const H=Math.max(900,200+blocks.reduce((n,b)=>n+b.wrapped.length*Math.ceil(b.size*1.35)+b.gap,0));
+            // Style only the selected preview. The weekly projection starts
+            // with workout count and set totals, the workout with set totals.
+            const headline=block(title,76,800,C.text),subhead=block(previewSubtitle,36,500,C.muted);
+            const count=kind==='weekly-recap'?2:1;
+            const totals=previewLines.slice(0,count).map((line,i)=>{
+                // Keep values and labels together when totals gain digits.
+                const weight=i?600:800,width=inner-80;
+                let size=i?48:72;
+                ctx.font=weight+' '+size+'px sans-serif';
+                size=Math.max(40,Math.min(size,Math.floor(size*width/ctx.measureText(line).width)));
+                return block(line,size,weight,C.accentText,width);
+            });
+            const details=previewLines.slice(count).map(line=>block(line,38,600,C.text));
+            const foot=block(previewDisclosure,30,500,C.muted);
+            const panelHeight=totals.reduce((h,b)=>h+b.height,96);
+            const panelTop=220+headline.height+subhead.height;
+            const contentBottom=panelTop+panelHeight+details.reduce((h,b)=>h+32+b.height,0);
+            const H=Math.max(W,contentBottom+80+foot.height+pad);
             if(H>8192)throw Error('Image too tall');
             canvas.width=W;canvas.height=H;ctx.fillStyle=C.bg;ctx.fillRect(0,0,W,H);
-            ctx.fillStyle=C.card;ctx.fillRect(48,48,W-96,H-96);ctx.fillStyle=C.accent;ctx.fillRect(48,48,W-96,14);
-            ctx.textBaseline='top';let y=100;
-            for(const b of blocks){ctx.font=b.weight+' '+b.size+'px sans-serif';ctx.fillStyle=b.color??C.text;
-                for(const line of b.wrapped){ctx.fillText(line,pad,y);y+=Math.ceil(b.size*1.35);}y+=b.gap;}
+            const surface=(x,y,w,h,r,color)=>{
+                ctx.fillStyle=color;
+                if(!ctx.roundRect){ctx.fillRect(x,y,w,h);return;}
+                ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
+            };
+            const draw=(b,y,x=pad)=>{
+                ctx.font=b.font;ctx.fillStyle=b.color;
+                for(const line of b.rows){ctx.fillText(line,x,y);y+=b.step;}
+                return y;
+            };
+            surface(32,32,W-64,H-64,52,C.card);
+            ctx.textBaseline='top';
+            const ink=C.accentInk??C.accent;
+            // Barbell mark beside the wordmark, independent of training data.
+            surface(pad,104,84,8,4,ink);
+            for(const x of [8,64])surface(pad+x,92,12,32,6,ink);
+            for(const x of [24,48])surface(pad+x,82,12,52,6,ink);
+            draw(block('PURSUIT IRON',32,800,ink),90,pad+108);
+            draw(subhead,draw(headline,168)+4);
+            const footTop=H-pad-foot.height;
+            const extra=footTop-80-contentBottom;
+            surface(pad,panelTop,inner,panelHeight+extra,36,C.accent);
+            let y=panelTop+48+extra/2;
+            for(const b of totals)y=draw(b,y,pad+40);
+            y=panelTop+panelHeight+extra;
+            for(const b of details)y=draw(b,y+32);
+            ctx.fillStyle=C.border;ctx.fillRect(pad,footTop-40,inner,3);
+            draw(foot,footTop);
             const url=canvas.toDataURL('image/png');if(!url.startsWith('data:image/png;base64,'))throw Error('PNG unavailable');
             setPrepared({signature,url});
         }catch{setNotice('Could not prepare the image. No training data was changed.');}

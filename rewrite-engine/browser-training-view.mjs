@@ -3084,7 +3084,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
                         clearVerification();resetReview();setBackup('');setRestorePassword('');setSafetyPassword('');setExported(null);onRestored();
                     }else if(result.reason!=='RESTORE_PERSISTENCE_RESULT_UNKNOWN')resetReview();
                 }),locked||!safetyExact||!saved,'primary'),
-                action('Cancel restore review',()=>{clearVerification();resetReview();setRestorePassword('');setSafetyPassword('');},busy)))));
+                action('Cancel restore review',()=>run(()=>session.cancelRestore(),result=>{if(result.status==='workspace_restore_cancelled'){clearVerification();resetReview();setRestorePassword('');setSafetyPassword('');}}),busy)))));
 }
 function WorkoutAdvicePanel({review,busy,onAccept,onClose}){
     return h('div',{'data-workout-advice':true},

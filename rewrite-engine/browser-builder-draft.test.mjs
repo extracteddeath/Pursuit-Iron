@@ -500,11 +500,9 @@ test('Bodyweight and Bands candidate is either exactly audited or explicitly wit
 test('Bodyweight and Bands physical setup requires independently audited floor and band movements',async()=>{
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     const {planAutomaticCycle}=await import('./automatic-intent.mjs');
-    const {catalogExerciseEligible}=await import('./catalog-contract.mjs');
-    const floor=new Set(['pushup','pike-pushup','diamond-pushup','bw-squat','bw-lunge','bw-calf','serratus-pushup','bodyweight_crunch','bodyweight-reverse-nordic','prone-rear-delt-raise','bodyweight-doorway-row','doorway-biceps-curl']);
-    const band=new Set(['band-curl','banded-tib-raise','band-ulnar-dev','lateral-walk','band-leg-curl','spanish-squat','band-pulldown','rear-band-pull-apart','band-good-morning','band-hip-thrust','band-adduction','band-abduction','bands-face-pull','bands-squat','bands-tricep-ext','bands-chest-press','band_lateral_raise']);
-    const usable=ex=>floor.has(ex.id)?ex.flags.bodyweight===true&&ex.equipment.every(k=>k==='bodyweight'):band.has(ex.id)&&ex.flags.bodyweight===false&&ex.equipment.every(k=>k==='bands');
-    const excludedExerciseIds=EXERCISES.filter(ex=>catalogExerciseEligible(ex,new Set(['bands']),true,new Set())&&!usable(ex)).map(ex=>ex.id).sort();
+    const {bodyweightBandsMovementMode,bodyweightBandsStarterAudit}=await import('./bodyweight-bands-starter.mjs');
+    const audit=bodyweightBandsStarterAudit(EXERCISES);assert.ok(audit);
+    const {excludedExerciseIds}=audit,usable=ex=>!!bodyweightBandsMovementMode(ex);
     const q={...choices,name:'Bodyweight & Bands',operation:'create_program',goal:'manual',
         experience:'novice',volumeApproach:'balanced',split:'full_body',count:3,minutes:90,barbellCap:0,
         automaticPairing:'none',strengthStyle:'top_backoff',equipment:['bands'],musclePriorities:{},allowBodyweight:true,
@@ -534,11 +532,12 @@ test('Bodyweight and Bands physical setup requires independently audited floor a
         assert.ok(w.audit.days.every(d=>d.seconds<=5400));
         assert.equal(w.audit.workingSets,roster.reduce((n,e)=>n+e.sets,0));
     }
-    const usesBodyweight=[...selected].some(id=>floor.has(id)),usesBands=[...selected].some(id=>band.has(id));
-    if(!usesBodyweight||!usesBands){
-        console.log('BODYWEIGHT_BANDS_PHYSICAL_WITHHELD',JSON.stringify({actualConstruction:true,reason:'MIXED_BODYWEIGHT_BAND_INTENT_NOT_REALIZED',usesBodyweight,usesBands,excludedExerciseIds,immutableChoices:true}));return;
+    const usesBodyweight=[...selected].some(id=>bodyweightBandsMovementMode(lookup.get(id))==='bodyweight'),usesBands=[...selected].some(id=>bodyweightBandsMovementMode(lookup.get(id))==='external_load');
+    if(!audit.floorBridgeAvailable||!selected.has('bodyweight-floor-glute-bridge')||!usesBodyweight||!usesBands){
+        console.log('BODYWEIGHT_BANDS_PHYSICAL_WITHHELD',JSON.stringify({actualConstruction:true,reason:'AUDITED_FLOOR_BRIDGE_OR_MIXED_INTENT_NOT_REALIZED',usesBodyweight,usesBands,excludedExerciseIds,immutableChoices:true}));return;
     }
-    console.log('BODYWEIGHT_BANDS_PHYSICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactPhysicalSetup:true,usesBodyweight,usesBands,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:12,weeklySets:weeks.map(w=>w.audit.workingSets),exerciseIds:[...selected],excludedExerciseIds,maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
+    assert.ok(audit.setupDisclosure.includes('secure band anchor')&&audit.setupDisclosure.includes('load-bearing doorway')&&audit.setupDisclosure.includes('nominal resistance'));
+    console.log('BODYWEIGHT_BANDS_PHYSICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactPhysicalSetup:true,usesBodyweight,usesBands,productiveSets:true,timeCap:true,immutableChoices:true,floorBridgeAvailable:true,setupDisclosure:audit.setupDisclosure,weeks:4,sessions:12,weeklySets:weeks.map(w=>w.audit.workingSets),exerciseIds:[...selected],excludedExerciseIds,maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
 });
 
 // Separate feasibility experiment: never activate a gallery mapping from this
@@ -556,11 +555,9 @@ test('Bodyweight and Bands physical setup candidate with isolated floor glute br
     assert.ok(!originalCatalog.some(e=>e.id===floorBridge.id));
     const EXERCISES=[...originalCatalog,floorBridge];
     const {planAutomaticCycle}=await import('./automatic-intent.mjs');
-    const {catalogExerciseEligible}=await import('./catalog-contract.mjs');
-    const floor=new Set(['pushup','pike-pushup','diamond-pushup','bw-squat','bw-lunge','bw-calf','serratus-pushup','bodyweight_crunch','bodyweight-reverse-nordic','prone-rear-delt-raise','bodyweight-doorway-row','doorway-biceps-curl','bodyweight-floor-glute-bridge']);
-    const band=new Set(['band-curl','banded-tib-raise','band-ulnar-dev','lateral-walk','band-leg-curl','spanish-squat','band-pulldown','rear-band-pull-apart','band-good-morning','band-hip-thrust','band-adduction','band-abduction','bands-face-pull','bands-squat','bands-tricep-ext','bands-chest-press','band_lateral_raise']);
-    const usable=ex=>floor.has(ex.id)?ex.flags.bodyweight===true&&ex.equipment.every(k=>k==='bodyweight'):band.has(ex.id)&&ex.flags.bodyweight===false&&ex.equipment.every(k=>k==='bands');
-    const excludedExerciseIds=EXERCISES.filter(ex=>catalogExerciseEligible(ex,new Set(['bands']),true,new Set())&&!usable(ex)).map(ex=>ex.id).sort();
+    const {bodyweightBandsMovementMode,bodyweightBandsStarterAudit}=await import('./bodyweight-bands-starter.mjs');
+    const audit=bodyweightBandsStarterAudit(EXERCISES);assert.ok(audit?.floorBridgeAvailable);
+    const {excludedExerciseIds}=audit,usable=ex=>!!bodyweightBandsMovementMode(ex);
     const q={...choices,name:'Bodyweight & Bands',operation:'create_program',goal:'manual',
         experience:'novice',volumeApproach:'balanced',split:'full_body',count:3,minutes:90,barbellCap:0,
         automaticPairing:'none',strengthStyle:'top_backoff',equipment:['bands'],musclePriorities:{},allowBodyweight:true,

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {floorGluteBridgeDefinition} from './catalog-revision.mjs';
-import {catalogExerciseEligible} from './catalog-contract.mjs';
+import {bodyweightBandsMovementMode,bodyweightBandsStarterAudit} from './bodyweight-bands-starter.mjs';
 import {normalizeBuilderChoices} from './browser-builder-choices.mjs';
 import {reviewPlanOperation,applyPlanOperation,restoreSavedConstruction,fingerprint} from './plan-operations.mjs';
 import {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
@@ -16,11 +16,11 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
     const def=floorGluteBridgeDefinition();
     assert.deepEqual(EXERCISES.at(-1),def,'actual imported canonical catalog must contain the exact proposed suffix');
     const canonical=await fingerprint(EXERCISES);
-    const floor=new Set(['pushup','pike-pushup','diamond-pushup','bw-squat','bw-lunge','bw-calf','serratus-pushup','bodyweight_crunch','bodyweight-reverse-nordic','prone-rear-delt-raise','bodyweight-doorway-row','doorway-biceps-curl',def.id]);
-    const band=new Set(['band-curl','banded-tib-raise','band-ulnar-dev','lateral-walk','band-leg-curl','spanish-squat','band-pulldown','rear-band-pull-apart','band-good-morning','band-hip-thrust','band-adduction','band-abduction','bands-face-pull','bands-squat','bands-tricep-ext','bands-chest-press','band_lateral_raise']);
-    const usable=ex=>floor.has(ex.id)?ex.flags.bodyweight===true&&ex.equipment.every(k=>k==='bodyweight'):
-        band.has(ex.id)&&ex.flags.bodyweight===false&&ex.equipment.every(k=>k==='bands');
-    const excludedExerciseIds=EXERCISES.filter(ex=>catalogExerciseEligible(ex,new Set(['bands']),true,new Set())&&!usable(ex)).map(ex=>ex.id).sort();
+    const audit=bodyweightBandsStarterAudit(EXERCISES);assert.ok(audit?.floorBridgeAvailable);
+    const defsById=new Map(EXERCISES.map(e=>[e.id,e])),usable=ex=>!!bodyweightBandsMovementMode(ex);
+    const floor={has:id=>bodyweightBandsMovementMode(defsById.get(id))==='bodyweight'};
+    const band={has:id=>bodyweightBandsMovementMode(defsById.get(id))==='external_load'};
+    const {excludedExerciseIds}=audit;
     const q={name:'Bodyweight & Bands',operation:'create_program',goal:'manual',experience:'novice',volumeApproach:'balanced',
         split:'full_body',count:3,minutes:90,barbellCap:0,automaticPairing:'none',strengthStyle:'top_backoff',
         equipment:['bands'],musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:false,allowSupersets:false,

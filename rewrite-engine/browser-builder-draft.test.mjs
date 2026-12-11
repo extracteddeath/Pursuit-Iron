@@ -409,3 +409,41 @@ test('screen requires exact separate consent for reviewed native wave accessory 
     assert.equal(started,1);
     console.log('NATIVE_WAVE_RESTORATION_CONSENT',JSON.stringify({missingRefused:true,wrongRefused:true,exactAccepted:true,oneStart:true}));
 });
+
+// Probe the four-day power/hypertrophy topology before enabling a gallery
+// mapping. This is a newly authored candidate, never execution of a PI seed.
+test('PHUL gallery candidate requires four audited mixed-phase weeks and exact early strength anchors',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const q={...choices,name:'PHUL — power & hypertrophy',operation:'create_program',goal:'manual',experience:'intermediate',volumeApproach:'balanced',
+        split:'upper_lower',count:4,minutes:90,barbellCap:2,automaticPairing:'none',strengthStyle:'top_backoff',
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,
+        excludedExerciseIds:[],phases:[{phase:'mixed_accumulation',weeks:4}],
+        anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
+            {dayId:'d1',exerciseId:'barbell_row',sets:3,role:'secondary_strength'},
+            {dayId:'d2',exerciseId:'back_squat',sets:3,role:'primary_strength'},
+            {dayId:'d2',exerciseId:'rdl',sets:3,role:'secondary_strength'}]};
+    const before=structuredClone(q),n=normalizeBuilderChoices(q);
+    assert.equal(n.status,'builder_ready');
+    assert.deepEqual(n.input.days.map(d=>[d.id,d.intent]),[['d1','upper'],['d2','lower'],['d3','upper'],['d4','lower']]);
+    assert.deepEqual(n.input.phases[0].anchors,q.anchors);
+    const result=planAutomaticCycle({...n.input,catalog:EXERCISES});
+    assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify(result).slice(0,12000));
+    const weeks=result.proposal.weeks;
+    assert.equal(weeks.length,4);
+    for(const w of weeks){
+        assert.equal(w.phase,'mixed_accumulation');
+        assert.equal(w.audit.status,'pass');
+        assert.equal(w.sessions.length,4);
+        assert.deepEqual(w.sessions.map(d=>d.dayId),['d1','d2','d3','d4']);
+        assert.deepEqual(w.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.role.endsWith('_strength')).map(e=>({dayId:d.dayId,exerciseId:e.exerciseId,sets:e.sets,role:e.prescription.role}))).sort((a,b)=>(a.dayId+a.exerciseId).localeCompare(b.dayId+b.exerciseId)),
+            [...q.anchors].sort((a,b)=>(a.dayId+a.exerciseId).localeCompare(b.dayId+b.exerciseId)));
+        assert.ok(w.sessions.slice(2).every(d=>d.exercises.length&&d.exercises.every(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.prescription.role))));
+        assert.ok(w.sessions.every(d=>d.exercises.every(e=>e.sets>=2&&EXERCISES.some(x=>x.id===e.exerciseId&&!x.flags.bodyweight))));
+        assert.ok(w.audit.days.every(d=>d.seconds<=5400));
+        assert.equal(w.audit.workingSets,w.sessions.flatMap(d=>d.exercises).reduce((n,e)=>n+e.sets,0));
+    }
+    assert.deepEqual(q,before);
+    console.log('PHUL_GALLERY_CANONICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:16,weeklySets:weeks.map(w=>w.audit.workingSets),maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
+});

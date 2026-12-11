@@ -17,6 +17,8 @@ const OPTIONAL=['traps','forearms','adductors','abductors','neck','lower_back'];
 const MUSCLES=new Set([...CORE,...OPTIONAL]);
 const INTENT={
     upper:['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','traps','forearms','neck'],
+    chest_back:['chest','back','traps'],
+    shoulders_arms:['side_delts','rear_delts','front_delts','biceps','triceps','forearms','neck'],
     lower:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back'],
     push:['chest','side_delts','front_delts','triceps'],
     pull:['back','rear_delts','biceps','traps','forearms'],
@@ -121,6 +123,7 @@ function splitMatches(split,intents){
     switch(split){
         case 'ulppl':return seq==='upper,lower,push,pull,legs';
         case 'pplul':return seq==='push,pull,legs,upper,lower';
+        case 'arnold':return seq==='chest_back,shoulders_arms,legs,chest_back,shoulders_arms,legs';
         case 'full_body':return intents.every(i=>i==='full');
         case 'upper_lower':return intents.every((i,n)=>i===(n%2?'lower':'upper'));
         case 'ppl':return intents.every((i,n)=>i===['push','pull','legs'][n%3]);

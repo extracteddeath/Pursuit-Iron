@@ -81,7 +81,10 @@ const section=(title,children,sectionKey)=>h(UiCard,{as:'section',className:'wpb
 // Presentation of controller-owned prescriptions; no legacy calculation or inferred loads.
 const exerciseName=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
 const planExerciseName=(plan,id)=>plan?.customCatalogSnapshots?.find(s=>s.entry.id===id)?.entry.name??exerciseName(id);
-const sessionName=session=>session?.label&&session.label!==session.dayId?session.label:(session?.intent?label(session.intent):'Training session');
+const sessionIntentName=intent=>({chest_back:'Chest + Back',shoulders_arms:'Shoulders + Arms'}[intent]??label(intent));
+const sessionName=session=>session?.label&&session.label!==session.dayId?session.label:(session?.intent?sessionIntentName(session.intent):'Training session');
+const reviewedSessionName=session=>session?.label&&session.label!==session.dayId?session.label:
+    session?.intent?(/^d[1-6]$/.test(session.dayId)?'Day '+session.dayId.slice(1)+' · ':'')+sessionIntentName(session.intent):label(session?.dayId);
 function sessionOutline(session,plan=null){
     return h('ul',{className:'wpb-home-outline-list'},session.exercises.map(e=>h('li',{key:e.slotId,className:'wpb-m3-outline-row'},
         h('span',null,planExerciseName(plan,e.exerciseId)),h('strong',null,e.sets+'×'+(e.prescription?.reps?.join('–')??'reviewed')))));
@@ -810,7 +813,7 @@ function GamePlan({view}){
     const week=view.plan.weeks.find(w=>w.id===next.weekId);
     const estimate=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
     return section("Today's Game Plan",h('div',{'data-game-plan':true},
-        h('p',null,phaseTitle(next.phase)+' · '+label(next.session.intent??next.session.dayId)+' · Week '+next.absoluteWeek),
+        h('p',null,phaseTitle(next.phase)+' · '+(next.session.intent?sessionIntentName(next.session.intent):label(next.session.dayId))+' · Week '+next.absoluteWeek),
         h('p',{className:'wpb-rewrite-support'},phasePurpose(next.phase)),
         h('p',{'data-game-plan-working-sets':sets},sets+' working sets · '+exercises.length+' prescribed exercises'),
         !active&&Number.isFinite(estimate)&&h('p',null,'Planned estimate: '+Math.ceil(estimate/60)+' min; actual duration varies with setup and rest.'),
@@ -1148,8 +1151,8 @@ function ReviewedWeekRoster({week,plan}){
     if(!week)return null;
     return h('details',{'data-reviewed-week':week.absoluteWeek},
         h('summary',null,label(week.phase)+' · View workouts'),
-        week.sessions.map(s=>h('div',{key:s.dayId,'data-reviewed-day':s.dayId},
-            h('h4',null,s.label??label(s.dayId)),
+        week.sessions.map(s=>h('div',{key:s.dayId,'data-reviewed-day':s.dayId,...(s.intent?{'data-reviewed-day-intent':s.intent}:{})},
+            h('h4',null,reviewedSessionName(s)),
             week.audit?.status==='pass'&&Number.isFinite(week.audit.days?.find(d=>d.dayId===s.dayId)?.seconds)&&
                 h('p',{'data-reviewed-session-minutes':true,className:'wpb-rewrite-support'},'Audited estimate: '+(week.audit.days.find(d=>d.dayId===s.dayId).seconds/60).toLocaleString(undefined,{maximumFractionDigits:1})+' min'),
             h('ul',{'data-reviewed-prescriptions':true},s.exercises.map(e=>{

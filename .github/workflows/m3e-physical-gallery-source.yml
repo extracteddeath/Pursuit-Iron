@@ -40,6 +40,7 @@ jobs:
           grep -E 'M3E_TWO_DAY_DUMBBELL_DURABLE_CONSTRUCTION' two-day-dumbbell-source.log
           grep -E 'M3E_TWO_DAY_DUMBBELL_SCHEDULED_EXECUTION' two-day-dumbbell-source.log
           grep -E 'M3E_TWO_DAY_DUMBBELL_SHARED_PHYSICAL_AUDIT' two-day-dumbbell-source.log
+          grep -E 'M3E_TWO_DAY_DUMBBELL_FULL_CYCLE' two-day-dumbbell-source.log
           node --test rewrite-engine/arnold-split-rehearsal.test.mjs | tee arnold-split-source.log
           grep -E 'ARNOLD_SIX_DAY_TOPOLOGY_AUDIT' arnold-split-source.log
           grep -E 'ARNOLD_SIX_DAY_CANONICAL_CANDIDATE' arnold-split-source.log

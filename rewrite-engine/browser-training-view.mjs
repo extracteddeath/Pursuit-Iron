@@ -812,6 +812,9 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
         review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+label(review.reason)),
         review?.referenceId&&h('p',null,'The review references a recorded performance exposure.'),
+        review?.positionDecisions?.length>0&&h('ul',{'data-position-decisions':true},review.positionDecisions.map(d=>h('li',{key:d.position,'data-position-decision':d.position,'data-position-reason':d.reason},
+            'Set '+d.position+' · '+({EQUIPMENT_MAXIMUM_REACHED:'No heavier weight registered; hold the verified load.',POSITION_EARNED_REP:'Earned another rep at the verified load.',HOLD_VERIFIED_POSITION:'Hold the verified position.',POSITION_EARNED_INCREMENT:'Earned an available weight increase.',EXPLICIT_POSITION_CALIBRATION:'Explicit starting load for this set.',VERIFIED_POSITION_HARD_MISS:'Verified hard miss; review the lower available weight.'}[d.reason]??label(d.reason)),
+            d.observedLoad!==undefined&&h('span',null,' Previous: '+d.observedLoad+' '+exercise.unit+' × '+d.observedReps+(d.observedRir===null?'':' @ '+d.observedRir+' RIR'))))),
         !review&&h('p',null,'These targets come from the saved workout issuance. The original load-review decision is not retained in this view.'),
         method&&h('p',null,'Progression: '+label(method)),
         exercise.legacyAdvancedIssuance&&h('p',null,'Reviewed legacy progression. Calibration is an issued target, not a strength estimate or historical result.'),
@@ -6105,7 +6108,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 return h('div',{key:JSON.stringify([b.slotId,current?.gymId,current?.equipmentInstanceId,current?.attachmentId,prior?.workoutId]),
                     'data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status,
                     'data-start-equipment-gym':current?.gymId,'data-start-equipment-instance':current?.equipmentInstanceId,'data-start-equipment-attachment':current?.attachmentId},
-                    h('h3',null,label(b.exerciseId)),
+                    h('h3',null,exerciseName(b.exerciseId)),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
                         h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyRepRangeException&&
@@ -6162,7 +6165,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,
                 review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)})),
             preview.rows.map(row=>h('p',{key:row.id,'data-preview-row':row.id},
-                label(row.identity.exerciseId)+' · '+target(row.target)+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''))),
+                exerciseName(row.identity.exerciseId)+' · '+target(row.target)+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''))),
             preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
             })}):preview.request.peakEvent?h(PeakStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{

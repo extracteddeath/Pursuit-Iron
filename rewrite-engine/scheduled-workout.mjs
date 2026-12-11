@@ -1138,6 +1138,10 @@ function startWorkout(workspace,request,shadow){
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
+            // The positional authority already evaluated each exact set.
+            // Expose its decisions without reinterpreting or transferring load.
+            ...(reviewed.reason==='POSITIONAL_DOUBLE_PROGRESSION'&&Array.isArray(reviewed.evidence)&&reviewed.evidence.length===e.sets?
+                {positionDecisions:reviewed.evidence.map(d=>({position:d.position,reason:d.reason,...(d.observedLoad!==undefined?{observedLoad:d.observedLoad,observedReps:d.observedReps,observedRir:d.observedRir}:{})}))}:{}),
             ...(reviewed.evidence?.clockStrengthGuard?{clockStrengthGuard:structuredClone(reviewed.evidence.clockStrengthGuard)}:{}),
             ...(reviewed.evidence?.strengthTrend?{strengthTrend:structuredClone(reviewed.evidence.strengthTrend)}:{}),
             ...(reviewed.evidence?.amplifierGuard?{amplifierGuard:structuredClone(reviewed.evidence.amplifierGuard)}:{}),

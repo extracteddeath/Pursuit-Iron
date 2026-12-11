@@ -118,6 +118,9 @@ try{
             const warmPair=result.warmPairEvidence;
             for(const field of ['actual','encryptedReconfirmRestore','restoredContinuity','removedRoutineHistory','warmupStockRefused','warmupAdd','warmupRemove','warmupColdReplay','warmupReceipt','warmupRoutineExclusion','pairReview','pairCancel','pairUnequal','pairOrder','pairNormalRest','pairColdReplay','pairReceipts','pairedRoutinePreserved','immutablePlan','immutableRegistry','immutablePriorActuals'])assert.equal(warmPair?.[field],true,'Freestyle warmup/pair '+field);
             assert.deepEqual(warmPair.pairSets,[3,2]);assert.equal(warmPair.warmupLoad,20);assert.equal(warmPair.warmupReps,6);
+            const onePairProgression=result.onePairProgressionEvidence;
+            for(const field of ['actual','threeAdditionalSessions','dayIndependent','exactStock','actualRepeat','verifiedReceipt','noExtraCalibration','positionDisclosure','exactRepContinuity','actualUpperRange','maximumHeld','immutableHistory','coldReplay'])assert.equal(onePairProgression?.[field],true,'one pair fixed progression '+field);
+            assert.equal(onePairProgression.roundResults.length,3);assert.ok(onePairProgression.roundResults[2].repeatProof.maximumRows>0);console.log('M3E_ONE_PAIR_DUMBBELL_PROGRESSION',JSON.stringify(onePairProgression));
             const onePairExecution=result.onePairExecutionEvidence;
             for(const field of ['actual','missingGymRefused','registeredFixedStock','overrideRefused','exactHomeDose','stockDisclosure','readOnlyReview','exactIssuance','originalLogger','coldReplay','actualCompletion','exactReceipts','history','immutablePredecessors'])assert.equal(onePairExecution?.[field],true,'one pair execution '+field);
             assert.equal(onePairExecution.physicalWeight,20);assert.equal(onePairExecution.workingSets,18);assert.equal(onePairExecution.receiptCount,9);console.log('M3E_ONE_PAIR_DUMBBELL_EXECUTION',JSON.stringify(onePairExecution));

@@ -32,18 +32,19 @@ export async function runFreestyleBrowserPilot(){
         Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));};
     const capture=async name=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));if(typeof window.captureFreestyle==='function')await window.captureFreestyle(name);};
     const activeRows=()=>[...host.querySelectorAll('[data-row-id]')];
-    async function logOne(delta=100000){
+    async function logOne(delta=100000,observed=null){
         await idle();
         const before=await store.read(),row=nextWorkoutFocusRow(before.activeWorkout);
         check(row,'pending actual row');
         const node=await wait(()=>activeRows().find(n=>n.dataset.rowId===row.id&&n.dataset.rowStatus==='pending'&&!n.closest('[hidden]')),'visible active row');
         const form=node.querySelector('form');check(form,'actual set form');
-        form.elements.load.value=String(row.target.load);form.elements.reps.value=String(row.target.reps+1);form.elements.rir.value=row.target.rir===null?'':String(row.target.rir);
+        const reps=observed?.reps??row.target.reps+1,rir=observed?.rir??row.target.rir;
+        form.elements.load.value=String(row.target.load);form.elements.reps.value=String(reps);form.elements.rir.value=rir===null?'':String(rir);
         elapsed+=delta;form.requestSubmit();
         await wait(()=>activeRows().find(n=>n.dataset.rowId===row.id)?.dataset.rowStatus==='performed','actual performed');
         await idle();
         const saved=await store.read(),actual=saved.activeWorkout.rows.find(r=>r.id===row.id);
-        check(actual.actual.reps===row.target.reps+1&&actual.actual.load===row.target.load,'exact actual persisted');
+        check(actual.actual.reps===reps&&actual.actual.load===row.target.load,'exact actual persisted');
         return saved;
     }
     async function finish(){
@@ -1750,8 +1751,85 @@ export async function runFreestyleBrowserPilot(){
             registeredOnePair.plans.filter(p=>p.id!==onePairPlan.id).every(p=>same(p,scheduledDone.plans.find(n=>n.id===p.id)))&&same(scheduledDone.plans.find(p=>p.id===onePairPlan.id).weeks.map(w=>w.sessions),onePairPlan.weeks.map(w=>w.sessions)),'actual completion preserves authored prescriptions and all earlier sources');
         await click('[data-workout-completion-history]');await idle();
         const scheduledHistory=await wait(()=>host.querySelector('[data-history-workout="'+scheduledId+'"]'),'actual scheduled history');
-        check(scheduledHistory.querySelectorAll('[data-history-row]').length===scheduledActive.rows.length,'complete actual History rows');await capture('program-gallery-one-pair-scheduled-history');
+        check(scheduledHistory.querySelectorAll('[data-history-row]').length===scheduledActive.rows.length,'complete actual History rows');scheduledHistory.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-one-pair-scheduled-history');
         const onePairExecutionEvidence={actual:true,missingGymRefused:true,registeredFixedStock:true,overrideRefused:true,exactHomeDose:true,stockDisclosure:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,workingSets:firstWorkingSets,physicalWeight:20,receiptCount:scheduledReceipts.length};
+        // Actual next two flexible sessions then repeat the first day of
+        // week two. Every new slot receives a separately entered calibration;
+        // existing same-scope slots must use authentic completed receipts.
+        const roundResults=[];
+        const firstWeekSource=scheduledDone;
+        for(const [step,expectedWeek,expectedDay] of [[1,1,2],[2,1,3],[3,2,1]]){
+            elapsed+=2*86400000;
+            unmount();store.close();await open();mount();await idle();await navigateTrainingPage(document,'Home');await idle();
+            const beforeRound=await store.read(),screenBefore=await session.read();
+            const expectedSession=onePairPlan.weeks[expectedWeek-1].sessions[expectedDay-1];
+            check(screenBefore.status==='training_screen_ready'&&screenBefore.selectedPlanId===onePairPlan.id&&screenBefore.view.nextSession.weekId===onePairPlan.weeks[expectedWeek-1].id&&screenBefore.view.nextSession.session.dayId===expectedSession.dayId,'exact next scheduled session '+step);
+            const expectedSlots=expectedSession.exercises.map(e=>e.slotId);
+            const equipmentReview=await session.reviewEquipment({selections:[]});
+            check(equipmentReview.status==='screen_equipment_review'&&equipmentReview.bindings.length===expectedSlots.length&&equipmentReview.bindings.every(b=>b.review.status==='gym_binding_ready'&&same(b.review.binding.inventory,{kind:'exact',unit:'lb',loads:[20]})),'exact single registered stock on every next session');
+            const priorBySlot=new Map(beforeRound.coachingReceipts.filter(r=>r.planId===onePairPlan.id&&r.identity.gymId===homeGym.id).map(r=>[r.identity.slotId,r]));
+            const calibrations=expectedSession.exercises.filter(e=>!priorBySlot.has(e.slotId)).map(e=>({slotId:e.slotId,load:20}));
+            const reviewed=await session.reviewStart({workspaceRevision:screenBefore.workspaceRevision,selections:[],calibrations});
+            check(reviewed.status==='workout_start_review'&&reviewed.rows.every(r=>r.target.load===20&&r.target.unit==='lb')&&same(beforeRound,await store.read()),'actual next exact review '+step+' '+JSON.stringify(reviewed).slice(0,1200));
+            const repeatReviews=reviewed.reviews.filter(r=>r.referenceId!==null);
+            check(repeatReviews.every(r=>priorBySlot.get(r.slotId)?.receiptId===r.referenceId),'each reference points to actual same-slot fixed-stock receipt');
+            let repeatedSlot=null,repeatProof=null;
+            if(step===3){
+                const selected=reviewed.issuance.exercises.find(e=>e.progressionContext?.method==='dynamic'&&
+                    repeatReviews.some(r=>r.slotId===e.identity.slotId&&r.positionDecisions?.length===e.progressionContext.sets)&&
+                    same(priorBySlot.get(e.identity.slotId)?.progressionContext,e.progressionContext));
+                check(selected,'actual repeated positional source in second week');
+                repeatedSlot=selected.identity.slotId;
+                const prior=priorBySlot.get(repeatedSlot),decision=repeatReviews.find(r=>r.slotId===repeatedSlot);
+                const priorRows=prior.sets,issued=reviewed.rows.filter(r=>r.identity.slotId===repeatedSlot&&r.kind==='working');
+                check(prior.workoutId===scheduledId&&priorRows.every((r,i)=>issued[i].target.load===r.load&&issued[i].target.reps===r.reps&&decision.positionDecisions[i].observedReps===r.reps&&decision.positionDecisions[i].observedLoad===20),'actual rep progression on same scope, without extra calibration');
+                repeatProof={slotId:repeatedSlot,priorReps:priorRows.map(r=>r.reps),issuedReps:issued.map(r=>r.target.reps),priorReceiptId:prior.receiptId};
+                // Re-enter exact mounted Home path independently. No direct
+                // preview is used as a substitute for the actual UI review.
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'second week mounted review')).click();
+                await wait(()=>host.querySelectorAll('[data-start-fixed-stock]').length===expectedSlots.length,'second week stock');await idle();
+                const form=host.querySelector('[data-start-equipment-slot]').closest('form');
+                for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
+                form.requestSubmit();
+                const actualStart=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'second week actual mounted issuance');await idle();
+                const explanation=host.querySelector('[data-prescription-explanation="'+repeatedSlot+'"]');explanation.open=true;
+                const positionNodes=[...explanation.querySelectorAll('[data-position-decision]')];
+                check(positionNodes.length===issued.length&&positionNodes.every((n,i)=>n.dataset.positionReason===decision.positionDecisions[i].reason&&n.textContent.includes('Previous: 20 lb × '+priorRows[i].reps)),'actual positional decisions and prior evidence visible');
+                explanation.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-one-pair-repeat-progression');
+                check(same(beforeRound,await store.read()),'second week mounted read-only review');actualStart.click();
+            }else{
+                check(repeatReviews.length===0,'different day slots are independent');
+                check((await session.acceptStart()).status==='training_ready','actual scheduled day '+expectedDay+' issuance');
+                unmount();mount();
+            }
+            await wait(()=>host.querySelector('[data-workout-exercise-heading]')&&host.querySelector('[data-row-id]'),'actual scheduled repeat logger');await idle();
+            const activeRound=(await store.read()).activeWorkout;
+            check(activeRound.issuance.dayId===expectedSession.dayId&&activeRound.issuance.weekId===onePairPlan.weeks[expectedWeek-1].id&&activeRound.rows.every(r=>r.target.load===20)&&
+                activeRound.rows.filter(r=>r.kind==='working').length===expectedSession.exercises.reduce((n,e)=>n+e.sets,0),'actual round exact prescribed dose');
+            for(let i=0;i<activeRound.rows.length;i++){
+                const current=await store.read(),row=nextWorkoutFocusRow(current.activeWorkout);
+                const ctx=activeRound.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId)?.progressionContext;
+                // Reach the upper nominal range only on the repeated,
+                // actual synthetic test slot, with the exact target RIR.
+                await logOne(100000,step===3&&row.identity.slotId===repeatedSlot&&row.kind==='working'?{reps:ctx.reps[1],rir:ctx.rir}:null);
+            }
+            const round=await finish(),roundSnapshot=round.finishedWorkouts.find(w=>w.workoutId===activeRound.workoutId);
+            const receipts=round.coachingReceipts.filter(r=>r.workoutId===activeRound.workoutId);
+            check(roundSnapshot&&receipts.length===expectedSlots.length&&receipts.every(r=>r.sets.every(s=>s.load===20))&&same(round.finishedWorkouts.slice(0,-1),beforeRound.finishedWorkouts)&&same(round.coachingReceipts.filter(r=>r.workoutId!==activeRound.workoutId),beforeRound.coachingReceipts),'actual repeat receipts and immutable predecessors');
+            if(step===3){
+                const receipt=receipts.find(r=>r.identity.slotId===repeatedSlot),ctx=receipt.progressionContext;
+                const {reviewProgression}=await import('./double-progression.mjs');
+                const ceiling=reviewProgression({identity:receipt.identity,prescription:ctx,progressionContext:ctx,loadingMode:'external_load',asOf:receipt.completedAt+1,
+                    inventory:{kind:'exact',unit:'lb',loads:[20]},history:round.coachingReceipts});
+                check(ceiling.status==='progression_review'&&ceiling.referenceId===receipt.receiptId&&ceiling.targets.every(r=>r.load===20&&r.reps===ctx.reps[1])&&ceiling.evidence.every(d=>d.reason==='EQUIPMENT_MAXIMUM_REACHED'),'actual upper-range receipt holds fixed maximum without inventing stock '+JSON.stringify(ceiling));
+                repeatProof={...repeatProof,maximumReps:ctx.reps[1],maximumRows:ceiling.targets.length,latestReceiptId:receipt.receiptId};
+            }
+            roundResults.push({week:expectedWeek,day:expectedDay,sets:receipts.reduce((n,r)=>n+r.sets.length,0),receiptCount:receipts.length,repeatProof});
+        }
+        const repeatedDone=await store.read();
+        check(roundResults.length===3&&roundResults[2].repeatProof&&same(repeatedDone.finishedWorkouts.slice(0,firstWeekSource.finishedWorkouts.length),firstWeekSource.finishedWorkouts)&&same(repeatedDone.gymRegistry,firstWeekSource.gymRegistry)&&same(repeatedDone.freestyleRoutineEvents,firstWeekSource.freestyleRoutineEvents)&&same(repeatedDone.plans.find(p=>p.id===onePairPlan.id).weeks.map(w=>w.sessions),onePairPlan.weeks.map(w=>w.sessions)),'all four actual sessions, no changed prescriptions or previous history');
+        unmount();store.close();await open();mount();await idle();check(same(repeatedDone,await store.read()),'fixed-stock progression cold replay');
+        const onePairProgressionEvidence={actual:true,threeAdditionalSessions:true,dayIndependent:true,exactStock:true,actualRepeat:true,verifiedReceipt:true,noExtraCalibration:true,positionDisclosure:true,exactRepContinuity:true,actualUpperRange:true,maximumHeld:true,immutableHistory:true,coldReplay:true,roundResults};
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
@@ -1781,6 +1859,6 @@ export async function runFreestyleBrowserPilot(){
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

@@ -6,7 +6,7 @@ import {continuousPreset} from './continuous-policy.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
-import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot} from './session-runtime.mjs';
+import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './training-calendar.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
@@ -2523,7 +2523,7 @@ function LocalDiagnostics({screen,busy}){
 // All inputs are deliberately synthetic; no store, controller or network
 // is passed to this component. A passing result is not release certification.
 function EngineMethodology({busy}){
-    const [result,setResult]=useState(null);
+    const [result,setResult]=useState(null),[extended,setExtended]=useState(null);
     const run=()=>{
         const inventory={kind:'exact',unit:'lb',loads:[20]};
         const identity={exerciseId:'self-test-exercise',slotId:'self-test-slot',gymId:'self-test-gym',equipmentInstanceId:'self-test-equipment',attachmentId:'none'};
@@ -2541,6 +2541,37 @@ function EngineMethodology({busy}){
         ];
         setResult(checks.map(([id,title,check])=>{let pass=false;try{pass=check()===true;}catch{}return {id,title,pass};}));
     };
+    // Exercise the actual event reducer and replay, not a mock calculator.
+    // The synthetic issuance is never submitted to a controller or saved.
+    const runExtended=()=>{
+        const identity={exerciseId:'db_curl',slotId:'synthetic-slot',gymId:'synthetic-gym',equipmentInstanceId:'synthetic-stock',attachmentId:'none'};
+        const context={phase:'hypertrophy_accumulation',method:'dynamic',sets:2,reps:[8,12],rir:2};
+        const request={workoutId:'synthetic-workout',planRevision:'synthetic-v1',issuedAt:1000,exercises:[{
+            identity,unit:'lb',role:'hypertrophy_isolation',progressionContext:context,
+            targets:[1,2].map(()=>({kind:'working',owner:'prescription',load:20,unit:'lb',reps:8,rir:2,restSeconds:60}))
+        }]};
+        const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+        const initial=issueWorkout(request);
+        const start=initial.state;
+        const complete=(state,i,reps,at)=>reduceWorkout(state,{id:'synthetic-complete-'+i,type:'complete',workoutId:request.workoutId,
+            expectedRevision:state.revision,at,rowId:state.rows[i].id,actual:{load:20,unit:'lb',reps,rir:2}});
+        const first=start?complete(start,0,12,2000):null;
+        const second=first?.status==='session_ready'?complete(first.state,1,12,63000):null;
+        const finished=second?.status==='session_ready'?reduceWorkout(second.state,{id:'synthetic-finish',type:'finish',workoutId:request.workoutId,
+            expectedRevision:second.state.revision,at:64000}):null;
+        const receipts=finished?.status==='session_ready'?workoutReceipts(finished.state):null;
+        const receipt=receipts?.receipts?.[0];
+        const replay=finished?.state?restoreWorkout(finished.state):null;
+        const checks=[
+            ['plates','Exact barbell plate layout',()=>{const r=reviewPlateLoading({kind:'barbell',unit:'lb',barWeight:45,platePairs:[{weight:45,pairs:1},{weight:10,pairs:1},{weight:5,pairs:1}]},155);return r.status==='plate_loading_review'&&r.exact===true&&r.atOrBelow.total===155&&eq(r.atOrBelow.perSide,[{weight:45,count:1},{weight:10,count:1}])&&r.mayAutoApply===false;}],
+            ['actual-separation','Issued targets and actual sets stay separate',()=>first?.status==='session_ready'&&start.rows.every(r=>r.status==='pending'&&r.actual===null)&&first.state.rows[0].issuedTarget.reps===8&&first.state.rows[0].actual.reps===12&&eq(first.state.issuance.exercises,start.issuance.exercises)],
+            ['pending-finish','Incomplete workout cannot finish',()=>reduceWorkout(start,{id:'synthetic-early-finish',type:'finish',workoutId:request.workoutId,expectedRevision:0,at:2000}).reason==='PENDING_ROWS_REQUIRE_RESOLUTION'],
+            ['receipts-replay','Finished receipt and cold replay agree',()=>finished?.status==='session_ready'&&receipts?.status==='receipts_ready'&&receipts.receipts.length===1&&receipt.verified===true&&receipt.sets.length===2&&receipt.sets.every(s=>s.status==='performed'&&s.load===20&&s.reps===12&&s.rir===2)&&replay?.status==='session_ready'&&eq(replay.state,finished.state)&&eq(workoutReceipts(replay.state),receipts)],
+            ['revision-refusal','Altered event revision is refused during replay',()=>{const changed=structuredClone(finished.state);changed.events[0].expectedRevision++;return restoreWorkout(changed).reason==='RESTORED_EVENT_REPLAY_FAILED';}],
+            ['earned-increment','Verified completed work earns only available increment',()=>{const r=reviewProgression({identity,prescription:context,progressionContext:context,loadingMode:'external_load',asOf:65000,inventory:{kind:'exact',unit:'lb',loads:[20,21]},history:[receipt]});return r.status==='progression_review'&&r.referenceId===receipt.receiptId&&r.targets.length===2&&r.targets.every(t=>t.load===21&&t.reps===8&&t.rir===2)&&r.mayAutoApply===false;}]
+        ];
+        setExtended(checks.map(([id,title,check])=>{let pass=false;try{pass=check()===true;}catch{}return {id,title,pass};}));
+    };
     return h('div',{'data-rewrite-methodology':true},
         h('h3',null,'How training decisions are made'),
         h('p',null,'Programs are built and audited against your selected equipment, training days, time limit and muscle priorities. Saved prescriptions are separate from the actual work you record.'),
@@ -2554,7 +2585,14 @@ function EngineMethodology({busy}){
         result&&h('div',{'data-engine-self-check-result':true,role:'status'},
             h('strong',null,result.filter(x=>x.pass).length+' of '+result.length+' checks passed'),
             h('ul',null,result.map(x=>h('li',{key:x.id,'data-engine-self-check-id':x.id,'data-engine-self-check-pass':String(x.pass)},x.title+' — '+(x.pass?'Passed':'Failed')))),
-            action('Clear self-check results',()=>setResult(null),busy,'text',{'data-engine-self-check-clear':true})));
+            action('Clear self-check results',()=>setResult(null),busy,'text',{'data-engine-self-check-clear':true})),
+        h('h3',null,'Extended workout self-check'),
+        h('p',{className:'wpb-rewrite-support'},'Six additional synthetic checks exercise plate loading, actual set logging, incomplete-workout refusal, receipt replay, revision rejection and the next registered weight. No personal workout is started or saved.'),
+        action('Run extended self-check',runExtended,busy,'tonal',{'data-engine-extended-check':true}),
+        extended&&h('div',{'data-engine-extended-result':true,role:'status'},
+            h('strong',null,extended.filter(x=>x.pass).length+' of '+extended.length+' checks passed'),
+            h('ul',null,extended.map(x=>h('li',{key:x.id,'data-engine-extended-check-id':x.id,'data-engine-extended-pass':String(x.pass)},x.title+' — '+(x.pass?'Passed':'Failed')))),
+            action('Clear extended results',()=>setExtended(null),busy,'text',{'data-engine-extended-clear':true})));
 }
 // Read-only original release history and explicit external support links.
 // Historical notes are not a claim that every legacy feature is available here.
@@ -2573,6 +2611,13 @@ function ReleaseInformation({busy}){
         h(UiAction,{as:'a',variant:'tonal',href:'mailto:pursuitiron@gmail.com?subject='+subject+'&body='+body,'data-rewrite-support-email':true},'Email a bug report'),
         h(UiAction,{as:'a',variant:'tonal',href:'https://ko-fi.com/extracteddeath',target:'_blank',rel:'noopener noreferrer','data-rewrite-support-link':true},'Support development (optional)'),
         h(UiAction,{as:'a',variant:'tonal',href:'./privacy.html',target:'_blank',rel:'noopener noreferrer','data-rewrite-privacy-link':true},'Privacy policy'),
+        h('h3',null,'What’s new in the development rewrite'),
+        h('p',{className:'wpb-rewrite-support'},'Development preview, not a production release announcement. The original build history remains below.'),
+        h('ul',{'data-rewrite-current-highlights':true},
+            h('li',null,'Train without a selected program using Freestyle, with reusable routines, reviewed progression and exact actual-work history.'),
+            h('li',null,'Create and review new gallery starters through the rewritten constructor. Review physical equipment before issuing workouts.'),
+            h('li',null,'Inspect recorded performance, actual-versus-issued sets and verified equipment-specific load decisions.'),
+            h('li',null,'Open seven local movement illustrations with static positions, optional animation and reduced-motion support.')),
         h('h3',null,'Release highlights'),
         h('p',{className:'wpb-rewrite-support'},'Major changes from the original app, grouped by what matters when you train. These historical highlights do not certify availability in this development rewrite.'),
         h('ul',{'data-rewrite-changelog-highlights':true},CHANGELOG_HIGHLIGHTS.map(item=>h('li',{key:item.title,'data-release-highlight':true},

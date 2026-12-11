@@ -3153,7 +3153,12 @@ export async function runFreestyleBrowserPilot(){
                     for(const source of references){
                         const details=host.querySelector('[data-prescription-explanation="'+source.slotId+'"]');check(details,'arnold named prior explanation');details.open=true;
                         const nodes=[...(details.querySelector('[data-performance-reference]')?.querySelectorAll('[data-performance-reference-position]')??[])];
-                        check(nodes.length===source.previous.length&&nodes.every((n,i)=>Number(n.dataset.performanceReferencePosition)===source.previous[i].position&&n.textContent.includes(source.previous[i].load+' '+(body(source.exerciseId)?'added lb':'lb')+' × '+source.previous[i].reps))&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'arnold mounted exact previous actual rows and reason');
+                        const unit=priorMovementMode(lookup.get(source.exerciseId))==='external_load'?'lb nominal resistance':'lb';
+                        check(nodes.length===source.previous.length&&nodes.every((n,i)=>{
+                            const prior=source.previous[i];
+                            const expected='Set '+prior.position+' · '+prior.load+' '+unit+' × '+prior.reps+(prior.rir===null?'':' @ '+prior.rir+' RIR');
+                            return Number(n.dataset.performanceReferencePosition)===prior.position&&n.textContent===expected;
+                        })&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===source.reason,'arnold mounted exact previous actual rows and reason '+JSON.stringify({exerciseId:source.exerciseId,expected:source.previous,unit,reason:source.reason,rows:nodes.map(n=>n.textContent),shownReason:details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason}));
                         if(references[0]===source&&weekIndex===1){details.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-week'+(weekIndex+1)+'-day-'+(index+1)+'-'+source.exerciseId+'-prior');}
                         details.open=false;
                     }

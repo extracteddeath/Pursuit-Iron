@@ -88,7 +88,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 ['barbell_ohp','barbell_rack','press-stance','press-rack',[['press-upper',24],['press-forearm',24]]]
             ];
             const illustrated=['db_curl','cable_curl','db_lateral_raise','cable_lateral_raise','cable_triceps',
-                'db_rdl','db-floor-press','pullup','db_calf_raise',...cases.map(([id])=>id)].sort();
+                'db_rdl','db-floor-press','incline_db_press','pullup','db_calf_raise',...cases.map(([id])=>id)].sort();
             const ids=()=>[...host.querySelectorAll('.wpb-library [data-exercise-id]')].map(e=>e.dataset.exerciseId).sort();
             const filter='[data-library-saved-filters] select';
             const restoredRow=async id=>wait(()=>{
@@ -163,9 +163,42 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 await wait(()=>host.querySelector(filter)?.value==='illustrated'&&same(ids(),illustrated),'illustration filter retained after '+id);
                 await restoredRow(id);
             }
+            // The incline dumbbell reference must not be a renamed flat
+            // bench, floor press, Smith press, or inferred personal variant.
+            const inclineId='incline_db_press';
+            await click('[data-exercise-id="'+inclineId+'"]');
+            const incline=await wait(()=>host.querySelector('[data-exercise-illustration="'+inclineId+'"]'),'exact incline dumbbell reference');
+            check(!incline.querySelector('svg')&&host.querySelector('[data-exercise-form-reference="'+inclineId+'"] [data-exercise-form-link]'),'incline video remains default');
+            await click('[data-figure-toggle]');
+            const drawing=await wait(()=>incline.querySelector('[data-figure-motion="'+inclineId+'"]'),'actual incline drawing');
+            const part=name=>drawing.querySelector('[data-figure-'+name+']');
+            const coords=(node,attr='d')=>node.getAttribute(attr).match(/-?[0-9.]+(?:e[+-]?[0-9]+)?/gi).map(Number);
+            const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+            const back=part('incline-backrest'),seat=part('incline-seat'),body=part('incline-body'),upper=part('incline-upper'),forearm=part('incline-forearm'),weight=part('dumbbell');
+            check(back&&seat&&body&&upper&&forearm&&weight&&drawing.dataset.figureEquipment==='dumbbell_bench'&&drawing.dataset.figurePhase==='0.000'&&!drawing.querySelector('[data-figure-barbell-end],[data-figure-flat-bench],[data-figure-cable]'),'exact incline apparatus');
+            const initial={back:back.getAttribute('d'),seat:seat.getAttribute('d'),body:body.getAttribute('d'),weight:weight.getAttribute('transform')};
+            const geometry=()=>{
+                const a=coords(upper),b=coords(forearm),w=coords(weight,'transform'),support=coords(back),torso=coords(body);
+                check(back.getAttribute('d')===initial.back&&seat.getAttribute('d')===initial.seat&&body.getAttribute('d')===initial.body,'fixed incline support and torso');
+                check(Math.abs(Math.atan2(support[3]-support[1],support[2]-support[0])*180/Math.PI-30)<.01,'exact thirty-degree schematic');
+                check(dist(a,torso)<.01&&Math.abs(dist(a,a.slice(2))-26)<.01&&dist(a.slice(2),b)<.01&&Math.abs(dist(b,b.slice(2))-26)<.01&&dist(b.slice(2),w)<.01,'incline connected fixed-length arm and exact dumbbell grip');
+                check(Math.abs(b[0]-b[2])<.01,'incline forearm remains vertical');
+            };
+            geometry();drawing.scrollIntoView({block:'center'});await capture('exercise-incline-db-press-start');
+            await click('[data-figure-end]');await wait(()=>drawing.dataset.figurePhase==='1.000','incline end pose');geometry();
+            check(weight.getAttribute('transform')!==initial.weight,'incline weight changes position');
+            drawing.scrollIntoView({block:'center'});await capture('exercise-incline-db-press-end');
+            await click('[data-figure-play]');await wait(()=>Number(drawing.dataset.figurePhase)>.25&&Number(drawing.dataset.figurePhase)<.75,'incline actual animation');geometry();
+            await window.setFreestyleReducedMotion(true);await wait(()=>incline.querySelector('[data-figure-reduced-motion]')&&!incline.querySelector('[data-figure-play]'),'incline reduced motion');
+            await click('[data-figure-start]');await wait(()=>drawing.dataset.figurePhase==='0.000','incline static start');geometry();
+            await window.setFreestyleReducedMotion(false);await wait(()=>incline.querySelector('[data-figure-play]')?.getAttribute('aria-pressed')==='false','incline no autoplay');
+            check(same(baseline,await store.read()),'incline figure immutable');
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Back to exercises'&&!b.disabled),'back after incline')).click();
+            await wait(()=>host.querySelector(filter)?.value==='illustrated'&&same(ids(),illustrated),'incline filter retained');
+            await restoredRow(inclineId);
             await click('[data-library-clear-filters]');
             await wait(()=>host.querySelector(filter)?.value==='all'&&same(ids(),before),'restore original exercise list');
-            for(const id of ['machine_ohp','paused_bench']){
+            for(const id of ['machine_ohp','paused_bench','incline_smith']){
                 await click('[data-exercise-id="'+id+'"]');
                 await wait(()=>host.querySelector('[data-library-exercise-detail="'+id+'"]'),'unsupported figure variant '+id);
                 check(!host.querySelector('[data-exercise-illustration]')&&host.querySelector('[data-exercise-form-reference="'+id+'"] [data-exercise-form-link]')&&same(baseline,await store.read()),'unsupported variant never guessed and history immutable');
@@ -173,7 +206,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 await restoredRow(id);
             }
             check(same(baseline,await store.read()),'library return focus preserves exact workspace');
-            return {libraryReturnFocus:true,exactBarbellBench:true,benchFixedSupport:true,benchFixedLengths:true,benchAnimation:true,exactBackSquat:true,squatFixedFoot:true,squatFixedLengths:true,squatBarContact:true,squatAnimation:true,barbellReducedMotion:true,barbellImmutable:true,variantNotGuessed:true,exactConventionalDeadlift:true,exactRomanianDeadlift:true,exactOverheadPress:true,barbellResume:true,illustrationFilter:true,supported:illustrated.length};
+            return {libraryReturnFocus:true,exactInclineDumbbellPress:true,inclineFixedSupport:true,inclineFixedLengths:true,inclineAnimation:true,inclineReducedMotion:true,exactBarbellBench:true,benchFixedSupport:true,benchFixedLengths:true,benchAnimation:true,exactBackSquat:true,squatFixedFoot:true,squatFixedLengths:true,squatBarContact:true,squatAnimation:true,barbellReducedMotion:true,barbellImmutable:true,variantNotGuessed:true,exactConventionalDeadlift:true,exactRomanianDeadlift:true,exactOverheadPress:true,barbellResume:true,illustrationFilter:true,supported:illustrated.length};
         };
     try{
         await open();check(await store.initializeEmpty({accepted:true}),'fresh workspace');

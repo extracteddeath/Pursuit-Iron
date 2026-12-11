@@ -807,10 +807,18 @@ export function LegacyAdvancedReviewNotice({exercise}){
 function PrescriptionExplanation({exercise,review,rows=[],className}){
     const working=rows.filter(r=>r.kind==='working'&&r.omissionReason!=='TIME_LIMIT');
     const method=exercise.legacyAdvancedIssuance?.context.method??exercise.progressionContext?.method;
+    const exerciseName=EXERCISES.find(e=>e.id===exercise.identity.exerciseId)?.name??label(exercise.identity.exerciseId);
+    const decisionText={PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD:'Keep the verified weight; follow the new prescription.',
+        POSITIONAL_DOUBLE_PROGRESSION:'Review progression for each working set.',
+        HOLD_VERIFIED_LOAD:'Keep the verified weight.',
+        EQUIPMENT_MAXIMUM_REACHED:'No heavier registered weight; keep the verified weight.',
+        EXPLICIT_CALIBRATION:'Use the explicitly reviewed starting weight.',
+        ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
+        LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};
     return h('details',{'data-prescription-explanation':exercise.identity.slotId,className},
-        h('summary',null,'Why this prescription?'),
+        h('summary',null,review?exerciseName+' · Why these targets?':'Why this prescription?'),
         h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
-        review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+label(review.reason)),
+        review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+(decisionText[review.reason]??label(review.reason))),
         review?.referenceId&&h('p',null,'The review references a recorded performance exposure.'),
         review?.fixedStockReference&&h('section',{'data-fixed-stock-reference':true,className:'wpb-rewrite-support'},
             h('p',null,'Single registered weight: '+review.fixedStockReference.load+' '+review.fixedStockReference.unit+'. No heavier or lighter registered option.'),

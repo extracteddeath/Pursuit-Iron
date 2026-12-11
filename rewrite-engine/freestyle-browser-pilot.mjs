@@ -357,18 +357,24 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         await click('[data-workout-tool="info"]');
         const workoutInfo=await wait(()=>host.querySelector('[data-workout-exercise-info]'),'original exercise info');
         const formReference=workoutInfo.querySelector('[data-workout-form-reference="db_curl"]');
-        check(formReference&&!formReference.open&&!formReference.querySelector('svg')&&formReference.querySelector('[data-exercise-form-link]'),'exact collapsed canonical form reference');
-        formReference.open=true;await capture('workout-form-reference');
+        check(formReference&&!formReference.open&&!formReference.querySelector('svg,[data-exercise-form-link]'),'exact collapsed canonical form reference');
+        formReference.open=true;await wait(()=>formReference.querySelector('[data-exercise-form-link]'),'explicitly open external reference');await capture('workout-form-reference');
         (await wait(()=>formReference.querySelector('[data-figure-toggle]'),'opt-in workout illustration')).click();
         const workoutFigure=await wait(()=>formReference.querySelector('[data-figure-motion="curl"]'),'actual inline figure');
         check(workoutFigure.dataset.figureEquipment==='dumbbell'&&workoutFigure.dataset.figurePhase==='0.000'&&same(started,await store.read()),'exact workout illustration, unchanged active state');
         (await wait(()=>formReference.querySelector('[data-figure-end]'),'static end pose')).click();
         await wait(()=>workoutFigure.dataset.figurePhase==='1.000','actual workout end pose');
         workoutFigure.scrollIntoView({block:'center'});await capture('workout-form-illustration');
+        (await wait(()=>formReference.querySelector('[data-figure-play]'),'play workout illustration')).click();
+        await wait(()=>Number(workoutFigure.dataset.figurePhase)>0&&Number(workoutFigure.dataset.figurePhase)<1,'actual workout animation');
+        formReference.open=false;await wait(()=>!formReference.querySelector('[data-exercise-illustration]'),'closed disclosure unmounts playback');
+        formReference.open=true;await wait(()=>formReference.querySelector('[data-figure-toggle]'),'reopen clean figure control');
+        check(!formReference.querySelector('svg')&&same(started,await store.read()),'reopened form does not autoplay or mutate workout');
+
         (await wait(()=>[...workoutInfo.querySelectorAll('button')].find(b=>b.textContent==='Close exercise info'&&!b.disabled),'close original info')).click();
         await wait(()=>!host.querySelector('[data-workout-exercise-info]'),'return to original logger');await idle();
         check(same(started,await store.read())&&host.querySelector('[data-workout-lineup-trigger]')&&host.querySelector('[data-workout-navigation]'),'form help leaves active rows and logger untouched');
-        const workoutFormEvidence={actual:true,exactCanonical:true,collapsed:true,externalReference:true,explicitOptIn:true,staticPose:true,readOnly:true,originalLogger:true};
+        const workoutFormEvidence={actual:true,exactCanonical:true,collapsed:true,externalReference:true,explicitOptIn:true,staticPose:true,readOnly:true,originalLogger:true,closeStopsPlayback:true,noReopenAutoplay:true};
         const first=await logOne();unmount();store.close();await open();mount();
         await wait(()=>host.querySelector('[data-freestyle-active]'),'cold active resume');await idle();
         check(same(first,await store.read())&&activeRows().some(n=>n.dataset.rowStatus==='performed'),'cold active actual preserved');

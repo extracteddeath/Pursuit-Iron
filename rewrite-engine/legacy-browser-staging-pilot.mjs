@@ -17,12 +17,13 @@ const navigate=(page,destination)=>page.evaluate(async destination=>{
 },destination);
 const capture=(page,name)=>screenshotDir?page.screenshot({path:resolve(screenshotDir,name+'.png')}):Promise.resolve();
 function assertBarbellFigures(figure){
-    assert.equal(figure.supported,14);
+    assert.equal(figure.supported,15);
     for(const key of ['actual','defaultVideo','explicitOptIn','noAutoplay','illustrationFilter',
         'exactBarbellBench','benchFixedSupport','benchFixedLengths','benchAnimation',
         'exactBackSquat','squatFixedFoot','squatFixedLengths','squatBarContact','squatAnimation',
         'exactConventionalDeadlift','exactRomanianDeadlift','exactOverheadPress',
-        'barbellReducedMotion','barbellImmutable','variantNotGuessed','barbellResume','libraryReturnFocus'])
+        'barbellReducedMotion','barbellImmutable','variantNotGuessed','barbellResume','libraryReturnFocus',
+        'exactInclineDumbbellPress','inclineFixedSupport','inclineFixedLengths','inclineAnimation','inclineReducedMotion'])
         assert.equal(figure[key],true,'barbell figure '+key);
     for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn',
         'staticPose','readOnly','originalLogger','closeStopsPlayback','noReopenAutoplay'])
@@ -1214,7 +1215,7 @@ try{
                     const listFilter='[data-library-saved-filters] select:not(:disabled)';
                     await visible(listFilter);
                     await page.select(listFilter,'illustrated');
-                    await page.waitForFunction(()=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===14);
+                    await page.waitForFunction(()=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===15);
                     // The long list can put a row under the fixed navigation
                     // during the tab transition. Check the actual hit target
                     // before activating each control in the same frame.
@@ -1239,7 +1240,7 @@ try{
                     await page.$eval('[data-figure-motion]',svg=>svg.scrollIntoView({block:'center',behavior:'instant'}));
                     await capture(page,route+'-offline-conventional-deadlift');
                     assert.deepEqual(await snapshot(),offlineBefore,'offline exercise illustration preserves exact workspace');
-                    console.log('M3E_OFFLINE_EXERCISE_ILLUSTRATION',JSON.stringify({workerControlled:true,chromiumOffline:true,illustrated:14,staticPoses:true,immutable:true}));
+                    console.log('M3E_OFFLINE_EXERCISE_ILLUSTRATION',JSON.stringify({workerControlled:true,chromiumOffline:true,illustrated:15,staticPoses:true,immutable:true}));
                     await navigate(page,'Program');
                     await visible('[data-gallery-open]');
                     await page.$eval('[data-gallery-open]',el=>el.click());

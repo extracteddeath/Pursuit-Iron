@@ -62,7 +62,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
-        headless:true,protocolTimeout:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'||process.env.PURSUIT_FREESTYLE_ONLY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+        headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?1500000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
     if(process.env.PURSUIT_FREESTYLE_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{

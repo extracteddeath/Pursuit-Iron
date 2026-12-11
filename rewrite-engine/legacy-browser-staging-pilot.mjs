@@ -86,7 +86,7 @@ try{
             assert.equal(multi.baseSets,5);assert.equal(multi.actualSets,7);
             const gallery=result.galleryEvidence;
             for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
-            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,9);assert.equal(gallery.unsupported,3);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
+            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,10);assert.equal(gallery.unsupported,2);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
             assert.equal(gallery.calfCoverageRepair,true);assert.equal(gallery.calfWeeks.length,4);assert.ok(gallery.calfWeeks.every(w=>w.after>=w.before&&w.after>=w.minimum));assert.ok(gallery.calfWeeks.some(w=>w.after>w.before));
             console.log('M3E_EQUIPMENT_LIMITED_CALF_COVERAGE',JSON.stringify(gallery.calfWeeks));
             assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
@@ -139,6 +139,10 @@ try{
             for(const field of ['actual','allWeeksCompleted','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','zeroBodyweight','registeredBandStock','exactReceipts','coldReplay','immutablePredecessors','immutablePrescriptions','terminalCalendar'])assert.equal(bandsFull?.[field],true,'mixed full mounted cycle '+field);
             assert.equal(bandsFull.workouts,12);assert.equal(bandsFull.workingSets,253);assert.equal(bandsFull.additionalWorkouts,6);assert.equal(bandsFull.additionalSets,129);assert.equal(bandsFull.bodyweightSets,51);assert.equal(bandsFull.bandSets,78);assert.equal(bandsFull.exactReferences,53);assert.equal(bandsFull.newCalibrations,2);assert.equal(bandsFull.totalReceipts,105);assert.deepEqual(bandsFull.finalWeeks.map(w=>w.workingSets),[64,65]);
             console.log('M3E_BODYWEIGHT_BANDS_GALLERY_FULL_CYCLE',JSON.stringify(bandsFull));
+            const garage=result.garageEvidence;
+            for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','exactExclusions','physicalEligibility','pullupWork','productiveSets','timeCap','exactAnchors','lateHypertrophy','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(garage?.[field],true,'Garage Gym gallery '+field);
+            assert.equal(garage.weeks,4);assert.equal(garage.sessions,16);assert.equal(garage.workingSets,358);assert.deepEqual(garage.weeklySets,[86,90,90,92]);assert.deepEqual(garage.pullupWeeks,[4,3,4,4]);
+            console.log('M3E_GARAGE_GYM_GALLERY_COMMIT',JSON.stringify(garage));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
             assert.equal(empty.workingSets,2);
@@ -1119,12 +1123,23 @@ try{
                         disclosure:el.querySelector('[data-gallery-bodyweight-bands]')?.textContent,equipment:el.querySelector('[data-gallery-equipment]')?.textContent}));
                     assert.equal(bands.title,'Bodyweight & Bands');assert.equal(bands.supported,true);assert.equal(bands.use,true);
                     assert.ok(bands.disclosure.includes('secure band anchor')&&bands.disclosure.includes('load-bearing doorway')&&bands.disclosure.includes('nominal resistance'));
-                    assert.ok(bands.equipment.includes('Bands'));assert.equal(actual.filter(e=>e.supported==='true').length,9);
+                    assert.ok(bands.equipment.includes('Bands'));assert.equal(actual.filter(e=>e.supported==='true').length,10);
                     await page.$eval('[data-gallery-bodyweight-bands]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
                     await capture(page,route+'-offline-cold-gallery-bands');
                     assert.deepEqual(await snapshot(),offlineBefore,'offline bands search and disclosure are read-only');
                     console.log('M3E_OFFLINE_COLD_BANDS_STARTER',JSON.stringify({actual:true,chromiumOffline:true,serverBlocked:true,workerControlled:true,
-                        exactIdentity:true,supported:true,editableAffordance:true,physicalDisclosure:true,nominalResistance:true,immutableWorkspace:true,entries:12,supportedEntries:9}));
+                        exactIdentity:true,supported:true,editableAffordance:true,physicalDisclosure:true,nominalResistance:true,immutableWorkspace:true,entries:12,supportedEntries:10}));
+                    await page.click('[data-gallery-search]');
+                    await page.keyboard.down('Control');await page.keyboard.press('A');await page.keyboard.up('Control');
+                    await page.keyboard.press('Backspace');await page.type('[data-gallery-search]','Garage Gym');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1&&document.querySelector('[data-gallery-entry]')?.dataset.galleryEntry==='PI-6RCM-G601-1R00-000F-THR0-24');
+                    const garage=await page.$eval('[data-gallery-entry]',el=>({supported:el.dataset.gallerySupported==='true',title:el.querySelector('h3')?.textContent,
+                        use:!!el.querySelector('[data-gallery-use]'),disclosure:el.querySelector('[data-gallery-garage-setup]')?.textContent,equipment:el.querySelector('[data-gallery-equipment]')?.textContent}));
+                    assert.equal(garage.title,'Garage Gym');assert.equal(garage.supported,true);assert.equal(garage.use,true);
+                    assert.ok(garage.disclosure.includes('load-rated pull-up bar')&&garage.disclosure.includes('No rack or incline bench is assumed')&&garage.equipment.includes('Pullup Bar'));
+                    await page.$eval('[data-gallery-garage-setup]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));await capture(page,route+'-offline-cold-gallery-garage');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline garage search and disclosure read-only');
+                    console.log('M3E_OFFLINE_COLD_GARAGE_STARTER',JSON.stringify({actual:true,chromiumOffline:true,serverBlocked:true,workerControlled:true,exactIdentity:true,supported:true,editableAffordance:true,physicalDisclosure:true,immutableWorkspace:true,entries:12,supportedEntries:10}));
                     await page.$eval('[data-gallery-close]',el=>el.click());
                     await page.waitForFunction(()=>!document.querySelector('[data-program-gallery]'));
                     await navigate(page,'Home');await visible('[data-next-session]');

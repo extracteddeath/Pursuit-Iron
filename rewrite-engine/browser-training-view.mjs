@@ -11,6 +11,7 @@ import {addCalendarDays,dayNumber,validateCalendar,scheduleMode} from './trainin
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {bodyweightBandsStarterAudit,bodyweightBandsMovementMode} from './bodyweight-bands-starter.mjs';
+import {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit} from './garage-gym-starter.mjs';
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
@@ -855,6 +856,8 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD:'The set or rep prescription changed. Keep the verified weight while following the new targets.',
         POSITIONAL_DOUBLE_PROGRESSION:'Review progression for each working set.',
         HOLD_VERIFIED_LOAD:'Keep the verified weight.',
+        AVAILABLE_INCREMENT_TOO_LARGE:'The next registered load is too large an increase. Keep the verified load and follow the reviewed rep targets.',
+        LADDER_REPEAT_RUNG:'Repeat the verified bodyweight rep target before advancing.',
         EQUIPMENT_MAXIMUM_REACHED:'No heavier registered weight; keep the verified weight.',
         EXPLICIT_CALIBRATION:'Use the explicitly reviewed starting weight.',
         BODYWEIGHT_LADDER_COMPLETE:'The verified bodyweight rep ladder is complete. Review the next rep target; no added weight is assumed.',
@@ -4310,11 +4313,20 @@ const GALLERY_STARTERS=Object.freeze({
 // approximate replacement under an original program's name.
 const GALLERY_WITHHELD_REASONS=Object.freeze({
     'PI-6T66-C60F-ZR00-000F-VP70-RW':'The original chest/back, shoulders/arms, legs split is not yet supported by the new plan builder.',
-    'PI-6RCM-G601-1R00-000F-THR0-24':'The original home equipment setup, including a pull-up bar, still needs exact builder and equipment support.',
     'PI-6RAJ-C400-1G00-000F-EW90-4M':'The new plan builder currently supports three or more training days, not this two-day schedule.'
 });
 const BANDS_GALLERY_CODE='PI-6R32-C408-0000-000F-AJP0-H4';
+const GARAGE_GYM_GALLERY_CODE='PI-6RCM-G601-1R00-000F-THR0-24';
 function galleryStarter(entry){
+    if(entry.code===GARAGE_GYM_GALLERY_CODE){
+        const audit=garageGymStarterAudit(EXERCISES);
+        if(entry.title!=='Garage Gym'||!audit)return null;
+        return {...structuredClone(DEFAULT_BUILDER_CHOICES),name:entry.title,split:'upper_lower',count:4,experience:'intermediate',
+            volumeApproach:'balanced',minutes:90,equipment:[...GARAGE_GYM_EQUIPMENT],barbellCap:2,allowBodyweight:true,
+            excludedExerciseIds:[...audit.excludedExerciseIds],phases:[{phase:'mixed_accumulation',weeks:4}],
+            anchors:[{dayId:'d1',exerciseId:'barbell_row',sets:3,role:'primary_strength'},
+                {dayId:'d2',exerciseId:'rdl',sets:3,role:'primary_strength'}]};
+    }
     if(entry.code===BANDS_GALLERY_CODE){
         const audit=bodyweightBandsStarterAudit(EXERCISES);
         if(entry.title!=='Bodyweight & Bands'||!audit?.floorBridgeAvailable)return null;
@@ -4371,6 +4383,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                         e.code==='PI-6S5M-C60F-ZR00-000F-2GC0-4W'&&h('p',{'data-gallery-hybrid':true},'Upper / Lower / Push / Pull / Legs. Required bench press on Day 1 and back squat on Day 2, three working sets each; later days emphasize hypertrophy. This is a new editable mixed-phase starter, not the original seed.'),
                         e.code==='PI-6SCM-C60F-ZR00-000E-2970-D0'&&h('p',{'data-gallery-phul':true},'Upper / Lower / Upper / Lower. Day 1 bench press and barbell row; Day 2 back squat and Romanian deadlift, three working sets each. Days 3 and 4 emphasize hypertrophy. New editable mixed-phase starter, not the original seed.'),
                         starter.equipment.length<DEFAULT_BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
+                        e.code===GARAGE_GYM_GALLERY_CODE&&h('p',{'data-gallery-garage-setup':true},'New four-day upper/lower starter: barbell row on Day 1, Romanian deadlift on Day 2, later hypertrophy and pull-up work. Not the original seed. '+garageGymStarterAudit(EXERCISES).setupDisclosure),
                         e.code===BANDS_GALLERY_CODE&&h('p',{'data-gallery-bodyweight-bands':true},'New full-body starter using resistance bands and eligible bodyweight movements, not the original seed. '+bodyweightBandsStarterAudit(EXERCISES).setupDisclosure),
                         e.code==='PI-6R32-C400-0G00-000F-4CG0-S0'&&h('p',{'data-gallery-fixed-stock':true},'No bench or rack required. New full-body starter, not the original seed. Confirm your actual dumbbell weight before starting; this does not assume adjustable weights or guarantee one weight suits every exercise.'),
                         Object.keys(starter.musclePriorities).length>0&&h('p',{'data-gallery-focus':true},'Focus: '+Object.keys(starter.musclePriorities).map(label).join(', ')+'. New starter choices; exercise selection and dose are reviewed separately.'),
@@ -4572,6 +4585,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             h('p',{'data-builder-equipment-list':true},'Selected equipment: '+q.equipment.map(label).join(', ')+(q.allowBodyweight?' · Bodyweight movements allowed.':'. Bodyweight movements excluded.')),
             q.equipment.length===1&&q.equipment[0]==='bands'&&q.allowBodyweight&&h('p',{className:'wpb-rewrite-support','data-builder-band-setup':true},
                 bodyweightBandsStarterAudit(EXERCISES)?.setupDisclosure??'Confirm your actual band resistance and secure support before training.'),
+            q.allowBodyweight&&q.equipment.length===GARAGE_GYM_EQUIPMENT.length&&GARAGE_GYM_EQUIPMENT.every(id=>q.equipment.includes(id))&&h('p',{className:'wpb-rewrite-support','data-builder-garage-setup':true},
+                garageGymStarterAudit(EXERCISES)?.setupDisclosure??'Confirm your actual load-rated pull-up bar and equipment before training.'),
             q.equipment.length===1&&q.equipment[0]==='dumbbell'&&h('p',{className:'wpb-rewrite-support','data-builder-dumbbell-stock':true},'Dumbbell-only plan. No bench or rack is assumed. Review actual available weights before issuing a workout; a single fixed weight may not suit every movement.'),
             unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},'Required lift assignments need review before construction.'),
             q.anchors.length>0&&h('details',null,h('summary',null,'Required lift placements'),h('ul',null,q.anchors.map(a=>h('li',{key:a.dayId+':'+a.exerciseId},a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(a.percentage?' · '+(builderPercentageOption(a.percentage)?.label??label(a.percentage.scheme)):'')+(a.percentageStages?' · Saved stages '+a.percentageStages.join(' → '):'')+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day'))))),

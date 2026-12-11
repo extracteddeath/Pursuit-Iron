@@ -292,16 +292,15 @@ export async function runFreestyleBrowserPilot(){
         // mounted builder and never execute an original generation seed.
         await navigateTrainingPage(document,'Home');await idle();await click('[data-home-gallery-open]');await idle();
         const gallery=await wait(()=>host.querySelector('[data-program-gallery] [data-gallery-count="12"]')?.closest('[data-program-gallery]'),'original twelve gallery entries');
-        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===9&&
-            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===3&&gallery.querySelectorAll('[data-gallery-use]').length===9,'exact inventory and bounded supported mappings');
+        check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===10&&
+            gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===2&&gallery.querySelectorAll('[data-gallery-use]').length===10,'exact inventory and bounded supported mappings');
         check(same(fourth,await store.read()),'gallery read-only');
         await capture('program-gallery-inventory');
         field(gallery.querySelector('[data-gallery-filter]'),'legacy');
-        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===3,'unsupported seeds filter');
+        await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===2,'unsupported seeds filter');
         check(!gallery.querySelector('[data-gallery-use]'),'legacy entries cannot issue');
         const withheldReasons={
             'PI-6T66-C60F-ZR00-000F-VP70-RW':'chest/back, shoulders/arms, legs split',
-            'PI-6RCM-G601-1R00-000F-THR0-24':'including a pull-up bar',
             'PI-6RAJ-C400-1G00-000F-EW90-4M':'not this two-day schedule'
         };
         check(Object.entries(withheldReasons).every(([code,reason])=>{
@@ -2657,6 +2656,69 @@ export async function runFreestyleBrowserPilot(){
             const bandsFullCycleEvidence={actual:true,allWeeksCompleted:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,zeroBodyweight:true,registeredBandStock:true,exactReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,terminalCalendar:true,workouts:12,workingSets:253,additionalWorkouts:6,additionalSets:129,bodyweightSets:51,bandSets:78,exactReferences:53,newCalibrations:2,totalReceipts:105,finalWeeks};
             return {bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence};
         })();
+        // Actual editable Garage Gym mapping, after the accepted mixed cycle.
+        const garageEvidence=await (async()=>{
+            const garageBefore=await store.read(),{GARAGE_GYM_EQUIPMENT,garageGymStarterAudit,garageGymMovementEligible}=await import('./garage-gym-starter.mjs');
+            const audit=garageGymStarterAudit(EXERCISES);check(audit,'actual garage physical audit');
+            await navigateTrainingPage(document,'Program');await idle();
+            const draft=host.querySelector('.wpb-rewrite-draft-discard');
+            if(draft){draft.open=true;(await wait(()=>[...draft.querySelectorAll('button')].find(b=>b.textContent==='Discard plan draft'&&!b.disabled),'discard previous explicit garage draft')).click();await idle();}
+            await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'garage gallery');await idle();
+            field(host.querySelector('[data-gallery-search]'),'Garage Gym');
+            const entry=await wait(()=>host.querySelector('[data-gallery-entry="PI-6RCM-G601-1R00-000F-THR0-24"]'),'exact garage identity');await idle();
+            const disclosure=entry.querySelector('[data-gallery-garage-setup]');
+            check(entry.dataset.gallerySupported==='true'&&entry.querySelector('h3')?.textContent==='Garage Gym'&&disclosure?.textContent.includes(audit.setupDisclosure)&&entry.querySelector('[data-gallery-equipment]')?.textContent.includes('Pullup Bar')&&same(garageBefore,await store.read()),'garage identity, physical setup and read-only gallery');
+            disclosure.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-setup');
+            await click('[data-gallery-use="PI-6RCM-G601-1R00-000F-THR0-24"]');
+            const builder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'editable garage draft');await idle();
+            const value=title=>[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
+            check(value('Plan name')==='Garage Gym'&&value('Weekly split')==='upper_lower'&&value('Days per week')==='4'&&value('Maximum minutes per workout')==='90'&&value('Experience')==='intermediate','garage editable direction');
+            await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'garage final choices');await idle();
+            const equipment=host.querySelector('[data-builder-equipment-list]');
+            check(equipment?.textContent==='Selected equipment: Barbell, Bench, Dumbbell, Pullup Bar · Bodyweight movements allowed.'&&host.querySelector('[data-builder-garage-setup]')?.textContent===audit.setupDisclosure&&host.querySelector('[data-builder-choice-details]').textContent.includes('Excluded exercises: '+audit.excludedExerciseIds.length),'garage exact equipment and exclusions '+equipment?.textContent);
+            equipment.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-choices');
+            const reviewGarage=async()=>{
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct garage starter')).click();
+                await wait(()=>host.querySelector('[data-settings-review]')||host.querySelector('[data-builder-review-refusal]'),'actual garage construction');await idle();
+                const panel=host.querySelector('[data-settings-review]');check(panel,'garage must construct '+host.querySelector('[data-builder-review-refusal]')?.textContent);return panel;
+            };
+            const lookup=new Map(EXERCISES.map(e=>[e.id,e])),eligible=id=>garageGymMovementEligible(lookup.get(id))&&!audit.excludedExerciseIds.includes(id);
+            const first=await reviewGarage(),rows=readHybridRows([...first.querySelectorAll('[data-reviewed-week-card]')]),roster=readGalleryRoster(first);
+            const totals=rows.map(days=>days.reduce((n,d)=>n+d.slots.reduce((m,s)=>m+s.sets,0),0));
+            const pullups=rows.map(days=>days.flatMap(d=>d.slots).filter(s=>s.id==='pullup').reduce((n,s)=>n+s.sets,0));
+            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id))))&&same(totals,[86,90,90,92])&&same(pullups,[4,3,4,4])&&same(garageBefore,await store.read()),'exact garage reviewed roster and volume');
+            first.querySelector('[data-reviewed-week]')?.setAttribute('open','');first.querySelector('[data-reviewed-week-card]')?.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-review');
+            (await wait(()=>[...first.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel garage review')).click();
+            await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'garage draft retained');await idle();
+            check(same(garageBefore,await store.read()),'garage cancellation immutable');
+            const second=await reviewGarage();
+            check(same(readHybridRows([...second.querySelectorAll('[data-reviewed-week-card]')]),rows)&&same(readGalleryRoster(second),roster)&&same(garageBefore,await store.read()),'repeat exact garage review');
+            (await wait(()=>[...second.querySelectorAll('button')].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled),'approve garage plan')).click();
+            await wait(()=>!host.querySelector('[data-settings-review]')&&!host.querySelector('.wpb-rewrite-builder'),'garage plan saved');await idle();
+            const saved=await store.read(),plan=saved.plans.find(p=>!garageBefore.plans.some(q=>q.id===p.id));
+            const exactWeeks=weeks=>weeks.length===4&&weeks.every((w,i)=>w.phase==='mixed_accumulation'&&w.audit.status==='pass'&&w.audit.workingSets===totals[i]&&w.audit.days.every(d=>d.seconds<=5400)&&w.sessions.length===4&&w.sessions.every(s=>s.exercises.every(e=>eligible(e.exerciseId)&&e.sets>=2&&e.prescription.loadingMode===(lookup.get(e.exerciseId).flags.bodyweight?'bodyweight':'external_load')))&&same(w.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.role.endsWith('_strength')).map(e=>[d.dayId,e.exerciseId,e.sets,e.prescription.role])),[['d1','barbell_row',3,'primary_strength'],['d2','rdl',3,'primary_strength']])&&w.sessions.slice(2).every(d=>d.exercises.every(e=>e.prescription.role.startsWith('hypertrophy_'))));
+            check(plan&&saved.plans.length===garageBefore.plans.length+1&&same(durableRoster(plan.weeks),roster)&&exactWeeks(plan.weeks)&&same(plan.preferences.equipment,GARAGE_GYM_EQUIPMENT)&&plan.preferences.allowBodyweight===true,'exact garage durable roster, anchors and loading modes');
+            check(garageBefore.plans.every(p=>same(p,saved.plans.find(q=>q.id===p.id)))&&same(garageBefore.finishedWorkouts,saved.finishedWorkouts)&&same(garageBefore.coachingReceipts,saved.coachingReceipts)&&same(garageBefore.freestyleRoutineEvents,saved.freestyleRoutineEvents)&&same(garageBefore.gymRegistry,saved.gymRegistry),'only garage plan added');
+            await capture('program-gallery-garage-committed');
+            const recipe=await restoreSavedConstruction(plan,EXERCISES);
+            check(recipe.status==='saved_construction_ready'&&recipe.construction.kind==='automatic'&&same(recipe.construction.input.equipment,GARAGE_GYM_EQUIPMENT)&&recipe.construction.input.allowBodyweight===true&&same(recipe.construction.input.excludedExerciseIds,audit.excludedExerciseIds),'exact garage recipe');
+            const replay=planAutomaticCycle(recipe.construction.input);
+            check(replay.status==='cycle_constructed_for_review'&&same(durableRoster(replay.proposal.weeks),roster)&&exactWeeks(replay.proposal.weeks),'independent garage reconstruction');
+            unmount();store.close();await open();await session.select(plan.id);mount();await idle();check(same(saved,await store.read()),'garage cold reopen');
+            await navigateTrainingPage(document,'Program');await idle();
+            for(const op of ['Optimize','Refresh']){
+                const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'garage reconstruction scope');
+                check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact garage scope');
+                (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted garage '+op)).click();
+                const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 358 working sets. Exact saved prescriptions and audits match. No changes saved.';
+                const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual garage '+op+' proof');await idle();
+                check(!host.querySelector('[data-settings-review]')&&same(saved,await store.read()),'garage reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-'+op.toLowerCase());
+                const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:saved.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,construction:recipe.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(w=>w.id)});
+                const e=result.evidence;
+                check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===358&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,GARAGE_GYM_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact garage '+op+' proof');
+            }
+            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,exactExclusions:true,physicalEligibility:true,pullupWork:true,productiveSets:true,timeCap:true,exactAnchors:true,lateHypertrophy:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:358,weeklySets:totals,pullupWeeks:pullups};
+        })();
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};
         const superDeferredEvidence={actual:true,silentReuseRefused:true,wrongStockRefused:true,progressionRefused:true,combinedLineage:true,flatteningRefused:true,oneMemberConfirmation:true,exactReview:true,cancel:true,exactIssuance:true,transition:true,recovery:true,coldReplay:true,actualReceipts:true,savedLocalSource:true,confirmationNotPersisted:true,freshReuse:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,immutableHistory:true,sets:[3,3],confirmedLoads:[20,25,30],restSeconds:180,transitionSeconds:20};
@@ -2680,12 +2742,12 @@ export async function runFreestyleBrowserPilot(){
         const figureEvidence={actual:true,exactDumbbell:true,exactCable:true,defaultVideo:true,explicitOptIn:true,staticPoses:true,animated:true,pause:true,unsupportedNotGuessed:true,readOnly:true,reducedMotion:true,visibilityEvent:true,noAutoplay:true,exactLateralRaise:true,lateralAnimation:true,exactCableLateralRaise:true,cableLateralAnimation:true,hideReopen:true,exactCableTriceps:true,pushdownAnimation:true,exactHipHinge:true,hipHingeAnimation:true,exactFloorPress:true,floorPressAnimation:true,compoundReducedMotion:true,compoundImmutable:true,supported:7};
         const emptyEvidence={actual:true,zeroIssuance:true,clocked:true,coldResume:true,finishDisabled:true,discardCancel:true,discardNoHistory:true,
             firstAddition:true,originalLogger:true,completion:true,immutableActuals:true,workingSets:2};
-        const galleryEvidence={actual:true,inventory:12,supported:9,unsupported:3,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
+        const galleryEvidence={actual:true,inventory:12,supported:10,unsupported:2,dumbbellStarter:true,dumbbellEquipmentExact:true,dumbbellReviewedDays:12,calfCoverageRepair:true,calfWeeks,hamstringStarter:true,hamstringCanonicalReview:true,hamstringReviewedDays:24,galleryCommit:true,exactCommittedRoster:true,canonicalRecipe:true,commitColdReplay:true,commitImmutableActuals:true,search:true,filter:true,exactMapping:true,draftProtected:true,
             canonicalReview:true,reviewedWeeks:4,reviewedDays:16,cancel:true,immutableActuals:true};
         const multiSlotEvidence={actual:true,liveAddedSlot:true,distinctSlots:true,duplicateRefused:true,exactReceipts:true,coldReplay:true,routineSource:true,history:true,immutableActuals:true,baseSets:5,actualSets:7};
         const supplementalEvidence={actual:true,reviewCancel:true,pendingRemoval:true,coldReplay:true,exactReceipt:true,originalActuals:true,routineSource:true,history:true,baseSets:3,actualSets:4};
         const recoveryEvidence={actual:true,exactDirectSets:true,exactCompletion:true,distinctWorkouts:true,uncertainty:true,readOnly:true,
             encryptedColdReplay:true,firstDirectSets:3,restoredDirectSets:8,restoredWorkoutCount:2};
-        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
+        return {actual:true,noPlan:true,reviewCancel:true,clocked:true,originalLogger:true,coldResume:true,history:true,progress:true,recap:true,routineSave:true,routineReuse:true,routineRemove:true,encryptedRestore:true,immutableActuals:true,originalStorageUnchanged:true,completedWorkouts:2,workingSets:8,liveAddition:true,liveAdditionColdReplay:true,liveAdditionRoutineSource:true,recoveryEvidence,supplementalEvidence,multiSlotEvidence,galleryEvidence,hybridEvidence,hybridCommitEvidence,hybridExecutionEvidence,hybridProgressionEvidence,phulEvidence,phulExecutionEvidence,phulProgressionEvidence,bandsEvidence,bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence,garageEvidence,emptyEvidence,figureEvidence,progressionEvidence,bodyweightEvidence,bodyweightLiveEvidence,customEvidence,deferredEvidence,reconfirmEvidence,warmPairEvidence,savedPairEvidence,pairedProgressEvidence,pairedDeferredEvidence,supersetEvidence,supersetProgressEvidence,superDeferredEvidence,liveSuperDeferredEvidence,richRecapEvidence,prRecapEvidence,archiveRecapEvidence,onePairGalleryEvidence,onePairCommitEvidence,onePairExecutionEvidence,onePairProgressionEvidence};
     }finally{unmount();store?.close();owner.release();}
 }

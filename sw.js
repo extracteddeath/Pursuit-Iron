@@ -202,6 +202,7 @@ const SHELL=[
   "./rewrite-engine/exercise-alternatives.mjs",
   "./rewrite-engine/exercise-effectiveness.mjs",
   "./rewrite-engine/exercise-feedback.mjs",
+  "./rewrite-engine/garage-gym-starter.mjs",
   "./rewrite-engine/gym-registry.mjs",
   "./rewrite-engine/gzclp-progression.mjs",
   "./rewrite-engine/injury-adjustment.mjs",

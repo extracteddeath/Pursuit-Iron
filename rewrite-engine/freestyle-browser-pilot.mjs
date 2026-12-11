@@ -430,6 +430,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             movements:[{exerciseId:'db_curl',defaultId:'db',variants:[{id:'db',label:'Dumbbells',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]},
                 {exerciseId:'cable_curl',defaultId:'cable',variants:[{id:'cable',label:'Cable',stockId:'cable-stock',active:true,attachments:['rope'],defaultAttachmentId:'rope'}]}]};
         if(focusedFigureEvidence){
+            gym.equipment.push('bench');
             gym.movements.push({exerciseId:'incline_db_press',defaultId:'incline-30',variants:[
                 {id:'incline-30',label:'Adjustable bench',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none',benchAngleDegrees:30},
                 {id:'incline-45',label:'Adjustable bench',stockId:'db-stock',active:true,attachments:['none'],defaultAttachmentId:'none',benchAngleDegrees:45},

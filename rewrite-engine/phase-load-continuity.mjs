@@ -59,7 +59,10 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             latest.sets.some(s=>s.status==='performed'&&s.rir!==null&&s.rir<current.rir))
             return fail('CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
         return null;
-    }else if(equal(current,latest.progressionContext))return null;
+    }else if(equal(current,latest.progressionContext)&&!latest.progressionContext.straightCurve)return null;
+    // Leaving a strength curve is a prescription boundary even when the
+    // last week's numerical targets match the new ordinary prescription.
+    // Reuse verified capacity, not an earned ordinary increment.
     if(current.method==='e1rm'||current.method!==source.progressionContext.method||
         current.sets!==source.plannedWorkingSets||source.sets.some(s=>s.status!=='performed'||
             nonComparable(s)||s.rir===null||s.reps+s.rir>30))

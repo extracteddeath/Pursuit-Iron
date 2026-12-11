@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reviewProgression} from './double-progression.mjs';
-import {issueWorkout,reduceWorkout,workoutReceipts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,workoutReceipts,restoreWorkout} from './session-runtime.mjs';
+import {compileStrengthCurve} from './strength-intensity-curve.mjs';
 
 const identity={exerciseId:'db_curl',slotId:'upper:curl',gymId:'gym-a',equipmentInstanceId:'db-a',attachmentId:'none'};
 const context=(phase='hypertrophy_accumulation',method='double',reps=[8,12],rir=2)=>({phase,method,reps,rir,sets:3});
@@ -73,4 +74,38 @@ test('session runtime retains immutable issued context even when actual reps dif
     assert.equal(reviewProgression(request(r)).targets[0].load,42.5);
     input.exercises[0].progressionContext.sets=2;
     assert.equal(issueWorkout(input).reason,'INVALID_ISSUED_PROGRESSION_CONTEXT');
+});
+
+test('exiting a straight strength curve with identical numeric targets holds exact verified load',()=>{
+    const curve=compileStrengthCurve({phase:'strength_accumulation',week:3,weeks:3,blockId:'strength'});
+    const destination=context('strength_accumulation','double',[curve.topReps,curve.topReps],curve.topRir);
+    const source={...destination,straightCurve:curve};
+    let s=issueWorkout({workoutId:'curve-exit',planRevision:'p',issuedAt:1000,
+        exercises:[{identity,role:'primary_strength',unit:'lb',progressionContext:source,
+            targets:Array.from({length:3},()=>({kind:'working',load:40,reps:curve.topReps,rir:curve.topRir,
+                unit:'lb',owner:'prescription',restSeconds:180}))}]}).state;
+    assert.ok(s);
+    for(const row of s.rows){
+        const result=reduceWorkout(s,{id:'e'+s.revision,type:'complete',workoutId:s.workoutId,expectedRevision:s.revision,
+            at:s.lastEventAt+100,rowId:row.id,actual:{load:40,reps:curve.topReps+3,rir:curve.topRir,unit:'lb'}});
+        assert.equal(result.status,'session_ready');s=result.state;
+    }
+    s=reduceWorkout(s,{id:'finish',type:'finish',workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+100}).state;
+    assert.deepEqual(restoreWorkout(s).state,s);
+    const r=workoutReceipts(s).receipts[0],q=request(r,destination),before=structuredClone(q);
+    const reviewed=reviewProgression(q);
+    assert.equal(reviewed.reason,'PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD');
+    assert.ok(reviewed.targets.every(t=>t.load===40&&t.reps===curve.topReps));
+    assert.deepEqual(reviewed.evidence.previousContext,source);
+    assert.deepEqual(reviewed.evidence.currentContext,destination);
+    assert.deepEqual(q,before);
+    const ordinary=structuredClone(q);ordinary.history[0].progressionContext=destination;
+    assert.equal(reviewProgression(ordinary).reason,'ALL_SETS_EARNED_NEXT_INCREMENT');
+    const issued=issueWorkout({workoutId:'ordinary-next',planRevision:'p',issuedAt:3000,
+        exercises:[{identity,role:'primary_strength',unit:'lb',progressionContext:destination,
+            targets:reviewed.targets.map(t=>({...t,kind:'working',owner:'prescription',restSeconds:180}))}]});
+    assert.equal(issued.status,'session_ready');
+    assert.deepEqual(restoreWorkout(issued.state).state,issued.state);
+    console.log('M3E_STRAIGHT_CURVE_EXIT_HOLD',JSON.stringify({actual:true,identicalNumericTargets:true,curveExitHold:true,ordinaryControlIncrease:true,
+        exactPreviousContext:true,validReissuance:true,coldReplay:true,immutable:true}));
 });

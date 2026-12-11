@@ -21,7 +21,7 @@ jobs:
         run: |
           node --check rewrite-engine/browser-training-view.mjs
           node --test rewrite-engine/browser-training-screen-switch.test.mjs rewrite-engine/browser-training-screen-freestyle.test.mjs
-          node --test rewrite-engine/training-calendar.test.mjs rewrite-engine/rep-flex.test.mjs rewrite-engine/boundary-load.test.mjs rewrite-engine/coach-assessment.test.mjs
+          node --test rewrite-engine/training-calendar.test.mjs rewrite-engine/rep-flex.test.mjs rewrite-engine/boundary-load.test.mjs rewrite-engine/coach-assessment.test.mjs rewrite-engine/phase-load-continuity.test.mjs
           node --test rewrite-engine/workspace-backup.test.mjs
           node --test --test-name-pattern='verified recency|supplemental actuals' rewrite-engine/performance-records.test.mjs
           node --check rewrite-engine/legacy-browser-staging-pilot.mjs

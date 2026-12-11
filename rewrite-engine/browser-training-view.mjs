@@ -714,7 +714,17 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
     const planned=new Set((plan?.weeks??[]).filter(w=>w.status==='planned').flatMap(w=>w.sessions.flatMap(s=>s.exercises.map(e=>e.exerciseId))));
     const favoriteIds=new Set((favorites??[]).filter(x=>x.favorite).map(x=>x.exerciseId));
     const selectedFilter=filter==='favorites'&&!favorites||['verified','recent'].includes(filter)&&!performance||['included','excluded'].includes(filter)&&!exclusions||['planned','unplanned'].includes(filter)&&!plan?'all':filter;
-    const searchRef=useRef(null);
+    const searchRef=useRef(null),libraryRef=useRef(null),returnExerciseRef=useRef(null);
+    // The detail replaces the catalog DOM. On explicit Back, restore the
+    // actual exercise row after React commits the filtered list, rather than
+    // leaving the reader at a lost scroll position or focusing the document.
+    useLayoutEffect(()=>{
+        if(detail!==null||returnExerciseRef.current===null)return;
+        const id=returnExerciseRef.current;returnExerciseRef.current=null;
+        const row=Array.from(libraryRef.current?.querySelectorAll('[data-exercise-id]')??[]).find(el=>el.dataset.exerciseId===id);
+        const target=row??searchRef.current;
+        if(target){target.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});target.focus({preventScroll:true});}
+    },[detail]);
     const parts=useMemo(()=>{
         const ids=new Set(EXERCISES.flatMap(libraryPrimary));
         if(EXERCISES.some(e=>libraryPrimary(e).length===0))ids.add('unclassified');
@@ -747,7 +757,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
         const plannedSessions=plannedWeeks.reduce((sum,w)=>sum+w.sessions.length,0);
         return h('div',{'data-library-exercise-detail':detail},
             h(UiCard,{className:'wpb-rewrite-card'},
-                action('Back to exercises',()=>{if(pendingFavorite)onCancelFavorite();setDetail(null);},busy,'text'),h('h2',null,e.name),
+                action('Back to exercises',()=>{if(pendingFavorite)onCancelFavorite();returnExerciseRef.current=detail;setDetail(null);},busy,'text'),h('h2',null,e.name),
                 favorites&&h('div',{'data-exercise-favorite':detail,'data-favorited':String(isFavorite)},
                     pendingFavorite?h('div',{'data-exercise-favorite-review':true},
                         h('p',null,(pendingFavorite.proposal.request.event.value.favorite?'Add ':'Remove ')+e.name+(pendingFavorite.proposal.request.event.value.favorite?' to favorites?':' from favorites?')+' Your program and workout history stay unchanged.'),
@@ -804,7 +814,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                         review:goalReview?.proposal.request.event.value.scope===selected.id?goalReview:null,onReview:onReviewGoal,onAccept:onAcceptGoal,onCancel:onCancelGoal})))));
     }}
     const reset=()=>{setQuery('');setPart('all');setEquip('all');setFilter('all');};
-    return h('section',{className:'wpb-library','aria-label':'Exercise catalog'},
+    return h('section',{ref:libraryRef,className:'wpb-library','aria-label':'Exercise catalog'},
         h('div',{className:'wpb-library-results'},
             h(OriginalLibraryFilters,{query,setQuery,part,setPart,equip,setEquip,searchRef,catalogCount:libraryCatalog.filter(e=>!e.archived).length,parts,partLabels,equipment}),
             h('div',{'data-library-saved-filters':true},

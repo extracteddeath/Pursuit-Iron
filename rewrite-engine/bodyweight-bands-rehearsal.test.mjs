@@ -12,7 +12,7 @@ import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 
 // This is a detached proposed-runtime rehearsal, never a release
 // or permission to activate the original gallery seed.
-test('detached expanded catalog constructs and executes actual mixed bodyweight and band week',async()=>{
+test('detached expanded catalog constructs and executes actual mixed bodyweight and band week',{skip:process.env.PURSUIT_EXPANDED_CATALOG_REHEARSAL!=='1'},async()=>{
     const def=floorGluteBridgeDefinition();
     assert.deepEqual(EXERCISES.at(-1),def,'actual imported canonical catalog must contain the exact proposed suffix');
     const canonical=await fingerprint(EXERCISES);

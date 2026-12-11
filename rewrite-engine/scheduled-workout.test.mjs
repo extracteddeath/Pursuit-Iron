@@ -209,7 +209,8 @@ test('scheduled short-session flexible bridge retains exact reviewed dose throug
     const {w,catalog}=busyPlan(),plan=w.plans[0];
     plan.preferences.includeWarmups=false;
     const third=structuredClone(plan.weeks[1]);third.id='p:week:3';third.absoluteWeek=3;third.weekInBlock=3;
-    plan.weeks.push(third);plan.calendar=initializeCalendar(plan,{}).calendar;
+    plan.weeks.push(third);delete plan.calendar;
+    const calendar=initializeCalendar(plan,{});assert.equal(calendar.status,'calendar_ready',JSON.stringify(calendar));plan.calendar=calendar.calendar;
     const slot='upper:pushdown';
     for(const wk of plan.weeks)wk.sessions[0].exercises.find(e=>e.slotId===slot).prescription.repFlex=
         {policyVersion:'coarse-load-bridge-v1',min:6,max:15};

@@ -588,7 +588,7 @@ test('Bodyweight and Bands physical setup candidate with isolated floor glute br
         assert.equal(w.audit.workingSets,roster.reduce((n,e)=>n+e.sets,0));
     }
     assert.ok(selected.has(floorBridge.id),'new candidate must supply direct glute work');
-    const usesBodyweight=[...selected].some(id=>floor.has(id)),usesBands=[...selected].some(id=>band.has(id));
+    const usesBodyweight=[...selected].some(id=>bodyweightBandsMovementMode(lookup.get(id))==='bodyweight'),usesBands=[...selected].some(id=>bodyweightBandsMovementMode(lookup.get(id))==='external_load');
     if(!usesBodyweight||!usesBands){
         console.log('BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_WITHHELD',JSON.stringify({actualConstruction:true,reason:'MIXED_BODYWEIGHT_BAND_INTENT_NOT_REALIZED',usesBodyweight,usesBands,excludedExerciseIds,immutableChoices:true}));return;
     }

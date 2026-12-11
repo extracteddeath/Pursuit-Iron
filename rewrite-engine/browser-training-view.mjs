@@ -51,6 +51,39 @@ const attachmentChoiceLabel=(id,ids=[])=>{
 const setupScopeText=(identity,labels)=>[labels?.gymLabel??identity.gymId,
     equipmentSetupLabel(labels??{id:identity.equipmentInstanceId}),attachmentDisplayLabel(identity.attachmentId)].join(' · ');
 const attachmentPresets=['none','default','rope','straight_bar','ez_bar','v_bar','d_handle','single_handle','ankle_strap','lat_bar','neutral_grip'];
+// Small schematic references for known registered attachment IDs. Unknown
+// equipment receives text, never a guessed illustration.
+function AttachmentFigure({id}){
+    const shapes={
+        rope:'M32 8 V15 M32 15 C22 20 21 29 15 37 M32 15 C42 20 43 29 49 37 M11 36 L18 40 M46 40 L53 36',
+        straight:'M32 8 V23 M8 25 H56 M8 22 V28 M56 22 V28',
+        straight_bar:'M32 8 V23 M8 25 H56 M8 22 V28 M56 22 V28',
+        ez_bar:'M32 8 V20 M6 27 L16 20 L25 29 L32 23 L39 29 L48 20 L58 27',
+        v_bar:'M32 8 V15 L13 37 M32 15 L51 37 M9 34 L17 41 M47 41 L55 34',
+        d_handle:'M32 7 V14 L15 34 H49 Z',
+        single_handle:'M32 7 V14 L15 34 H49 Z',
+        ankle_strap:'M32 7 V13 M17 21 Q32 10 47 21 L47 34 Q32 44 17 34 Z M24 23 H40 V33 H24 Z',
+        lat_bar:'M32 7 V22 M5 33 L14 22 H50 L59 33',
+        neutral_grip:'M32 7 V15 M15 18 H49 M15 18 V35 M49 18 V35 M15 29 V38 M49 29 V38'
+    };
+    if(!Object.hasOwn(shapes,id))return null;
+    return h('svg',{viewBox:'0 0 64 48',width:64,height:48,fill:'none',stroke:'currentColor',strokeWidth:3,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,'data-attachment-figure':id},h('path',{d:shapes[id]}));
+}
+function AttachmentChoices({ids,value,disabled,onChange}){
+    if(!ids.length)return null;
+    if(ids.length===1)return h('p',{'data-single-attachment':ids[0]},'Attachment: '+attachmentChoiceLabel(ids[0],ids));
+    if(ids.length>8)return h('label',null,'Attachment',h(UiField,{as:'select',value,disabled,onChange:e=>onChange(e.target.value)},ids.map(id=>h('option',{key:id,value:id},attachmentChoiceLabel(id,ids)))));
+    return h('div',{role:'group','aria-label':'Attachment','data-attachment-choices':true},
+        h('p',null,'Attachment'),
+        h('div',{className:'wpb-attachment-choices'},ids.map(id=>h(UiChoice,{key:id,kind:'filter',selected:value===id,disabled,'data-attachment-choice':id,onClick:()=>onChange(id),className:'wpb-attachment-choice'},
+            h('span',{className:'wpb-attachment-choice-body'},h(AttachmentFigure,{id}),h('span',null,attachmentChoiceLabel(id,ids)))))));
+}
+function RegisteredAttachmentReferences({ids}){
+    const known=ids.filter(id=>id!=='none'&&id!=='default');
+    if(!known.length)return null;
+    return h('div',{'data-registered-attachment-references':true,className:'wpb-attachment-references'},
+        known.map(id=>h('div',{key:id,className:'wpb-attachment-choice-body'},h(AttachmentFigure,{id}),h('small',null,attachmentChoiceLabel(id,ids)))));
+}
 function AttachmentIdInput({title,value,disabled,onChange,required=false}){
     const id=useId();
     return h('label',null,title,h(UiField,{value,disabled,required,list:id,onChange:e=>onChange(e.target.value)}),
@@ -236,8 +269,9 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
             !options.length?h('div',null,h('p',null,'Register an exercise and available loads in your gym before starting.'),action('Set up gym',onGyms,busy,'tonal')):
             h('div',null,
                 h('label',null,'Exercise and equipment',h(UiField,{as:'select',value:selected,disabled:busy,'data-freestyle-exercise':true,onChange:e=>{setSelected(e.target.value);setStockError('');}},
-                    h('option',{value:''},'Choose exercise'),options.map((o,i)=>h('option',{key:i,value:String(i),disabled:!sameGym(o)},o.name+' · '+o.gymLabel+' · '+equipmentSetupLabel(o)+' · '+attachmentDisplayLabel(o.attachmentId)+' · '+(o.deferredStock?'Confirm loads':o.unit))))),
+                    h('option',{value:''},'Choose exercise'),options.map((o,i)=>h('option',{key:i,value:String(i),disabled:!sameGym(o)},o.name+' · '+o.gymLabel+' · '+equipmentSetupLabel(o)+' · '+attachmentChoiceLabel(o.attachmentId,options.filter(x=>x.exerciseId===o.exerciseId&&x.gymId===o.gymId&&x.equipmentInstanceId===o.equipmentInstanceId).map(x=>x.attachmentId))+' · '+(o.deferredStock?'Confirm loads':o.unit))))),
                 option&&sameGym(option)&&h('form',{key:selected,onSubmit:add,'data-freestyle-exercise-form':true},
+                    h('div',{'data-freestyle-selected-setup':true},h('p',null,equipmentSetupLabel(option)+' · '+attachmentDisplayLabel(option.attachmentId)),h(AttachmentFigure,{id:option.attachmentId})),
                     h('label',null,'Working sets',h(UiField,{name:'sets',type:'number',min:1,max:20,defaultValue:3,required:true,disabled:busy})),
                     option.deferredStock?h(FreestyleManualStockFields,{option,busy}):h('label',null,option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Select load'),option.loads.map(n=>h('option',{key:n,value:String(n)},n===0?'Bodyweight · 0 added '+option.unit:n)))),
                     stockError&&h('p',{role:'alert'},stockError),
@@ -811,6 +845,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                         v.isDefault&&h(UiTag,null,'Default'),
                         v.benchAngleDegrees===undefined&&(e.equipment??[]).includes('bench')&&h('p',null,benchAngleLabel(undefined)),
                         h('p',null,'Attachments: '+v.attachments.map(a=>attachmentChoiceLabel(a,v.attachments)).join(' · ')),
+                        h(RegisteredAttachmentReferences,{ids:v.attachments}),
                         h('p',null,'Default: '+attachmentChoiceLabel(v.defaultAttachmentId,v.attachments)))))),
             h(ExerciseLibraryNotes,{key:detail,exerciseId:detail,dashboard:noteDashboard?.exerciseId===detail?noteDashboard:null,busy,locked:goalLocked||profileReviewBusy,onLoad:()=>onLoadNotes(detail),onSave:choices=>onSaveNote(detail,choices)}),
             setups&&h(ExerciseSetupEditor,{key:detail+':'+(setups.find(x=>x.exerciseId===detail)?.eventId??'new'),exerciseId:detail,saved:setups.find(x=>x.exerciseId===detail),archived:noteDashboard?.exerciseId===detail?noteDashboard.archived?.setup:null,
@@ -3347,8 +3382,7 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
             h('label',null,'Equipment / angle setup',h(UiField,{as:'select',value:variant,disabled:locked,onChange:e=>{
                 const next=d.variants.find(x=>x.id===e.target.value);setVariant(e.target.value);setAttachment(next?.defaultAttachmentId??'');setCalibration('');
             }},d.variants.map(x=>h('option',{key:x.id,value:x.id},equipmentSetupLabel(x))))),
-            h('label',null,'Attachment',h(UiField,{as:'select',value:attachment,disabled:locked,onChange:e=>{setAttachment(e.target.value);setCalibration('');}},
-                (v?.attachments??[]).map(x=>h('option',{key:x,value:x},attachmentChoiceLabel(x,v.attachments))))),
+            h(AttachmentChoices,{ids:v?.attachments??[],value:attachment,disabled:locked,onChange:id=>{if(id!==attachment){setAttachment(id);setCalibration('');}}}),
             v&&h('p',{'data-switch-selected-setup':true},'Selected: '+equipmentSetupLabel(v)+' · '+attachmentChoiceLabel(attachment,v.attachments)),
             distinct&&h('p',{className:'wpb-rewrite-support'},'Calibration is cleared when changing setup or attachment. Prior performance is only used for the exact selected setup.'),
             h('label',null,'Calibration load for new equipment ('+(v?.unit??'unit')+')',h(UiField,{type:'number',min:.01,step:'.01',value:calibration,

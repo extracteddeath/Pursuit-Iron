@@ -538,12 +538,20 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 await click('[data-freestyle-open]');
                 const choices=await wait(()=>host.querySelector('[data-freestyle-exercise]'),'angle workout options');
                 const choice=[...choices.options].find(o=>o.textContent.includes('Incline · '+degrees+'°'));
-                check(choice,'exact registered angle choice '+degrees);field(choices,choice.value);
-                const entry=await wait(()=>host.querySelector('[data-freestyle-exercise-form]'),'angle workout form');
-                entry.elements.sets.value='2';entry.elements.load.value='25';entry.elements.reps.value='8';entry.elements.rir.value='2';entry.elements.rest.value='90';
-                entry.requestSubmit();await wait(()=>host.querySelector('[data-freestyle-draft]'),'angle draft');
+                check(choice,'exact registered angle choice '+degrees);await idle();field(choices,choice.value);
+                const entry=await wait(()=>{const form=host.querySelector('[data-freestyle-exercise-form]');
+                    return form?.dataset.freestyleSetupInstance===instance&&form.dataset.freestyleSetupAttachment==='none'&&
+                        [...form.elements].every(el=>!el.disabled)&&form.querySelector('[data-freestyle-selected-setup]')?.textContent.includes('Incline · '+degrees+'°')?form:null;
+                },'exact enabled angle workout form');
+                const values={sets:'2',load:'25',reps:'8',rir:'2',rest:'90'};
+                for(const [k,v] of Object.entries(values))field(entry.elements[k],v);
+                check(Object.entries(values).every(([k,v])=>entry.elements[k].value===v)&&entry.checkValidity(),'exact valid entered angle targets');
                 const predecessor=await store.read();
-                await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'angle review');await idle();
+                await click('[data-freestyle-exercise-form] [data-freestyle-add-draft]');
+                const draft=await wait(()=>host.querySelector('[data-freestyle-draft]'),'angle draft');
+                check(draft.textContent.includes('Incline · '+degrees+'°')&&draft.textContent.includes('2 sets')&&draft.textContent.includes('25 lb × 8 @ 2 RIR')&&same(predecessor,await store.read()),'exact authored angle draft disclosure, no writes');
+                await click('[data-freestyle-review-start]');const angleStartReview=await wait(()=>host.querySelector('[data-freestyle-start-review]'),'angle review');await idle();
+                check(angleStartReview.textContent.includes('Incline · '+degrees+'°')&&angleStartReview.textContent.includes('25 lb × 8 @ 2 RIR'),'exact angle review disclosure');
                 check(same(predecessor,await store.read()),'angle review remains read only');
                 await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'angle issued');await idle();
                 const issued=await store.read();
@@ -783,7 +791,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(scheduledReceipts.length===3&&performed(angleReceipt).length===3&&performed(angleReceipt).every(r=>r.load===25)&&performed(ropeReceipt).length===1&&performed(ropeReceipt)[0].load===25&&performed(straightReceipt).length===2&&performed(straightReceipt).every(r=>r.load===30)&&
                 same(scheduledDone.finishedWorkouts.slice(0,-1),restored.finishedWorkouts)&&same(scheduledDone.coachingReceipts.filter(r=>r.workoutId!==activeId),restored.coachingReceipts)&&same(scheduledDone.gymRegistry,restored.gymRegistry),'six actual scheduled working sets and three separate exact receipts');
             const setupEvidence={actual:true,library:true,attachmentDisambiguation:true,exactStartChoices:true,exactWorkoutInfo:true,angleWorkouts:2,workingSets:4,distinctReceipts:true,originalWorkoutUnchanged:true,registryUnchanged:true,
-                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,preWorkoutAnglePicker:true,preWorkoutAttachmentPicker:true,sharedAttachmentReferences:true,mixedSetupDisclosure:true,selectionPermissionReset:true,switchConsentRevoked:true,switchNavigationRevoked:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
+                scheduledAngleSwitch:true,scheduledAttachmentSwitch:true,visualPicker:true,compactAnglePicker:true,groupedSetupChoices:true,angleRegistrationPreset:true,preWorkoutAnglePicker:true,preWorkoutAttachmentPicker:true,sharedAttachmentReferences:true,freestyleExactSetupDraft:true,mixedSetupDisclosure:true,selectionPermissionReset:true,switchConsentRevoked:true,switchNavigationRevoked:true,calibrationReset:true,exactSelectedHistory:true,noBorrowedHistory:true,switchCancel:true,mixedReceiptPartition:true,coldSwitchReplay:true,scheduledWorkingSets:6,scheduledReceipts:3,
                 visualAttachments:true,unknownAttachmentNotGuessed:true,actualRegistration:true,registrationCancel:true,exactSharedStock:true,pulleyRegistration:true,unknownSettingsPreserved:true,actualEncryptedRestore:true,coldSetupReplay:true,restoredReceipts:true};
             console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(setupEvidence));
             return {actual:true,defaultVideo:true,explicitOptIn:true,noAutoplay:true,...focusedFigureEvidence,workoutFormEvidence,actualWorkoutCompletion:true,setupEvidence};

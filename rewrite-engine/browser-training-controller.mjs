@@ -1,5 +1,5 @@
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
-import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,historyEquipmentLabels} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
 import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCatalogInjuryAdjustment} from './injury-catalog.mjs';
@@ -462,7 +462,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             m.variants.filter(v=>v.active).map(v=>({exerciseId:m.exerciseId,gymId:g.id,gymLabel:g.label,
                 equipmentInstanceId:v.id,equipmentLabel:v.label,attachments:[...v.attachments],
                 defaultAttachmentId:v.defaultAttachmentId,isDefault:g.id===setupRegistry.registry.defaultGymId&&v.id===m.defaultId,
-                ...(v.benchAngleDegrees!==undefined?{benchAngleDegrees:v.benchAngleDegrees}:{})}))));
+                ...registeredSetupMetadata(v)}))));
         const activeEquipmentLabels=Object.fromEntries((w.activeWorkout?.rows??[]).map(row=>[row.id,
             historyEquipmentLabels(setupRegistry.status==='gym_registry_ready'?setupRegistry.registry:null,row.identity)]));
         const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
@@ -503,7 +503,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                         const deferred=b.status==='gym_binding_deferred'&&freestyleDeferredConvention(ex.id,b.binding.inventory)?b.binding.inventory:null;
                         if(stock?.status!=='inventory_ready'&&!deferred)continue;
                         options.push({exerciseId:ex.id,gymId:gym.id,equipmentInstanceId:v.id,attachmentId,unit:deferred?deferred.unit:stock.unit,
-                            loads:deferred?[]:stock.loads.map(n=>n/100),...(deferred?{deferredStock:clone(deferred)}:{}),name:ex.name,gymLabel:gym.label,equipmentLabel:v.label,...(v.benchAngleDegrees!==undefined?{benchAngleDegrees:v.benchAngleDegrees}:{})});
+                            loads:deferred?[]:stock.loads.map(n=>n/100),...(deferred?{deferredStock:clone(deferred)}:{}),name:ex.name,gymLabel:gym.label,equipmentLabel:v.label,...registeredSetupMetadata(v)});
                     }
                 }
             }

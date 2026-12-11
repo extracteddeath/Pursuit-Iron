@@ -593,3 +593,42 @@ test('interior deload removal recompiles exact retained prescriptions and renumb
     assert.deepEqual(strict,strictBefore);
     console.log('M3E_INTERIOR_DELOAD_SOURCE_CONTRACT',JSON.stringify({optimize:true,refresh:true,protectedRefusal:true,recordedRefusal:true,strictRefusal:true,immutable:true}));
 });
+
+// Actual saved recipe provenance must survive only the exact known
+// appended definition. A valid hash is never replaced by approximate
+// exercise equivalence or a subset-of-used-movements comparison.
+test('known append-only floor bridge catalog revision preserves exact earlier saved recipes',async()=>{
+    const {floorGluteBridgeDefinition,resolveExactCatalogRevision}=await import('./catalog-revision.mjs');
+    const initial=workspace();delete initial.activeWorkout;
+    const create=await reviewPlanOperation(initial,request(initial,'create_program',{recordConstructionRecipe:true}));
+    assert.equal(create.status,'operation_review',JSON.stringify(create));
+    const applied=await accept(initial,create);assert.equal(applied.status,'operation_applied_for_persistence');
+    const w=applied.workspace,p=w.plans[0],before=structuredClone(w),catalogBefore=structuredClone(EXERCISES);
+    const exact=await restoreSavedConstruction(p,EXERCISES);
+    assert.equal(exact.status,'saved_construction_ready');
+    const addition=floorGluteBridgeDefinition(),expanded=[...EXERCISES,addition];
+    const recovered=await restoreSavedConstruction(p,expanded);
+    assert.deepEqual(recovered,exact);
+    assert.deepEqual(recovered.construction.input.catalog,EXERCISES);
+    assert.equal(await fingerprint(recovered.construction.input.catalog),p.constructionRecipe.catalogFingerprint);
+    const badAddition={...addition,flags:{...addition.flags,bodyweight:false}};
+    const alteredBase=structuredClone(EXERCISES);alteredBase[0].name+=' altered';
+    const wrong=[...EXERCISES,{...addition,id:'unreviewed-extension'}];
+    for(const catalog of [[...EXERCISES,badAddition],wrong,[...alteredBase,addition],[addition,...EXERCISES],
+        [...EXERCISES,addition,addition],[...EXERCISES.slice(1),addition],[...EXERCISES].reverse()]){
+        assert.equal((await restoreSavedConstruction(p,catalog)).reason,'SAVED_CONSTRUCTION_STALE');
+    }
+    for(const operation of ['optimize','refresh']){
+        const reviewed=await reviewPlanOperation(w,{operation,expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
+            expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,construction:recovered.construction,
+            scopeWeekIds:p.weeks.map(w=>w.id),recordConstructionRecipe:true});
+        assert.equal(reviewed.status,'operation_unchanged',JSON.stringify(reviewed));
+    }
+    const expandedFingerprint=await fingerprint(expanded);
+    assert.deepEqual(await resolveExactCatalogRevision(expanded,expandedFingerprint,fingerprint),expanded);
+    assert.equal(await resolveExactCatalogRevision(EXERCISES,expandedFingerprint,fingerprint),null);
+    assert.deepEqual(w,before);assert.deepEqual(EXERCISES,catalogBefore);
+    console.log('M3E_EXACT_CATALOG_REVISION_CANDIDATE',JSON.stringify({actualSavedRecipe:true,exactHistoricalFingerprint:true,
+        knownAppendOnly:true,exactExpandedFingerprint:true,alteredAdditionRefused:true,alteredBaseRefused:true,unknownRefused:true,
+        reorderedRefused:true,duplicateRefused:true,missingRefused:true,optimize:true,refresh:true,immutableWorkspace:true,originalCatalogUnchanged:true}));
+});

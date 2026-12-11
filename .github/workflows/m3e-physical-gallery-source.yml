@@ -25,10 +25,15 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='Bodyweight and Bands physical setup' rewrite-engine/browser-builder-draft.test.mjs | tee physical-gallery-source.log
           grep -E 'BODYWEIGHT_BANDS_PHYSICAL_(CANDIDATE|WITHHELD)' physical-gallery-source.log
+          grep -E 'BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_(CANDIDATE|WITHHELD)' physical-gallery-source.log
+          node --test --test-name-pattern='known append-only floor bridge catalog revision' rewrite-engine/plan-operations.test.mjs | tee catalog-revision-source.log
+          grep -E 'M3E_EXACT_CATALOG_REVISION_CANDIDATE' catalog-revision-source.log
       - name: Retain source audit outcome
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: m3e-physical-gallery-source
-          path: physical-gallery-source.log
+          path: |
+            physical-gallery-source.log
+            catalog-revision-source.log
           if-no-files-found: error

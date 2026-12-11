@@ -309,7 +309,13 @@ export async function runFreestyleBrowserPilot(){
             const disclosure=entry?.querySelector('[data-gallery-legacy-disclosure]')?.textContent??'';
             return entry?.dataset.gallerySupported==='false'&&!entry.querySelector('[data-gallery-use]')&&disclosure.includes(reason)&&disclosure.includes('No plan will be generated from this code.');
         })&&same(fourth,await store.read()),'specific plain-language withheld reasons and no plan issuance');
-        await capture('program-gallery-withheld-reasons');
+        for(const code of Object.keys(withheldReasons)){
+            const reason=gallery.querySelector('[data-gallery-entry="'+code+'"] [data-gallery-legacy-disclosure]');
+            reason.scrollIntoView({block:'center',behavior:'instant'});
+            const rect=reason.getBoundingClientRect();
+            check(rect.height>0&&rect.top>=0&&rect.bottom<=window.innerHeight,'withheld reason fully within viewport');
+            await capture('program-gallery-withheld-'+code);
+        }
         field(gallery.querySelector('[data-gallery-filter]'),'all');
         field(gallery.querySelector('[data-gallery-search]'),'Upper / Lower — 4 day');
         await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===1,'exact search result');

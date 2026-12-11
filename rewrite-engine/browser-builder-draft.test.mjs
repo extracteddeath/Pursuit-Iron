@@ -551,13 +551,8 @@ test('Bodyweight and Bands physical setup candidate with isolated floor glute br
     const baseline=structuredClone(originalCatalog);
     const oldBridge=originalCatalog.find(e=>e.id==='glute-bridge');
     assert.ok(oldBridge&&oldBridge.flags.bodyweight===false);
-    const floorBridge={...structuredClone(oldBridge),id:'bodyweight-floor-glute-bridge',
-        name:'Bodyweight Floor Glute Bridge',equipment:['bodyweight'],
-        flags:{barbell:false,bodyweight:true,compound:false},
-        practicalReps:[8,30],preferredReps:{hypertrophy:[12,20]},
-        muscles:{glutes:{role:'primary',credit:1},hamstrings:{role:'minor',credit:.25}},
-        fatigue:{...oldBridge.fatigue,systemic:2},setupCost:0,loadability:1,
-        source:'isolated_floor_bridge_candidate',metadataConfidence:'moderate'};
+    const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
+    const floorBridge=floorGluteBridgeDefinition();
     assert.ok(!originalCatalog.some(e=>e.id===floorBridge.id));
     const EXERCISES=[...originalCatalog,floorBridge];
     const {planAutomaticCycle}=await import('./automatic-intent.mjs');

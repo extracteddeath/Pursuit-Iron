@@ -272,7 +272,8 @@ function FreestyleRoutineStock({routine,options,busy,onReview}){
     error&&h('p',{role:'alert'},error),
     h(UiAction,{type:'submit',variant:'tonal',disabled:busy||!available,'data-freestyle-reconfirm-routine':routine.routineId},'Review routine with confirmed loads'));
 }
-function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,onCancel,onRoutineReview,onRoutineAccept,onRoutineCancel,onClose,onGyms}){
+function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,onCancel,onRoutineReview,onRoutineAccept,onRoutineCancel,onClose,onGyms,onInvalidate}){
+    useEffect(()=>()=>onInvalidate(),[onInvalidate]);
     const [choices,setChoices]=useState([]),[selected,setSelected]=useState(''),[source,setSource]=useState(''),[routineName,setRoutineName]=useState(''),[stockError,setStockError]=useState('');
     const options=dashboard.options??[],routines=dashboard.routines??[],sources=dashboard.sources??[];
     const displayName=id=>review?.state?.issuance?.exercises?.find(e=>e.identity.exerciseId===id)?.customCatalog?.entry.name??options.find(o=>o.exerciseId===id)?.name??exerciseName(id);
@@ -5680,7 +5681,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false,performanceScope=null,historyQuery=null)=>{
         setPerformanceReturn(null);
         // A completion announcement belongs to the immediately saved workout, not a later corrected History view.
-        if(name!=='Home')setWorkoutCompletion(null);
+        if(name!=='Home'){setWorkoutCompletion(null);session.invalidateFreestyleReviews();setFreestyleDashboard(null);setFreestyleReview(null);setFreestyleRoutineReview(null);}
         if(!retainSettingsSearch){setSettingsQuery('');settingsReturnFocus.current=null;}
         setGlobalSearchOpen(false);setExerciseSearchTarget(null);setSettingsFocus(focus);
         setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryPreview(null);setCalculator(null);
@@ -6210,7 +6211,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onRoutineReview:choices=>run(()=>session.reviewFreestyleRoutineChange({workspaceRevision:screen.workspaceRevision,...choices}),r=>setFreestyleRoutineReview(r.status==='freestyle_routine_change_review'?r:null)),
                 onRoutineAccept:()=>run(()=>session.acceptFreestyleRoutineChange({review:freestyleRoutineReview,accepted:true}),r=>{if(r.status==='training_ready'){setFreestyleDashboard(r.dashboard);setFreestyleRoutineReview(null);}else if(r.reason!=='PERSISTENCE_RESULT_UNKNOWN')setFreestyleRoutineReview(null);}),
                 onRoutineCancel:()=>run(()=>session.cancelFreestyleRoutineChange(),()=>setFreestyleRoutineReview(null)),
-                onClose:()=>{setFreestyleDashboard(null);setFreestyleReview(null);setFreestyleRoutineReview(null);},onGyms:()=>changePage('Gyms')}):
+                onClose:()=>{session.invalidateFreestyleReviews();setFreestyleDashboard(null);setFreestyleReview(null);setFreestyleRoutineReview(null);},onInvalidate:session.invalidateFreestyleReviews,onGyms:()=>changePage('Gyms')}):
             action('Freestyle and saved routines',()=>run(()=>session.readFreestyleDashboard({workspaceRevision:screen.workspaceRevision}),r=>{setFreestyleReview(null);setFreestyleRoutineReview(null);setFreestyleDashboard(r.status==='freestyle_routines_ready'?r:null);}),busy||screen.selectionLocked,'tonal',{'data-freestyle-open':true})),
         (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
         page==='Profile'&&profile&&screen&&profile.workspaceRevision===screen.workspaceRevision&&h(RewriteProfileOverview,{

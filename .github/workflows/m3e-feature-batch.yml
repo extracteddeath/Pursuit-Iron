@@ -20,7 +20,7 @@ jobs:
       - name: Targeted source contracts
         run: |
           node --check rewrite-engine/browser-training-view.mjs
-          node --test rewrite-engine/browser-training-screen-switch.test.mjs
+          node --test rewrite-engine/browser-training-screen-switch.test.mjs rewrite-engine/browser-training-screen-freestyle.test.mjs
           node --test rewrite-engine/training-calendar.test.mjs
           node --test rewrite-engine/workspace-backup.test.mjs
           node --test --test-name-pattern='verified recency|supplemental actuals' rewrite-engine/performance-records.test.mjs

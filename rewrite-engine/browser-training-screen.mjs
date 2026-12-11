@@ -17,7 +17,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
     let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
-    let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0;
+    let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0,freestyleGeneration=0;
+    function invalidateFreestyleReviews(){freestyleGeneration++;freestyleReview=null;freestyleRoutineReview=null;}
     function invalidateWorkoutEquipmentReview(){switchGeneration++;switchReview=null;}
     // Invalidate transient consent synchronously when the selected file,
     // passphrase, or presentation changes. This does not abort a writer
@@ -53,51 +54,58 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     };
     return Object.freeze({
         read:()=>exclusive(read),
+        invalidateFreestyleReviews,
         readFreestyleDashboard:({workspaceRevision}={})=>exclusive(async()=>{
+            invalidateFreestyleReviews();
             const current=await read();
             if(current?.workspaceRevision!==workspaceRevision)return refuse('FREESTYLE_VIEW_STALE');
             const result=await controller.readFreestyleDashboard();
             return result.workspaceRevision===workspaceRevision?result:refuse('FREESTYLE_VIEW_STALE');
         }),
         reviewFreestyleStart:({workspaceRevision,choices,routineId,emptyGymId,progression=false,stockConfirmations}={})=>exclusive(async()=>{
-            freestyleReview=null;const current=await read();
+            invalidateFreestyleReviews();const generation=freestyleGeneration,current=await read();
             if(current?.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('FREESTYLE_VIEW_STALE_OR_ACTIVE');
             const sample=clock(),common={expectedWorkspaceRevision:workspaceRevision,workoutId:newId(),issuedAt:sample.wallMs};
             if(typeof progression!=='boolean'||progression&&(!routineId||choices!==undefined||emptyGymId!==undefined||stockConfirmations!==undefined)||stockConfirmations!==undefined&&(!routineId||choices!==undefined||emptyGymId!==undefined))return refuse('EXACT_ROUTINE_PROGRESSION_CHOICE_REQUIRED');
             const result=routineId?await controller.reviewSavedFreestyleStart({...common,routineId,...(progression?{progression:true}:{}),...(stockConfirmations!==undefined?{stockConfirmations:structuredClone(stockConfirmations)}:{})}):
                 await controller.reviewFreestyleStart({...common,choices:Array.isArray(choices)?choices.map(q=>({...structuredClone(q),slotId:'freestyle:'+newId()})):choices,
                     ...(emptyGymId!==undefined?{emptyGymId}:{})});
+            if(generation!==freestyleGeneration)return refuse('FREESTYLE_REVIEW_REVOKED');
             if(result.status==='freestyle_issuance_review')freestyleReview={review:structuredClone(result),clockSample:sample};
             return result;
         }),
-        cancelFreestyleStart:()=>exclusive(async()=>{freestyleReview=null;return {status:'freestyle_review_cancelled'};}),
+        cancelFreestyleStart:()=>{invalidateFreestyleReviews();return {status:'freestyle_review_cancelled'};},
         acceptFreestyleStart:({review,accepted}={})=>exclusive(async()=>{
             if(accepted!==true||!freestyleReview||JSON.stringify(review)!==JSON.stringify(freestyleReview.review))
                 return refuse('EXACT_FREESTYLE_APPROVAL_REQUIRED');
-            const sample=clock(),prior=freestyleReview.clockSample;
+            const approved=freestyleReview,sample=clock(),prior=approved.clockSample;
             if(sample.timebaseId!==prior.timebaseId||sample.elapsedMs<prior.elapsedMs||sample.elapsedMs-prior.elapsedMs>30000){
-                freestyleReview=null;return refuse('FREESTYLE_START_REVIEW_EXPIRED');
+                invalidateFreestyleReviews();return refuse('FREESTYLE_START_REVIEW_EXPIRED');
             }
-            const result=await controller.startFreestyle({request:review.request,review,approval:{accepted:true},clockSample:prior});
-            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')freestyleReview=null;
+            if(freestyleReview!==approved)return refuse('FREESTYLE_REVIEW_REVOKED');
+            const exact=structuredClone(approved.review);
+            const result=await controller.startFreestyle({request:exact.request,review:exact,approval:{accepted:true},clockSample:prior});
+            if(freestyleReview===approved&&result.reason!=='PERSISTENCE_RESULT_UNKNOWN')invalidateFreestyleReviews();
             if(result.status==='training_ready')await read();
             return result;
         }),
         reviewFreestyleRoutineChange:({workspaceRevision,action,routineId,sourceWorkoutId,sourceRevision,name,saveOperationId}={})=>exclusive(async()=>{
-            freestyleRoutineReview=null;const current=await read();
+            invalidateFreestyleReviews();const generation=freestyleGeneration,current=await read();
             if(current?.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('FREESTYLE_VIEW_STALE_OR_ACTIVE');
             const request={action,expectedWorkspaceRevision:workspaceRevision,operationId:newId(),routineId:action==='save'?'routine:'+newId():routineId,at:clock().wallMs,
                 ...(action==='save'?{sourceWorkoutId,sourceRevision,name}:{saveOperationId})};
             const result=await controller.reviewFreestyleRoutineChange(request);
+            if(generation!==freestyleGeneration)return refuse('FREESTYLE_REVIEW_REVOKED');
             if(result.status==='freestyle_routine_change_review')freestyleRoutineReview=structuredClone(result);
             return result;
         }),
-        cancelFreestyleRoutineChange:()=>exclusive(async()=>{freestyleRoutineReview=null;return {status:'freestyle_routine_review_cancelled'};}),
+        cancelFreestyleRoutineChange:()=>{invalidateFreestyleReviews();return {status:'freestyle_routine_review_cancelled'};},
         acceptFreestyleRoutineChange:({review,accepted}={})=>exclusive(async()=>{
             if(accepted!==true||!freestyleRoutineReview||JSON.stringify(review)!==JSON.stringify(freestyleRoutineReview))
                 return refuse('EXACT_FREESTYLE_ROUTINE_APPROVAL_REQUIRED');
-            const result=await controller.saveFreestyleRoutine({request:review.request,review,approval:{accepted:true}});
-            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')freestyleRoutineReview=null;
+            const approved=freestyleRoutineReview,exact=structuredClone(approved);
+            const result=await controller.saveFreestyleRoutine({request:exact.request,review:exact,approval:{accepted:true}});
+            if(freestyleRoutineReview===approved&&result.reason!=='PERSISTENCE_RESULT_UNKNOWN')invalidateFreestyleReviews();
             if(result.status==='training_ready'){await read();return {...result,dashboard:await controller.readFreestyleDashboard()};}
             return result;
         }),

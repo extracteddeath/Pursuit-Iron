@@ -36,3 +36,14 @@ const modeLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.
 assert.equal(modeLines.length,1,modeMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(modeLines[0].slice(modePrefix.length)),modeExpected);
 console.log(modeMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(modeExpected).length,exact:true}));
+
+for(const [marker,expected] of [
+    ['M3E_PERSONAL_PROGRAM_REST',{review:true,exactCatalog:true,forgedRefused:true,completedRefused:true,recipe:true,sets:3,previousRest:90,nextRest:120,addedSeconds:60,actual:true,timer:true,progressionUnchanged:true,coldReplay:true,immutable:true}],
+    ['M3E_PERSONAL_REST_RECONSTRUCTION',{optimizeNoOp:true,refreshNoOp:true,commit:true,undo:true,exactWeeks:true,exactCatalog:true,recipe:true,immutable:true}]
+]){
+    const prefix='# '+marker+' ';
+    const lines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(prefix));
+    assert.equal(lines.length,1,marker+' must occur exactly once');
+    assert.deepEqual(JSON.parse(lines[0].slice(prefix.length)),expected);
+    console.log(marker+'_CONTRACT',JSON.stringify({fields:Object.keys(expected).length,exact:true}));
+}

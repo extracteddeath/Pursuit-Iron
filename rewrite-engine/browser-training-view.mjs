@@ -1873,7 +1873,7 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
                 (last.actual.pain?' · pain reported':''):'No verified matching previous set'+(lastLimited?' in reviewed history':'')),
         previous&&h('p',{'data-previous-set-rir':true,className:'wpb-rewrite-support'},'Previous set RIR: '+(previous.actual.rir??'Not recorded')),
         row.target.owner==='manual'&&h(UiTag,null,'Manual target'),
-        row.status!=='pending'&&h(UiTag,null,label(row.status)),
+        row.status!=='pending'&&h(UiTag,null,row.omissionReason==='TIME_LIMIT'?'Omitted for time':label(row.status)),
         done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
         groupBlocked&&h('p',{'data-group-order-blocked':true},'Complete or skip the next set in the exercise sequence first.'),
         extensionBlocked&&h('p',{'data-extension-order-blocked':true},'Complete or stop the current amplifier stage first.'),

@@ -131,8 +131,31 @@ export function personalAuthoredRestEditable(week,session,row,catalog){
     return !!row?.reviewedPrescription&&['double','dynamic'].includes(row.prescription?.progressionMethod)&&
         personalExerciseOrderEditable(week,session,row,catalog);
 }
+// A method chosen in the original recipe owns the method, not the
+// working dose. Only this separate method-only review can replace it.
+// The caller still has to prove exact saved-recipe reconstruction.
+export function personalMethodSwitchBounds(week,session,row,catalog){
+    const p=row?.prescription,selection=p?.progressionSelection;
+    if(!p||!row.exerciseId.startsWith('custom:')||row.userOwned||row.protected||row.reviewedPrescription||
+        p.role!=='hypertrophy_isolation'||p.restAdjustment||!['double','dynamic'].includes(p.progressionMethod))return null;
+    const copy=structuredClone(row);
+    if(selection?.source==='manual'){
+        if(selection.status!=='method_selected'||selection.reason!=='EXPLICIT_METHOD_RETAINED'||
+            selection.method!==p.progressionMethod||Object.keys(selection).sort().join(',')!=='method,reason,source,status')return null;
+        // Ignore only the original method marker for ordinary policy
+        // eligibility; never persist this projection or clear a slot lock.
+        delete copy.prescription.progressionSelection;
+    }
+    const bounds=manualProgramPrescriptionBounds(week,session,copy,catalog);
+    if(!bounds||!bounds.methods.includes('double')||!bounds.methods.includes('dynamic')||
+        row.sets<bounds.sets[0]||row.sets>bounds.sets[1]||!validBand(p.reps)||
+        p.reps[0]<bounds.reps[0]||p.reps[1]>bounds.reps[1]||p.rir<bounds.rir[0]||p.rir>bounds.rir[1])return null;
+    return {sets:[row.sets,row.sets],reps:[...p.reps],rir:[p.rir,p.rir],methods:['double','dynamic']};
+}
 export function reviewedProgramPrescription(week,session,row,catalog,choice){
-    const bounds=manualProgramPrescriptionBounds(week,session,row,catalog);
+    const methodOnly=choice?.method!==undefined&&choice.method!==row?.prescription?.progressionMethod&&
+        choice.sets===row?.sets&&validBand(choice.reps)&&choice.reps.every((n,i)=>n===row.prescription.reps[i])&&choice.rir===row.prescription.rir;
+    const bounds=(methodOnly?personalMethodSwitchBounds(week,session,row,catalog):null)??manualProgramPrescriptionBounds(week,session,row,catalog);
     if(!bounds||!choice||!validBand(choice.reps)||!Number.isSafeInteger(choice.sets)||choice.sets<bounds.sets[0]||choice.sets>bounds.sets[1]||
         choice.reps[0]<bounds.reps[0]||choice.reps[1]>bounds.reps[1]||!Number.isSafeInteger(choice.rir)||choice.rir<bounds.rir[0]||choice.rir>bounds.rir[1]||
         choice.method!==undefined&&!bounds.methods.includes(choice.method))return null;

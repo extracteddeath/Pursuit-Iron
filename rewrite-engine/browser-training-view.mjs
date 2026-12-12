@@ -314,12 +314,13 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
     const sourceEntry=sources.find(s=>s.workoutId===source);
     const pairSummary=(groups,choices)=>groups?.length?h('div',{'data-freestyle-saved-pairs':true},h('strong',null,groups.every(g=>g.kind==='superset')?'Alternating supersets':groups.some(g=>g.kind==='superset')?'Exercise pairs · alternating and sequential':'Sequential pairs · ordinary rest'),h('ul',null,groups.map(g=>h('li',{key:g.id},g.optionIds.map(id=>{const q=choices.find(x=>x.slotId===id);return q?displayName(q.exerciseId)+' ('+q.targets.length+' sets)':id;}).join(g.kind==='superset'?' ↔ ':' → '),g.kind==='superset'?' · alternate sets; '+g.schedule.transitionSeconds+'s transition; confirm both stations are available. Original recovery retained.':'')))):null;
     return h(UiCard,{className:'wpb-rewrite-card wpb-freestyle-panel','data-freestyle-panel':true},
-        h(UiSectionTitle,null,'Freestyle'),
+        h('div',{className:'wpb-rewrite-freestyle-header'},h(UiSectionTitle,null,'Freestyle'),
+            h(UiAction,{variant:'icon','data-icon-only':true,'data-freestyle-close':true,'aria-label':'Close Freestyle',title:'Close Freestyle',disabled:busy,onClick:onClose},h(X,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Close Freestyle'))),
         h('p',{className:'wpb-rewrite-support'},review?'Review this unscheduled workout before starting. Your training program stays unchanged.':routineReview?'Review the saved routine change. Your completed workouts stay unchanged.':'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
         review?h(UiReviewBody,{'data-freestyle-start-review':true},
-            h('h3',{tabIndex:-1},'Review workout'),h('p',null,review.workingSets+' working sets · no scheduled session'),
+            h('h3',{tabIndex:-1},'Review workout'),h('p',{className:'wpb-rewrite-freestyle-review-dose'},review.workingSets+' working sets · no scheduled session'),
             review.state.issuance.freestyle.reconfirmedRoutine&&h('p',{'data-freestyle-reconfirmed-routine':true},'Saved routine · confirmed loads for this workout only. All authored targets stay unchanged.'),
-            review.request.emptyGymId?h('p',null,'Start the workout clock with no exercises. Add exercises as you train at '+(gyms.find(([id])=>id===review.request.emptyGymId)?.[1]??'the reviewed gym')+'.'):h('ul',null,review.request.choices.map(q=>h('li',{key:q.slotId},rowText(q)))),
+            review.request.emptyGymId?h('p',null,'Start the workout clock with no exercises. Add exercises as you train at '+(gyms.find(([id])=>id===review.request.emptyGymId)?.[1]??'the reviewed gym')+'.'):h('ul',{className:'wpb-rewrite-freestyle-review-rows'},review.request.choices.map(q=>{const name=displayName(q.exerciseId),full=rowText(q);return h('li',{key:q.slotId},h('strong',null,name),h('span',null,full.slice(name.length)));})),
             pairSummary(review.state.issuance.executionGroups,review.request.choices),
             review.progression&&h('div',{'data-freestyle-progression-review':true},
                 h('h4',null,'Reviewed progression'),h('p',null,'Only this workout changes. Your saved routine remains unchanged. Extra sets are excluded.'),
@@ -377,8 +378,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                 h('label',null,'Completed Freestyle workout',h(UiField,{as:'select',value:source,required:true,disabled:busy,onChange:e=>setSource(e.target.value),'data-freestyle-source':true},
                     h('option',{value:''},'Choose workout'),sources.map(s=>h('option',{key:s.workoutId,value:s.workoutId},new Date(s.finishedAt).toLocaleString()+' · '+s.exerciseCount+' exercises · '+s.workingSets+' sets')))),
                 h('label',null,'Routine name',h(UiField,{name:'routineName',value:routineName,maxLength:80,required:true,disabled:busy,onChange:e=>setRoutineName(e.target.value)})),
-                h(UiAction,{type:'submit',variant:'tonal',disabled:busy||!sourceEntry||!routineName.trim(),'data-freestyle-save':true},'Review save routine'))),
-        action('Close Freestyle',onClose,busy,'text'));
+                h(UiAction,{type:'submit',variant:'tonal',disabled:busy||!sourceEntry||!routineName.trim(),'data-freestyle-save':true},'Review save routine'))));
 }
 
 function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,children}){
@@ -918,6 +918,8 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
             const root=libraryRef.current?.querySelector('[data-library-exercise-detail]');
             const target=root?.querySelector('[data-exercise-detail-section="'+key+'"]');
             if(!target||busy||profileReviewBusy)return;
+            const navigation=root.querySelector('[data-exercise-detail-navigation]');
+            if(navigation)navigation.open=false;
             target.scrollIntoView({block:'start',behavior:'instant'});target.focus({preventScroll:true});
         };
         return renderLibrary(null,h('div',{'data-library-exercise-detail':detail},
@@ -929,8 +931,10 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                         action('Confirm favorite change',onAcceptFavorite,busy||goalLocked,'primary'),action('Cancel favorite change',onCancelFavorite,busy,'text')):
                         action(isFavorite?'Remove from favorites':'Add to favorites',()=>onReviewFavorite({exerciseId:detail,favorite:!isFavorite},favorite?.eventId??null),busy||goalLocked||profileReviewBusy||(!isFavorite&&e.archived)||!onReviewFavorite,'tonal',{'aria-pressed':isFavorite,'data-review-exercise-favorite':true})),
                 h('p',{className:'wpb-rewrite-support','data-exercise-detail-equipment':true},(e.equipment??[]).map(label).join(' · ')),
-                h('div',{className:'wpb-rewrite-exercise-tasks',role:'group','aria-label':'Exercise detail sections'},
-                    detailTasks.map(([key,title])=>action(title,()=>jumpDetail(key),busy||profileReviewBusy,'tonal',{key,'data-exercise-detail-jump':key}))),
+                h('details',{'data-exercise-detail-navigation':true,className:'wpb-rewrite-exercise-navigation'},
+                    h(UiSummary,{variant:'disclosure'},'Jump to section'),
+                    h('div',{className:'wpb-rewrite-exercise-tasks',role:'group','aria-label':'Exercise detail sections'},
+                        detailTasks.map(([key,title])=>h(UiListItem,{key,headline:title,disabled:busy||profileReviewBusy,onClick:()=>jumpDetail(key),'data-exercise-detail-jump':key,trailing:h(ChevronRight,{size:18,'aria-hidden':true})})))),
                 e.custom&&h('div',{'data-library-personal-detail':true},
                     h(UiTag,null,e.archived?'Archived personal exercise':'Personal exercise'),
                     e.referenceId&&h('p',null,'Reference movement: '+exerciseName(e.referenceId)),
@@ -1006,7 +1010,8 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                 selectedFilter==='favorites'&&h('p',{className:'wpb-rewrite-support'},'Your saved active favorites. Archived personal exercises remain in their archived list.'),
                 selectedFilter==='recent'&&h('p',{className:'wpb-rewrite-support'},'Latest eligible performed working sets in replayed completed workouts, newest first. Archived records and skipped or ineligible sets are excluded.'),
                 !performance&&onReadPerformance&&action('Load verified exercise history',()=>onReadPerformance(null),busy,'text'),
-                h('p',{className:'wpb-rewrite-support'},'Exclusions apply only to the selected plan. History and exercise goals use exact verified equipment scopes.')),
+                h('details',{className:'wpb-rewrite-library-filter-help'},h(UiSummary,{variant:'disclosure'},'About exercise filters'),
+                    h('p',{className:'wpb-rewrite-support'},'Exclusions apply only to the selected plan. History and exercise goals use exact verified equipment scopes.'))),
             !query&&part==='all'&&equip==='all'&&selectedFilter==='all'&&onCalc&&h(OriginalLibraryTools,{onCalc}),
             h('div',{className:'wpb-rewrite-library-result-bar'},
                 h('p',{className:'wpb-library-result-count',role:'status'},list.length+' exercises'),

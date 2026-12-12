@@ -32,6 +32,12 @@ Commits a97f960, 22f07bf, bc8de7a: `UiReviewBody` is a native div with forwarded
 
 Commits 62a1128 / 7cecbcf: extend the existing mounted alternating-method journey rather than adding a duplicate suite. Check actual pair, prescription and start review bodies at 320/393/840/1280 widths, Graphite and Mint direction fixtures, direct primary/cancel touch sizes, horizontal containment and reachability. Capture real review images and preserve existing functional assertions. This is a candidate acceptance probe, not proof until CI succeeds; desktop-width emulation is not physical Android or desktop hardware validation.
 
+## Review hierarchy and canonical names — continuation
+
+aacab0d consolidates the four existing week-local prescription/rest/order/pair comparison variants within UiReviewBody: one token-owned comparison group per changed week, readable label typography, bounded wrapping, shared semantic surface colors, emphasized retained-authority disclosures and forced-colors support. Direct action width/height uses the existing 48px minimum with wrapping, not a separate control owner. The original logger is untouched; no data, event or consent change. This is a candidate pending actual responsive mounted acceptance.
+
+b3c782a corrects the shortened-session summary to use the same canonical exercise names as the full start preview (observed baseline "Db Curl" versus "Dumbbell Curl"), retaining exact personal snapshot naming. 20b8d31 adds a strict public-text check to the existing actual mounted shortened-bodyweight journey, without changing the prior 15-field runtime acceptance. Dedicated 49014561387 queued. Do not claim current CSS/name changes visually accepted before actual successful exact-head inspection.
+
 ## Mandatory completion conditions
 
 - Every route above mapped to existing shared component owners, duplicates resolved or documented as a purposeful exception, no competing design system.

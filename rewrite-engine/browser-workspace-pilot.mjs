@@ -222,7 +222,8 @@ export async function runBrowserWorkspacePilot(){
                 await waitFor(()=>same(directoryIds(),['gyms']),'exact equipment settings search');
                 change(settingsSearch,'no-matching-setting-fixture');
                 await waitFor(()=>!directoryIds().length&&host.querySelector('[data-settings-search-empty]'),'exact empty Settings result');
-                (await waitFor(()=>button('Clear settings search'),'clear Settings search')).click();
+                (await waitFor(()=>host.querySelector('[data-rewrite-settings-directory] .wpb-ui-search button[aria-label="Clear settings search"]'),'clear Settings search')).click();
+                check(document.activeElement===settingsSearch,'clear Settings returns search focus');
                 await waitFor(()=>same(directoryIds(),originalDirectory),'all Settings restored in original order');
                 change(settingsSearch,'calendar');
                 await waitFor(()=>same(directoryIds(),['reminders']),'exact calendar destination');
@@ -6043,6 +6044,7 @@ export async function runBrowserAutoCoachPilot(){
             const evidenceMetrics=coachOverview.querySelector('.wpb-rewrite-review-metrics');
             check(nextAction?.querySelector('button[data-action="primary"]')?.textContent==='View training plan'&&
                 !!(nextAction.compareDocumentPosition(evidenceMetrics)&Node.DOCUMENT_POSITION_FOLLOWING)&&
+                !!(nextAction.compareDocumentPosition(coachOverview.querySelector('[data-coach-summary]'))&Node.DOCUMENT_POSITION_FOLLOWING)&&
                 !host.querySelector('[data-coach-next-block-actions]'),'current coaching action precedes evidence; no premature renewal');
             const intent=await waitFor(()=>host.querySelector('[data-coach-preference-summary]'),'saved coach intent');
             check(intent.textContent.includes('Split')&&intent.textContent.includes('Volume approach')&&intent.textContent.includes('Barbell exercises per day')&&intent.textContent.includes('Allow supersets'),'coach displays saved preferences separately from permissions');

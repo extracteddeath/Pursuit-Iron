@@ -26,7 +26,7 @@ export function constrainAmplifierProgression({workspace,reviewed,identity,unit,
     const hasRecovery=snapshot.events?.some(e=>e.type==='recover_clock');
     if(!hasTechnique&&!hasRecovery)return reviewed;
     const replay=restoreWorkout(snapshot);
-    if(replay.status!=='session_ready'||replay.state.status!=='finished')
+    if(replay.status!=='session_ready'||replay.state.status!=='finished'||!same(replay.state,snapshot))
         return fail('AMPLIFIER_PROGRESSION_REPLAY_REQUIRED',baseline.receiptId);
     const result=workoutReceipts(replay.state),receipt=result.receipts?.find(r=>r.receiptId===baseline.receiptId);
     if(!same(receipt,baseline))return fail('AMPLIFIER_PROGRESSION_RECEIPT_MISMATCH',baseline.receiptId);
@@ -87,7 +87,7 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         const candidates=snapshotsByWorkout.get(r.workoutId)??[];
         if(candidates.length!==1)return null;
         const replay=restoreWorkout(candidates[0]);
-        if(replay.status!=='session_ready'||replay.state.status!=='finished')return null;
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||!same(replay.state,candidates[0]))return null;
         const receipt=workoutReceipts(replay.state).receipts?.find(x=>x.receiptId===r.receiptId);
         return same(receipt,r)?replay.state:null;
     };
@@ -109,7 +109,7 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         const e=snapshot.issuance?.exercises?.find(x=>matchesScope(x.identity,x.unit));
         if(!e&&!snapshot.rows?.some(r=>r.kind==='working'&&matchesScope(r.identity,r.issuedTarget?.unit)))continue;
         const replay=restoreWorkout(snapshot);
-        if(replay.status!=='session_ready'||replay.state.status!=='finished')
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||!same(replay.state,snapshot))
             return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',snapshot.workoutId);
         const r=workoutReceipts(replay.state).receipts?.find(x=>matchesScope(x.identity,x.unit));
         if(!r)continue;

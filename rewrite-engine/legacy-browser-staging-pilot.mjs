@@ -125,6 +125,7 @@ async function auditMountedDestinationGeometry(page,destination){
                 const selected=[...nav.querySelectorAll('[aria-current="page"]')].map(b=>b.dataset.tab);
                 return {width:innerWidth,heading:title.textContent,headingInside:t.left>=bounds.left-1&&t.right<=bounds.right+1,
                     headingUnclipped:title.scrollWidth<=title.clientWidth+1&&title.scrollHeight<=title.clientHeight+1,
+                    headingSingleLine:title.getBoundingClientRect().height<=parseFloat(getComputedStyle(title).lineHeight)+1,
                     overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,exerciseDiscovery,profileSettings,programDirectory,planSessionSummary,
                     homeOutline:outline?{height:outlineRect.height,inside:outlineRect.left>=bounds.left-1&&outlineRect.right<=bounds.right+1,
                         expanded:outline.getAttribute('aria-expanded')==='true',count:outline.querySelector('span')?.textContent,
@@ -134,6 +135,7 @@ async function auditMountedDestinationGeometry(page,destination){
             const tab={Home:'home',Plan:'plan',Program:'plan',Progress:'progress',Exercises:'library',Profile:'profile',Settings:'profile'}[destination];
             assert.equal(row.width,width);assert.equal(row.overflow,false,JSON.stringify({destination,row}));
             assert.ok(row.headingInside&&row.headingUnclipped,JSON.stringify({destination,row}));
+            if(destination==='Program')assert.ok(row.headingSingleLine,'Program app bar must not split its short title '+JSON.stringify(row));
             assert.deepEqual(row.selected,[tab],destination+' selected navigation');
             if(destination==='Exercises'){
                 assert.deepEqual(row.tools.map(t=>[t.id,t.description]),[['plates','Load the bar'],['orm','Estimate a max'],['rir','Weight by reps']]);

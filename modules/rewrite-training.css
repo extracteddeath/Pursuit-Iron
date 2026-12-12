@@ -1554,3 +1554,45 @@
   }
   #root .wpb.wpb-rewrite-shell [data-unpair-workout]{justify-self:start}
 }
+
+/* Actual 320px capture showed Program split mid-word. Compact app bars with
+   back + multiple actions use the M3 title-large role, not display-sized
+   type. Keep all three 48px actions and normal word boundaries. */
+@media(max-width:399px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-root-title-row:has(>.wpb-root-back):has(>.wpb-root-actions>button:nth-child(2)){
+    flex-wrap:nowrap;gap:var(--pi-m3-space-4,4px);
+  }
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-root-title-row:has(>.wpb-root-back):has(>.wpb-root-actions>button:nth-child(2))>.wpb-screen-title{
+    font-size:var(--pi-m3-type-title-large-size,1.375rem);
+    line-height:var(--pi-m3-type-title-large-line,1.75rem);
+    overflow-wrap:normal;word-break:normal;
+  }
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-root-title-row:has(>.wpb-root-back):has(>.wpb-root-actions>button:nth-child(2))>.wpb-root-actions{gap:0}
+}
+/* Progress is an evidence surface, not five nested cards. Exact weekly
+   metrics retain their labels/units, including zero and timer coverage. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training .wpb-overview-week-metrics{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;
+  margin-block:12px 16px;border-block:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training .wpb-overview-week-metrics>div{
+  background:transparent;border-radius:0;min-width:0;
+  padding:12px 8px 12px 0;gap:4px;
+  border-block-end:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training .wpb-overview-week-metrics>div:nth-child(even){padding-inline-start:12px}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training .wpb-overview-week-metrics>div:last-child{border-block-end:0;grid-column:1/-1}
+#root .wpb.wpb-rewrite-shell .wpb-overview-week-metrics dt{
+  color:var(--pi-m3-on-surface-variant,var(--wpb-theme-muted));font-size:var(--pi-m3-type-body-small-size,.75rem);
+  line-height:1rem;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-week-metrics dd{
+  margin:0;font-size:var(--pi-m3-type-title-large-size,1.375rem);
+  line-height:1.75rem;font-variant-numeric:tabular-nums;font-weight:500;
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-actions{
+  grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-block-start:4px;
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-actions>button{
+  padding-inline:8px;font-size:var(--pi-m3-type-label-large-size,.875rem);
+}

@@ -2348,7 +2348,7 @@ function VerifiedProgressOverview({model,scopes,busy,navigationBusy=busy,onScope
             h('p',{className:'wpb-rewrite-support'},m.from+' – '+m.through+' · '+m.timeZone),
             h('h3',{'data-overview-workouts':w.workouts},w.workouts+' completed '+(w.workouts===1?'workout':'workouts')),
             m.partial&&h('p',{className:'wpb-rewrite-support'},'Verified replacement history only. Older archived or unmatched activity is not included.'),
-            h('dl',{className:'wpb-rewrite-record-grid'},
+            h('dl',{className:'wpb-rewrite-record-grid wpb-overview-week-metrics'},
                 h('div',null,h('dt',null,'Working sets'),h('dd',{'data-overview-working-sets':w.workingSets},w.workingSets)),
                 h('div',null,h('dt',null,'Reps'),h('dd',{'data-overview-reps':w.totalReps},w.totalReps)),
                 ...Object.entries(w.loadVolumeByUnit).map(([unit,value])=>h('div',{key:unit},h('dt',null,unit+' × reps'),h('dd',{'data-overview-volume-unit':unit,'data-overview-volume':value},n(value)))),
@@ -2383,8 +2383,8 @@ function VerifiedProgressOverview({model,scopes,busy,navigationBusy=busy,onScope
                         h('div',null,h('dt',null,'Previous'),h('dd',{'data-overview-previous-value':e.previous},recordValue(e.metric,e.previous,unit))),
                         h('div',null,h('dt',null,'Improved'),h('dd',{'data-overview-improved-value':e.value},recordValue(e.metric,e.value,unit)))),
                     h('div',{className:'wpb-overview-improvement-actions'},
-                        action('View equipment records',()=>onScope(e.scope),busy,'text',{'data-overview-open-scope':e.scope}),
-                        action('View source workout',()=>onImprovement(e.id),busy,'tonal',{'data-overview-open-improvement':e.id,'data-overview-source-workout':e.workoutId})));
+                        action('Equipment records',()=>onScope(e.scope),busy,'text',{'aria-label':'View equipment records','data-overview-open-scope':e.scope}),
+                        action('Source workout',()=>onImprovement(e.id),busy,'text',{'aria-label':'View source workout','data-overview-open-improvement':e.id,'data-overview-source-workout':e.workoutId})));
             }))),
         section('Strength standards',h('div',null,h('p',null,'Compare verified lifts, strength standards and training achievements.'),
             action('Open strength standards',onStrength,navigationBusy,'tonal',{'data-overview-open-strength':true,'data-rewrite-destination':'Strength'}))));

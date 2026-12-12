@@ -3349,7 +3349,7 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
                     assert.deepEqual(cold,before);
                     const stopped=applyScheduledWorkoutEvent(cold,event(cold,'stop_extensions',{rowId:extension.id}));
                     assert.equal(stopped.status,'training_ready',JSON.stringify(stopped).slice(0,2000));
-                    assert.deepEqual(stopped.workspace.activeWorkout.rows.filter(r=>r.kind==='working'),before.activeWorkout.rows.filter(r=>r.kind==='working').map((r,i,rows)=>i===rows.length-1?{...r,extensionResolution:stopped.workspace.activeWorkout.rows.find(x=>x.id===r.id).extensionResolution}:r));
+                    assert.deepEqual(stopped.workspace.activeWorkout.rows.filter(r=>r.kind==='working'),before.activeWorkout.rows.filter(r=>r.kind==='working'));
                     const done=applyScheduledWorkoutEvent(stopped.workspace,event(stopped.workspace,'finish'));
                     assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,2000));
                     const saved=done.workspace.finishedWorkouts.at(-1),derived=workoutReceipts(saved);

@@ -6426,19 +6426,19 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     };
     const programSections=[
         ...(v?.mode.coaching?[['coach','Continuous coaching','Future blocks and coaching permissions',Activity]]:[]),
-        ...(v?[['cycle','Program and cycle','Inspect blocks and compare planned volume',Layers],
-            ['week','Edit a training week','Exercise order, prescriptions, rest and pairing',Pencil],
-            ['management','Program management','Rename, Optimize, Refresh or copy',Settings2],
+        ...(v?[['cycle','Program and cycle','Blocks and volume comparison',Layers],
+            ['week','Edit a training week','Order, sets, rest and pairs',Pencil],
+            ['management','Program management','Rename, Optimize, Refresh, copy',Settings2],
             ...(screen.hasArchivedLoadReference?[['archive','Original archived plan','Review archived restart options',HistoryIcon]]:[]),
             ...(finalRecovery?[['deload','Final deload','Review removal of the unissued recovery block',Clock]]:[]),
             ...(allInteriorRecoveryBlocks.length?[['interior-deload','Interior deload','Review recovery blocks and later-week dependencies',Clock]]:[]),
             ...(hasPercentagePlan(v.plan)?[['percentage-basis','Percentage load basis','Review exact initial basis and stock forecasts',Target]]:[]),
             ...(v.plan.peakEvent||v.peakEventChoices?.length>0?[['peak-event','Peak event and taper','Event date, lifts and rest window',Target]]:[]),
-            ['schedule','Training schedule','Availability and scheduling preferences',Clock]]:[]),
-        ['create',hasBuilderDraft?'Resume plan draft':'Create training plan','Build a separate program or cycle',Target]
+            ['schedule','Training schedule','Availability and calendar',Clock]]:[]),
+        ['create',hasBuilderDraft?'Resume plan draft':'Create training plan','New program or cycle',Target]
     ];
     const jumpProgramSection=key=>{
-        const root=trainingRoot.current,anchor=root?.querySelector('[data-program-section="'+key+'"]');
+        const root=trainingRoot.current,anchor=key==='directory'?root?.querySelector('[data-program-section-directory]'):root?.querySelector('[data-program-section="'+key+'"]');
         if(!anchor||busy||visibleSettings)return;
         const chrome=root.querySelector('.wpb-rewrite-chrome');
         root.scrollTop=Math.max(0,root.scrollTop+anchor.getBoundingClientRect().top-root.getBoundingClientRect().top-
@@ -6485,7 +6485,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
             h(UiRootHeader,{title:creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
-                actions:page==='Profile'||searchAvailable?[
+                actions:page==='Profile'||managingProgram||searchAvailable?[
+                    managingProgram&&h(UiAction,{key:'program-sections',variant:'icon','data-icon-only':true,'data-program-directory-shortcut':true,'aria-label':'Program sections',title:'Program sections',disabled:busy||!!visibleSettings,onClick:()=>jumpProgramSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
                     page==='Profile'&&h(UiAction,{key:'settings',variant:'icon','data-icon-only':true,'data-profile-settings-shortcut':true,'aria-label':'Settings',title:'Settings',disabled:busy,onClick:()=>changePage('Settings')},h(Settings2,{size:22,'aria-hidden':true})),
                     searchAvailable&&h(UiAction,{key:'search',variant:'icon','data-icon-only':true,className:'wpb-root-search','aria-label':'Search',title:'Search',onClick:openGlobalSearch},h(Search,{size:20,'aria-hidden':true}))
                 ].filter(Boolean):null,
@@ -6647,7 +6648,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('p',{className:'wpb-rewrite-support'},'Reviewed recovery requires volume, phase and deload permission. Hypertrophy phase renewal requires separate phase permission, comparable completed workouts and reviewed block length. Cross-phase strength and peak personal programming require additional review.'))),
         page==='Coach'&&v&&!v.mode.coaching&&section('Continuous coaching',h('div',null,
             h('p',null,'This plan does not have an active continuous coaching configuration.'),action('Program management',()=>changePage('Program'),busy))),
-        screen&&managingProgram&&h(UiCard,{className:'wpb-you-settings-group','data-program-section-directory':true,'aria-label':'Program sections'},
+        screen&&managingProgram&&h(UiCard,{as:'section',className:'wpb-you-settings-group','data-program-section-directory':true,tabIndex:-1,'aria-label':'Program sections'},
+            h(UiSectionTitle,{className:'wpb-rewrite-program-directory-title'},'Manage your program'),
             programSections.map(([key,headline,supporting,Icon])=>h(UiListItem,{key,className:'wpb-you-settings-row',
                 disabled:busy||!!visibleSettings,'data-program-section-link':key,onClick:()=>jumpProgramSection(key),
                 leading:h(Icon,{size:18,'aria-hidden':true}),headline,supporting,

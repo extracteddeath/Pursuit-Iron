@@ -20,13 +20,13 @@ import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
-import {constrainAmplifierProgression,reviewAutomaticAmplifierHold} from './amplifier-progression.mjs';
+import {constrainAmplifierProgression,reviewAutomaticAmplifierHold,reviewManualAmplifierLineage} from './amplifier-progression.mjs';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
 import {resolveLoadInventory,loadHundredths,validDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
-import {reviewManualAmplifier} from './technique-runtime.mjs';
+import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
@@ -1564,7 +1564,8 @@ export function reviewScheduledLiveSetAddition(workspace,request){
 export function reviewScheduledManualAmplifier(workspace,request){
     const c=liveAdditionContext(workspace,request),q=request?.choice;
     if(c.status!=='live_addition_context_ready')return c;
-    if(!q||Object.keys(q).sort().join(',')!=='slotId,type'||!['drop_set','myo_reps'].includes(q.type)||!key(q.slotId))
+    if(!q||!['slotId,type','recordHold,slotId,type'].includes(Object.keys(q).sort().join(','))||
+        (q.recordHold!==undefined&&q.recordHold!==true)||!['drop_set','myo_reps'].includes(q.type)||!key(q.slotId))
         return fail('EXACT_MANUAL_AMPLIFIER_REQUIRED');
     const ex=c.state.issuance.exercises.find(e=>e.identity.slotId===q.slotId),original=c.day.exercises.find(e=>e.slotId===q.slotId);
     if(!ex||!original||c.week.protectedSlotIds?.includes(q.slotId)||c.state.liveAddedExercises?.length||c.state.rows.some(r=>r.manualSupplementalSet))
@@ -1576,10 +1577,20 @@ export function reviewScheduledManualAmplifier(workspace,request){
     if(b?.status!=='gym_binding_ready')return fail('MANUAL_AMPLIFIER_EXACT_STOCK_REQUIRED');
     // An ordinary workout can have no automatic technique/hold marker.
     // Manual extension must not bypass an adverse exact-scope exposure.
-    const lineage=reviewAutomaticAmplifierHold({workspace,identity:base.identity,unit:base.actual?.unit??ex.unit,
+    const lineage=reviewManualAmplifierLineage({workspace,identity:base.identity,unit:base.actual?.unit??ex.unit,
         context:ex.progressionContext,asOf:c.state.lastEventAt,type:q.type});
     if(lineage.status!=='hold_review')return fail('MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED',lineage);
-    if(lineage.hold||lineage.reentry)return fail('MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY',lineage);
+    if(lineage.hold||lineage.reentry?.policyVersion==='amplifier-reentry-v1'){
+        if(q.recordHold===true&&lineage.hold){
+            const held={status:'manual_amplifier_hold_review',policyVersion:'manual-amplifier-hold-v1',
+                workspaceRevision:workspace.revision,workoutRevision:c.state.revision,workoutId:c.state.workoutId,
+                slotId:q.slotId,type:q.type,baseRowId:base.id,hold:lineage.hold,
+                actuals:c.state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===q.slotId)
+                    .map(r=>({id:r.id,actual:structuredClone(r.actual),target:structuredClone(r.target)})),mayAutoApply:false};
+            if(reviewManualAmplifierHold(c.state,held).status==='manual_amplifier_hold_ready')return held;
+        }
+        return fail('MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY',lineage);
+    }
     const shape=a=>a&&JSON.stringify([a.status,a.workingSets,a.days.map(d=>[d.dayId,d.seconds]),
         [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
     const before=auditFixedSwapWeek(c.week,planCustomCatalog(c.plan));
@@ -1592,6 +1603,7 @@ export function reviewScheduledManualAmplifier(workspace,request){
     const review={status:'manual_amplifier_review',policyVersion:'manual-amplifier-v1',workspaceRevision:workspace.revision,
         workoutRevision:c.state.revision,workoutId:c.state.workoutId,slotId:q.slotId,baseRowId:base.id,
         protocol:compiled.proposal,inventory:structuredClone(b.binding.inventory),
+        ...(lineage.reentry?{reentry:structuredClone(lineage.reentry)}:{}),
         audit:{workingSets:before.workingSets,extraFatigueSetUnits:compiled.proposal.extraFatigueSetUnits,
             beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===day.dayId).seconds,
             maximumSeconds:c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds},mayAutoApply:false};
@@ -1632,10 +1644,12 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
         const reviewed=reviewLiveSequence(state,event.sequenceChange,EXERCISES);
         if(reviewed.status!=='live_sequence_review'||event.approved!==true)return fail(reviewed.reason??'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
     }
-    if(event.type==='start_manual_amplifier'){
-        const q=event.review,reviewed=reviewScheduledManualAmplifier(workspace,{expectedWorkspaceRevision:workspace.revision,
-            expectedRevision:state.revision,choice:{slotId:q?.slotId,type:q?.protocol?.type}});
-        if(reviewed.status!=='manual_amplifier_review'||event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(q))
+    if(['start_manual_amplifier','record_manual_amplifier_hold'].includes(event.type)){
+        const q=event.review,held=event.type==='record_manual_amplifier_hold',
+            reviewed=reviewScheduledManualAmplifier(workspace,{expectedWorkspaceRevision:workspace.revision,
+                expectedRevision:state.revision,choice:{slotId:q?.slotId,type:held?q?.type:q?.protocol?.type,...(held?{recordHold:true}:{})}});
+        if(reviewed.status!==(held?'manual_amplifier_hold_review':'manual_amplifier_review')||
+            event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(q))
             return fail(reviewed.reason??'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED',reviewed);
     }
     if(event.type==='add_live_set'){
@@ -1778,7 +1792,11 @@ function correctFinishedWorkout(workspace,request,snapshot){
         workspace.finishedWorkouts.some(w=>w.issuance?.exercises?.some(e=>
             e.amplifierHold?.receiptId===correctedReceiptId||
             e.amplifierReentry?.adverseReceiptId===correctedReceiptId||
-            e.amplifierReentry?.heldReceiptIds?.includes(correctedReceiptId))))
+            e.amplifierReentry?.heldReceiptIds?.includes(correctedReceiptId)))||
+        workspace.finishedWorkouts.some(w=>w.events?.some(e=>
+            e.type==='record_manual_amplifier_hold'&&e.review?.hold?.receiptId===correctedReceiptId||
+            e.type==='start_manual_amplifier'&&(e.review?.reentry?.adverseReceiptId===correctedReceiptId||
+                e.review?.reentry?.heldReceiptIds?.includes(correctedReceiptId)))))
         return fail('HISTORY_AMPLIFIER_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
     // Explicit lighter-session and interruption-return decisions have
     // receipt-bound or workout-wide readiness evidence. Do not allow

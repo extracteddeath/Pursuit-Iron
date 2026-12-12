@@ -15,7 +15,7 @@ import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
 import {loadHundredths,resolveLoadInventory,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
-import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection,reviewManualAmplifier} from './technique-runtime.mjs';
+import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection,reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
 
 // Pure runtime state machine. The UI supplies time and event IDs; no wall
 // clock, background interval, storage, or implicit progression side effects.
@@ -792,6 +792,13 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             if(!row.manualSupplementalSet&&next.rows.some(r=>r.manualSupplementalSet&&r.identity.slotId===row.identity.slotId))return refuse('SUPPLEMENTAL_SET_PROTECTS_BASE');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
             row.actual=structuredClone(event.actual);break;
+        case 'record_manual_amplifier_hold':{
+            if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
+                return refuse('EXPLICIT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
+            const held=reviewManualAmplifierHold(state,event.review);
+            if(held.status!=='manual_amplifier_hold_ready')return refuse(held.reason);
+            break;
+        }
         case 'start_manual_amplifier':{
             if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
                 return refuse('EXPLICIT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');

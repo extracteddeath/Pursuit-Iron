@@ -220,3 +220,73 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
     return {status:'hold_review',hold:null,reentry:{policyVersion:'amplifier-reentry-v1',
         adverseReceiptId:prior.receiptId,heldReceiptIds:recent.map(r=>r.receiptId).reverse()}};
 }
+
+// Manual-only reentry: explicit straight-exposure events, not ordinary
+// unmarked visits, can establish the two consecutive tolerated holds.
+export function reviewManualAmplifierLineage(args){
+    const {workspace,identity,unit,context,asOf}=args,automatic=reviewAutomaticAmplifierHold(args);
+    if(automatic.status!=='hold_review'||!automatic.hold)return automatic;
+    const originId=automatic.hold.receiptId;
+    const matches=r=>r.unit===unit&&fields.every(k=>r.identity?.[k]===identity[k]);
+    const receipts=(workspace.coachingReceipts??[]).filter(r=>matches(r)&&r.completedAt<=asOf).sort((a,b)=>b.completedAt-a.completedAt);
+    const snapshots=workspace.finishedWorkouts??[];
+    const replay=r=>{
+        const found=snapshots.filter(s=>s.workoutId===r.workoutId);
+        if(found.length!==1)return null;
+        const result=restoreWorkout(found[0]);
+        if(result.status!=='session_ready'||result.state.status!=='finished'||!same(result.state,found[0])||
+            !same(workoutReceipts(result.state).receipts?.find(x=>x.receiptId===r.receiptId),r))return null;
+        return result.state;
+    };
+    const origin=receipts.find(r=>r.receiptId===originId),originState=origin&&replay(origin);
+    if(!originState)return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',originId);
+    if(amplifierExposure(originState,origin).pain)return automatic;
+    const held=(r,state,ctx)=>!!(state&&ctx&&r.completedAt>origin.completedAt&&
+        r.planId===origin.planId&&r.dayId===origin.dayId&&same(r.progressionContext,ctx)&&
+        amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
+        !r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&r.temporaryLoad===undefined&&
+        !r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&!(r.supplementalSets?.length)&&
+        r.plannedWorkingSets===ctx.sets&&r.sets.length===ctx.sets&&r.sets.every(s=>
+            s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&
+            !s.recordIneligible&&s.rir!==null&&s.rir>=ctx.rir&&s.reps>=ctx.reps[0])&&
+        state.events.some(e=>e.type==='record_manual_amplifier_hold'&&e.approved===true&&
+            e.review?.slotId===identity.slotId&&e.review.hold?.receiptId===originId&&
+            same(e.review.actuals,state.rows.filter(row=>row.kind==='working'&&row.identity.slotId===identity.slotId)
+                .map(row=>({id:row.id,actual:row.actual,target:row.target})))));
+    function proof(at,ctx){
+        const prior=receipts.filter(r=>r.completedAt<=at).slice(0,2);
+        if(prior.length!==2||prior[0].completedAt<=prior[1].completedAt||prior.some(r=>at-r.completedAt>42*86400000))return null;
+        const states=prior.map(replay);
+        if(!states.every(Boolean)||!prior.every((r,i)=>held(r,states[i],ctx)))return null;
+        for(const snapshot of snapshots){
+            if(snapshot.finishedAt<prior[1].completedAt||snapshot.finishedAt>at)continue;
+            if(!snapshot.rows?.some(row=>row.kind==='working'&&matches({identity:row.identity,unit:row.issuedTarget?.unit})))continue;
+            if(!receipts.some(r=>r.workoutId===snapshot.workoutId))return null;
+        }
+        const events=workspace.exerciseFeedbackEvents??[];
+        if(exerciseFeedbackIndex(events).status!=='feedback_index_ready')return null;
+        const index=exerciseFeedbackIndex(events.filter(e=>e.at<=at));
+        if(index.status!=='feedback_index_ready'||!prior.every(r=>{
+            const f=summarizeExerciseFeedback(index,[r],at);
+            return f.discomfort.none===1&&f.fatigue.low+f.fatigue.moderate===1&&f.preference.avoid===0;
+        }))return null;
+        return {policyVersion:'manual-amplifier-reentry-v1',adverseReceiptId:originId,heldReceiptIds:prior.map(r=>r.receiptId).reverse(),reviewedAt:at};
+    }
+    // A completed nonadverse manual reentry may clear only this origin.
+    // Historical tolerance is checked as of the original decision.
+    for(const receipt of receipts){
+        if(receipt.completedAt<=origin.completedAt)break;
+        const candidates=snapshots.filter(s=>s.workoutId===receipt.workoutId);
+        const markers=candidates.flatMap(s=>s.events??[]).filter(e=>e.type==='start_manual_amplifier'&&e.review?.slotId===identity.slotId&&e.review.reentry?.adverseReceiptId===originId);
+        if(!markers.length)continue;
+        const state=replay(receipt);
+        if(!state||markers.length!==1)return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',receipt.receiptId);
+        const marker=markers[0],ctx=state.issuance.exercises.find(e=>e.identity.slotId===identity.slotId)?.progressionContext;
+        if(marker.approved!==true||marker.review.reentry.reviewedAt>marker.at||
+            !same(marker.review.reentry,proof(marker.review.reentry.reviewedAt,ctx)))return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',receipt.receiptId);
+        if(amplifierExposure(state,receipt).status==='completed')return {status:'hold_review',hold:null};
+        break;
+    }
+    const reentry=proof(asOf,context);
+    return reentry?{status:'hold_review',hold:null,reentry}:automatic;
+}

@@ -70,7 +70,10 @@ export function reviewManualAmplifier(state,q){
         q.workoutId!==state.workoutId||q.workoutRevision!==state.revision||!ex||!base||
         !['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||ex.technique||ex.livePolicy||ex.amplifierHold||ex.amplifierReentry||
         ex.manualEffort||ex.strengthScheme||ex.percentageProtocol||ex.legacyPercentage||ex.legacyAdvancedIssuance||ex.temporaryLoad||
-        ex.interruptionReturn||ex.progressionContext?.straightCurve||state.issuance.shortSession||state.issuance.temporarySession||
+        ex.interruptionReturn||ex.progressionContext?.straightCurve||
+        (q.reentry!==undefined&&!validManualAmplifierReentry(q.reentry,state))||
+        state.events.some(e=>e.type==='record_manual_amplifier_hold'&&e.review?.slotId===slot)||
+        state.issuance.shortSession||state.issuance.temporarySession||
         state.issuance.interruptionReturn||state.issuance.peakEvent||state.executionGroups?.length||
         state.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet)||state.events.some(e=>['switch_equipment','undo_equipment_switch','recover_clock'].includes(e.type))||
         work.length!==ex.targets.filter(t=>t.kind==='working').length||work.some(r=>r.target.owner!=='prescription'||r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.failure||r.issuedTarget.percentage)||
@@ -139,4 +142,35 @@ export function reviewTechniqueActualCorrection(state,row,actual){
         }
     }
     return {status:'technique_correction_ready'};
+}
+
+const receiptKey=x=>typeof x==='string'&&x.length>0&&x.length<=1024;
+export function validManualAmplifierReentry(p,state){
+    return !!(p&&Object.keys(p).sort().join(',')==='adverseReceiptId,heldReceiptIds,policyVersion,reviewedAt'&&
+        p.policyVersion==='manual-amplifier-reentry-v1'&&receiptKey(p.adverseReceiptId)&&
+        Array.isArray(p.heldReceiptIds)&&p.heldReceiptIds.length===2&&new Set(p.heldReceiptIds).size===2&&
+        p.heldReceiptIds.every(id=>receiptKey(id)&&id!==p.adverseReceiptId)&&p.reviewedAt===state.lastEventAt);
+}
+export function reviewManualAmplifierHold(state,q){
+    const ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===q?.slotId);
+    const work=state?.rows?.filter(r=>r.kind==='working'&&r.identity.slotId===q?.slotId)??[];
+    const ctx=ex?.progressionContext,h=q?.hold;
+    if(state?.status!=='active'||q?.status!=='manual_amplifier_hold_review'||q.policyVersion!=='manual-amplifier-hold-v1'||
+        q.workoutId!==state.workoutId||q.workoutRevision!==state.revision||!ctx||!ex||
+        !['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)||ex.technique||ex.livePolicy||ex.amplifierHold||ex.amplifierReentry||
+        ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||ex.strengthScheme||ex.percentageProtocol||ex.legacyAdvancedIssuance||
+        state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||state.executionGroups?.length||
+        state.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet)||state.events.some(e=>
+            ['switch_equipment','undo_equipment_switch','recover_clock'].includes(e.type)||e.type==='record_manual_amplifier_hold'&&e.review?.slotId===q.slotId)||
+        h?.policyVersion!=='amplifier-exposure-hold-v1'||h.reason!=='ADVERSE_PREVIOUS_EXTENSION'||
+        !['drop_set','myo_reps','lengthened_partials'].includes(h.type)||!receiptKey(h.receiptId)||
+        !['drop_set','myo_reps'].includes(q.type)||q.baseRowId!==work.at(-1)?.id||
+        work.length!==ctx.sets||work.some(r=>r.status!=='performed'||r.target.owner!=='prescription'||
+            r.actual?.pain||r.actual?.interrupted||r.actual?.nonComparable||r.actual?.techniqueBreakdown||
+            r.actual?.rir==null||r.actual.rir<ctx.rir||r.actual.reps<ctx.reps[0]||
+            r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.failure||
+            ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].some(k=>r.identity[k]!==ex.identity[k]))||
+        JSON.stringify(q.actuals)!==JSON.stringify(work.map(r=>({id:r.id,actual:r.actual,target:r.target}))))
+        return {status:'manual_amplifier_hold_unresolved',reason:'MANUAL_AMPLIFIER_HELD_EXPOSURE_REVIEW_REQUIRED'};
+    return {status:'manual_amplifier_hold_ready'};
 }

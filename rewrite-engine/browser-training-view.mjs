@@ -3931,7 +3931,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                                 'Recorded feedback: '+[['pain','Pain'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted'],['nonComparable','Not comparable']].filter(([k])=>row.actual[k]===true).map(([,name])=>name).join(' · ')),
                         equipmentContext(w,row),
                         h('p',{'data-history-issued':true},'Issued: '+historyTarget(row,row.issuedTarget)),
-                        h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+historyTarget(row,row.actual):label(row.status)),
+                        h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+historyTarget(row,row.actual):row.omissionReason==='TIME_LIMIT'?'Omitted for time · no set logged':label(row.status)),
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&w.rows.some(r=>r.identity.slotId===row.identity.slotId&&(r.manualSupplementalSet||r.manualAmplifier))&&h('p',{className:'wpb-rewrite-support'},'This exercise contains reviewed extra work; its linked actuals require reconciliation before correction.'),
                         row.kind==='working'&&w.straightSetReports?.some(report=>report.slotId===row.identity.slotId)?
                             h('p',{className:'wpb-rewrite-support'},'This set is part of your straight-set review and is locked.'):
@@ -6998,7 +6998,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('h3',null,preview.issuance.shortSession.maximumMinutes+' minute session'),
                 h('p',null,'Estimated duration: '+Math.ceil(preview.issuance.shortSession.estimatedSeconds/60)+' minutes; '+preview.issuance.shortSession.omittedSets+' working sets omitted.'),
                 h('ul',null,preview.issuance.shortSession.selections.map(s=>h('li',{key:s.slotId},
-                    label(preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.identity.exerciseId??s.slotId)+
+                    (preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.customCatalog?.entry.name??
+                    label(preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.identity.exerciseId??s.slotId))+
                     ' · '+s.selectedSets+' / '+s.plannedSets+' sets · '+label(s.reason))))),
             preview.issuance.exercises.filter(e=>e.legacyAdvancedIssuance).map(e=>h(LegacyAdvancedReviewNotice,{key:'advanced:'+e.identity.slotId,exercise:e})),
             preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,
@@ -7007,7 +7008,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const mode=bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===row.identity.exerciseId));
                 const bodyweight=row.target.load===0&&v.nextSession.session.exercises.some(e=>e.slotId===row.identity.slotId&&e.prescription.loadingMode==='bodyweight');
                 return h('p',{key:row.id,'data-preview-row':row.id,...(bodyweight?{'data-preview-bodyweight':true}:mode==='external_load'?{'data-preview-band-nominal':true}:{})},
-                    exerciseName(row.identity.exerciseId)+' · '+(bodyweight?'Bodyweight (0 added '+row.target.unit+') · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):
+                    (preview.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId)?.customCatalog?.entry.name??exerciseName(row.identity.exerciseId))+' · '+(bodyweight?'Bodyweight (0 added '+row.target.unit+') · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):
                         (mode==='external_load'?row.target.load+' '+row.target.unit+' nominal resistance · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):target(row.target)))+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''));
             }),
             preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{

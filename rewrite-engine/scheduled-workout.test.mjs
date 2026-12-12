@@ -2899,6 +2899,40 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     assert.equal(partialPreview.protocol.stages[0].rangeOfMotion,'lengthened_partial');
     assert.deepEqual(partialPreview.stages,[{stage:1,load:40,unit:'lb',reps:[4,6],restBeforeSeconds:0}]);
     assert.deepEqual(w,unheldBefore);
+    // A one-stage partial is an adverse origin even if the prescribed rep
+    // count was achieved. Exact-scope suspension applies to every method.
+    const partialOriginBefore=structuredClone(w);
+    await act('start_manual_amplifier',{review:partialPreview,approved:true});
+    const partialStage=w.activeWorkout.rows.find(r=>r.kind==='extension');
+    await act('complete',{rowId:partialStage.id,actual:{load:partialStage.target.load,reps:4,rir:0,unit:'lb',pain:true}});
+    await act('finish');
+    const partialOrigin=w.coachingReceipts.at(-1),partialOriginSnapshot=structuredClone(w.finishedWorkouts.at(-1));
+    const {amplifierExposure:partialExposure}=await import('./exercise-effectiveness.mjs');
+    assert.equal(partialExposure(partialOriginSnapshot,partialOrigin).adverse,true);
+    assert.equal(partialExposure(partialOriginSnapshot,partialOrigin).type,'lengthened_partials');
+    assert.equal(partialExposure(partialOriginSnapshot,partialOrigin).pain,true);
+    await start('2026-12-05','partial-origin-next','A',false);
+    const partialSuspended=structuredClone(w);
+    for(const type of ['drop_set','myo_reps','lengthened_partials']){
+        const denied=await c.reviewManualAmplifier(request(type));
+        assert.equal(denied.reason,'MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY',JSON.stringify(denied));
+        assert.equal(denied.detail.hold.receiptId,partialOrigin.receiptId);
+    }
+    assert.deepEqual(w,partialSuspended);
+    await act('finish');
+    await start('2026-12-09','partial-origin-independent','B',true);
+    const independentPartial=await c.reviewManualAmplifier(request('lengthened_partials'));
+    assert.equal(independentPartial.status,'manual_amplifier_review',JSON.stringify(independentPartial));
+    await act('start_manual_amplifier',{review:independentPartial,approved:true});
+    const independentStage=w.activeWorkout.rows.find(r=>r.kind==='extension');
+    await act('complete',{rowId:independentStage.id,actual:{load:independentStage.target.load,reps:4,rir:1,unit:'lb'}});
+    await act('finish');
+    assert.equal(w.finishedWorkouts.length,3);
+    assert.deepEqual(w.finishedWorkouts[0],partialOriginSnapshot);
+    assert.deepEqual(w.coachingReceipts[0],partialOrigin);
+    for(const snapshot of w.finishedWorkouts)assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);
+    console.log('M3E_MANUAL_PARTIALS_ADVERSE_ORIGIN',JSON.stringify({actual:true,workouts:3,oneStagePain:true,allThreeMethodsRefused:true,exactOrigin:true,independentEquipment:true,coldReplay:true,immutable:true}));
+    w=partialOriginBefore;
     const initial=await c.reviewManualAmplifier(request('drop_set'));assert.equal(initial.status,'manual_amplifier_review',JSON.stringify(initial));
     await act('start_manual_amplifier',{review:initial,approved:true});
     const ext=w.activeWorkout.rows.find(r=>r.kind==='extension');
@@ -3080,6 +3114,35 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     // Return to the untouched fixture checkpoint for the uninterrupted
     // acceptance path and its existing exact nine-workout assertions.
     w=beforeInterrupted;
+    // A partial reentry must carry the very same verified held evidence,
+    // never an easier recovery threshold because the protocol has one stage.
+    const partialReentryBefore=structuredClone(w);
+    const partialReentry=await c.reviewManualAmplifier(request('lengthened_partials'));
+    assert.equal(partialReentry.status,'manual_amplifier_review',JSON.stringify(partialReentry));
+    assert.equal(partialReentry.reentry.adverseReceiptId,origin.receiptId);
+    assert.deepEqual(partialReentry.reentry.heldReceiptIds,[h2.receiptId,h3.receiptId]);
+    assert.equal((await c.reviewManualAmplifier(straightOnlyRequest('lengthened_partials'))).reason,'MANUAL_AMPLIFIER_HOLD_NOT_PENDING');
+    assert.equal(reviewScheduledManualAmplifier(withoutReport,request('lengthened_partials')).reason,'MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY');
+    assert.equal((await c.event(event(w,'start_manual_amplifier',{review:partialReentry,approved:false}))).reason,'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
+    assert.deepEqual(w,partialReentryBefore);
+    await act('start_manual_amplifier',{review:partialReentry,approved:true});
+    const partialReentryRows=w.activeWorkout.rows.filter(r=>r.kind==='extension');
+    assert.equal(partialReentryRows.length,1);
+    const partialReentryRow=partialReentryRows[0];
+    assert.equal(partialReentryRow.target.rangeOfMotion,'lengthened_partial');
+    await act('complete',{rowId:partialReentryRow.id,actual:{load:partialReentryRow.target.load,reps:4,rir:1,unit:'lb'}});
+    await act('finish');
+    const partialReentrySnapshot=w.finishedWorkouts.at(-1),partialReentryReceipt=w.coachingReceipts.at(-1);
+    assert.equal(amplifierExposure(partialReentrySnapshot,partialReentryReceipt).status,'completed');
+    const partialCleared=reviewManualAmplifierLineage({workspace:w,identity:partialReentryReceipt.identity,unit:partialReentryReceipt.unit,
+        context:comparable,planId:partialReentryReceipt.planId,dayId:partialReentryReceipt.dayId,asOf:partialReentryReceipt.completedAt+1,type:'drop_set'});
+    assert.equal(partialCleared.status,'hold_review');
+    assert.equal(partialCleared.hold,undefined);
+    assert.equal(partialCleared.reentry,undefined);
+    assert.deepEqual(w.finishedWorkouts.slice(0,-1),partialReentryBefore.finishedWorkouts);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(partialReentrySnapshot))).state,partialReentrySnapshot);
+    console.log('M3E_MANUAL_PARTIALS_REENTRY',JSON.stringify({actual:true,exactOrigin:true,twoHeldReceipts:true,missingToleranceRefused:true,straightOnlyRefused:true,consentRequired:true,performedStages:1,cleared:true,coldReplay:true,immutable:true}));
+    w=partialReentryBefore;
     await act('start_manual_amplifier',{review:approved,approved:true});
     for(const row of w.activeWorkout.rows.filter(r=>r.kind==='extension'))
         await act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:0,unit:'lb'}});

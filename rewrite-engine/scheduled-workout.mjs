@@ -1049,6 +1049,25 @@ function startWorkout(workspace,request,shadow){
             return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
         const sourceProblem=checkKnownEvidence(identity,inventory.unit,reviewed.referenceId);
         if(sourceProblem)return fail(sourceProblem,e.slotId);
+        // An explicitly changed personal method must use a replayable actual
+        // exposure on its exact saved definition and physical identity.
+        // Calibration of genuinely new stock remains the ordinary explicit
+        // path; a legacy or incomplete exposure cannot masquerade as a
+        // verified change of method.
+        if(customCatalog&&e.reviewedPrescription?.method!==undefined&&reviewed.referenceId){
+            const reference=history.find(r=>r.receiptId===reviewed.referenceId);
+            if(reference?.progressionContext?.method!==progressionContext.method){
+                const completed=workspace.finishedWorkouts?.find(w=>w.workoutId===reference?.workoutId);
+                const exact=completed?.issuance?.exercises?.find(x=>Object.keys(identity).every(k=>x.identity?.[k]===identity[k]));
+                if(!reference||!exact||JSON.stringify(exact.customCatalog)!==JSON.stringify(customCatalog)||
+                    reference.shortened||reference.temporarySession||reference.temporaryLoad!==undefined||reference.mixedEquipment||
+                    reference.interruptionReturn||reference.manualEffort||reference.timeLimitedSession||reference.clockInterruptedExposure||
+                    reference.sets.some(s=>s.status!=='performed'||s.recordIneligible||s.rir===null))
+                    return fail('EXACT_PERSONAL_METHOD_BOUNDARY_EXPOSURE_REQUIRED',e.slotId);
+                if(reviewed.reason!=='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD')
+                    return fail('EXACT_PERSONAL_METHOD_BOUNDARY_HOLD_REQUIRED',e.slotId);
+            }
+        }
         if(reviewed.targets.some(t=>!inventory.loads.includes(loadHundredths(t.load))))
             return fail('TARGET_LOAD_NOT_AVAILABLE',e.slotId);
         if(sharedStrengthMode!=='off'&&p.role?.endsWith('_strength')){

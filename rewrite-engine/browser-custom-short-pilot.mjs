@@ -1,5 +1,5 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserCustomShortPilot(){
+export async function runBrowserCustomShortPilot({readinessMode=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -18,7 +18,7 @@ export async function runBrowserCustomShortPilot(){
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(readinessMode?'readiness-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -43,7 +43,7 @@ export async function runBrowserCustomShortPilot(){
         const gr=await controller.reviewGyms(gq);check(gr.status==='gym_registry_review',JSON.stringify(gr));
         check((await controller.saveGyms({request:gq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','saved stock');
         const snapshot=liveCustomExerciseSnapshots(await store.read()).find(x=>x.entry.id===id);
-        const preferences={split:'full_body',focus:['biceps'],allowSupersets:false,includeWarmups:false};
+        const preferences={split:'full_body',focus:['biceps'],allowSupersets:false,includeWarmups:false,...(readinessMode?{readinessMode:'review',readinessBudgets:[{dimension:'systemic',hours:24,maximumPoints:60}],readinessMuscleBudgets:[{id:'biceps-direct',muscle:'biceps',kind:'direct',hours:24,maximumMilliSets:7000}]}:{})};
         const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:[...EXERCISES,snapshot.entry],
             equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],athleteDoseBounds:[{id:'direct.biceps',min:6000,preferred:6000,max:6000,weight:3}],
             phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
@@ -55,9 +55,9 @@ export async function runBrowserCustomShortPilot(){
         check(created.status==='operation_review',JSON.stringify(created).slice(0,4000));
         check((await controller.acceptPlan(created,{accepted:true,fingerprint:created.approvalFingerprint},'custom-short-plan')).status==='transaction_committed','saved personal program');
         const original=await store.read(),plan=original.plans[0];
-        let shortFinished,shortReceipt,retainedSeconds;
-        for(const [index,day] of [date,'2026-12-08'].entries()){
-            let sample={timebaseId:'custom-short-'+index,wallMs:Date.parse(day+'T15:00Z'),elapsedMs:0};
+        let shortFinished,shortReceipt,retainedSeconds,readinessEvidence;
+        for(const [index,day] of [date,readinessMode?'2026-12-02':'2026-12-08'].entries()){
+            let sample={timebaseId:'custom-short-'+index,wallMs:Date.parse(day+(readinessMode&&index===1?'T14:00Z':'T15:00Z')),elapsedMs:0};
             const mount=async()=>{
                 const session=createTrainingScreenSession(controller,{today:()=>day,clock:()=>sample,newId:()=> 'custom-short-ui-'+(++serial)});
                 // Cold active reopen must read the workout-owned selection,
@@ -69,14 +69,32 @@ export async function runBrowserCustomShortPilot(){
                 root.render(createElement(RewriteTrainingScreen,{session}));
                 return session;
             };
-            await mount();const before=await store.read();
+            const mountedSession=await mount();const before=await store.read();
             await click('Review workout');
             const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'duration selector');
             if(index===0){
                 const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slot&&!e.disabled),'exact calibration');
                 load.value='25';duration.value='20';duration.dispatchEvent(new Event('change',{bubbles:true}));
             }
-            await click('Review prescribed sets');await wait(()=>button('Start reviewed workout'),'start review');
+            await click('Review prescribed sets');
+            if(readinessMode){
+                const panel=await wait(()=>host.querySelector('[data-session-readiness-review]'),'readiness evidence');
+                const muscle=panel.querySelector('[data-readiness-muscle="biceps-direct"]');
+                check(muscle?.textContent.includes(index===0?'0 recent + 6 planned = 6 combined':'2 recent + 6 planned = 8 combined'),'exact displayed direct workload '+panel.textContent);
+                if(index===0){
+                    check(!panel.querySelector('[data-readiness-start-acknowledgement]')&&panel.textContent.includes('before time-limit omissions'),'advice without false consent requirement');
+                }else{
+                    const ack=panel.querySelector('[data-readiness-start-acknowledgement]');
+                    check(ack&&!ack.checked&&!button('Start reviewed workout'),'unchecked readiness blocks start');
+                    check(panel.querySelector('[data-readiness-signal="combined_muscle_workload"]'),'exact combined workload signal');
+                    check((await mountedSession.acceptStart()).reason==='EXACT_SESSION_READINESS_APPROVAL_REQUIRED','screen refuses direct unapproved start');
+                    check((await mountedSession.acceptStart({readinessAccepted:true,readinessReview:{}})).reason==='EXACT_SESSION_READINESS_APPROVAL_REQUIRED','screen refuses forged review');
+                    check(same(before,await store.read()),'readiness refusals immutable');
+                    await capture('custom-readiness-review',panel);
+                    ack.click();await wait(()=>button('Start reviewed workout'),'readiness acknowledged');
+                }
+            }
+            await wait(()=>button('Start reviewed workout'),'start review');
             if(index===0){
                 const review=await wait(()=>host.querySelector('[data-short-session-review]'),'mounted short review');
                 check(review.textContent.includes(name)&&review.textContent.includes('2 / 6 sets')&&review.textContent.includes('4 working sets omitted'),'exact named review '+review.textContent);
@@ -86,6 +104,12 @@ export async function runBrowserCustomShortPilot(){
             check(same(before,await store.read()),'preview read only');
             await click('Start reviewed workout');await wait(()=>host.querySelector('[data-row-id]'),'mounted actual logger');
             const issued=await store.read(),active=issued.activeWorkout;
+            if(readinessMode&&index===1){
+                readinessEvidence=active.issuance.readiness;
+                check(readinessEvidence?.reviewRequired&&readinessEvidence.historyComplete&&same(readinessEvidence.reviewedWorkoutIds,[shortFinished.workoutId]),'exact issued readiness source');
+                check(same(readinessEvidence.muscleWorkload.map(m=>[m.recentMilliSets,m.plannedMilliSets,m.combinedMilliSets]),[[2000,6000,8000]]),'exact issued readiness dose');
+                check(same(restoreWorkout(active).state,active),'readiness active replay');
+            }
             check(same(active.issuance.exercises[0].customCatalog,snapshot),'exact saved personal snapshot');
             check(active.rows.length===6&&active.rows.every(r=>r.identity.exerciseId===id&&r.identity.equipmentInstanceId==='A'&&r.target.load===25),'exact six registered targets');
             const omitted=active.rows.filter(r=>r.omissionReason==='TIME_LIMIT');
@@ -129,6 +153,8 @@ export async function runBrowserCustomShortPilot(){
             check(same(done,await store.read()),'cold completed workspace exact');
         }
         check(legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'original storage untouched');
+        if(readinessMode)return {actual:true,readOnly:true,shortAdvice:true,exactSource:true,uncheckedRefused:true,forgedRefused:true,explicitConsent:true,
+            recentMilliSets:2000,plannedMilliSets:6000,combinedMilliSets:8000,fullDose:6,heldLoad:25,coldReplay:true,immutable:true};
         return {actual:true,registeredStock:true,namedReview:true,exactOmissions:true,readOnlyPreview:true,coldActive:true,
             actualHistory:true,exactReceipts:true,fullReturn:true,coldCompleted:true,immutable:true,planned:6,retained:2,load:25,retainedSeconds};
     }finally{unmount();store?.close();owner.release();}

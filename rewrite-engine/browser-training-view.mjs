@@ -1,5 +1,5 @@
 import {createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
-import {UiAction,UiCard,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
+import {UiAction,UiCard,UiReviewBody,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
 import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp,X,Maximize2,Minimize2,MoreHorizontal,CheckCircle2,Target,Timer,Heart,Clock,Palette,Info,ChevronUp,ChevronDown,SkipForward,Search} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
@@ -315,7 +315,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
     return h(UiCard,{className:'wpb-rewrite-card wpb-freestyle-panel','data-freestyle-panel':true},
         h(UiSectionTitle,null,'Freestyle'),
         h('p',null,'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
-        review?h('div',{'data-freestyle-start-review':true},
+        review?h(UiReviewBody,{'data-freestyle-start-review':true},
             h('h3',{tabIndex:-1},'Review workout'),h('p',null,review.workingSets+' working sets · no scheduled session'),
             review.state.issuance.freestyle.reconfirmedRoutine&&h('p',{'data-freestyle-reconfirmed-routine':true},'Saved routine · confirmed loads for this workout only. All authored targets stay unchanged.'),
             review.request.emptyGymId?h('p',null,'Start the workout clock with no exercises. Add exercises as you train at '+(gyms.find(([id])=>id===review.request.emptyGymId)?.[1]??'the reviewed gym')+'.'):h('ul',null,review.request.choices.map(q=>h('li',{key:q.slotId},rowText(q)))),
@@ -332,7 +332,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                     d.actualSets&&h('p',null,'Actual sets: '+d.actualSets.map(s=>s.status??(s.load+' '+d.unit+' × '+s.reps+' @ '+s.rir+' RIR')).join(' · '))))),
             action('Start reviewed Freestyle',onStart,busy,'primary',{'data-freestyle-confirm-start':true}),
             action('Cancel Freestyle review',onCancel,busy,'text')):
-        routineReview?h('div',{'data-freestyle-routine-review':routineReview.request.action},
+        routineReview?h(UiReviewBody,{'data-freestyle-routine-review':routineReview.request.action},
             h('h3',{tabIndex:-1},routineReview.request.action==='save'?'Save routine?':'Remove routine?'),
             h('p',null,'Completed workouts and your training program stay unchanged.'),
             routineReview.event.routine&&h('div',null,h('strong',null,routineReview.event.routine.name),
@@ -2725,7 +2725,7 @@ function ProfileDashboard({dashboard:d,busy,onReview,review,onAccept,onCancel,on
                     ' across '+profileNumber(m.summary.elapsedDays)+' days'),
                 [...p.bodyMeasurements].reverse().filter(r=>r.site===m.site).map(r=>observed(r,'body_measurement')))))),
         section('Export body journal',h(BodyJournalExport,{key:d.workspaceRevision+':'+d.displayUnit,dashboard:d,busy:locked})),
-        review&&section('Review profile change',h('div',{'data-profile-review':true},
+        review&&section('Review profile change',h(UiReviewBody,{'data-profile-review':true},
             h('p',null,label(review.proposal.request.event.type)),
             h('p',null,'Resulting current bodyweight: '+profileMass(review.proposal.after.bodyWeight)),
             h('p',null,'The existing training plan and recorded workouts stay unchanged.'),
@@ -2892,7 +2892,7 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
         !g&&gymSection!=='plates'&&h('p',{role:'status'},'Choose or add a gym to configure its equipment.'),
         changed&&h('p',{role:'status','data-gym-unsaved':true},'Unsaved gym changes · review all changes together before applying.'),
         action('Review gym changes',()=>onReview({gyms,defaultGymId:defaultId,registryRevision:d.registry.revision}),locked||!changed,'primary'),
-        review&&section('Review equipment changes',h('div',{'data-gym-review':true},
+        review&&section('Review equipment changes',h(UiReviewBody,{'data-gym-review':true},
             h('p',null,review.proposal.registry.gyms.length+' gyms · registry revision '+review.proposal.registry.revision),
             h('p',null,'Future workouts use approved inventory. Existing workout history and issued plans remain unchanged.'),
             h('p',null,'Every movement in a new workout must have a configured active equipment variant. An incomplete registry can prevent workout start.'),
@@ -2953,7 +2953,7 @@ function InjuryDashboard({dashboard:d,busy,review,adjustment,onReview,onAccept,o
                     h(InjuryReportForm,{key:r.id,entry:r,busy:locked,onReview}),
                     action('Mark resolved',()=>onReview({action:'resolve',injuryId:r.injuryId,previousEventId:r.id}),locked)),
                 action('Remove from journal view',()=>onReview({action:'remove',injuryId:r.injuryId,previousEventId:r.id}),locked))))),
-        review&&section('Review injury change',h('div',{'data-injury-review':true},
+        review&&section('Review injury change',h(UiReviewBody,{'data-injury-review':true},
             h('p',null,label(review.proposal.request.event.action)+' · '+review.proposal.active.length+' active restrictions after approval'),
             h('p',null,'Reporting does not automatically remove sets or change a prescription. Removal hides the report but preserves its audit history.'),
             action('Apply reviewed injury change',onAccept,busy,'primary'),action('Cancel report review',onCancel,busy))),
@@ -2971,7 +2971,7 @@ function InjuryDashboard({dashboard:d,busy,review,adjustment,onReview,onAccept,o
                         onChange:e=>setSelected(old=>e.target.checked?[...new Set([...old,s.slotId])]:old.filter(v=>v!==s.slotId))}),'Select affected exercise'))),
                 action('Review selected workout adjustments',()=>onAdjust({action:'apply',slotIds:selectedIds}),locked||!selectedIds.length),
                 d.undoOperationId&&action('Review undo of latest injury adjustment',()=>onAdjust({action:'undo',sourceOperationId:d.undoOperationId}),locked)),
-            adjustment&&h('div',{'data-injury-adjustment-review':true},
+            adjustment&&h(UiReviewBody,{'data-injury-adjustment-review':true},
                 h('p',null,label(adjustment.proposal.action)+' · '+adjustment.proposal.rowIds.length+' exact workout rows'),
                 h('p',null,'Completed sets stay unchanged. Only the reviewed pending or skipped rows are changed.'),
                 action('Apply reviewed workout adjustment',onApply,busy,'primary'),action('Cancel adjustment review',onCancelAdjustment,busy)))));
@@ -3514,7 +3514,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
                 if(result.status==='workspace_restore_review')setReview(result);
             });},locked||verifying||!backup||!validPassword(restorePassword)),
             review&&!exact&&h('p',null,'Workspace changed. Review the restore again.'),
-            exact&&h('div',{'data-restore-review':true},
+            exact&&h(UiReviewBody,{'data-restore-review':true},
                 h('h4',null,'Current workspace'),h(BackupSummary,{summary:review.proposal.before}),
                 h('h4',null,'Replacement workspace'),h(BackupSummary,{summary:review.proposal.after}),
                 review.proposal.freshDeviceAdoption&&h('p',{'data-fresh-device-adoption':true},'This empty device will adopt the backup’s training data while retaining its own storage authority. The original device is unchanged.'),
@@ -3645,7 +3645,7 @@ function WorkoutEquipmentPanel({dashboard:d,busy,review,onReview,onAccept,onCanc
             action('Review equipment switch',()=>onReview({equipmentInstanceId:variant,attachmentId:attachment,
                 ...(calibration!==''?{calibrationLoad:Number(calibration)}:{}),...permissions}),locked||!v||!distinct||!v.attachments.includes(attachment),'primary'),
             d.sourceEventId&&action('Review undo of latest switch',()=>onReview({sourceEventId:d.sourceEventId}),locked))),
-        review&&section('Review equipment targets',h('div',{'data-workout-equipment-review':true},
+        review&&section('Review equipment targets',h(UiReviewBody,{'data-workout-equipment-review':true},
             h('p',null,review.status==='equipment_switch_undo_review'?'Restore previous equipment targets':'New equipment: '+equipmentSetupLabel(v??{id:variant})+' · '+attachmentChoiceLabel(attachment,v?.attachments)),
             review.progressionReason&&h('p',null,label(review.progressionReason)),
             review.preservedRowIds?.length>0&&h('p',null,review.preservedRowIds.length+' completed rows preserved'),
@@ -3737,7 +3737,7 @@ function ExerciseSetupEditor({exerciseId,saved,archived,busy,locked,review,onRev
             action('Add setup field',()=>setDraft(old=>[...old,{key:'',value:''}]),blocked||draft.length>=32,'tonal',{type:'button'}),
             action('Review setup cues',undefined,blocked||!changed||!validExerciseSetupFields(draft),'primary',{type:'submit'}),
             action('Discard setup draft',()=>setDraft(null),blocked,'text',{type:'button'})),
-        review&&h('div',{'data-setup-review':true},
+        review&&h(UiReviewBody,{'data-setup-review':true},
             h('p',null,'Review saved setup reminders. No equipment assignment, inventory, prescriptions or completed work will change.'),
             proposed.length?h('dl',null,proposed.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value)))):h('p',null,'Remove all saved setup cues.'),
             action('Confirm setup cues',onAccept,busy,'primary'),action('Cancel setup review',onCancel,busy,'text'))));
@@ -4024,7 +4024,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                             h(HistoryActualEditor,{key:JSON.stringify(row.actual),row,busy:busy||locked,
                                 onReview:actual=>onReview(w,row,actual)}))))))),
             history.activeWorkout&&h('p',null,'Finish your active workout before correcting completed training.'),
-            review&&h('div',{'data-history-correction-review':true},
+            review&&h(UiReviewBody,{'data-history-correction-review':true},
                 h('h3',null,'Review historical correction'),
                 h('p',null,'Before: '+target(review.proposal.request.event.before)),
                 h('p',null,'After: '+target(review.proposal.request.event.actual)),
@@ -6710,7 +6710,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     if(result.status==='operation_review')setSettingsReview(result);
                     else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
                 });}})),
-        showSettingsReview&&visibleSettings&&section(workoutReviewPreferences?'Review workout permissions':prescriptionEditReview?'Review program prescription':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?(visibleSettings.proposal.transition?.record?.interior?'Review interior deload removal':'Review final deload removal'):reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h('div',{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
+        showSettingsReview&&visibleSettings&&section(workoutReviewPreferences?'Review workout permissions':prescriptionEditReview?'Review program prescription':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?(visibleSettings.proposal.transition?.record?.interior?'Review interior deload removal':'Review final deload removal'):reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h(UiReviewBody,{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 prescriptionEditReview?'Only the reviewed unissued exercise changes. Recorded workouts and unrelated prescriptions are retained.':
                 visibleSettings.proposal.transition?.phaseSelection?'Review the new phase, its working sets, lift exposures and session capacity. Completed workouts stay unchanged.':
@@ -7128,7 +7128,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 startLoadIssue&&h('p',{ref:startLoadIssueRef,role:'status',tabIndex:-1,'data-start-load-issue':true,className:'wpb-rewrite-support'},startLoadIssue),
                 action('Review prescribed sets',undefined,busy||equipment.bindings.some(b=>!['gym_binding_ready','gym_binding_deferred'].includes(b.review.status)),
                     'primary',{type:'submit'}))),
-        currentPreview&&page==='Home'&&!active&&section('Confirm workout',h('div',null,
+        currentPreview&&page==='Home'&&!active&&section('Confirm workout',h(UiReviewBody,{'data-scheduled-start-review':true},
             preview.issuance.shortSession&&h('div',{'data-short-session-review':true},
                 h('h3',null,preview.issuance.shortSession.maximumMinutes+' minute session'),
                 h('p',null,'Estimated duration: '+Math.ceil(preview.issuance.shortSession.estimatedSeconds/60)+' minutes; '+preview.issuance.shortSession.omittedSets+' working sets omitted.'),
@@ -7143,7 +7143,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             preview.rows.map(row=>{
                 const mode=bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===row.identity.exerciseId));
                 const bodyweight=row.target.load===0&&v.nextSession.session.exercises.some(e=>e.slotId===row.identity.slotId&&e.prescription.loadingMode==='bodyweight');
-                return h('p',{key:row.id,'data-preview-row':row.id,...(bodyweight?{'data-preview-bodyweight':true}:mode==='external_load'?{'data-preview-band-nominal':true}:{})},
+                return h('p',{key:row.id,'data-preview-row':row.id,...(row.omissionReason==='TIME_LIMIT'?{'data-preview-omitted':true}:{}),...(bodyweight?{'data-preview-bodyweight':true}:mode==='external_load'?{'data-preview-band-nominal':true}:{})},
                     (preview.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId)?.customCatalog?.entry.name??exerciseName(row.identity.exerciseId))+' · '+(bodyweight?'Bodyweight (0 added '+row.target.unit+') · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):
                         (mode==='external_load'?row.target.load+' '+row.target.unit+' nominal resistance · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):target(row.target)))+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''));
             }),

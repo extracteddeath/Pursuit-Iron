@@ -401,7 +401,7 @@ function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,child
     const sets=next?.session.exercises.reduce((n,e)=>n+e.sets,0);
     return h(UiCard,{className:'wpb-hero wpb-home-hero','data-rewrite-today-hero':true,
         'data-home-active-workout':active?true:undefined,'data-active-program-id':view.plan.id},
-        h(UiAction,{variant:'text',className:'wpb-home-session-summary',onClick:active?onResume:onPlan,disabled:busy},
+        h('div',{className:'wpb-home-session-summary wpb-rewrite-home-summary','data-today-session-heading':true},
             h('h2',{className:'wpb-home-workout-title','data-next-session':next?.session.dayId},sessionName(next?.session)),
             h('p',{className:'wpb-home-workout-context pi-t-caption-mt2'},
                 h('span',{'data-active-program-name':true},name??'Saved training'),next?' · '+phaseTitle(next.phase)+' · Week '+next.absoluteWeek:''),
@@ -1068,15 +1068,18 @@ function RewriteCalculator({dashboard,tab,onClose,contextRow=null,initialDraftLo
 // the Program editor. The short action never edits or removes exercises.
 function PlannedPairActions({session,plan,weekId,busy,editable,onReview}){
     if(!session?.executionGroups?.length)return null;
-    return h('div',{'data-planned-pairs':session.dayId},session.executionGroups.map(g=>{
+    return h('section',{className:'wpb-rewrite-planned-pairs','aria-label':'Exercise pairs','data-planned-pairs':session.dayId},
+        h('h3',{className:'wpb-rewrite-pairs-heading'},'Exercise pairs'),session.executionGroups.map(g=>{
         const names=g.optionIds.map(id=>{
             const e=session.exercises.find(x=>x.slotId===id);
             return e?planExerciseName(plan,e.exerciseId):label(id);
         });
-        return h('div',{key:g.id,'data-planned-pair':g.id},
-            h('p',null,(g.kind==='ordered_sequence'?'Sequential pair · ':'Superset · ')+names.join(g.kind==='ordered_sequence'?' → ':' + ')),
+        return h('div',{key:g.id,className:'wpb-rewrite-planned-pair-row','data-planned-pair':g.id},
+            h('div',{className:'wpb-rewrite-planned-pair-copy'},
+                h('span',{className:'wpb-rewrite-pair-kind'},g.kind==='ordered_sequence'?'Sequential pair':'Superset'),
+                h('p',null,names.join(g.kind==='ordered_sequence'?' → ':' + '))),
             editable&&action('Unpair exercises',()=>onReview({kind:'edit_exercise_pair',pairEdit:{action:'remove',weekId,scope:'week',dayId:session.dayId,groupId:g.id}}),
-                busy,'tonal',{'aria-label':'Unpair exercises: '+names.join(' and '),'data-unpair-workout':g.id}));
+                busy,'text',{'aria-label':'Unpair exercises: '+names.join(' and '),'data-unpair-workout':g.id}));
     }));
 }
 // Comparison uses the controller's recomputed executable and replayed rows.
@@ -6563,7 +6566,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onRoutineAccept:()=>run(()=>session.acceptFreestyleRoutineChange({review:freestyleRoutineReview,accepted:true}),r=>{if(r.status==='training_ready'){setFreestyleDashboard(r.dashboard);setFreestyleRoutineReview(null);}else if(r.reason!=='PERSISTENCE_RESULT_UNKNOWN')setFreestyleRoutineReview(null);}),
                 onRoutineCancel:()=>run(()=>session.cancelFreestyleRoutineChange(),()=>setFreestyleRoutineReview(null)),
                 onClose:()=>{session.invalidateFreestyleReviews();setFreestyleDashboard(null);setFreestyleReview(null);setFreestyleRoutineReview(null);},onInvalidate:session.invalidateFreestyleReviews,onGyms:()=>changePage('Gyms')}):
-            action('Freestyle and saved routines',()=>run(()=>session.readFreestyleDashboard({workspaceRevision:screen.workspaceRevision}),r=>{setFreestyleReview(null);setFreestyleRoutineReview(null);setFreestyleDashboard(r.status==='freestyle_routines_ready'?r:null);}),busy||screen.selectionLocked,'tonal',{'data-freestyle-open':true})),
+            action('Freestyle and saved routines',()=>run(()=>session.readFreestyleDashboard({workspaceRevision:screen.workspaceRevision}),r=>{setFreestyleReview(null);setFreestyleRoutineReview(null);setFreestyleDashboard(r.status==='freestyle_routines_ready'?r:null);}),busy||screen.selectionLocked,'text',{'data-freestyle-open':true})),
         (page!=='Plan'||!originalPlan)&&h(DestinationRows,{page,onNavigate:changePage,busy}),
         page==='Profile'&&profile&&screen&&profile.workspaceRevision===screen.workspaceRevision&&h(RewriteProfileOverview,{
             key:profile.workspaceRevision,dashboard:profile,strength:strength?.workspaceRevision===screen?.workspaceRevision?strength:null,

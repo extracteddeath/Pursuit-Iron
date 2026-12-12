@@ -1503,3 +1503,54 @@
 }
 #root .wpb.wpb-rewrite-shell [data-freestyle-start-review]>button[data-action="primary"]{margin-block-start:12px}
 
+
+/* Today: the workout heading is content, not a second start/resume button.
+   Keep the existing Plan route in the week strip. Group secondary pair
+   management as quiet rows in Today and Plan, without changing consent. */
+#root .wpb.wpb-rewrite-shell [data-today-session-heading]{
+  display:grid;gap:var(--pi-m3-space-4,4px);min-width:0;
+  padding:0;margin:0 0 var(--pi-m3-space-16,16px);text-align:start;
+  color:inherit;white-space:normal;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell [data-today-session-heading] :is(h2,p){
+  margin:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell [data-today-session-heading] .wpb-home-workout-title{
+  font-size:var(--pi-m3-type-headline-small-size,1.5rem);
+  line-height:var(--pi-m3-type-headline-small-line,2rem);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-planned-pairs{
+  min-width:0;margin-block-start:var(--pi-m3-space-16,16px);
+  border-block-start:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+  padding-block-start:var(--pi-m3-space-12,12px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-pairs-heading{
+  margin:0 0 var(--pi-m3-space-4,4px);font-size:var(--pi-m3-type-title-small-size,.875rem);
+  line-height:var(--pi-m3-type-title-small-line,1.25rem);font-weight:600;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-planned-pair-row{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  gap:var(--pi-m3-space-8,8px);min-width:0;padding-block:var(--pi-m3-space-8,8px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-planned-pair-row+.wpb-rewrite-planned-pair-row{
+  border-block-start:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-planned-pair-copy{min-width:0;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-planned-pair-copy p{
+  margin:2px 0 0;line-height:1.25rem;font-weight:500;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-pair-kind{
+  font-size:var(--pi-m3-type-body-small-size,.75rem);line-height:1rem;
+}
+#root .wpb.wpb-rewrite-shell [data-unpair-workout]{
+  min-height:48px;white-space:normal;max-width:100%;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell [data-freestyle-entry]>[data-freestyle-open]{
+  min-height:48px;width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+@media(max-width:359px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-planned-pair-row{
+    grid-template-columns:minmax(0,1fr);gap:0;
+  }
+  #root .wpb.wpb-rewrite-shell [data-unpair-workout]{justify-self:start}
+}

@@ -315,7 +315,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
     const pairSummary=(groups,choices)=>groups?.length?h('div',{'data-freestyle-saved-pairs':true},h('strong',null,groups.every(g=>g.kind==='superset')?'Alternating supersets':groups.some(g=>g.kind==='superset')?'Exercise pairs · alternating and sequential':'Sequential pairs · ordinary rest'),h('ul',null,groups.map(g=>h('li',{key:g.id},g.optionIds.map(id=>{const q=choices.find(x=>x.slotId===id);return q?displayName(q.exerciseId)+' ('+q.targets.length+' sets)':id;}).join(g.kind==='superset'?' ↔ ':' → '),g.kind==='superset'?' · alternate sets; '+g.schedule.transitionSeconds+'s transition; confirm both stations are available. Original recovery retained.':'')))):null;
     return h(UiCard,{className:'wpb-rewrite-card wpb-freestyle-panel','data-freestyle-panel':true},
         h(UiSectionTitle,null,'Freestyle'),
-        h('p',null,'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
+        h('p',{className:'wpb-rewrite-support'},review?'Review this unscheduled workout before starting. Your training program stays unchanged.':routineReview?'Review the saved routine change. Your completed workouts stay unchanged.':'Train outside your program. Your scheduled workouts stay unchanged. Choose exact equipment and enter your own targets.'),
         review?h(UiReviewBody,{'data-freestyle-start-review':true},
             h('h3',{tabIndex:-1},'Review workout'),h('p',null,review.workingSets+' working sets · no scheduled session'),
             review.state.issuance.freestyle.reconfirmedRoutine&&h('p',{'data-freestyle-reconfirmed-routine':true},'Saved routine · confirmed loads for this workout only. All authored targets stay unchanged.'),
@@ -6336,6 +6336,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         !v.plan.continuous&&!v.plan.archivedBlocks?.length&&!v.plan.peakEvent&&!v.plan.legacyPercentageMigration&&
         !v.plan.trainingMaxBases?.length&&!v.plan.percentageRecalibrations?.length;
     const selectedPlan=screen?.library?.find(p=>p.id===screen.selectedPlanId);
+    // The existing Freestyle review owns this decision until confirm/cancel.
+    // Keep navigation available (and its existing consent invalidation), but
+    // remove competing Today actions from the current task surface.
+    const focusedFreestyleReview=page==='Home'&&!active&&!!screen&&freestyleDashboard?.workspaceRevision===screen.workspaceRevision&&!!(freestyleReview||freestyleRoutineReview);
     const name=selectedPlan?.name;
     const blocks=v?[...new Set(v.plan.weeks.map(w=>w.blockId))].map(blockId=>{
         const weeks=v.plan.weeks.filter(w=>w.blockId===blockId);
@@ -6444,7 +6448,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const fromProgramShare=page==='Data'&&settingsFocus==='program-share';
     const parentPage=settingsPanel||fromSettingsDirectory?'Settings':fromProgramShare?'Program':{Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
-        h('main',{ref:trainingRoot,onPointerDownCapture:page==='Workout'?dismissWorkoutNumericSelection:undefined,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
+        h('main',{ref:trainingRoot,onPointerDownCapture:page==='Workout'?dismissWorkoutNumericSelection:undefined,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-freestyle-focused-review':focusedFreestyleReview||undefined,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
             page==='Workout'&&active?h('header',{className:'wpb-m3-workout-topbar','data-workout-header':true},
                 h('h1',{className:'wpb-m3-visually-hidden'},'Workout'),
@@ -6495,10 +6499,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         updateWorker&&!(page==='Workout'&&active)&&h(UiCard,{className:'wpb-rewrite-card','data-rewrite-app-update':true},
             h('p',{role:'status'},active?'App update ready. Finish your workout before restarting.':'App update ready. Restart to install it.'),
             action(updateApplying?'Restarting…':'Restart to update',applyAppUpdate,!screen||!!active||!!screen?.selectionLocked||busy||updateApplying,'primary')),
-        page==='Home'&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
+        page==='Home'&&!focusedFreestyleReview&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
             h('span',{className:'wpb-home-date','data-home-calendar-date':calendarDay===null?undefined:v.calendar.today},todayHeading))),
-        v&&!freestyleActive&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
-        v&&!freestyleActive&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan'),onCoach:()=>changePage('Coach')},
+        v&&!freestyleActive&&!focusedFreestyleReview&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
+        v&&!freestyleActive&&!focusedFreestyleReview&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan'),onCoach:()=>changePage('Coach')},
             next&&h(PlannedPairActions,{session:next.session,plan:v.plan,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&!(v.plan.continuous&&v.plan.customCatalogSnapshots&&v.plan.weeks.find(w=>w.id===next.weekId)?.phase==='recovery')&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
         page==='Home'&&freestyleActive&&h(UiCard,{className:'wpb-hero wpb-home-hero','data-freestyle-resume':true},
             h('h2',null,'Freestyle workout'),h('p',null,completedWorking+' working sets logged · no scheduled session'),
@@ -6561,7 +6565,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             onReadPerformance:screen?scope=>{setProfileChange(null);void loadDashboard(scope);}:null,onCalc:screen?tab=>{if(!busy)void openCalculator(tab);}:null}),
         message&&!startLoadIssue&&h('p',{role:'status'},message),
         draftStorageIssue&&(page==='Program'||page==='Home'&&screen?.library?.length===0)&&h('p',{role:'status'},draftStorageIssue),
-        workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,workoutId:workoutCompletion.workoutId,busy,
+        workoutCompletion&&page==='Home'&&!active&&!focusedFreestyleReview&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,workoutId:workoutCompletion.workoutId,busy,
             reports:workoutCompletion.reports,onFeedback:slotId=>openWorkoutNotes(workoutCompletion.workoutId,null,slotId),
             onHistory:scope=>{
                 if(busy||!screen||!workoutCompletion.workoutId)return;
@@ -6574,7 +6578,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 'Next: '+label(active.rows.find(r=>r.id===dueRestAlert.nextRowId).identity.exerciseId):'Ready for your next set')),
             action('Acknowledge rest alert',acknowledgeRest,busy,'primary')),
         !screen?h('p',{role:'status'},'Opening training workspace…'):null,
-        screen&&screen.library?.length>0&&!creatingPlan&&['Home','Plan','Program'].includes(page)&&
+        screen&&screen.library?.length>0&&!creatingPlan&&!focusedFreestyleReview&&['Home','Plan','Program'].includes(page)&&
             (page!=='Plan'||!originalPlan||libraryExpanded)&&section('Training library',
             h('div',{className:'wpb-rewrite-library','data-training-library':true},
                 selectedPlan&&h('div',{className:'wpb-rewrite-current-plan'},
@@ -6603,13 +6607,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         libraryPreview?.planId===p.id&&libraryPreview.workspaceRevision===screen.workspaceRevision&&!screen.selectionLocked&&
                             h(LibraryPlanPreview,{key:p.id+':'+p.revision,preview:libraryPreview,busy,onClose:()=>setLibraryPreview(null)}))),
                     !listedPlans.length&&h('p',null,'No matching programs.')))),
-        screen&&page==='Home'&&!active&&screen.library?.length===0&&section('Start training',h('div',null,
+        screen&&page==='Home'&&!active&&!focusedFreestyleReview&&screen.library?.length===0&&section('Start training',h('div',null,
             h('p',null,'Create your first training plan, configure your gym, or restore a compatible backup.'),
             action(hasBuilderDraft?'Resume plan draft':'Create your first plan',()=>{changePage('Program');showBuilder(true);},busy,'primary'),
             action('Browse program gallery',()=>{changePage('Program');showBuilder(false);setGalleryOpen(true);},busy,'tonal',{'data-home-gallery-open':true}),
             action('Set up gym',()=>changePage('Gyms'),busy),
             action('Backup and restore',()=>changePage('Data'),busy))),
-        v&&!freestyleActive&&page==='Home'&&h(GamePlan,{view:v}),
+        v&&!freestyleActive&&!focusedFreestyleReview&&page==='Home'&&h(GamePlan,{view:v}),
         originalPlan&&week&&h(OriginalPlanView,{key:v.plan.id,...originalPlan,projection:{...originalPlan.projection,
             volume:(_p,n,open,onToggle)=>h(OriginalPlanVolumeCard,{model:selectedVolume,week:n,open,onToggle,label})},embedded:true,parentScroll:trainingRoot,busy,
             selectedWeek:week.absoluteWeek,onPickWeek:n=>setPlanWeek(v.plan.weeks.find(w=>w.absoluteWeek===n)?.id??null),

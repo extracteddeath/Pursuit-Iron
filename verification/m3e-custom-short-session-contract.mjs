@@ -101,3 +101,12 @@ const restGuardsLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter
 assert.equal(restGuardsLines.length,1,restGuardsMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(restGuardsLines[0].slice(restGuardsPrefix.length)),restGuardsExpected);
 console.log(restGuardsMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(restGuardsExpected).length,exact:true}));
+
+const restResetMarker='M3E_PERSONAL_REST_RESET_EXECUTION';
+const restResetExpected=['rest_then_prescription','prescription_then_rest'].map(direction=>({direction,actual:true,sets:3,restSeconds:90,timers:2,
+    priorReference:true,methodRetained:true,exactCatalog:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+const restResetPrefix='# '+restResetMarker+' ';
+const restResetLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(restResetPrefix));
+assert.equal(restResetLines.length,1,restResetMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(restResetLines[0].slice(restResetPrefix.length)),restResetExpected);
+console.log(restResetMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:12,exact:true}));

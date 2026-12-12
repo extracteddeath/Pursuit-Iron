@@ -1962,3 +1962,40 @@
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-track{border:1px solid CanvasText}
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-track>span{background:Highlight;forced-color-adjust:none}
 }
+
+
+/* Explanatory native choices use the user's saved color grading, rather
+   than transplanting the external prototype's fixed palette. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-mode-group{
+  display:grid;gap:4px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-mode-group>h4{
+  font-size:var(--pi-m3-type-title-medium-size,1rem);font-weight:680;
+  margin:0 0 8px;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice{
+  display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;
+  min-height:64px;padding:12px 16px;gap:12px;
+  border-radius:8px;background:var(--pi-m3-surface-container-low);
+  color:var(--pi-m3-on-surface-container-low);cursor:pointer;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice:first-of-type{border-start-start-radius:24px;border-start-end-radius:24px}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice:last-of-type{border-end-start-radius:24px;border-end-end-radius:24px}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice[data-selected="true"]{
+  background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);
+  border-radius:20px;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice>span{
+  display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice strong{font-weight:680;font-size:1rem}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice small{font-size:.875rem;line-height:1.45}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice>input[type="radio"]{
+  appearance:auto;min-width:0;min-height:0;width:20px;height:20px;margin:0;accent-color:var(--pi-m3-primary);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice:focus-within{
+  outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px;
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-mode-choice[data-selected="true"]{outline:2px solid Highlight;outline-offset:-2px}
+}

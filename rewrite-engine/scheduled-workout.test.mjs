@@ -2425,6 +2425,31 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.deepEqual(shortBase,shortOriginal);assert.deepEqual(fullReturn.workspace.finishedWorkouts,shortState.finishedWorkouts);
     console.log('M3E_CUSTOM_SHORT_SESSION',JSON.stringify({actual:true,planned:6,retained:2,exactCatalog:true,forgedCreditRefused:true,
         exactStock:true,omission:true,exactReceipts:true,fullNextDose:true,heldLoad:true,coldReplay:true,immutable:true}));
+    // A subsequent ordinary plan must be able to review real recent
+    // personal exercise work even if its current catalog has no personal
+    // entry. Count performed rows only, never the four omitted sets.
+    const {reviewSessionReadiness}=await import('./session-readiness.mjs');
+    const readinessSource=structuredClone(shortState);
+    const readinessInput={session:{exercises:[exercise('ordinary:curl','cable_curl')]},catalog:EXERCISES,
+        finishedWorkouts:shortState.finishedWorkouts,coachingReceipts:shortState.coachingReceipts,
+        asOf:shortFinished.finishedAt+3600000,workspaceRevision:shortState.revision,
+        planId:'ordinary-plan',planRevision:1,sessionId:'ordinary-session',
+        budgets:[{dimension:'systemic',hours:24,maximumPoints:60}],
+        muscleBudgets:[{id:'biceps-direct',muscle:'biceps',kind:'direct',hours:24,maximumMilliSets:4000}]};
+    const readiness=reviewSessionReadiness(readinessInput);
+    assert.equal(readiness.status,'readiness_ready',JSON.stringify(readiness));
+    assert.deepEqual(readiness.reviewedWorkoutIds,[shortFinished.workoutId]);
+    assert.equal(readiness.historyComplete,true);
+    assert.deepEqual(readiness.muscleWorkload.map(x=>[x.recentMilliSets,x.plannedMilliSets,x.combinedMilliSets]),[[2000,3000,5000]]);
+    assert.ok(readiness.signals.some(x=>x.kind==='combined_muscle_workload'&&x.affectedSlotIds.includes('ordinary:curl')));
+    const changedCatalog=[...EXERCISES,{...snapshot.entry,name:'Renamed after workout',muscles:{triceps:{credit:1}},fatigue:{systemic:10}}];
+    assert.deepEqual(reviewSessionReadiness({...readinessInput,catalog:changedCatalog}),readiness);
+    const corrupt=structuredClone(readinessInput);corrupt.finishedWorkouts[0].rows[0].actual.reps=999;
+    assert.equal(reviewSessionReadiness(corrupt).reason,'READINESS_HISTORY_REPLAY_FAILED');
+    assert.deepEqual(shortState,readinessSource);
+    console.log('M3E_CUSTOM_HISTORICAL_READINESS',JSON.stringify({actual:true,performedSets:2,omittedSets:4,
+        recentMilliSets:2000,plannedMilliSets:3000,combinedMilliSets:5000,canonicalOnly:true,changedCatalogIgnored:true,
+        exactOverlap:true,corruptReplayRefused:true,immutable:true}));
     // Review a fixed personal exercise pair using the exact catalog,
     // then run both normal runtime execution orders with actual receipts.
     const pairedRequest=structuredClone(req);

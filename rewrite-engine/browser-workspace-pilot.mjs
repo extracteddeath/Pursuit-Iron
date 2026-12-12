@@ -2351,6 +2351,25 @@ export async function runBrowserWorkspacePilot(){
                 await waitAuto(()=>autoHost.querySelector('[data-exercise-pair-editor] summary')?.textContent.includes('Week '+other.absoluteWeek),'pairing editor follows selected unissued week');
                 check(same(swapped,await store.read()),'week management selection preserves source');
             }
+            const selectedWeek=plan.weeks.find(w=>w.id===weekSelector.value);
+            const daySelector=await waitAuto(()=>autoHost.querySelector('[data-program-day-scope]:not(:disabled)'),'unified Program workout context');
+            check(selectedWeek?.status==='planned'&&same([...daySelector.options].map(o=>o.value),['',...selectedWeek.sessions.map(s=>s.dayId)]),'day scope exact selected week');
+            for(const chosen of selectedWeek.sessions.slice(0,2)){
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(daySelector,chosen.dayId);
+                daySelector.dispatchEvent(new Event('change',{bubbles:true}));
+                const summary=await waitAuto(()=>autoHost.querySelector('[data-program-day-summary="'+chosen.dayId+'"]'),'selected day roster');
+                check(same([...summary.querySelectorAll('[data-program-day-roster]')].map(e=>e.dataset.programDayRoster),chosen.exercises.map(e=>e.slotId))&&
+                    summary.textContent.includes(chosen.exercises.reduce((n,e)=>n+e.sets,0)+' working sets'),'exact selected day roster and dose');
+                const sections=[...autoHost.querySelectorAll('[data-program-editor-day]')];
+                check(sections.length>0&&sections.every(e=>e.hidden===(e.dataset.programEditorDay!==chosen.dayId)),'all existing editor rows follow one day context');
+                check(autoHost.querySelector('[data-pair-focused-day]')?.dataset.pairFocusedDay===chosen.dayId,'pair editor shares exact day');
+                check(same(swapped,await store.read()),'day context read only');
+            }
+            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(daySelector,'');
+            daySelector.dispatchEvent(new Event('change',{bubbles:true}));
+            await waitAuto(()=>!autoHost.querySelector('[data-program-day-summary]')&&!!autoHost.querySelector('[data-exercise-pair-editor] select'),'all workout editing restored');
+            check([...autoHost.querySelectorAll('[data-program-editor-day]')].every(e=>!e.hidden)&&same(swapped,await store.read()),'all editors restored and immutable');
+            console.log('M3E_PROGRAM_DAY_CONTEXT',JSON.stringify({actual:true,week:selectedWeek.id,days:selectedWeek.sessions.length,exactRoster:true,sharedScope:true,allRestored:true,immutable:true}));
             const scopeSelector=await waitAuto(()=>autoHost.querySelector('[data-reconstruction-start-week]:not(:disabled)'),'reconstruction scope selector');
             const lastWeek=plan.weeks.at(-1);
             const invalidScope=await autoSession.reviewReconstruction({workspaceRevision:swapped.revision,operation:'optimize',fromWeekId:'missing-week'});

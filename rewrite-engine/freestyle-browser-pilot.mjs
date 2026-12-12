@@ -488,10 +488,15 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(same(baseline,await store.read()),'review immutable');
         const summary=host.querySelector('[data-freestyle-start-review] li')?.textContent??'';
         check(summary.includes('3 sets')&&summary.includes('25 lb × 8 @ 2 RIR · 90s rest')&&summary.split('25 lb × 8').length===2,'compact identical targets without lost dose');
+        const focusedReview=host.querySelector('main[data-freestyle-focused-review="true"]');
+        check(focusedReview&&focusedReview.querySelector('[data-freestyle-start-review]')&&!focusedReview.querySelector('[data-training-library],[data-game-plan],[data-home-gallery-open],[data-today-start-review]')&&host.querySelector('[aria-label="Primary"]'),'review owns the task without hiding navigation');
+        check(same(baseline,await store.read()),'focused review is presentation only');
         await capture('freestyle-review');
         const cancelledStartReview=lastStartReview;
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel Freestyle review'&&!b.disabled),'cancel review')).click();
         await wait(()=>!host.querySelector('[data-freestyle-start-review]')&&host.querySelector('[data-freestyle-draft]'),'retained draft');await idle();
+        check(!host.querySelector('[data-freestyle-focused-review]')&&host.querySelector('[data-home-gallery-open]'),'cancel restores ordinary Today and authored draft');
+        console.log('M3E_FREESTYLE_FOCUSED_REVIEW',JSON.stringify({actual:true,exclusive:true,navigation:true,retainedDraft:true,return:true,immutable:true}));
         check(cancelledStartReview?.status==='freestyle_issuance_review'&&(await session.acceptFreestyleStart({review:cancelledStartReview,accepted:true})).reason==='EXACT_FREESTYLE_APPROVAL_REQUIRED'&&same(baseline,await store.read()),'cancel revokes actual approval, immutable');
         await click('[data-freestyle-review-start]');await wait(()=>host.querySelector('[data-freestyle-start-review]'),'renewed review');await idle();
         await click('[data-freestyle-confirm-start]');await wait(()=>host.querySelector('[data-freestyle-active]'),'mounted logger');await idle();
@@ -835,6 +840,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const sf=await wait(()=>host.querySelector('[data-freestyle-save-form]'),'save completed routine');
         field(sf.querySelector('[data-freestyle-source]'),id);field(sf.elements.routineName,'Curl day');
         await click('[data-freestyle-save]');await wait(()=>host.querySelector('[data-freestyle-routine-review="save"]'),'routine review');await idle();
+        check(host.querySelector('[data-freestyle-focused-review="true"]')&&!host.querySelector('[data-home-gallery-open],[data-training-library],[data-game-plan]'),'routine review has focused context');
         const abandonedRoutineReview=lastRoutineReview;check(abandonedRoutineReview?.status==='freestyle_routine_change_review','actual mounted routine approval captured');
         await navigateTrainingPage(document,'Progress');await idle();
         check(!host.querySelector('[data-freestyle-panel]')&&(await session.acceptFreestyleRoutineChange({review:abandonedRoutineReview,accepted:true})).reason==='EXACT_FREESTYLE_ROUTINE_APPROVAL_REQUIRED'&&same(complete,await store.read()),'navigation revokes routine consent and preserves workout');

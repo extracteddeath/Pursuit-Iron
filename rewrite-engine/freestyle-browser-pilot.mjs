@@ -1022,6 +1022,13 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(gallery.querySelectorAll('[data-gallery-entry]').length===12&&gallery.querySelectorAll('[data-gallery-supported="true"]').length===12&&
             gallery.querySelectorAll('[data-gallery-legacy-disclosure]').length===0&&gallery.querySelectorAll('[data-gallery-use]').length===12,'exact inventory and bounded supported mappings');
         check(same(fourth,await store.read()),'gallery read-only');
+        const emptyCreate=host.querySelector('[data-program-create-options="empty"]');
+        const emptyControls=[...emptyCreate?.querySelectorAll('button')??[]].map(node=>({label:node.textContent.trim(),height:node.getBoundingClientRect().height,width:node.getBoundingClientRect().width}));
+        check(!!emptyCreate&&!host.querySelector('[data-program-section-directory]')&&!host.querySelector('[data-program-directory-shortcut]')&&
+            emptyControls.length===2&&emptyControls[0].label==='Create plan'&&emptyControls[1].label==='Browse program gallery'&&
+            emptyControls.every(c=>c.width>=47.9&&c.height>=47.9)&&emptyCreate.querySelector('[data-gallery-open]').getAttribute('aria-expanded')==='true',
+            'empty Program has one direct creation surface and no redundant directory '+JSON.stringify(emptyControls));
+        console.log('M3E_EMPTY_PROGRAM_CREATION',JSON.stringify({actual:true,controls:emptyControls,duplicateDirectory:false,galleryOpen:true,immutable:true}));
         await capture('program-gallery-inventory');
         field(gallery.querySelector('[data-gallery-filter]'),'legacy');
         await wait(()=>gallery.querySelectorAll('[data-gallery-entry]').length===0&&gallery.textContent.includes('No matching programs.'),'all twelve original entries have audited starter mappings');
